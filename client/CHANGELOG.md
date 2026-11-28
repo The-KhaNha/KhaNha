@@ -2,6 +2,13 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.4.0 — 2026-11-28
+
+- A reply that is not the API's (a captive portal's sign-in page) shows the unreachable state with its retry instead of crashing the screen.
+- The admin sign-in's QR code scans in dark mode too (a white quiet zone, larger), and its key is shown in groups of four with a Copy button.
+- Staff and managers can leave a store from their profile (DELETE /api/stores/:storeId/membership).
+- A cart action that changes nothing no longer writes the cart over a newer one another tab saved.
+
 ## 0.3.0 — 2026-11-23
 
 - Upgrade to React 19.
