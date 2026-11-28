@@ -21,16 +21,24 @@ import {
 
 // The transitions this suite expects, written out: "the table is the service's" below holds the service to it, and
 // client orderStatus.test.ts holds the staff board's buttons to the same copy.
+// The payment states (P5) have no staff-route moves yet: store-orders.test.ts holds the route to that.
 const NEXT: Record<OrderStatus, OrderStatus[]> = {
   PLACED: ['PREPARING', 'CANCELLED'],
   PREPARING: ['READY', 'CANCELLED'],
   READY: ['COLLECTED'],
   COLLECTED: [],
   CANCELLED: [],
+  PENDING_PAYMENT: [],
+  AWAITING_ACCEPTANCE: [],
+  REJECTED: [],
+  EXPIRED: [],
+  ABANDONED: [],
 };
-const ALL = Object.keys(NEXT) as OrderStatus[];
+// The statuses an order placed through the API can reach today.
+type Reachable = 'PLACED' | 'PREPARING' | 'READY' | 'COLLECTED' | 'CANCELLED';
+const ALL: Reachable[] = ['PLACED', 'PREPARING', 'READY', 'COLLECTED', 'CANCELLED'];
 // The moves that reach each status from PLACED.
-const PATH: Record<OrderStatus, OrderStatus[]> = {
+const PATH: Record<Reachable, OrderStatus[]> = {
   PLACED: [],
   PREPARING: ['PREPARING'],
   READY: ['PREPARING', 'READY'],
@@ -116,7 +124,7 @@ async function countFor(table: 'domain_events' | 'audit_log', column: string, va
   return count ?? 0;
 }
 /** Places T×qty and walks it to `status` through the staff route; returns the order id. */
-async function orderAt(status: OrderStatus, qty = 2): Promise<string> {
+async function orderAt(status: Reachable, qty = 2): Promise<string> {
   const placed = await place(customers[0], orderBody(qty));
   expect(placed.status).toBe(201);
   const id: string = placed.body.order.id;

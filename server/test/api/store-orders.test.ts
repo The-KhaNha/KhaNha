@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_ITEM_LINES_HARD } from '../../src/schemas/order.schema';
-import type { OrderStatus } from '../../src/types/enums';
+import { ORDER_STATUSES, type OrderStatus } from '../../src/types/enums';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
@@ -116,6 +116,70 @@ describe('GET /api/stores/:storeId/orders', () => {
     expectError(bad, 400, 'VALIDATION_ERROR');
   });
 
+  it('never lists an unpaid or abandoned order, on the board or in the history; its owner still reads it by id', async () => {
+    const [waiting, expired, pending, abandoned] = await Promise.all(
+      (['AWAITING_ACCEPTANCE', 'EXPIRED', 'PENDING_PAYMENT', 'ABANDONED'] as const).map((s) =>
+        insertOrder(store.x, s),
+      ),
+    );
+    const board = await listIds(staffX, store.x);
+    expect(board).toEqual(expect.arrayContaining([waiting, expired]));
+    expect(board).not.toContain(pending);
+    expect(board).not.toContain(abandoned);
+    expect(await listIds(staffX, store.x, '?status=PENDING_PAYMENT')).toEqual([]);
+    expect(await listIds(staffX, store.x, '?status=ABANDONED')).toEqual([]);
+
+    const history = async (query = '') => {
+      const res = await api().get(`/api/orders${query}`).set(auth(customer));
+      expect(res.status).toBe(200);
+      return (res.body.orders as { id: string }[]).map((order) => order.id);
+    };
+    const mine = await history();
+    expect(mine).toEqual(expect.arrayContaining([waiting, expired]));
+    expect(mine).not.toContain(pending);
+    expect(mine).not.toContain(abandoned);
+    expect(await history('?status=PENDING_PAYMENT')).toEqual([]);
+
+    const own = await api().get(`/api/orders/${pending}`).set(auth(customer));
+    expect(own.status).toBe(200);
+    expect(own.body.order.status).toBe('PENDING_PAYMENT');
+  });
+
+  // AWAITING_ACCEPTANCE is an active state and EXPIRED a finished one: ?status= takes a different query for each.
+  it.each(['AWAITING_ACCEPTANCE', 'EXPIRED'] as const)(
+    '?status=%s lists only that status, newest first',
+    async (status) => {
+      const first = await insertOrder(store.x, status);
+      const second = await insertOrder(store.x, status);
+      const other = await insertOrder(store.x, status === 'EXPIRED' ? 'READY' : 'PLACED');
+      const ids = await listIds(staffX, store.x, `?status=${status}`);
+      expect(ids.filter((id) => id === first || id === second)).toEqual([second, first]);
+      expect(ids).not.toContain(other);
+      const { data: rows } = await supabaseAdmin
+        .from('orders')
+        .select('status')
+        .in('id', ids)
+        .throwOnError();
+      expect(new Set(rows.map((r) => r.status))).toEqual(new Set([status]));
+    },
+  );
+
+  it("a customer's history ?status= filters by a listed new status and returns nothing for ABANDONED", async () => {
+    const expired = await insertOrder(store.x, 'EXPIRED');
+    const abandoned = await insertOrder(store.x, 'ABANDONED');
+    const history = async (query: string) => {
+      const res = await api().get(`/api/orders${query}`).set(auth(customer));
+      expect(res.status).toBe(200);
+      return res.body.orders as { id: string; status: string }[];
+    };
+    const mine = await history('?status=EXPIRED');
+    expect(mine.map((o) => o.id)).toContain(expired);
+    expect(new Set(mine.map((o) => o.status))).toEqual(new Set(['EXPIRED']));
+    expect(await history('?status=ABANDONED')).toEqual([]);
+    const own = await api().get(`/api/orders/${abandoned}`).set(auth(customer));
+    expect(own.status).toBe(200);
+  });
+
   it("carries the store's live slug on each order", async () => {
     const id = await insertOrder(store.x);
     const res = await api().get(`/api/stores/${store.x}/orders`).set(auth(staffX));
@@ -129,17 +193,25 @@ describe('GET /api/stores/:storeId/orders', () => {
 });
 
 describe('PATCH /api/stores/:storeId/orders/:orderId/status', () => {
-  const ALL: OrderStatus[] = ['PLACED', 'PREPARING', 'READY', 'COLLECTED', 'CANCELLED'];
+  // Every status, the payment states (P5) included: the staff route neither enters nor leaves them until the PRs that
+  // write them give it those moves, with their refunds.
+  const ALL = ORDER_STATUSES;
   const NEXT: Record<OrderStatus, OrderStatus[]> = {
     PLACED: ['PREPARING', 'CANCELLED'],
     PREPARING: ['READY', 'CANCELLED'],
     READY: ['COLLECTED'],
     COLLECTED: [],
     CANCELLED: [],
+    PENDING_PAYMENT: [],
+    AWAITING_ACCEPTANCE: [],
+    REJECTED: [],
+    EXPIRED: [],
+    ABANDONED: [],
   };
-  // A repeat of a transition that already happened is 200 unchanged; PLACED → PLACED is not a transition.
+  // A repeat of a transition that already happened is 200 unchanged; only a status some move leads to has one
+  // (PLACED → PLACED is not a transition).
   const ok = (from: OrderStatus, to: OrderStatus) =>
-    NEXT[from].includes(to) || (from === to && from !== 'PLACED');
+    NEXT[from].includes(to) || (from === to && ALL.some((s) => NEXT[s].includes(to)));
   const pairs = ALL.flatMap((from) => ALL.map((to): [OrderStatus, OrderStatus] => [from, to]));
 
   it.each(pairs)('%s → %s', async (from, to) => {

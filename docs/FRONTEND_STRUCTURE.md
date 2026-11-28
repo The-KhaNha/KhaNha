@@ -248,7 +248,7 @@ Details of each export: [COMPONENTS.md](COMPONENTS.md#feature-rules-and-hooks).
   `useOrders`). Mutations are a service call followed by `reload()` or `mutate()` on the resource.
 - Business rules live in `features/cart/cartRules.ts` and `features/orders/orderStatus.ts`, not in components.
   `orderStatus.ts` is the single source of truth for status labels, colours and staff actions on the client; the
-  server's `ALLOWED_TRANSITIONS` decides what is actually allowed.
+  server's `ORDER_MACHINE` (`domain/orderMachine.ts`) decides what is actually allowed.
 - `lib/*` has no app knowledge except `lib/supabase.ts` (the sign-in client, loaded on demand from `supabaseClient.ts`) and `lib/useResource.ts` (which uses
   `ApiError`).
 - Types for API shapes come from `types/api.ts` only.

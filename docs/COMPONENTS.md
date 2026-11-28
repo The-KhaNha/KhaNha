@@ -371,23 +371,26 @@ the TopBar's `CartButton` (on every route with a cart bar) still shows the count
 
 ### features/orders
 
-**`orderStatus.ts`**: the single source of truth for statuses on the client. The server's `ALLOWED_TRANSITIONS`
-decides what is allowed; this file decides what is shown.
+**`orderStatus.ts`**: the single source of truth for statuses on the client. The server's `ORDER_MACHINE`
+(`domain/orderMachine.ts`) decides what is allowed; this file decides what is shown.
 
 | Export                                                    | What                                                                                                                                                                                       |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ORDER_STEPS`                                             | `['PLACED', 'PREPARING', 'READY', 'COLLECTED']` (the happy path)                                                                                                                           |
-| `TERMINAL_STATUSES`                                       | `['COLLECTED', 'CANCELLED']`                                                                                                                                                               |
+| `TERMINAL_STATUSES`                                       | `['COLLECTED', 'CANCELLED', 'REJECTED', 'EXPIRED', 'ABANDONED']`: nothing left for the customer to wait for (polling stops)                                                                |
+| `HIDDEN_STATUSES`                                         | `['PENDING_PAYMENT', 'ABANDONED']`: never listed; they match no staff filter                                                                                                               |
 | `STATUS_META: Record<OrderStatus, StatusMeta>`            | per status: `label`, `customerTitle`, `customerCopy`, `icon`, `badgeClass`, `fillClass`, `onFillClass`, `railClass`, `pulseColor` (a `var(--color-*)`), `next`, `actionLabel`, `canCancel` |
 | `statusMeta(status: string)`, `FALLBACK_STATUS_META`      | **every read goes through `statusMeta`**: a status this build does not know (a newer server) gets the neutral "Updating…" meta with no staff action instead of an undefined lookup         |
 | `isTerminal(status)`, `isActive(status)`                  |                                                                                                                                                                                            |
 | `stepIndex(status)`                                       | position in `ORDER_STEPS`, `-1` for `CANCELLED`                                                                                                                                            |
-| `StaffFilterKey`, `StaffFilter`, `STAFF_FILTERS`          | All, New (`PLACED`), Preparing, Ready, Done (`COLLECTED` + `CANCELLED`, key `'COLLECTED'`, label `'Done'`)                                                                                 |
+| `StaffFilterKey`, `StaffFilter`, `STAFF_FILTERS`          | All, New (`PLACED` + `AWAITING_ACCEPTANCE`), Preparing, Ready, Done (`COLLECTED` + `CANCELLED` + `REJECTED` + `EXPIRED`, key `'COLLECTED'`, label `'Done'`)                                |
 | `matchesFilter(status, filter)`                           |                                                                                                                                                                                            |
-| `amountLabel(order)`                                      | `"Total paid"` when paid and not cancelled, else `"Total"`                                                                                                                                 |
+| `amountLabel(order)`                                      | `"Total paid"` when paid and neither cancelled nor rejected, else `"Total"`                                                                                                                |
 | `timelineLabel(order)` → `{ label: string, iso: string }` | the one time that matters: "Estimated ready", "Ready since", "Collected", or "Placed" for cancelled                                                                                        |
 
-Colours: PLACED paprika, PREPARING saffron gold, READY basil green, COLLECTED warm neutral, CANCELLED cool slate.
+Colours: PLACED paprika, PREPARING saffron gold, READY basil green, COLLECTED warm neutral, CANCELLED cool slate. The P5
+states reuse them: PENDING_PAYMENT gold, AWAITING_ACCEPTANCE paprika, REJECTED and ABANDONED slate, EXPIRED neutral;
+none has a staff action yet.
 Staff actions: PLACED "Start Preparing", PREPARING "Mark Ready", READY "Mark Collected"; cancel allowed from PLACED
 and PREPARING.
 

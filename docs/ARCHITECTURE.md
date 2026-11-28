@@ -707,7 +707,7 @@ sequenceDiagram
     API-->>R: { order }
     R-->>P: re-render, tracker and hero keyed on status
   end
-  Note over R: stops at COLLECTED or CANCELLED<br/>pauses while the tab is hidden, fetches immediately when visible again
+  Note over R: stops at COLLECTED, CANCELLED, REJECTED, EXPIRED or ABANDONED<br/>pauses while the tab is hidden, fetches immediately when visible again
   P->>U: Placed → Preparing → Ready (Your order is ready!) → Order collected!
 ```
 
@@ -732,12 +732,12 @@ flowchart TD
   Idle -.-> Vis
 ```
 
-| Hook                              | Endpoint                                       | Interval                         |
-| --------------------------------- | ---------------------------------------------- | -------------------------------- |
-| `useOrder`                        | `GET /api/orders/:id`                          | 4 s until COLLECTED or CANCELLED |
-| `useOrders` (customer Orders tab) | `GET /api/orders`                              | 8 s                              |
-| `useOrders` (staff board)         | `GET /api/stores/:storeId/orders`              | 4 s                              |
-| `useStoreMenu`, `useStores`       | `GET /api/stores/:ref/menu`, `GET /api/stores` | once per mount                   |
+| Hook                              | Endpoint                                       | Interval                 |
+| --------------------------------- | ---------------------------------------------- | ------------------------ |
+| `useOrder`                        | `GET /api/orders/:id`                          | 4 s until a final status |
+| `useOrders` (customer Orders tab) | `GET /api/orders`                              | 8 s                      |
+| `useOrders` (staff board)         | `GET /api/stores/:storeId/orders`              | 4 s                      |
+| `useStoreMenu`, `useStores`       | `GET /api/stores/:ref/menu`, `GET /api/stores` | once per mount           |
 
 ### 7.3 Order history
 
@@ -806,7 +806,7 @@ sequenceDiagram
     B->>API: GET /api/stores/:storeId/orders (requireAuth → requireStore('orders.view'))
     API->>DB: that store's active orders (all, oldest first) + its newest staff_order_list_limit finished ones (store setting)
     API-->>B: { orders }
-    B->>B: counts per filter: All, New (PLACED), Preparing, Ready, Done (COLLECTED + CANCELLED)
+    B->>B: counts per filter: All, New (PLACED + AWAITING_ACCEPTANCE), Preparing, Ready, Done (COLLECTED + CANCELLED + REJECTED + EXPIRED)
     B->>B: sort: active oldest-first (fair queue), finished newest-first
     B->>B: flash orders not seen since the board opened
     B->>B: header clock + last updated, offline badge when a poll fails
@@ -828,10 +828,10 @@ sequenceDiagram
   B->>B: mark card pending, clear its old error
   B->>API: PATCH /api/stores/:storeId/orders/:orderId/status { status }
   API->>API: requireAuth → requireStore('orders.transition') (not a member: 404)
-  API->>API: validate: status is one of the 5 enum values (else 400)
+  API->>API: validate: status is one of the 10 enum values (else 400)
   API->>Svc: updateOrderStatus(id, next, storeId)
   Svc->>Svc: id must be a UUID and the order of :storeId (else 404)
-  Svc->>Svc: from = every status whose ALLOWED_TRANSITIONS include next
+  Svc->>Svc: from = every status whose ALLOWED_TRANSITIONS (the staff moves of ORDER_MACHINE) include next
   Svc->>DB: rpc update_order_status(id, next, from, actor, request id), one transaction (8.3)
   alt order does not exist
     DB-->>Svc: raise NOT_FOUND
@@ -910,17 +910,30 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
-  [*] --> PLACED: customer pays (place_order), payment PAID
+  [*] --> PLACED: today, customer pays (place_order), payment PAID
+  [*] --> PENDING_PAYMENT: P5, checkout, stock held
+  PENDING_PAYMENT --> PLACED: system, paid, no acceptance needed
+  PENDING_PAYMENT --> AWAITING_ACCEPTANCE: system, paid, the store must accept
+  PENDING_PAYMENT --> ABANDONED: customer or system, cancelled, payment failed or hold expired
+  ABANDONED --> PLACED: system, paid late, stock still there
+  ABANDONED --> AWAITING_ACCEPTANCE: system, paid late, stock still there
+  ABANDONED --> REJECTED: system, paid late, stock gone, full refund
+  AWAITING_ACCEPTANCE --> PLACED: staff accepts
+  AWAITING_ACCEPTANCE --> REJECTED: staff or system (time out), full refund
+  AWAITING_ACCEPTANCE --> CANCELLED: customer, full refund
   PLACED --> PREPARING: staff Start Preparing
   PREPARING --> READY: staff Mark Ready
   READY --> COLLECTED: staff Mark Collected (customer picked up)
-  PLACED --> CANCELLED: staff Cancel, stock restored
-  PREPARING --> CANCELLED: staff Cancel, stock restored
+  READY --> EXPIRED: system, pickup window over
+  EXPIRED --> COLLECTED: staff, collected late
+  PLACED --> CANCELLED: staff Cancel (customer by policy, P5), stock restored
+  PREPARING --> CANCELLED: staff Cancel (customer by policy, P5), stock restored
   COLLECTED --> [*]
   CANCELLED --> [*]
+  REJECTED --> [*]
 ```
 
-`ALLOWED_TRANSITIONS` in [order.service.ts](../server/src/services/order.service.ts) is the single source of truth for these transitions. Anything not drawn here is a 409, except repeating a transition that already happened (200, nothing changes). The client's `STATUS_META` only decides which button to show.
+`ORDER_MACHINE` in [domain/orderMachine.ts](../server/src/domain/orderMachine.ts) is the single source of truth for these transitions and who may make each one (`STAFF`, `CUSTOMER`, `SYSTEM`). Today only the top path and the two cancels happen: nothing writes `PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED` or `ABANDONED` until the P5 PRs that build checkout, acceptance and the pickup window ([plans/P5_PAYMENTS.md](../plans/P5_PAYMENTS.md)), and the staff status route makes only its moves among the original five states (`ALLOWED_TRANSITIONS` in [order.service.ts](../server/src/services/order.service.ts), read from the machine). Anything else is a 409, except repeating a transition that already happened (200, nothing changes). `PENDING_PAYMENT` and `ABANDONED` orders are never listed (`HIDDEN_STATUSES`): not on a board, not in a customer's history; their owner reads one by id. The client's `STATUS_META` only decides what is shown and which button to offer.
 
 ### 8.5 Stock for one tracked item
 
@@ -1100,7 +1113,7 @@ erDiagram
     text note
     bigint total_paise "computed in place_order"
     payment_status payment_status "PENDING or PAID"
-    order_status status "PLACED to COLLECTED or CANCELLED"
+    order_status status "PLACED to COLLECTED or CANCELLED, and the P5 states"
     timestamptz estimated_ready_at
     timestamptz created_at
     timestamptz updated_at "orders_set_updated_at trigger"

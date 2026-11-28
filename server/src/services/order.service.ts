@@ -1,3 +1,10 @@
+import {
+  ACTIVE_STATUSES,
+  FINISHED_STATUSES,
+  HIDDEN_STATUSES,
+  LISTED_STATUSES,
+  exitsOf,
+} from '../domain/orderMachine';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
 import { type CreateOrderInput } from '../schemas/order.schema';
@@ -33,18 +40,27 @@ import { computeOpenState, loadSchedule } from './schedule.service';
 import { getStore } from './store.service';
 import { getStoreSettings } from './storeSettings.service';
 
-/** The single source of truth for which status changes staff may make. */
-export const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  PLACED: ['PREPARING', 'CANCELLED'],
-  PREPARING: ['READY', 'CANCELLED'],
-  READY: ['COLLECTED'],
-  COLLECTED: [],
-  CANCELLED: [],
-};
+/**
+ * The states the staff status route moves between. Accepting and rejecting (P5 PR 14) and a late collection (PR 18)
+ * get their own moves when they ship, with the refund and settlement that go with them.
+ */
+const STAFF_ROUTE_STATUSES: readonly OrderStatus[] = [
+  'PLACED',
+  'PREPARING',
+  'READY',
+  'COLLECTED',
+  'CANCELLED',
+];
 
-/** Statuses with somewhere left to go: the kitchen's live work (derived, so a new status is never forgotten). */
-const ACTIVE_STATUSES = ORDER_STATUSES.filter((s) => ALLOWED_TRANSITIONS[s].length > 0);
-const TERMINAL_STATUSES = ORDER_STATUSES.filter((s) => ALLOWED_TRANSITIONS[s].length === 0);
+/** The staff status route's moves: the order machine's staff moves between STAFF_ROUTE_STATUSES. */
+export const ALLOWED_TRANSITIONS = Object.fromEntries(
+  ORDER_STATUSES.map((from) => [
+    from,
+    STAFF_ROUTE_STATUSES.includes(from)
+      ? exitsOf(from, 'STAFF').filter((to) => STAFF_ROUTE_STATUSES.includes(to))
+      : [],
+  ]),
+) as Record<OrderStatus, OrderStatus[]>;
 
 /**
  * A safety bound on active orders per staff request, far above any café's queue. Oldest first, so if it is ever hit
@@ -277,25 +293,27 @@ function matchesRequest(
 
 /**
  * GET /api/orders: the caller's own orders, newest first, bounded to `customer_order_history_limit` (a site setting)
- * because the list is polled. A store's board reads its orders through listStoreOrders.
+ * because the list is polled. A store's board reads its orders through listStoreOrders. An unpaid or abandoned order is
+ * never listed (HIDDEN_STATUSES).
  */
 export async function listOrders(
   user: AuthUser,
   status?: OrderStatus,
 ): Promise<OrderWithDetails[]> {
+  if (status && HIDDEN_STATUSES.includes(status)) return [];
   const settings = await getSettings();
-  let query = selectOrders()
+  const { data: orders } = await selectOrders()
     .order('created_at', { ascending: false })
     .eq('user_id', user.id)
-    .limit(settings.customer_order_history_limit);
-  if (status) query = query.eq('status', status);
-  const { data: orders } = await query.throwOnError();
+    .in('status', status ? [status] : LISTED_STATUSES)
+    .limit(settings.customer_order_history_limit)
+    .throwOnError();
   return orders;
 }
 
 /**
  * The kitchen board of `storeIds` (the caller was admitted to each): every active order, and the newest
- * store's `staff_order_list_limit` finished ones (collected, cancelled) as history. One limit over every status used to cut the
+ * store's `staff_order_list_limit` finished ones (FINISHED_STATUSES) as history. One limit over every status used to cut the
  * orders that had waited longest as soon as enough newer orders existed, collected ones included, with nothing on the
  * board to say so. Newest first, as before; the board sorts.
  */
@@ -303,7 +321,7 @@ export async function listStoreOrders(
   storeIds: string[],
   status?: OrderStatus,
 ): Promise<OrderWithDetails[]> {
-  if (storeIds.length === 0) return [];
+  if (storeIds.length === 0 || (status && HIDDEN_STATUSES.includes(status))) return [];
   const active = async (statuses: OrderStatus[]) =>
     (
       await selectOrders()
@@ -333,7 +351,7 @@ export async function listStoreOrders(
     return ACTIVE_STATUSES.includes(status)
       ? (await active([status])).reverse()
       : (await finished([status])).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const [open, done] = await Promise.all([active(ACTIVE_STATUSES), finished(TERMINAL_STATUSES)]);
+  const [open, done] = await Promise.all([active(ACTIVE_STATUSES), finished(FINISHED_STATUSES)]);
   return [...open, ...done].sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
