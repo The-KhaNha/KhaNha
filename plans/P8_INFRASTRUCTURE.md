@@ -479,7 +479,7 @@ The rule lives in `env.ts` but is called by `server.ts` and `worker.ts` only, no
 --production` imports `env.ts` from a laptop with `APP_ENV=production`, a `localhost` origin and no commit, and must
 keep working.
 
-Tests: `test/unit/env-production.safe.test.ts`, one case per refusal, each seen failing without its rule.
+Tests: `test/unit/env.safe.test.ts` ("productionProblems"), one case per refusal, each seen failing without its rule.
 Intent: `--server patch`.
 
 ### PR 07 — Deploy to production from a release (P8.5)
@@ -546,7 +546,7 @@ rollback skips; nothing is reverted, fix forward; docs/DEPLOYMENT.md "Applying m
 
 ### PR 08 — Logs, metrics, alarms (P8.7)
 
-- [ ] Merged
+- [x] Merged
 
 Built to stay inside CloudWatch's free allowances.
 
@@ -584,6 +584,24 @@ filters read, with a comment naming the Terraform file, so renaming a log field 
 Docs: `docs/LOGGING.md` (shipping, the metrics line), `docs/DEPLOYMENT.md` (alarms, the dashboard, the targets the
 roadmap calls SLOs), `docs/CONFIGURATION.md`, `docs/JOBS.md` (the runbook points at the alarms). Intent:
 `--server minor`.
+
+### PR 08b — A dead letter can be closed (P8.7, follow-up)
+
+- [ ] Merged
+
+Follows PR 08, whose dead-letter alarm has no answer but hand-written SQL, since nothing writes
+`job_failures.resolved_at`.
+
+`/before-write`: schema-guard, expected EXTEND (`job_failures`), one new function.
+
+- The migration adds `resolve_job_failure(p_id, p_replay boolean)` (`service_role` only): it sets `resolved_at`, and
+  with `p_replay` sends `message` back to `queue_name` first; a resolved row is a no-op.
+
+Tests: at the RPC: a replay is read back from its queue once, a second call changes nothing, an unknown id is
+refused.
+
+Docs: `docs/SCHEMA.md` (the function), `docs/JOBS.md` (the runbook the dead-letter alarm points at: find the row, fix
+the cause, replay or resolve). Intent: `--server patch`.
 
 ## Closing P8
 

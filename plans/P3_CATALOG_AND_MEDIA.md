@@ -20,7 +20,7 @@ which files, tests, docs and checks, and where P3 deliberately builds something 
 The P2 rules stand ([P2 plan](P2_MULTI_STORE.md#how-the-team-works-p2), CLAUDE.md §13–§21), with `feat/P3` as the
 phase branch (cut from `dev` once `feat/P2` is merged, and covered by the `ci-ok required` ruleset's `feat/P[0-9]` pattern),
 work branches `feat/p3-<NN>-<slug>`, PR titles `P3 PR <NN> — <title>`. Changes from P2 (the user, 12 November 2026):
-the size limit is **50 changed files or 1000 changed lines** (`.claude/rules/workflow.md` "PR size"); the agent merges
+the size limit is **70 changed files or 5000 changed lines** (`.claude/rules/workflow.md` "PR size"); the agent merges
 each PR into `feat/P3` once `ci-ok` is green and CodeRabbit is clear, and the user merges `feat/P3` into `dev`; PRs run
 in parallel worktrees as late P2 did, with at most one schema-changing PR in flight. Two additions:
 
@@ -503,7 +503,7 @@ read(key), write(key, bytes, contentType), remove(key), publicPath(key) }`; `loc
 
 Tests: `test/api/media-uploads.test.ts` (matrices; a wrong type, a size over the limit, a declared size that does
 not match the bytes, an upload of another store → refused; a second `complete` is 200 and emits nothing; the local
-file route is 404 when `MEDIA_STORAGE=s3`); `test/unit/env-media.safe.test.ts` (`local` in production refuses to
+file route is 404 when `MEDIA_STORAGE=s3`); `test/unit/env.safe.test.ts` ("resolveMediaStorage") (`local` in production refuses to
 start).
 
 Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/DEPLOYMENT.md` and `server/.env.example` (the variables),

@@ -16,6 +16,7 @@ import {
   testAuthMatrix,
   testStoreIsolation,
   type TestUser,
+  expectError,
 } from '../setup/helpers';
 
 const tag = randomUUID().slice(0, 8);
@@ -99,6 +100,15 @@ testAuthMatrix('POST /api/stores/:storeId/media/uploads', (http) =>
     .send({ contentType: 'image/png', byteSize: 10 }),
 );
 testStoreIsolation(
+  'POST /api/stores/:storeId/media/uploads',
+  (http, store) =>
+    http
+      .post(`/api/stores/${store}/media/uploads`)
+      .send({ contentType: 'image/png', byteSize: 10 }),
+  undefined,
+  'MANAGER',
+);
+testStoreIsolation(
   'GET /api/stores/:storeId/media/uploads/:uploadId',
   (http, store, id) => http.get(`/api/stores/${store}/media/uploads/${id}`),
   insertUpload,
@@ -128,14 +138,26 @@ describe('starting an upload', () => {
     ['an empty photo', { contentType: 'image/png', byteSize: 0 }],
     ['one over 8 MB', { contentType: 'image/png', byteSize: 8 * 1024 * 1024 + 1 }],
     ['an extra field', { contentType: 'image/png', byteSize: 10, key: '../../etc/passwd' }],
+    ['a fractional size', { contentType: 'image/png', byteSize: 1.5 }],
+    ['a size sent as a string', { contentType: 'image/png', byteSize: '10' }],
   ])('%s is 400 and makes no row', async (_label, body) => {
+    const rows = async () =>
+      (
+        await supabaseAdmin
+          .from('media_uploads')
+          .select('id', { count: 'exact', head: true })
+          .eq('store_id', storeId)
+          .throwOnError()
+      ).count;
+    const before = await rows();
     const res = await start(body);
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(await rows()).toBe(before);
   });
 
   it('staff may not upload (403)', async () => {
-    expect((await start({ contentType: 'image/png', byteSize: 10 }, staff)).status).toBe(403);
+    expectError(await start({ contentType: 'image/png', byteSize: 10 }, staff), 403, 'FORBIDDEN');
   });
 });
 
@@ -187,7 +209,9 @@ describe('an upload, start to finish', () => {
     // A repeat changes nothing and emits nothing; the bytes cannot be replaced afterwards.
     expect((await complete(uploadId)).status).toBe(200);
     expect(await events(uploadId)).toHaveLength(1);
-    expect((await put(uploadId, bytes)).body.error.details.reason).toBe('state');
+    const late = await put(uploadId, bytes);
+    expectError(late, 400, 'UPLOAD_INVALID');
+    expect(late.body.error.details).toEqual({ kind: 'uploadInvalid', reason: 'state' });
     const read = await api().get(`${base()}/${uploadId}`).set(auth(manager));
     expect(read.body.upload.status).toBe('UPLOADED');
   });
@@ -290,8 +314,8 @@ describe('an upload, start to finish', () => {
   });
 
   it('an unknown or malformed upload id is 404', async () => {
-    expect((await complete(randomUUID())).status).toBe(404);
-    expect((await api().get(`${base()}/not-a-uuid`).set(auth(manager))).status).toBe(404);
+    expectError(await complete(randomUUID()), 404, 'NOT_FOUND');
+    expectError(await api().get(`${base()}/not-a-uuid`).set(auth(manager)), 404, 'NOT_FOUND');
   });
 });
 
@@ -300,10 +324,12 @@ describe('S3 mode', () => {
     const { uploadId } = (await start({ contentType: 'image/png', byteSize: 10 })).body;
     env.MEDIA_STORAGE = 's3';
     try {
-      expect((await put(uploadId, png(10))).status).toBe(404);
-      expect((await api().get(`/media/stores/${storeId}/uploads/${uploadId}.png`)).status).toBe(
-        404,
-      );
+      expectError(await put(uploadId, png(10)), 404, 'NOT_FOUND');
+      // /media is unmounted in S3 mode, so the catch-all's answer is the expected one.
+      expect(await api().get(`/media/stores/${storeId}/uploads/${uploadId}.png`)).toMatchObject({
+        status: 404,
+        body: { error: { message: expect.stringMatching(/^No route matches/) } },
+      });
       // Presigning needs no round trip, so this holds whether or not the bucket is running.
       const res = await start({ contentType: 'image/png', byteSize: 10 });
       expect(res.status).toBe(201);

@@ -2,6 +2,14 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.6.0 — 2026-11-28
+
+- A cancel, a menu reorder, a bulk availability switch and a template push take their items' locks in the order a placement does, so none of them can deadlock with an order into a 500; order events and audit rows are stamped when written, so they sort in the order they happened.
+- Tests run faster: the env checks parse in-process (parseEnv) instead of spawning a process each, and the job runner's read timeout is an option tests can shorten; production behaviour is unchanged.
+- The order transitions are exported so the state-machine suite can hold the service to its table; no behaviour change.
+- A published store can no longer clear its weekly hours: an empty week there is 409 STORE_NOT_READY (missing hours), since a store with no hours read as open around the clock.
+- Staff and managers can leave a store from their profile (DELETE /api/stores/:storeId/membership).
+
 ## 0.5.0 — 2026-11-23
 
 - A payment gateway port and a fake provider for local, CI and staging
