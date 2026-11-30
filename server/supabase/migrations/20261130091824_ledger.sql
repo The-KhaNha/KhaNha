@@ -80,6 +80,11 @@ create trigger ledger_entries_no_change
 create trigger ledger_entries_no_truncate
   before truncate on public.ledger_entries
   for each statement execute function public.ledger_append_only();
+-- An account never changes either: moving a store's VENDOR_PAYABLE to another store would move its balance with no
+-- posting. Accounts are added (post_journal) and wiped only with the whole ledger (the demo reset), so no truncate guard.
+create trigger ledger_accounts_no_change
+  before update or delete on public.ledger_accounts
+  for each row execute function public.ledger_append_only();
 
 revoke execute on function public.ledger_append_only() from public, anon, authenticated, service_role;
 
@@ -122,6 +127,12 @@ begin
   -- Apart from the type check above: SQL does not promise to stop an OR early, and this one throws on a non-array.
   if jsonb_array_length(p_lines) < 2 then
     raise exception using message = 'LEDGER_INVALID', detail = jsonb_build_object('reason', 'arguments')::text;
+  end if;
+  -- One store per posting: a store's VENDOR_PAYABLE is made on its first posting, and two postings each making two
+  -- stores' accounts in opposite order could deadlock.
+  if (select count(distinct value->>'storeId') from jsonb_array_elements(p_lines)
+       where value->>'account' = 'VENDOR_PAYABLE') > 1 then
+    raise exception using message = 'LEDGER_INVALID', detail = jsonb_build_object('reason', 'stores')::text;
   end if;
   if p_order_id is not null and not exists (select 1 from public.orders where id = p_order_id) then
     raise exception using message = 'LEDGER_INVALID', detail = jsonb_build_object('reason', 'order')::text;

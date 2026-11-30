@@ -278,7 +278,7 @@ flowchart TD
 
   subgraph Demo["Demo reset (local / staging)"]
     D0{"database_environment has a row?"} -->|"no"| ErrEnv["Refuse DEMO_RESET_REFUSED: treated as production"]
-    D0 -->|"yes"| D1["rpc reset_demo_orders()<br/>TRUNCATE the ledger, order_items, orders RESTART IDENTITY → next order 1001"]
+    D0 -->|"yes"| D1["rpc reset_demo_orders()<br/>TRUNCATE the ledger, order_item_modifiers, order_items, orders RESTART IDENTITY → next order 1001"]
     D1 --> D2["Upsert the single store"]
     D2 --> D3["Upsert 11 menu items by name (ids kept),<br/>reset stock: Cheese Toast 1, Brownie 2, Muffin 5,<br/>delete items no longer in the list"]
     D3 --> D4["For each test account (STAFF, ADMIN, CUSTOMER): auth.admin create or update<br/>(confirmed; published passwords on local, SEED_*_PASSWORD on staging),<br/>then set profile name, phone, role"]

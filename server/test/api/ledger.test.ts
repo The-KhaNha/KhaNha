@@ -3,7 +3,7 @@
 // reaches past the API with localExec.
 import { randomUUID } from 'node:crypto';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { Enums } from '../../src/types/database';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { localExec, localSql } from '../setup/helpers';
@@ -225,7 +225,11 @@ describe('post_journal', () => {
 
   it("makes a store's VENDOR_PAYABLE on its first posting, once", async () => {
     const lines = [dr('PLATFORM_REVENUE', 100), cr('VENDOR_PAYABLE', 100, storeId)];
-    await Promise.all([post('TEST_TRANSFER', null, lines), post('TEST_TRANSFER', null, lines)]);
+    const results = await Promise.all([
+      post('TEST_TRANSFER', null, lines),
+      post('TEST_TRANSFER', null, lines),
+    ]);
+    expect(results.map((r) => r.error)).toEqual([null, null]);
     const { data } = await supabaseAdmin
       .from('ledger_accounts')
       .select('id')
@@ -238,9 +242,38 @@ describe('post_journal', () => {
       cr('PLATFORM_REVENUE', 200),
     ]).throwOnError();
   });
+
+  it('refuses a posting that names two stores, and leaves nothing behind', async () => {
+    const { data: stores } = await supabaseAdmin
+      .from('stores')
+      .select('id')
+      .order('created_at')
+      .limit(2)
+      .throwOnError();
+    const [a, b] = stores.map((s) => s.id);
+    const key = randomUUID();
+    const { error } = await post(
+      'ORDER_SETTLED',
+      null,
+      [dr('PLATFORM_REVENUE', 200), cr('VENDOR_PAYABLE', 100, a), cr('VENDOR_PAYABLE', 100, b)],
+      key,
+    );
+    expect(error?.message).toBe('LEDGER_INVALID');
+    expect(JSON.parse(error!.details)).toEqual({ reason: 'stores' });
+    expect(await transactionsWithKey(key)).toBe(0);
+  });
 });
 
 describe('the ledger never changes', () => {
+  // Rows for the owner's updates and deletes to hit: a row trigger only fires on a row, so with an empty ledger the
+  // statements would succeed on nothing, guards or not.
+  beforeAll(async () => {
+    await post('FEE_RECORDED', null, [
+      dr('GATEWAY_FEES', 5),
+      cr('GATEWAY_CLEARING', 5),
+    ]).throwOnError();
+  });
+
   it('is read-only to the secret key: no insert, update or delete', async () => {
     const { data: id } = await post('FEE_RECORDED', null, [
       dr('GATEWAY_FEES', 10),
@@ -262,14 +295,29 @@ describe('the ledger never changes', () => {
   });
 
   it.each([
-    ['update an entry', 'update public.ledger_entries set amount_paise = amount_paise + 1'],
-    ['delete an entry', 'delete from public.ledger_entries'],
-    ['update a transaction', "update public.ledger_transactions set kind = 'EDITED'"],
-    ['delete a transaction', 'delete from public.ledger_transactions'],
-    ['truncate the entries', 'truncate public.ledger_entries'],
-    ['truncate the transactions', 'truncate public.ledger_transactions cascade'],
-  ])('refuses the owner too: %s', (_name, sql) => {
-    expect(ownerFails(sql)).toMatch(/ledger_(entries|transactions) is append-only/);
+    [
+      'update an entry',
+      'update public.ledger_entries set amount_paise = amount_paise + 1',
+      'ledger_entries',
+    ],
+    ['delete an entry', 'delete from public.ledger_entries', 'ledger_entries'],
+    [
+      'update a transaction',
+      "update public.ledger_transactions set kind = 'EDITED'",
+      'ledger_transactions',
+    ],
+    ['delete a transaction', 'delete from public.ledger_transactions', 'ledger_transactions'],
+    ['update an account', 'update public.ledger_accounts set type = type', 'ledger_accounts'],
+    ['delete an account', 'delete from public.ledger_accounts', 'ledger_accounts'],
+    ['truncate the entries', 'truncate public.ledger_entries', 'ledger_entries'],
+    [
+      'truncate the transactions',
+      'truncate public.ledger_transactions cascade',
+      'ledger_transactions',
+    ],
+  ])('refuses the owner too: %s', (_name, sql, table) => {
+    // The table's own guard, not a cascade's: truncating the transactions also reaches the entries.
+    expect(ownerFails(sql)).toContain(`${table} is append-only`);
   });
 });
 
@@ -538,7 +586,13 @@ describe('conservation', () => {
           }
         }
         const after = await balances();
-        for (const [k, delta] of expected) expect((after[k] ?? 0) - (before[k] ?? 0)).toBe(delta);
+        // Every account, not only the ones the lines name: an untouched account must not move.
+        for (const k of new Set([
+          ...Object.keys(before),
+          ...Object.keys(after),
+          ...expected.keys(),
+        ]))
+          expect([k, (after[k] ?? 0) - (before[k] ?? 0)]).toEqual([k, expected.get(k) ?? 0]);
 
         const [books] = localSql<{ debits: number; credits: number }>(
           `select coalesce(sum(debit_paise), 0)::bigint as debits, coalesce(sum(credit_paise), 0)::bigint as credits
@@ -557,7 +611,19 @@ describe('at the end', () => {
   });
 
   it("the demo reset wipes the ledger with the orders, keeping only the platform's five empty accounts", async () => {
+    // Its own order and posting to remove, so the case proves something when run alone.
+    const { body } = await placeOrder(customer1).expect(201);
+    await post('TEST_TRANSFER', body.order.id, [
+      dr('PLATFORM_REVENUE', 100),
+      cr('VENDOR_PAYABLE', 100, storeId),
+    ]).throwOnError();
+
     await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
+    const { count: orders } = await supabaseAdmin
+      .from('orders')
+      .select('*', { count: 'exact', head: true })
+      .throwOnError();
+    expect(orders).toBe(0);
     for (const table of ['ledger_entries', 'ledger_transactions'] as const) {
       const { count } = await supabaseAdmin
         .from(table)
