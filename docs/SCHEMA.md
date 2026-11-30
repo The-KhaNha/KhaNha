@@ -61,6 +61,7 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20261123073841_cancel_lock_order_and_event_clock.sql` | `update_order_status` locks a cancel's items in id order before the restock (no deadlock with `place_order`), and so do `reorder_menu`, `set_menu_availability`, `push_template_items`, `ensure_brand_template` and `move_bundled_photo` before their bulk updates; `domain_events.occurred_at` and `audit_log.occurred_at` default to `clock_timestamp()`                                                                                                                                                                                                                                                                             |
 | `20261123074956_live_store_keeps_hours.sql`            | `set_store_hours` refuses an empty week at an `ACTIVE` store (`STORE_NOT_READY`, `missing: ['hours']`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `20261128204647_order_status_v2_values.sql`            | adds `order_status` values `PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED`, on their own (Postgres will not use a new value in the transaction that adds it); nothing writes them yet (P5 PR 02)                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `20261130091824_ledger.sql`                            | adds `ledger_account_type`, the append-only `ledger_accounts`, `ledger_transactions`, `ledger_entries` (read-only to `service_role`; `ledger_append_only()` and four triggers), `post_journal()` (the only writer), `ledger_balances` (view), `ledger_integrity()` and `database_environment`; `reset_demo_orders()` now wipes the ledger and refuses an unmarked database (P5 PR 03)                                                                                                                                                                                                                                                  |
 | `20261113183803_bundled_photos.sql`                    | adds `bundled_photo_refs()`, `bundled_photo_row_count()` and `move_bundled_photo()` (`service_role` only): the bundled photos' move to the media store (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `20261113174022_media_sweep.sql`                       | subscribes `media.sweep` to `q_media`, adds `media_upload_shown()` and `media_sweep_candidates()` (`service_role` only), the partial index `order_items_media_image_idx` and the nightly `media-sweep` schedule (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `20261114092236_modifier_editing.sql`                  | `save_modifier_group()`, `archive_modifier_group()`, `set_item_modifier_groups()` (`service_role` only): the modifier editor (P3.2, PR 14)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -73,15 +74,16 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 
 ## Enums
 
-| Enum             | Values                                                                                                                                                                                   |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `user_role`      | `CUSTOMER`, `STAFF`, `ADMIN`                                                                                                                                                             |
-| `order_status`   | `PLACED`, `PREPARING`, `READY`, `COLLECTED`, `CANCELLED`, `PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED` (the last five are P5's; nothing writes them yet) |
-| `payment_status` | `PENDING`, `PAID`                                                                                                                                                                        |
-| `actor_type`     | `USER`, `WORKER`, `RECONCILER`, `WEBHOOK`, `SCHEDULER`, `SYSTEM`                                                                                                                         |
-| `store_status`   | `DRAFT`, `ACTIVE`, `SUSPENDED`, `ARCHIVED`                                                                                                                                               |
-| `store_role`     | `MANAGER`, `STAFF`                                                                                                                                                                       |
-| `stock_reason`   | `MANUAL_SET`, `MANUAL_ADJUST`, `WASTE`                                                                                                                                                   |
+| Enum                  | Values                                                                                                                                                                                   |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user_role`           | `CUSTOMER`, `STAFF`, `ADMIN`                                                                                                                                                             |
+| `order_status`        | `PLACED`, `PREPARING`, `READY`, `COLLECTED`, `CANCELLED`, `PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED` (the last five are P5's; nothing writes them yet) |
+| `payment_status`      | `PENDING`, `PAID`                                                                                                                                                                        |
+| `actor_type`          | `USER`, `WORKER`, `RECONCILER`, `WEBHOOK`, `SCHEDULER`, `SYSTEM`                                                                                                                         |
+| `store_status`        | `DRAFT`, `ACTIVE`, `SUSPENDED`, `ARCHIVED`                                                                                                                                               |
+| `store_role`          | `MANAGER`, `STAFF`                                                                                                                                                                       |
+| `stock_reason`        | `MANUAL_SET`, `MANUAL_ADJUST`, `WASTE`                                                                                                                                                   |
+| `ledger_account_type` | `GATEWAY_CLEARING`, `CUSTOMER_FUNDS`, `VENDOR_PAYABLE`, `PLATFORM_REVENUE`, `GATEWAY_FEES`, `REFUNDS_PAYABLE` (the ledger's accounts, [PAYMENTS.md](PAYMENTS.md#the-ledger))             |
 
 `ADMIN` was added with `alter type ... add value` (`20260927094610_admin_settings_collected.sql`); it is the
 site-wide developer/operator role (the `/admin` dashboard), not a restaurant role — see
@@ -665,40 +667,106 @@ are purged nightly (`purge_fake_gateway_orders`).
 | `created_at`   | timestamptz | no   | `now()`             |                                                                                                                                                           |
 | `updated_at`   | timestamptz | no   | `now()`             | set on every update by `fake_gateway_orders_set_updated_at`                                                                                               |
 
+### Ledger (P5.6)
+
+The double-entry ledger (`20261130091824_ledger.sql`, P5 PR 03). The accounts, the posting rules and what each kind of
+posting moves are in [PAYMENTS.md](PAYMENTS.md#the-ledger). Every rupee is a balanced transaction of entries on
+accounts. `ledger_accounts`, `ledger_transactions` and `ledger_entries` are append-only: RLS on, `select` only for
+`service_role`, written by `post_journal` as the owner, and triggers refuse an update or delete of any of them, and a
+truncate of the transactions or entries, even for the owner (the demo reset is the one way past). A correction is a new,
+reversing transaction. Nothing posts yet and no route reads the ledger.
+
+#### ledger_accounts
+
+| Column     | Type                  | Null | Default             | Notes                                                            |
+| ---------- | --------------------- | ---- | ------------------- | ---------------------------------------------------------------- |
+| `id`       | uuid                  | no   | `gen_random_uuid()` | primary key                                                      |
+| `type`     | `ledger_account_type` | no   |                     |                                                                  |
+| `store_id` | uuid                  | yes  |                     | references `stores (id)`; set only on a store's `VENDOR_PAYABLE` |
+
+The migration creates the platform's five accounts (every type but `VENDOR_PAYABLE`), and the demo reset puts them
+back. Made on first use instead, two first postings creating accounts in opposite line order could deadlock, and one
+would be a customer's payment. A posting names one store, so a store's `VENDOR_PAYABLE`, made on its first posting,
+cannot.
+
+Unique `(type, store_id)` with `nulls not distinct`, so the platform has one of each other account. Check
+`(type = 'VENDOR_PAYABLE') = (store_id is not null)`.
+
+#### ledger_transactions
+
+| Column            | Type        | Null | Default             | Notes                                                                             |
+| ----------------- | ----------- | ---- | ------------------- | --------------------------------------------------------------------------------- |
+| `id`              | uuid        | no   | `gen_random_uuid()` | primary key                                                                       |
+| `kind`            | text        | no   |                     | `check (kind ~ '^[A-Z][A-Z_]{1,39}$')`: `PAYMENT_CONFIRMED`, `ORDER_SETTLED`, ... |
+| `order_id`        | uuid        | yes  |                     | references `orders (id)`                                                          |
+| `external_ref`    | text        | yes  |                     | the gateway's payment, refund or payout id; 1 to 200 characters                   |
+| `idempotency_key` | text        | no   |                     | unique; 1 to 200 characters                                                       |
+| `occurred_at`     | timestamptz | no   | `now()`             |                                                                                   |
+
+#### ledger_entries
+
+| Column           | Type   | Null | Default            | Notes                                      |
+| ---------------- | ------ | ---- | ------------------ | ------------------------------------------ |
+| `id`             | bigint | no   | `generated always` | identity, primary key                      |
+| `transaction_id` | uuid   | no   |                    | references `ledger_transactions (id)`      |
+| `account_id`     | uuid   | no   |                    | references `ledger_accounts (id)`          |
+| `direction`      | text   | no   |                    | `check (direction in ('DEBIT', 'CREDIT'))` |
+| `amount_paise`   | bigint | no   |                    | `check (amount_paise > 0)`                 |
+
+#### ledger_balances (view)
+
+One row per account: `account_id`, `type`, `store_id`, `debit_paise`, `credit_paise` and `balance_paise`, the balance
+on the account's normal side. `GATEWAY_CLEARING` and `GATEWAY_FEES` are debit-normal (debits minus credits); the other
+four are credit-normal (credits minus debits). `security_invoker`, `select` only for `service_role`. Not materialised.
+
+#### database_environment
+
+One row at most, which says what this database is, so a demo reset can refuse production. `name text primary key`,
+`check (name in ('local', 'staging'))`: `'production'` is not a value it can hold, and a database with no row is treated
+as production. RLS on, `select` only for `service_role`, so only the owner writes it. `server/supabase/seed.sql` inserts
+`'local'` (run by `supabase start` on a fresh database and by `supabase db reset`, `[db.seed] enabled = true` in
+`server/supabase/config.toml`; a push to a hosted project never runs it). Staging gets `'staging'` by hand once
+([DEPLOYMENT.md](DEPLOYMENT.md#seeding)); production never has a row. `reset_demo_orders()` reads it.
+
 ## Indexes
 
-| Index                                   | Columns                                                                                     |
-| --------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `brands_owner_id_idx`                   | `brands (owner_id)`                                                                         |
-| `store_memberships_store_id_idx`        | `store_memberships (store_id)`, the team list                                               |
-| `store_memberships_created_by_idx`      | `store_memberships (created_by)`                                                            |
-| `stock_movements_item_time_idx`         | `stock_movements (menu_item_id, created_at desc)`, an item's trail                          |
-| `stock_movements_store_time_idx`        | `stock_movements (store_id, created_at desc)`, the store's trail                            |
-| `store_invites_open_email_key`          | unique `store_invites (store_id, email)` where `accepted_at is null and revoked_at is null` |
-| `store_invites_store_id_idx`            | `store_invites (store_id)`                                                                  |
-| `store_invites_created_by_idx`          | `store_invites (created_by)`                                                                |
-| `store_invites_accepted_by_idx`         | `store_invites (accepted_by)`                                                               |
-| `brand_invites_open_key`                | unique `brand_invites (brand_id)` where `accepted_at is null and revoked_at is null`        |
-| `brand_invites_brand_id_idx`            | `brand_invites (brand_id)`, the foreign key and the cascade                                 |
-| `brand_invites_created_by_idx`          | `brand_invites (created_by)`                                                                |
-| `brand_invites_accepted_by_idx`         | `brand_invites (accepted_by)`                                                               |
-| `stores_brand_id_idx`                   | `stores (brand_id)`                                                                         |
-| `menu_items_store_id_category_idx`      | `menu_items (store_id, category)`                                                           |
-| `orders_user_id_created_at_idx`         | `orders (user_id, created_at)`                                                              |
-| `orders_status_created_at_idx`          | `orders (status, created_at)`                                                               |
-| `orders_store_id_status_created_at_idx` | `orders (store_id, status, created_at desc)`: one store's board (P2.3)                      |
-| `order_items_menu_item_id_idx`          | `order_items (menu_item_id)`                                                                |
-| `orders_user_id_idempotency_key_idx`    | `orders (user_id, idempotency_key)`, unique, `where idempotency_key is not null`            |
-| `domain_events_aggregate_idx`           | `domain_events (aggregate_type, aggregate_id, occurred_at)`                                 |
-| `audit_log_entity_idx`                  | `audit_log (entity_type, entity_id, id desc)`                                               |
-| `audit_log_entity_type_idx`             | `audit_log (entity_type, id desc)`                                                          |
-| `audit_log_store_idx`                   | `audit_log (store_id, id desc)`                                                             |
-| `audit_log_actor_idx`                   | `audit_log (actor_id, id desc)`                                                             |
-| `session_activity_user_id_idx`          | `session_activity (user_id)`, for the cascade from `profiles`                               |
-| `fake_gateway_orders_created_at_idx`    | `fake_gateway_orders (created_at)`, for the nightly purge                                   |
-| unique constraint                       | `fake_gateway_orders (order_id)`, our order id: the fake's idempotency key                  |
-| unique constraint                       | `order_items (order_id, line_number)`                                                       |
-| unique constraint                       | `profiles (email)`, `orders (order_number)`, `store_memberships (user_id, store_id)`        |
+| Index                                   | Columns                                                                                            |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `brands_owner_id_idx`                   | `brands (owner_id)`                                                                                |
+| `store_memberships_store_id_idx`        | `store_memberships (store_id)`, the team list                                                      |
+| `store_memberships_created_by_idx`      | `store_memberships (created_by)`                                                                   |
+| `stock_movements_item_time_idx`         | `stock_movements (menu_item_id, created_at desc)`, an item's trail                                 |
+| `stock_movements_store_time_idx`        | `stock_movements (store_id, created_at desc)`, the store's trail                                   |
+| `store_invites_open_email_key`          | unique `store_invites (store_id, email)` where `accepted_at is null and revoked_at is null`        |
+| `store_invites_store_id_idx`            | `store_invites (store_id)`                                                                         |
+| `store_invites_created_by_idx`          | `store_invites (created_by)`                                                                       |
+| `store_invites_accepted_by_idx`         | `store_invites (accepted_by)`                                                                      |
+| `brand_invites_open_key`                | unique `brand_invites (brand_id)` where `accepted_at is null and revoked_at is null`               |
+| `brand_invites_brand_id_idx`            | `brand_invites (brand_id)`, the foreign key and the cascade                                        |
+| `brand_invites_created_by_idx`          | `brand_invites (created_by)`                                                                       |
+| `brand_invites_accepted_by_idx`         | `brand_invites (accepted_by)`                                                                      |
+| `stores_brand_id_idx`                   | `stores (brand_id)`                                                                                |
+| `menu_items_store_id_category_idx`      | `menu_items (store_id, category)`                                                                  |
+| `orders_user_id_created_at_idx`         | `orders (user_id, created_at)`                                                                     |
+| `orders_status_created_at_idx`          | `orders (status, created_at)`                                                                      |
+| `orders_store_id_status_created_at_idx` | `orders (store_id, status, created_at desc)`: one store's board (P2.3)                             |
+| `order_items_menu_item_id_idx`          | `order_items (menu_item_id)`                                                                       |
+| `orders_user_id_idempotency_key_idx`    | `orders (user_id, idempotency_key)`, unique, `where idempotency_key is not null`                   |
+| `domain_events_aggregate_idx`           | `domain_events (aggregate_type, aggregate_id, occurred_at)`                                        |
+| `audit_log_entity_idx`                  | `audit_log (entity_type, entity_id, id desc)`                                                      |
+| `audit_log_entity_type_idx`             | `audit_log (entity_type, id desc)`                                                                 |
+| `audit_log_store_idx`                   | `audit_log (store_id, id desc)`                                                                    |
+| `audit_log_actor_idx`                   | `audit_log (actor_id, id desc)`                                                                    |
+| `session_activity_user_id_idx`          | `session_activity (user_id)`, for the cascade from `profiles`                                      |
+| `fake_gateway_orders_created_at_idx`    | `fake_gateway_orders (created_at)`, for the nightly purge                                          |
+| `ledger_accounts_store_idx`             | `ledger_accounts (store_id)`                                                                       |
+| `ledger_transactions_order_idx`         | `ledger_transactions (order_id)`                                                                   |
+| `ledger_entries_account_idx`            | `ledger_entries (account_id)`                                                                      |
+| `ledger_entries_transaction_idx`        | `ledger_entries (transaction_id)`                                                                  |
+| unique constraint                       | `ledger_accounts (type, store_id)` (`nulls not distinct`), `ledger_transactions (idempotency_key)` |
+| unique constraint                       | `fake_gateway_orders (order_id)`, our order id: the fake's idempotency key                         |
+| unique constraint                       | `order_items (order_id, line_number)`                                                              |
+| unique constraint                       | `profiles (email)`, `orders (order_number)`, `store_memberships (user_id, store_id)`               |
 
 `audit_log` has no index on `occurred_at`; the 13-month retention purge ([JOBS.md](JOBS.md)) will need one when it
 ships ([ROADMAP](../plans/ROADMAP.md), P9.5). `site_settings` has no indexes on purpose (one row), including on `updated_by`. `session_activity.last_seen_at` has
@@ -707,32 +775,34 @@ write for one small nightly scan.
 
 ## Triggers
 
-| Trigger                                                        | On                                                                                                                                                                                                                                                             | Function                                                                                                                                                                                                  |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `orders_set_updated_at`                                        | before update on `orders`, each row                                                                                                                                                                                                                            | `set_updated_at()`                                                                                                                                                                                        |
-| `site_settings_set_updated_at`                                 | before update on `site_settings`, each row                                                                                                                                                                                                                     | `set_updated_at()`                                                                                                                                                                                        |
-| `feature_flags_set_updated_at`                                 | before update on `feature_flags`, each row                                                                                                                                                                                                                     | `set_updated_at()`                                                                                                                                                                                        |
-| `on_auth_user_created`                                         | after insert on `auth.users`                                                                                                                                                                                                                                   | `handle_new_user()`                                                                                                                                                                                       |
-| `on_auth_user_email_changed`                                   | after update of `email` on `auth.users`, when the email changed                                                                                                                                                                                                | `handle_user_email_change()`                                                                                                                                                                              |
-| `site_settings_audit`                                          | after update on `site_settings`, each row                                                                                                                                                                                                                      | `audit_row_change('site_settings.changed', '*')`                                                                                                                                                          |
-| `orders_audit`                                                 | after update of `status` on `orders`, each row                                                                                                                                                                                                                 | `audit_row_change('order.status_changed', 'status')`                                                                                                                                                      |
-| `profiles_audit`                                               | after update of `role` on `profiles`, each row                                                                                                                                                                                                                 | `audit_row_change('profile.role_changed', 'role')`                                                                                                                                                        |
-| `menu_items_audit`                                             | after insert, or update of `name`, `price_paise`, `is_available`, `image_url`, `category`, `description`, `diet`, `archived_at`, `is_popular`, `sort_order` on `menu_items`, each row (never `stock_quantity`; not `image_variants`, derived from `image_url`) | `audit_row_change('menu_item.changed', <those columns>)`                                                                                                                                                  |
-| `menu_items_changed_on_insert`, `menu_items_changed_on_update` | after insert / after update on `menu_items`, each statement (transition tables)                                                                                                                                                                                | `menu_items_emit_changed()`: one `menu.changed` (`store`, `{ itemIds }`) per store whose rows changed in more than `stock_quantity` or `template_item_id`; actor and request id as for `audit_row_change` |
-| `brands_set_updated_at`                                        | before update on `brands`, each row                                                                                                                                                                                                                            | `set_updated_at()`                                                                                                                                                                                        |
-| `stores_set_updated_at`                                        | before update on `stores`, each row                                                                                                                                                                                                                            | `set_updated_at()`                                                                                                                                                                                        |
-| `brands_audit`                                                 | after update on `brands`, each row                                                                                                                                                                                                                             | `audit_row_change('brand.changed', '*')`                                                                                                                                                                  |
-| `stores_changed`                                               | after update of `name`, `tagline`, `description`, `area`, `address_line`, `contact_phone`, `status` on `stores`, each row                                                                                                                                      | `stores_emit_changed()` (`store.changed` event)                                                                                                                                                           |
-| `stores_settings_audit`                                        | after update of `max_quantity_per_item`, `low_stock_threshold`, `staff_order_list_limit`, `last_order_minutes_before_close`, `staff_can_edit_stock` on `stores`, each row                                                                                      | `audit_row_change('store_settings.changed', …)`                                                                                                                                                           |
-| `store_schedule_exceptions_audit`                              | after insert, update or delete on `store_schedule_exceptions`, each row                                                                                                                                                                                        | `audit_row_change('schedule_exception.changed', …)`                                                                                                                                                       |
-| `stores_audit`                                                 | after update of `name`, `slug`, `status`, `is_open`, `area`, `address_line`, `contact_phone`, `timezone`, `accepting_orders`, `paused_until`, `pause_reason`, `tagline`, `description` on `stores`, each row (its audit row has `store_id = stores.id`)        | `audit_row_change('store.changed', …)`                                                                                                                                                                    |
-| `store_invites_audit`                                          | after insert or update or delete on `store_invites`, each row (`invite.changed`: `role`, `email`, `accepted_at`, `revoked_at`; never `token_hash`)                                                                                                             | `audit_row_change('invite.changed', 'role', 'email', 'accepted_at', 'revoked_at')`                                                                                                                        |
-| `brand_invites_audit`                                          | after insert or update or delete on `brand_invites`, each row (`brand_invite.changed`: `brand_id`, `email`, `accepted_at`, `revoked_at`; never `token_hash`)                                                                                                   |
-| `store_memberships_audit`                                      | after insert or update or delete on `store_memberships`, each row (`membership.changed`: `user_id`, `store_id`, `role`)                                                                                                                                        | `audit_row_change('membership.changed', 'user_id', 'store_id', 'role')`                                                                                                                                   |
-| `feature_flags_audit`                                          | after update on `feature_flags`, each row                                                                                                                                                                                                                      | `audit_row_change('feature_flag.changed', '*')`                                                                                                                                                           |
-| `fake_gateway_orders_set_updated_at`                           | before update on `fake_gateway_orders`, each row                                                                                                                                                                                                               |
-| `audit_log_no_change`                                          | before update or delete on `audit_log`, each row                                                                                                                                                                                                               | `audit_log_append_only()`                                                                                                                                                                                 |
-| `audit_log_no_truncate`                                        | before truncate on `audit_log`, each statement                                                                                                                                                                                                                 | `audit_log_append_only()`                                                                                                                                                                                 |
+| Trigger                                                                                  | On                                                                                                                                                                                                                                                             | Function                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `orders_set_updated_at`                                                                  | before update on `orders`, each row                                                                                                                                                                                                                            | `set_updated_at()`                                                                                                                                                                                        |
+| `site_settings_set_updated_at`                                                           | before update on `site_settings`, each row                                                                                                                                                                                                                     | `set_updated_at()`                                                                                                                                                                                        |
+| `feature_flags_set_updated_at`                                                           | before update on `feature_flags`, each row                                                                                                                                                                                                                     | `set_updated_at()`                                                                                                                                                                                        |
+| `on_auth_user_created`                                                                   | after insert on `auth.users`                                                                                                                                                                                                                                   | `handle_new_user()`                                                                                                                                                                                       |
+| `on_auth_user_email_changed`                                                             | after update of `email` on `auth.users`, when the email changed                                                                                                                                                                                                | `handle_user_email_change()`                                                                                                                                                                              |
+| `site_settings_audit`                                                                    | after update on `site_settings`, each row                                                                                                                                                                                                                      | `audit_row_change('site_settings.changed', '*')`                                                                                                                                                          |
+| `orders_audit`                                                                           | after update of `status` on `orders`, each row                                                                                                                                                                                                                 | `audit_row_change('order.status_changed', 'status')`                                                                                                                                                      |
+| `profiles_audit`                                                                         | after update of `role` on `profiles`, each row                                                                                                                                                                                                                 | `audit_row_change('profile.role_changed', 'role')`                                                                                                                                                        |
+| `menu_items_audit`                                                                       | after insert, or update of `name`, `price_paise`, `is_available`, `image_url`, `category`, `description`, `diet`, `archived_at`, `is_popular`, `sort_order` on `menu_items`, each row (never `stock_quantity`; not `image_variants`, derived from `image_url`) | `audit_row_change('menu_item.changed', <those columns>)`                                                                                                                                                  |
+| `menu_items_changed_on_insert`, `menu_items_changed_on_update`                           | after insert / after update on `menu_items`, each statement (transition tables)                                                                                                                                                                                | `menu_items_emit_changed()`: one `menu.changed` (`store`, `{ itemIds }`) per store whose rows changed in more than `stock_quantity` or `template_item_id`; actor and request id as for `audit_row_change` |
+| `brands_set_updated_at`                                                                  | before update on `brands`, each row                                                                                                                                                                                                                            | `set_updated_at()`                                                                                                                                                                                        |
+| `stores_set_updated_at`                                                                  | before update on `stores`, each row                                                                                                                                                                                                                            | `set_updated_at()`                                                                                                                                                                                        |
+| `brands_audit`                                                                           | after update on `brands`, each row                                                                                                                                                                                                                             | `audit_row_change('brand.changed', '*')`                                                                                                                                                                  |
+| `stores_changed`                                                                         | after update of `name`, `tagline`, `description`, `area`, `address_line`, `contact_phone`, `status` on `stores`, each row                                                                                                                                      | `stores_emit_changed()` (`store.changed` event)                                                                                                                                                           |
+| `stores_settings_audit`                                                                  | after update of `max_quantity_per_item`, `low_stock_threshold`, `staff_order_list_limit`, `last_order_minutes_before_close`, `staff_can_edit_stock` on `stores`, each row                                                                                      | `audit_row_change('store_settings.changed', …)`                                                                                                                                                           |
+| `store_schedule_exceptions_audit`                                                        | after insert, update or delete on `store_schedule_exceptions`, each row                                                                                                                                                                                        | `audit_row_change('schedule_exception.changed', …)`                                                                                                                                                       |
+| `stores_audit`                                                                           | after update of `name`, `slug`, `status`, `is_open`, `area`, `address_line`, `contact_phone`, `timezone`, `accepting_orders`, `paused_until`, `pause_reason`, `tagline`, `description` on `stores`, each row (its audit row has `store_id = stores.id`)        | `audit_row_change('store.changed', …)`                                                                                                                                                                    |
+| `store_invites_audit`                                                                    | after insert or update or delete on `store_invites`, each row (`invite.changed`: `role`, `email`, `accepted_at`, `revoked_at`; never `token_hash`)                                                                                                             | `audit_row_change('invite.changed', 'role', 'email', 'accepted_at', 'revoked_at')`                                                                                                                        |
+| `brand_invites_audit`                                                                    | after insert or update or delete on `brand_invites`, each row (`brand_invite.changed`: `brand_id`, `email`, `accepted_at`, `revoked_at`; never `token_hash`)                                                                                                   |
+| `store_memberships_audit`                                                                | after insert or update or delete on `store_memberships`, each row (`membership.changed`: `user_id`, `store_id`, `role`)                                                                                                                                        | `audit_row_change('membership.changed', 'user_id', 'store_id', 'role')`                                                                                                                                   |
+| `feature_flags_audit`                                                                    | after update on `feature_flags`, each row                                                                                                                                                                                                                      | `audit_row_change('feature_flag.changed', '*')`                                                                                                                                                           |
+| `fake_gateway_orders_set_updated_at`                                                     | before update on `fake_gateway_orders`, each row                                                                                                                                                                                                               |
+| `audit_log_no_change`                                                                    | before update or delete on `audit_log`, each row                                                                                                                                                                                                               | `audit_log_append_only()`                                                                                                                                                                                 |
+| `audit_log_no_truncate`                                                                  | before truncate on `audit_log`, each statement                                                                                                                                                                                                                 | `audit_log_append_only()`                                                                                                                                                                                 |
+| `ledger_transactions_no_change`, `ledger_entries_no_change`, `ledger_accounts_no_change` | before update or delete on `ledger_transactions` / `ledger_entries` / `ledger_accounts`, each row (`ledger_append_only()`)                                                                                                                                     |
+| `ledger_transactions_no_truncate`, `ledger_entries_no_truncate`                          | before truncate on `ledger_transactions` / `ledger_entries`, each statement; only `reset_demo_orders()` disables them, inside its transaction                                                                                                                  |
 
 ## Functions
 
@@ -750,7 +820,7 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `price_order_line(...)`                    | plpgsql  | invoker  | jsonb               | `place_order` (each line)                                                                                     | `service_role`       |
 | `place_order(...)`                         | plpgsql  | invoker  | uuid                | `order.service.createOrder`                                                                                   | `service_role`       |
 | `update_order_status(...)`                 | plpgsql  | invoker  | boolean             | `order.service.updateOrderStatus`                                                                             | `service_role`       |
-| `reset_demo_orders()`                      | sql      | definer  | void                | `server/scripts/seed.ts`                                                                                      | `service_role`       |
+| `reset_demo_orders()`                      | plpgsql  | definer  | void                | `server/scripts/seed.ts`, the test helpers                                                                    | `service_role`       |
 | `emit_event(...)`                          | plpgsql  | definer  | uuid                | `place_order`, `update_order_status`, `accept_store_invite`, `menu_items_emit_changed`, `stores_emit_changed` | `service_role`       |
 | `accept_store_invite(...)`                 | plpgsql  | invoker  | `store_memberships` | `team.service.acceptInvite`                                                                                   | `service_role`       |
 | `create_brand(...)`                        | plpgsql  | invoker  | uuid                | `adminBrand.service.createBrand`                                                                              | `service_role`       |
@@ -785,6 +855,9 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `fake_gateway_refund(...)`                 | plpgsql  | invoker  | jsonb               | `integrations/payments/fake.ts` (`refund`)                                                                    | `service_role`       |
 | `audit_row_change()`                       | plpgsql  | definer  | trigger             | the `*_audit` triggers                                                                                        | nobody               |
 | `audit_log_append_only()`                  | plpgsql  | invoker  | trigger             | `audit_log_no_change`, `_no_truncate`                                                                         | nobody               |
+| `ledger_append_only()`                     | plpgsql  | invoker  | trigger             | `ledger_*_no_change`, `ledger_*_no_truncate`                                                                  | nobody               |
+| `post_journal(...)`                        | plpgsql  | definer  | uuid                | nothing yet (the money transitions, P5 PR 04 on)                                                              | `service_role`       |
+| `ledger_integrity()`                       | sql      | invoker  | table               | `server/test/api/ledger.test.ts` and the money tests; the reconciler (P5 PR 21)                               | `service_role`       |
 
 ### set_updated_at
 
@@ -977,10 +1050,62 @@ account that accepted it returns the brand and changes nothing.
 
 ### reset_demo_orders
 
-`truncate public.order_item_modifiers, public.order_items, public.orders restart identity` (the modifier snapshots
-since P3 PR 13a: their foreign key would refuse the truncate otherwise). The next order is #1001 again. `security definer`
-because restarting the identity sequence needs its owner. Used only by the demo seed, which refuses to run against
-production (see [DEPLOYMENT.md](DEPLOYMENT.md#seeding)).
+`reset_demo_orders()` (plpgsql, definer, `service_role` only; rewritten by `20261130091824_ledger.sql`) refuses
+unless `database_environment` has a row, then truncates `ledger_entries`, `ledger_transactions`, `ledger_accounts`,
+`order_item_modifiers`, `order_items` and `orders` with `restart identity`, and puts the platform's five empty
+accounts back (see `ledger_accounts`). The next order is #1001 again. The ledger
+goes with the orders because a truncate of `orders` is refused while anything references them. It gets past the two
+ledger truncate guards by disabling `ledger_entries_no_truncate` and `ledger_transactions_no_truncate` inside its own
+transaction and enabling them again before it returns; a failure rolls the disable back. `security definer` because
+restarting the identity sequences and altering triggers need the owner. Used only by the demo seed and the tests; the
+seed also refuses production itself (see [DEPLOYMENT.md](DEPLOYMENT.md#seeding)). Raises (`P0001`):
+
+| Message              | When                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `DEMO_RESET_REFUSED` | `database_environment` has no row (an unmarked database is treated as production); `hint` says so, no detail |
+
+### post_journal
+
+```sql
+post_journal(
+  p_kind text,                    -- 'PAYMENT_CONFIRMED'; ^[A-Z][A-Z_]{1,39}$
+  p_order_id uuid,                -- null for a posting that belongs to no order
+  p_lines jsonb,                  -- [{ "account", "storeId"?, "direction", "amountPaise" }, ...], two lines or more
+  p_idempotency_key text,         -- 1 to 200 characters
+  p_external_ref text default null -- the gateway's payment, refund or payout id, 1 to 200 characters
+) returns uuid                    -- the transaction's id
+```
+
+`security definer`, `service_role` only (`20261130091824_ledger.sql`, P5 PR 03): the only writer of the ledger. It
+inserts one `ledger_transactions` row and its `ledger_entries` in one transaction, and nothing calls it yet. The
+accounts and the posting rules are in [PAYMENTS.md](PAYMENTS.md#the-ledger). A line is `account` (a
+`ledger_account_type`), `direction` (`DEBIT` or `CREDIT`), `amountPaise` (a whole number, 1 to 1,000,000,000) and
+`storeId`, which a `VENDOR_PAYABLE` line must carry (an existing store) and every other line must not. A store's
+`VENDOR_PAYABLE` is made on its first posting; the platform's five accounts exist already (see `ledger_accounts`).
+
+Idempotent by key: a repeat returns the first transaction's id and posts nothing. A concurrent repeat waits on the
+unique key until the first commits, then finds it. A repeat is matched on kind and order, not line by line. Raises
+(`P0001`; any refusal leaves nothing behind):
+
+| Message             | When                                                                                                                                                                                                                                                                                                                           | `detail`                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `LEDGER_INVALID`    | bad arguments (kind, key, ref, fewer than two lines), an unknown order, a malformed line, unknown account, bad amount, a missing, unknown or unexpected `storeId`, or `VENDOR_PAYABLE` lines naming two stores (`stores`: one store per posting, so two postings never create stores' accounts in opposite order and deadlock) | `{ reason: 'arguments' \| 'order' \| 'line' \| 'amount' \| 'store' \| 'stores', line? }` |
+| `LEDGER_UNBALANCED` | the debits and the credits differ                                                                                                                                                                                                                                                                                              | `{ debitPaise, creditPaise }`                                                            |
+| `LEDGER_KEY_REUSED` | the key was posted already for another kind or order                                                                                                                                                                                                                                                                           | `{ transactionId }`                                                                      |
+
+These codes are SQL codes, not API error codes: no route reads the ledger yet, so none is in `ErrorCode`.
+
+### ledger_integrity
+
+`ledger_integrity() returns table (violation text, ref_id uuid, detail jsonb)` (sql, stable, invoker, `service_role`
+only) returns one row per broken invariant; no rows is healthy. The money functions' tests call it at their end, and
+the reconciler will run it nightly (P5 PR 21).
+
+| `violation`              | `ref_id`    | Meaning                                                                                                                                                                                                                            |
+| ------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNBALANCED_TRANSACTION` | transaction | debits differ from credits, or fewer than two entries; `detail { debitPaise, creditPaise, entries }`                                                                                                                               |
+| `NEGATIVE_BALANCE`       | account     | `CUSTOMER_FUNDS` or `REFUNDS_PAYABLE` below zero; `detail { type, balancePaise }`                                                                                                                                                  |
+| `ORDER_FUNDS_MISMATCH`   | order       | an order with postings holds the wrong `CUSTOMER_FUNDS` for its status: all of `total_paise` while it is `AWAITING_ACCEPTANCE`, `PLACED`, `PREPARING` or `READY`, nothing otherwise; `detail { status, heldPaise, expectedPaise }` |
 
 ### emit_event
 
@@ -1105,5 +1230,10 @@ never read (a later SQL edit would carry the last admin's id).
   trigger writes it as the owner, so the secret key can neither forge, change nor delete a row, and the
   `audit_log_no_change` / `audit_log_no_truncate` triggers refuse even the owner (`server/test/api/audit.test.ts`). The
   API connects as `service_role` (the secret key), which bypasses RLS.
+- The ledger tables (`ledger_accounts`, `ledger_transactions`, `ledger_entries`), the view `ledger_balances` and
+  `database_environment` are `select` only for `service_role` too. `post_journal` (security definer) is the only
+  writer of the ledger, and `ledger_*_no_change` / `ledger_*_no_truncate` refuse even the owner
+  (`server/test/api/ledger.test.ts`). Nothing but the owner writes `database_environment`, so the secret key cannot
+  mark production as resettable.
 
 What this means for callers is in [PERMISSIONS.md](PERMISSIONS.md#database).

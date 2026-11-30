@@ -91,8 +91,13 @@ table gets a row in the same change. Tests and scripts are exempt; they set up f
   with `ADMIN_MFA_REQUIRED=false` (`vitest.config.mts`) so admin tokens from `createTestUser('ADMIN')` keep working;
   `test/api/admin-mfa.test.ts` loads its own app with it on (aal1 admin: 403 `MFA_REQUIRED` on `/api/admin/*`, a
   customer on every other route, `GET /api/auth/me` still `ADMIN`; aal2 admin: through).
-- `resetDemoData()` runs `scripts/seed.ts`. That wipes every order through `reset_demo_orders` and restores the
+- `resetDemoData()` runs `scripts/seed.ts`. That wipes every order and the whole ledger through `reset_demo_orders` and restores the
   store, the menu (including stock) and the two demo accounts. It refuses to run unless the target is local.
+  The reset refuses a database with no `database_environment` row. Local and CI databases are marked by
+  `server/supabase/seed.sql` (run by `supabase start` on a fresh database and by `supabase db reset`). A long-lived
+  local database created before `20261130091824_ledger.sql` needs that migration applied first
+  (`pnpm exec supabase migration up`), then the same insert once:
+  `pnpm exec supabase db query "insert into public.database_environment (name) values ('local') on conflict do nothing"`.
 - `localSql(sql)` runs one row-returning statement as `postgres` (`supabase db query`, local by default) for what the API
   cannot reach: pgmq, `cron.job`, the catalogs. Local only. `test/api/database-lockdown.test.ts` uses it to check
   every table, function and queue schema is closed to `anon` and `authenticated` (SCHEMA.md "Row-level security").
@@ -124,6 +129,18 @@ every non-demo account — including a parallel run's test users, whose requests
 therefore takes a file lock (`<tmpdir>/food-pickup-server-tests.lock`) before any suite runs and releases it after;
 a second concurrent `pnpm test` waits (up to 5 minutes) instead of corrupting the first run's data. A lock left behind
 by a crashed run is detected (its pid is gone) and cleared automatically.
+
+## The ledger
+
+- `server/test/api/ledger.test.ts` (P5 PR 03, destructive) covers the ledger (SCHEMA.md "Ledger"): `post_journal`
+  posting a balanced transaction and creating a store's account on first use; each refusal (`LEDGER_INVALID`,
+  `LEDGER_UNBALANCED`, `LEDGER_KEY_REUSED`) leaving nothing behind; one repeated key under `Promise.all` posting once;
+  the tables read-only for the secret key, and for the owner no update or delete of an account, transaction or entry
+  and no truncate of the transactions or entries; a posting naming two stores refused; each `ledger_integrity()`
+  violation; a fast-check property that every accepted posting leaves the books balanced; and `reset_demo_orders()`
+  wiping the ledger and refusing an unmarked database.
+- **Every money function's test file ends by asserting `ledger_integrity()` is empty**, so a posting that breaks the
+  books fails the suite that caused it.
 
 ## The order state machine
 

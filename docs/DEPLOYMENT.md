@@ -277,7 +277,9 @@ flowchart TD
   ProdSet --> ProdMsg["Print how to add staff:<br/>dashboard Add user, then set profiles.role = STAFF in SQL"]
 
   subgraph Demo["Demo reset (local / staging)"]
-    D1["rpc reset_demo_orders()<br/>TRUNCATE order_items, orders RESTART IDENTITY → next order 1001"] --> D2["Upsert the single store"]
+    D0{"database_environment has a row?"} -->|"no"| ErrEnv["Refuse DEMO_RESET_REFUSED: treated as production"]
+    D0 -->|"yes"| D1["rpc reset_demo_orders()<br/>TRUNCATE the ledger, order_item_modifiers, order_items, orders RESTART IDENTITY → next order 1001"]
+    D1 --> D2["Upsert the single store"]
     D2 --> D3["Upsert 11 menu items by name (ids kept),<br/>reset stock: Cheese Toast 1, Brownie 2, Muffin 5,<br/>delete items no longer in the list"]
     D3 --> D4["For each test account (STAFF, ADMIN, CUSTOMER): auth.admin create or update<br/>(confirmed; published passwords on local, SEED_*_PASSWORD on staging),<br/>then set profile name, phone, role"]
     D4 --> D5["Delete every other Auth user (profiles cascade)"]
@@ -286,7 +288,8 @@ flowchart TD
   end
 ```
 
-- **Demo reset** (`pnpm run seed`, `APP_ENV` local or staging): deletes every order, restarts numbering at #1001,
+- **Demo reset** (`pnpm run seed`, `APP_ENV` local or staging): deletes every order and the whole ledger, restarts
+  numbering at #1001, refuses a database with no `database_environment` row,
   updates the store, the 11 menu items and the three test accounts (staff, admin, customer) in place (their ids
   survive, so open browsers keep working), resets `site_settings` to its defaults (20 / 100), and deletes every
   other account.
@@ -300,6 +303,11 @@ flowchart TD
 - **Staging, once**: `pnpm run db:push:staging`, then put the staging URL and secret key in `server/.env` with
   `APP_ENV=staging` and the four `SEED_*_PASSWORD`s (never the published demo passwords; see [server environment
   variables](#server-environment-variables)), and run `pnpm run seed` for the demo data.
+- **Staging, once more (P5 PR 03):** after `20261130091824_ledger.sql` is pushed and before the next demo seed, the user
+  marks the project in the staging SQL editor: `insert into public.database_environment (name) values ('staging');`.
+  Without the row `reset_demo_orders()` refuses (`DEMO_RESET_REFUSED`) and the seed stops. Production never gets a row,
+  so no demo reset can run there with the secret key alone. Local and CI databases are marked by `supabase/seed.sql`
+  ([SCHEMA.md](SCHEMA.md#database_environment)).
 
 ### start.sh
 
