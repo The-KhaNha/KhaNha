@@ -277,36 +277,18 @@ Now documented in: [PAYMENTS "The port"](../docs/PAYMENTS.md#the-port),
 [PAYMENTS "The fake provider"](../docs/PAYMENTS.md#the-fake-provider),
 [PAYMENTS "Choosing a provider"](../docs/PAYMENTS.md#choosing-a-provider).
 
-Merged pull requests are collapsed to a summary and links; their full specifications are in this file's history.
-
 ### PR 02 — Lifecycle v2: the states and one transition table (P5.2)
 
-- [ ] Merged
+- [x] Merged
 
-`/before-write`: schema-guard, expected EXTEND (`order_status`).
+The payment states (`PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED`) and one transition
+table, `ORDER_MACHINE` in `server/src/domain/orderMachine.ts`, with who may make each move (#217). Nothing writes a
+new state yet; the hidden states are never listed, and the client knows all five.
 
-Migration `<ts>_order_status_v2_values.sql`, on its own because Postgres will not use a new enum value in the
-transaction that adds it (the `20260927094610` migration notes the same): `PENDING_PAYMENT`,
-`AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED`.
+Now documented in: [ARCHITECTURE](../docs/ARCHITECTURE.md) (the lifecycle diagram), [SCHEMA](../docs/SCHEMA.md#enums),
+[API](../docs/API.md).
 
-Server:
-
-- `server/src/domain/orderMachine.ts` replaces `ALLOWED_TRANSITIONS`: for each move, the source states, the target
-  and who may make it (`STAFF`, `CUSTOMER`, `SYSTEM`), from [the diagram](#the-model-p5-builds).
-  `ACTIVE_STATUSES` and `TERMINAL_STATUSES` derive from it; `sourcesOf` / `exitsOf` and the staff status route read
-  it. Nothing writes a new state yet, so behaviour is unchanged.
-- the order lists (a store's board, a customer's history) exclude `PENDING_PAYMENT` and `ABANDONED` in the query.
-
-Client: `OrderStatus` and `STATUS_META` gain the five states with their labels and customer copy
-(`features/orders/orderStatus.ts`), so nothing shows as "Updating…" once a later PR writes them; the staff filters
-ignore the two hidden states.
-
-Tests: `test/unit/orderMachine.test.ts`, the full matrix (every pair of states × every actor is allowed or
-refused, and the table has no state without an exit except the terminal ones); a parity test holds the client's
-`OrderStatus` to the enum.
-
-Docs: `docs/ARCHITECTURE.md` (the lifecycle diagram), `docs/SCHEMA.md`, `docs/API.md` (the statuses).
-Intent: `--server minor --client patch`.
+Merged pull requests are collapsed to a summary and links; their full specifications are in this file's history.
 
 ### PR 03 — The ledger (P5.6)
 

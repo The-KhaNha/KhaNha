@@ -1,6 +1,7 @@
 # Payments
 
-How the API talks to a payment provider (P5.1). The plan is [`plans/P5_PAYMENTS.md`](../plans/P5_PAYMENTS.md). Today
+How the API talks to a payment provider (P5.1), and how the platform accounts for every rupee ([the ledger](#the-ledger),
+P5.6). The plan is [`plans/P5_PAYMENTS.md`](../plans/P5_PAYMENTS.md). Today
 only the fake provider exists and no route takes a payment yet: checkout still uses `payment.service.ts`
 ([API.md](API.md#post-orders)). The checkout route that calls the port arrives in P5 PR 06, the webhook route in PR 10.
 
@@ -83,3 +84,60 @@ person would at the provider's page; `signedWebhook` signs a body as the provide
 - a signed webhook verifies to its event and a tampered body, or one with no signature, verifies to `null`.
 
 Tests: [TESTING.md](TESTING.md).
+
+## The ledger
+
+A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Nothing posts to
+it yet: the money transitions that do (confirming a payment, settling an order, refunds) arrive from P5 PR 05 on, and
+no route reads it. Tables, columns and grants: [SCHEMA.md](SCHEMA.md#ledger_accounts).
+
+**Rules.**
+
+- **Only SQL posts, and only through `post_journal`.** A money transition calls it inside its own transaction, so an
+  order's state and its money move together or not at all. The API's secret key may read the ledger and nothing more;
+  `post_journal` (security definer) writes as the owner.
+- **A transaction balances.** Its debits equal its credits, every line is a whole, positive number of paise, and it
+  has at least two lines. Anything else is refused and leaves nothing behind.
+- **A posting never changes.** Triggers refuse an update, delete or truncate of an entry or a transaction, the
+  owner's included. A mistake is corrected by a new, reversing transaction. The one way past is the demo reset
+  (`reset_demo_orders`), which wipes the ledger with the orders it points at, and only on a database marked local or
+  staging (`database_environment`): production is never marked, so even the secret key cannot wipe its money.
+- **Idempotent by key.** Each transition passes a key that names the event (for example `payment:<orderId>`). A
+  repeat, or a concurrent second call, returns the first transaction and posts nothing. The same key for another kind
+  or order is refused (`LEDGER_KEY_REUSED`).
+
+**Accounts.** One of each for the platform, created by the migration, and one `VENDOR_PAYABLE` per store, made on its
+first posting.
+
+| Account            | Normal side | Holds                                                        |
+| ------------------ | ----------- | ------------------------------------------------------------ |
+| `GATEWAY_CLEARING` | debit       | money at the gateway: paid in, not yet refunded or paid out  |
+| `CUSTOMER_FUNDS`   | credit      | customers' money held for orders not yet settled or refunded |
+| `VENDOR_PAYABLE`   | credit      | what is owed to a store for its settled orders               |
+| `PLATFORM_REVENUE` | credit      | the platform's commission                                    |
+| `GATEWAY_FEES`     | debit       | the gateway's fees, from its settlement report               |
+| `REFUNDS_PAYABLE`  | credit      | refunds decided and not yet processed by the gateway         |
+
+`ledger_balances` gives each account's debits, credits and balance on its normal side.
+
+**Postings.** A ₹200 order at 10% commission, in paise (the roadmap's table; each arrives with the PR that builds
+its transition):
+
+| Event                                   | Debit                         | Credit                                                                  |
+| --------------------------------------- | ----------------------------- | ----------------------------------------------------------------------- |
+| payment confirmed                       | `GATEWAY_CLEARING` 20000      | `CUSTOMER_FUNDS` 20000                                                  |
+| order `COLLECTED` or `EXPIRED`          | `CUSTOMER_FUNDS` 20000        | `VENDOR_PAYABLE(store)` 18000, `PLATFORM_REVENUE` 2000                  |
+| full refund requested (before settling) | `CUSTOMER_FUNDS` 20000        | `REFUNDS_PAYABLE` 20000                                                 |
+| refund processed                        | `REFUNDS_PAYABLE` 20000       | `GATEWAY_CLEARING` 20000                                                |
+| vendor paid                             | `VENDOR_PAYABLE(store)` 18000 | `GATEWAY_CLEARING` 18000                                                |
+| gateway fee                             | `GATEWAY_FEES` n              | `GATEWAY_CLEARING` n                                                    |
+| cancellation with a 50% fee kept        | `CUSTOMER_FUNDS` 20000        | `REFUNDS_PAYABLE` 10000, `VENDOR_PAYABLE` 9000, `PLATFORM_REVENUE` 1000 |
+
+**Integrity.** `ledger_integrity()` returns one row per violation; none is healthy. Every money function's test file
+asserts it is empty at its end, and the reconciler runs it nightly (P5 PR 21).
+
+| Violation                | Means                                                                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNBALANCED_TRANSACTION` | a transaction whose debits and credits differ, or with fewer than two entries                                                                                                |
+| `NEGATIVE_BALANCE`       | `CUSTOMER_FUNDS` or `REFUNDS_PAYABLE` below zero: more paid out than was ever held                                                                                           |
+| `ORDER_FUNDS_MISMATCH`   | an order with postings holds the wrong amount in `CUSTOMER_FUNDS`: its whole total while `AWAITING_ACCEPTANCE`, `PLACED`, `PREPARING` or `READY`, nothing in any other state |

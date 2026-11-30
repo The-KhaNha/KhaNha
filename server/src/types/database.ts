@@ -186,6 +186,19 @@ export type Database = {
           },
         ];
       };
+      database_environment: {
+        Row: {
+          name: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          name: string;
+        };
+        Update: {
+          name?: string;
+        };
+        Relationships: [];
+      };
       domain_events: {
         Row: {
           actor: Json | null;
@@ -364,6 +377,116 @@ export type Database = {
             columns: ['resolved_by'];
             isOneToOne: false;
             referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      ledger_accounts: {
+        Row: {
+          id: string;
+          store_id: string | null;
+          type: Database['public']['Enums']['ledger_account_type'];
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: string;
+          store_id?: string | null;
+          type: Database['public']['Enums']['ledger_account_type'];
+        };
+        Update: {
+          id?: string;
+          store_id?: string | null;
+          type?: Database['public']['Enums']['ledger_account_type'];
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'ledger_accounts_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      ledger_entries: {
+        Row: {
+          account_id: string;
+          amount_paise: number;
+          direction: string;
+          id: number;
+          transaction_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id: string;
+          amount_paise: number;
+          direction: string;
+          id?: never;
+          transaction_id: string;
+        };
+        Update: {
+          account_id?: string;
+          amount_paise?: number;
+          direction?: string;
+          id?: never;
+          transaction_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'ledger_entries_account_id_fkey';
+            columns: ['account_id'];
+            isOneToOne: false;
+            referencedRelation: 'ledger_accounts';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'ledger_entries_account_id_fkey';
+            columns: ['account_id'];
+            isOneToOne: false;
+            referencedRelation: 'ledger_balances';
+            referencedColumns: ['account_id'];
+          },
+          {
+            foreignKeyName: 'ledger_entries_transaction_id_fkey';
+            columns: ['transaction_id'];
+            isOneToOne: false;
+            referencedRelation: 'ledger_transactions';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      ledger_transactions: {
+        Row: {
+          external_ref: string | null;
+          id: string;
+          idempotency_key: string;
+          kind: string;
+          occurred_at: string;
+          order_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          external_ref?: string | null;
+          id?: string;
+          idempotency_key: string;
+          kind: string;
+          occurred_at?: string;
+          order_id?: string | null;
+        };
+        Update: {
+          external_ref?: string | null;
+          id?: string;
+          idempotency_key?: string;
+          kind?: string;
+          occurred_at?: string;
+          order_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'ledger_transactions_order_id_fkey';
+            columns: ['order_id'];
+            isOneToOne: false;
+            referencedRelation: 'orders';
             referencedColumns: ['id'];
           },
         ];
@@ -1277,7 +1400,26 @@ export type Database = {
       };
     };
     Views: {
-      [_ in never]: never;
+      ledger_balances: {
+        Row: {
+          account_id: string;
+          balance_paise: number | null;
+          credit_paise: number | null;
+          debit_paise: number | null;
+          store_id: string | null;
+          type: Database['public']['Enums']['ledger_account_type'];
+        };
+        ComputedFields: never;
+        Relationships: [
+          {
+            foreignKeyName: 'ledger_accounts_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Functions: {
       accept_brand_invite: {
@@ -1443,6 +1585,14 @@ export type Database = {
         };
         Returns: boolean;
       };
+      ledger_integrity: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          detail: Json;
+          ref_id: string;
+          violation: string;
+        }[];
+      };
       lock_store_menu: { Args: { p_store_id: string }; Returns: undefined };
       media_sweep_candidates: {
         Args: { p_limit?: number; p_now?: string };
@@ -1488,6 +1638,16 @@ export type Database = {
           p_request_id?: string;
           p_store_id: string;
           p_user_id: string;
+        };
+        Returns: string;
+      };
+      post_journal: {
+        Args: {
+          p_external_ref?: string;
+          p_idempotency_key: string;
+          p_kind: string;
+          p_lines: Json;
+          p_order_id: string;
         };
         Returns: string;
       };
@@ -1625,6 +1785,13 @@ export type Database = {
     Enums: {
       actor_type: 'USER' | 'WORKER' | 'RECONCILER' | 'WEBHOOK' | 'SCHEDULER' | 'SYSTEM';
       diet_marker: 'VEG' | 'NON_VEG' | 'EGG';
+      ledger_account_type:
+        | 'GATEWAY_CLEARING'
+        | 'CUSTOMER_FUNDS'
+        | 'VENDOR_PAYABLE'
+        | 'PLATFORM_REVENUE'
+        | 'GATEWAY_FEES'
+        | 'REFUNDS_PAYABLE';
       media_upload_status: 'PENDING' | 'UPLOADED' | 'PROCESSED' | 'FAILED';
       order_status:
         | 'PLACED'
@@ -1759,6 +1926,14 @@ export const Constants = {
     Enums: {
       actor_type: ['USER', 'WORKER', 'RECONCILER', 'WEBHOOK', 'SCHEDULER', 'SYSTEM'],
       diet_marker: ['VEG', 'NON_VEG', 'EGG'],
+      ledger_account_type: [
+        'GATEWAY_CLEARING',
+        'CUSTOMER_FUNDS',
+        'VENDOR_PAYABLE',
+        'PLATFORM_REVENUE',
+        'GATEWAY_FEES',
+        'REFUNDS_PAYABLE',
+      ],
       media_upload_status: ['PENDING', 'UPLOADED', 'PROCESSED', 'FAILED'],
       order_status: [
         'PLACED',
