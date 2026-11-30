@@ -14,6 +14,8 @@ const MATRIX = {
   'store.pause': ['STAFF', 'MANAGER', 'OWNER', 'ADMIN'],
   'hours.edit': ['MANAGER', 'OWNER'],
   'settings.edit': ['MANAGER', 'OWNER'],
+  // What a customer gets back on cancelling (P5.8): a manager's call like the menu's prices.
+  'policy.edit': ['MANAGER', 'OWNER'],
   'menu.edit': ['MANAGER', 'OWNER'],
   'store.profile': ['MANAGER', 'OWNER'],
   // Making a store public (P3.1, D6) is the brand's call: its owner, not a manager or an operator.
@@ -36,6 +38,8 @@ const TEMPLATE_CAPABILITIES: readonly Capability[] = [
   'menu.edit',
   // The tagline and description a new branch copies.
   'store.profile',
+  // The cancellation policy a new branch starts with.
+  'policy.edit',
 ];
 
 /** Whether `access` may use `capability` at a brand template; anything else there is 404, like a store not seen. */

@@ -186,6 +186,58 @@ export type Database = {
           },
         ];
       };
+      cancellation_policies: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          is_active: boolean;
+          rules: NonNullable<Json>;
+          store_id: string;
+          summary: string;
+          template: string;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          rules: NonNullable<Json>;
+          store_id: string;
+          summary: string;
+          template: string;
+          version: number;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          rules?: NonNullable<Json>;
+          store_id?: string;
+          summary?: string;
+          template?: string;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'cancellation_policies_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'cancellation_policies_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       database_environment: {
         Row: {
           name: string;
@@ -997,6 +1049,7 @@ export type Database = {
           client_error_sample_percent: number;
           customer_order_history_limit: number;
           id: boolean;
+          max_cancellation_fee_percent: number;
           max_lines_per_order: number;
           min_client_version: string;
           order_poll_ms: number;
@@ -1010,6 +1063,7 @@ export type Database = {
           client_error_sample_percent?: number;
           customer_order_history_limit?: number;
           id?: boolean;
+          max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
           min_client_version?: string;
           order_poll_ms?: number;
@@ -1022,6 +1076,7 @@ export type Database = {
           client_error_sample_percent?: number;
           customer_order_history_limit?: number;
           id?: boolean;
+          max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
           min_client_version?: string;
           order_poll_ms?: number;
@@ -1731,6 +1786,17 @@ export type Database = {
           p_store_id: string;
         };
         Returns: string;
+      };
+      set_cancellation_policy: {
+        Args: {
+          p_actor?: Json;
+          p_request_id?: string;
+          p_rules: Json;
+          p_store_id: string;
+          p_summary: string;
+          p_template: string;
+        };
+        Returns: number;
       };
       set_item_modifier_groups: {
         Args: {

@@ -18,14 +18,18 @@ import { toManagedStoreDto, toStoreSummaryDto, type StoreWithBrand } from '../ut
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { invalidateMenus } from './menu.service';
 
-// Named: brands.template_store_id is a second foreign key between the two tables (P3 PR 01).
-const STORE_SELECT = '*, brand:brands!stores_brand_id_fkey!inner(id, name, slug)';
+// Named: brands.template_store_id is a second foreign key between the two tables (P3 PR 01). The policies are
+// narrowed to the active one by each query (ACTIVE_POLICY); the serializer still picks it, so a miss costs bytes only.
+const STORE_SELECT =
+  '*, brand:brands!stores_brand_id_fkey!inner(id, name, slug), policies:cancellation_policies(version, template, rules, is_active)';
+const ACTIVE_POLICY = ['policies.is_active', true] as const;
 
 /** The store `id` names, uncached, whatever its status (an unknown id is 404). */
 export async function getStore(id: string): Promise<StoreWithBrand> {
   const { data: store } = await supabaseAdmin
     .from('stores')
     .select(STORE_SELECT)
+    .eq(...ACTIVE_POLICY)
     .eq('id', id)
     .maybeSingle()
     .throwOnError();
@@ -59,6 +63,7 @@ export function getStoreById(id: string): Promise<StoreWithBrand> {
     const { data } = await supabaseAdmin
       .from('stores')
       .select(STORE_SELECT)
+      .eq(...ACTIVE_POLICY)
       .eq('id', id)
       .maybeSingle()
       .throwOnError();
@@ -80,6 +85,7 @@ export async function listStores(area?: string): Promise<StoreSummaryDto[]> {
     const { data } = await supabaseAdmin
       .from('stores')
       .select(STORE_SELECT)
+      .eq(...ACTIVE_POLICY)
       .eq('status', 'ACTIVE')
       .order('name')
       .order('id')
@@ -102,8 +108,8 @@ export async function listStores(area?: string): Promise<StoreSummaryDto[]> {
   return area === undefined ? all : all.filter((store) => store.area === area);
 }
 
-/** Every cached read a store's profile or status shows in: its row, the public list, and its menus. */
-function invalidateStore(storeId: string): void {
+/** Every cached read a store's profile, status or policy shows in: its row, the public list, and its menus. */
+export function invalidateStore(storeId: string): void {
   invalidate(`store:${storeId}`);
   invalidate('stores:list');
   invalidateMenus(storeId);

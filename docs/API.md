@@ -52,69 +52,70 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 
 ## Routes
 
-| Method | Path                                                  | Auth                                     | Request                                                                    | Success                                                        |
-| ------ | ----------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| GET    | `/health`                                             | none                                     | none                                                                       | 200 `{ ok: true, version, commit }`                            |
-| GET    | `/ready`                                              | none                                     | none                                                                       | 200 `{ ready: true }` or 503 `{ ready: false }`                |
-| GET    | `/config`                                             | none                                     | none                                                                       | 200 `ConfigDto`                                                |
-| POST   | `/client-errors`                                      | none                                     | body: [`clientErrorsSchema`](#post-client-errors)                          | 204, no body                                                   |
-| POST   | `/auth/register`                                      | none                                     | body: [`registerSchema`](#post-authregister)                               | 201 `{ user: UserDto }`                                        |
-| GET    | `/auth/me`                                            | user                                     | none                                                                       | 200 `{ user: UserDto }`                                        |
-| GET    | `/stores`                                             | none                                     | query `area?`                                                              | 200 `{ stores: StoreSummaryDto[] }`                            |
-| GET    | `/stores/:storeRef`                                   | none                                     | none                                                                       | 200 `{ store: StoreDto }`                                      |
-| GET    | `/stores/:storeRef/menu`                              | none                                     | none                                                                       | 200 `MenuResponse`                                             |
-| POST   | `/orders`                                             | user                                     | body: [`createOrderSchema`](#post-orders)                                  | 201 `{ order: OrderDto }`                                      |
-| GET    | `/orders`                                             | user                                     | query: [`listOrdersQuerySchema`](#get-orders)                              | 200 `{ orders: OrderDto[] }`                                   |
-| GET    | `/orders/:id`                                         | user                                     | path: `id`                                                                 | 200 `{ order: OrderDto }`                                      |
-| GET    | `/stores/:storeId/orders`                             | user + `orders.view`                     | query: [`listOrdersQuerySchema`](#get-storesstoreidorders)                 | 200 `{ orders: OrderDto[] }`                                   |
-| PATCH  | `/stores/:storeId/orders/:orderId/status`             | user + `orders.transition`               | body: [`updateOrderStatusSchema`](#patch-storesstoreidordersorderidstatus) | 200 `{ order: OrderDto }`                                      |
-| GET    | `/stores/:storeId/menu-items`                         | user + `menu.edit`                       | none                                                                       | 200 `{ items: ManagedMenuItemDto[] }`                          |
-| POST   | `/stores/:storeId/menu-items`                         | user + `menu.edit`                       | body: [`createMenuItemSchema`](#post-storesstoreidmenu-items)              | 201 `{ item: ManagedMenuItemDto }`                             |
-| PATCH  | `/stores/:storeId/menu-items/:itemId`                 | user + `menu.edit`                       | body: [`updateMenuItemSchema`](#patch-storesstoreidmenu-itemsitemid)       | 200 `{ item: ManagedMenuItemDto }`                             |
-| DELETE | `/stores/:storeId/menu-items/:itemId`                 | user + `menu.edit`                       | path: `itemId`                                                             | 204                                                            |
-| POST   | `/stores/:storeId/menu-items/bulk`                    | user + `menu.edit`                       | body: [`bulkAvailabilitySchema`](#post-storesstoreidmenu-itemsbulk)        | 200 `{ updated: number }`                                      |
-| PUT    | `/stores/:storeId/menu-items/order`                   | user + `menu.edit`                       | body: [`reorderMenuSchema`](#put-storesstoreidmenu-itemsorder)             | 204                                                            |
-| GET    | `/stores/:storeId/modifier-groups`                    | user + `menu.edit`                       | none                                                                       | 200 `{ groups: ModifierGroupDto[], itemGroupIds }`             |
-| POST   | `/stores/:storeId/modifier-groups`                    | user + `menu.edit`                       | body: [`saveModifierGroupSchema`](#modifier-groups-p32)                    | 201 `{ group: ModifierGroupDto }`                              |
-| PATCH  | `/stores/:storeId/modifier-groups/:groupId`           | user + `menu.edit`                       | body: [`saveModifierGroupSchema`](#modifier-groups-p32)                    | 200 `{ group: ModifierGroupDto }`                              |
-| DELETE | `/stores/:storeId/modifier-groups/:groupId`           | user + `menu.edit`                       | path: `groupId`                                                            | 204                                                            |
-| PUT    | `/stores/:storeId/menu-items/:itemId/modifier-groups` | user + `menu.edit`                       | body: [`setItemModifierGroupsSchema`](#modifier-groups-p32)                | 200 `{ groupIds }`                                             |
-| PATCH  | `/stores/:storeId/menu-items/:itemId/stock`           | user + `stock.update`                    | body: [`adjustStockSchema`](#patch-storesstoreidmenu-itemsitemidstock)     | 200 `{ stockQuantity }`                                        |
-| GET    | `/stores/:storeId/stock`                              | user + `stock.update`                    | none                                                                       | 200 `{ items: ManagedMenuItemDto[], lowStockThreshold }`       |
-| GET    | `/stores/:storeId/stock-movements`                    | user + `stock.update`                    | query `itemId?`                                                            | 200 `{ movements: StockMovementDto[] }`                        |
-| POST   | `/stores/:storeId/media/uploads`                      | user + `menu.edit`                       | body: [`createUploadSchema`](#photo-uploads)                               | 201 `{ uploadId, upload: { method, url, fields?, headers? } }` |
-| PUT    | `/stores/:storeId/media/uploads/:uploadId/file`       | user + `menu.edit`, local mode only      | the raw bytes (at most 8 MB)                                               | 204                                                            |
-| POST   | `/stores/:storeId/media/uploads/:uploadId/complete`   | user + `menu.edit`                       | none                                                                       | 200 `{ upload: MediaUploadDto }`                               |
-| GET    | `/stores/:storeId/media/uploads/:uploadId`            | user + `menu.edit`                       | none                                                                       | 200 `{ upload: MediaUploadDto }`                               |
-| PUT    | `/stores/:storeId/hours`                              | user + `hours.edit`                      | body: [`setStoreHoursSchema`](#put-storesstoreidhours)                     | 200 `StoreScheduleResponse`                                    |
-| POST   | `/stores/:storeId/schedule-exceptions`                | user + `hours.edit`                      | body: [`createExceptionSchema`](#post-storesstoreidschedule-exceptions)    | 201 `{ exception: ScheduleExceptionDto }`                      |
-| DELETE | `/stores/:storeId/schedule-exceptions/:exceptionId`   | user + `hours.edit`                      | path: `exceptionId`                                                        | 204                                                            |
-| GET    | `/brands/mine`                                        | user                                     | none                                                                       | 200 `{ brands: MyBrandDto[] }`                                 |
-| POST   | `/brands/:brandId/template/push`                      | user, owner of the brand                 | body: [`pushTemplateSchema`](#post-brandsbrandidtemplatepush)              | 200 `{ updated: number }`                                      |
-| POST   | `/brands/:brandId/stores`                             | user, owner of the brand                 | body: [`createStoreSchema`](#post-brandsbrandidstores)                     | 201 `{ store: ManagedStoreDto }`                               |
-| GET    | `/stores/:storeId/manage`                             | user + `store.profile`                   | none                                                                       | 200 `ManageStoreResponseDto`                                   |
-| GET    | `/stores/:storeId/manage/hours`                       | user + `hours.edit`                      | none                                                                       | 200 `StoreScheduleResponse`                                    |
-| PATCH  | `/stores/:storeId/profile`                            | user + `store.profile`                   | body: [`updateStoreProfileSchema`](#patch-storesstoreidprofile)            | 200 `{ store: ManagedStoreDto }`                               |
-| POST   | `/stores/:storeId/publish`                            | user + `store.publish`                   | none                                                                       | 200 `{ store: ManagedStoreDto }`                               |
-| POST   | `/stores/:storeId/unpublish`                          | user + `store.publish`                   | none                                                                       | 200 `{ store: ManagedStoreDto }`                               |
-| GET    | `/stores/:storeId/members`                            | user + `team.manageStaff`                | none                                                                       | 200 `{ members: MemberDto[], invites: InviteDto[] }`           |
-| POST   | `/stores/:storeId/invites`                            | user + `team.manageStaff`                | body: [`createInviteSchema`](#post-storesstoreidinvites)                   | 201 `{ invite: InviteDto, token: string }`                     |
-| DELETE | `/stores/:storeId/invites/:inviteId`                  | user + `team.manageStaff`                | path: `inviteId`                                                           | 204, no body                                                   |
-| DELETE | `/stores/:storeId/members/:membershipId`              | user + `team.manageStaff`                | path: `membershipId`                                                       | 204, no body                                                   |
-| DELETE | `/stores/:storeId/membership`                         | user + `team.leave`                      | none                                                                       | 204, no body                                                   |
-| POST   | `/me/invites/accept`                                  | user                                     | body: [`acceptInviteSchema`](#post-meinvitesaccept)                        | 200 `{ membership: { id, role, store: { id, slug, name } } }`  |
-| POST   | `/me/brand-invites/accept`                            | user                                     | body: [`acceptInviteSchema`](#post-mebrand-invitesaccept)                  | 200 `{ brand: { id, name, slug } }`                            |
-| GET    | `/admin/settings`                                     | user + ADMIN                             | none                                                                       | 200 `{ settings: SiteSettingsDto }`                            |
-| PATCH  | `/admin/settings`                                     | user + ADMIN                             | body: [`updateSettingsSchema`](#patch-adminsettings)                       | 200 `{ settings: SiteSettingsDto }`                            |
-| GET    | `/stores/:storeId/audit`                              | user + `audit.store`                     | query: [`auditQuerySchema`](#get-storesstoreidaudit)                       | 200 `AuditPageDto`                                             |
-| GET    | `/admin/audit`                                        | user + ADMIN                             | query: [`auditQuerySchema`](#get-adminaudit)                               | 200 `AuditPageDto`                                             |
-| PATCH  | `/admin/flags/:key`                                   | user + ADMIN                             | path: `key`; body: [`updateFlagSchema`](#patch-adminflagskey)              | 200 `{ flag: FeatureFlagDto }`                                 |
-| GET    | `/admin/brands`                                       | user + ADMIN                             | none                                                                       | 200 `{ brands: AdminBrandDto[] }`                              |
-| POST   | `/admin/brands`                                       | user + ADMIN                             | body: [`createBrandSchema`](#post-adminbrands)                             | 201 `{ brand: AdminBrandDto }`                                 |
-| POST   | `/admin/brands/:brandId/invites`                      | user + ADMIN                             | body: [`createBrandInviteSchema`](#post-adminbrandsbrandidinvites)         | 201 `{ invite: BrandInviteDto, token: string }`                |
-| DELETE | `/admin/brands/:brandId/invites/:inviteId`            | user + ADMIN                             | path: `brandId`, `inviteId`                                                | 204, no body                                                   |
-| GET    | `/fake-gateway/:gatewayOrderId`                       | none; only while `PAYMENT_PROVIDER=fake` | path: `gatewayOrderId` (uuid)                                              | 200 HTML: the fake payment page                                |
-| POST   | `/fake-gateway/:gatewayOrderId/:outcome`              | none; only while `PAYMENT_PROVIDER=fake` | path: `outcome` is `pay`, `fail` or `pending`                              | 303 to the order's return URL                                  |
+| Method | Path                                                  | Auth                                     | Request                                                                      | Success                                                        |
+| ------ | ----------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| GET    | `/health`                                             | none                                     | none                                                                         | 200 `{ ok: true, version, commit }`                            |
+| GET    | `/ready`                                              | none                                     | none                                                                         | 200 `{ ready: true }` or 503 `{ ready: false }`                |
+| GET    | `/config`                                             | none                                     | none                                                                         | 200 `ConfigDto`                                                |
+| POST   | `/client-errors`                                      | none                                     | body: [`clientErrorsSchema`](#post-client-errors)                            | 204, no body                                                   |
+| POST   | `/auth/register`                                      | none                                     | body: [`registerSchema`](#post-authregister)                                 | 201 `{ user: UserDto }`                                        |
+| GET    | `/auth/me`                                            | user                                     | none                                                                         | 200 `{ user: UserDto }`                                        |
+| GET    | `/stores`                                             | none                                     | query `area?`                                                                | 200 `{ stores: StoreSummaryDto[] }`                            |
+| GET    | `/stores/:storeRef`                                   | none                                     | none                                                                         | 200 `{ store: StoreDto }`                                      |
+| GET    | `/stores/:storeRef/menu`                              | none                                     | none                                                                         | 200 `MenuResponse`                                             |
+| POST   | `/orders`                                             | user                                     | body: [`createOrderSchema`](#post-orders)                                    | 201 `{ order: OrderDto }`                                      |
+| GET    | `/orders`                                             | user                                     | query: [`listOrdersQuerySchema`](#get-orders)                                | 200 `{ orders: OrderDto[] }`                                   |
+| GET    | `/orders/:id`                                         | user                                     | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
+| GET    | `/stores/:storeId/orders`                             | user + `orders.view`                     | query: [`listOrdersQuerySchema`](#get-storesstoreidorders)                   | 200 `{ orders: OrderDto[] }`                                   |
+| PATCH  | `/stores/:storeId/orders/:orderId/status`             | user + `orders.transition`               | body: [`updateOrderStatusSchema`](#patch-storesstoreidordersorderidstatus)   | 200 `{ order: OrderDto }`                                      |
+| GET    | `/stores/:storeId/menu-items`                         | user + `menu.edit`                       | none                                                                         | 200 `{ items: ManagedMenuItemDto[] }`                          |
+| POST   | `/stores/:storeId/menu-items`                         | user + `menu.edit`                       | body: [`createMenuItemSchema`](#post-storesstoreidmenu-items)                | 201 `{ item: ManagedMenuItemDto }`                             |
+| PATCH  | `/stores/:storeId/menu-items/:itemId`                 | user + `menu.edit`                       | body: [`updateMenuItemSchema`](#patch-storesstoreidmenu-itemsitemid)         | 200 `{ item: ManagedMenuItemDto }`                             |
+| DELETE | `/stores/:storeId/menu-items/:itemId`                 | user + `menu.edit`                       | path: `itemId`                                                               | 204                                                            |
+| POST   | `/stores/:storeId/menu-items/bulk`                    | user + `menu.edit`                       | body: [`bulkAvailabilitySchema`](#post-storesstoreidmenu-itemsbulk)          | 200 `{ updated: number }`                                      |
+| PUT    | `/stores/:storeId/menu-items/order`                   | user + `menu.edit`                       | body: [`reorderMenuSchema`](#put-storesstoreidmenu-itemsorder)               | 204                                                            |
+| GET    | `/stores/:storeId/modifier-groups`                    | user + `menu.edit`                       | none                                                                         | 200 `{ groups: ModifierGroupDto[], itemGroupIds }`             |
+| POST   | `/stores/:storeId/modifier-groups`                    | user + `menu.edit`                       | body: [`saveModifierGroupSchema`](#modifier-groups-p32)                      | 201 `{ group: ModifierGroupDto }`                              |
+| PATCH  | `/stores/:storeId/modifier-groups/:groupId`           | user + `menu.edit`                       | body: [`saveModifierGroupSchema`](#modifier-groups-p32)                      | 200 `{ group: ModifierGroupDto }`                              |
+| DELETE | `/stores/:storeId/modifier-groups/:groupId`           | user + `menu.edit`                       | path: `groupId`                                                              | 204                                                            |
+| PUT    | `/stores/:storeId/menu-items/:itemId/modifier-groups` | user + `menu.edit`                       | body: [`setItemModifierGroupsSchema`](#modifier-groups-p32)                  | 200 `{ groupIds }`                                             |
+| PATCH  | `/stores/:storeId/menu-items/:itemId/stock`           | user + `stock.update`                    | body: [`adjustStockSchema`](#patch-storesstoreidmenu-itemsitemidstock)       | 200 `{ stockQuantity }`                                        |
+| GET    | `/stores/:storeId/stock`                              | user + `stock.update`                    | none                                                                         | 200 `{ items: ManagedMenuItemDto[], lowStockThreshold }`       |
+| GET    | `/stores/:storeId/stock-movements`                    | user + `stock.update`                    | query `itemId?`                                                              | 200 `{ movements: StockMovementDto[] }`                        |
+| POST   | `/stores/:storeId/media/uploads`                      | user + `menu.edit`                       | body: [`createUploadSchema`](#photo-uploads)                                 | 201 `{ uploadId, upload: { method, url, fields?, headers? } }` |
+| PUT    | `/stores/:storeId/media/uploads/:uploadId/file`       | user + `menu.edit`, local mode only      | the raw bytes (at most 8 MB)                                                 | 204                                                            |
+| POST   | `/stores/:storeId/media/uploads/:uploadId/complete`   | user + `menu.edit`                       | none                                                                         | 200 `{ upload: MediaUploadDto }`                               |
+| GET    | `/stores/:storeId/media/uploads/:uploadId`            | user + `menu.edit`                       | none                                                                         | 200 `{ upload: MediaUploadDto }`                               |
+| PUT    | `/stores/:storeId/cancellation-policy`                | user + `policy.edit`                     | body: [`setCancellationPolicySchema`](#put-storesstoreidcancellation-policy) | 200 `{ cancellationPolicy }`                                   |
+| PUT    | `/stores/:storeId/hours`                              | user + `hours.edit`                      | body: [`setStoreHoursSchema`](#put-storesstoreidhours)                       | 200 `StoreScheduleResponse`                                    |
+| POST   | `/stores/:storeId/schedule-exceptions`                | user + `hours.edit`                      | body: [`createExceptionSchema`](#post-storesstoreidschedule-exceptions)      | 201 `{ exception: ScheduleExceptionDto }`                      |
+| DELETE | `/stores/:storeId/schedule-exceptions/:exceptionId`   | user + `hours.edit`                      | path: `exceptionId`                                                          | 204                                                            |
+| GET    | `/brands/mine`                                        | user                                     | none                                                                         | 200 `{ brands: MyBrandDto[] }`                                 |
+| POST   | `/brands/:brandId/template/push`                      | user, owner of the brand                 | body: [`pushTemplateSchema`](#post-brandsbrandidtemplatepush)                | 200 `{ updated: number }`                                      |
+| POST   | `/brands/:brandId/stores`                             | user, owner of the brand                 | body: [`createStoreSchema`](#post-brandsbrandidstores)                       | 201 `{ store: ManagedStoreDto }`                               |
+| GET    | `/stores/:storeId/manage`                             | user + `store.profile`                   | none                                                                         | 200 `ManageStoreResponseDto`                                   |
+| GET    | `/stores/:storeId/manage/hours`                       | user + `hours.edit`                      | none                                                                         | 200 `StoreScheduleResponse`                                    |
+| PATCH  | `/stores/:storeId/profile`                            | user + `store.profile`                   | body: [`updateStoreProfileSchema`](#patch-storesstoreidprofile)              | 200 `{ store: ManagedStoreDto }`                               |
+| POST   | `/stores/:storeId/publish`                            | user + `store.publish`                   | none                                                                         | 200 `{ store: ManagedStoreDto }`                               |
+| POST   | `/stores/:storeId/unpublish`                          | user + `store.publish`                   | none                                                                         | 200 `{ store: ManagedStoreDto }`                               |
+| GET    | `/stores/:storeId/members`                            | user + `team.manageStaff`                | none                                                                         | 200 `{ members: MemberDto[], invites: InviteDto[] }`           |
+| POST   | `/stores/:storeId/invites`                            | user + `team.manageStaff`                | body: [`createInviteSchema`](#post-storesstoreidinvites)                     | 201 `{ invite: InviteDto, token: string }`                     |
+| DELETE | `/stores/:storeId/invites/:inviteId`                  | user + `team.manageStaff`                | path: `inviteId`                                                             | 204, no body                                                   |
+| DELETE | `/stores/:storeId/members/:membershipId`              | user + `team.manageStaff`                | path: `membershipId`                                                         | 204, no body                                                   |
+| DELETE | `/stores/:storeId/membership`                         | user + `team.leave`                      | none                                                                         | 204, no body                                                   |
+| POST   | `/me/invites/accept`                                  | user                                     | body: [`acceptInviteSchema`](#post-meinvitesaccept)                          | 200 `{ membership: { id, role, store: { id, slug, name } } }`  |
+| POST   | `/me/brand-invites/accept`                            | user                                     | body: [`acceptInviteSchema`](#post-mebrand-invitesaccept)                    | 200 `{ brand: { id, name, slug } }`                            |
+| GET    | `/admin/settings`                                     | user + ADMIN                             | none                                                                         | 200 `{ settings: SiteSettingsDto }`                            |
+| PATCH  | `/admin/settings`                                     | user + ADMIN                             | body: [`updateSettingsSchema`](#patch-adminsettings)                         | 200 `{ settings: SiteSettingsDto }`                            |
+| GET    | `/stores/:storeId/audit`                              | user + `audit.store`                     | query: [`auditQuerySchema`](#get-storesstoreidaudit)                         | 200 `AuditPageDto`                                             |
+| GET    | `/admin/audit`                                        | user + ADMIN                             | query: [`auditQuerySchema`](#get-adminaudit)                                 | 200 `AuditPageDto`                                             |
+| PATCH  | `/admin/flags/:key`                                   | user + ADMIN                             | path: `key`; body: [`updateFlagSchema`](#patch-adminflagskey)                | 200 `{ flag: FeatureFlagDto }`                                 |
+| GET    | `/admin/brands`                                       | user + ADMIN                             | none                                                                         | 200 `{ brands: AdminBrandDto[] }`                              |
+| POST   | `/admin/brands`                                       | user + ADMIN                             | body: [`createBrandSchema`](#post-adminbrands)                               | 201 `{ brand: AdminBrandDto }`                                 |
+| POST   | `/admin/brands/:brandId/invites`                      | user + ADMIN                             | body: [`createBrandInviteSchema`](#post-adminbrandsbrandidinvites)           | 201 `{ invite: BrandInviteDto, token: string }`                |
+| DELETE | `/admin/brands/:brandId/invites/:inviteId`            | user + ADMIN                             | path: `brandId`, `inviteId`                                                  | 204, no body                                                   |
+| GET    | `/fake-gateway/:gatewayOrderId`                       | none; only while `PAYMENT_PROVIDER=fake` | path: `gatewayOrderId` (uuid)                                                | 200 HTML: the fake payment page                                |
+| POST   | `/fake-gateway/:gatewayOrderId/:outcome`              | none; only while `PAYMENT_PROVIDER=fake` | path: `outcome` is `pay`, `fail` or `pending`                                | 303 to the order's return URL                                  |
 
 `orderRouter.use(requireAuth)` runs before any `/orders` route matches. So any path under `/api/orders`, including
 one that matches no route, returns 401 without a valid token. `adminRouter.use(requireAuth, requireAdmin)` does the
@@ -137,8 +138,9 @@ database outage never restarts a healthy container.
 
 Code: `server/src/services/config.service.ts`. Public (no token), registered before the [client version
 gate](#client-version-gate) so an outdated client can still read the minimum it must reach. Derived from the cached
-site settings (no cache key of its own, so an admin's `PATCH /admin/settings` reaches it at once through
-`invalidate('site_settings')`), the cached feature flags (a flip reaches it through `invalidate('feature_flags')`) and
+site settings (no cache key of its own, so an admin's `PATCH /admin/settings` reaches it at once: the save clears
+every cached read, since the cached store and menu payloads carry the cancellation policy's refunds under
+`maxCancellationFeePercent`), the cached feature flags (a flip reaches it through `invalidate('feature_flags')`) and
 `SESSION_IDLE_DAYS`. `ConfigDto`:
 
 ```json
@@ -612,6 +614,23 @@ changes, of one item with `?itemId=`, newest first: `{ movements: [{ id, menuIte
 actor: { id, name } | null, createdAt }] }`. `delta` is null when tracking started or stopped. Sales and cancels are
 not movements: an order's lines carry what they reserved.
 
+### PUT /stores/:storeId/cancellation-policy
+
+Code: `requireAuth` → `requireStore('policy.edit')` (MANAGER, OWNER; the owner also at the brand template) →
+`writeLimiter` → `validate(setCancellationPolicySchema)` → `store.controller.setCancellationPolicy` →
+`policy.service.setCancellationPolicy` → `set_cancellation_policy` RPC. The rules and guardrails are
+[PAYMENTS.md](PAYMENTS.md#cancellation-policies).
+
+Body `{ template: 'FLEXIBLE' | 'STANDARD' | 'STRICT' }` or `{ template: 'CUSTOM', rules: [{ stage, withinMinutesOfPayment?,
+customerMayCancel, refundPercent }] }` (strict objects): custom rules name only `PLACED` and `PREPARING`, 2 to 8 of
+them, a window of 1–1440 minutes, a whole percent 0–100. Rules that break a guardrail (a fee above the site maximum, a
+refund that grows as the order moves on, a stage without a last rule, more than 3 windows a stage) are 400
+`VALIDATION_ERROR` naming each problem, and nothing is saved. 200 `{ cancellationPolicy }` (`CancellationPolicyDto`,
+below): the new version, as customers now see it. Saving the active policy again is 200 with the same version and
+writes no row, no audit row and no event; a change writes the next version, one `cancellation_policy.changed` audit
+row and one `policy.changed` event, and drops `store:<id>`, `stores:list` and the store's menus, so the next store
+and menu read show it.
+
 ### PUT /stores/:storeId/hours
 
 Code: `requireAuth` → `requireStore('hours.edit')` → `writeLimiter` → `validate(setStoreHoursSchema)` →
@@ -844,6 +863,7 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | `maxLinesPerOrder`                                | number | whole number, 1–100 ("Items per order must be …")                                                    |
 | `orderPollMs`, `ordersPollMs`, `staffBoardPollMs` | number | whole number, 2000–60000 ("Order page refresh / Order list refresh / Staff board refresh must be …") |
 | `clientErrorSamplePercent`                        | number | whole number, 0–100 ("Error reporting sample must be …")                                             |
+| `maxCancellationFeePercent`                       | number | whole number, 0–100 ("Maximum cancellation fee must be …")                                           |
 | `minClientVersion`                                | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                   |
 
 - An out-of-range or non-integer value is 400 `VALIDATION_ERROR` ("Customer order history limit must be at least
@@ -1073,6 +1093,7 @@ nothing changes for clients. A new money field carries paise and says so in its 
 | `ordersPollMs`              | number            | 2000–60000, default 8000; the customer's order list poll interval (ms)                     |
 | `staffBoardPollMs`          | number            | 2000–60000, default 4000; the staff board poll interval (ms)                               |
 | `clientErrorSamplePercent`  | number            | 0–100, default 100; the share of page loads that report their errors                       |
+| `maxCancellationFeePercent` | number            | 0–100, default 50; the most a cancellation policy may keep                                 |
 | `minClientVersion`          | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate)) |
 | `updatedAt`                 | string (ISO 8601) | set whenever a setting is saved                                                            |
 
@@ -1098,6 +1119,11 @@ fields of `StoreDto` a store picker needs (client: `StoreSummary`).
 | `openLabel`          | string \| null                                                      |
 | `prepTimeMinMinutes` | number                                                              |
 | `prepTimeMaxMinutes` | number                                                              |
+| `cancellationPolicy` | `CancellationPolicyDto`                                             |
+
+`CancellationPolicyDto` (P5 PR 04): `{ version, template, summary, rules }`. `version` 0 is the default (`STANDARD`)
+of a store that never saved one; `summary` is the generated sentence; `rules` are every stage's, the two fixed ones
+included. Both are under the site's maximum fee of the moment ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)).
 
 `MenuItemDto`
 

@@ -515,3 +515,5 @@ The LCP element on both routes is `cafe-cover-400.jpg` in both builds. The repor
 no measurable cost to first paint or to the first interaction.
 
 No remaining HIGH or MEDIUM performance finding.
+
+| 2026-11-30 | feat/p5-04-cancellation-policies + uncommitted | Partial run (payload, plan, cache, bundle; no Web Vitals): initial JS 122.0 KB gzip (21 chunks); `/stores/:ref` 590 B gzip (+218 B), `/stores/:ref/menu` 1,184 B gzip (+214 B), 304 = 0 B; policy embed 0.05 ms, cached reads p50 1.5 ms; polling unchanged. |

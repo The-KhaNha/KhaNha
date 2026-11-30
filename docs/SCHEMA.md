@@ -62,6 +62,7 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20261123074956_live_store_keeps_hours.sql`            | `set_store_hours` refuses an empty week at an `ACTIVE` store (`STORE_NOT_READY`, `missing: ['hours']`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `20261128204647_order_status_v2_values.sql`            | adds `order_status` values `PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED`, on their own (Postgres will not use a new value in the transaction that adds it); nothing writes them yet (P5 PR 02)                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `20261130091824_ledger.sql`                            | adds `ledger_account_type`, the append-only `ledger_accounts`, `ledger_transactions`, `ledger_entries` (read-only to `service_role`; `ledger_append_only()` and four triggers), `post_journal()` (the only writer), `ledger_balances` (view), `ledger_integrity()` and `database_environment`; `reset_demo_orders()` now wipes the ledger and refuses an unmarked database (P5 PR 03)                                                                                                                                                                                                                                                  |
+| `20261130143724_cancellation_policies.sql`             | adds `cancellation_policies` (versions per store, one active; read-only to `service_role`; `cancellation_policies_keep_versions()`, audited on insert), `site_settings.max_cancellation_fee_percent` and `set_cancellation_policy()` (the only writer); `create_store_from_template` (same signature) gives a new branch its template's active policy, and makes the template before reading it (a brand with no template no longer fails) (P5 PR 04)                                                                                                                                                                                  |
 | `20261113183803_bundled_photos.sql`                    | adds `bundled_photo_refs()`, `bundled_photo_row_count()` and `move_bundled_photo()` (`service_role` only): the bundled photos' move to the media store (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `20261113174022_media_sweep.sql`                       | subscribes `media.sweep` to `q_media`, adds `media_upload_shown()` and `media_sweep_candidates()` (`service_role` only), the partial index `order_items_media_image_idx` and the nightly `media-sweep` schedule (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `20261114092236_modifier_editing.sql`                  | `save_modifier_group()`, `archive_modifier_group()`, `set_item_modifier_groups()` (`service_role` only): the modifier editor (P3.2, PR 14)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -295,8 +296,11 @@ existing brand; the seed runs it after a brand's first store.
 (same kind) inserts a `DRAFT` store with the template's settings, prep times, timezone, tagline, description and
 photo, copies the template's unarchived items with `template_item_id` set and their modifier groups
 (`copy_template_modifiers`), and emits `store.created`
-(`{ brandId, templateStoreId }`). A taken slug fails the whole call (`23505`), leaving nothing behind. The seed opens
-each brand's later branches with it.
+(`{ brandId, templateStoreId }`). It then gives the branch the template's active cancellation policy through
+`set_cancellation_policy` (audited, `policy.changed`); a template with none leaves the branch on the default. It makes
+the template first (`ensure_brand_template`) and reads it in a later statement, so a brand with no template yet gets
+one. A taken slug fails the whole call (`23505`), leaving nothing behind. The seed opens each brand's later branches
+with it.
 
 `create_brand(p_name, p_slug, p_actor, p_request_id) returns uuid` (plpgsql, invoker, `service_role` only;
 `20261122083701_brand_invites.sql`, P7.4a) inserts an `ACTIVE` brand with no owner, runs `ensure_brand_template` on it
@@ -539,18 +543,19 @@ the table at one row (the migration seeds it with `insert ... values (true)`). E
 (`order.service.listOrders`) and by the public `GET /api/config` (`config.service`), which carries the poll intervals,
 the minimum client version and `client_error_sample_percent` to anonymous clients: never add a private column here.
 
-| Column                         | Type        | Null | Default   | Constraints                                                                                                                                                                 |
-| ------------------------------ | ----------- | ---- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                           | boolean     | no   | `true`    | primary key; `check (id)` — only `true` can ever be stored                                                                                                                  |
-| `customer_order_history_limit` | integer     | no   | `20`      | `check (customer_order_history_limit between 1 and 200)`                                                                                                                    |
-| `min_client_version`           | text        | no   | `'0.0.0'` | `check (min_client_version ~ '^\d+\.\d+\.\d+$')`; the oldest client the API serves (older: 426 `CLIENT_OUTDATED`); added by `20260927222002_min_client_version.sql`         |
-| `max_lines_per_order`          | integer     | no   | `30`      | `check (max_lines_per_order between 1 and 100)`; most lines one order may have; added by `20260928180445_site_settings_config.sql`                                          |
-| `order_poll_ms`                | integer     | no   | `4000`    | `check (order_poll_ms between 2000 and 60000)`; how often an open order's page polls                                                                                        |
-| `orders_poll_ms`               | integer     | no   | `8000`    | `check (orders_poll_ms between 2000 and 60000)`; how often the customer's order list polls                                                                                  |
-| `staff_board_poll_ms`          | integer     | no   | `4000`    | `check (staff_board_poll_ms between 2000 and 60000)`; how often the staff board polls                                                                                       |
-| `client_error_sample_percent`  | integer     | no   | `100`     | `check (client_error_sample_percent between 0 and 100)`; the share of page loads whose errors the client reports; added by `20261102183749_client_error_sample_percent.sql` |
-| `updated_at`                   | timestamptz | no   | `now()`   | set on every update by `site_settings_set_updated_at`                                                                                                                       |
-| `updated_by`                   | uuid        | yes  |           | references `profiles (id)` on delete **set null** — never cascade: deleting the admin who last saved must never delete the settings row                                     |
+| Column                         | Type        | Null | Default   | Constraints                                                                                                                                                                                                      |
+| ------------------------------ | ----------- | ---- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                           | boolean     | no   | `true`    | primary key; `check (id)` — only `true` can ever be stored                                                                                                                                                       |
+| `customer_order_history_limit` | integer     | no   | `20`      | `check (customer_order_history_limit between 1 and 200)`                                                                                                                                                         |
+| `min_client_version`           | text        | no   | `'0.0.0'` | `check (min_client_version ~ '^\d+\.\d+\.\d+$')`; the oldest client the API serves (older: 426 `CLIENT_OUTDATED`); added by `20260927222002_min_client_version.sql`                                              |
+| `max_lines_per_order`          | integer     | no   | `30`      | `check (max_lines_per_order between 1 and 100)`; most lines one order may have; added by `20260928180445_site_settings_config.sql`                                                                               |
+| `order_poll_ms`                | integer     | no   | `4000`    | `check (order_poll_ms between 2000 and 60000)`; how often an open order's page polls                                                                                                                             |
+| `orders_poll_ms`               | integer     | no   | `8000`    | `check (orders_poll_ms between 2000 and 60000)`; how often the customer's order list polls                                                                                                                       |
+| `staff_board_poll_ms`          | integer     | no   | `4000`    | `check (staff_board_poll_ms between 2000 and 60000)`; how often the staff board polls                                                                                                                            |
+| `client_error_sample_percent`  | integer     | no   | `100`     | `check (client_error_sample_percent between 0 and 100)`; the share of page loads whose errors the client reports; added by `20261102183749_client_error_sample_percent.sql`                                      |
+| `max_cancellation_fee_percent` | integer     | no   | `50`      | `check (max_cancellation_fee_percent between 0 and 100)`; the highest fee a cancellation policy may keep ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)); added by `20261130143724_cancellation_policies.sql` |
+| `updated_at`                   | timestamptz | no   | `now()`   | set on every update by `site_settings_set_updated_at`                                                                                                                                                            |
+| `updated_by`                   | uuid        | yes  |           | references `profiles (id)` on delete **set null** — never cascade: deleting the admin who last saved must never delete the settings row                                                                          |
 
 Every column but `id` and `updated_*` is editable. The per-item quantity cap (`MAX_QUANTITY_PER_ITEM = 10` in
 `server/src/schemas/order.schema.ts`) is a fixed constant, not a site setting (see [API.md](API.md#post-orders)).
@@ -728,6 +733,29 @@ as production. RLS on, `select` only for `service_role`, so only the owner write
 `server/supabase/config.toml`; a push to a hosted project never runs it). Staging gets `'staging'` by hand once
 ([DEPLOYMENT.md](DEPLOYMENT.md#seeding)); production never has a row. `reset_demo_orders()` reads it.
 
+### cancellation_policies
+
+A store's cancellation policy, one row per version (`20261130143724_cancellation_policies.sql`, P5 PR 04, P5.8). What
+the rules mean, the templates and the platform's guardrails are in
+[PAYMENTS.md](PAYMENTS.md#cancellation-policies). A store with no row uses `STANDARD` as version 0, decided by the API.
+`set_cancellation_policy()` is the only writer; RLS on, `select` only for `service_role`.
+
+| Column       | Type        | Null | Default             | Notes                                                                                                          |
+| ------------ | ----------- | ---- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `id`         | uuid        | no   | `gen_random_uuid()` | primary key                                                                                                    |
+| `store_id`   | uuid        | no   |                     | references `stores (id)` on delete cascade                                                                     |
+| `version`    | integer     | no   |                     | `check (version > 0)`; `unique (store_id, version)`                                                            |
+| `template`   | text        | no   |                     | `FLEXIBLE`, `STANDARD`, `STRICT` or `CUSTOM`                                                                   |
+| `rules`      | jsonb       | no   |                     | an array of 1 to 20 rules (`{ stage, withinMinutesOfPayment?, customerMayCancel, refundPercent }`)             |
+| `summary`    | text        | no   |                     | 1 to 1000 characters (the longest valid custom policy's sentence runs past 300); the sentence a customer reads |
+| `is_active`  | boolean     | no   | `false`             | at most one active row per store (`cancellation_policies_one_active_idx`)                                      |
+| `created_by` | uuid        | yes  |                     | references `profiles (id)` on delete set null                                                                  |
+| `created_at` | timestamptz | no   | `now()`             |                                                                                                                |
+
+A version is never changed, only retired: `cancellation_policies_keep_versions` refuses any update but `is_active`
+going from true to false and `created_by` being cleared (the `on delete set null` of an account deletion). Checkout
+(P5 PR 05) snapshots the active version onto the order.
+
 ## Indexes
 
 | Index                                   | Columns                                                                                            |
@@ -764,6 +792,9 @@ as production. RLS on, `select` only for `service_role`, so only the owner write
 | `ledger_entries_account_idx`            | `ledger_entries (account_id)`                                                                      |
 | `ledger_entries_transaction_idx`        | `ledger_entries (transaction_id)`                                                                  |
 | unique constraint                       | `ledger_accounts (type, store_id)` (`nulls not distinct`), `ledger_transactions (idempotency_key)` |
+| `cancellation_policies_one_active_idx`  | unique `cancellation_policies (store_id)` where `is_active`, also the active-policy read           |
+| `cancellation_policies_created_by_idx`  | `cancellation_policies (created_by)`, for the set-null on a profile's delete                       |
+| unique constraint                       | `cancellation_policies (store_id, version)`                                                        |
 | unique constraint                       | `fake_gateway_orders (order_id)`, our order id: the fake's idempotency key                         |
 | unique constraint                       | `order_items (order_id, line_number)`                                                              |
 | unique constraint                       | `profiles (email)`, `orders (order_number)`, `store_memberships (user_id, store_id)`               |
@@ -803,6 +834,8 @@ write for one small nightly scan.
 | `audit_log_no_truncate`                                                                  | before truncate on `audit_log`, each statement                                                                                                                                                                                                                 | `audit_log_append_only()`                                                                                                                                                                                 |
 | `ledger_transactions_no_change`, `ledger_entries_no_change`, `ledger_accounts_no_change` | before update or delete on `ledger_transactions` / `ledger_entries` / `ledger_accounts`, each row (`ledger_append_only()`)                                                                                                                                     |
 | `ledger_transactions_no_truncate`, `ledger_entries_no_truncate`                          | before truncate on `ledger_transactions` / `ledger_entries`, each statement; only `reset_demo_orders()` disables them, inside its transaction                                                                                                                  |
+| `cancellation_policies_keep_versions`                                                    | before update on `cancellation_policies`, each row                                                                                                                                                                                                             | `cancellation_policies_keep_versions()`: only retiring the active row and clearing `created_by`                                                                                                           |
+| `cancellation_policies_audit`                                                            | after insert on `cancellation_policies`, each row                                                                                                                                                                                                              | `audit_row_change('cancellation_policy.changed', 'version', 'template', 'rules', 'summary')`                                                                                                              |
 
 ## Functions
 
@@ -858,6 +891,8 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `ledger_append_only()`                     | plpgsql  | invoker  | trigger             | `ledger_*_no_change`, `ledger_*_no_truncate`                                                                  | nobody               |
 | `post_journal(...)`                        | plpgsql  | definer  | uuid                | nothing yet (the money transitions, P5 PR 04 on)                                                              | `service_role`       |
 | `ledger_integrity()`                       | sql      | invoker  | table               | `server/test/api/ledger.test.ts` and the money tests; the reconciler (P5 PR 21)                               | `service_role`       |
+| `cancellation_policies_keep_versions()`    | plpgsql  | invoker  | trigger             | `cancellation_policies_keep_versions`                                                                         | nobody               |
+| `set_cancellation_policy(...)`             | plpgsql  | definer  | integer             | `policy.service.setCancellationPolicy`, `create_store_from_template`                                          | `service_role`       |
 
 ### set_updated_at
 
@@ -1101,6 +1136,17 @@ These codes are SQL codes, not API error codes: no route reads the ledger yet, s
 only) returns one row per broken invariant; no rows is healthy. The money functions' tests call it at their end, and
 the reconciler will run it nightly (P5 PR 21).
 
+### set_cancellation_policy
+
+`set_cancellation_policy(p_store_id uuid, p_template text, p_rules jsonb, p_summary text, p_actor jsonb default null,
+p_request_id text default null) returns integer` (plpgsql, definer, `service_role` only;
+`20261130143724_cancellation_policies.sql`, P5 PR 04) writes the store's next version and makes it the active one,
+retiring the last. It locks the store row (`for no key update`), so two saves never take the same version. A policy
+equal to the active one (template, rules and summary) changes nothing, emits nothing and returns the active version.
+Otherwise the insert leaves one `cancellation_policy.changed` audit row, and it emits `policy.changed` (`store`,
+`{ version }`); it returns the new version. An unknown store raises `NOT_FOUND`. The rules are checked by the API
+(`domain/cancellation.ts` `validateRules`) before they reach it; the table only bounds their size.
+
 | `violation`              | `ref_id`    | Meaning                                                                                                                                                                                                                            |
 | ------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `UNBALANCED_TRANSACTION` | transaction | debits differ from credits, or fewer than two entries; `detail { debitPaise, creditPaise, entries }`                                                                                                                               |
@@ -1235,5 +1281,8 @@ never read (a later SQL edit would carry the last admin's id).
   writer of the ledger, and `ledger_*_no_change` / `ledger_*_no_truncate` refuse even the owner
   (`server/test/api/ledger.test.ts`). Nothing but the owner writes `database_environment`, so the secret key cannot
   mark production as resettable.
+- `cancellation_policies` is `select` only for `service_role` as well: `set_cancellation_policy` (security definer) is
+  its only writer, and `cancellation_policies_keep_versions` refuses even the owner an edit of a version
+  (`server/test/api/cancellation-policy.test.ts`).
 
 What this means for callers is in [PERMISSIONS.md](PERMISSIONS.md#database).

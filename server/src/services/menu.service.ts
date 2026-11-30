@@ -24,6 +24,7 @@ import {
 } from '../utils/serializers';
 import { isEnabled } from './flags.service';
 import { loadItemModifiers } from './modifier.service';
+import { storePolicy } from './policy.service';
 import { getOpenFields } from './schedule.service';
 
 /**
@@ -96,7 +97,7 @@ async function loadMenu(store: StoreWithBrand): Promise<MenuResponse> {
       maxQuantityPerItem: store.max_quantity_per_item,
       lowStockThreshold: store.low_stock_threshold,
     },
-    store: toStoreDto(store, await getOpenFields(store)),
+    store: toStoreDto(store, await getOpenFields(store), await storePolicy(store)),
     popular: items.filter((item) => item.isPopular),
     categories: groupByCategory(items),
     modifierGroups: Object.fromEntries(

@@ -22,6 +22,7 @@ import {
 } from '../schemas/menuItem.schema';
 import { listOrdersQuerySchema, updateOrderStatusSchema } from '../schemas/order.schema';
 import { updateStoreSettingsSchema } from '../schemas/storeSettings.schema';
+import { setCancellationPolicySchema } from '../schemas/cancellationPolicy.schema';
 import {
   storeListQuerySchema,
   storeRefParamsSchema,
@@ -71,6 +72,15 @@ storesRouter.patch(
   writeLimiter,
   validate(updateStoreSettingsSchema),
   store.updateStoreSettings,
+);
+// The cancellation policy (P5.8): a template or custom rules, saved as the store's next version.
+storesRouter.put(
+  '/:storeId/cancellation-policy',
+  requireAuth,
+  requireStore('policy.edit'),
+  writeLimiter,
+  validate(setCancellationPolicySchema),
+  store.setCancellationPolicy,
 );
 // Opening hours (P2.4): the week is replaced whole; exceptions are added and removed one at a time.
 storesRouter.put(

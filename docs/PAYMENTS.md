@@ -141,3 +141,52 @@ asserts it is empty at its end, and the reconciler runs it nightly (P5 PR 21).
 | `UNBALANCED_TRANSACTION` | a transaction whose debits and credits differ, or with fewer than two entries                                                                                                |
 | `NEGATIVE_BALANCE`       | `CUSTOMER_FUNDS` or `REFUNDS_PAYABLE` below zero: more paid out than was ever held                                                                                           |
 | `ORDER_FUNDS_MISMATCH`   | an order with postings holds the wrong amount in `CUSTOMER_FUNDS`: its whole total while `AWAITING_ACCEPTANCE`, `PLACED`, `PREPARING` or `READY`, nothing in any other state |
+
+## Cancellation policies
+
+What a customer gets back when they cancel (P5.8, P5 PR 04). Each store has versions of a policy, one active; a store
+with none uses `STANDARD` as version 0 (decision D15). Checkout snapshots the active version onto the order (PR 05),
+and a cancellation is always judged on that snapshot, never on the store's policy of the day. No route cancels by
+policy yet: the customer's cancel arrives in PR 16.
+
+Code: `server/src/domain/cancellation.ts` (pure: the templates, the guardrails, the sentence, the evaluator),
+`server/src/services/policy.service.ts`, `server/src/schemas/cancellationPolicy.schema.ts`; the table and
+`set_cancellation_policy` are in [SCHEMA.md](SCHEMA.md#cancellation_policies); the route is
+[`PUT /api/stores/:storeId/cancellation-policy`](API.md#put-storesstoreidcancellation-policy).
+
+**Rules.** A policy is a list of rules, each for one stage (`AWAITING_ACCEPTANCE`, `PLACED`, `PREPARING`, `READY`):
+whether the customer may cancel, the refund in whole percent, and optionally `withinMinutesOfPayment`. For the
+order's stage, the first rule that matches wins; a stage ends with a rule without a window, which always matches.
+
+| Template | Before acceptance | Placed                      | Preparing   | Ready      |
+| -------- | ----------------- | --------------------------- | ----------- | ---------- |
+| Flexible | 100%              | 100%                        | no          | no         |
+| Standard | 100%              | 100% within 2 min, then 50% | no          | no         |
+| Strict   | 100%              | no                          | no          | no         |
+| Custom   | 100% (fixed)      | the store's rules           | the store's | no (fixed) |
+
+**Guardrails** no policy can override, checked when a policy is saved (`validateRules`, a 400 naming each problem)
+and again on every evaluation (`evaluateCancellation`), so a bad snapshot still cannot refund wrongly:
+
+- the restaurant's fault refunds 100%: a rejection, an acceptance time-out, missing stock, a breach of the promised
+  time, a store's cancel, a late payment that lost its stock; while the order is live (`AWAITING_ACCEPTANCE` to
+  `READY`) only: a finished order is never cancelled again, not even by the store, so it is never refunded twice
+  (a late payment is refunded by `confirm_payment` itself, not through `evaluateCancellation`);
+- before acceptance the customer may always cancel, for 100%;
+- at `READY` the customer may not cancel (the pickup window applies, PR 18);
+- the fee is never above the site setting `max_cancellation_fee_percent` (default 50,
+  [CONFIGURATION.md](CONFIGURATION.md)). A template above it is lowered to it; a maximum lowered after a policy was
+  saved raises the refunds the store shows and the refunds evaluated alike, so the sentence and the refund agree;
+- a refund never grows as the order moves on: within a stage the windows only shrink it, and a stage's worst outcome
+  is at least the next stage's best.
+
+**The sentence.** `summarise(rules)` writes what the customer reads at checkout, from the rules; a store never types
+it. Flexible: "Before preparing starts: a full refund. No cancellation once preparing starts." Standard: "Before
+preparing starts: a full refund within 2 minutes of paying, then 50% back. No cancellation once preparing starts."
+Strict: "No cancellation once your order is placed."
+
+**Versions.** `set_cancellation_policy` writes the next version and retires the last in one transaction under the
+store's lock, audits it (`cancellation_policy.changed`) and emits `policy.changed`; saving the active policy again
+changes nothing. A version is never edited afterwards. A new branch starts with its brand template's active policy
+as its own version 1 (`create_store_from_template`); there is no push of a policy to existing branches: each store's
+manager or owner sets it there.
