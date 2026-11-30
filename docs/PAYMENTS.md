@@ -165,8 +165,10 @@ order's stage, the first rule that matches wins; a stage ends with a rule withou
 | Strict   | 100%              | no                          | no          | no         |
 | Custom   | 100% (fixed)      | the store's rules           | the store's | no (fixed) |
 
-**Guardrails** no policy can override, checked when a policy is saved (`validateRules`, a 400 naming each problem)
-and again on every evaluation (`evaluateCancellation`), so a bad snapshot still cannot refund wrongly:
+**Guardrails** no policy can override. `validateRules` checks a policy when it is saved (a 400 naming each problem);
+`evaluateCancellation` enforces only the first four below on every evaluation, so a bad snapshot still cannot refund
+wrongly on those. The last one (ordering, a complete fallback, refunds that never grow) is save-time only: the
+evaluator takes the first matching rule and does not recheck it, so a malformed snapshot is not caught there.
 
 - the restaurant's fault refunds 100%: a rejection, an acceptance time-out, missing stock, a breach of the promised
   time, a store's cancel, a late payment that lost its stock; while the order is live (`AWAITING_ACCEPTANCE` to
@@ -177,8 +179,8 @@ and again on every evaluation (`evaluateCancellation`), so a bad snapshot still 
 - the fee is never above the site setting `max_cancellation_fee_percent` (default 50,
   [CONFIGURATION.md](CONFIGURATION.md)). A template above it is lowered to it; a maximum lowered after a policy was
   saved raises the refunds the store shows and the refunds evaluated alike, so the sentence and the refund agree;
-- a refund never grows as the order moves on: within a stage the windows only shrink it, and a stage's worst outcome
-  is at least the next stage's best.
+- save-time only: a refund never grows as the order moves on: within a stage the windows only shrink it, and a stage's
+  worst outcome is at least the next stage's best.
 
 **The sentence.** `summarise(rules)` writes what the customer reads at checkout, from the rules; a store never types
 it. Flexible: "Before preparing starts: a full refund. No cancellation once preparing starts." Standard: "Before
