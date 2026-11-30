@@ -1626,7 +1626,17 @@ export type Database = {
       actor_type: 'USER' | 'WORKER' | 'RECONCILER' | 'WEBHOOK' | 'SCHEDULER' | 'SYSTEM';
       diet_marker: 'VEG' | 'NON_VEG' | 'EGG';
       media_upload_status: 'PENDING' | 'UPLOADED' | 'PROCESSED' | 'FAILED';
-      order_status: 'PLACED' | 'PREPARING' | 'READY' | 'COLLECTED' | 'CANCELLED';
+      order_status:
+        | 'PLACED'
+        | 'PREPARING'
+        | 'READY'
+        | 'COLLECTED'
+        | 'CANCELLED'
+        | 'PENDING_PAYMENT'
+        | 'AWAITING_ACCEPTANCE'
+        | 'REJECTED'
+        | 'EXPIRED'
+        | 'ABANDONED';
       payment_status: 'PENDING' | 'PAID';
       schedule_exception_kind: 'CLOSED' | 'SPECIAL_HOURS';
       stock_reason: 'MANUAL_SET' | 'MANUAL_ADJUST' | 'WASTE';
@@ -1750,7 +1760,18 @@ export const Constants = {
       actor_type: ['USER', 'WORKER', 'RECONCILER', 'WEBHOOK', 'SCHEDULER', 'SYSTEM'],
       diet_marker: ['VEG', 'NON_VEG', 'EGG'],
       media_upload_status: ['PENDING', 'UPLOADED', 'PROCESSED', 'FAILED'],
-      order_status: ['PLACED', 'PREPARING', 'READY', 'COLLECTED', 'CANCELLED'],
+      order_status: [
+        'PLACED',
+        'PREPARING',
+        'READY',
+        'COLLECTED',
+        'CANCELLED',
+        'PENDING_PAYMENT',
+        'AWAITING_ACCEPTANCE',
+        'REJECTED',
+        'EXPIRED',
+        'ABANDONED',
+      ],
       payment_status: ['PENDING', 'PAID'],
       schedule_exception_kind: ['CLOSED', 'SPECIAL_HOURS'],
       stock_reason: ['MANUAL_SET', 'MANUAL_ADJUST', 'WASTE'],

@@ -1,6 +1,16 @@
 /** ADMIN is the site-wide developer role (/admin), not a restaurant role. */
 export type Role = 'CUSTOMER' | 'STAFF' | 'ADMIN';
-export type OrderStatus = 'PLACED' | 'PREPARING' | 'READY' | 'COLLECTED' | 'CANCELLED';
+export type OrderStatus =
+  | 'PLACED'
+  | 'PREPARING'
+  | 'READY'
+  | 'COLLECTED'
+  | 'CANCELLED'
+  | 'PENDING_PAYMENT'
+  | 'AWAITING_ACCEPTANCE'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'ABANDONED';
 export type PaymentStatus = 'PENDING' | 'PAID';
 export type ActorType = 'USER' | 'WORKER' | 'RECONCILER' | 'WEBHOOK' | 'SCHEDULER' | 'SYSTEM';
 /** A role at one store (P2.2); the brand's owner is not a membership. */

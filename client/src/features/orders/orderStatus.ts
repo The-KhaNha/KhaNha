@@ -1,10 +1,14 @@
 import {
   ChefHat,
   CircleCheck,
+  CircleSlash,
   CircleX,
+  Hourglass,
   LoaderCircle,
   PackageCheck,
   ReceiptText,
+  TimerOff,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import type { Order, OrderStatus } from '../../types/api';
@@ -12,7 +16,20 @@ import type { Order, OrderStatus } from '../../types/api';
 /** The happy path, in order. CANCELLED sits outside the flow. */
 export const ORDER_STEPS: readonly OrderStatus[] = ['PLACED', 'PREPARING', 'READY', 'COLLECTED'];
 
-export const TERMINAL_STATUSES: readonly OrderStatus[] = ['COLLECTED', 'CANCELLED'];
+/**
+ * Nothing left for the customer to wait for, so polling stops. An expired order may still be collected late and an
+ * abandoned one paid late; the PRs that write those states (P5 PRs 12, 19) decide whether their pages keep polling.
+ */
+export const TERMINAL_STATUSES: readonly OrderStatus[] = [
+  'COLLECTED',
+  'CANCELLED',
+  'REJECTED',
+  'EXPIRED',
+  'ABANDONED',
+];
+
+/** Never listed (the server leaves them out): an order not paid yet, or let go unpaid. */
+export const HIDDEN_STATUSES: readonly OrderStatus[] = ['PENDING_PAYMENT', 'ABANDONED'];
 
 export interface StatusMeta {
   /** Short label for badges and staff filters. */
@@ -115,6 +132,78 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
     actionLabel: null,
     canCancel: false,
   },
+  // The payment lifecycle's states (P5). No staff action yet: the PRs that write them add their moves.
+  PENDING_PAYMENT: {
+    label: 'Awaiting payment',
+    customerTitle: 'Waiting for your payment',
+    customerCopy: 'Finish paying in your UPI app. Your items are held for a few minutes.',
+    icon: Wallet,
+    badgeClass: 'bg-gold-50 text-gold-700',
+    fillClass: 'bg-gold-500',
+    onFillClass: 'text-ink',
+    railClass: 'bg-gold-500',
+    pulseColor: 'var(--color-gold-500)',
+    next: null,
+    actionLabel: null,
+    canCancel: false,
+  },
+  AWAITING_ACCEPTANCE: {
+    label: 'Awaiting café',
+    customerTitle: 'Waiting for the café',
+    customerCopy: "You've paid. The café is confirming it can make your order.",
+    icon: Hourglass,
+    badgeClass: 'bg-brand-50 text-brand-700',
+    fillClass: 'bg-brand-500',
+    onFillClass: 'text-white',
+    railClass: 'bg-brand-500',
+    pulseColor: 'var(--color-brand-500)',
+    next: null,
+    actionLabel: null,
+    canCancel: false,
+  },
+  REJECTED: {
+    label: 'Rejected',
+    customerTitle: "The café couldn't take this order",
+    customerCopy: "You'll get a full refund to the account you paid from.",
+    icon: CircleX,
+    badgeClass: 'bg-cancel-50 text-cancel-700',
+    fillClass: 'bg-cancel-500',
+    onFillClass: 'text-white',
+    railClass: 'bg-cancel-500',
+    pulseColor: 'var(--color-cancel-500)',
+    next: null,
+    actionLabel: null,
+    canCancel: false,
+  },
+  EXPIRED: {
+    label: 'Not collected',
+    customerTitle: 'Pickup time is over',
+    customerCopy: "This order wasn't collected in time. Ask at the counter if you're still nearby.",
+    icon: TimerOff,
+    badgeClass: 'bg-surface-2 text-collected-700',
+    fillClass: 'bg-collected-500',
+    onFillClass: 'text-white',
+    railClass: 'bg-collected-500',
+    pulseColor: 'var(--color-collected-500)',
+    next: null,
+    actionLabel: null,
+    canCancel: false,
+  },
+  ABANDONED: {
+    label: 'Not paid',
+    customerTitle: "Payment didn't go through",
+    customerCopy:
+      "We didn't get your payment, so the order wasn't placed. If money left your account, it comes back automatically.",
+    icon: CircleSlash,
+    badgeClass: 'bg-cancel-50 text-cancel-700',
+    fillClass: 'bg-cancel-500',
+    onFillClass: 'text-white',
+    railClass: 'bg-cancel-500',
+    pulseColor: 'var(--color-cancel-500)',
+    next: null,
+    actionLabel: null,
+    canCancel: false,
+  },
 };
 
 /**
@@ -168,20 +257,26 @@ export interface StaffFilter {
 
 export const STAFF_FILTERS: readonly StaffFilter[] = [
   { key: 'ALL', label: 'All', statuses: null },
-  { key: 'NEW', label: 'New', statuses: ['PLACED'] },
+  { key: 'NEW', label: 'New', statuses: ['PLACED', 'AWAITING_ACCEPTANCE'] },
   { key: 'PREPARING', label: 'Preparing', statuses: ['PREPARING'] },
   { key: 'READY', label: 'Ready', statuses: ['READY'] },
-  // Finished orders: collected and cancelled together, so the tab is "Done", not "Collected".
-  { key: 'COLLECTED', label: 'Done', statuses: ['COLLECTED', 'CANCELLED'] },
+  // Finished orders: collected, cancelled, rejected and not collected together, so the tab is "Done".
+  { key: 'COLLECTED', label: 'Done', statuses: ['COLLECTED', 'CANCELLED', 'REJECTED', 'EXPIRED'] },
 ];
 
+/** A hidden status matches no tab, "All" included. */
 export function matchesFilter(status: OrderStatus, filter: StaffFilter): boolean {
+  if (HIDDEN_STATUSES.includes(status)) return false;
   return filter.statuses === null || filter.statuses.includes(status);
 }
 
-/** "Total paid" only when the money actually landed and stayed: paid and not cancelled. */
+/** "Total paid" only when the money actually landed and stayed: paid, and neither cancelled nor rejected. */
 export function amountLabel(order: Pick<Order, 'status' | 'paymentStatus'>): string {
-  return order.paymentStatus === 'PAID' && order.status !== 'CANCELLED' ? 'Total paid' : 'Total';
+  return order.paymentStatus === 'PAID' &&
+    order.status !== 'CANCELLED' &&
+    order.status !== 'REJECTED'
+    ? 'Total paid'
+    : 'Total';
 }
 
 interface TimelineLabel {

@@ -67,6 +67,11 @@ const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   READY: ['COLLECTED'],
   COLLECTED: [],
   CANCELLED: [],
+  PENDING_PAYMENT: [],
+  AWAITING_ACCEPTANCE: [],
+  REJECTED: [],
+  EXPIRED: [],
+  ABANDONED: [],
 };
 
 describe('STATUS_META agrees with the server transitions', () => {
@@ -91,16 +96,18 @@ describe('matchesFilter', () => {
   const ready = filter('READY');
   const completed = filter('COLLECTED');
 
-  it('ALL matches every status', () => {
-    for (const status of [
-      'PLACED',
-      'PREPARING',
-      'READY',
-      'COLLECTED',
-      'CANCELLED',
-    ] as OrderStatus[]) {
-      expect(matchesFilter(status, all)).toBe(true);
+  it('ALL matches every listed status, and no tab matches an unpaid or abandoned order', () => {
+    for (const status of Object.keys(STATUS_META) as OrderStatus[]) {
+      const hidden = status === 'PENDING_PAYMENT' || status === 'ABANDONED';
+      expect(matchesFilter(status, all)).toBe(!hidden);
+      if (hidden) for (const f of STAFF_FILTERS) expect(matchesFilter(status, f)).toBe(false);
     }
+  });
+
+  it('puts an order awaiting the café under New, and rejected and not collected ones under Done', () => {
+    expect(matchesFilter('AWAITING_ACCEPTANCE', newFilter)).toBe(true);
+    expect(matchesFilter('REJECTED', completed)).toBe(true);
+    expect(matchesFilter('EXPIRED', completed)).toBe(true);
   });
 
   it('NEW / PREPARING / READY match only their own status', () => {
@@ -196,5 +203,29 @@ describe('statusMeta', () => {
 
   it('does not treat inherited object keys as statuses', () => {
     expect(statusMeta('toString')).toBe(FALLBACK_STATUS_META);
+  });
+});
+
+describe('the payment states (P5)', () => {
+  const PAYMENT_STATES: OrderStatus[] = [
+    'PENDING_PAYMENT',
+    'AWAITING_ACCEPTANCE',
+    'REJECTED',
+    'EXPIRED',
+    'ABANDONED',
+  ];
+
+  it.each(PAYMENT_STATES)('%s has its own copy, never the "Updating…" fallback', (status) => {
+    expect(statusMeta(status)).toBe(STATUS_META[status]);
+    expect(statusMeta(status).label).not.toBe(FALLBACK_STATUS_META.label);
+    expect(statusMeta(status).customerCopy.length).toBeGreaterThan(0);
+  });
+
+  it('only the unpaid and the awaiting-acceptance orders are still in progress for the customer', () => {
+    expect(PAYMENT_STATES.filter(isActive)).toEqual(['PENDING_PAYMENT', 'AWAITING_ACCEPTANCE']);
+  });
+
+  it('"Total" for a rejected order, even if paid: it is refunded', () => {
+    expect(amountLabel(order({ status: 'REJECTED', paymentStatus: 'PAID' }))).toBe('Total');
   });
 });

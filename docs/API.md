@@ -372,9 +372,12 @@ A new order is `paymentStatus: "PAID"`, `status: "PLACED"`, `estimatedReadyAt = 
 Code: `requireAuth` → `validate(listOrdersQuerySchema, 'query')` → `order.controller.listOrders` →
 `order.service.listOrders`.
 
-Query: `status` (optional), one of `PLACED`, `PREPARING`, `READY`, `COLLECTED`, `CANCELLED`. Anything else is 400
-`VALIDATION_ERROR` "Status must be one of PLACED, PREPARING, READY, COLLECTED, CANCELLED."
+Query: `status` (optional), one of the order statuses: `PLACED`, `PREPARING`, `READY`, `COLLECTED`, `CANCELLED`,
+`PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED` (the last five are P5's; nothing writes them
+yet). Anything else is 400 `VALIDATION_ERROR` "Status must be one of …" naming them all.
 
+- `PENDING_PAYMENT` and `ABANDONED` orders are never listed (`?status=` for one answers an empty list); their owner
+  reads one by id ([GET /orders/:id](#get-ordersid)).
 - Every caller gets their own orders only, newest first (`created_at desc`), capped at the newest
   `customerOrderHistoryLimit` (a `site_settings` row, default 20, read through the 10 s read cache and edited at
   [GET/PATCH /admin/settings](#get-adminsettings)). A store's board is [GET /stores/:storeId/orders](#get-storesstoreidorders).
@@ -395,7 +398,7 @@ Code: `requireAuth` → `order.controller.getOrder` → `order.service.getOrder`
 Code: `requireAuth` → `requireStore('orders.view')` → `validate(listOrdersQuerySchema, 'query')` →
 `order.controller.listStoreOrders` → `order.service.listStoreOrders`.
 
-One store's board: **every active order** (`PLACED`, `PREPARING`, `READY`) across all customers, oldest first up to a safety bound of 500 (`ACTIVE_ORDERS_HARD_MAX`), plus the newest `staffOrderListLimit` finished ones (`COLLECTED`, `CANCELLED`; the store's own setting, default 100), newest first overall; `?status=` as in [GET /orders](#get-orders) (an active status returns all of it, a finished one the newest `staffOrderListLimit`). `requireStore` answers 404 for a store the caller may not know about (unknown, or not `ACTIVE` with
+One store's board: **every active order** (`PLACED`, `PREPARING`, `READY`) across all customers, oldest first up to a safety bound of 500 (`ACTIVE_ORDERS_HARD_MAX`), plus the newest `staffOrderListLimit` finished ones (`COLLECTED`, `CANCELLED`, and from P5 `REJECTED`, `EXPIRED`; `AWAITING_ACCEPTANCE` counts as active; `PENDING_PAYMENT` and `ABANDONED` are never listed; the store's own setting, default 100), newest first overall; `?status=` as in [GET /orders](#get-orders) (an active status returns all of it, a finished one the newest `staffOrderListLimit`). `requireStore` answers 404 for a store the caller may not know about (unknown, or not `ACTIVE` with
 no access there) and 403 `FORBIDDEN` for a visible store where their access does not hold `orders.view`
 ([PERMISSIONS.md](PERMISSIONS.md#store-roles)). A `:storeId` that is not a UUID is 404.
 
@@ -423,9 +426,11 @@ role, and drops `store_settings:<id>`, `store:<id>`, `store` and the store's men
 Code: `requireAuth` → `requireStore('orders.transition')` → `writeLimiter` → `validate(updateOrderStatusSchema)` →
 `order.controller.updateStoreOrderStatus` → `order.service.updateOrderStatus` → `update_order_status` RPC.
 
-Body: `{ status }`, one of the five statuses. `requireStore` answers first (404 or 403, as above). An order of another store is 404 through this store's route, even for a member of both stores. The caller's standing is recorded as the actor's `storeRole` with the event and the audit row.
+Body: `{ status }`, one of the order statuses. `requireStore` answers first (404 or 403, as above). An order of another store is 404 through this store's route, even for a member of both stores. The caller's standing is recorded as the actor's `storeRole` with the event and the audit row.
 
-Allowed transitions (`ALLOWED_TRANSITIONS` in `server/src/services/order.service.ts`, the single source of truth):
+Allowed transitions (`ALLOWED_TRANSITIONS` in `server/src/services/order.service.ts`: the staff moves of `ORDER_MACHINE`,
+`server/src/domain/orderMachine.ts`, among the original five statuses). Every move into or out of a P5 status is 409
+until the PR that writes it adds its route ([ARCHITECTURE.md](ARCHITECTURE.md#84-order-lifecycle)):
 
 | From        | To                       |
 | ----------- | ------------------------ |

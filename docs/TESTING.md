@@ -128,8 +128,8 @@ by a crashed run is detected (its pid is gone) and cleared automatically.
 ## The order state machine
 
 `server/test/api/order-fsm.test.ts` (local only, two stores of its own) tests the order lifecycle and stock as a state
-machine. The states, transitions, guards and invariants are the server's `ALLOWED_TRANSITIONS`
-(`order.service.ts`), `place_order` and `update_order_status`; `client/src/features/orders/orderStatus.test.ts`
+machine. The states, transitions, guards and invariants are the server's `ORDER_MACHINE`
+(`domain/orderMachine.ts`; the staff route's `ALLOWED_TRANSITIONS` in `order.service.ts` is read from it), `place_order` and `update_order_status`; `client/src/features/orders/orderStatus.test.ts`
 holds the staff board's buttons to its own copy of that table, and "the table is the service's" holds
 `ALLOWED_TRANSITIONS` to the suite's `NEXT`. Nothing compares the client copy with the server, so a change to the table
 must update `ALLOWED_TRANSITIONS`, `NEXT` and the client copy together by hand.

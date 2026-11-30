@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Order } from '../../types/api';
 import { StaffOrderCard } from './StaffOrderCard';
+import { STATUS_META } from './orderStatus';
 
 const RLO = '‮';
 const now = new Date().toISOString();
@@ -71,4 +72,18 @@ describe('StaffOrderCard on a long board', () => {
     expect(card.className).toContain('[content-visibility:auto]');
     expect(card.getAttribute('style')).toMatch(/contain-intrinsic-size:\s*auto [\d.]+rem/);
   });
+});
+
+describe('StaffOrderCard on the payment states', () => {
+  // No staff move leaves these states yet (the status route refuses them), so the card offers no button.
+  it.each(['AWAITING_ACCEPTANCE', 'REJECTED', 'EXPIRED'] as const)(
+    '%s shows its label and no action or cancel button',
+    (status) => {
+      render(
+        <StaffOrderCard order={{ ...order, status }} pending={false} onChangeStatus={() => {}} />,
+      );
+      expect(screen.getByText(STATUS_META[status].label)).toBeInTheDocument();
+      expect(screen.queryByRole('button')).toBeNull();
+    },
+  );
 });

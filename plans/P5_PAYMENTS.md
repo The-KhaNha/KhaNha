@@ -293,8 +293,8 @@ Server:
 
 - `server/src/domain/orderMachine.ts` replaces `ALLOWED_TRANSITIONS`: for each move, the source states, the target
   and who may make it (`STAFF`, `CUSTOMER`, `SYSTEM`), from [the diagram](#the-model-p5-builds).
-  `ACTIVE_STATUSES` and `TERMINAL_STATUSES` derive from it; `statusesLeadingTo` and the staff status route read it.
-  Nothing writes a new state yet, so behaviour is unchanged.
+  `ACTIVE_STATUSES` and `TERMINAL_STATUSES` derive from it; `sourcesOf` / `exitsOf` and the staff status route read
+  it. Nothing writes a new state yet, so behaviour is unchanged.
 - the order lists (a store's board, a customer's history) exclude `PENDING_PAYMENT` and `ABANDONED` in the query.
 
 Client: `OrderStatus` and `STATUS_META` gain the five states with their labels and customer copy
