@@ -5,7 +5,7 @@ vi.mock('../services/api', () => ({ ApiError: class ApiError extends Error {} })
 
 const { clearPersistedCache, dropOldCacheVersions, useResource } = await import('./useResource');
 
-const CACHE = 'fp_cache:v2:menu';
+const CACHE = 'fp_cache:v3:menu';
 
 function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -240,11 +240,11 @@ describe('clearPersistedCache', () => {
 
   it('drops every persisted response and nothing else', () => {
     localStorage.setItem(CACHE, '{}');
-    localStorage.setItem('fp_cache:v2:config', '{}');
+    localStorage.setItem('fp_cache:v3:config', '{}');
     localStorage.setItem('fp_cart', '{"lines":[]}');
     clearPersistedCache();
     expect(localStorage.getItem(CACHE)).toBeNull();
-    expect(localStorage.getItem('fp_cache:v2:config')).toBeNull();
+    expect(localStorage.getItem('fp_cache:v3:config')).toBeNull();
     expect(localStorage.getItem('fp_cart')).toBe('{"lines":[]}');
   });
 });

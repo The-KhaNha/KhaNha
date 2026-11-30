@@ -1,3 +1,4 @@
+import { STANDARD_POLICY } from '../test/fixtures';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -182,6 +183,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         openLabel: null,
         prepTimeMinMinutes: 5,
         prepTimeMaxMinutes: 10,
+        cancellationPolicy: STANDARD_POLICY,
       },
       popular: [],
       categories: [{ name: 'Coffee', items: [espresso] }],

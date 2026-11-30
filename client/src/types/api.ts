@@ -57,8 +57,8 @@ export interface Store {
   openLabel: string | null;
   prepTimeMinMinutes: number;
   prepTimeMaxMinutes: number;
-  /** The store's cancellation policy (P5 PR 04); absent from a copy the device cached before the API sent it. */
-  cancellationPolicy?: CancellationPolicy;
+  /** The store's cancellation policy (P5 PR 04); copies cached before it were dropped by the v3 `CACHE_PREFIX`. */
+  cancellationPolicy: CancellationPolicy;
 }
 
 export type PolicyStage = 'AWAITING_ACCEPTANCE' | 'PLACED' | 'PREPARING' | 'READY';
