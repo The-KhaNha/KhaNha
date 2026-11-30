@@ -292,31 +292,15 @@ Merged pull requests are collapsed to a summary and links; their full specificat
 
 ### PR 03 — The ledger (P5.6)
 
-- [ ] Merged (the user merges)
+- [x] Merged
 
-`/before-write`: schema-guard, expected NEW TABLE ×3.
+The double-entry ledger: `ledger_accounts` (the platform's five accounts made by the migration, one
+`VENDOR_PAYABLE` per store), `ledger_transactions`, `ledger_entries`, append-only by trigger; `post_journal` as the
+only writer (balanced, idempotent by key, one store per posting); `ledger_balances` and `ledger_integrity()`. The
+demo reset wipes the ledger and refuses unless `database_environment` marks the database local or staging (#218).
 
-Migration `<ts>_ledger.sql`, the roadmap's three tables as written (`ledger_accounts` with
-`unique nulls not distinct (type, store_id)`, `ledger_transactions` with a unique `idempotency_key`,
-`ledger_entries`), plus:
-
-- `post_journal(p_kind, p_order_id, p_lines jsonb, p_idempotency_key, p_external_ref) returns uuid`: the only
-  writer. It refuses lines whose debits and credits differ, a non-positive amount or an unknown account type
-  (`P0001`), returns the existing transaction for a repeated key, and creates a store's `VENDOR_PAYABLE` account on
-  first use;
-- a trigger that refuses any update or delete of an entry or a transaction;
-- the view `ledger_balances` (per account), and `ledger_integrity() returns setof` violations: an unbalanced
-  transaction, a negative `CUSTOMER_FUNDS` or `REFUNDS_PAYABLE`, an order whose postings do not sum to what its
-  state implies. Tests call it; the reconciler runs it nightly (PR 21).
-
-No route reads the ledger in this PR.
-
-Tests: `test/api/ledger.test.ts`: balanced lines post, unbalanced are refused and leave nothing; a repeated key
-posts once under `Promise.all`; an entry cannot be changed; a `fast-check` property that any sequence of valid
-postings conserves the total.
-
-Docs: `docs/PAYMENTS.md` (accounts, the posting table from the roadmap, the rule that only SQL transitions post),
-`docs/SCHEMA.md`. Intent: `--server minor`.
+Now documented in: [PAYMENTS](../docs/PAYMENTS.md#the-ledger), [SCHEMA](../docs/SCHEMA.md),
+[DEPLOYMENT](../docs/DEPLOYMENT.md#local-and-staging).
 
 ### PR 04 — Cancellation policies: versions, templates, rules (P5.8)
 

@@ -9,6 +9,8 @@ import type { CreateExceptionInput, SetStoreHoursInput } from '../schemas/storeH
 import * as hoursService from '../services/storeHours.service';
 import * as settingsService from '../services/storeSettings.service';
 import * as pauseService from '../services/storePause.service';
+import * as policyService from '../services/policy.service';
+import type { SetCancellationPolicyInput } from '../schemas/cancellationPolicy.schema';
 import type { PauseStoreInput } from '../schemas/storePause.schema';
 import type { BodyHandler } from '../types/http';
 import { toStoreDto, toStoreSettingsDto, type StoreWithBrand } from '../utils/serializers';
@@ -19,7 +21,11 @@ export const listStores: RequestHandler = async (req, res) => {
 };
 
 const storeDto = async (store: StoreWithBrand) =>
-  toStoreDto(store, await scheduleService.getOpenFields(store));
+  toStoreDto(
+    store,
+    await scheduleService.getOpenFields(store),
+    await policyService.storePolicy(store),
+  );
 
 const activeStore = async (ref: string | string[] | undefined) =>
   storeService.getActiveStore(await storeService.resolveStoreRef(String(ref)));
@@ -59,6 +65,18 @@ export const setStoreHours: BodyHandler<SetStoreHoursInput> = async (req, res) =
   const store = currentStore(req);
   await hoursService.setStoreHours(store.id, req.body, requestContext(req));
   res.json(await scheduleService.getStoreSchedule(await storeService.getStoreById(store.id)));
+};
+
+/** PUT /api/stores/:storeId/cancellation-policy, after requireStore('policy.edit'). Answers with the policy customers see. */
+export const setCancellationPolicy: BodyHandler<SetCancellationPolicyInput> = async (req, res) => {
+  const storeId = currentStore(req).id;
+  const policy = await policyService.setCancellationPolicy(storeId, req.body, requestContext(req));
+  // A repeat of the active policy logs the same version again; the audit row and event are written only on a change.
+  req.log.info(
+    { storeId, template: policy.template, version: policy.version },
+    'Cancellation policy saved',
+  );
+  res.json({ cancellationPolicy: policy });
 };
 
 /** POST /api/stores/:storeId/schedule-exceptions, after requireStore('hours.edit'). */

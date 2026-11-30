@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { effectivePolicy } from '../../src/domain/cancellation';
 import {
   isPurchasable,
   toMenuItemDto,
@@ -31,6 +32,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     slug: 'campus-cafe',
     brand_id: 'brand-1',
     brand: { id: 'brand-1', name: 'Campus Cafe', slug: 'campus-cafe' },
+    policies: [],
     status: 'ACTIVE',
     timezone: 'Asia/Kolkata',
     area: 'Main Campus',
@@ -166,9 +168,11 @@ const open = {
   openLabel: null,
 } as const;
 
+const policy = effectivePolicy(null, 50);
+
 describe('toStoreDto', () => {
   it('maps snake_case store fields to camelCase', () => {
-    expect(toStoreDto(store(), open)).toEqual({
+    expect(toStoreDto(store(), open, policy)).toEqual({
       id: 'store-1',
       slug: 'campus-cafe',
       name: 'Campus Cafe',
@@ -181,11 +185,12 @@ describe('toStoreDto', () => {
       ...open,
       prepTimeMinMinutes: 10,
       prepTimeMaxMinutes: 15,
+      cancellationPolicy: policy,
     });
   });
 
   it('passes through a null image', () => {
-    expect(toStoreDto(store({ image_url: null }), open).imageUrl).toBeNull();
+    expect(toStoreDto(store({ image_url: null }), open, policy).imageUrl).toBeNull();
   });
 });
 

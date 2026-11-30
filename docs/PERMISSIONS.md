@@ -78,6 +78,7 @@ it has (so a visible store answers 403), else none. An ADMIN who is also a STAFF
 | `store.pause`         | yes   | yes     | yes   | yes   |
 | `hours.edit`          |       | yes     | yes   |       |
 | `settings.edit`       |       | yes     | yes   |       |
+| `policy.edit`         |       | yes     | yes   |       |
 | `menu.edit`           |       | yes     | yes   |       |
 | `store.profile`       |       | yes     | yes   |       |
 | `store.publish`       |       |         | yes   |       |
@@ -97,6 +98,8 @@ it has (so a visible store answers 403), else none. An ADMIN who is also a STAFF
 
 `store.profile` guards `PATCH /stores/:storeId/profile` ([API.md](API.md#patch-storesstoreidprofile)) and the manage screen's read of the store, `GET /stores/:storeId/manage` (`hours.edit` guards its hours read, `GET /stores/:storeId/manage/hours`); STAFF get 403. `store.publish` guards `POST /stores/:storeId/publish` and `/unpublish` ([API.md](API.md#post-storesstoreidpublish)) and is the OWNER's alone: making a store public or taking it down is the brand's call, so a MANAGER or an ADMIN cannot. `store.profile` is also a template capability (the owner edits the tagline and description new branches copy); `store.publish` is not. A published store cannot have its address cleared (400 on `addressLine`): unpublish first. Opening a branch (`POST /brands/:brandId/stores`) and pushing template items to branches (`POST /brands/:brandId/template/push`) are not store capabilities: the route checks that the brand is in the caller's `ownedBrandIds`, and everyone else, an admin included, gets 404.
 
+`policy.edit` guards `PUT /stores/:storeId/cancellation-policy` ([API.md](API.md#put-storesstoreidcancellation-policy)), the cancellation policy (P5 PR 04): what a customer gets back is a manager's call, like the menu's prices; STAFF and ADMIN get 403. It is a template capability: the owner sets the policy a new branch starts with. The table is written only by `set_cancellation_policy` (`service_role` may only read it).
+
 `hours.edit` guards `PUT /stores/:storeId/hours` and the schedule-exception POST and DELETE ([API.md](API.md#put-storesstoreidhours)); STAFF get 403.
 
 `requireStore(capability)` (`server/src/middleware/auth.ts`, after `requireAuth`) guards a route with `:storeId`:
@@ -105,7 +108,7 @@ it has (so a visible store answers 403), else none. An ADMIN who is also a STAFF
   access to it (a draft store does not exist to outsiders).
 - A store the caller can see but lacks the capability for is 403 `FORBIDDEN`.
 - A brand template (`stores.is_template`, [SCHEMA.md](SCHEMA.md#stores)) is 404 to everyone but the brand's owner,
-  and to the owner too for any capability a copy does not inherit: only `settings.edit`, `menu.edit`, `store.profile` and `audit.store` reach it
+  and to the owner too for any capability a copy does not inherit: only `settings.edit`, `menu.edit`, `store.profile`, `policy.edit` and `audit.store` reach it
   (`canAtTemplate` in `domain/permissions.ts`). A template has no kitchen and no team, so its orders, pause and team
   routes are 404, and no invite to it can be made.
 - It sets `req.store` and `req.storeAccess`; `requestContext` then records `storeRole` in the actor, which the audit row
@@ -326,8 +329,8 @@ flowchart LR
   end
 
   subgraph Postgres["Postgres, public schema"]
-    Tables["ledger_* + ledger_balances + database_environment (select only for service_role),<br/>profiles, brands, stores, store_memberships, store_invites, brand_invites, menu_items,<br/>orders, order_items, site_settings,<br/>domain_events, event_subscriptions, job_failures,<br/>feature_flags, session_activity, fake_gateway_orders, audit_log (service_role: select only)<br/>RLS ON, no policies,<br/>all privileges revoked from anon/authenticated"]
-    Fns["place_order, update_order_status,<br/>reset_demo_orders, post_journal, ledger_integrity, emit_event,<br/>queue_*, purge_domain_events,<br/>fake_gateway_refund, purge_fake_gateway_orders<br/>EXECUTE only for service_role"]
+    Tables["ledger_* + ledger_balances + database_environment + cancellation_policies (select only for service_role),<br/>profiles, brands, stores, store_memberships, store_invites, brand_invites, menu_items,<br/>orders, order_items, site_settings,<br/>domain_events, event_subscriptions, job_failures,<br/>feature_flags, session_activity, fake_gateway_orders, audit_log (service_role: select only)<br/>RLS ON, no policies,<br/>all privileges revoked from anon/authenticated"]
+    Fns["place_order, update_order_status,<br/>reset_demo_orders, post_journal, ledger_integrity, set_cancellation_policy, emit_event,<br/>queue_*, purge_domain_events,<br/>fake_gateway_refund, purge_fake_gateway_orders<br/>EXECUTE only for service_role"]
     Trg["handle_new_user, handle_user_email_change, audit_row_change,<br/>audit_log_append_only, ledger_append_only<br/>security definer, fired by their triggers only"]
   end
 
@@ -351,6 +354,9 @@ flowchart LR
   update, delete or truncate even from the owner. Nothing but the owner writes `database_environment`, so the secret
   key cannot mark production as resettable: `reset_demo_orders()` refuses a database with no row there
   ([SCHEMA.md](SCHEMA.md#ledger-p56), [PAYMENTS.md](PAYMENTS.md#the-ledger)).
+- `cancellation_policies` is `select` only for `service_role`; `set_cancellation_policy` (security definer, `EXECUTE`
+  for `service_role` only) is its one writer. A trigger refuses any change to a saved version but retiring it (and
+  clearing its author when their profile is deleted), even from the owner.
   update or delete, and its own triggers refuse an update, delete or truncate even from the owner. An audited write
   names its actor through a transition function's `p_actor` or the `x-actor` header
   ([SCHEMA.md](SCHEMA.md#audit_row_change)); anything else is recorded as `SYSTEM`. Admins read it through

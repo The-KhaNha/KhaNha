@@ -1,3 +1,4 @@
+import { STANDARD_POLICY } from './test/fixtures';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CARD_GROUP } from './lib/chunked';
@@ -59,6 +60,7 @@ const menu: MenuResponse = {
     openLabel: null,
     prepTimeMinMinutes: 10,
     prepTimeMaxMinutes: 15,
+    cancellationPolicy: STANDARD_POLICY,
   },
   popular: [],
   categories: [

@@ -1,3 +1,4 @@
+import { STANDARD_POLICY } from '../test/fixtures';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,7 @@ const store: Store = {
   openLabel: null,
   prepTimeMinMinutes: 10,
   prepTimeMaxMinutes: 15,
+  cancellationPolicy: STANDARD_POLICY,
 };
 
 describe('StoreCard cover', () => {

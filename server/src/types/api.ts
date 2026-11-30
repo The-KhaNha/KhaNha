@@ -1,4 +1,5 @@
 // Response shapes shared with the client. Keep these in sync with the API contract.
+import type { PolicySnapshot } from '../domain/cancellation';
 import type { OpenStateName } from '../domain/schedule';
 import type { ActorType, OrderStatus, PaymentStatus, Role, StoreRole } from './enums';
 
@@ -40,7 +41,12 @@ export interface StoreDto {
   openLabel: string | null;
   prepTimeMinMinutes: number;
   prepTimeMaxMinutes: number;
+  /** The store's active cancellation policy, under the site's maximum fee; version 0 is the default (P5 PR 04). */
+  cancellationPolicy: CancellationPolicyDto;
 }
+
+/** A cancellation policy as the customer reads it: the generated sentence and the rules it came from. */
+export type CancellationPolicyDto = PolicySnapshot;
 
 /** One row of GET /api/stores: what a store picker shows. */
 export type StoreSummaryDto = Pick<
@@ -263,6 +269,8 @@ export interface SiteSettingsDto {
   staffBoardPollMs: number;
   /** The share of page loads (0–100) whose errors the client reports to POST /api/client-errors. */
   clientErrorSamplePercent: number;
+  /** The highest fee (0–100%) a cancellation policy may keep; every refund is capped at it. */
+  maxCancellationFeePercent: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   updatedAt: string;

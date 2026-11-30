@@ -11,6 +11,7 @@ import type {
   Store,
   User,
 } from '../src/types/api';
+import { STANDARD_POLICY } from '../src/test/fixtures';
 
 // The fixtures and mocks the e2e specs share. Every API call is mocked: the specs check the client alone (layout,
 // hydration, the cart), so they need no backend and run the same on a laptop and in CI.
@@ -31,6 +32,7 @@ export const store: Store = {
   openLabel: null,
   prepTimeMinMinutes: 10,
   prepTimeMaxMinutes: 15,
+  cancellationPolicy: STANDARD_POLICY,
 };
 
 const item = (overrides: Partial<MenuItem>): MenuItem => ({
