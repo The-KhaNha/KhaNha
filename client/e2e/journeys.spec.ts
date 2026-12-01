@@ -20,6 +20,8 @@ const orderAt = (status: OrderStatus): Order => {
     customerPhone: null,
     note: null,
     estimatedReadyAt: now,
+    holdExpiresAt: null,
+    payment: null,
     createdAt: now,
     updatedAt: now,
     store: { id: store.id, name: store.name, slug: store.slug },

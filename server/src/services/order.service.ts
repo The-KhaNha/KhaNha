@@ -94,25 +94,16 @@ interface UpdatedOrder {
   repeated: boolean;
 }
 
+/** What placing an order reads first, in one round trip: everything the checks and the pricing need. */
+type OrderReads = Awaited<ReturnType<typeof readOrderInputs>>;
+
 /**
- * Places a paid order. Prices are read from the database, never from the request:
- * store must be open -> validate items -> price lines (and match any price the customer saw) -> total ->
- * simulated payment -> place_order, which checks the store, availability and prices again under its own locks.
- * A repeated `idempotencyKey` returns the order that key already placed (the fast path below; place_order settles
- * the race of two simultaneous repeats), so a retry after a lost response never charges or reserves twice.
- *
- * place_order reserves the stock and writes the order in ONE transaction, so a refused order (sold out, or a price
- * changed since the charge) leaves no order rows and no stock decrements behind.
+ * The reads createOrder and createCheckout start from. None depends on another, so they go out together: one round
+ * trip to the database instead of one each (test/api/order-reads.test.ts).
  */
-export async function createOrder(
-  user: AuthUser,
-  input: CreateOrderInput,
-  ctx: RequestContext,
-): Promise<PlacedOrder> {
+export async function readOrderInputs(user: AuthUser, input: CreateOrderInput) {
   // Ids that are not UUIDs (e.g. a cart saved before the move to Supabase) cannot exist, so they are not queried.
   const ids = input.items.map((line) => line.menuItemId).filter(isUuid);
-  // None of these reads depends on another, so they go out together: one round trip to the database instead of one
-  // each (test/api/order-reads.test.ts). The checks below still run in the same order.
   const [existing, settings, store, schedule, customerName, menuItems, modifiersOn] =
     await Promise.all([
       input.idempotencyKey
@@ -137,19 +128,19 @@ export async function createOrder(
         .throwOnError()
         .then(({ data }) => data),
       // Options (P3.2) where the store's flag is on, evaluated as the menu evaluates it (the store alone), so checkout
-      // never disagrees with what the menu showed; place_order is told the same answer.
+      // never disagrees with what the menu showed; the database is told the same answer.
       isEnabled('modifiers', { storeId: input.storeId }),
     ]);
+  return { existing, settings, store, schedule, customerName, menuItems, modifiersOn };
+}
 
-  // A replay answers the order the key placed, even at a store that has stopped trading since.
-  if (existing && existing.store_id === store.id && matchesRequest(existing, input))
-    return { order: existing, replayed: true };
-  // A store that is not trading (a draft, suspended, archived) takes no orders and is not there to the public: refused
-  // before any other check, so no answer tells it apart from an unknown id.
-  if (store.status !== 'ACTIVE') throw notFound('Store not found.');
-  // The same key at another store, or for another order, is never a replay.
-  if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
-
+/**
+ * The checks before any stock is touched, then the lines priced from the database: the lines limit, the store open and
+ * not paused, each item on this store's menu, its options, and any price the customer saw. The database checks the
+ * store, availability and prices again under its own locks.
+ */
+export async function priceOrder(reads: OrderReads, input: CreateOrderInput) {
+  const { settings, store, schedule, menuItems, modifiersOn } = reads;
   const maxLines = settings.max_lines_per_order;
   if (input.lineCount > maxLines)
     throw validationError(`An order can have at most ${maxLines} items.`);
@@ -171,14 +162,77 @@ export async function createOrder(
     menuItems.filter((item) => item.store_id === store.id).map((item) => [item.id, item]),
   );
   const modifiers = modifiersOn ? await loadItemModifiers(store.id, [...byId.keys()]) : null;
+  return priceLines(input.items, byId, store.id, store.max_quantity_per_item, modifiers);
+}
 
-  const { lines, totalPaise } = priceLines(
-    input.items,
-    byId,
-    store.id,
-    store.max_quantity_per_item,
-    modifiers,
-  );
+/**
+ * A refusal from place_order or create_checkout as the customer's error: the same answers the checks before it give.
+ * Anything else is returned as it is.
+ */
+export function placementError(err: unknown, store: { name: string; timezone: string }): unknown {
+  // The loser of a race for the last units is told exactly which item and how many are left.
+  const stock = raisedByDatabase(err, 'INSUFFICIENT_STOCK');
+  if (stock)
+    return insufficientStock(String(stock.menuItemId), String(stock.name), Number(stock.available));
+  // The price moved after this request priced it: nothing was placed, and the customer sees the new price.
+  const changed = raisedByDatabase(err, 'PRICE_CHANGED');
+  if (changed)
+    return priceChanged(String(changed.menuItemId), String(changed.name), Number(changed.price));
+  // An option changed between the checks and the database's read (sold out, removed, a group's rule).
+  for (const [code, refuse] of [
+    ['MODIFIER_REQUIRED', modifierRequired],
+    ['MODIFIER_INVALID', modifierInvalid],
+  ] as const) {
+    const refused = raisedByDatabase(err, code);
+    if (refused)
+      return refuse(
+        String(refused.menuItemId),
+        String(refused.name),
+        refused.group ? String(refused.group) : null,
+      );
+  }
+  // Switched off or closed after the checks: the same refusals those checks give.
+  const unavailable = raisedByDatabase(err, 'ITEM_UNAVAILABLE');
+  if (unavailable) return itemUnavailable(String(unavailable.menuItemId), String(unavailable.name));
+  if (raisedByDatabase(err, 'STORE_CLOSED')) return storeClosed(store.name);
+  // Paused or stopped trading while this request ran: the same answers as the checks.
+  const paused = raisedByDatabase(err, 'STORE_PAUSED');
+  if (paused) {
+    const until = paused.pausedUntil ? new Date(String(paused.pausedUntil)) : null;
+    return storePaused(store.name, pausedBack(until, new Date(), store.timezone));
+  }
+  if (raisedByDatabase(err, 'NOT_FOUND')) return notFound('Store not found.');
+  return err;
+}
+
+/**
+ * Places a paid order (the old route, until PR 13). Prices are read from the database, never from the request:
+ * store must be open -> validate items -> price lines (and match any price the customer saw) -> total ->
+ * simulated payment -> place_order, which checks the store, availability and prices again under its own locks.
+ * A repeated `idempotencyKey` returns the order that key already placed (the fast path below; place_order settles
+ * the race of two simultaneous repeats), so a retry after a lost response never charges or reserves twice.
+ *
+ * place_order reserves the stock and writes the order in ONE transaction, so a refused order (sold out, or a price
+ * changed since the charge) leaves no order rows and no stock decrements behind.
+ */
+export async function createOrder(
+  user: AuthUser,
+  input: CreateOrderInput,
+  ctx: RequestContext,
+): Promise<PlacedOrder> {
+  const reads = await readOrderInputs(user, input);
+  const { existing, store, customerName, modifiersOn } = reads;
+
+  // A replay answers the order the key placed, even at a store that has stopped trading since.
+  if (existing && existing.store_id === store.id && matchesRequest(existing, input))
+    return { order: existing, replayed: true };
+  // A store that is not trading (a draft, suspended, archived) takes no orders and is not there to the public: refused
+  // before any other check, so no answer tells it apart from an unknown id.
+  if (store.status !== 'ACTIVE') throw notFound('Store not found.');
+  // The same key at another store, or for another order, is never a replay.
+  if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
+
+  const { lines, totalPaise } = await priceOrder(reads, input);
   // A real gateway would be charged here. With one, a refusal from place_order (sold out, price changed) must refund it.
   const paymentStatus = await simulatePayment(totalPaise);
 
@@ -201,44 +255,7 @@ export async function createOrder(
       })
       .throwOnError());
   } catch (err) {
-    // The loser of a race for the last units is told exactly which item and how many are left.
-    const stock = raisedByDatabase(err, 'INSUFFICIENT_STOCK');
-    if (stock)
-      throw insufficientStock(
-        String(stock.menuItemId),
-        String(stock.name),
-        Number(stock.available),
-      );
-    // The price moved after this request charged for it: nothing was placed, and the customer sees the new price.
-    const changed = raisedByDatabase(err, 'PRICE_CHANGED');
-    if (changed)
-      throw priceChanged(String(changed.menuItemId), String(changed.name), Number(changed.price));
-    // An option changed between the check above and place_order's read (sold out, removed, a group's rule).
-    for (const [code, refuse] of [
-      ['MODIFIER_REQUIRED', modifierRequired],
-      ['MODIFIER_INVALID', modifierInvalid],
-    ] as const) {
-      const refused = raisedByDatabase(err, code);
-      if (refused)
-        throw refuse(
-          String(refused.menuItemId),
-          String(refused.name),
-          refused.group ? String(refused.group) : null,
-        );
-    }
-    // Switched off or closed after the checks above: the same refusals those checks give.
-    const unavailable = raisedByDatabase(err, 'ITEM_UNAVAILABLE');
-    if (unavailable)
-      throw itemUnavailable(String(unavailable.menuItemId), String(unavailable.name));
-    if (raisedByDatabase(err, 'STORE_CLOSED')) throw storeClosed(store.name);
-    // Paused or stopped trading while this request ran: the same answers as the checks above.
-    const paused = raisedByDatabase(err, 'STORE_PAUSED');
-    if (paused) {
-      const until = paused.pausedUntil ? new Date(String(paused.pausedUntil)) : null;
-      throw storePaused(store.name, pausedBack(until, new Date(), store.timezone));
-    }
-    if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Store not found.');
-    throw err;
+    throw placementError(err, store);
   } finally {
     // Placed or refused for stock, the cached menu's stock counts are out of date either way.
     invalidateMenus(store.id);
@@ -262,7 +279,7 @@ function pausedBack(until: Date | null, now: Date, timeZone: string) {
  * Whether a stored order is what this request asks for: the same items and quantities (after merging), and the same
  * pickup details. `customerName` is the resolved name; without it, a request that sent none matches any name.
  */
-function matchesRequest(
+export function matchesRequest(
   order: OrderWithDetails,
   input: CreateOrderInput,
   customerName = input.customerName,

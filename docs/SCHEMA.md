@@ -65,6 +65,7 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20261130143724_cancellation_policies.sql`             | adds `cancellation_policies` (versions per store, one active; read-only to `service_role`; `cancellation_policies_keep_versions()`, audited on insert), `site_settings.max_cancellation_fee_percent` and `set_cancellation_policy()` (the only writer); `create_store_from_template` (same signature) gives a new branch its template's active policy, and makes the template before reading it (a brand with no template no longer fails) (P5 PR 04)                                                                                                                                                                                  |
 | `20261201083916_resolve_job_failure.sql`               | adds `resolve_job_failure(p_id, p_replay)`, the way to close a dead letter, replaying it first when asked (P8 PR 08b)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `20261201094709_checkout_holds.sql`                    | adds `orders.hold_expires_at`, `cancellation_policy_id`, `policy_snapshot`, the check `orders_pending_payment_has_hold`, `orders_cancellation_policy_id_idx`, `orders_hold_expires_at_idx` and `site_settings.hold_ttl_seconds`; `create_checkout()`, `abandon_checkout()`, `expire_holds()`, `run_order_deadlines()` and `purge_cron_history()` (`service_role` only, the last two not callable from the API); `place_order` (same signature, grants kept) becomes a wrapper over `create_checkout`; schedules `order-deadlines` and `purge-cron-history` (P5 PR 05)                                                                  |
+| `20261201115901_payments.sql`                          | adds the `payment_state` enum, `payments` (one per order; RLS on, `select` only for `service_role`; `payments_set_updated_at`) and `attach_payment()` (security definer); `abandon_checkout` refuses to release the key of an order with a payment; `reset_demo_orders()` also truncates `payments` (P5 PR 06)                                                                                                                                                                                                                                                                                                                         |
 | `20261113183803_bundled_photos.sql`                    | adds `bundled_photo_refs()`, `bundled_photo_row_count()` and `move_bundled_photo()` (`service_role` only): the bundled photos' move to the media store (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `20261113174022_media_sweep.sql`                       | subscribes `media.sweep` to `q_media`, adds `media_upload_shown()` and `media_sweep_candidates()` (`service_role` only), the partial index `order_items_media_image_idx` and the nightly `media-sweep` schedule (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `20261114092236_modifier_editing.sql`                  | `save_modifier_group()`, `archive_modifier_group()`, `set_item_modifier_groups()` (`service_role` only): the modifier editor (P3.2, PR 14)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -82,6 +83,7 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `user_role`           | `CUSTOMER`, `STAFF`, `ADMIN`                                                                                                                                                             |
 | `order_status`        | `PLACED`, `PREPARING`, `READY`, `COLLECTED`, `CANCELLED`, `PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED` (the last five are P5's; nothing writes them yet) |
 | `payment_status`      | `PENDING`, `PAID`                                                                                                                                                                        |
+| `payment_state`       | `CREATED`, `PENDING`, `PAID`, `FAILED`, `EXPIRED`, `PARTIALLY_REFUNDED`, `REFUNDED` (a payment's state; only `CREATED` is written so far, by `attach_payment`)                           |
 | `actor_type`          | `USER`, `WORKER`, `RECONCILER`, `WEBHOOK`, `SCHEDULER`, `SYSTEM`                                                                                                                         |
 | `store_status`        | `DRAFT`, `ACTIVE`, `SUSPENDED`, `ARCHIVED`                                                                                                                                               |
 | `store_role`          | `MANAGER`, `STAFF`                                                                                                                                                                       |
@@ -739,6 +741,29 @@ as production. RLS on, `select` only for `service_role`, so only the owner write
 `server/supabase/config.toml`; a push to a hosted project never runs it). Staging gets `'staging'` by hand once
 ([DEPLOYMENT.md](DEPLOYMENT.md#seeding)); production never has a row. `reset_demo_orders()` reads it.
 
+### payments
+
+One payment per order (`20261201115901_payments.sql`, P5 PR 06, P5.3): the provider's order for a checkout, made by the
+API outside any transaction and then attached by `attach_payment`. RLS on, `select` only for `service_role`. Its state
+moves when the provider says so (PR 08 and the webhook inbox, PR 10). No card or VPA data is ever stored
+([PAYMENTS.md](PAYMENTS.md#checkout)).
+
+| Column             | Type            | Null | Default             | Constraints                                                         |
+| ------------------ | --------------- | ---- | ------------------- | ------------------------------------------------------------------- |
+| `id`               | uuid            | no   | `gen_random_uuid()` | primary key                                                         |
+| `order_id`         | uuid            | no   |                     | references `orders (id)`, unique                                    |
+| `provider`         | text            | no   |                     | `check (char_length(provider) between 1 and 40)`                    |
+| `gateway_order_id` | text            | no   |                     | unique; `check (char_length(gateway_order_id) between 1 and 200)`   |
+| `amount_paise`     | bigint          | no   |                     | `check (amount_paise > 0)`                                          |
+| `state`            | `payment_state` | no   | `CREATED`           |                                                                     |
+| `method`           | text            | yes  |                     | `check (char_length(method) <= 40)`: `upi`, `card`, … for analytics |
+| `paid_at`          | timestamptz     | yes  |                     |                                                                     |
+| `refunded_paise`   | bigint          | no   | `0`                 | `check (refunded_paise >= 0)`                                       |
+| `created_at`       | timestamptz     | no   | `now()`             |                                                                     |
+| `updated_at`       | timestamptz     | no   | `now()`             | set on every update by `payments_set_updated_at`                    |
+
+Table check: `refunded_paise <= amount_paise`.
+
 ### cancellation_policies
 
 A store's cancellation policy, one row per version (`20261130143724_cancellation_policies.sql`, P5 PR 04, P5.8). What
@@ -842,6 +867,7 @@ write for one small nightly scan.
 | `audit_log_no_truncate`                                                                  | before truncate on `audit_log`, each statement                                                                                                                                                                                                                 | `audit_log_append_only()`                                                                                                                                                                                 |
 | `ledger_transactions_no_change`, `ledger_entries_no_change`, `ledger_accounts_no_change` | before update or delete on `ledger_transactions` / `ledger_entries` / `ledger_accounts`, each row (`ledger_append_only()`)                                                                                                                                     |
 | `ledger_transactions_no_truncate`, `ledger_entries_no_truncate`                          | before truncate on `ledger_transactions` / `ledger_entries`, each statement; only `reset_demo_orders()` disables them, inside its transaction                                                                                                                  |
+| `payments_set_updated_at`                                                                | before update on `payments`, each row; `set_updated_at()`                                                                                                                                                                                                      |
 | `cancellation_policies_keep_versions`                                                    | before update on `cancellation_policies`, each row                                                                                                                                                                                                             | `cancellation_policies_keep_versions()`: only retiring the active row and clearing `created_by`                                                                                                           |
 | `cancellation_policies_audit`                                                            | after insert on `cancellation_policies`, each row                                                                                                                                                                                                              | `audit_row_change('cancellation_policy.changed', 'version', 'template', 'rules', 'summary')`                                                                                                              |
 
@@ -861,7 +887,8 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `price_order_line(...)`                    | plpgsql  | invoker  | jsonb               | `place_order` (each line)                                                                                     | `service_role`       |
 | `place_order(...)`                         | plpgsql  | invoker  | uuid                | `order.service.createOrder`                                                                                   | `service_role`       |
 | `create_checkout(...)`                     | plpgsql  | invoker  | uuid                | `place_order`; the checkout route (PR 06)                                                                     | `service_role`       |
-| `abandon_checkout(...)`                    | plpgsql  | invoker  | boolean             | `expire_holds`; the checkout routes (PR 06)                                                                   | `service_role`       |
+| `abandon_checkout(...)`                    | plpgsql  | invoker  | boolean             | `expire_holds`; `checkout.service` (`POST /orders/:id/abandon`, a failed provider call)                       | `service_role`       |
+| `attach_payment(...)`                      | plpgsql  | definer  | uuid                | `checkout.service` (`POST /checkout`)                                                                         | `service_role`       |
 | `expire_holds(...)`                        | plpgsql  | invoker  | integer             | `run_order_deadlines`                                                                                         | `service_role`       |
 | `run_order_deadlines()`                    | plpgsql  | invoker  | void                | pg_cron `order-deadlines`                                                                                     | nobody               |
 | `purge_cron_history(...)`                  | sql      | invoker  | integer             | pg_cron `purge-cron-history`                                                                                  | nobody               |
@@ -1099,7 +1126,9 @@ and changes and emits nothing. Any other status raises `INVALID_STATUS_TRANSITIO
   and it is added in full, even past `stockMax` (the cap checks what a person types in `adjust_stock`, not stock
   returning). Each line's `reserved_quantity` then becomes 0, so nothing is returned twice.
 - With `p_release_key`, the order's `idempotency_key` is set to null, so the customer's retry with the same key starts a
-  new checkout. (PR 06 adds a refusal when a payment is attached.)
+  new checkout, unless a payment is attached to the order: then it changes nothing and returns `false` (another request
+  with the same key attached one meanwhile; the order stays payable through its session). The check comes after the
+  status checks and before any stock moves.
 - Emits `order.abandoned` with `{ orderNumber, from, to, reason }`.
 
 ### expire_holds, run_order_deadlines and purge_cron_history
@@ -1181,11 +1210,32 @@ account that accepted it returns the brand and changes nothing.
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NOT_FOUND` | every refusal, with no detail: unknown token, another account's email, expired, revoked, accepted by someone else, a brand that has an owner by now (D4), a platform `ADMIN` account (D6) |
 
+### attach_payment
+
+```sql
+attach_payment(
+  p_order_id uuid, p_provider text, p_gateway_order_id text, p_amount_paise bigint,
+  p_actor jsonb default null, p_request_id text default null
+) returns uuid  -- the payment's id
+```
+
+`security definer` (the API's role may only read `payments`), `EXECUTE` for `service_role` only. Under the order's row
+lock, so it and `abandon_checkout` never interleave: a checkout let go cannot get a payment, and an order with a
+payment is never let go to make way for a retry. Inserts the `payments` row (`CREATED`) and emits `payment.created`
+with `{ orderId, provider }` ([JOBS.md](JOBS.md#order-events)). Idempotent: the same provider and provider order again
+returns the payment already attached. Raises:
+
+| Message            | Detail                     | When                                                                                                                                                                                    |
+| ------------------ | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`        | none                       | no such order                                                                                                                                                                           |
+| `CHECKOUT_EXPIRED` | `{ orderId, orderNumber }` | the order is not `PENDING_PAYMENT` (the hold ran out, or the checkout was let go), or its `hold_expires_at` has passed though the sweep has not abandoned it yet, and it has no payment |
+| plain exception    |                            | the order has another payment already, or `p_amount_paise` is not the order's `total_paise`                                                                                             |
+
 ### reset_demo_orders
 
 `reset_demo_orders()` (plpgsql, definer, `service_role` only; rewritten by `20261130091824_ledger.sql`) refuses
 unless `database_environment` has a row, then truncates `ledger_entries`, `ledger_transactions`, `ledger_accounts`,
-`order_item_modifiers`, `order_items` and `orders` with `restart identity`, and puts the platform's five empty
+`payments`, `order_item_modifiers`, `order_items` and `orders` with `restart identity`, and puts the platform's five empty
 accounts back (see `ledger_accounts`). The next order is #1001 again. The ledger
 goes with the orders because a truncate of `orders` is refused while anything references them. It gets past the two
 ledger truncate guards by disabling `ledger_entries_no_truncate` and `ledger_transactions_no_truncate` inside its own
@@ -1383,6 +1433,8 @@ never read (a later SQL edit would carry the last admin's id).
 - `create_checkout`, `abandon_checkout` and `expire_holds` are `EXECUTE` for `service_role` only. `run_order_deadlines` and
   `purge_cron_history` have no grant at all: the `order-deadlines` and `purge-cron-history` cron jobs run them as the
   migration's role.
+- `payments` is `select` only for `service_role`; `attach_payment` (security definer, `EXECUTE` for `service_role` only) is
+  its only writer (`server/test/api/checkout.test.ts`).
 - `cancellation_policies` is `select` only for `service_role` as well: `set_cancellation_policy` (security definer) is
   its only writer, and `cancellation_policies_keep_versions` refuses even the owner an edit of a version
   (`server/test/api/cancellation-policy.test.ts`).

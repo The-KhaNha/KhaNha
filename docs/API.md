@@ -64,8 +64,10 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | GET    | `/stores/:storeRef`                                   | none                                     | none                                                                         | 200 `{ store: StoreDto }`                                      |
 | GET    | `/stores/:storeRef/menu`                              | none                                     | none                                                                         | 200 `MenuResponse`                                             |
 | POST   | `/orders`                                             | user                                     | body: [`createOrderSchema`](#post-orders)                                    | 201 `{ order: OrderDto }`                                      |
+| POST   | `/checkout`                                           | user                                     | body: [`createCheckoutSchema`](#post-checkout)                               | 201 `CheckoutDto`                                              |
 | GET    | `/orders`                                             | user                                     | query: [`listOrdersQuerySchema`](#get-orders)                                | 200 `{ orders: OrderDto[] }`                                   |
 | GET    | `/orders/:id`                                         | user                                     | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
+| POST   | `/orders/:id/abandon`                                 | user (the owner)                         | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
 | GET    | `/stores/:storeId/orders`                             | user + `orders.view`                     | query: [`listOrdersQuerySchema`](#get-storesstoreidorders)                   | 200 `{ orders: OrderDto[] }`                                   |
 | PATCH  | `/stores/:storeId/orders/:orderId/status`             | user + `orders.transition`               | body: [`updateOrderStatusSchema`](#patch-storesstoreidordersorderidstatus)   | 200 `{ order: OrderDto }`                                      |
 | GET    | `/stores/:storeId/menu-items`                         | user + `menu.edit`                       | none                                                                         | 200 `{ items: ManagedMenuItemDto[] }`                          |
@@ -394,6 +396,55 @@ Code: `requireAuth` → `order.controller.getOrder` → `order.service.getOrder`
   (its staff and managers, the brand's owner; [PERMISSIONS.md](PERMISSIONS.md#store-roles)). Anyone else gets the same
   404 as a missing order.
 - A path segment with bad percent-encoding (for example `/api/orders/%E0`) is 400 `BAD_REQUEST`.
+
+### POST /checkout
+
+Code: `requireAuth` → `writeLimiter` → `validate(createCheckoutSchema)` → `checkout.controller.createCheckout` →
+`checkout.service.createCheckout` ([PAYMENTS.md](PAYMENTS.md#checkout) has the sequence). Starts a payment for an
+order instead of placing it: the order is held `PENDING_PAYMENT` and the customer pays at the provider.
+
+Body: the fields of [`POST /orders`](#post-orders) with the same bounds, plus two that are required: `idempotencyKey`
+(a UUID; a checkout is retried, and a retry must find its own payment) and `policyVersion` (an integer of 0 or more:
+the cancellation policy version the customer was shown and agreed to). `storeId` is required as there.
+
+- A provider is checked first: with none configured (`PAYMENT_PROVIDER=none`), or with a real provider and a store
+  without the `real_payments` flag, 409 `PAYMENTS_NOT_ENABLED`, before any stock is held.
+- Then `POST /orders`' checks and pricing (lines limit, store open, friendly pricing errors), then a
+  `policyVersion` that is not the store's active one is 409 `POLICY_CHANGED` with
+  `details: { kind: 'policyChanged', version, summary }`: the policy now in force, for the customer to read first.
+  `create_checkout` holds the stock and keeps the policy as shown (the site's maximum fee applied).
+- The provider's order is made after that transaction, then attached to the checkout (`attach_payment`).
+- **Replay.** The same `idempotencyKey` with the same request answers the same order and a session for it again, 201,
+  while the order is still `PENDING_PAYMENT`. An order paid since answers `payment: null`. A checkout let go
+  (`ABANDONED`) or whose hold ran out is 409 `CHECKOUT_EXPIRED`. The key with a different request is 409
+  `IDEMPOTENCY_KEY_REUSED`.
+- **Provider failure.** 503 `PAYMENT_UNAVAILABLE`: the checkout is let go (stock back, `idempotencyKey` free), so a
+  retry with the same key starts afresh. A checkout another request with the same key has already attached a payment
+  to is kept, and stays payable through that request's session.
+
+| Status | Code                                                                                                                                                                                                     |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 201    | `CheckoutDto`: `{ order: OrderDto, payment: { provider, session: { mode: 'redirect', url }, expiresAt } \| null }`; `expiresAt` is when the hold ends                                                    |
+| 400    | every refusal of `POST /orders`: `VALIDATION_ERROR` (a missing key or `policyVersion` included), `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `STORE_CLOSED`, `MODIFIER_*`, `BAD_REQUEST` |
+| 401    | `UNAUTHORIZED`                                                                                                                                                                                           |
+| 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                                       |
+| 409    | `PAYMENTS_NOT_ENABLED`, `POLICY_CHANGED`, `CHECKOUT_EXPIRED` (`details: { orderId, orderNumber }`), `IDEMPOTENCY_KEY_REUSED`, `STORE_PAUSED`, `PRICE_CHANGED`                                            |
+| 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                                      |
+| 429    | `RATE_LIMITED`                                                                                                                                                                                           |
+| 503    | `PAYMENT_UNAVAILABLE` (no `details`; the provider's error is logged)                                                                                                                                     |
+
+### POST /orders/:id/abandon
+
+Code: `requireAuth` → `writeLimiter` → `checkout.controller.abandonCheckout` → `checkout.service.abandonCheckout`.
+The customer lets an unpaid checkout go and its stock goes back (`abandon_checkout`, reason `CUSTOMER_CANCELLED`).
+No body. Answers 200 `{ order: OrderDto }`, with `status: "ABANDONED"`.
+
+- Only the owner: an `id` that is not a UUID, a missing order and someone else's order are all 404 `NOT_FOUND` "Order
+  not found."
+- An order past `PENDING_PAYMENT` (paid, placed, collected, …) is 409 `INVALID_STATUS_TRANSITION`.
+- A repeat is 200 with the order as it is, and emits no event.
+- The order's `idempotencyKey` is kept: a retry of the same checkout must not start a second one (it is 409
+  `CHECKOUT_EXPIRED`).
 
 ### GET /stores/:storeId/orders
 
@@ -1164,21 +1215,23 @@ required and nothing is chosen.
 
 `OrderDto`
 
-| Field              | Type                                         | Notes                                                               |
-| ------------------ | -------------------------------------------- | ------------------------------------------------------------------- |
-| `id`               | string (uuid)                                |                                                                     |
-| `orderNumber`      | number                                       | starts at 1001                                                      |
-| `status`           | `OrderStatus`                                |                                                                     |
-| `paymentStatus`    | `'PENDING'` \| `'PAID'`                      | new orders are `PAID`                                               |
-| `total`            | number                                       | whole rupees                                                        |
-| `customerName`     | string                                       |                                                                     |
-| `customerPhone`    | string \| null                               |                                                                     |
-| `note`             | string \| null                               |                                                                     |
-| `estimatedReadyAt` | string (ISO 8601)                            |                                                                     |
-| `createdAt`        | string (ISO 8601)                            |                                                                     |
-| `updatedAt`        | string (ISO 8601)                            | set by the `orders_set_updated_at` trigger                          |
-| `store`            | `{ id: string, name: string, slug: string }` | `name` is the store's name at order time; `slug` is its current one |
-| `items`            | `OrderItemDto[]`                             | cart order                                                          |
+| Field              | Type                                                | Notes                                                                                     |
+| ------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `id`               | string (uuid)                                       |                                                                                           |
+| `orderNumber`      | number                                              | starts at 1001                                                                            |
+| `status`           | `OrderStatus`                                       |                                                                                           |
+| `paymentStatus`    | `'PENDING'` \| `'PAID'`                             | new orders are `PAID`                                                                     |
+| `total`            | number                                              | whole rupees                                                                              |
+| `customerName`     | string                                              |                                                                                           |
+| `customerPhone`    | string \| null                                      |                                                                                           |
+| `note`             | string \| null                                      |                                                                                           |
+| `estimatedReadyAt` | string (ISO 8601)                                   |                                                                                           |
+| `createdAt`        | string (ISO 8601)                                   |                                                                                           |
+| `updatedAt`        | string (ISO 8601)                                   | set by the `orders_set_updated_at` trigger                                                |
+| `store`            | `{ id: string, name: string, slug: string }`        | `name` is the store's name at order time; `slug` is its current one                       |
+| `items`            | `OrderItemDto[]`                                    | cart order                                                                                |
+| `holdExpiresAt`    | string (ISO 8601) \| null                           | while the order waits for payment: when its hold ends and its stock goes back; else null  |
+| `payment`          | `{ state: PaymentState, provider: string }` \| null | the order's online payment ([SCHEMA.md](SCHEMA.md#payments)); null for an order with none |
 
 `OrderItemDto`
 
@@ -1330,7 +1383,10 @@ shape carries a `kind`, and the client narrows on it.
 | 400    | `MODIFIER_REQUIRED`         | `POST /orders`: a required option group was left empty and has no default. "Choose your <group> for <name>.", `details: { kind: 'modifier', menuItemId, name, group }`; nothing is placed                                                                                                                                                                                                                                          |
 | 400    | `MODIFIER_INVALID`          | `POST /orders`: the options chosen for a line cannot be ordered (not the item's, unavailable, twice, too many in a group, a price below zero, or any option while the store's `modifiers` flag is off). Same `details`; nothing is placed                                                                                                                                                                                          |
 | 409    | `PRICE_CHANGED`             | `POST /orders`: an `expectedUnitPrice` is not the item's current price, or (from `place_order`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                                   |
-| 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. The checkout route answers it from P5 PR 06; no route returns it yet ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                                                                                                               |
+| 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                                                         |
+| 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
+| 409    | `CHECKOUT_EXPIRED`          | `POST /checkout`: the checkout's hold ran out (counted from `holdExpiresAt`, even before the every-minute sweep abandons it) or it was let go. "This checkout has expired. Nothing was charged. Please check out again.", `details: { orderId, orderNumber }`                                                                                                                                                                      |
+| 503    | `PAYMENT_UNAVAILABLE`       | `POST /checkout`: the payment provider could not start a payment. "We could not start the payment. Nothing was charged. Please try again.", no `details`; the checkout was let go and its key freed (unless a payment was attached meanwhile), logged with the provider's error, `orderId` and `provider`                                                                                                                          |
 | 413    | `PAYLOAD_TOO_LARGE`         | JSON body over 100 kB (`JSON_BODY_LIMIT_BYTES`), refused on the declared `Content-Length` before auth runs: the rest of the upload is read and thrown away (at most 1 MB or 2 s), then 413 with `Connection: close`; a chunked body when it passes the limit ("The request body is too large.")                                                                                                                                    |
 | 500    | `INTERNAL`                  | anything else ("Something went wrong. Please try again."), logged with its stack                                                                                                                                                                                                                                                                                                                                                   |
 | 503    | `UPSTREAM_UNAVAILABLE`      | any route when the database or Supabase Auth cannot be reached (an `IntegrationError`): "The service is temporarily unavailable. Please try again in a moment.", with `Retry-After: 5`; logged once at `error` with the cause chain                                                                                                                                                                                                |
@@ -1345,20 +1401,22 @@ The database functions report expected failures with `raise exception`: the mess
 detail is a JSON object. `raisedByDatabase(err, code)` in `server/src/utils/supabase.ts` matches PostgREST errors with
 SQLSTATE `P0001` and that message. `order.service.ts` and `team.service.ts` map them:
 
-| Function              | Message                     | Detail                            | API response                                                                                                      |
-| --------------------- | --------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `place_order`         | `INSUFFICIENT_STOCK`        | `{ menuItemId, name, available }` | 400 `INSUFFICIENT_STOCK` + details                                                                                |
-| `place_order`         | `PRICE_CHANGED`             | `{ menuItemId, name, price }`     | 409 `PRICE_CHANGED`, no details                                                                                   |
-| `place_order`         | `ITEM_UNAVAILABLE`          | `{ menuItemId, name, available }` | 400 `ITEM_UNAVAILABLE` + details                                                                                  |
-| `place_order`         | `STORE_CLOSED`              | `{ storeId }`                     | 400 `STORE_CLOSED`, no details                                                                                    |
-| `place_order`         | `STORE_PAUSED`              | `{ storeId, pausedUntil }`        | 409 `STORE_PAUSED` + details                                                                                      |
-| `create_checkout`     | `POLICY_CHANGED`            | `{ storeId, version }`            | none yet: `place_order` passes no policy version, so no route raises it; the checkout API (PR 06) will surface it |
-| `place_order`         | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (the store stopped trading)                                                    |
-| `update_order_status` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Order not found."                                                                                |
-| `accept_store_invite` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`)                                          |
-| `update_order_status` | `INVALID_STATUS_TRANSITION` | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION`                                                                                   |
-| `set_store_status`    | `INVALID_STATUS_TRANSITION` | none                              | 409 `INVALID_STATUS_TRANSITION` (suspended or archived store)                                                     |
-| `set_store_status`    | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (unknown store or a template)                                                  |
+| Function              | Message                     | Detail                            | API response                                                                                                                          |
+| --------------------- | --------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `place_order`         | `INSUFFICIENT_STOCK`        | `{ menuItemId, name, available }` | 400 `INSUFFICIENT_STOCK` + details                                                                                                    |
+| `place_order`         | `PRICE_CHANGED`             | `{ menuItemId, name, price }`     | 409 `PRICE_CHANGED`, no details                                                                                                       |
+| `place_order`         | `ITEM_UNAVAILABLE`          | `{ menuItemId, name, available }` | 400 `ITEM_UNAVAILABLE` + details                                                                                                      |
+| `place_order`         | `STORE_CLOSED`              | `{ storeId }`                     | 400 `STORE_CLOSED`, no details                                                                                                        |
+| `place_order`         | `STORE_PAUSED`              | `{ storeId, pausedUntil }`        | 409 `STORE_PAUSED` + details                                                                                                          |
+| `create_checkout`     | `POLICY_CHANGED`            | `{ storeId, version }`            | 409 `POLICY_CHANGED` + the policy now in force (`POST /checkout`; `place_order` passes no version, so `POST /orders` never raises it) |
+| `attach_payment`      | `CHECKOUT_EXPIRED`          | `{ orderId, orderNumber }`        | 409 `CHECKOUT_EXPIRED` + details (`POST /checkout`)                                                                                   |
+| `abandon_checkout`    | `INVALID_STATUS_TRANSITION` | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION` (`POST /orders/:id/abandon`)                                                                          |
+| `place_order`         | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (the store stopped trading)                                                                        |
+| `update_order_status` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Order not found."                                                                                                    |
+| `accept_store_invite` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`)                                                              |
+| `update_order_status` | `INVALID_STATUS_TRANSITION` | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION`                                                                                                       |
+| `set_store_status`    | `INVALID_STATUS_TRANSITION` | none                              | 409 `INVALID_STATUS_TRANSITION` (suspended or archived store)                                                                         |
+| `set_store_status`    | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (unknown store or a template)                                                                      |
 
 Any other `P0001` or database error is a 500.
 

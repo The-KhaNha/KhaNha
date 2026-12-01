@@ -6,6 +6,7 @@ type Enums = Database['public']['Enums'];
 export type Role = Enums['user_role'];
 export type OrderStatus = Enums['order_status'];
 export type PaymentStatus = Enums['payment_status'];
+export type PaymentState = Enums['payment_state'];
 export type ActorType = Enums['actor_type'];
 export type StoreRole = Enums['store_role'];
 export type StoreStatus = Enums['store_status'];

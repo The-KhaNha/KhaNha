@@ -481,6 +481,8 @@ describe('envelope and DTO keys', () => {
         'updatedAt',
         'store',
         'items',
+        'holdExpiresAt',
+        'payment',
       ].sort(),
     );
     for (const item of res.body.order.items as Record<string, unknown>[]) {

@@ -95,6 +95,18 @@ describe('write limiter is per signed-in account', () => {
     expectError(other, 400, 'VALIDATION_ERROR');
   });
 
+  it('POST /api/checkout and POST /api/orders/:id/abandon count against the same per-account limit', async () => {
+    // The customer's bucket was spent on POST /orders above: both answer 429 before any validation or lookup.
+    expectRateLimited(
+      await request(server).post('/api/checkout').set('Authorization', bearer(customer)).send({}),
+    );
+    expectRateLimited(
+      await request(server)
+        .post(`/api/orders/${randomUUID()}/abandon`)
+        .set('Authorization', bearer(customer)),
+    );
+  });
+
   it('PATCH /api/stores/:storeId/orders/:id/status: staff past the limit get 429; a non-member is refused 403 before counting', async () => {
     const storeId = await oldestStoreId();
     const patch = (u: TestUser) =>

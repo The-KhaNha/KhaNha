@@ -61,7 +61,11 @@ export const errorHandler: ErrorRequestHandler = (thrown: unknown, req, res, _ne
   if (status >= 500) {
     const route = req.route ? `${req.baseUrl}${String(req.route.path)}` : req.path;
     const invariant = err instanceof InvariantError || undefined;
-    req.log.error({ err, route, status, code, userId: req.user?.id, invariant }, 'Request failed');
+    // An error's own fields too (which order, which provider), so a 5xx names what it was about.
+    req.log.error(
+      { err, route, status, code, userId: req.user?.id, invariant, ...logFields },
+      'Request failed',
+    );
   } else {
     const fields = { status, code, ...logFields };
     const level =

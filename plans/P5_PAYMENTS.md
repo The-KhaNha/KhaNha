@@ -317,39 +317,15 @@ Now documented in: [PAYMENTS](../docs/PAYMENTS.md#cancellation-policies), [SCHEM
 
 ### PR 05 — Holds in SQL: checkout, abandon, expiry (P5.2)
 
-- [ ] Merged (the user merges)
+- [x] Merged
 
-`/before-write`: schema-guard, expected EXTEND (`orders`, `site_settings`), three new functions.
+`create_checkout` (the order `PENDING_PAYMENT`, its stock held for `hold_ttl_seconds`, the policy version checked
+and its snapshot stored), `place_order` as a wrapper on it, `abandon_checkout`, and `expire_holds` every minute from
+pg_cron through `run_order_deadlines`, locking the batch's items in id order; `purge_cron_history` nightly; the site
+setting `hold_ttl_seconds` (#220).
 
-Migration `<ts>_checkout_holds.sql`:
-
-- `orders.hold_expires_at`, `cancellation_policy_id`, `policy_snapshot`; `site_settings.hold_ttl_seconds`; an index
-  on `hold_expires_at where status = 'PENDING_PAYMENT'`;
-- `create_checkout(…)`: `place_order`'s body, moved, with three changes: the order is `PENDING_PAYMENT` with
-  `hold_expires_at = now() + p_hold_seconds`; it takes `p_policy_version` and raises `POLICY_CHANGED` when the
-  store's active version differs, else stores the snapshot; it has no `p_payment_status`. It emits
-  `order.checkout_started`. Stock, pricing, modifiers, the open and pause checks and the idempotency lock are
-  `place_order`'s, unchanged;
-- `place_order` becomes a thin wrapper (call `create_checkout`, then mark the order `PLACED` and paid, emit
-  `order.placed`), so there is one body and the old route still works until PR 09;
-- `abandon_checkout(p_order_id, p_reason, p_actor, p_request_id, p_release_key boolean default false)`: under the
-  order's lock, a `PENDING_PAYMENT` order becomes `ABANDONED`, its stock goes back and each line's
-  `reserved_quantity` becomes 0, and when `p_release_key` is true its `idempotency_key` is set to null, except that
-  with `p_release_key` it refuses (returns false, changes nothing) when a payment is attached to the order (PR 06's
-  migration adds that check); a repeat is a no-op with no event;
-- `expire_holds(p_now, p_limit)`: abandons orders whose hold has passed, `for update skip locked`, a bounded batch;
-- `run_order_deadlines()` calling it, scheduled every minute as `order-deadlines`, and
-  `purge_cron_history()` (keeps two days of `cron.job_run_details`), scheduled nightly;
-- stock that comes back (an abandon or an expired hold here, a cancel or a rejection in PR 14) is added in full,
-  even past `menuItem.stockMax`: the cap checks what a person types in `adjust_stock`, not stock returning, so a
-  release is never refused or trimmed for it (`docs/SCHEMA.md`; `orders-status.test.ts` pins it for today's cancel).
-
-Tests (`test/api/checkout-holds.test.ts`, at the RPC): two checkouts for the last unit under `Promise.all`, one
-wins; an expired hold returns its stock exactly once, with an injected clock, and past the stock cap; abandon twice; a hold released while
-a second checkout waits lets it through; `POLICY_CHANGED`; the old route still places an order.
-
-Docs: `docs/SCHEMA.md`, `docs/JOBS.md` (the schedule, the cleanup), `docs/CONFIGURATION.md`, `docs/PAYMENTS.md`.
-Intent: `--server minor`.
+Now documented in: [PAYMENTS](../docs/PAYMENTS.md#holds), [SCHEMA](../docs/SCHEMA.md), [JOBS](../docs/JOBS.md),
+[CONFIGURATION](../docs/CONFIGURATION.md).
 
 ### PR 06 — The checkout API (P5.3)
 
