@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { localSql } from '../setup/helpers';
 
 // Every function that writes menu_items rows. A bulk writer locks the rows it changes in id order first, the order
-// place_order decrements them in, or a bulk write and a placement of the same items can deadlock (a 500).
+// create_checkout decrements them in, or a bulk write and a placement of the same items can deadlock (a 500).
 const BULK_WRITERS = [
   'ensure_brand_template',
   'move_bundled_photo',
@@ -12,9 +12,11 @@ const BULK_WRITERS = [
   'reorder_menu',
   'set_menu_availability',
   'update_order_status',
+  'abandon_checkout',
 ];
-// One row per statement: place_order's stock loop (already in id order) and adjust_stock (one item).
-const SINGLE_ROW_WRITERS = ['adjust_stock', 'place_order'];
+// One row per statement: create_checkout's stock loop (already in id order; place_order checks out through it) and
+// adjust_stock (one item).
+const SINGLE_ROW_WRITERS = ['adjust_stock', 'create_checkout'];
 
 describe('ordering inside the database', () => {
   // A new writer fails here until it is one or the other: the class of the cancel's deadlock, not only its one line.

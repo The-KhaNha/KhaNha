@@ -229,6 +229,7 @@ async function seedDemo(): Promise<void> {
       staff_board_poll_ms: 4000,
       client_error_sample_percent: 100,
       max_cancellation_fee_percent: 50,
+      hold_ttl_seconds: 600,
       min_client_version: '0.0.0',
       updated_by: null,
     })

@@ -864,6 +864,7 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | `orderPollMs`, `ordersPollMs`, `staffBoardPollMs` | number | whole number, 2000–60000 ("Order page refresh / Order list refresh / Staff board refresh must be …") |
 | `clientErrorSamplePercent`                        | number | whole number, 0–100 ("Error reporting sample must be …")                                             |
 | `maxCancellationFeePercent`                       | number | whole number, 0–100 ("Maximum cancellation fee must be …")                                           |
+| `holdTtlSeconds`                                  | number | whole number, 120–1800 ("Checkout hold must be …")                                                   |
 | `minClientVersion`                                | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                   |
 
 - An out-of-range or non-integer value is 400 `VALIDATION_ERROR` ("Customer order history limit must be at least
@@ -1085,17 +1086,18 @@ nothing changes for clients. A new money field carries paise and says so in its 
 
 `SiteSettingsDto`
 
-| Field                       | Type              | Notes                                                                                      |
-| --------------------------- | ----------------- | ------------------------------------------------------------------------------------------ |
-| `customerOrderHistoryLimit` | number            | 1–200, default 20; caps `GET /orders` for a customer                                       |
-| `maxLinesPerOrder`          | number            | 1–100, default 30; most lines one order may have                                           |
-| `orderPollMs`               | number            | 2000–60000, default 4000; an open order's page poll interval (ms)                          |
-| `ordersPollMs`              | number            | 2000–60000, default 8000; the customer's order list poll interval (ms)                     |
-| `staffBoardPollMs`          | number            | 2000–60000, default 4000; the staff board poll interval (ms)                               |
-| `clientErrorSamplePercent`  | number            | 0–100, default 100; the share of page loads that report their errors                       |
-| `maxCancellationFeePercent` | number            | 0–100, default 50; the most a cancellation policy may keep                                 |
-| `minClientVersion`          | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate)) |
-| `updatedAt`                 | string (ISO 8601) | set whenever a setting is saved                                                            |
+| Field                       | Type              | Notes                                                                                         |
+| --------------------------- | ----------------- | --------------------------------------------------------------------------------------------- |
+| `customerOrderHistoryLimit` | number            | 1–200, default 20; caps `GET /orders` for a customer                                          |
+| `maxLinesPerOrder`          | number            | 1–100, default 30; most lines one order may have                                              |
+| `orderPollMs`               | number            | 2000–60000, default 4000; an open order's page poll interval (ms)                             |
+| `ordersPollMs`              | number            | 2000–60000, default 8000; the customer's order list poll interval (ms)                        |
+| `staffBoardPollMs`          | number            | 2000–60000, default 4000; the staff board poll interval (ms)                                  |
+| `clientErrorSamplePercent`  | number            | 0–100, default 100; the share of page loads that report their errors                          |
+| `maxCancellationFeePercent` | number            | 0–100, default 50; the most a cancellation policy may keep                                    |
+| `holdTtlSeconds`            | number            | 120–1800, default 600; how long a checkout holds its stock ([PAYMENTS.md](PAYMENTS.md#holds)) |
+| `minClientVersion`          | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate))    |
+| `updatedAt`                 | string (ISO 8601) | set whenever a setting is saved                                                               |
 
 `StoreSummaryDto`: `id`, `slug`, `name`, `tagline`, `imageUrl`, `area`, `brand` (`{ id, name, slug }`), `isOpen`, `openState`, `nextChangeAt`, `openLabel`; the
 fields of `StoreDto` a store picker needs (client: `StoreSummary`).
@@ -1343,19 +1345,20 @@ The database functions report expected failures with `raise exception`: the mess
 detail is a JSON object. `raisedByDatabase(err, code)` in `server/src/utils/supabase.ts` matches PostgREST errors with
 SQLSTATE `P0001` and that message. `order.service.ts` and `team.service.ts` map them:
 
-| Function              | Message                     | Detail                            | API response                                                             |
-| --------------------- | --------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
-| `place_order`         | `INSUFFICIENT_STOCK`        | `{ menuItemId, name, available }` | 400 `INSUFFICIENT_STOCK` + details                                       |
-| `place_order`         | `PRICE_CHANGED`             | `{ menuItemId, name, price }`     | 409 `PRICE_CHANGED`, no details                                          |
-| `place_order`         | `ITEM_UNAVAILABLE`          | `{ menuItemId, name, available }` | 400 `ITEM_UNAVAILABLE` + details                                         |
-| `place_order`         | `STORE_CLOSED`              | `{ storeId }`                     | 400 `STORE_CLOSED`, no details                                           |
-| `place_order`         | `STORE_PAUSED`              | `{ storeId, pausedUntil }`        | 409 `STORE_PAUSED` + details                                             |
-| `place_order`         | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (the store stopped trading)           |
-| `update_order_status` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Order not found."                                       |
-| `accept_store_invite` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`) |
-| `update_order_status` | `INVALID_STATUS_TRANSITION` | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION`                                          |
-| `set_store_status`    | `INVALID_STATUS_TRANSITION` | none                              | 409 `INVALID_STATUS_TRANSITION` (suspended or archived store)            |
-| `set_store_status`    | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (unknown store or a template)         |
+| Function              | Message                     | Detail                            | API response                                                                                                      |
+| --------------------- | --------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `place_order`         | `INSUFFICIENT_STOCK`        | `{ menuItemId, name, available }` | 400 `INSUFFICIENT_STOCK` + details                                                                                |
+| `place_order`         | `PRICE_CHANGED`             | `{ menuItemId, name, price }`     | 409 `PRICE_CHANGED`, no details                                                                                   |
+| `place_order`         | `ITEM_UNAVAILABLE`          | `{ menuItemId, name, available }` | 400 `ITEM_UNAVAILABLE` + details                                                                                  |
+| `place_order`         | `STORE_CLOSED`              | `{ storeId }`                     | 400 `STORE_CLOSED`, no details                                                                                    |
+| `place_order`         | `STORE_PAUSED`              | `{ storeId, pausedUntil }`        | 409 `STORE_PAUSED` + details                                                                                      |
+| `create_checkout`     | `POLICY_CHANGED`            | `{ storeId, version }`            | none yet: `place_order` passes no policy version, so no route raises it; the checkout API (PR 06) will surface it |
+| `place_order`         | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (the store stopped trading)                                                    |
+| `update_order_status` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Order not found."                                                                                |
+| `accept_store_invite` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`)                                          |
+| `update_order_status` | `INVALID_STATUS_TRANSITION` | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION`                                                                                   |
+| `set_store_status`    | `INVALID_STATUS_TRANSITION` | none                              | 409 `INVALID_STATUS_TRANSITION` (suspended or archived store)                                                     |
+| `set_store_status`    | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (unknown store or a template)                                                  |
 
 Any other `P0001` or database error is a 500.
 

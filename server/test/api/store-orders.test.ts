@@ -28,6 +28,8 @@ let staffBoth: TestUser;
 let legacyStaff: TestUser;
 let owner: TestUser;
 
+const HOLD_MS = 10 * 60 * 1000;
+
 const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
 
 /** An order at `storeId` in `status`, written directly: these suites test who may see and move it, not placing it. */
@@ -42,6 +44,9 @@ async function insertOrder(storeId: string, status: OrderStatus = 'PLACED'): Pro
       total_paise: 10_000,
       estimated_ready_at: new Date().toISOString(),
       status,
+      // An unpaid order always has a hold (orders_pending_payment_has_hold).
+      hold_expires_at:
+        status === 'PENDING_PAYMENT' ? new Date(Date.now() + HOLD_MS).toISOString() : null,
     })
     .select('id')
     .single()

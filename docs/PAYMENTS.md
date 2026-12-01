@@ -192,3 +192,39 @@ store's lock, audits it (`cancellation_policy.changed`) and emits `policy.change
 changes nothing. A version is never edited afterwards. A new branch starts with its brand template's active policy
 as its own version 1 (`create_store_from_template`); there is no push of a policy to existing branches: each store's
 manager or owner sets it there.
+
+## Holds
+
+A checkout takes its stock at once and keeps it while the customer pays (P5.2, P5 PR 05). The order is `PENDING_PAYMENT`
+with `hold_expires_at = now() + hold_ttl_seconds`; its lines' `reserved_quantity` records what it took. The hold is
+the stock, held in the database: nothing in the API keeps a timer.
+
+Code: SQL only. `create_checkout`, `abandon_checkout`, `expire_holds`, `run_order_deadlines` and `purge_cron_history`
+are in [SCHEMA.md](SCHEMA.md#create_checkout); the schedules are in [JOBS.md](JOBS.md#schedules). The checkout route
+that calls `create_checkout` arrives in PR 06; until then only `place_order` does, through the old route.
+
+- **Taking it.** `create_checkout` is `place_order`'s body (stock, prices, modifiers, store open and pause checks),
+  with the order left unpaid. Two checkouts for the last unit race inside the transaction and one wins. A checkout
+  also waits for stock being returned by an abandon, so a unit coming back is never refused.
+- **Length.** The site setting `hold_ttl_seconds` (default 600, 120 to 1800;
+  [CONFIGURATION.md](CONFIGURATION.md#site-settings)).
+
+  **Decision D13.** Context: a hold must outlast a payment but not lock a scarce item for long. Decision: a default of
+  10 minutes, an admin edits it between 2 and 30, revisited with the spike's numbers. Consequence: a customer who
+  pays after the hold ends gets a late payment (PR 08), not an order.
+
+- **Expiry.** pg_cron runs `run_order_deadlines()` every minute, which calls `expire_holds`: up to 200 expired holds,
+  oldest first, `for update skip locked`. Each becomes `ABANDONED` with reason `HOLD_EXPIRED` and its stock goes back.
+  A hold is therefore released within about a minute after it ends, not at the second. A locked hold is skipped and
+  taken by the next run.
+- **Abandon.** `abandon_checkout(order, reason)` ends a `PENDING_PAYMENT` order as `ABANDONED` for `HOLD_EXPIRED`,
+  `CUSTOMER_CANCELLED` or `PAYMENT_FAILED`. Stock goes back exactly once and in full, even past the stock cap. A
+  repeat is a no-op (`false`, no event); any other status is `INVALID_STATUS_TRANSITION`. With `p_release_key` the
+  idempotency key is freed, so the customer's retry starts a new checkout. It emits `order.abandoned`
+  ([JOBS.md](JOBS.md#order-events)).
+- **The policy snapshot.** With a policy version, `create_checkout` refuses with `POLICY_CHANGED` when the store's
+  active version is no longer the one the customer was shown, and otherwise stores the policy as shown
+  (`orders.policy_snapshot`, the site's maximum fee applied) and its id. Every later cancellation is judged by that
+  snapshot ([Cancellation policies](#cancellation-policies)). Orders from before P5 and from the old route have none.
+- **The old route.** `place_order` now calls `create_checkout` and at once marks the order `PLACED` and paid, so it
+  leaves an `order.checkout_started` event as well as `order.placed`.

@@ -268,7 +268,8 @@ describe('cancelling', () => {
       .eq('type', 'order.cancelled')
       .throwOnError();
     expect(count).toBe(1);
-    expect(await countFor('audit_log', 'entity_id', id)).toBe(1);
+    // The checkout becoming PLACED, and the one cancel.
+    expect(await countFor('audit_log', 'entity_id', id)).toBe(2);
   });
 
   it('gives back what each line reserved: the tracked line its quantity, the untracked one nothing', async () => {
@@ -518,9 +519,12 @@ async function checkInvariants(m: Model): Promise<void> {
     expect(row?.total_paise).toBe(
       (row?.order_items ?? []).reduce((s, l) => s + l.line_total_paise, 0),
     );
-    // One order.placed, then one event per real change, chained from → to (never ordered by occurred_at, which is
-    // the transaction start and can invert under contention).
-    const mine = events.filter((e) => e.aggregate_id === mo.id);
+    // One checkout (the old route checks out, then places at once: create_checkout, P5 PR 05), one order.placed,
+    // then one event per real change, chained from → to (never ordered by occurred_at, which is the transaction start
+    // and can invert under contention).
+    const ofOrder = events.filter((e) => e.aggregate_id === mo.id);
+    expect(ofOrder.filter((e) => e.type === 'order.checkout_started')).toHaveLength(1);
+    const mine = ofOrder.filter((e) => e.type !== 'order.checkout_started');
     expect(mine.filter((e) => e.type === 'order.placed')).toHaveLength(1);
     expect(mine).toHaveLength(1 + mo.entered.length);
     const next = new Map(
@@ -535,7 +539,8 @@ async function checkInvariants(m: Model): Promise<void> {
     const chain: OrderStatus[] = [];
     for (let s = next.get('PLACED'); s; s = next.get(s)) chain.push(s);
     expect(chain).toEqual(mo.entered);
-    expect(audit.filter((a) => a.entity_id === mo.id)).toHaveLength(mo.entered.length);
+    // The checkout becoming PLACED, then one row per real change.
+    expect(audit.filter((a) => a.entity_id === mo.id)).toHaveLength(1 + mo.entered.length);
   }
 }
 

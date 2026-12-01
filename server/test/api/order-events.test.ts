@@ -64,11 +64,16 @@ function move(orderId: string, status: string, requestId = randomUUID()) {
     .send({ status });
 }
 
+/**
+ * The order's events after its checkout: the old route checks out, then places at once (create_checkout, P5 PR 05),
+ * and the first test below asserts that step; the rest are about what follows it.
+ */
 async function eventsFor(orderId: string) {
   const { data } = await supabaseAdmin
     .from('domain_events')
     .select('type, aggregate_type, store_id, payload, actor, request_id')
     .eq('aggregate_id', orderId)
+    .neq('type', 'order.checkout_started')
     .order('occurred_at')
     .throwOnError();
   return data;
@@ -94,13 +99,27 @@ function queuedForRequest(requestId: string): number {
 const userActor = (user: TestUser, role: string) => ({ type: 'USER', id: user.id, role });
 
 describe('order transitions emit their events', () => {
-  it('placing an order writes one order.placed with the customer and the request id, and the worker consumes it', async () => {
+  it('placing an order writes order.checkout_started then one order.placed with the customer and the request id, and the worker consumes both', async () => {
     const requestId = randomUUID();
     const res = await place(requestId);
     expect(res.status).toBe(201);
     const order = res.body.order as { id: string; orderNumber: number };
 
-    expect(await eventsFor(order.id)).toEqual([
+    const { data: all } = await supabaseAdmin
+      .from('domain_events')
+      .select('type, aggregate_type, store_id, payload, actor, request_id')
+      .eq('aggregate_id', order.id)
+      .order('occurred_at')
+      .throwOnError();
+    expect(all).toEqual([
+      {
+        type: 'order.checkout_started',
+        aggregate_type: 'order',
+        store_id: storeId,
+        payload: { orderNumber: order.orderNumber },
+        actor: userActor(customer, 'CUSTOMER'),
+        request_id: requestId,
+      },
       {
         type: 'order.placed',
         aggregate_type: 'order',
@@ -110,7 +129,7 @@ describe('order transitions emit their events', () => {
         request_id: requestId,
       },
     ]);
-    expect(queuedForRequest(requestId)).toBe(1);
+    expect(queuedForRequest(requestId)).toBe(2);
 
     // The real consumer, in process: it logs one line per event and acknowledges the message.
     const lines: Record<string, unknown>[] = [];
@@ -119,16 +138,17 @@ describe('order transitions emit their events', () => {
     const done = runQueue(notifyHandler, { signal: stop.signal, log, pollSeconds: 1 });
     await vi.waitFor(
       () => {
-        if (!lines.some((l) => l.msg === 'Order event' && l.orderId === order.id))
-          throw new Error('the worker never logged the order event');
+        if (lines.filter((l) => l.msg === 'Order event' && l.orderId === order.id).length < 2)
+          throw new Error('the worker never logged both order events');
       },
       { timeout: 10_000, interval: 50 },
     );
     stop.abort();
     await done;
-    expect(lines.find((l) => l.orderId === order.id)).toMatchObject({
+    expect(
+      lines.find((l) => l.orderId === order.id && l.eventType === 'order.placed'),
+    ).toMatchObject({
       queue: 'q_notifications',
-      eventType: 'order.placed',
       attempt: 1,
     });
     expect(queuedForRequest(requestId)).toBe(0);
