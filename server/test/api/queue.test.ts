@@ -1,17 +1,31 @@
 // Destructive: creates a throwaway queue and writes dead letters (local only).
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { localExec, localSql } from '../setup/helpers';
+import {
+  createTestUser,
+  deleteTestUser,
+  localExec,
+  localSql,
+  type TestUser,
+} from '../setup/helpers';
 
 const Q = 'q_test_wrappers';
+let operator: TestUser | undefined;
 
 beforeAll(() => {
   localSql(`select pgmq.create('${Q}')`);
 });
 
+// A test that fails part-way leaves its message behind; the next test must not read it as its own.
+afterEach(() => {
+  localSql(`select pgmq.purge_queue('${Q}')`);
+});
+
 afterAll(async () => {
   await supabaseAdmin.from('job_failures').delete().eq('queue_name', Q).throwOnError();
   localSql(`select pgmq.drop_queue('${Q}')`);
+  // After the job_failures rows that reference it.
+  await deleteTestUser(operator);
 });
 
 function send(message: object): void {
@@ -140,6 +154,82 @@ describe('queue wrappers', () => {
       await supabaseAdmin.rpc('queue_delete', { p_queue: Q, p_msg_id: id }).throwOnError();
     }
     expect(await depth()).toBe(0);
+  });
+
+  /** Sends, reads and dead-letters one message; returns its job_failures id. */
+  async function deadLetter(message: Record<string, string>): Promise<number> {
+    send(message);
+    const msg = (await readVisible())[0]!;
+    await supabaseAdmin
+      .rpc('queue_dead_letter', {
+        p_queue: Q,
+        p_msg_id: msg.msg_id,
+        p_message: msg.message,
+        p_attempts: msg.read_ct,
+        p_error: 'resolve me',
+      })
+      .throwOnError();
+    const { data } = await supabaseAdmin
+      .from('job_failures')
+      .select('id')
+      .eq('queue_name', Q)
+      .contains('message', message)
+      .single()
+      .throwOnError();
+    return data.id;
+  }
+
+  async function resolvedAt(id: number): Promise<string | null> {
+    const { data } = await supabaseAdmin
+      .from('job_failures')
+      .select('resolved_at')
+      .eq('id', id)
+      .single()
+      .throwOnError();
+    return data.resolved_at;
+  }
+
+  it('resolve_job_failure with replay sends the message back once and closes the row; a second call changes nothing', async () => {
+    const id = await deadLetter({ job: 'replay' });
+    const resolve = () =>
+      supabaseAdmin.rpc('resolve_job_failure', { p_id: id, p_replay: true }).throwOnError();
+
+    expect((await resolve()).data).toBe(true);
+    expect(await resolvedAt(id)).not.toBeNull();
+    expect((await resolve()).data).toBe(false);
+    expect(await depth()).toBe(1); // replayed once, not twice
+
+    const replayed = await readVisible();
+    expect(replayed).toEqual([expect.objectContaining({ read_ct: 1, message: { job: 'replay' } })]);
+    await supabaseAdmin
+      .rpc('queue_delete', { p_queue: Q, p_msg_id: replayed[0]!.msg_id })
+      .throwOnError();
+  });
+
+  it('resolve_job_failure without replay only closes the row, and records the operator when given', async () => {
+    const id = await deadLetter({ job: 'close' });
+    operator = await createTestUser();
+    const { data } = await supabaseAdmin
+      .rpc('resolve_job_failure', { p_id: id, p_replay: false, p_resolved_by: operator.id })
+      .throwOnError();
+    expect(data).toBe(true);
+    expect(await resolvedAt(id)).not.toBeNull();
+    const { data: row } = await supabaseAdmin
+      .from('job_failures')
+      .select('resolved_by')
+      .eq('id', id)
+      .single()
+      .throwOnError();
+    expect(row.resolved_by).toBe(operator.id);
+    expect(await depth()).toBe(0);
+  });
+
+  it('resolve_job_failure refuses an unknown id', async () => {
+    const { error } = await supabaseAdmin.rpc('resolve_job_failure', {
+      p_id: 2_147_483_647,
+      p_replay: true,
+    });
+    expect(error?.message).toBe('NOT_FOUND');
   });
 
   it('queue_metrics reports the oldest message age', async () => {

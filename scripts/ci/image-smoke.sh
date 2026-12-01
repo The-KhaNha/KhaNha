@@ -46,7 +46,7 @@ fi
 csp=$(curl -fsSI localhost:8080/healthz | grep -i '^content-security-policy')
 echo "$csp" | grep -q "connect-src 'self' https://ci.supabase.co https://media.ci.example;" ||
   { echo "CSP connect-src lacks the upload origin: $csp"; exit 1; }
-echo "$csp" | grep -q "img-src 'self' data:;" || { echo "CSP img-src changed: $csp"; exit 1; }
+echo "$csp" | grep -q "img-src 'self' data: blob:;" || { echo "CSP img-src changed: $csp"; exit 1; }
 
 # Both images send the browser-hardening headers (server/src/middleware/securityHeaders.ts, client/nginx/).
 for url in localhost:8000/api/health localhost:8080/healthz; do

@@ -237,5 +237,6 @@ with its `requestId`, and the rows below say what to do next.
 | drop every waiting message in a queue         | `select pgmq.purge_queue('q_notifications');`                                                                                                                  |
 | check the schedules and their last runs       | `select jobname, schedule, active from cron.job;` and `select status, return_message, start_time from cron.job_run_details order by start_time desc limit 20;` |
 | list open dead letters                        | `select id, queue_name, attempts, last_error, failed_at from public.job_failures where resolved_at is null order by id;`                                       |
-| replay a dead letter, then close it           | `select pgmq.send(queue_name, message) from public.job_failures where id = <id>;` then `update public.job_failures set resolved_at = now() where id = <id>;`   |
+| replay a dead letter (after fixing its cause) | `select public.resolve_job_failure(<id>, true);` (sends the message back to its queue and closes the row; a second run changes nothing)                        |
+| close a dead letter without replaying it      | `select public.resolve_job_failure(<id>, false);`                                                                                                              |
 | purge old events now                          | `select public.purge_domain_events();`                                                                                                                         |
