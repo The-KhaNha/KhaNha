@@ -240,7 +240,7 @@ begin
     'PENDING_PAYMENT',
     now() + make_interval(mins => (select prep_time_max_minutes from public.stores where id = p_store_id)),
     p_idempotency_key,
-    now() + make_interval(secs => p_hold_seconds),
+    clock_timestamp() + make_interval(secs => p_hold_seconds), -- after the stock locks, so a lock wait does not eat the hold
     case when p_policy_version is not null then v_policy.id end,
     case when p_policy_version is not null then p_policy_snapshot end
   )
@@ -389,7 +389,6 @@ begin
   perform 1
     from public.menu_items
    where id in (select menu_item_id from public.order_items where order_id = p_order_id and reserved_quantity > 0)
-     and stock_quantity is not null
    order by id
      for no key update;
   update public.menu_items m
@@ -453,7 +452,6 @@ begin
    where id in (
            select menu_item_id from public.order_items where order_id = any (v_orders) and reserved_quantity > 0
          )
-     and stock_quantity is not null
    order by id
      for no key update;
 

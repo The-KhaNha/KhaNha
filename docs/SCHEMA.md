@@ -966,7 +966,7 @@ existing order for a replay. Otherwise it calls `create_checkout` with `site_set
 (null version and snapshot), then sets `status = 'PLACED'`, `payment_status = p_payment_status` and
 `hold_expires_at = null`, and emits `order.placed`. The old route therefore also leaves an `order.checkout_started`
 event and one `PENDING_PAYMENT` → `PLACED` audit row. The signature and the raises are unchanged. Steps 0–5 below
-describe the body that now lives in `create_checkout`, with the changes listed there.
+describe that body as `place_order` ran it before the move. In `create_checkout` it is the same except that step 3 inserts the order as `PENDING_PAYMENT` with `payment_status = 'PENDING'` (and a `hold_expires_at`), and step 5 emits `order.checkout_started` instead of `order.placed`; the update to `PLACED` and the `order.placed` event are the wrapper's alone.
 
 ```sql
 place_order(
@@ -1059,7 +1059,7 @@ create_checkout(
 `place_order`'s body, moved ([place_order](#place_order) steps 0–5: the open and pause checks, pricing, modifiers and the
 idempotency lock are unchanged), with these changes:
 
-- the order is `PENDING_PAYMENT` with `payment_status = 'PENDING'` and `hold_expires_at = now() + p_hold_seconds`;
+- the order is `PENDING_PAYMENT` with `payment_status = 'PENDING'` and `hold_expires_at = clock_timestamp() + p_hold_seconds` (from when the order is written, so a wait for stock does not shorten the hold);
 - after the store lock it reads the store's active `cancellation_policies` row (a store with none is version 0). When
   `p_policy_version` is not null and differs, it raises `POLICY_CHANGED`. Otherwise it stores `cancellation_policy_id`
   and `policy_snapshot` on the order (both null when `p_policy_version` is null). The store's share lock also waits for
@@ -1093,7 +1093,7 @@ order): a `PENDING_PAYMENT` order becomes `ABANDONED` and returns `true`. An ord
 and changes and emits nothing. Any other status raises `INVALID_STATUS_TRANSITION` with detail
 `{ orderNumber, status }`; a missing order raises `NOT_FOUND`.
 
-- Stock goes back as a cancel gives it back: the items' rows are locked in id order (the order `create_checkout` takes
+- Stock goes back as a cancel gives it back: every item it reserved is locked in id order, tracked now or not (the order `create_checkout` takes
   them in), only what the order took (`order_items.reserved_quantity`) is added, an item untracked since is left alone,
   and it is added in full, even past `stockMax` (the cap checks what a person types in `adjust_stock`, not stock
   returning). Each line's `reserved_quantity` then becomes 0, so nothing is returned twice.

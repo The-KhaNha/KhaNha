@@ -37,6 +37,7 @@ the change: a transition that raises (a stock refusal, an invalid move) leaves n
 - `actor` is `{ type: 'USER', id, role }`, built by `requestContext(req)` (`server/src/middleware/auth.ts`, a
   `RequestContext` from `server/src/types/auth.ts`) and passed down as `p_actor`. `requestId` is the request's `x-request-id`. An API deployed before this change calls
   the functions without them, and its events carry neither.
+- `expire_holds`, run by the every-minute sweep, passes `{ type: 'SCHEDULER' }` and no request ID instead, so its `order.abandoned` events carry that actor and a null `requestId`.
 - `order.*` is subscribed to `q_notifications`, consumed by `notifyHandler`.
 - An idempotent replay of `POST /orders` and a repeated status change ([API.md](API.md#patch-ordersidstatus)) emit
   nothing.

@@ -65,9 +65,30 @@ async function setStock(name: string, stock: number | null): Promise<void> {
 
 // A test's leftover holds would give their stock back during a later test's sweep.
 afterEach(async () => {
-  await expireAt(new Date(Date.now() + HOUR_MS));
-  await setStock('Blueberry Muffin', null);
+  try {
+    await expireAt(new Date(Date.now() + HOUR_MS)).throwOnError();
+  } finally {
+    await setStock('Blueberry Muffin', null);
+  }
 });
+
+/**
+ * Waits until a background `do` block holds advisory lock `key`. The block takes it only after its real lock, so a
+ * granted advisory lock proves the real one is held (a running statement alone may not have got that far).
+ */
+function waitForLock(key: number, what: string): void {
+  const deadline = performance.now() + 20_000;
+  while (
+    localSql<{ n: number }>(
+      `select count(*)::int as n from pg_locks where locktype = 'advisory' and objid = ${key} and granted`,
+    )[0]!.n === 0
+  ) {
+    if (performance.now() > deadline) throw new Error(`${what} never took its lock`);
+  }
+}
+
+/** Awaits a background `do` block even when an assertion failed first, so it cannot leak into the next test. */
+const settle = (p: Promise<unknown>) => p.then(undefined, () => undefined);
 
 async function stockOf(name: string): Promise<number | null> {
   const { data } = await supabaseAdmin
@@ -238,30 +259,24 @@ describe('abandon_checkout', () => {
 
   it('a hold let go while a second checkout waits for its stock lets that checkout through', async () => {
     await setStock('Blueberry Muffin', 1);
+    let releasing: Promise<unknown> = Promise.resolve();
     try {
       const { data: held } = await checkout(customer1, [line('Blueberry Muffin')]);
       expect(await stockOf('Blueberry Muffin')).toBe(0);
 
       // The abandon holds the item's row lock for a few seconds before it commits.
-      const releasing = run('pnpm', [
+      releasing = run('pnpm', [
         'exec',
         'supabase',
         'db',
         'query',
         `do $$ begin
            perform public.abandon_checkout('${held}', 'CUSTOMER_CANCELLED');
+           perform pg_advisory_xact_lock(7771);
            perform pg_sleep(4);
          end $$`,
       ]);
-      // Wait until it is inside its sleep, holding the lock.
-      const deadline = performance.now() + 20_000;
-      while (
-        localSql<{ n: number }>(
-          "select count(*)::int as n from pg_stat_activity where state = 'active' and query like '%pg_sleep(4)%' and query not like '%pg_stat_activity%'",
-        )[0]!.n === 0
-      ) {
-        if (performance.now() > deadline) throw new Error('the abandon never started');
-      }
+      waitForLock(7771, 'the abandon');
 
       const started = performance.now();
       const waiting = await checkout(customer1, [line('Blueberry Muffin')]);
@@ -271,6 +286,7 @@ describe('abandon_checkout', () => {
       expect(performance.now() - started).toBeGreaterThan(1000);
       expect(await stockOf('Blueberry Muffin')).toBe(0);
     } finally {
+      await settle(releasing);
       await setStock('Blueberry Muffin', null);
     }
   }, 40_000);
@@ -340,26 +356,21 @@ describe('holds: limits and guards', () => {
 
   it('expire_holds skips a hold another transaction has locked, and takes it on the next run', async () => {
     await setStock('Blueberry Muffin', 5);
+    let locking: Promise<unknown> = Promise.resolve();
     try {
       const { data: held } = await checkout(customer1, [line('Blueberry Muffin')]);
-      const locking = run('pnpm', [
+      locking = run('pnpm', [
         'exec',
         'supabase',
         'db',
         'query',
         `do $$ begin
            perform 1 from public.orders where id = '${held}' for update;
+           perform pg_advisory_xact_lock(7772);
            perform pg_sleep(5);
          end $$`,
       ]);
-      const deadline = performance.now() + 20_000;
-      while (
-        localSql<{ n: number }>(
-          "select count(*)::int as n from pg_stat_activity where state = 'active' and query like '%pg_sleep(5)%' and query not like '%pg_stat_activity%'",
-        )[0]!.n === 0
-      ) {
-        if (performance.now() > deadline) throw new Error('the lock never started');
-      }
+      waitForLock(7772, 'the order lock');
       const started = performance.now();
       const later = new Date(Date.now() + HOUR_MS);
       expect((await expireAt(later)).data).toBe(0);
@@ -371,13 +382,16 @@ describe('holds: limits and guards', () => {
       expect((await order(held!)).status).toBe('ABANDONED');
       expect(await stockOf('Blueberry Muffin')).toBe(5);
     } finally {
+      await settle(locking);
       await setStock('Blueberry Muffin', null);
     }
   }, 40_000);
 
   it('purge_cron_history deletes only runs older than p_keep, measured from the injected p_now', () => {
-    localExec(
-      `do $$
+    let output = '';
+    try {
+      localExec(
+        `do $$
        declare v_left integer;
        begin
          insert into cron.job_run_details (runid, jobid, command, status, start_time, end_time) values
@@ -393,9 +407,17 @@ describe('holds: limits and guards', () => {
          perform public.purge_cron_history(now(), '2 days');
          select count(*) into v_left from cron.job_run_details where jobid = -777;
          if v_left <> 1 then raise exception 'expected the 1-day-old row only, left %', v_left; end if;
-         delete from cron.job_run_details where jobid = -777;
+         -- The far-future purge also deleted unrelated local runs: raising rolls the whole block back, on success too.
+         raise exception 'purge_test_rolled_back';
        end $$`,
-    );
+      );
+    } catch (e) {
+      // The CLI reports a SQL error on stdout (as JSON), not stderr.
+      const { stdout, stderr } = e as { stdout?: unknown; stderr?: unknown };
+      output = `${String(stdout)} ${String(stderr)}`;
+    }
+    // Any other message is an assertion of the block failing.
+    expect(output).toMatch(/purge_test_rolled_back/);
     expect(
       localSql<{ n: number }>(
         'select count(*)::int as n from cron.job_run_details where jobid = -777',
@@ -427,6 +449,7 @@ describe('the sweep and lock order', () => {
   // and wanting a lower one deadlocks with a checkout holding the lower and wanting the higher.
   it('a sweep over holds on two items and a checkout taking both, in id order, never deadlock', async () => {
     await Promise.all([setStock('Blueberry Muffin', 5), setStock('Cold Coffee', 5)]);
+    let taking: Promise<{ stdout: string }> | undefined;
     try {
       const [low, high] = ['Blueberry Muffin', 'Cold Coffee'].sort((a, b) =>
         menuItem(a).id < menuItem(b).id ? -1 : 1,
@@ -436,29 +459,24 @@ describe('the sweep and lock order', () => {
       const { data: second } = await checkout(customer1, [line(low)]);
 
       // A checkout's order of taking rows: the lower id, a pause, then the higher one.
-      const taking = run('pnpm', [
+      const takingRun = run('pnpm', [
         'exec',
         'supabase',
         'db',
         'query',
         `do $$ begin
            perform 1 from public.menu_items where id = '${menuItem(low).id}' for no key update;
+           perform pg_advisory_xact_lock(7773);
            perform pg_sleep(3);
            perform 1 from public.menu_items where id = '${menuItem(high).id}' for no key update;
          end $$`,
       ]);
-      const deadline = performance.now() + 20_000;
-      while (
-        localSql<{ n: number }>(
-          "select count(*)::int as n from pg_stat_activity where state = 'active' and query like '%pg_sleep(3)%' and query not like '%pg_stat_activity%'",
-        )[0]!.n === 0
-      ) {
-        if (performance.now() > deadline) throw new Error('the checkout never started');
-      }
+      taking = takingRun;
+      waitForLock(7773, 'the checkout');
 
       const sweep = await expireAt(new Date(Date.now() + HOUR_MS));
       // The CLI exits non-zero on a SQL error, with the error in its output.
-      const taken = await taking.then(
+      const taken = await takingRun.then(
         (r) => r.stdout,
         (e: { stdout?: string; message: string }) => `${e.stdout ?? ''} ${e.message}`,
       );
@@ -467,7 +485,65 @@ describe('the sweep and lock order', () => {
       expect((await order(first!)).status).toBe('ABANDONED');
       expect((await order(second!)).status).toBe('ABANDONED');
     } finally {
+      if (taking) await settle(taking);
       await setStock('Cold Coffee', null);
+    }
+  }, 40_000);
+});
+
+describe('holds under lock waits', () => {
+  /** Holds the item's row lock for a few seconds in another session; resolves when that session ends. */
+  function holdItemLock(name: string, key: number) {
+    return run('pnpm', [
+      'exec',
+      'supabase',
+      'db',
+      'query',
+      `do $$ begin
+         perform 1 from public.menu_items where id = '${menuItem(name).id}' for no key update;
+         perform pg_advisory_xact_lock(${key});
+         perform pg_sleep(8);
+       end $$`,
+    ]);
+  }
+
+  it('the hold starts when the checkout writes the order, not when it began waiting for stock', async () => {
+    await setStock('Blueberry Muffin', 5);
+    const locking = holdItemLock('Blueberry Muffin', 7774);
+    try {
+      waitForLock(7774, 'the item lock');
+      const { data: orderId, error } = await checkout(customer1, [line('Blueberry Muffin')]);
+      expect(error).toBeNull();
+      const { data } = await supabaseAdmin
+        .from('orders')
+        .select('created_at, hold_expires_at')
+        .eq('id', orderId!)
+        .single()
+        .throwOnError();
+      // created_at is the transaction's start, before the wait; the full 600 s must remain after it.
+      const holdMs =
+        new Date(data.hold_expires_at!).getTime() - new Date(data.created_at).getTime();
+      expect(holdMs).toBeGreaterThan(600_000 + 1500);
+    } finally {
+      await settle(locking);
+    }
+  }, 40_000);
+
+  it('an abandon locks an item it reserved even after the item stopped being stock-tracked', async () => {
+    await setStock('Blueberry Muffin', 5);
+    const { data: orderId } = await checkout(customer1, [line('Blueberry Muffin')]);
+    await setStock('Blueberry Muffin', null);
+    const locking = holdItemLock('Blueberry Muffin', 7775);
+    try {
+      waitForLock(7775, 'the item lock');
+      const started = performance.now();
+      expect((await abandon(orderId!)).data).toBe(true);
+      // It waited for the row: every reserved item is locked in id order, tracked now or not, so a sweep's or a
+      // cancel's lock order cannot change under it when stock tracking is switched off.
+      expect(performance.now() - started).toBeGreaterThan(1500);
+      expect(await stockOf('Blueberry Muffin')).toBeNull();
+    } finally {
+      await settle(locking);
     }
   }, 40_000);
 });

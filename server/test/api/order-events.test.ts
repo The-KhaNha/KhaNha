@@ -138,8 +138,14 @@ describe('order transitions emit their events', () => {
     const done = runQueue(notifyHandler, { signal: stop.signal, log, pollSeconds: 1 });
     await vi.waitFor(
       () => {
-        if (lines.filter((l) => l.msg === 'Order event' && l.orderId === order.id).length < 2)
-          throw new Error('the worker never logged both order events');
+        for (const eventType of ['order.checkout_started', 'order.placed']) {
+          if (
+            !lines.some(
+              (l) => l.msg === 'Order event' && l.orderId === order.id && l.eventType === eventType,
+            )
+          )
+            throw new Error(`the worker never logged ${eventType}`);
+        }
       },
       { timeout: 10_000, interval: 50 },
     );

@@ -196,7 +196,7 @@ manager or owner sets it there.
 ## Holds
 
 A checkout takes its stock at once and keeps it while the customer pays (P5.2, P5 PR 05). The order is `PENDING_PAYMENT`
-with `hold_expires_at = now() + hold_ttl_seconds`; its lines' `reserved_quantity` records what it took. The hold is
+with `hold_expires_at` set to `hold_ttl_seconds` from the moment the order is written; its lines' `reserved_quantity` records what it took. The hold is
 the stock, held in the database: nothing in the API keeps a timer.
 
 Code: SQL only. `create_checkout`, `abandon_checkout`, `expire_holds`, `run_order_deadlines` and `purge_cron_history`
@@ -205,7 +205,8 @@ that calls `create_checkout` arrives in PR 06; until then only `place_order` doe
 
 - **Taking it.** `create_checkout` is `place_order`'s body (stock, prices, modifiers, store open and pause checks),
   with the order left unpaid. Two checkouts for the last unit race inside the transaction and one wins. A checkout
-  also waits for stock being returned by an abandon, so a unit coming back is never refused.
+  waits for an item whose stock an abandon is already returning (the abandon holds that item's lock), so that unit is
+  not refused. A checkout that locks a sold-out item before the abandon does can still be refused.
 - **Length.** The site setting `hold_ttl_seconds` (default 600, 120 to 1800;
   [CONFIGURATION.md](CONFIGURATION.md#site-settings)).
 
@@ -215,8 +216,9 @@ that calls `create_checkout` arrives in PR 06; until then only `place_order` doe
 
 - **Expiry.** pg_cron runs `run_order_deadlines()` every minute, which calls `expire_holds`: up to 200 expired holds,
   oldest first, `for update skip locked`. Each becomes `ABANDONED` with reason `HOLD_EXPIRED` and its stock goes back.
-  A hold is therefore released within about a minute after it ends, not at the second. A locked hold is skipped and
-  taken by the next run.
+  A hold is therefore normally released within about a minute after it ends, not at the second. More than 200 due
+  holds leave the rest for later runs, and a locked hold is skipped; neither is guaranteed to be taken by the very next
+  run, so release can take longer.
 - **Abandon.** `abandon_checkout(order, reason)` ends a `PENDING_PAYMENT` order as `ABANDONED` for `HOLD_EXPIRED`,
   `CUSTOMER_CANCELLED` or `PAYMENT_FAILED`. Stock goes back exactly once and in full, even past the stock cap. A
   repeat is a no-op (`false`, no event); any other status is `INVALID_STATUS_TRANSITION`. With `p_release_key` the
