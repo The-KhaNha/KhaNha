@@ -700,7 +700,10 @@ bucket and distribution; the hosts in production's zone through `modules/cdn`'s 
 and no alarms (CloudWatch's free 10 alarms and 10 custom metrics are production's, plus staging's host timer's 2); the
 bootstrap's `staging-apply` and `staging-deploy` roles, the latter scoped to staging's repositories, document,
 `env = staging` hosts and release parameter, and production's deploy role narrowed the same way; `infra.yml` plans
-both roots and applies staging from `dev`. Items 2 and 3 are the next PR.
+both roots and applies staging from `dev`. Items 2 and 3 are `deploy-staging.yml` (PR C): started by the `dev`
+push, not `workflow_run` (which runs main's copy of a workflow, so a pipeline change would reach staging only after a
+release); a credential-free job waits for that push's `ci-ok`, then the deploy job deploys the head of `dev` as the
+sketch says; the browser smoke is its own job after the deploy and does not roll staging back.
 
 This section is a sketch, not the staging PRs' specification. Review points raised on it after 17 November 2026 are
 recorded on pull request #149 and are settled by the staging PRs themselves, the first of which starts by reading that

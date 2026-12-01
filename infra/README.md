@@ -232,7 +232,11 @@ Once, by the user, in this order:
 4. Put the staging project's secret key into `khanha/staging/app` ([Changing a secret](#changing-a-secret)).
 5. In the staging Supabase project → Authentication → URL Configuration, add the three staging hosts as redirect URLs.
 
-The app reaches staging with its first deploy (`deploy-staging.yml`, P8's next PR).
+6. In the `staging` Environment: secrets `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` for the **staging**
+   project, and `SMOKE_PASSWORD`; variable `SMOKE_EMAIL` (the seeded customer the browser smoke orders as).
+
+The app then reaches staging with the next green push to `dev`, or Actions → deploy-staging → Run workflow
+([DEPLOYMENT.md "Staging deploys"](../docs/DEPLOYMENT.md#staging-deploys)).
 
 ## Changing a secret
 

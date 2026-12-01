@@ -221,8 +221,9 @@ test('deploy-production keeps its rules', () => {
   const secret = /secrets\.SUPABASE_(ACCESS_TOKEN|DB_PASSWORD)/;
   for (const body of jobs.filter((b) => b !== deploy))
     assert.doesNotMatch(body, secret, `${body.split('\n')[0]} holds no Supabase secret`);
+  // deploy-staging.yml reads the same names from the staging Environment (its own test pins that).
   for (const file of readdirSync(dir).filter(
-    (f) => /\.ya?ml$/.test(f) && f !== 'deploy-production.yml',
+    (f) => /\.ya?ml$/.test(f) && !['deploy-production.yml', 'deploy-staging.yml'].includes(f),
   ))
     assert.doesNotMatch(readFileSync(new URL(file, dir), 'utf8'), secret, file);
 });
@@ -234,4 +235,40 @@ test('no workflow passes the deprecated app-id to create-github-app-token', () =
     .filter((f) => /\.ya?ml$/.test(f))
     .filter((f) => /^\s*app-id:/m.test(readFileSync(new URL(f, dir), 'utf8')));
   assert.deepEqual(hits, [], 'use client-id:');
+});
+
+// Staging deploys every green dev push with no reviewer (P8, "Later: staging on AWS"), so its rules are pinned: the
+// waiting job holds no credentials, one lock with no cancellation, the head of dev read inside it and deployed only
+// when its ci-ok is green, and the staging host and document, never production's.
+test('deploy-staging keeps its rules', () => {
+  const text = readFileSync(new URL('deploy-staging.yml', dir), 'utf8');
+  const jobs = text
+    .slice(text.indexOf('\njobs:\n'))
+    .split(/\n(?= {2}[\w-]+:\n)/)
+    .slice(1);
+  const ci = jobs.find((body) => /^ci:/.test(body.trimStart())) ?? '';
+  const deploy = jobs.find((body) => /^deploy:/.test(body.trimStart())) ?? '';
+  assert.ok(!grantsIdToken(ci), 'the waiting job mints no token');
+  assert.match(deploy, /^ {4}needs: ci$/m);
+  assert.match(deploy, /^ {4}environment: staging$/m);
+  assert.doesNotMatch(text, /^concurrency:/m, 'no workflow-level concurrency');
+  const concurrency = deploy.match(/^ {4}concurrency:\n((?: {6}.*\n)+)/m)?.[1] ?? '';
+  assert.match(concurrency, /group: deploy-staging\n/);
+  assert.match(concurrency, /cancel-in-progress: false/);
+  assert.match(deploy, /^ {10}ref: dev$/m, 'deploys the head of dev');
+  const at = (re) => deploy.search(re);
+  assert.ok(at(/check_name=ci-ok/) > 0, "reads the head's ci-ok");
+  assert.ok(at(/check_name=ci-ok/) < at(/configure-aws-credentials/), 'before any credentials');
+  assert.ok(
+    at(/deploy-migrate\.sh "\$PROJECT_REF"/) < at(/deploy-host\.sh "\$TAG"/),
+    'migrations before code',
+  );
+  assert.match(deploy, /DEPLOY_ENV: staging\n/);
+  assert.match(deploy, /DEPLOY_DOCUMENT: khanha-staging-deploy\n/);
+  assert.match(deploy, /RELEASE_PARAMETER: \/khanha\/staging\/release\n/);
+  assert.doesNotMatch(deploy, /khanha\/(web|server)|\/khanha\/production|PRODUCTION_REF/);
+  assert.doesNotMatch(ci, /secrets\./, 'the waiting job reads no secret');
+  const browser = jobs.find((body) => /^browser:/.test(body.trimStart())) ?? '';
+  assert.ok(!grantsIdToken(browser), 'the browser smoke mints no cloud token');
+  assert.doesNotMatch(browser, /secrets\.SUPABASE_/, 'the browser smoke holds no Supabase secret');
 });
