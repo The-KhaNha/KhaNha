@@ -609,18 +609,19 @@ P8 is closed when production is deployed and healthy, **dark** (no announcement,
 run the user approved, and these have been done on it while it is dark, since there is no AWS staging yet to do them on
 (it is built after PRs 02, 04, 05 and 07):
 
-- **A rehearsal deploy** of a `dev` commit, start to finish, with the smoke green.
-- **The way back**: a rehearsal of a commit whose API cannot start; the host returns to the previous tags, the run
-  fails, and afterwards the release parameter still names the previous release. A second rehearsal whose API starts
-  but fails the public smoke ends the same way, through the undo step.
-- **An alarm seen firing and recovering**: stop the `api` container from a Session Manager shell, receive the
-  email, start it, receive the recovery.
-- **`TRUST_PROXY_HOPS` measured**: a request from a phone shows that phone's address in the API's rate-limit key,
-  and a forged `X-Forwarded-For` does not change it. `docs/DEPLOYMENT.md` records the value and how it was measured.
-- **CSP.** The web image's policy is Report-Only until it has been watched on a hosted app. After a clean week
-  (including P3's upload flow, if it has landed), a small PR makes it enforcing.
-- **The first month's bill** is where the [budget](#the-budget) said it would be.
-- `infra/README.md` lets someone rebuild production from an empty account.
+- [ ] **A rehearsal deploy** of a `dev` commit, start to finish, with the smoke green.
+- [ ] **The way back**: a rehearsal of a commit whose API cannot start; the host returns to the previous tags, the run
+      fails, and afterwards the release parameter still names the previous release. A second rehearsal whose API starts
+      but fails the public smoke ends the same way, through the undo step.
+- [ ] **An alarm seen firing and recovering**: stop the `api` container from a Session Manager shell, receive the
+      email, start it, receive the recovery.
+- [ ] **`TRUST_PROXY_HOPS` measured**: a request from a phone shows that phone's address in the API's rate-limit key,
+      and a forged `X-Forwarded-For` does not change it. `docs/DEPLOYMENT.md` records the value and how it was measured.
+- [ ] **CSP.** The web image's policy is Report-Only until it has been watched on a hosted app. After a clean week
+      (including P3's upload flow, if it has landed), a small PR makes it enforcing. `img-src` allows `blob:` since
+      PR 08b's branch (the upload preview; `scripts/ci/csp-sources.test.mjs`); the week is watched on the AWS staging.
+- [ ] **The first month's bill** is where the [budget](#the-budget) said it would be.
+- [ ] `infra/README.md` lets someone rebuild production from an empty account.
 
 Launch itself is P9.
 

@@ -207,8 +207,8 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                         | `20261102110929_session_activity.sql` |
 | `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))         | `20261113174022_media_sweep.sql`      |
 | `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                               | `20261119151656_fake_gateway.sql`     |
-| `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds)) | `20261130202709_checkout_holds.sql`   |
-| `purge-cron-history`        | `57 21 * * *` (03:27 IST)  | `public.purge_cron_history()`: keeps 2 days of `cron.job_run_details`                     | `20261130202709_checkout_holds.sql`   |
+| `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds)) | `20261201094709_checkout_holds.sql`   |
+| `purge-cron-history`        | `57 21 * * *` (03:27 IST)  | `public.purge_cron_history()`: keeps 2 days of `cron.job_run_details`                     | `20261201094709_checkout_holds.sql`   |
 
 - Supabase recommends at most 8 jobs running at once, each under 10 minutes.
 - A paused Free project runs nothing; staging's schedules resume after a restore (ADR-002).
@@ -243,5 +243,6 @@ with its `requestId`, and the rows below say what to do next.
 | drop every waiting message in a queue         | `select pgmq.purge_queue('q_notifications');`                                                                                                                  |
 | check the schedules and their last runs       | `select jobname, schedule, active from cron.job;` and `select status, return_message, start_time from cron.job_run_details order by start_time desc limit 20;` |
 | list open dead letters                        | `select id, queue_name, attempts, last_error, failed_at from public.job_failures where resolved_at is null order by id;`                                       |
-| replay a dead letter, then close it           | `select pgmq.send(queue_name, message) from public.job_failures where id = <id>;` then `update public.job_failures set resolved_at = now() where id = <id>;`   |
+| replay a dead letter (after fixing its cause) | `select public.resolve_job_failure(<id>, true);` (sends the message back to its queue and closes the row; a second run changes nothing)                        |
+| close a dead letter without replaying it      | `select public.resolve_job_failure(<id>, false);`                                                                                                              |
 | purge old events now                          | `select public.purge_domain_events();`                                                                                                                         |
