@@ -1,9 +1,16 @@
 // Destructive: creates a throwaway queue and writes dead letters (local only).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { localExec, localSql } from '../setup/helpers';
+import {
+  createTestUser,
+  deleteTestUser,
+  localExec,
+  localSql,
+  type TestUser,
+} from '../setup/helpers';
 
 const Q = 'q_test_wrappers';
+let operator: TestUser | undefined;
 
 beforeAll(() => {
   localSql(`select pgmq.create('${Q}')`);
@@ -17,6 +24,8 @@ afterEach(() => {
 afterAll(async () => {
   await supabaseAdmin.from('job_failures').delete().eq('queue_name', Q).throwOnError();
   localSql(`select pgmq.drop_queue('${Q}')`);
+  // After the job_failures rows that reference it.
+  await deleteTestUser(operator);
 });
 
 function send(message: object): void {
@@ -199,12 +208,7 @@ describe('queue wrappers', () => {
 
   it('resolve_job_failure without replay only closes the row, and records the operator when given', async () => {
     const id = await deadLetter({ job: 'close' });
-    const { data: operator } = await supabaseAdmin
-      .from('profiles')
-      .select('id')
-      .limit(1)
-      .single()
-      .throwOnError();
+    operator = await createTestUser();
     const { data } = await supabaseAdmin
       .rpc('resolve_job_failure', { p_id: id, p_replay: false, p_resolved_by: operator.id })
       .throwOnError();
