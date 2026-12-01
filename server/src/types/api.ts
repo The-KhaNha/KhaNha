@@ -271,6 +271,8 @@ export interface SiteSettingsDto {
   clientErrorSamplePercent: number;
   /** The highest fee (0–100%) a cancellation policy may keep; every refund is capped at it. */
   maxCancellationFeePercent: number;
+  /** How long a checkout keeps its stock while the customer pays, in seconds (120–1800). */
+  holdTtlSeconds: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   updatedAt: string;

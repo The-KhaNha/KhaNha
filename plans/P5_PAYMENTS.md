@@ -304,31 +304,16 @@ Now documented in: [PAYMENTS](../docs/PAYMENTS.md#the-ledger), [SCHEMA](../docs/
 
 ### PR 04 — Cancellation policies: versions, templates, rules (P5.8)
 
-- [ ] Merged
+- [x] Merged
 
-`/before-write`: schema-guard, expected NEW TABLE (`cancellation_policies`); reuse-scout, expected EXTEND
-(`requireStore`, the store serializer, the template copy functions). Skill: `/new-endpoint`.
+`cancellation_policies` (versions per store, one active, never edited; a store with none is on `STANDARD` as version
+0), `set_cancellation_policy` as the only writer, the site setting `max_cancellation_fee_percent`, and
+`PUT /api/stores/:storeId/cancellation-policy` (`policy.edit`). `domain/cancellation.ts` holds the four templates, the
+guardrails, the customer's sentence and `evaluateCancellation`; the store and menu payloads carry
+`cancellationPolicy` (#219). A new branch starts with its template's policy; existing branches are not pushed one.
 
-Migration `<ts>_cancellation_policies.sql`: the roadmap's table (versions per store, one active), the site setting
-`max_cancellation_fee_percent`, and `set_cancellation_policy(p_store_id, p_template, p_rules, p_summary, p_actor,
-p_request_id)`, which writes the next version, activates it and emits `policy.changed`. A store with no row uses
-`STANDARD`, as version 0. `create_store_from_template` and the template push copy the active policy.
-
-Server:
-
-- `domain/cancellation.ts`, pure: the four templates' rules, `validateRules` (the guardrails: before acceptance is
-  always free, `READY` never cancellable by the customer, the fee never above the site maximum), `summarise(rules)`
-  (the customer's sentence, generated, never typed) and `evaluateCancellation(snapshot, order, actor, now)` →
-  `{ allowed, refundPercent, reasonCode }`;
-- `PUT /api/stores/:storeId/cancellation-policy` (`requireStore('policy.edit')`, `writeLimiter`): a template, or
-  `CUSTOM` with rules for `PLACED` and `PREPARING`;
-- `StoreDto.cancellationPolicy: { version, template, summary, rules }` on the store and menu payloads.
-
-Tests: properties of the evaluator (a restaurant-fault reason is always 100%; the percentage is monotonic
-non-increasing along the stages; the fee never exceeds the maximum); the route's matrix with `testStoreIsolation`;
-the cache test (a `PUT` shows on the next store read).
-
-Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/PERMISSIONS.md`, `docs/CONFIGURATION.md`. Intent: `--server minor`.
+Now documented in: [PAYMENTS](../docs/PAYMENTS.md#cancellation-policies), [SCHEMA](../docs/SCHEMA.md),
+[API](../docs/API.md), [CONFIGURATION](../docs/CONFIGURATION.md).
 
 ### PR 05 — Holds in SQL: checkout, abandon, expiry (P5.2)
 

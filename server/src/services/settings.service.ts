@@ -16,6 +16,7 @@ const COLUMN: { [K in keyof UpdateSettingsInput]-?: keyof SettingsUpdate } = {
   staffBoardPollMs: 'staff_board_poll_ms',
   clientErrorSamplePercent: 'client_error_sample_percent',
   maxCancellationFeePercent: 'max_cancellation_fee_percent',
+  holdTtlSeconds: 'hold_ttl_seconds',
   minClientVersion: 'min_client_version',
 };
 

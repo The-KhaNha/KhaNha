@@ -330,7 +330,7 @@ flowchart LR
 
   subgraph Postgres["Postgres, public schema"]
     Tables["ledger_* + ledger_balances + database_environment + cancellation_policies (select only for service_role),<br/>profiles, brands, stores, store_memberships, store_invites, brand_invites, menu_items,<br/>orders, order_items, site_settings,<br/>domain_events, event_subscriptions, job_failures,<br/>feature_flags, session_activity, fake_gateway_orders, audit_log (service_role: select only)<br/>RLS ON, no policies,<br/>all privileges revoked from anon/authenticated"]
-    Fns["place_order, update_order_status,<br/>reset_demo_orders, post_journal, ledger_integrity, set_cancellation_policy, emit_event,<br/>queue_*, resolve_job_failure, purge_domain_events,<br/>fake_gateway_refund, purge_fake_gateway_orders<br/>EXECUTE only for service_role"]
+    Fns["place_order, create_checkout, abandon_checkout, expire_holds,<br/>update_order_status,<br/>reset_demo_orders, post_journal, ledger_integrity, set_cancellation_policy, emit_event,<br/>queue_*, resolve_job_failure, purge_domain_events,<br/>fake_gateway_refund, purge_fake_gateway_orders<br/>EXECUTE only for service_role"]
     Trg["handle_new_user, handle_user_email_change, audit_row_change,<br/>audit_log_append_only, ledger_append_only<br/>security definer, fired by their triggers only"]
   end
 
@@ -348,20 +348,21 @@ flowchart LR
 - `EXECUTE` on the RPCs is granted to `service_role` only. The trigger functions are callable by nobody; only their
   triggers run them.
 - `audit_log` is append-only. Only its trigger writes it (as the owner); the secret key may read it but not insert,
+  update or delete, and its own triggers refuse an update, delete or truncate even from the owner. An audited write
+  names its actor through a transition function's `p_actor` or the `x-actor` header
+  ([SCHEMA.md](SCHEMA.md#audit_row_change)); anything else is recorded as `SYSTEM`. Admins read it through
+  `GET /api/admin/audit`; a store's MANAGER, OWNER and ADMIN read that store's rows through
+  `GET /api/stores/:storeId/audit` (`audit.store`, the store filter forced from `req.store`).
 - The ledger is read-only to the API. `ledger_accounts`, `ledger_transactions`, `ledger_entries`, the view
   `ledger_balances` and `database_environment` are `select` only for `service_role`; `post_journal` (the only writer,
   security definer) and `ledger_integrity()` are `EXECUTE` for `service_role` only. The ledger's triggers refuse an
   update, delete or truncate even from the owner. Nothing but the owner writes `database_environment`, so the secret
   key cannot mark production as resettable: `reset_demo_orders()` refuses a database with no row there
   ([SCHEMA.md](SCHEMA.md#ledger-p56), [PAYMENTS.md](PAYMENTS.md#the-ledger)).
+- `create_checkout`, `abandon_checkout` and `expire_holds` are `EXECUTE` for `service_role` only; `run_order_deadlines` and `purge_cron_history` have no grant (only pg_cron runs them) ([SCHEMA.md](SCHEMA.md#row-level-security-and-grants)).
 - `cancellation_policies` is `select` only for `service_role`; `set_cancellation_policy` (security definer, `EXECUTE`
   for `service_role` only) is its one writer. A trigger refuses any change to a saved version but retiring it (and
   clearing its author when their profile is deleted), even from the owner.
-  update or delete, and its own triggers refuse an update, delete or truncate even from the owner. An audited write
-  names its actor through a transition function's `p_actor` or the `x-actor` header
-  ([SCHEMA.md](SCHEMA.md#audit_row_change)); anything else is recorded as `SYSTEM`. Admins read it through
-  `GET /api/admin/audit`; a store's MANAGER, OWNER and ADMIN read that store's rows through
-  `GET /api/stores/:storeId/audit` (`audit.store`, the store filter forced from `req.store`).
 - `feature_flags` is closed like every table; admins flip a flag through `PATCH /api/admin/flags/:key`, which names
   them in its audit row. A flip made in the SQL editor is recorded as `SYSTEM`, so production flags are flipped
   through the API.
