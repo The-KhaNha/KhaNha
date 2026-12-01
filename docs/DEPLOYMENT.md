@@ -562,7 +562,7 @@ docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) clie
 | `SUPABASE_URL`                              | yes      | the project the browser signs in to (browser-side URL); also the CSP's `connect-src`                                                                                                         |
 | `SUPABASE_PUBLISHABLE_KEY`                  | yes      | that project's publishable key                                                                                                                                                               |
 | `MEDIA_UPSTREAM`                            | yes      | where `/media/` is proxied with its path kept: the API (local storage) or the bucket server, e.g. `http://media:9000` for the bucket named `media`; on AWS CloudFront answers `/media` first |
-| `MEDIA_UPLOAD_ORIGIN`                       | no       | the bucket origin the browser posts uploads to; added to the CSP's `connect-src` (`img-src` stays `'self'`)                                                                                  |
+| `MEDIA_UPLOAD_ORIGIN`                       | no       | the bucket origin the browser posts uploads to; added to the CSP's `connect-src` (`img-src` stays `'self' data: blob:`)                                                                      |
 | `LOG_LEVEL`                                 | no       | the browser console level (as `VITE_LOG_LEVEL`)                                                                                                                                              |
 | `REQUEST_TIMEOUT_MS`                        | no       | the client's request timeout (default 15000)                                                                                                                                                 |
 | `CUSTOMER_HOST`, `STAFF_HOST`, `ADMIN_HOST` | no       | the three hosts (as `VITE_CUSTOMER_HOST` …); production's come from Parameter Store, set by Terraform                                                                                        |
@@ -605,7 +605,7 @@ strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self)`, `Strict-T
 (one day, so a wrong TLS setup is recoverable; raise it to a year once TLS has fronted staging for a while; browsers
 ignore it over plain http) and, in P0, **`Content-Security-Policy-Report-Only`**: `default-src 'self';
 script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;
-img-src 'self' data:; connect-src 'self' ${SUPABASE_URL}; frame-ancestors 'none'; base-uri 'self'`. The snippet is
+img-src 'self' data: blob:; connect-src 'self' ${SUPABASE_URL} ${MEDIA_UPLOAD_ORIGIN}; frame-ancestors 'none'; base-uri 'self'`. The snippet is
 included in each location because an `add_header` inside a location drops every inherited one. Moving the CSP to
 enforcing is a user decision, once staging shows no reports. The image build pre-compresses the built JS, CSS, HTML, SVG and JSON at gzip level 9 (`gzip_static on` serves the
 `.gz` twins); everything else, such as the API's JSON, is compressed on the fly at level 6.

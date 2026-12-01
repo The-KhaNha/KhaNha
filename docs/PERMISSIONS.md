@@ -330,7 +330,7 @@ flowchart LR
 
   subgraph Postgres["Postgres, public schema"]
     Tables["ledger_* + ledger_balances + database_environment + cancellation_policies (select only for service_role),<br/>profiles, brands, stores, store_memberships, store_invites, brand_invites, menu_items,<br/>orders, order_items, site_settings,<br/>domain_events, event_subscriptions, job_failures,<br/>feature_flags, session_activity, fake_gateway_orders, audit_log (service_role: select only)<br/>RLS ON, no policies,<br/>all privileges revoked from anon/authenticated"]
-    Fns["place_order, update_order_status,<br/>reset_demo_orders, post_journal, ledger_integrity, set_cancellation_policy, emit_event,<br/>queue_*, purge_domain_events,<br/>fake_gateway_refund, purge_fake_gateway_orders<br/>EXECUTE only for service_role"]
+    Fns["place_order, update_order_status,<br/>reset_demo_orders, post_journal, ledger_integrity, set_cancellation_policy, emit_event,<br/>queue_*, resolve_job_failure, purge_domain_events,<br/>fake_gateway_refund, purge_fake_gateway_orders<br/>EXECUTE only for service_role"]
     Trg["handle_new_user, handle_user_email_change, audit_row_change,<br/>audit_log_append_only, ledger_append_only<br/>security definer, fired by their triggers only"]
   end
 

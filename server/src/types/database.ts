@@ -1769,6 +1769,10 @@ export type Database = {
         Returns: undefined;
       };
       reset_demo_orders: { Args: Record<PropertyKey, never>; Returns: undefined };
+      resolve_job_failure: {
+        Args: { p_id: number; p_replay: boolean; p_resolved_by?: string };
+        Returns: boolean;
+      };
       resume_store: {
         Args: { p_actor?: Json; p_now?: string; p_request_id?: string; p_store_id: string };
         Returns: boolean;

@@ -68,7 +68,7 @@ implementer may take it. Each PR: the §13 gate in every package touched, `/post
 
 ### PR 01 — Server: brands and owner invites for the admin
 
-- [ ] Merged
+- [x] Merged (#177; into `dev` with the phase PR #184, 23 November 2026)
 
 As built: the close-then-insert of an owner invite is one SQL function, `create_brand_invite` (it locks the brand
 row and refuses an owned brand), not two Data API calls with a retry, after review; `brand_invites` also has a plain
@@ -195,7 +195,7 @@ step (backend.md §14).
 
 ### PR 02 — An invited owner accepts and lands in `/manage` (server and client)
 
-- [ ] Merged
+- [x] Merged (#178; into `dev` with the phase PR #184, 23 November 2026)
 
 As built: `accept_brand_invite` locks the brand row before the invite, in `create_brand_invite`'s order (review found
 the reverse order could deadlock an accept against a re-issue). The admin's invite form refuses an admin's email up
@@ -315,7 +315,7 @@ the address bar after load, in the API log or in `audit_log`.
 
 ### PR 03 — Client: the Restaurants section on `/admin`
 
-- [ ] Merged
+- [x] Merged (#179; into `dev` with the phase PR #184, 23 November 2026)
 
 As built: the e2e covers the admin's half (create, get the `/join/owner#…` link); the owner's half is the real
 walk recorded on PR 02 and its unit tests, not a second mocked context. The form has no slug field, so a slug
@@ -358,7 +358,7 @@ is its own lazy chunk (confirm that it is).
 
 ### PR 04 — Admin MFA: every admin route needs `aal2`
 
-- [ ] Merged
+- [x] Merged (#180; into `dev` with the phase PR #184, 23 November 2026)
 
 As built: an admin without `aal2` is a customer for that request (`role` CUSTOMER, `adminMfaPending`), so the ADMIN
 standing in `domain/permissions.ts` (pause, store audit) is closed too, not only `requireAdmin`'s routes; `/auth/me`
