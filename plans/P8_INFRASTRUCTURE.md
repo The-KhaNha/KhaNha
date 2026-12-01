@@ -695,6 +695,13 @@ split, the CORS list and the separate sign-ins are proven on staging before prod
 3. **A browser smoke test** after each staging deploy: one Playwright order on a phone viewport as the seeded
    customer, whose password is the third secret of that Environment.
 
+**As built (1 December 2026).** Item 1 is `infra/terraform/envs/staging` (PR B of P8's close): its own VPC, host,
+bucket and distribution; the hosts in production's zone through `modules/cdn`'s `zone_id` (no www.); logs for 14 days
+and no alarms (CloudWatch's free 10 alarms and 10 custom metrics are production's, plus staging's host timer's 2); the
+bootstrap's `staging-apply` and `staging-deploy` roles, the latter scoped to staging's repositories, document,
+`env = staging` hosts and release parameter, and production's deploy role narrowed the same way; `infra.yml` plans
+both roots and applies staging from `dev`. Items 2 and 3 are the next PR.
+
 This section is a sketch, not the staging PRs' specification. Review points raised on it after 17 November 2026 are
 recorded on pull request #149 and are settled by the staging PRs themselves, the first of which starts by reading that
 pull request's threads.
