@@ -232,6 +232,37 @@ describe('POST /api/checkout', () => {
   });
 });
 
+describe('abandoned while the payment was being attached', () => {
+  it('answers 409 CHECKOUT_EXPIRED, never a session for the abandoned order', async () => {
+    // The customer lets the checkout go in the moment after attach_payment, before the order is read back.
+    const rpc = supabaseAdmin.rpc.bind(supabaseAdmin);
+    vi.spyOn(supabaseAdmin, 'rpc').mockImplementation(((
+      fn: string,
+      args: Record<string, unknown>,
+    ) => {
+      const call = rpc(fn as never, args as never);
+      if (fn !== 'attach_payment') return call;
+      return {
+        throwOnError: () => ({
+          then: (onDone: (v: unknown) => unknown, onFail: (e: unknown) => unknown) =>
+            call
+              .throwOnError()
+              .then(async (result) => {
+                await rpc('abandon_checkout', {
+                  p_order_id: args.p_order_id as string,
+                  p_reason: 'CUSTOMER_CANCELLED',
+                }).throwOnError();
+                return result;
+              })
+              .then(onDone, onFail),
+        }),
+      };
+    }) as never);
+    const res = await checkout(customer1, checkoutBody());
+    expectError(res, 409, 'CHECKOUT_EXPIRED');
+  });
+});
+
 describe('POST /api/orders/:id/abandon', () => {
   it('lets the customer’s checkout go and gives its stock back; a repeat answers the same; the key stays used', async () => {
     await setStock(5);
@@ -530,6 +561,23 @@ describe('a hold that has run out, before the sweep abandons it', () => {
     const create = vi.spyOn(gatewayFor('fake'), 'createOrder');
     expectError(await checkout(customer1, body), 409, 'CHECKOUT_EXPIRED');
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('attach_payment refuses a replay of the payment already attached, CHECKOUT_EXPIRED', async () => {
+    const { body: started } = await checkout(customer1, checkoutBody());
+    const orderId = started.order.id as string;
+    const [payment] = await paymentsFor(orderId);
+    const replay = () =>
+      supabaseAdmin.rpc('attach_payment', {
+        p_order_id: orderId,
+        p_provider: 'fake',
+        p_gateway_order_id: payment!.gateway_order_id,
+        p_amount_paise: payment!.amount_paise,
+      });
+    // Before the hold runs out, the replay answers the payment it attached.
+    expect((await replay()).error).toBeNull();
+    await expireHold(orderId);
+    expect((await replay()).error?.message).toBe('CHECKOUT_EXPIRED');
   });
 
   it('attach_payment refuses it, CHECKOUT_EXPIRED', async () => {

@@ -168,8 +168,11 @@ async function pay(
     throw err;
   }
 
+  // Abandoned by the customer while the provider was asked: no session for it.
+  const loaded = await loadOrder(order.id);
+  if (loaded.status === 'ABANDONED') throw checkoutExpired(loaded.id, loaded.order_number);
   return {
-    order: await loadOrder(order.id),
+    order: loaded,
     payment: {
       provider: gateway.provider,
       session: created.session,

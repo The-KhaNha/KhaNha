@@ -238,8 +238,9 @@ that calls `create_checkout` is `POST /api/checkout` ([Checkout](#checkout)); `p
 session. Code: `server/src/services/checkout.service.ts`; the table and the SQL are in
 [SCHEMA.md](SCHEMA.md#payments).
 
-1. **Provider check.** `paymentGateway()` first: `none`, or a real provider for a store without `real_payments`, is 409
-   `PAYMENTS_NOT_ENABLED` before anything is held.
+1. **Provider check.** `paymentGateway()` first: `none` is 409 `PAYMENTS_NOT_ENABLED` before anything is held. A
+   store without the `real_payments` flag will answer the same once a real provider adapter exists (the flag and its
+   check arrive with that adapter; today the only provider is the fake one).
 2. **Checks and pricing.** The same as `POST /orders` (`readOrderInputs`, `priceOrder`), then the policy version: the
    one sent must be the store's active one, else 409 `POLICY_CHANGED`. The snapshot kept is the policy as shown to the
    customer, the site's maximum fee applied ([Cancellation policies](#cancellation-policies)).

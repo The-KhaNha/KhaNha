@@ -337,7 +337,10 @@ export function toOrderDto(order: OrderWithDetails): OrderDto {
     updatedAt: toIso(order.updated_at),
     store: { id: order.store_id, name: order.store_name, slug: order.store.slug },
     items: order.order_items.map(toOrderItemDto),
-    holdExpiresAt: order.hold_expires_at ? toIso(order.hold_expires_at) : null,
+    holdExpiresAt:
+      order.status === 'PENDING_PAYMENT' && order.hold_expires_at
+        ? toIso(order.hold_expires_at)
+        : null,
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
   };
 }

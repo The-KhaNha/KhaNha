@@ -62,6 +62,12 @@ begin
   select id, provider, gateway_order_id into v_payment from public.payments where order_id = p_order_id;
   if found then
     if v_payment.provider = p_provider and v_payment.gateway_order_id = p_gateway_order_id then
+      -- A replay that outlived the hold gets no session either; an order past PENDING_PAYMENT (paid) is answered as before.
+      if v_order.status = 'PENDING_PAYMENT' and v_order.hold_expires_at <= clock_timestamp() then
+        raise exception using
+          message = 'CHECKOUT_EXPIRED',
+          detail = jsonb_build_object('orderId', p_order_id, 'orderNumber', v_order.order_number)::text;
+      end if;
       return v_payment.id;
     end if;
     -- The provider's create is idempotent on our order id, so a second provider order is a bug, not a customer's doing.

@@ -14,13 +14,7 @@ export type OrderStatus =
 export type PaymentStatus = 'PENDING' | 'PAID';
 /** An online payment's state (P5.3), as the server's payment_state enum has it. */
 export type PaymentState =
-  | 'CREATED'
-  | 'PENDING'
-  | 'PAID'
-  | 'FAILED'
-  | 'EXPIRED'
-  | 'PARTIALLY_REFUNDED'
-  | 'REFUNDED';
+  'CREATED' | 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'PARTIALLY_REFUNDED' | 'REFUNDED';
 export type ActorType = 'USER' | 'WORKER' | 'RECONCILER' | 'WEBHOOK' | 'SCHEDULER' | 'SYSTEM';
 /** A role at one store (P2.2); the brand's owner is not a membership. */
 export type StoreRole = 'MANAGER' | 'STAFF';

@@ -251,6 +251,17 @@ describe('toMenuItemDto', () => {
 });
 
 describe('toOrderDto', () => {
+  it('an order no longer waiting for payment has no holdExpiresAt, though the row keeps when its hold ended', () => {
+    const dto = toOrderDto(
+      orderWithDetails({
+        status: 'ABANDONED',
+        payment_status: 'PENDING',
+        hold_expires_at: '2026-09-25 10:10:00.000+00',
+      }),
+    );
+    expect(dto.holdExpiresAt).toBeNull();
+  });
+
   it('an unpaid checkout carries when its hold ends (ISO 8601) and its payment', () => {
     const dto = toOrderDto(
       orderWithDetails({
