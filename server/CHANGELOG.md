@@ -2,6 +2,15 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.7.0 — 2026-12-02
+
+- The order lifecycle gains the payment states (PENDING_PAYMENT, AWAITING_ACCEPTANCE, REJECTED, EXPIRED, ABANDONED) and one transition table; nothing writes them yet, and unpaid or abandoned orders are never listed.
+- The double-entry ledger: post_journal, ledger_balances and ledger_integrity, read by no route yet; the demo reset also wipes the ledger and refuses a database not marked local or staging
+- Cancellation policies: versioned per store (templates or custom rules under platform guardrails), PUT /api/stores/:storeId/cancellation-policy, the policy on the store and menu payloads, and the site setting maxCancellationFeePercent.
+- Checkout holds in SQL: create_checkout, abandon_checkout, expire_holds every minute; site setting hold_ttl_seconds
+- Operators close a dead letter with resolve_job_failure, replaying it first when asked.
+- Dev tooling: cross-spawn 7.1.2 and minimatch 11.0.9 (security advisories reached through eslint).
+
 ## 0.6.0 — 2026-11-28
 
 - A cancel, a menu reorder, a bulk availability switch and a template push take their items' locks in the order a placement does, so none of them can deadlock with an order into a 500; order events and audit rows are stamped when written, so they sort in the order they happened.

@@ -2,6 +2,13 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.5.0 — 2026-12-02
+
+- The order lifecycle gains the payment states (PENDING_PAYMENT, AWAITING_ACCEPTANCE, REJECTED, EXPIRED, ABANDONED) and one transition table; nothing writes them yet, and unpaid or abandoned orders are never listed.
+- Cancellation policies: versioned per store (templates or custom rules under platform guardrails), PUT /api/stores/:storeId/cancellation-policy, the policy on the store and menu payloads, and the site setting maxCancellationFeePercent.
+- Checkout holds in SQL: create_checkout, abandon_checkout, expire_holds every minute; site setting hold_ttl_seconds
+- Dev tooling: cross-spawn 7.1.2 and minimatch 11.0.9 (security advisories reached through eslint).
+
 ## 0.4.0 — 2026-11-28
 
 - A reply that is not the API's (a captive portal's sign-in page) shows the unreachable state with its retry instead of crashing the screen.
