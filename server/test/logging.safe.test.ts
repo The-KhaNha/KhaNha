@@ -60,6 +60,8 @@ const PAYMENT_AND_PICKUP_KEYS = [
   'vpa',
   'pickupCode',
   'pickup_code',
+  'qrPayload',
+  'PICKUP_CODE_SECRET',
   'customerPhone',
   'customer_phone',
 ];

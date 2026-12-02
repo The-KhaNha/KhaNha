@@ -25,6 +25,7 @@ import type {
   StoreSummaryDto,
   UserDto,
 } from '../types/api';
+import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
 import { supabaseAdmin } from './supabase';
 
@@ -40,7 +41,7 @@ export function selectOrders() {
     .from('orders')
     .select(
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
-       estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at,
+       estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
        store:stores!inner (slug, brand_id),
        payment:payments (state, provider),
        order_items (id, line_number, menu_item_id, name, unit_price_paise, base_unit_price_paise, quantity,
@@ -340,7 +341,11 @@ function toOrderItemDto(item: OrderItemRow): OrderItemDto {
   };
 }
 
-export function toOrderDto(order: OrderWithDetails): OrderDto {
+/**
+ * `forOwner`: the caller placed this order, so a READY (or EXPIRED) order carries its pickup code (P6.2). Off by
+ * default: a staff payload never carries the code, which proves the order is the customer's.
+ */
+export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto {
   return {
     id: order.id,
     orderNumber: order.order_number,
@@ -360,7 +365,16 @@ export function toOrderDto(order: OrderWithDetails): OrderDto {
         ? toIso(order.hold_expires_at)
         : null,
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
+    pickup: order.pickup_token ? toPickupDto(order, order.pickup_token, forOwner) : null,
   };
+}
+
+function toPickupDto(order: OrderWithDetails, token: string, forOwner: boolean) {
+  const code =
+    forOwner && (order.status === 'READY' || order.status === 'EXPIRED')
+      ? pickupCode(order.id)
+      : null;
+  return { token, code, qrPayload: code && qrPayload(order.id, code) };
 }
 
 export function toAuditEntryDto(entry: Tables<'audit_log'>): AuditEntryDto {

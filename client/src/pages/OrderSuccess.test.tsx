@@ -18,6 +18,7 @@ const placed: Order = {
   estimatedReadyAt: now,
   holdExpiresAt: null,
   payment: null,
+  pickup: null,
   createdAt: now,
   updatedAt: now,
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },

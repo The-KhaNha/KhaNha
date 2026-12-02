@@ -7,7 +7,7 @@ import {
 } from '../domain/orderMachine';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
-import { type CreateOrderInput } from '../schemas/order.schema';
+import { type CreateOrderInput, type PickupInput } from '../schemas/order.schema';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
 import { ORDER_STATUSES, type OrderStatus } from '../types/enums';
@@ -19,12 +19,16 @@ import {
   modifierInvalid,
   modifierRequired,
   notFound,
+  pickupCodeInvalid,
+  pickupCodesOff,
+  pickupLocked,
   priceChanged,
   storeClosed,
   storePaused,
   validationError,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
+import { codeMatches, pickupCodesOn } from '../utils/pickupCode';
 import { paiseToRupees } from '../utils/money';
 import { selectOrders, type OrderWithDetails } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
@@ -33,6 +37,7 @@ import { priceLine } from '../domain/pricing';
 import { isEnabled } from './flags.service';
 import { estimateFor, invalidateStoreEta } from './eta.service';
 import { invalidateMenus } from './menu.service';
+import { invalidateStoreDisplay } from './pickup.service';
 import { loadItemModifiers, type ItemModifiers } from './modifier.service';
 import { simulatePayment } from './payment.service';
 import { getSettings } from './settings.service';
@@ -429,6 +434,8 @@ export async function updateOrderStatus(
   requestCtx: RequestContext,
   /** The store route's store: an order of any other store is 404 there. */
   storeId?: string,
+  /** How a collection was verified (P6.2); the status route's COLLECTED is a hand-over checked by name (MANUAL). */
+  pickup?: PickupInput,
 ): Promise<UpdatedOrder> {
   if (!isUuid(id)) throw notFound('Order not found.');
   // The order's store decides who may move it. Its store never changes, so reading it first leaves no race.
@@ -446,16 +453,12 @@ export async function updateOrderStatus(
 
   let changed: boolean;
   try {
-    ({ data: changed } = await supabaseAdmin
-      .rpc('update_order_status', {
-        p_order_id: id,
-        p_next_status: nextStatus,
-        p_from_statuses: statusesLeadingTo(nextStatus),
-        p_actor: ctx.actor,
-        p_request_id: ctx.requestId,
-      })
-      .throwOnError());
+    changed =
+      nextStatus === 'COLLECTED'
+        ? await collect(id, pickup ?? { method: 'MANUAL' }, ctx)
+        : await transition(id, nextStatus, ctx);
   } catch (err) {
+    if (err instanceof AppError) throw err;
     if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Order not found.');
     const current = raisedByDatabase(err, 'INVALID_STATUS_TRANSITION');
     if (current) {
@@ -467,8 +470,12 @@ export async function updateOrderStatus(
     }
     throw err;
   }
-  // The queue the store's wait counts (PLACED, PREPARING) changed with any move; before the re-read, which may fail.
-  if (changed) invalidateStoreEta(placed.store_id);
+  // The queue the store's wait counts (PLACED, PREPARING) and the counter screen's READY tokens changed with any move;
+  // before the re-read, which may fail.
+  if (changed) {
+    invalidateStoreEta(placed.store_id);
+    invalidateStoreDisplay(placed.store_id);
+  }
   // Cancelling puts the items back in stock (a repeated cancel moved nothing, so a retry would not get here again).
   const restocked = changed && nextStatus === 'CANCELLED';
   let order: OrderWithDetails;
@@ -482,6 +489,45 @@ export async function updateOrderStatus(
   }
   if (restocked) invalidateMenus(order.store_id);
   return { order, repeated: !changed };
+}
+
+/** update_order_status: true when the order moved now, false for a repeat. */
+async function transition(
+  id: string,
+  nextStatus: OrderStatus,
+  ctx: RequestContext,
+): Promise<boolean> {
+  const { data: changed } = await supabaseAdmin
+    .rpc('update_order_status', {
+      p_order_id: id,
+      p_next_status: nextStatus,
+      p_from_statuses: statusesLeadingTo(nextStatus),
+      p_actor: ctx.actor,
+      p_request_id: ctx.requestId,
+    })
+    .throwOnError();
+  return changed;
+}
+
+/**
+ * collect_order: QR and CODE carry the code the customer showed, checked here (the secret lives in the API) and
+ * counted against the order there, under its lock. True when the order was collected now, false for a repeat.
+ */
+async function collect(id: string, pickup: PickupInput, ctx: RequestContext): Promise<boolean> {
+  if (pickup.method !== 'MANUAL' && !pickupCodesOn()) throw pickupCodesOff();
+  const { data: outcome } = await supabaseAdmin
+    .rpc('collect_order', {
+      p_order_id: id,
+      p_method: pickup.method,
+      p_code_ok: pickup.method !== 'MANUAL' && codeMatches(id.toLowerCase(), pickup.code),
+      p_from_statuses: statusesLeadingTo('COLLECTED'),
+      p_actor: ctx.actor,
+      p_request_id: ctx.requestId,
+    })
+    .throwOnError();
+  if (outcome === 'WRONG_CODE') throw pickupCodeInvalid();
+  if (outcome === 'LOCKED') throw pickupLocked();
+  return outcome === 'COLLECTED';
 }
 
 /** Every status from which staff may move an order to `target`. */

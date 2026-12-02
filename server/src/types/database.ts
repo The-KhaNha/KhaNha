@@ -924,6 +924,7 @@ export type Database = {
       };
       orders: {
         Row: {
+          business_date: string | null;
           cancellation_policy_id: string | null;
           created_at: string;
           customer_name: string;
@@ -935,6 +936,10 @@ export type Database = {
           note: string | null;
           order_number: number;
           payment_status: Database['public']['Enums']['payment_status'];
+          pickup_failed_attempts: number;
+          pickup_method: string | null;
+          pickup_token: string | null;
+          pickup_verified_at: string | null;
           policy_snapshot: Json | null;
           status: Database['public']['Enums']['order_status'];
           store_id: string;
@@ -945,6 +950,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          business_date?: string | null;
           cancellation_policy_id?: string | null;
           created_at?: string;
           customer_name: string;
@@ -956,6 +962,10 @@ export type Database = {
           note?: string | null;
           order_number?: never;
           payment_status?: Database['public']['Enums']['payment_status'];
+          pickup_failed_attempts?: number;
+          pickup_method?: string | null;
+          pickup_token?: string | null;
+          pickup_verified_at?: string | null;
           policy_snapshot?: Json | null;
           status?: Database['public']['Enums']['order_status'];
           store_id: string;
@@ -965,6 +975,7 @@ export type Database = {
           user_id: string;
         };
         Update: {
+          business_date?: string | null;
           cancellation_policy_id?: string | null;
           created_at?: string;
           customer_name?: string;
@@ -976,6 +987,10 @@ export type Database = {
           note?: string | null;
           order_number?: never;
           payment_status?: Database['public']['Enums']['payment_status'];
+          pickup_failed_attempts?: number;
+          pickup_method?: string | null;
+          pickup_token?: string | null;
+          pickup_verified_at?: string | null;
           policy_snapshot?: Json | null;
           status?: Database['public']['Enums']['order_status'];
           store_id?: string;
@@ -1420,6 +1435,33 @@ export type Database = {
           },
         ];
       };
+      store_token_counters: {
+        Row: {
+          business_date: string;
+          last_value: number;
+          store_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          business_date: string;
+          last_value?: number;
+          store_id: string;
+        };
+        Update: {
+          business_date?: string;
+          last_value?: number;
+          store_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'store_token_counters_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       stores: {
         Row: {
           accepting_orders: boolean;
@@ -1454,6 +1496,7 @@ export type Database = {
           status: Database['public']['Enums']['store_status'];
           tagline: string;
           timezone: string;
+          token_prefix: string;
           updated_at: string;
         };
         ComputedFields: never;
@@ -1490,6 +1533,7 @@ export type Database = {
           status?: Database['public']['Enums']['store_status'];
           tagline: string;
           timezone?: string;
+          token_prefix?: string;
           updated_at?: string;
         };
         Update: {
@@ -1525,6 +1569,7 @@ export type Database = {
           status?: Database['public']['Enums']['store_status'];
           tagline?: string;
           timezone?: string;
+          token_prefix?: string;
           updated_at?: string;
         };
         Relationships: [
@@ -1668,6 +1713,18 @@ export type Database = {
         }[];
       };
       bundled_photo_row_count: { Args: Record<PropertyKey, never>; Returns: number };
+      business_date: { Args: { p_at: string; p_timezone: string }; Returns: string };
+      collect_order: {
+        Args: {
+          p_actor?: Json;
+          p_code_ok: boolean;
+          p_from_statuses: Database['public']['Enums']['order_status'][];
+          p_method: string;
+          p_order_id: string;
+          p_request_id?: string;
+        };
+        Returns: string;
+      };
       complete_media_upload: {
         Args: { p_actor?: Json; p_request_id?: string; p_store_id: string; p_upload_id: string };
         Returns: boolean;
@@ -1800,6 +1857,7 @@ export type Database = {
         };
         Returns: number;
       };
+      next_pickup_token: { Args: { p_business_date: string; p_store_id: string }; Returns: string };
       pause_store: {
         Args: {
           p_actor?: Json;

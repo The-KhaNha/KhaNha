@@ -10,12 +10,15 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { TimeText } from '../../components/TimeText';
 import { cn } from '../../lib/cn';
 import { isTerminal, statusMeta } from './orderStatus';
+import { orderNumberRef, pickupHeadline } from './pickupRules';
 
 interface StaffOrderCardProps {
   order: Order;
   pending: boolean;
   error?: string;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
+  /** Set where the pickup code is checked (flag `pickup_qr`): a READY order's hand-over opens the check instead. */
+  onVerify?: (order: Order) => void;
   /** True when this order arrived after the first fetch: plays the arrival flash once. */
   fresh?: boolean;
   /** True while the card fades out because it no longer matches the active filter. */
@@ -32,6 +35,7 @@ function OrderCard({
   pending,
   error,
   onChangeStatus,
+  onVerify,
   fresh = false,
   leaving = false,
 }: StaffOrderCardProps) {
@@ -41,6 +45,7 @@ function OrderCard({
   // Capture "fresh" at mount so later re-renders (polls, the clock) don't restart the flash.
   const [entering, setEntering] = useState(fresh);
   const nextStatus = meta.next;
+  const verifying = onVerify !== undefined && order.status === 'READY';
 
   function handleAnimationEnd(event: AnimationEvent<HTMLElement>) {
     if (event.target === event.currentTarget && event.animationName === 'ring-flash')
@@ -75,9 +80,10 @@ function OrderCard({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-number font-extrabold leading-none tabular-nums tracking-tight">
-              #{order.orderNumber}
+              {pickupHeadline(order)}
             </p>
             <p className="mt-1.5 text-caption text-muted">
+              {orderNumberRef(order) && `${orderNumberRef(order)} · `}
               <TimeText iso={order.createdAt} withDay />
             </p>
           </div>
@@ -142,9 +148,9 @@ function OrderCard({
                 size="lg"
                 fullWidth
                 loading={pending}
-                onClick={() => onChangeStatus(order, nextStatus)}
+                onClick={() => (verifying ? onVerify(order) : onChangeStatus(order, nextStatus))}
               >
-                {meta.actionLabel}
+                {verifying ? 'Hand over' : meta.actionLabel}
               </Button>
 
               {meta.canCancel &&
@@ -200,7 +206,8 @@ export const StaffOrderCard = memo(
     a.error === b.error &&
     a.fresh === b.fresh &&
     a.leaving === b.leaving &&
-    a.onChangeStatus === b.onChangeStatus,
+    a.onChangeStatus === b.onChangeStatus &&
+    a.onVerify === b.onVerify,
 );
 
 export function StaffOrderCardSkeleton() {

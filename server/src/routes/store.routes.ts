@@ -8,7 +8,7 @@ import * as store from '../controllers/store.controller';
 import * as stock from '../controllers/stock.controller';
 import * as team from '../controllers/team.controller';
 import { requireAuth, requireStore } from '../middleware/auth';
-import { uploadLimiter, writeLimiter } from '../middleware/rateLimit';
+import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { auditQuerySchema } from '../schemas/admin.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
@@ -20,7 +20,12 @@ import {
   reorderMenuSchema,
   updateMenuItemSchema,
 } from '../schemas/menuItem.schema';
-import { listOrdersQuerySchema, updateOrderStatusSchema } from '../schemas/order.schema';
+import {
+  collectOrderSchema,
+  listOrdersQuerySchema,
+  updateOrderStatusSchema,
+  verifyPickupSchema,
+} from '../schemas/order.schema';
 import { updateStoreSettingsSchema } from '../schemas/storeSettings.schema';
 import { setCancellationPolicySchema } from '../schemas/cancellationPolicy.schema';
 import {
@@ -42,6 +47,12 @@ storesRouter.get('/', validate(storeListQuerySchema, 'query'), store.listStores)
 storesRouter.get('/:storeRef', validate(storeRefParamsSchema, 'params'), store.getStoreByRef);
 storesRouter.get('/:storeRef/hours', validate(storeRefParamsSchema, 'params'), store.getStoreHours);
 storesRouter.get('/:storeRef/menu', validate(storeRefParamsSchema, 'params'), store.getStoreMenu);
+// The counter screen (P6.2): public, tokens only.
+storesRouter.get(
+  '/:storeRef/display',
+  validate(storeRefParamsSchema, 'params'),
+  store.getStoreDisplay,
+);
 
 // Store-scoped staff routes (P2.3): requireStore admits the caller by capability (domain/permissions.ts).
 storesRouter.get(
@@ -58,6 +69,24 @@ storesRouter.patch(
   writeLimiter,
   validate(updateOrderStatusSchema),
   orders.updateStoreOrderStatus,
+);
+// Pickup (P6.2): check what the customer shows, then hand over. Each check is a guess at six digits, so it has its own
+// limit; a wrong code at collection also counts against the order (collect_order).
+storesRouter.post(
+  '/:storeId/orders/verify-pickup',
+  requireAuth,
+  requireStore('orders.transition'),
+  pickupVerifyLimiter,
+  validate(verifyPickupSchema),
+  orders.verifyPickup,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/collect',
+  requireAuth,
+  requireStore('orders.transition'),
+  pickupVerifyLimiter,
+  validate(collectOrderSchema),
+  orders.collectStoreOrder,
 );
 storesRouter.get(
   '/:storeId/settings',

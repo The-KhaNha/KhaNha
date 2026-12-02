@@ -307,6 +307,7 @@ export async function signIn(
     estimatedReadyAt: now,
     holdExpiresAt: null,
     payment: null,
+    pickup: null,
     createdAt: now,
     updatedAt: now,
     store: { id: store.id, name: store.name, slug: store.slug },

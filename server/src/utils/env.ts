@@ -63,6 +63,16 @@ const envSchema = z
     RATE_LIMIT_INVITE_ACCEPT_MAX: z.coerce.number().int().min(0).default(10),
     /** Photo uploads started per signed-in account per window (P3.3). */
     RATE_LIMIT_UPLOAD_MAX: z.coerce.number().int().min(0).default(20),
+    /** Pickup code checks per signed-in account per window (P6.2): each is a guess at six digits. */
+    RATE_LIMIT_PICKUP_VERIFY_MAX: z.coerce.number().int().min(0).default(30),
+    /**
+     * Derives each order's 6-digit pickup code (P6.2, utils/pickupCode.ts). Unset outside local: pickup codes are off
+     * (no code is shown, and staff hand over by name and phone). Rotating it changes every code on screen.
+     */
+    PICKUP_CODE_SECRET: z
+      .string()
+      .min(32, 'PICKUP_CODE_SECRET must be at least 32 characters.')
+      .optional(),
     /**
      * Where uploaded photos live (P3.3): `s3` (S3 behind CloudFront, ADR-006) or `local`, a folder on this machine for
      * development. Unset: `local` when APP_ENV is local, else `s3`. `local` is refused in production.
@@ -148,6 +158,10 @@ const envSchema = z
     FAKE_GATEWAY_SECRET:
       env.FAKE_GATEWAY_SECRET ??
       (env.APP_ENV === 'local' ? 'local-fake-gateway-secret' : undefined),
+    // Published, like the fake gateway's: only a developer's machine may use it.
+    PICKUP_CODE_SECRET:
+      env.PICKUP_CODE_SECRET ??
+      (env.APP_ENV === 'local' ? 'local-pickup-code-secret-0123456789abcdef' : undefined),
   }));
 
 type Env = z.infer<typeof envSchema>;

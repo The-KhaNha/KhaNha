@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ORDER_STATUSES } from '../types/enums';
 import { optionalField, phoneField, typedText } from './common';
 import { LIMITS } from './limits';
+import { QR_PAYLOAD_PATTERN } from '../utils/pickupCode';
 import { STORE_SETTING_BOUNDS } from './storeSettings.schema';
 
 /**
@@ -152,3 +153,40 @@ export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
 export const listOrdersQuerySchema = z.object({ status: status.optional() });
 
 export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
+
+const sixDigits = /^\d{6}$/;
+
+/**
+ * POST /api/stores/:storeId/orders/verify-pickup (P6.2): what the customer showed, typed (six digits) or scanned
+ * (the pickup card's QR text, `fp1:<orderId>:<code>`).
+ */
+export const verifyPickupSchema = z.object({
+  code: z
+    .string('code is required.')
+    .trim()
+    .max(64, 'code is too long.')
+    .refine(
+      (code) => /^\d{6}$/.test(code) || QR_PAYLOAD_PATTERN.test(code),
+      'code must be the six digits or the pickup QR.',
+    ),
+});
+
+export type VerifyPickupInput = z.infer<typeof verifyPickupSchema>;
+
+/**
+ * POST /api/stores/:storeId/orders/:orderId/collect (P6.2): how the hand-over was verified. QR and CODE carry the
+ * order's six digits; MANUAL (staff checked the name and phone) carries none.
+ */
+export const collectOrderSchema = z.discriminatedUnion(
+  'method',
+  [
+    z.object({
+      method: z.enum(['QR', 'CODE']),
+      code: z.string('code is required.').regex(sixDigits, 'code must be six digits.'),
+    }),
+    z.object({ method: z.literal('MANUAL') }),
+  ],
+  { error: 'method must be one of QR, CODE, MANUAL.' },
+);
+
+export type PickupInput = z.infer<typeof collectOrderSchema>;

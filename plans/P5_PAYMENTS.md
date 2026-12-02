@@ -422,7 +422,9 @@ p_acceptance_enabled boolean, p_promised_minutes integer default null, p_actor, 
 `p_promised_minutes` is null throughout P5 (P6.1 passes the ETA); `p_acceptance_enabled` is false until PR 14
 turns the flag's reading on. **P6 went first (2 December 2026):** P6 PR 1 already computes the cart's ETA in
 `createOrder` (`cartEta()` in `order.service.ts`) and passes its `high` to `place_order` as `p_promised_minutes`, which
-sets `estimated_ready_at`; `confirmPaidOrder()` passes the same `cartEta()` high, not null.
+sets `estimated_ready_at`; `confirmPaidOrder()` passes the same `cartEta()` high, not null. P6 PR 2 gives the
+pickup token in `place_order` (`business_date`, `next_pickup_token`): `confirm_payment` must do the same for an order
+that reaches `PLACED` or `AWAITING_ACCEPTANCE`, and give none to one that ends `REJECTED`.
 
 Tests (`test/api/confirm-payment.test.ts`, at the RPC): confirm twice and concurrently, one event and one journal;
 the amount mismatch; a late payment with stock left, and with the last unit gone (refund row for the full amount,
@@ -654,6 +656,13 @@ Migration `<ts>_order_deadlines.sql`:
 - `detect_sla_breaches(p_now, p_limit)` (flags `PLACED` and `PREPARING` orders past `sla_deadline`, emits
   `order.sla_breached`) and `expire_pickup_windows(p_now, p_limit)` (`READY` past its deadline → `EXPIRED`, settled,
   `order.expired`), both added to `run_order_deadlines()`.
+
+**P6 went first (2 December 2026):** `collect_order(p_order_id, p_method, p_code_ok, p_from_statuses, …)` already
+exists (P6 PR 2, `20261202150451_pickup.sql`): it checks and counts the pickup code under the order's lock, then
+calls `update_order_status`. This PR re-creates it from that body, adding `ready_at`/settlement, and keeps its
+return values (`COLLECTED`, `REPEATED`, `WRONG_CODE`, `LOCKED`) and `pickup.test.ts` green. `verifyPickup`
+(`pickup.service.ts`) finds an `EXPIRED` order for 24 hours by `updated_at`, which a wrong code also moves: measure it
+from the expiry time this PR records instead.
 
 Server: a customer's cancel after a breach is allowed and 100% whatever the policy says; the order DTO gains
 `promisedReadyAt`, `slaBreachedAt`, `readyAt`, `pickupDeadline`. `estimatedReadyAt` stays and equals the promise.

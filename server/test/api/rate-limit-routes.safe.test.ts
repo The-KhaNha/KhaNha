@@ -17,6 +17,7 @@ import {
 const WRITE_MAX = 2;
 const REGISTER_MAX = 2;
 const INVITE_ACCEPT_MAX = 2;
+const PICKUP_VERIFY_MAX = 2;
 let server: Server;
 let staff: TestUser;
 let staffTwo: TestUser;
@@ -32,6 +33,7 @@ beforeAll(async () => {
   process.env.RATE_LIMIT_WRITE_MAX = String(WRITE_MAX);
   process.env.RATE_LIMIT_REGISTER_MAX = String(REGISTER_MAX);
   process.env.RATE_LIMIT_INVITE_ACCEPT_MAX = String(INVITE_ACCEPT_MAX);
+  process.env.RATE_LIMIT_PICKUP_VERIFY_MAX = String(PICKUP_VERIFY_MAX);
   const { createApp } = await import('../../src/app.js');
   server = createApp().listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -41,6 +43,7 @@ afterAll(async () => {
   process.env.RATE_LIMIT_WRITE_MAX = '0';
   process.env.RATE_LIMIT_REGISTER_MAX = '0';
   delete process.env.RATE_LIMIT_INVITE_ACCEPT_MAX;
+  process.env.RATE_LIMIT_PICKUP_VERIFY_MAX = '0';
   vi.resetModules();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await Promise.all([staff, staffTwo, customer].map((u) => deleteTestUser(u)));
@@ -173,5 +176,26 @@ describe('invite accept limiter', () => {
     } finally {
       await deleteTestUser(user);
     }
+  });
+});
+
+describe('pickup verify limiter (P6.2)', () => {
+  it('counts every code check by a staff account, refused ones too, and answers 429 past the limit', async () => {
+    const storeId = await oldestStoreId();
+    const check = () =>
+      request(server)
+        .post(`/api/stores/${storeId}/orders/verify-pickup`)
+        .set('Authorization', bearer(staff))
+        .send({});
+    for (let i = 0; i < PICKUP_VERIFY_MAX; i += 1)
+      expectError(await check(), 400, 'VALIDATION_ERROR');
+    expectRateLimited(await check());
+    // The collect route shares the count: a wrong code there is a guess too.
+    expectRateLimited(
+      await request(server)
+        .post(`/api/stores/${storeId}/orders/${randomUUID()}/collect`)
+        .set('Authorization', bearer(staff))
+        .send({}),
+    );
   });
 });

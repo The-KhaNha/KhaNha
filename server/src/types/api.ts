@@ -337,6 +337,19 @@ export interface OrderDto {
   holdExpiresAt: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
+  /**
+   * The order's pickup (P6.2), from the moment it is placed; null for an order not placed yet or placed before tokens.
+   * `token` (A-017) is public: called out and shown on the counter screen. `code` and `qrPayload` prove the order
+   * is yours: only its owner gets them, only while it is READY or EXPIRED, and only where codes are on.
+   */
+  pickup: { token: string; code: string | null; qrPayload: string | null } | null;
+}
+
+/** GET /api/stores/:storeRef/display (P6.2): the counter screen. Tokens only: no names, no order ids. */
+export interface StoreDisplayDto {
+  storeName: string;
+  /** The tokens of the store's READY orders, the longest-waiting first. */
+  ready: string[];
 }
 
 /** POST /api/checkout/quote (P6.1): what placing this cart now would cost and promise; nothing is held or written. */

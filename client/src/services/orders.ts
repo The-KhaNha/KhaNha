@@ -1,4 +1,10 @@
-import type { CheckoutQuote, CreateOrderInput, Order, OrderStatus } from '../types/api';
+import type {
+  CheckoutQuote,
+  CollectInput,
+  CreateOrderInput,
+  Order,
+  OrderStatus,
+} from '../types/api';
 import { request } from './api';
 
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
@@ -52,4 +58,26 @@ export async function quoteCheckout(
     signal,
   });
   return quote;
+}
+
+/** The orders a typed code or a scanned QR opens (usually one; staff choose by token when several share the code). */
+export async function verifyPickup(storeId: string, code: string): Promise<Order[]> {
+  const { orders } = await request<{ orders: Order[] }>(storeOrders(storeId, '/verify-pickup'), {
+    method: 'POST',
+    body: { code },
+  });
+  return orders;
+}
+
+/** Hands an order over: `QR`/`CODE` with the checked code, or `MANUAL` (name and phone checked). A repeat is a 200. */
+export async function collectOrder(
+  storeId: string,
+  orderId: string,
+  body: CollectInput,
+): Promise<Order> {
+  const { order } = await request<{ order: Order }>(
+    storeOrders(storeId, `/${encodeURIComponent(orderId)}/collect`),
+    { method: 'POST', body },
+  );
+  return order;
 }

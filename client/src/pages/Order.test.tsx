@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { Order, OrderStatus } from '../types/api';
@@ -16,6 +16,7 @@ const order = (status: OrderStatus): Order => ({
   estimatedReadyAt: now,
   holdExpiresAt: null,
   payment: null,
+  pickup: null,
   createdAt: now,
   updatedAt: now,
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
@@ -60,5 +61,33 @@ describe('OrderPage hero entrance', () => {
     state.order = order('PREPARING');
     rerender(page());
     expect(heroEnters(container)).toBe(true);
+  });
+});
+
+describe('OrderPage pickup', () => {
+  it('headlines the token before READY, with no card', () => {
+    state.order = {
+      ...order('PREPARING'),
+      pickup: { token: 'A-017', code: null, qrPayload: null },
+    };
+    render(page());
+    expect(screen.getByRole('heading', { name: 'A-017' })).toBeInTheDocument();
+    expect(screen.getByText(/Order #1042/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Pickup code')).not.toBeInTheDocument();
+  });
+
+  it('shows the pickup card with the code when READY', () => {
+    state.order = {
+      ...order('READY'),
+      pickup: { token: 'A-017', code: '123456', qrPayload: 'fp1:o1:123456' },
+    };
+    render(page());
+    expect(screen.getByLabelText('Pickup code')).toHaveTextContent('12 34 56');
+  });
+
+  it('keeps showing the order number for an order placed before tokens', () => {
+    state.order = order('PREPARING');
+    render(page());
+    expect(screen.getByRole('heading', { name: 'Order #1042' })).toBeInTheDocument();
   });
 });
