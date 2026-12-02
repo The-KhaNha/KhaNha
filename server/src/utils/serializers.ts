@@ -5,6 +5,7 @@ import type { Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
 import type {
   AuditEntryDto,
+  CancellationPolicyDto,
   FeatureFlagDto,
   AdminBrandDto,
   BrandInviteDto,
@@ -187,6 +188,8 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     ordersPollMs: settings.orders_poll_ms,
     staffBoardPollMs: settings.staff_board_poll_ms,
     clientErrorSamplePercent: settings.client_error_sample_percent,
+    maxCancellationFeePercent: settings.max_cancellation_fee_percent,
+    holdTtlSeconds: settings.hold_ttl_seconds,
     minClientVersion: settings.min_client_version,
     updatedAt: settings.updated_at,
   };
@@ -195,12 +198,18 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
 /** A store with its brand's identity, which is all the public DTO shows of the brand. */
 export type StoreWithBrand = Tables<'stores'> & {
   brand: Pick<Tables<'brands'>, 'id' | 'name' | 'slug'>;
+  /** The active cancellation policy, as a list of at most one (store.service.ts narrows it). */
+  policies: Pick<Tables<'cancellation_policies'>, 'version' | 'template' | 'rules' | 'is_active'>[];
 };
 
 /** The open-state fields of a store DTO (services/schedule.service.ts computes them). */
 export type OpenFields = Pick<StoreDto, 'isOpen' | 'openState' | 'nextChangeAt' | 'openLabel'>;
 
-export function toStoreDto(store: StoreWithBrand, open: OpenFields): StoreDto {
+export function toStoreDto(
+  store: StoreWithBrand,
+  open: OpenFields,
+  cancellationPolicy: CancellationPolicyDto,
+): StoreDto {
   return {
     id: store.id,
     slug: store.slug,
@@ -214,6 +223,7 @@ export function toStoreDto(store: StoreWithBrand, open: OpenFields): StoreDto {
     ...open,
     prepTimeMinMinutes: store.prep_time_min_minutes,
     prepTimeMaxMinutes: store.prep_time_max_minutes,
+    cancellationPolicy,
   };
 }
 

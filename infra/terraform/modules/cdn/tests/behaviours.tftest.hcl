@@ -15,7 +15,10 @@ mock_provider "aws" {
     defaults = {
       arn = "arn:aws:acm:us-east-1:123456789012:certificate/test"
       domain_validation_options = [
-        for host in ["example.test", "www.example.test", "staff.example.test", "admin.example.test"] :
+        for host in [
+          "example.test", "www.example.test", "staff.example.test", "admin.example.test",
+          "staging.example.test", "staff.staging.example.test", "admin.staging.example.test",
+        ] :
         { domain_name = host, resource_record_name = "_x.${host}.", resource_record_type = "CNAME", resource_record_value = "_y.acm-validations.aws." }
       ]
     }
@@ -82,5 +85,30 @@ run "domain_live_attaches_the_four_hosts" {
   assert {
     condition     = length(aws_cloudfront_distribution.this.aliases) == 4
     error_message = "domain_live attaches the apex, www., staff. and admin."
+  }
+}
+
+# Staging (P8, "Later: staging on AWS"): its hosts live in production's zone, so it creates no zone, and it has no www.
+run "a_given_zone_is_reused_and_www_left_out" {
+  command = apply
+
+  variables {
+    domain      = "staging.example.test"
+    domain_live = true
+    www         = false
+    zone_id     = "Z0123456789ABCDEFGHIJ"
+  }
+
+
+  assert {
+    condition = toset(aws_cloudfront_distribution.this.aliases) == toset([
+      "staging.example.test", "staff.staging.example.test", "admin.staging.example.test",
+    ])
+    error_message = "Staging serves its three hosts and no www."
+  }
+
+  assert {
+    condition     = alltrue([for r in aws_route53_record.alias : r.zone_id == "Z0123456789ABCDEFGHIJ"])
+    error_message = "The hosts' records go into the given zone."
   }
 }

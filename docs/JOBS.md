@@ -20,36 +20,40 @@ that runs it is [below](#the-worker-process).
 
 ## Order events
 
-Emitted by `place_order` and `update_order_status` ([SCHEMA.md](SCHEMA.md#place_order)), in the same transaction as
+Emitted by `place_order`, `create_checkout`, `abandon_checkout` and `update_order_status` ([SCHEMA.md](SCHEMA.md#place_order)), in the same transaction as
 the change: a transition that raises (a stock refusal, an invalid move) leaves no event.
 
-| Type              | Emitted when                    | Payload                     |
-| ----------------- | ------------------------------- | --------------------------- |
-| `order.placed`    | an order is placed              | `{ orderNumber }`           |
-| `order.preparing` | a status changes to `PREPARING` | `{ orderNumber, from, to }` |
-| `order.ready`     | a status changes to `READY`     | `{ orderNumber, from, to }` |
-| `order.collected` | a status changes to `COLLECTED` | `{ orderNumber, from, to }` |
-| `order.cancelled` | a status changes to `CANCELLED` | `{ orderNumber, from, to }` |
+| Type                     | Emitted when                                                                                                         | Payload                                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `order.placed`           | an order is placed                                                                                                   | `{ orderNumber }`                                                                                         |
+| `order.preparing`        | a status changes to `PREPARING`                                                                                      | `{ orderNumber, from, to }`                                                                               |
+| `order.ready`            | a status changes to `READY`                                                                                          | `{ orderNumber, from, to }`                                                                               |
+| `order.collected`        | a status changes to `COLLECTED`                                                                                      | `{ orderNumber, from, to }`                                                                               |
+| `order.cancelled`        | a status changes to `CANCELLED`                                                                                      | `{ orderNumber, from, to }`                                                                               |
+| `order.checkout_started` | a checkout is created, `PENDING_PAYMENT` with a stock hold (`create_checkout`; the old `place_order` leaves one too) | `{ orderNumber }`                                                                                         |
+| `order.abandoned`        | an unpaid checkout ends: `PENDING_PAYMENT` to `ABANDONED` (`abandon_checkout`)                                       | `{ orderNumber, from, to, reason }`, `reason` is `HOLD_EXPIRED`, `CUSTOMER_CANCELLED` or `PAYMENT_FAILED` |
 
 - Payloads are ids and statuses only, never an amount or personal data. `aggregateId` is the order id.
 - `actor` is `{ type: 'USER', id, role }`, built by `requestContext(req)` (`server/src/middleware/auth.ts`, a
   `RequestContext` from `server/src/types/auth.ts`) and passed down as `p_actor`. `requestId` is the request's `x-request-id`. An API deployed before this change calls
   the functions without them, and its events carry neither.
+- `expire_holds`, run by the every-minute sweep, passes `{ type: 'SCHEDULER' }` and no request ID instead, so its `order.abandoned` events carry that actor and a null `requestId`.
 - `order.*` is subscribed to `q_notifications`, consumed by `notifyHandler`.
 - An idempotent replay of `POST /orders` and a repeated status change ([API.md](API.md#patch-ordersidstatus)) emit
   nothing.
 
 ## Store events
 
-Emitted by `pause_store` and `resume_store`, `create_store_from_template` and the `stores_changed` trigger ([SCHEMA.md](SCHEMA.md#stores)) in the same transaction as the change.
+Emitted by `pause_store` and `resume_store`, `create_store_from_template`, `set_cancellation_policy` and the `stores_changed` trigger ([SCHEMA.md](SCHEMA.md#stores)) in the same transaction as the change.
 `aggregateId` and `storeId` are the store id. Nothing subscribes to them yet.
 
-| Type            | Emitted when                                                                                                                                             | Payload                                                                  |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `store.paused`  | a store is paused, or its pause changes                                                                                                                  | `{ pausedUntil }`                                                        |
-| `store.resumed` | a paused store is resumed                                                                                                                                | `{}`                                                                     |
-| `store.created` | a branch is opened from the template                                                                                                                     | `{ brandId, templateStoreId }`                                           |
-| `store.changed` | a store's name, tagline, description, area, address, contact phone or status really changes (a profile edit, a publish, an unpublish, an operator's SQL) | `{ fields, status }`: the changed column names, sorted; never the values |
+| Type             | Emitted when                                                                                                                                             | Payload                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `store.paused`   | a store is paused, or its pause changes                                                                                                                  | `{ pausedUntil }`                                                        |
+| `store.resumed`  | a paused store is resumed                                                                                                                                | `{}`                                                                     |
+| `store.created`  | a branch is opened from the template                                                                                                                     | `{ brandId, templateStoreId }`                                           |
+| `policy.changed` | a store saves a new cancellation policy version, or a branch is given its template's (`set_cancellation_policy`)                                         | `{ version }`                                                            |
+| `store.changed`  | a store's name, tagline, description, area, address, contact phone or status really changes (a profile edit, a publish, an unpublish, an operator's SQL) | `{ fields, status }`: the changed column names, sorted; never the values |
 
 A repeated pause or resume emits nothing, and neither does a resume of a pause that already ran out. A pause that ends
 by itself emits nothing either: it is derived, and a sweep comes with the first consumer.
@@ -197,17 +201,19 @@ Deployment: [DEPLOYMENT.md](DEPLOYMENT.md#local-compose). Log lines: [LOGGING.md
 Registered by migrations with `cron.schedule(name, schedule, command)`. Scheduling an existing name replaces it. A
 schedule that purges by age calls a SQL function that takes `p_now timestamptz default now()`, so tests choose the time.
 
-| Job                         | Schedule (UTC)            | Runs                                                                              | Added by                              |
-| --------------------------- | ------------------------- | --------------------------------------------------------------------------------- | ------------------------------------- |
-| `purge-domain-events`       | `17 21 * * *` (02:47 IST) | `public.purge_domain_events()`                                                    | `20261024181904_outbox.sql`           |
-| `purge-session-activity`    | `27 21 * * *` (02:57 IST) | `public.purge_session_activity()`                                                 | `20261102110929_session_activity.sql` |
-| `media-sweep`               | `37 21 * * *` (03:07 IST) | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events)) | `20261113174022_media_sweep.sql`      |
-| `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST) | `public.purge_fake_gateway_orders()` (P5.1)                                       | `20261119151656_fake_gateway.sql`     |
+| Job                         | Schedule (UTC)             | Runs                                                                                      | Added by                              |
+| --------------------------- | -------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------- |
+| `purge-domain-events`       | `17 21 * * *` (02:47 IST)  | `public.purge_domain_events()`                                                            | `20261024181904_outbox.sql`           |
+| `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                         | `20261102110929_session_activity.sql` |
+| `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))         | `20261113174022_media_sweep.sql`      |
+| `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                               | `20261119151656_fake_gateway.sql`     |
+| `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds)) | `20261201094709_checkout_holds.sql`   |
+| `purge-cron-history`        | `57 21 * * *` (03:27 IST)  | `public.purge_cron_history()`: keeps 2 days of `cron.job_run_details`                     | `20261201094709_checkout_holds.sql`   |
 
 - Supabase recommends at most 8 jobs running at once, each under 10 minutes.
 - A paused Free project runs nothing; staging's schedules resume after a restore (ADR-002).
-- `cron.job_run_details` keeps a row per run. One nightly job is harmless; the first every-minute schedule (P5.2)
-  ships a cleanup for it.
+- `cron.job_run_details` keeps a row per run, and `order-deadlines` adds 1440 a day, so `purge-cron-history` trims it to
+  two days.
 
 ## Retention
 
@@ -218,6 +224,7 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `job_failures`          | until an operator replays or closes it                                                                                       |
 | `audit_log`             | 13 months; no purge job yet (P9.5)                                                                                           |
 | `session_activity`      | until Supabase Auth removes the session (`purge_session_activity`, nightly)                                                  |
+| `cron.job_run_details`  | 2 days (`purge_cron_history`, nightly)                                                                                       |
 | `fake_gateway_orders`   | 7 days (`purge_fake_gateway_orders`, nightly, job `purge-fake-gateway-orders`; [PAYMENTS.md](PAYMENTS.md#the-fake-provider)) |
 
 ## Runbook
@@ -236,5 +243,6 @@ with its `requestId`, and the rows below say what to do next.
 | drop every waiting message in a queue         | `select pgmq.purge_queue('q_notifications');`                                                                                                                  |
 | check the schedules and their last runs       | `select jobname, schedule, active from cron.job;` and `select status, return_message, start_time from cron.job_run_details order by start_time desc limit 20;` |
 | list open dead letters                        | `select id, queue_name, attempts, last_error, failed_at from public.job_failures where resolved_at is null order by id;`                                       |
-| replay a dead letter, then close it           | `select pgmq.send(queue_name, message) from public.job_failures where id = <id>;` then `update public.job_failures set resolved_at = now() where id = <id>;`   |
+| replay a dead letter (after fixing its cause) | `select public.resolve_job_failure(<id>, true);` (sends the message back to its queue and closes the row; a second run changes nothing)                        |
+| close a dead letter without replaying it      | `select public.resolve_job_failure(<id>, false);`                                                                                                              |
 | purge old events now                          | `select public.purge_domain_events();`                                                                                                                         |

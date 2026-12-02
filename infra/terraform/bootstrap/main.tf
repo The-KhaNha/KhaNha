@@ -9,11 +9,29 @@ locals {
   state_bucket = "khanha-tfstate-${local.account_id}"
 
   # Each role is trusted by one GitHub Environment of this repository, never by a branch or a pull request.
-  # infra-plan is read-only and may run on pull requests; the other two need the user's approval in GitHub.
+  # infra-plan is read-only and may run on pull requests; the applies and production's deploy need the user's approval
+  # in GitHub. Staging's deploy runs on every green dev push (deploy-staging.yml), so its Environment has no reviewer
+  # and its role reaches staging's resources only.
   roles = {
-    plan   = "infra-plan"
-    apply  = "production-infra"
-    deploy = "production"
+    plan           = "infra-plan"
+    apply          = "production-infra"
+    deploy         = "production"
+    staging-apply  = "staging-infra"
+    staging-deploy = "staging"
+  }
+
+  # What each deploy role may touch: its environment's repositories, deploy document, hosts and release parameter.
+  deploy_scopes = {
+    deploy = {
+      environment  = "production"
+      repositories = ["khanha/web", "khanha/server"]
+      document     = "khanha-deploy"
+    }
+    staging-deploy = {
+      environment  = "staging"
+      repositories = ["khanha/staging/web", "khanha/staging/server"]
+      document     = "khanha-staging-deploy"
+    }
   }
 }
 
@@ -146,12 +164,22 @@ resource "aws_iam_role_policy" "plan_lock" {
 # (only the production-infra Environment, which waits for the user's approval) rather than a narrow policy.
 # ponytail: broad apply role; narrow it to the services in use once PRs 02–08 have settled what they are.
 resource "aws_iam_role_policy_attachment" "apply_admin" {
-  role       = aws_iam_role.github["apply"].name
+  for_each   = toset(["apply", "staging-apply"])
+  role       = aws_iam_role.github[each.key].name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }
 
-# deploy: push the two images, run the deploy document on the app's hosts, read and write the release parameter.
+# The production apply's attachment predates staging's.
+moved {
+  from = aws_iam_role_policy_attachment.apply_admin
+  to   = aws_iam_role_policy_attachment.apply_admin["apply"]
+}
+
+# deploy, staging-deploy: push their environment's two images, run its deploy document on its hosts, read and write
+# its release parameter. Neither reaches the other environment's repositories, document, hosts or parameter.
 data "aws_iam_policy_document" "deploy" {
+  for_each = local.deploy_scopes
+
   statement {
     sid       = "EcrLogin"
     actions   = ["ecr:GetAuthorizationToken"]
@@ -169,21 +197,26 @@ data "aws_iam_policy_document" "deploy" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = ["arn:aws:ecr:${var.region}:${local.account_id}:repository/khanha/*"]
+    resources = [for repository in each.value.repositories : "arn:aws:ecr:${var.region}:${local.account_id}:repository/${repository}"]
   }
   statement {
     sid       = "RunDeployDocument"
     actions   = ["ssm:SendCommand"]
-    resources = ["arn:aws:ssm:${var.region}:${local.account_id}:document/khanha-deploy"]
+    resources = ["arn:aws:ssm:${var.region}:${local.account_id}:document/${each.value.document}"]
   }
   statement {
-    sid       = "OnTheAppsHostsOnly"
+    sid       = "OnItsEnvironmentsHostsOnly"
     actions   = ["ssm:SendCommand"]
     resources = ["arn:aws:ec2:${var.region}:${local.account_id}:instance/*"]
     condition {
       test     = "StringEquals"
       variable = "ssm:resourceTag/app"
       values   = ["khanha"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/env"
+      values   = [each.value.environment]
     }
   }
   statement {
@@ -194,14 +227,21 @@ data "aws_iam_policy_document" "deploy" {
   statement {
     sid       = "ReleaseParameter"
     actions   = ["ssm:GetParameter", "ssm:PutParameter"]
-    resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter/khanha/production/release"]
+    resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter/khanha/${each.value.environment}/release"]
   }
 }
 
 resource "aws_iam_role_policy" "deploy" {
+  for_each = local.deploy_scopes
+
   name   = "deploy"
-  role   = aws_iam_role.github["deploy"].id
-  policy = data.aws_iam_policy_document.deploy.json
+  role   = aws_iam_role.github[each.key].id
+  policy = data.aws_iam_policy_document.deploy[each.key].json
+}
+
+moved {
+  from = aws_iam_role_policy.deploy
+  to   = aws_iam_role_policy.deploy["deploy"]
 }
 
 # --- The budget ----------------------------------------------------------------------------------------------------

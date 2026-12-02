@@ -277,92 +277,43 @@ Now documented in: [PAYMENTS "The port"](../docs/PAYMENTS.md#the-port),
 [PAYMENTS "The fake provider"](../docs/PAYMENTS.md#the-fake-provider),
 [PAYMENTS "Choosing a provider"](../docs/PAYMENTS.md#choosing-a-provider).
 
-Merged pull requests are collapsed to a summary and links; their full specifications are in this file's history.
-
 ### PR 02 — Lifecycle v2: the states and one transition table (P5.2)
 
-- [ ] Merged
+- [x] Merged
 
-`/before-write`: schema-guard, expected EXTEND (`order_status`).
+The payment states (`PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED`) and one transition
+table, `ORDER_MACHINE` in `server/src/domain/orderMachine.ts`, with who may make each move (#217). Nothing writes a
+new state yet; the hidden states are never listed, and the client knows all five.
 
-Migration `<ts>_order_status_v2_values.sql`, on its own because Postgres will not use a new enum value in the
-transaction that adds it (the `20260927094610` migration notes the same): `PENDING_PAYMENT`,
-`AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED`, `ABANDONED`.
+Now documented in: [ARCHITECTURE](../docs/ARCHITECTURE.md) (the lifecycle diagram), [SCHEMA](../docs/SCHEMA.md#enums),
+[API](../docs/API.md).
 
-Server:
-
-- `server/src/domain/orderMachine.ts` replaces `ALLOWED_TRANSITIONS`: for each move, the source states, the target
-  and who may make it (`STAFF`, `CUSTOMER`, `SYSTEM`), from [the diagram](#the-model-p5-builds).
-  `ACTIVE_STATUSES` and `TERMINAL_STATUSES` derive from it; `statusesLeadingTo` and the staff status route read it.
-  Nothing writes a new state yet, so behaviour is unchanged.
-- the order lists (a store's board, a customer's history) exclude `PENDING_PAYMENT` and `ABANDONED` in the query.
-
-Client: `OrderStatus` and `STATUS_META` gain the five states with their labels and customer copy
-(`features/orders/orderStatus.ts`), so nothing shows as "Updating…" once a later PR writes them; the staff filters
-ignore the two hidden states.
-
-Tests: `test/unit/orderMachine.test.ts`, the full matrix (every pair of states × every actor is allowed or
-refused, and the table has no state without an exit except the terminal ones); a parity test holds the client's
-`OrderStatus` to the enum.
-
-Docs: `docs/ARCHITECTURE.md` (the lifecycle diagram), `docs/SCHEMA.md`, `docs/API.md` (the statuses).
-Intent: `--server minor --client patch`.
+Merged pull requests are collapsed to a summary and links; their full specifications are in this file's history.
 
 ### PR 03 — The ledger (P5.6)
 
-- [ ] Merged (the user merges)
+- [x] Merged
 
-`/before-write`: schema-guard, expected NEW TABLE ×3.
+The double-entry ledger: `ledger_accounts` (the platform's five accounts made by the migration, one
+`VENDOR_PAYABLE` per store), `ledger_transactions`, `ledger_entries`, append-only by trigger; `post_journal` as the
+only writer (balanced, idempotent by key, one store per posting); `ledger_balances` and `ledger_integrity()`. The
+demo reset wipes the ledger and refuses unless `database_environment` marks the database local or staging (#218).
 
-Migration `<ts>_ledger.sql`, the roadmap's three tables as written (`ledger_accounts` with
-`unique nulls not distinct (type, store_id)`, `ledger_transactions` with a unique `idempotency_key`,
-`ledger_entries`), plus:
-
-- `post_journal(p_kind, p_order_id, p_lines jsonb, p_idempotency_key, p_external_ref) returns uuid`: the only
-  writer. It refuses lines whose debits and credits differ, a non-positive amount or an unknown account type
-  (`P0001`), returns the existing transaction for a repeated key, and creates a store's `VENDOR_PAYABLE` account on
-  first use;
-- a trigger that refuses any update or delete of an entry or a transaction;
-- the view `ledger_balances` (per account), and `ledger_integrity() returns setof` violations: an unbalanced
-  transaction, a negative `CUSTOMER_FUNDS` or `REFUNDS_PAYABLE`, an order whose postings do not sum to what its
-  state implies. Tests call it; the reconciler runs it nightly (PR 21).
-
-No route reads the ledger in this PR.
-
-Tests: `test/api/ledger.test.ts`: balanced lines post, unbalanced are refused and leave nothing; a repeated key
-posts once under `Promise.all`; an entry cannot be changed; a `fast-check` property that any sequence of valid
-postings conserves the total.
-
-Docs: `docs/PAYMENTS.md` (accounts, the posting table from the roadmap, the rule that only SQL transitions post),
-`docs/SCHEMA.md`. Intent: `--server minor`.
+Now documented in: [PAYMENTS](../docs/PAYMENTS.md#the-ledger), [SCHEMA](../docs/SCHEMA.md),
+[DEPLOYMENT](../docs/DEPLOYMENT.md#local-and-staging).
 
 ### PR 04 — Cancellation policies: versions, templates, rules (P5.8)
 
-- [ ] Merged
+- [x] Merged
 
-`/before-write`: schema-guard, expected NEW TABLE (`cancellation_policies`); reuse-scout, expected EXTEND
-(`requireStore`, the store serializer, the template copy functions). Skill: `/new-endpoint`.
+`cancellation_policies` (versions per store, one active, never edited; a store with none is on `STANDARD` as version
+0), `set_cancellation_policy` as the only writer, the site setting `max_cancellation_fee_percent`, and
+`PUT /api/stores/:storeId/cancellation-policy` (`policy.edit`). `domain/cancellation.ts` holds the four templates, the
+guardrails, the customer's sentence and `evaluateCancellation`; the store and menu payloads carry
+`cancellationPolicy` (#219). A new branch starts with its template's policy; existing branches are not pushed one.
 
-Migration `<ts>_cancellation_policies.sql`: the roadmap's table (versions per store, one active), the site setting
-`max_cancellation_fee_percent`, and `set_cancellation_policy(p_store_id, p_template, p_rules, p_summary, p_actor,
-p_request_id)`, which writes the next version, activates it and emits `policy.changed`. A store with no row uses
-`STANDARD`, as version 0. `create_store_from_template` and the template push copy the active policy.
-
-Server:
-
-- `domain/cancellation.ts`, pure: the four templates' rules, `validateRules` (the guardrails: before acceptance is
-  always free, `READY` never cancellable by the customer, the fee never above the site maximum), `summarise(rules)`
-  (the customer's sentence, generated, never typed) and `evaluateCancellation(snapshot, order, actor, now)` →
-  `{ allowed, refundPercent, reasonCode }`;
-- `PUT /api/stores/:storeId/cancellation-policy` (`requireStore('policy.edit')`, `writeLimiter`): a template, or
-  `CUSTOM` with rules for `PLACED` and `PREPARING`;
-- `StoreDto.cancellationPolicy: { version, template, summary, rules }` on the store and menu payloads.
-
-Tests: properties of the evaluator (a restaurant-fault reason is always 100%; the percentage is monotonic
-non-increasing along the stages; the fee never exceeds the maximum); the route's matrix with `testStoreIsolation`;
-the cache test (a `PUT` shows on the next store read).
-
-Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/PERMISSIONS.md`, `docs/CONFIGURATION.md`. Intent: `--server minor`.
+Now documented in: [PAYMENTS](../docs/PAYMENTS.md#cancellation-policies), [SCHEMA](../docs/SCHEMA.md),
+[API](../docs/API.md), [CONFIGURATION](../docs/CONFIGURATION.md).
 
 ### PR 05 — Holds in SQL: checkout, abandon, expiry (P5.2)
 

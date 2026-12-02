@@ -23,6 +23,7 @@ const EXPECTED: Record<string, Capability> = {
   'PATCH /:storeId/orders/:orderId/status': 'orders.transition',
   'GET /:storeId/settings': 'settings.edit',
   'PATCH /:storeId/settings': 'settings.edit',
+  'PUT /:storeId/cancellation-policy': 'policy.edit',
   'PUT /:storeId/hours': 'hours.edit',
   'POST /:storeId/schedule-exceptions': 'hours.edit',
   'DELETE /:storeId/schedule-exceptions/:exceptionId': 'hours.edit',

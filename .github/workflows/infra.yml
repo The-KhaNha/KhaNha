@@ -1,26 +1,27 @@
 name: infra
 
-# Plans production's Terraform on a pull request, and applies it from main (production) after the
-# user's approval. Nothing here
-# runs until the bootstrap has been applied and its outputs are in GitHub (infra/README.md); until then the jobs skip.
+# Plans both roots (staging, production) on a pull request; applies staging from dev and production from main, each
+# after the user's approval. A change merged into dev therefore reaches staging first and production only with a
+# release (ADR-007 as amended, 17 November 2026). Nothing here runs until the bootstrap has been applied and its outputs
+# are in GitHub (infra/README.md); until then the jobs skip.
 on:
   pull_request:
     paths:
       - 'infra/terraform/**'
       - '.github/workflows/infra.yml'
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - 'infra/terraform/**'
       - '.github/workflows/infra.yml'
-  # Weekly drift check: a plan against main's code that finds a difference fails the run (the Plan step).
+  # Weekly drift check: a plan of each root against its branch's code that finds a difference fails the run.
   schedule:
     - cron: '17 4 * * 1'
 
 permissions:
   contents: read
 
-# One run at a time against production's state. `queue: max` lets every pending run wait: by default a newer pending
+# One run at a time against the two roots' state. `queue: max` lets every pending run wait: by default a newer pending
 # run replaces the older one, so a pull request's plan could silently drop a main push's apply.
 concurrency:
   group: infra-production
@@ -46,14 +47,21 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'schedule' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     environment: infra-plan
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [staging, production]
     permissions:
       contents: read
       id-token: write
     defaults:
       run:
-        working-directory: infra/terraform/envs/production
+        working-directory: infra/terraform/envs/${{ matrix.root }}
     steps:
+      # The weekly drift check compares each root with the branch it is applied from: staging's is dev.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && matrix.root == 'staging' && 'dev' || '' }}
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: 1.16.5
@@ -66,6 +74,8 @@ jobs:
       # The repository is public, so the plan is too: Terraform never holds a secret value (plan, "Cross-cutting
       # decisions"). No plan file is uploaded; apply plans again after the approval.
       - name: Plan
+        env:
+          ROOT: ${{ matrix.root }}
         run: |
           # A scheduled run asks for -detailed-exitcode (0 no changes, 1 error, 2 changes); on a pull request or a
           # push a plan with changes is normal, so the flag stays off there.
@@ -76,12 +86,37 @@ jobs:
           terraform plan -no-color -lock-timeout=5m $detailed | tee "$RUNNER_TEMP/plan.txt"
           code=${PIPESTATUS[0]}
           set -e
-          { echo '### Terraform plan (production)'; echo '```'; cat "$RUNNER_TEMP/plan.txt"; echo '```'; } \
+          { echo "### Terraform plan ($ROOT)"; echo '```'; cat "$RUNNER_TEMP/plan.txt"; echo '```'; } \
             >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" = 2 ]; then
-            echo '::error::The applied infrastructure has drifted from main, or an apply is waiting (see the plan above).'
+            echo "::error::$ROOT has drifted from its branch's code, or an apply is waiting (see the plan above)."
           fi
           exit "$code"
+
+  apply-staging:
+    needs: plan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    # Required reviewer: the user, as for production. The approval is given after reading the staging plan.
+    environment: staging-infra
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/terraform/envs/staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.16.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+      - run: terraform init -backend-config="bucket=$TF_STATE_BUCKET"
+      - run: terraform apply -auto-approve -no-color -lock-timeout=5m
 
   apply:
     needs: plan

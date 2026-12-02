@@ -25,15 +25,15 @@ they are the subdomain of the project URL (`server/scripts/db-push.sh`).
 Where the app runs outside a laptop, as decided for P8 ([plan](../plans/P8_INFRASTRUCTURE.md),
 [ADR-007](adr/007-pilot-on-ec2-compose.md), [ADR-011](adr/011-free-tiers.md)). Production is live since 22 November 2026. How to bootstrap, plan and apply it: [infra/README.md](../infra/README.md).
 
-| What        | Decision                                                                                                                                                        |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hosted      | **production only**. Staging is the Supabase staging project with the app run locally against it (`./run.sh staging`); an AWS staging follows the first release |
-| Account     | one AWS account, the one holding the credits; every account-specific value is a variable, so the setup can move to another account                              |
-| Region      | `ap-south-1` (Mumbai), the Supabase projects' region                                                                                                            |
-| Domain      | `khanha.in`; three hosts, one build: the apex for customers, `staff.` for the board and `/manage`, `admin.` for `/admin` ([The three hosts](#the-three-hosts))  |
-| Size        | one EC2 `t4g.micro` (arm64, 1 GB, standard CPU credits) running `web`, `api` and `worker` with compose, behind CloudFront; no load balancer                     |
-| Budget      | about $11 a month planned (Mumbai prices), $35 a month at most, with an alert at 50%, 80% and 100%; paid from credits that expire on 18 February 2027           |
-| Who changes | Terraform applies and deploys are pipeline runs that wait for the user's approval; migrations and seeds stay the user's (above)                                 |
+| What        | Decision                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Hosted      | **production**, and **staging** once `infra/terraform/envs/staging` is applied (P8, brought forward): the same shape at `staging.khanha.in`, `staff.staging.khanha.in` and `admin.staging.khanha.in`, logs but no alarms ([infra/README.md "Staging"](../infra/README.md#staging)). Until its first deploy, staging is the Supabase staging project with the app run locally against it (`./run.sh staging`) |
+| Account     | one AWS account, the one holding the credits; every account-specific value is a variable, so the setup can move to another account                                                                                                                                                                                                                                                                           |
+| Region      | `ap-south-1` (Mumbai), the Supabase projects' region                                                                                                                                                                                                                                                                                                                                                         |
+| Domain      | `khanha.in`; three hosts, one build: the apex for customers, `staff.` for the board and `/manage`, `admin.` for `/admin` ([The three hosts](#the-three-hosts))                                                                                                                                                                                                                                               |
+| Size        | one EC2 `t4g.micro` (arm64, 1 GB, standard CPU credits) running `web`, `api` and `worker` with compose, behind CloudFront; no load balancer                                                                                                                                                                                                                                                                  |
+| Budget      | about $11 a month planned (Mumbai prices), $35 a month at most, with an alert at 50%, 80% and 100%; paid from credits that expire on 18 February 2027                                                                                                                                                                                                                                                        |
+| Who changes | Terraform applies and deploys are pipeline runs that wait for the user's approval; migrations and seeds stay the user's (above)                                                                                                                                                                                                                                                                              |
 
 ### API and client must point at the same project
 
@@ -171,7 +171,7 @@ cd server
 pnpm run db:new add_something       # creates supabase/migrations/<timestamp>_add_something.sql
 pnpm run db:reset                   # local: rebuild the local database from all migrations (wipes local data)
 pnpm run db:types                   # regenerate src/types/database.ts from the local database
-pnpm run db:push:staging            # apply new migrations to staging
+pnpm run db:push:staging            # staging by hand; once the AWS staging runs, every green dev push migrates it
 pnpm run db:push:production         # production by hand (user only); a release migrates in deploy-production
 ```
 
@@ -277,7 +277,9 @@ flowchart TD
   ProdSet --> ProdMsg["Print how to add staff:<br/>dashboard Add user, then set profiles.role = STAFF in SQL"]
 
   subgraph Demo["Demo reset (local / staging)"]
-    D1["rpc reset_demo_orders()<br/>TRUNCATE order_items, orders RESTART IDENTITY → next order 1001"] --> D2["Upsert the single store"]
+    D0{"database_environment has a row?"} -->|"no"| ErrEnv["Refuse DEMO_RESET_REFUSED: treated as production"]
+    D0 -->|"yes"| D1["rpc reset_demo_orders()<br/>TRUNCATE the ledger, order_item_modifiers, order_items, orders RESTART IDENTITY → next order 1001"]
+    D1 --> D2["Upsert the single store"]
     D2 --> D3["Upsert 11 menu items by name (ids kept),<br/>reset stock: Cheese Toast 1, Brownie 2, Muffin 5,<br/>delete items no longer in the list"]
     D3 --> D4["For each test account (STAFF, ADMIN, CUSTOMER): auth.admin create or update<br/>(confirmed; published passwords on local, SEED_*_PASSWORD on staging),<br/>then set profile name, phone, role"]
     D4 --> D5["Delete every other Auth user (profiles cascade)"]
@@ -286,7 +288,8 @@ flowchart TD
   end
 ```
 
-- **Demo reset** (`pnpm run seed`, `APP_ENV` local or staging): deletes every order, restarts numbering at #1001,
+- **Demo reset** (`pnpm run seed`, `APP_ENV` local or staging): deletes every order and the whole ledger, restarts
+  numbering at #1001, refuses a database with no `database_environment` row,
   updates the store, the 11 menu items and the three test accounts (staff, admin, customer) in place (their ids
   survive, so open browsers keep working), resets `site_settings` to its defaults (20 / 100), and deletes every
   other account.
@@ -300,6 +303,11 @@ flowchart TD
 - **Staging, once**: `pnpm run db:push:staging`, then put the staging URL and secret key in `server/.env` with
   `APP_ENV=staging` and the four `SEED_*_PASSWORD`s (never the published demo passwords; see [server environment
   variables](#server-environment-variables)), and run `pnpm run seed` for the demo data.
+- **Staging, once more (P5 PR 03):** after `20261130091824_ledger.sql` is pushed and before the next demo seed, the user
+  marks the project in the staging SQL editor: `insert into public.database_environment (name) values ('staging');`.
+  Without the row `reset_demo_orders()` refuses (`DEMO_RESET_REFUSED`) and the seed stops. Production never gets a row,
+  so no demo reset can run there with the secret key alone. Local and CI databases are marked by `supabase/seed.sql`
+  ([SCHEMA.md](SCHEMA.md#database_environment)).
 
 ### start.sh
 
@@ -382,6 +390,31 @@ sequenceDiagram
   Dev->>Dash: turn off Allow new users to sign up (the API's /auth/register still works)
   Dev->>Dash: Authentication → Sessions: set the inactivity timeout to 168h (7 days), matching local
 ```
+
+## Staging deploys
+
+Once `infra/terraform/envs/staging` is applied ([infra/README.md "Staging"](../infra/README.md#staging)),
+`.github/workflows/deploy-staging.yml` deploys **every green push to `dev`**, with no approval (P8, "Later: staging
+on AWS"; D5):
+
+1. Its `ci` job waits, without credentials, for that push's `ci-ok`.
+2. Its `deploy` job (the `staging` Environment, one at a time, never cancelled) reads the **head of `dev`** and
+   stops unless that commit's `ci-ok` is green and staging does not already run it (`/khanha/staging/release`).
+   It then builds and pushes `dev-<sha7>` to `khanha/staging/web` and `khanha/staging/server` (a retry reuses an
+   image already there), migrates the staging database with `scripts/ci/deploy-migrate.sh`, deploys with
+   `scripts/ci/deploy-host.sh` (`DEPLOY_ENV=staging`, `DEPLOY_DOCUMENT=khanha-staging-deploy`), runs
+   `deploy-smoke.sh` against `https://staging.khanha.in` and records the release. A failure after the deploy step
+   puts the host back on the recorded release; the migration stays (fix forward). On the very first deploy no release
+   is recorded yet, so nothing can be restored: the run fails and the failed candidate stays on the host, to be fixed
+   forward by hand.
+3. Its `browser` job places one real order on a 360px phone as the seeded customer
+   (`client/playwright.staging.config.ts`, `client/e2e-staging/`). A failure turns the run red without taking staging
+   back: the public smoke already passed.
+
+It starts on the push rather than on `workflow_run`, which always runs main's copy of a workflow: a pipeline change
+reaches staging before production. The `staging` Environment holds `SUPABASE_ACCESS_TOKEN` and
+`SUPABASE_DB_PASSWORD` for the **staging** project, `SMOKE_PASSWORD` (secrets), `SMOKE_EMAIL` and `AWS_ROLE_ARN`
+(variables). `pnpm run db:push:staging` by hand is then only for a fix outside a deploy.
 
 ## Production releases
 
@@ -554,7 +587,7 @@ docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) clie
 | `SUPABASE_URL`                              | yes      | the project the browser signs in to (browser-side URL); also the CSP's `connect-src`                                                                                                         |
 | `SUPABASE_PUBLISHABLE_KEY`                  | yes      | that project's publishable key                                                                                                                                                               |
 | `MEDIA_UPSTREAM`                            | yes      | where `/media/` is proxied with its path kept: the API (local storage) or the bucket server, e.g. `http://media:9000` for the bucket named `media`; on AWS CloudFront answers `/media` first |
-| `MEDIA_UPLOAD_ORIGIN`                       | no       | the bucket origin the browser posts uploads to; added to the CSP's `connect-src` (`img-src` stays `'self'`)                                                                                  |
+| `MEDIA_UPLOAD_ORIGIN`                       | no       | the bucket origin the browser posts uploads to; added to the CSP's `connect-src` (`img-src` stays `'self' data: blob:`)                                                                      |
 | `LOG_LEVEL`                                 | no       | the browser console level (as `VITE_LOG_LEVEL`)                                                                                                                                              |
 | `REQUEST_TIMEOUT_MS`                        | no       | the client's request timeout (default 15000)                                                                                                                                                 |
 | `CUSTOMER_HOST`, `STAFF_HOST`, `ADMIN_HOST` | no       | the three hosts (as `VITE_CUSTOMER_HOST` …); production's come from Parameter Store, set by Terraform                                                                                        |
@@ -581,7 +614,8 @@ other two. `lib/hosts.ts` picks the section from `location.host`:
 Terraform sets `CLIENT_ORIGIN` to the three `https` origins and `CUSTOMER_HOST`, `STAFF_HOST` and `ADMIN_HOST` to the
 names, which the web image writes into `/runtime-env.js`; the media bucket's CORS allows the same three. With the
 host settings unset (local, CI, the staging build) every section stays on one origin with paths. Supabase Auth's
-redirect URLs must list the three hosts (a user step in the dashboard).
+redirect URLs must list the three hosts, and its Site URL be the customer host, which every emailed link goes to (a
+user step in the dashboard; [plan](../plans/P8_INFRASTRUCTURE.md#user-steps-cannot-be-done-from-the-repository)).
 
 ### Web image headers
 
@@ -597,7 +631,7 @@ strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self)`, `Strict-T
 (one day, so a wrong TLS setup is recoverable; raise it to a year once TLS has fronted staging for a while; browsers
 ignore it over plain http) and, in P0, **`Content-Security-Policy-Report-Only`**: `default-src 'self';
 script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;
-img-src 'self' data:; connect-src 'self' ${SUPABASE_URL}; frame-ancestors 'none'; base-uri 'self'`. The snippet is
+img-src 'self' data: blob:; connect-src 'self' ${SUPABASE_URL} ${MEDIA_UPLOAD_ORIGIN}; frame-ancestors 'none'; base-uri 'self'`. The snippet is
 included in each location because an `add_header` inside a location drops every inherited one. Moving the CSP to
 enforcing is a user decision, once staging shows no reports. The image build pre-compresses the built JS, CSS, HTML, SVG and JSON at gzip level 9 (`gzip_static on` serves the
 `.gz` twins); everything else, such as the API's JSON, is compressed on the fly at level 6.

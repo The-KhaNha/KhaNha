@@ -20,7 +20,8 @@ const reg = { name: 'Ann', email: 'ann@example.test', password: 'pw123456' };
 
 describe('user-facing validation wording', () => {
   it('names the allowed statuses on an unknown status (body and query)', () => {
-    const want = 'Status must be one of PLACED, PREPARING, READY, COLLECTED, CANCELLED.';
+    const want =
+      'Status must be one of PLACED, PREPARING, READY, COLLECTED, CANCELLED, PENDING_PAYMENT, AWAITING_ACCEPTANCE, REJECTED, EXPIRED, ABANDONED.';
     expect(message(updateOrderStatusSchema, { status: 'DONE' })).toBe(want);
     expect(message(listOrdersQuerySchema, { status: 'x' }, 'query')).toBe(want);
   });

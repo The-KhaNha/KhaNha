@@ -186,6 +186,71 @@ export type Database = {
           },
         ];
       };
+      cancellation_policies: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          is_active: boolean;
+          rules: NonNullable<Json>;
+          store_id: string;
+          summary: string;
+          template: string;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          rules: NonNullable<Json>;
+          store_id: string;
+          summary: string;
+          template: string;
+          version: number;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          rules?: NonNullable<Json>;
+          store_id?: string;
+          summary?: string;
+          template?: string;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'cancellation_policies_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'cancellation_policies_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      database_environment: {
+        Row: {
+          name: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          name: string;
+        };
+        Update: {
+          name?: string;
+        };
+        Relationships: [];
+      };
       domain_events: {
         Row: {
           actor: Json | null;
@@ -364,6 +429,116 @@ export type Database = {
             columns: ['resolved_by'];
             isOneToOne: false;
             referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      ledger_accounts: {
+        Row: {
+          id: string;
+          store_id: string | null;
+          type: Database['public']['Enums']['ledger_account_type'];
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: string;
+          store_id?: string | null;
+          type: Database['public']['Enums']['ledger_account_type'];
+        };
+        Update: {
+          id?: string;
+          store_id?: string | null;
+          type?: Database['public']['Enums']['ledger_account_type'];
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'ledger_accounts_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      ledger_entries: {
+        Row: {
+          account_id: string;
+          amount_paise: number;
+          direction: string;
+          id: number;
+          transaction_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id: string;
+          amount_paise: number;
+          direction: string;
+          id?: never;
+          transaction_id: string;
+        };
+        Update: {
+          account_id?: string;
+          amount_paise?: number;
+          direction?: string;
+          id?: never;
+          transaction_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'ledger_entries_account_id_fkey';
+            columns: ['account_id'];
+            isOneToOne: false;
+            referencedRelation: 'ledger_accounts';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'ledger_entries_account_id_fkey';
+            columns: ['account_id'];
+            isOneToOne: false;
+            referencedRelation: 'ledger_balances';
+            referencedColumns: ['account_id'];
+          },
+          {
+            foreignKeyName: 'ledger_entries_transaction_id_fkey';
+            columns: ['transaction_id'];
+            isOneToOne: false;
+            referencedRelation: 'ledger_transactions';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      ledger_transactions: {
+        Row: {
+          external_ref: string | null;
+          id: string;
+          idempotency_key: string;
+          kind: string;
+          occurred_at: string;
+          order_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          external_ref?: string | null;
+          id?: string;
+          idempotency_key: string;
+          kind: string;
+          occurred_at?: string;
+          order_id?: string | null;
+        };
+        Update: {
+          external_ref?: string | null;
+          id?: string;
+          idempotency_key?: string;
+          kind?: string;
+          occurred_at?: string;
+          order_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'ledger_transactions_order_id_fkey';
+            columns: ['order_id'];
+            isOneToOne: false;
+            referencedRelation: 'orders';
             referencedColumns: ['id'];
           },
         ];
@@ -746,15 +921,18 @@ export type Database = {
       };
       orders: {
         Row: {
+          cancellation_policy_id: string | null;
           created_at: string;
           customer_name: string;
           customer_phone: string | null;
           estimated_ready_at: string;
+          hold_expires_at: string | null;
           id: string;
           idempotency_key: string | null;
           note: string | null;
           order_number: number;
           payment_status: Database['public']['Enums']['payment_status'];
+          policy_snapshot: Json | null;
           status: Database['public']['Enums']['order_status'];
           store_id: string;
           store_name: string;
@@ -764,15 +942,18 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          cancellation_policy_id?: string | null;
           created_at?: string;
           customer_name: string;
           customer_phone?: string | null;
           estimated_ready_at: string;
+          hold_expires_at?: string | null;
           id?: string;
           idempotency_key?: string | null;
           note?: string | null;
           order_number?: never;
           payment_status?: Database['public']['Enums']['payment_status'];
+          policy_snapshot?: Json | null;
           status?: Database['public']['Enums']['order_status'];
           store_id: string;
           store_name: string;
@@ -781,15 +962,18 @@ export type Database = {
           user_id: string;
         };
         Update: {
+          cancellation_policy_id?: string | null;
           created_at?: string;
           customer_name?: string;
           customer_phone?: string | null;
           estimated_ready_at?: string;
+          hold_expires_at?: string | null;
           id?: string;
           idempotency_key?: string | null;
           note?: string | null;
           order_number?: never;
           payment_status?: Database['public']['Enums']['payment_status'];
+          policy_snapshot?: Json | null;
           status?: Database['public']['Enums']['order_status'];
           store_id?: string;
           store_name?: string;
@@ -798,6 +982,13 @@ export type Database = {
           user_id?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: 'orders_cancellation_policy_id_fkey';
+            columns: ['cancellation_policy_id'];
+            isOneToOne: false;
+            referencedRelation: 'cancellation_policies';
+            referencedColumns: ['id'];
+          },
           {
             foreignKeyName: 'orders_store_id_fkey';
             columns: ['store_id'];
@@ -873,7 +1064,9 @@ export type Database = {
         Row: {
           client_error_sample_percent: number;
           customer_order_history_limit: number;
+          hold_ttl_seconds: number;
           id: boolean;
+          max_cancellation_fee_percent: number;
           max_lines_per_order: number;
           min_client_version: string;
           order_poll_ms: number;
@@ -886,7 +1079,9 @@ export type Database = {
         Insert: {
           client_error_sample_percent?: number;
           customer_order_history_limit?: number;
+          hold_ttl_seconds?: number;
           id?: boolean;
+          max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
           min_client_version?: string;
           order_poll_ms?: number;
@@ -898,7 +1093,9 @@ export type Database = {
         Update: {
           client_error_sample_percent?: number;
           customer_order_history_limit?: number;
+          hold_ttl_seconds?: number;
           id?: boolean;
+          max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
           min_client_version?: string;
           order_poll_ms?: number;
@@ -1277,9 +1474,38 @@ export type Database = {
       };
     };
     Views: {
-      [_ in never]: never;
+      ledger_balances: {
+        Row: {
+          account_id: string;
+          balance_paise: number | null;
+          credit_paise: number | null;
+          debit_paise: number | null;
+          store_id: string | null;
+          type: Database['public']['Enums']['ledger_account_type'];
+        };
+        ComputedFields: never;
+        Relationships: [
+          {
+            foreignKeyName: 'ledger_accounts_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Functions: {
+      abandon_checkout: {
+        Args: {
+          p_actor?: Json;
+          p_order_id: string;
+          p_reason: string;
+          p_release_key?: boolean;
+          p_request_id?: string;
+        };
+        Returns: boolean;
+      };
       accept_brand_invite: {
         Args: {
           p_actor?: Json;
@@ -1400,6 +1626,24 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      create_checkout: {
+        Args: {
+          p_actor?: Json;
+          p_customer_name: string;
+          p_customer_phone?: string;
+          p_hold_seconds: number;
+          p_idempotency_key?: string;
+          p_lines: Json;
+          p_modifiers_enabled?: boolean;
+          p_note?: string;
+          p_policy_snapshot: Json;
+          p_policy_version: number;
+          p_request_id?: string;
+          p_store_id: string;
+          p_user_id: string;
+        };
+        Returns: string;
+      };
       create_store_from_template: {
         Args: {
           p_actor?: Json;
@@ -1428,6 +1672,7 @@ export type Database = {
         Args: { p_actor?: Json; p_brand_id: string; p_request_id?: string };
         Returns: string;
       };
+      expire_holds: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       fake_gateway_refund: {
         Args: { p_amount_paise: number; p_id: string; p_refund_id: string };
         Returns: Json;
@@ -1442,6 +1687,14 @@ export type Database = {
           p_variants?: Json;
         };
         Returns: boolean;
+      };
+      ledger_integrity: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          detail: Json;
+          ref_id: string;
+          violation: string;
+        }[];
       };
       lock_store_menu: { Args: { p_store_id: string }; Returns: undefined };
       media_sweep_candidates: {
@@ -1491,6 +1744,16 @@ export type Database = {
         };
         Returns: string;
       };
+      post_journal: {
+        Args: {
+          p_external_ref?: string;
+          p_idempotency_key: string;
+          p_kind: string;
+          p_lines: Json;
+          p_order_id: string;
+        };
+        Returns: string;
+      };
       price_order_line: {
         Args: {
           p_base_paise: number;
@@ -1504,6 +1767,7 @@ export type Database = {
       };
       profile_name: { Args: { p_email: string; p_name: string }; Returns: string };
       profile_phone: { Args: { p_phone: string }; Returns: string };
+      purge_cron_history: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_domain_events: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_fake_gateway_orders: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_session_activity: { Args: Record<PropertyKey, never>; Returns: number };
@@ -1554,10 +1818,15 @@ export type Database = {
         Returns: undefined;
       };
       reset_demo_orders: { Args: Record<PropertyKey, never>; Returns: undefined };
+      resolve_job_failure: {
+        Args: { p_id: number; p_replay: boolean; p_resolved_by?: string };
+        Returns: boolean;
+      };
       resume_store: {
         Args: { p_actor?: Json; p_now?: string; p_request_id?: string; p_store_id: string };
         Returns: boolean;
       };
+      run_order_deadlines: { Args: Record<PropertyKey, never>; Returns: undefined };
       save_modifier_group: {
         Args: {
           p_actor?: Json;
@@ -1571,6 +1840,17 @@ export type Database = {
           p_store_id: string;
         };
         Returns: string;
+      };
+      set_cancellation_policy: {
+        Args: {
+          p_actor?: Json;
+          p_request_id?: string;
+          p_rules: Json;
+          p_store_id: string;
+          p_summary: string;
+          p_template: string;
+        };
+        Returns: number;
       };
       set_item_modifier_groups: {
         Args: {
@@ -1625,8 +1905,25 @@ export type Database = {
     Enums: {
       actor_type: 'USER' | 'WORKER' | 'RECONCILER' | 'WEBHOOK' | 'SCHEDULER' | 'SYSTEM';
       diet_marker: 'VEG' | 'NON_VEG' | 'EGG';
+      ledger_account_type:
+        | 'GATEWAY_CLEARING'
+        | 'CUSTOMER_FUNDS'
+        | 'VENDOR_PAYABLE'
+        | 'PLATFORM_REVENUE'
+        | 'GATEWAY_FEES'
+        | 'REFUNDS_PAYABLE';
       media_upload_status: 'PENDING' | 'UPLOADED' | 'PROCESSED' | 'FAILED';
-      order_status: 'PLACED' | 'PREPARING' | 'READY' | 'COLLECTED' | 'CANCELLED';
+      order_status:
+        | 'PLACED'
+        | 'PREPARING'
+        | 'READY'
+        | 'COLLECTED'
+        | 'CANCELLED'
+        | 'PENDING_PAYMENT'
+        | 'AWAITING_ACCEPTANCE'
+        | 'REJECTED'
+        | 'EXPIRED'
+        | 'ABANDONED';
       payment_status: 'PENDING' | 'PAID';
       schedule_exception_kind: 'CLOSED' | 'SPECIAL_HOURS';
       stock_reason: 'MANUAL_SET' | 'MANUAL_ADJUST' | 'WASTE';
@@ -1749,8 +2046,27 @@ export const Constants = {
     Enums: {
       actor_type: ['USER', 'WORKER', 'RECONCILER', 'WEBHOOK', 'SCHEDULER', 'SYSTEM'],
       diet_marker: ['VEG', 'NON_VEG', 'EGG'],
+      ledger_account_type: [
+        'GATEWAY_CLEARING',
+        'CUSTOMER_FUNDS',
+        'VENDOR_PAYABLE',
+        'PLATFORM_REVENUE',
+        'GATEWAY_FEES',
+        'REFUNDS_PAYABLE',
+      ],
       media_upload_status: ['PENDING', 'UPLOADED', 'PROCESSED', 'FAILED'],
-      order_status: ['PLACED', 'PREPARING', 'READY', 'COLLECTED', 'CANCELLED'],
+      order_status: [
+        'PLACED',
+        'PREPARING',
+        'READY',
+        'COLLECTED',
+        'CANCELLED',
+        'PENDING_PAYMENT',
+        'AWAITING_ACCEPTANCE',
+        'REJECTED',
+        'EXPIRED',
+        'ABANDONED',
+      ],
       payment_status: ['PENDING', 'PAID'],
       schedule_exception_kind: ['CLOSED', 'SPECIAL_HOURS'],
       stock_reason: ['MANUAL_SET', 'MANUAL_ADJUST', 'WASTE'],

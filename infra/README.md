@@ -1,13 +1,14 @@
 # Infrastructure
 
-Production on AWS, as code. The decisions behind it are [ADR-007](../docs/adr/007-pilot-on-ec2-compose.md),
+Production and staging on AWS, as code. The decisions behind it are [ADR-007](../docs/adr/007-pilot-on-ec2-compose.md),
 [ADR-011](../docs/adr/011-free-tiers.md) and the [P8 plan](../plans/P8_INFRASTRUCTURE.md); where the app runs today
 is [DEPLOYMENT.md "Hosted environments"](../docs/DEPLOYMENT.md#hosted-environments).
 
 ```text
 terraform/
-  bootstrap/          run once by the user: state bucket, GitHub OIDC, the three roles, the $35 budget, the alarm topics
+  bootstrap/          run once by the user: state bucket, GitHub OIDC, the five roles, the $35 budget, the alarm topics
   envs/production/    production's root: the modules with production's names
+  envs/staging/       staging's root: the same modules with staging's names, in production's zone, logs but no alarms
   modules/
     network/          VPC, two public subnets, no NAT; free S3 endpoint; the host's security group
     ecr/              khanha/web and khanha/server: immutable tags, scan on push, newest 10 kept
@@ -15,7 +16,7 @@ terraform/
     secrets/          the host's settings in Parameter Store, and the container of its one secret
     compute/          the host (t4g.micro, standard credits), its first boot, the deploy document
     media/            the media bucket: private, versioned, CORS for the upload form, lifecycle rules
-    cdn/              CloudFront (VPC origin to the host, the bucket at /media/*), the zone, the certificate
+    cdn/              CloudFront (VPC origin to the host, the bucket at /media/*), the zone (or an existing one), the certificate
     observability/    log groups, metric filters, 9 alarms, the dashboard, saved log queries
 host/                 what the deploy document writes to the host and runs
   compose.prod.yml    web, api, worker from ECR, with memory limits (scripts/ci/compose-parity.test.mjs)
@@ -39,8 +40,8 @@ only after the user approves the run in GitHub. No agent holds AWS credentials.
 
 ## What it costs
 
-About $11.50 a month planned (Mumbai prices, 15 November 2026), about $20 if no free allowance applied, with a
-ceiling of $35: [the budget table](../plans/P8_INFRASTRUCTURE.md#the-budget). Each PR that adds something to AWS
+About $11.50 a month planned for production (Mumbai prices, 15 November 2026), about $20 if no free allowance applied,
+and about $11 more for staging, with a ceiling of $35: [the budget table](../plans/P8_INFRASTRUCTURE.md#the-budget). Each PR that adds something to AWS
 states its monthly cost.
 
 **Reading the bill.** Billing and Cost Management → **Bills** for the month so far, **Credits** for what is left
@@ -48,8 +49,8 @@ states its monthly cost.
 with credits included the month nets to about $0 and the alert would never fire. So an email at 50% means about $17.50
 of real usage this month, even while credits pay for it.
 
-A scheduled run of `infra.yml` plans production every Monday and fails when the applied infrastructure differs from
-`main`, which catches a change made in the console or an apply that never ran; undo the console change or apply the
+A scheduled run of `infra.yml` plans both roots every Monday and fails when the applied infrastructure differs from
+its branch (`main` for production, `dev` for staging), which catches a change made in the console or an apply that never ran; undo the console change or apply the
 pending one.
 
 ## 1. Bootstrap (once, by the user)
@@ -108,6 +109,8 @@ In GitHub → Settings → **Environments**, create:
 | `infra-plan`       | none (it plans pull requests; its role is read-only)                                                        | `terraform output` → `role_arns.infra-plan` |
 | `production-infra` | required reviewer: you; deployment branches: `main` only                                                    | `role_arns.production-infra`                |
 | `production`       | required reviewer: you; deployment branches and tags: `main`, `client-v*`, `server-v*` (used from PR 07 on) | `role_arns.production`                      |
+| `staging-infra`    | required reviewer: you; deployment branches: `dev` only                                                     | `role_arns.staging-infra`                   |
+| `staging`          | none (it deploys every green `dev` push, deploy-staging.yml); deployment branches: `dev` only               | `role_arns.staging`                         |
 
 Then the repository variables (Settings → Secrets and variables → Actions → **Variables**), or with `gh`:
 
@@ -115,7 +118,7 @@ Then the repository variables (Settings → Secrets and variables → Actions �
 gh variable set TF_STATE_BUCKET --body "$(terraform output -raw state_bucket)"
 gh variable set AWS_ACCOUNT_ID --body "$(terraform output -raw account_id)"
 gh variable set PRODUCTION_DARK --body true
-for env in infra-plan production-infra production; do
+for env in infra-plan production-infra production staging-infra staging; do
   gh variable set AWS_ROLE_ARN --env "$env" --body "$(terraform output -json role_arns | jq -r --arg e "$env" '.[$e]')"
 done
 ```
@@ -137,9 +140,10 @@ gh secret set SUPABASE_DB_PASSWORD --env production    # the production database
    `ci.yml`'s `infra` job also checks `terraform fmt` and `validate` for every root, without AWS. Only pull requests
    from branches of this repository are planned. A fork's pull request skips the plan, because its code would run with
    the account's read access; a maintainer re-opens it from a branch here to see a plan.
-2. It merges into `dev` and waits there: `dev` applies nothing. When a release reaches `main` (production),
-   `infra.yml` plans again, then its **apply** job waits for you (the `production-infra` Environment). Read the plan
-   in the summary of that run's plan job, then approve.
+2. It merges into `dev`, and `infra.yml`'s **apply-staging** job waits for you (the `staging-infra` Environment):
+   read the staging plan in that run's summary, then approve. Staging is where a change is applied first (ADR-007 as
+   amended). When a release reaches `main` (production), `infra.yml` plans again, then its **apply** job waits for
+   you (the `production-infra` Environment). Read the production plan in the summary, then approve.
 3. A second run on an unchanged tree plans "No changes".
 
 Until step 2 is done the plan and apply jobs skip (no `TF_STATE_BUCKET`), so nothing fails while the account is
@@ -208,9 +212,37 @@ by the host's role and by browsers through the API's presigned form (CORS for th
 name). Old object versions expire after 30 days; an object tagged `stage=original` (an upload never processed or
 swept) after a day; the API's presigned form adds the tag.
 
+## Staging
+
+`envs/staging` (P8, "Later: staging on AWS", brought forward on 17 November 2026) is production's shape with
+staging's names: its own VPC, host, bucket and distribution, the repositories `khanha/staging/web` and
+`khanha/staging/server`, Parameter Store's `/khanha/staging/*` and the secret `khanha/staging/app`. Its hosts are
+`staging.khanha.in`, `staff.staging.khanha.in` and `admin.staging.khanha.in`, in production's zone (no new zone, no
+registrar change). It keeps logs for 14 days and has no alarms: CloudWatch's free 10 alarms and 10 custom metrics are
+production's 9 and 8, plus staging's host timer's 2. Staging's deploy role reaches staging's repositories, document,
+hosts (tag `env = staging`) and release parameter only (`bootstrap/tests`), and production's role likewise only
+production's.
+
+Once, by the user, in this order:
+
+1. Re-apply the bootstrap (section 1): the plan adds the `staging-apply` and `staging-deploy` roles and their policies,
+   and updates production's deploy policy in place (named repositories and the `env = production` host tag).
+2. Create the `staging-infra` and `staging` Environments and set their `AWS_ROLE_ARN` (section 2).
+3. Approve the first **apply-staging** run (about 15 minutes: the certificate and the VPC origin).
+4. Put the staging project's secret key into `khanha/staging/app` ([Changing a secret](#changing-a-secret)).
+5. In the staging Supabase project → Authentication → URL Configuration: Site URL `https://staging.khanha.in`, and
+   `https://<host>/**` for each of the three staging hosts as redirect URLs. The app passes no `redirectTo`, so every
+   link Supabase emails (confirmation, password reset) goes to the Site URL.
+
+6. In the `staging` Environment: secrets `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` for the **staging**
+   project, and `SMOKE_PASSWORD`; variable `SMOKE_EMAIL` (the seeded customer the browser smoke orders as).
+
+The app then reaches staging with the next green push to `dev`, or Actions → deploy-staging → Run workflow
+([DEPLOYMENT.md "Staging deploys"](../docs/DEPLOYMENT.md#staging-deploys)).
+
 ## Changing a secret
 
-The app's one secret, `khanha/production/app`, is a JSON object of keys, today
+The app's one secret per environment, `khanha/production/app` (and `khanha/staging/app`), is a JSON object of keys, today
 `{"SUPABASE_SECRET_KEY": "sb_secret_..."}`. Set it in the console (Secrets Manager → the secret → Retrieve secret
 value → Edit), never in Terraform or the repository: Terraform creates only the container. Until it has a value, a
 deploy fails at `render-env.sh`. A changed value reaches the containers on the next deploy.

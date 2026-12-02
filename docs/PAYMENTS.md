@@ -1,6 +1,7 @@
 # Payments
 
-How the API talks to a payment provider (P5.1). The plan is [`plans/P5_PAYMENTS.md`](../plans/P5_PAYMENTS.md). Today
+How the API talks to a payment provider (P5.1), and how the platform accounts for every rupee ([the ledger](#the-ledger),
+P5.6). The plan is [`plans/P5_PAYMENTS.md`](../plans/P5_PAYMENTS.md). Today
 only the fake provider exists and no route takes a payment yet: checkout still uses `payment.service.ts`
 ([API.md](API.md#post-orders)). The checkout route that calls the port arrives in P5 PR 06, the webhook route in PR 10.
 
@@ -83,3 +84,149 @@ person would at the provider's page; `signedWebhook` signs a body as the provide
 - a signed webhook verifies to its event and a tampered body, or one with no signature, verifies to `null`.
 
 Tests: [TESTING.md](TESTING.md).
+
+## The ledger
+
+A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Nothing posts to
+it yet: the money transitions that do (confirming a payment, settling an order, refunds) arrive from P5 PR 05 on, and
+no route reads it. Tables, columns and grants: [SCHEMA.md](SCHEMA.md#ledger_accounts).
+
+**Rules.**
+
+- **Only SQL posts, and only through `post_journal`.** A money transition calls it inside its own transaction, so an
+  order's state and its money move together or not at all. The API's secret key may read the ledger and nothing more;
+  `post_journal` (security definer) writes as the owner.
+- **A transaction balances.** Its debits equal its credits, every line is a whole, positive number of paise, and it
+  has at least two lines. Anything else is refused and leaves nothing behind.
+- **A posting never changes.** Triggers refuse an update, delete or truncate of an entry or a transaction, the
+  owner's included. A mistake is corrected by a new, reversing transaction. The one way past is the demo reset
+  (`reset_demo_orders`), which wipes the ledger with the orders it points at, and only on a database marked local or
+  staging (`database_environment`): production is never marked, so even the secret key cannot wipe its money.
+- **Idempotent by key.** Each transition passes a key that names the event (for example `payment:<orderId>`). A
+  repeat, or a concurrent second call, returns the first transaction and posts nothing. The same key for another kind
+  or order is refused (`LEDGER_KEY_REUSED`).
+
+**Accounts.** One of each for the platform, created by the migration, and one `VENDOR_PAYABLE` per store, made on its
+first posting.
+
+| Account            | Normal side | Holds                                                        |
+| ------------------ | ----------- | ------------------------------------------------------------ |
+| `GATEWAY_CLEARING` | debit       | money at the gateway: paid in, not yet refunded or paid out  |
+| `CUSTOMER_FUNDS`   | credit      | customers' money held for orders not yet settled or refunded |
+| `VENDOR_PAYABLE`   | credit      | what is owed to a store for its settled orders               |
+| `PLATFORM_REVENUE` | credit      | the platform's commission                                    |
+| `GATEWAY_FEES`     | debit       | the gateway's fees, from its settlement report               |
+| `REFUNDS_PAYABLE`  | credit      | refunds decided and not yet processed by the gateway         |
+
+`ledger_balances` gives each account's debits, credits and balance on its normal side.
+
+**Postings.** A ₹200 order at 10% commission, in paise (the roadmap's table; each arrives with the PR that builds
+its transition):
+
+| Event                                   | Debit                         | Credit                                                                  |
+| --------------------------------------- | ----------------------------- | ----------------------------------------------------------------------- |
+| payment confirmed                       | `GATEWAY_CLEARING` 20000      | `CUSTOMER_FUNDS` 20000                                                  |
+| order `COLLECTED` or `EXPIRED`          | `CUSTOMER_FUNDS` 20000        | `VENDOR_PAYABLE(store)` 18000, `PLATFORM_REVENUE` 2000                  |
+| full refund requested (before settling) | `CUSTOMER_FUNDS` 20000        | `REFUNDS_PAYABLE` 20000                                                 |
+| refund processed                        | `REFUNDS_PAYABLE` 20000       | `GATEWAY_CLEARING` 20000                                                |
+| vendor paid                             | `VENDOR_PAYABLE(store)` 18000 | `GATEWAY_CLEARING` 18000                                                |
+| gateway fee                             | `GATEWAY_FEES` n              | `GATEWAY_CLEARING` n                                                    |
+| cancellation with a 50% fee kept        | `CUSTOMER_FUNDS` 20000        | `REFUNDS_PAYABLE` 10000, `VENDOR_PAYABLE` 9000, `PLATFORM_REVENUE` 1000 |
+
+**Integrity.** `ledger_integrity()` returns one row per violation; none is healthy. Every money function's test file
+asserts it is empty at its end, and the reconciler runs it nightly (P5 PR 21).
+
+| Violation                | Means                                                                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNBALANCED_TRANSACTION` | a transaction whose debits and credits differ, or with fewer than two entries                                                                                                |
+| `NEGATIVE_BALANCE`       | `CUSTOMER_FUNDS` or `REFUNDS_PAYABLE` below zero: more paid out than was ever held                                                                                           |
+| `ORDER_FUNDS_MISMATCH`   | an order with postings holds the wrong amount in `CUSTOMER_FUNDS`: its whole total while `AWAITING_ACCEPTANCE`, `PLACED`, `PREPARING` or `READY`, nothing in any other state |
+
+## Cancellation policies
+
+What a customer gets back when they cancel (P5.8, P5 PR 04). Each store has versions of a policy, one active; a store
+with none uses `STANDARD` as version 0 (decision D15). Checkout snapshots the active version onto the order (PR 05),
+and a cancellation is always judged on that snapshot, never on the store's policy of the day. No route cancels by
+policy yet: the customer's cancel arrives in PR 16.
+
+Code: `server/src/domain/cancellation.ts` (pure: the templates, the guardrails, the sentence, the evaluator),
+`server/src/services/policy.service.ts`, `server/src/schemas/cancellationPolicy.schema.ts`; the table and
+`set_cancellation_policy` are in [SCHEMA.md](SCHEMA.md#cancellation_policies); the route is
+[`PUT /api/stores/:storeId/cancellation-policy`](API.md#put-storesstoreidcancellation-policy).
+
+**Rules.** A policy is a list of rules, each for one stage (`AWAITING_ACCEPTANCE`, `PLACED`, `PREPARING`, `READY`):
+whether the customer may cancel, the refund in whole percent, and optionally `withinMinutesOfPayment`. For the
+order's stage, the first rule that matches wins; a stage ends with a rule without a window, which always matches.
+
+| Template | Before acceptance | Placed                      | Preparing   | Ready      |
+| -------- | ----------------- | --------------------------- | ----------- | ---------- |
+| Flexible | 100%              | 100%                        | no          | no         |
+| Standard | 100%              | 100% within 2 min, then 50% | no          | no         |
+| Strict   | 100%              | no                          | no          | no         |
+| Custom   | 100% (fixed)      | the store's rules           | the store's | no (fixed) |
+
+**Guardrails** no policy can override. `validateRules` checks a policy when it is saved (a 400 naming each problem);
+`evaluateCancellation` enforces only the first four below on every evaluation, so a bad snapshot still cannot refund
+wrongly on those. The last one (ordering, a complete fallback, refunds that never grow) is save-time only: the
+evaluator takes the first matching rule and does not recheck it, so a malformed snapshot is not caught there.
+
+- the restaurant's fault refunds 100%: a rejection, an acceptance time-out, missing stock, a breach of the promised
+  time, a store's cancel, a late payment that lost its stock; while the order is live (`AWAITING_ACCEPTANCE` to
+  `READY`) only: a finished order is never cancelled again, not even by the store, so it is never refunded twice
+  (a late payment is refunded by `confirm_payment` itself, not through `evaluateCancellation`);
+- before acceptance the customer may always cancel, for 100%;
+- at `READY` the customer may not cancel (the pickup window applies, PR 18);
+- the fee is never above the site setting `max_cancellation_fee_percent` (default 50,
+  [CONFIGURATION.md](CONFIGURATION.md)). A template above it is lowered to it; a maximum lowered after a policy was
+  saved raises the refunds the store shows and the refunds evaluated alike, so the sentence and the refund agree;
+- save-time only: a refund never grows as the order moves on: within a stage the windows only shrink it, and a stage's
+  worst outcome is at least the next stage's best.
+
+**The sentence.** `summarise(rules)` writes what the customer reads at checkout, from the rules; a store never types
+it. Flexible: "Before preparing starts: a full refund. No cancellation once preparing starts." Standard: "Before
+preparing starts: a full refund within 2 minutes of paying, then 50% back. No cancellation once preparing starts."
+Strict: "No cancellation once your order is placed."
+
+**Versions.** `set_cancellation_policy` writes the next version and retires the last in one transaction under the
+store's lock, audits it (`cancellation_policy.changed`) and emits `policy.changed`; saving the active policy again
+changes nothing. A version is never edited afterwards. A new branch starts with its brand template's active policy
+as its own version 1 (`create_store_from_template`); there is no push of a policy to existing branches: each store's
+manager or owner sets it there.
+
+## Holds
+
+A checkout takes its stock at once and keeps it while the customer pays (P5.2, P5 PR 05). The order is `PENDING_PAYMENT`
+with `hold_expires_at` set to `hold_ttl_seconds` from the moment the order is written; its lines' `reserved_quantity` records what it took. The hold is
+the stock, held in the database: nothing in the API keeps a timer.
+
+Code: SQL only. `create_checkout`, `abandon_checkout`, `expire_holds`, `run_order_deadlines` and `purge_cron_history`
+are in [SCHEMA.md](SCHEMA.md#create_checkout); the schedules are in [JOBS.md](JOBS.md#schedules). The checkout route
+that calls `create_checkout` arrives in PR 06; until then only `place_order` does, through the old route.
+
+- **Taking it.** `create_checkout` is `place_order`'s body (stock, prices, modifiers, store open and pause checks),
+  with the order left unpaid. Two checkouts for the last unit race inside the transaction and one wins. A checkout
+  waits for an item whose stock an abandon is already returning (the abandon holds that item's lock), so that unit is
+  not refused. A checkout that locks a sold-out item before the abandon does can still be refused.
+- **Length.** The site setting `hold_ttl_seconds` (default 600, 120 to 1800;
+  [CONFIGURATION.md](CONFIGURATION.md#site-settings)).
+
+  **Decision D13.** Context: a hold must outlast a payment but not lock a scarce item for long. Decision: a default of
+  10 minutes, an admin edits it between 2 and 30, revisited with the spike's numbers. Consequence: a customer who
+  pays after the hold ends gets a late payment (PR 08), not an order.
+
+- **Expiry.** pg_cron runs `run_order_deadlines()` every minute, which calls `expire_holds`: up to 200 expired holds,
+  oldest first, `for update skip locked`. Each becomes `ABANDONED` with reason `HOLD_EXPIRED` and its stock goes back.
+  A hold is therefore normally released within about a minute after it ends, not at the second. More than 200 due
+  holds leave the rest for later runs, and a locked hold is skipped; neither is guaranteed to be taken by the very next
+  run, so release can take longer.
+- **Abandon.** `abandon_checkout(order, reason)` ends a `PENDING_PAYMENT` order as `ABANDONED` for `HOLD_EXPIRED`,
+  `CUSTOMER_CANCELLED` or `PAYMENT_FAILED`. Stock goes back exactly once and in full, even past the stock cap. A
+  repeat is a no-op (`false`, no event); any other status is `INVALID_STATUS_TRANSITION`. With `p_release_key` the
+  idempotency key is freed, so the customer's retry starts a new checkout. It emits `order.abandoned`
+  ([JOBS.md](JOBS.md#order-events)).
+- **The policy snapshot.** With a policy version, `create_checkout` refuses with `POLICY_CHANGED` when the store's
+  active version is no longer the one the customer was shown, and otherwise stores the policy as shown
+  (`orders.policy_snapshot`, the site's maximum fee applied) and its id. Every later cancellation is judged by that
+  snapshot ([Cancellation policies](#cancellation-policies)). Orders from before P5 and from the old route have none.
+- **The old route.** `place_order` now calls `create_checkout` and at once marks the order `PLACED` and paid, so it
+  leaves an `order.checkout_started` event as well as `order.placed`.

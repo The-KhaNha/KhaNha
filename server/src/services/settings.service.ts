@@ -15,6 +15,8 @@ const COLUMN: { [K in keyof UpdateSettingsInput]-?: keyof SettingsUpdate } = {
   ordersPollMs: 'orders_poll_ms',
   staffBoardPollMs: 'staff_board_poll_ms',
   clientErrorSamplePercent: 'client_error_sample_percent',
+  maxCancellationFeePercent: 'max_cancellation_fee_percent',
+  holdTtlSeconds: 'hold_ttl_seconds',
   minClientVersion: 'min_client_version',
 };
 
@@ -52,6 +54,8 @@ export async function updateSettings(
     .setHeader('x-actor', JSON.stringify(ctx.actor))
     .setHeader('x-request-id', ctx.requestId)
     .throwOnError();
-  invalidate('site_settings');
+  // Everything, not just site_settings: cached store and menu payloads carry values derived from these (the
+  // cancellation policy's refunds under max_cancellation_fee_percent). Settings change rarely.
+  invalidate();
   return data;
 }

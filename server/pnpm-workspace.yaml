@@ -19,8 +19,13 @@ allowBuilds:
   fsevents: false
 
 overrides:
-  minimatch: ^11.0.3
+  # GHSA-ghv9-86vm-4v8m (critical, Windows batch-file command injection) in cross-spawn <7.1.0, reached through
+  # eslint only. 7.1.2 was diffed against 7.0.6 before it was exempted from minimumReleaseAge below: same three
+  # dependencies, no install script, changes confined to argument escaping. Drop both lines once eslint pulls >=7.1.0.
+  cross-spawn: ^7.1.2
+  minimatch: ^11.0.9
 minimumReleaseAgeExclude:
+  - cross-spawn@7.1.2
   - '@supabase/cli-darwin-arm64@3.1.0'
   - '@supabase/cli-darwin-x64@3.1.0'
   - '@supabase/cli-linux-arm64-musl@3.1.0'

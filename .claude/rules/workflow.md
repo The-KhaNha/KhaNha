@@ -176,7 +176,7 @@ relationships.
 ## 21. Branches, PR size, versions and releases
 
 **Branches.** Feature branches → PR into `dev` (`ci-ok` green before merging, enforced by the `ci-ok required`
-ruleset on `main`, `dev` and each `feat/P<n>`, ADR-011; `dev` will deploy staging once the AWS staging exists, `plans/P8_INFRASTRUCTURE.md` "Later: staging on AWS"; today it deploys nothing) → a release PR into `main`
+ruleset on `main`, `dev` and each `feat/P<n>`, ADR-011; each green `dev` push deploys the AWS staging through `deploy-staging.yml` once `infra/terraform/envs/staging` is applied, `docs/DEPLOYMENT.md` "Staging deploys") → a release PR into `main`
 (production, merged by the user) → a back-merge PR into `dev`. Hotfixes branch off `main` as `hotfix/*`, carry their
 own intent, get their own release run and are back-merged the same way. Migrations are immutable once merged into
 `dev`. Agents that compare against "the base" use the PR's base branch: `origin/dev` for features, `origin/main` for
@@ -271,7 +271,7 @@ and a one-time reminder from `.claude/hooks/major-change-gate.js`.
 on by default) branches `release/<date>` off `dev`, runs `pnpm run release` (highest level per package; versions in
 `package.json` only, as `pnpm-lock.yaml` does not record them; CHANGELOGs; intents deleted; `major` before 1.0.0 refused without
 `--allow-major`), commits and opens the PR into `main`. The user merging it is the production approval. On the merge,
-`tag-and-backmerge` tags `client-vX` / `server-vY` and opens the back-merge PR into `dev` (`no-release`). There is
-no AWS staging yet, so nothing builds staging images; once it exists they are to be tagged `dev-<sha7>`.
+`tag-and-backmerge` tags `client-vX` / `server-vY` and opens the back-merge PR into `dev` (`no-release`). Staging's
+images are `dev-<sha7>`, built by `deploy-staging.yml` for the head of `dev`.
 `package.json` keeps the last released version. The tags start `deploy-production.yml`, which deploys
 only after the user approves it in the `production` Environment (`docs/DEPLOYMENT.md` "Production releases").

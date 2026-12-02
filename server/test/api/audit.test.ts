@@ -112,7 +112,7 @@ describe('site settings', () => {
 });
 
 describe('orders', () => {
-  it('placing writes none; each staff transition writes one row with the staff actor; a repeat writes none', async () => {
+  it('placing writes one row, the checkout becoming PLACED, as the customer; each staff transition writes one row with the staff actor; a repeat writes none', async () => {
     // Other files' availability edits leave rows for the muffin (append-only), so only rows added here count.
     const muffinRowsBefore = (await auditForEntity('menu_item', tracked)).length;
     const placedBy = randomUUID();
@@ -123,7 +123,16 @@ describe('orders', () => {
       .send({ storeId, items: [{ menuItemId: tracked, quantity: 1 }] })
       .expect(201);
     const orderId: string = placed.body.order.id;
-    expect(await auditForRequest(placedBy)).toEqual([]);
+    // The old route checks out, then places at once (create_checkout, P5 PR 05): one status change, the customer's.
+    expect(await auditForRequest(placedBy)).toMatchObject([
+      {
+        actor_type: 'USER',
+        actor_id: customer.id,
+        action: 'order.status_changed',
+        entity_id: orderId,
+        changes: { status: ['PENDING_PAYMENT', 'PLACED'] },
+      },
+    ]);
 
     const move = (status: string, requestId: string) =>
       api()

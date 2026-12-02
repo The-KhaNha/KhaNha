@@ -4,8 +4,20 @@ variable "name" {
 }
 
 variable "domain" {
-  description = "The apex the app is served on (D3): the apex, www., staff. and admin. of it."
+  description = "The customer host (D3); staff. and admin. of it are the other two, and www. of it when www is true."
   type        = string
+}
+
+variable "www" {
+  description = "Also serve www.<domain>, redirected to <domain> (production's apex); staging has none."
+  type        = bool
+  default     = true
+}
+
+variable "zone_id" {
+  description = "An existing Route 53 zone the hosts live in (staging: production's zone); null creates the zone for domain."
+  type        = string
+  default     = null
 }
 
 variable "domain_live" {

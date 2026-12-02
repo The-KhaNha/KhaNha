@@ -65,6 +65,20 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 0,
     max: 100,
   },
+  maxCancellationFeePercent: {
+    kind: 'integer',
+    label: 'Maximum cancellation fee (%)',
+    hint: 'The most a store may keep when a customer cancels (0 means every cancellation is a full refund)',
+    min: 0,
+    max: 100,
+  },
+  holdTtlSeconds: {
+    kind: 'integer',
+    label: 'Checkout hold (s)',
+    hint: 'How long a checkout keeps its stock while the customer pays (120 to 1800 seconds)',
+    min: 120,
+    max: 1800,
+  },
   minClientVersion: {
     kind: 'semver',
     label: 'Minimum app version',

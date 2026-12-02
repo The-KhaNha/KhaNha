@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Pushes a release's migrations to production's database (deploy-production.yml, after the approval, before the host
-# deploy; docs/DEPLOYMENT.md "Applying migrations"). Migrations only go forwards: when the database already has
-# versions the release does not contain (an older tag redeployed, a rollback) and the release has nothing pending,
+# Pushes a release's migrations to its environment's database, before the host deploy (deploy-production.yml after the
+# approval; deploy-staging.yml; docs/DEPLOYMENT.md "Applying migrations"). Migrations only go forwards: when the
+# database already has versions the release does not contain (an older tag redeployed, a rollback) and the release
+# has nothing pending,
 # nothing is pushed or reverted and the run goes on. If the release also has migrations the database lacks, the code
 # would ship without its migration, so the run stops with an error and pushes nothing.
 # Usage: scripts/ci/deploy-migrate.sh --check
@@ -16,7 +17,7 @@ missing=()
 [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || missing+=(SUPABASE_ACCESS_TOKEN)
 [ -n "${SUPABASE_DB_PASSWORD:-}" ] || missing+=(SUPABASE_DB_PASSWORD)
 if [ ${#missing[@]} -gt 0 ]; then
-  echo "::error::Missing ${missing[*]}: add them as secrets of the production Environment (docs/DEPLOYMENT.md)." >&2
+  echo "::error::Missing ${missing[*]}: add them as secrets of the deploy's Environment, production or staging (docs/DEPLOYMENT.md)." >&2
   exit 1
 fi
 [ "${1:-}" = --check ] && exit 0

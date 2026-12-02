@@ -22,6 +22,8 @@ export const updateSettingsSchema = z
     ordersPollMs: pollMs('Order list refresh').optional(),
     staffBoardPollMs: pollMs('Staff board refresh').optional(),
     clientErrorSamplePercent: integer('Error reporting sample', 0, 100).optional(),
+    maxCancellationFeePercent: integer('Maximum cancellation fee', 0, 100).optional(),
+    holdTtlSeconds: integer('Checkout hold', 120, 1800).optional(),
     minClientVersion: z
       .string('Minimum client version must be text.')
       .regex(/^\d+\.\d+\.\d+$/, 'Minimum client version must look like 1.2.3.')
@@ -54,6 +56,7 @@ export const AUDIT_ENTITY_TYPES = [
   'brand_invite',
   'modifier_group',
   'modifier_option',
+  'cancellation_policy',
 ] as const;
 
 const timestamp = (name: string) =>

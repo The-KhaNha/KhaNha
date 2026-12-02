@@ -1,6 +1,16 @@
 /** ADMIN is the site-wide developer role (/admin), not a restaurant role. */
 export type Role = 'CUSTOMER' | 'STAFF' | 'ADMIN';
-export type OrderStatus = 'PLACED' | 'PREPARING' | 'READY' | 'COLLECTED' | 'CANCELLED';
+export type OrderStatus =
+  | 'PLACED'
+  | 'PREPARING'
+  | 'READY'
+  | 'COLLECTED'
+  | 'CANCELLED'
+  | 'PENDING_PAYMENT'
+  | 'AWAITING_ACCEPTANCE'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'ABANDONED';
 export type PaymentStatus = 'PENDING' | 'PAID';
 export type ActorType = 'USER' | 'WORKER' | 'RECONCILER' | 'WEBHOOK' | 'SCHEDULER' | 'SYSTEM';
 /** A role at one store (P2.2); the brand's owner is not a membership. */
@@ -47,6 +57,29 @@ export interface Store {
   openLabel: string | null;
   prepTimeMinMinutes: number;
   prepTimeMaxMinutes: number;
+  /** The store's cancellation policy (P5 PR 04); copies cached before it were dropped by the v3 `CACHE_PREFIX`. */
+  cancellationPolicy: CancellationPolicy;
+}
+
+export type PolicyStage = 'AWAITING_ACCEPTANCE' | 'PLACED' | 'PREPARING' | 'READY';
+
+/** One rule of a policy; the first rule of the order's stage that matches wins. */
+export interface PolicyRule {
+  stage: PolicyStage;
+  /** Matches only this many minutes after paying, or less; absent on the stage's last rule. */
+  withinMinutesOfPayment?: number;
+  customerMayCancel: boolean;
+  /** Whole percent, 0–100. */
+  refundPercent: number;
+}
+
+/** A cancellation policy as the customer reads it; version 0 is the platform default. */
+export interface CancellationPolicy {
+  version: number;
+  template: 'FLEXIBLE' | 'STANDARD' | 'STRICT' | 'CUSTOM';
+  /** The generated sentence shown at checkout. */
+  summary: string;
+  rules: PolicyRule[];
 }
 
 export type StoreSummary = Pick<
@@ -353,6 +386,10 @@ export interface SiteSettings {
   staffBoardPollMs: number;
   /** The share of page loads (0–100) whose errors the client reports. */
   clientErrorSamplePercent: number;
+  /** The highest fee (0–100%) a cancellation policy may keep. */
+  maxCancellationFeePercent: number;
+  /** How long a checkout keeps its stock while the customer pays, in seconds (120–1800). */
+  holdTtlSeconds: number;
   /** The oldest client version the API serves; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   updatedAt: string;

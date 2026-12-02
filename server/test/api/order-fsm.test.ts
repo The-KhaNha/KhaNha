@@ -21,16 +21,24 @@ import {
 
 // The transitions this suite expects, written out: "the table is the service's" below holds the service to it, and
 // client orderStatus.test.ts holds the staff board's buttons to the same copy.
+// The payment states (P5) have no staff-route moves yet: store-orders.test.ts holds the route to that.
 const NEXT: Record<OrderStatus, OrderStatus[]> = {
   PLACED: ['PREPARING', 'CANCELLED'],
   PREPARING: ['READY', 'CANCELLED'],
   READY: ['COLLECTED'],
   COLLECTED: [],
   CANCELLED: [],
+  PENDING_PAYMENT: [],
+  AWAITING_ACCEPTANCE: [],
+  REJECTED: [],
+  EXPIRED: [],
+  ABANDONED: [],
 };
-const ALL = Object.keys(NEXT) as OrderStatus[];
+// The statuses an order placed through the API can reach today.
+type Reachable = 'PLACED' | 'PREPARING' | 'READY' | 'COLLECTED' | 'CANCELLED';
+const ALL: Reachable[] = ['PLACED', 'PREPARING', 'READY', 'COLLECTED', 'CANCELLED'];
 // The moves that reach each status from PLACED.
-const PATH: Record<OrderStatus, OrderStatus[]> = {
+const PATH: Record<Reachable, OrderStatus[]> = {
   PLACED: [],
   PREPARING: ['PREPARING'],
   READY: ['PREPARING', 'READY'],
@@ -116,7 +124,7 @@ async function countFor(table: 'domain_events' | 'audit_log', column: string, va
   return count ?? 0;
 }
 /** Places T×qty and walks it to `status` through the staff route; returns the order id. */
-async function orderAt(status: OrderStatus, qty = 2): Promise<string> {
+async function orderAt(status: Reachable, qty = 2): Promise<string> {
   const placed = await place(customers[0], orderBody(qty));
   expect(placed.status).toBe(201);
   const id: string = placed.body.order.id;
@@ -260,7 +268,8 @@ describe('cancelling', () => {
       .eq('type', 'order.cancelled')
       .throwOnError();
     expect(count).toBe(1);
-    expect(await countFor('audit_log', 'entity_id', id)).toBe(1);
+    // The checkout becoming PLACED, and the one cancel.
+    expect(await countFor('audit_log', 'entity_id', id)).toBe(2);
   });
 
   it('gives back what each line reserved: the tracked line its quantity, the untracked one nothing', async () => {
@@ -510,9 +519,12 @@ async function checkInvariants(m: Model): Promise<void> {
     expect(row?.total_paise).toBe(
       (row?.order_items ?? []).reduce((s, l) => s + l.line_total_paise, 0),
     );
-    // One order.placed, then one event per real change, chained from → to (never ordered by occurred_at, which is
-    // the transaction start and can invert under contention).
-    const mine = events.filter((e) => e.aggregate_id === mo.id);
+    // One checkout (the old route checks out, then places at once: create_checkout, P5 PR 05), one order.placed,
+    // then one event per real change, chained from → to (never ordered by occurred_at, which is the transaction start
+    // and can invert under contention).
+    const ofOrder = events.filter((e) => e.aggregate_id === mo.id);
+    expect(ofOrder.filter((e) => e.type === 'order.checkout_started')).toHaveLength(1);
+    const mine = ofOrder.filter((e) => e.type !== 'order.checkout_started');
     expect(mine.filter((e) => e.type === 'order.placed')).toHaveLength(1);
     expect(mine).toHaveLength(1 + mo.entered.length);
     const next = new Map(
@@ -527,7 +539,8 @@ async function checkInvariants(m: Model): Promise<void> {
     const chain: OrderStatus[] = [];
     for (let s = next.get('PLACED'); s; s = next.get(s)) chain.push(s);
     expect(chain).toEqual(mo.entered);
-    expect(audit.filter((a) => a.entity_id === mo.id)).toHaveLength(mo.entered.length);
+    // The checkout becoming PLACED, then one row per real change.
+    expect(audit.filter((a) => a.entity_id === mo.id)).toHaveLength(1 + mo.entered.length);
   }
 }
 
