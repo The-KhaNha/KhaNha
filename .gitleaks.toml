@@ -22,4 +22,7 @@ regexes = [
   # A made-up TOTP secret in client/src/features/admin/SecondFactor.test.tsx's enrol mock (P7.4a PR 04): the screen
   # must show it for manual entry. Not a secret by construction; in history since that PR.
   '''ABCDEF234567''',
+  # A made-up HMAC key in server/test/unit/pickup-code.safe.test.ts (P6 PR 2): the pickup code's derivation is tested
+  # with it. Not a secret by construction; in history since that PR.
+  '''a-test-secret-that-is-long-enough-0123''',
 ]
