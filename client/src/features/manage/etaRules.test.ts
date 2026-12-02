@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ETA_CASES } from '../../../../server/test/setup/etaCases';
-import { STORE_SETTING_BOUNDS } from '../../../../server/src/schemas/storeSettings.schema';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   ETA_FIELDS,
   ETA_KEYS,
@@ -11,10 +12,16 @@ import {
 } from './etaRules';
 
 // The form's bounds are the server's (and so the CHECK constraints, store-settings.test.ts): a drift fails here.
+// Read as text, not imported: the schema imports zod, which only the server package installs (CI's client job).
+const serverBounds = readFileSync(
+  join(__dirname, '../../../../server/src/schemas/storeSettings.schema.ts'),
+  'utf8',
+);
 describe('ETA_FIELDS bounds', () => {
   it.each(ETA_KEYS)('%s equals STORE_SETTING_BOUNDS', (key) => {
+    const found = new RegExp(`\\b${key}: \\{ min: (\\d+), max: (\\d+) \\}`).exec(serverBounds);
     const { min, max } = ETA_FIELDS[key];
-    expect({ min, max }).toEqual(STORE_SETTING_BOUNDS[key]);
+    expect({ min, max }).toEqual({ min: Number(found?.[1]), max: Number(found?.[2]) });
   });
 });
 

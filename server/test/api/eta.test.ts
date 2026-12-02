@@ -35,8 +35,7 @@ const wait = async (key: 'a' | 'b') =>
   (await api().get(`/api/stores/${slug(key)}`)).body.store.etaMinutes;
 const menuWait = async (key: 'a' | 'b') =>
   (await api().get(`/api/stores/${slug(key)}/menu`)).body.store.etaMinutes;
-const quote = (body: object) =>
-  api().post('/api/checkout/quote').set(auth(customer)).send(body);
+const quote = (body: object) => api().post('/api/checkout/quote').set(auth(customer)).send(body);
 const place = async (body: object) => {
   const res = await api().post('/api/orders').set(auth(customer)).send(body);
   expect(res.status).toBe(201);
@@ -53,8 +52,14 @@ const move = async (orderId: string, status: string) =>
   ).toBe(200);
 const counts = async () => {
   const [{ count: orders }, { count: events }, { data: row }] = await Promise.all([
-    supabaseAdmin.from('orders').select('id', { count: 'exact', head: true }).eq('store_id', store.a),
-    supabaseAdmin.from('domain_events').select('id', { count: 'exact', head: true }).eq('store_id', store.a),
+    supabaseAdmin
+      .from('orders')
+      .select('id', { count: 'exact', head: true })
+      .eq('store_id', store.a),
+    supabaseAdmin
+      .from('domain_events')
+      .select('id', { count: 'exact', head: true })
+      .eq('store_id', store.a),
     supabaseAdmin.from('menu_items').select('stock_quantity').eq('id', item.a).single(),
   ]);
   return { orders, events, stock: row?.stock_quantity };
@@ -146,8 +151,7 @@ describe('POST /api/checkout/quote', () => {
   it('promises a placed order the quote’s high for the same queue', async () => {
     const { body } = await quote(cart(store.a, item.a, 2));
     const order = await place(cart(store.a, item.a, 2));
-    const minutes =
-      (Date.parse(order.estimatedReadyAt) - Date.parse(order.createdAt)) / 60_000;
+    const minutes = (Date.parse(order.estimatedReadyAt) - Date.parse(order.createdAt)) / 60_000;
     expect(minutes).toBe(body.quote.etaMinutes.high);
     await move(order.id, 'CANCELLED');
   });
@@ -168,7 +172,11 @@ describe('POST /api/checkout/quote', () => {
   });
 
   it('needs a signed-in caller', async () => {
-    expectError(await api().post('/api/checkout/quote').send(cart(store.a, item.a)), 401, 'UNAUTHORIZED');
+    expectError(
+      await api().post('/api/checkout/quote').send(cart(store.a, item.a)),
+      401,
+      'UNAUTHORIZED',
+    );
   });
 });
 
@@ -192,19 +200,31 @@ describe('the settings and an item’s extra time', () => {
   it('an item takes longer by its prepOffsetMinutes, held to 0–60, and the public menu does not show it', async () => {
     const edit = (body: object) =>
       api().patch(`/api/stores/${store.a}/menu-items/${item.a}`).set(auth(manager)).send(body);
-    for (const bad of [-1, 61, 2.5]) expectError(await edit({ prepOffsetMinutes: bad }), 400, 'VALIDATION_ERROR');
+    for (const bad of [-1, 61, 2.5])
+      expectError(await edit({ prepOffsetMinutes: bad }), 400, 'VALIDATION_ERROR');
     const res = await edit({ prepOffsetMinutes: 10 });
     expect(res.status).toBe(200);
     expect(res.body.item.prepOffsetMinutes).toBe(10);
-    expect((await quote(cart(store.a, item.a))).body.quote.etaMinutes).toEqual({ low: 25, high: 28 });
+    expect((await quote(cart(store.a, item.a))).body.quote.etaMinutes).toEqual({
+      low: 25,
+      high: 28,
+    });
     const menu = (await api().get(`/api/stores/${slug('a')}/menu`)).body;
     expect(JSON.stringify(menu)).not.toContain('prepOffset');
   });
 
   it('a branch copies the template’s wait settings and each item’s extra time', async () => {
-    await supabaseAdmin.from('stores').update({ eta_queue_minutes: 7 }).eq('id', store.a).throwOnError();
+    await supabaseAdmin
+      .from('stores')
+      .update({ eta_queue_minutes: 7 })
+      .eq('id', store.a)
+      .throwOnError();
     const { data: branchId } = await supabaseAdmin
-      .rpc('create_store_from_template', { p_brand_id: brandId, p_name: 'ETA branch', p_slug: `eta-branch-${tag}` })
+      .rpc('create_store_from_template', {
+        p_brand_id: brandId,
+        p_name: 'ETA branch',
+        p_slug: `eta-branch-${tag}`,
+      })
       .throwOnError();
     const { data: template } = await supabaseAdmin
       .from('brands')

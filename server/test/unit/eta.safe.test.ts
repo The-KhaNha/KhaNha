@@ -20,7 +20,10 @@ const input = fc
     buffer: fc.integer({ min: B.etaBufferMinutes.min, max: B.etaBufferMinutes.max }),
     max: fc.integer({ min: B.etaMaxMinutes.min, max: B.etaMaxMinutes.max }),
     lines: fc.array(
-      fc.record({ quantity: fc.integer({ min: 1, max: 50 }), prepOffset: fc.integer({ min: 0, max: 60 }) }),
+      fc.record({
+        quantity: fc.integer({ min: 1, max: 50 }),
+        prepOffset: fc.integer({ min: 0, max: 60 }),
+      }),
       { maxLength: 10 },
     ),
     ordersAhead: fc.integer({ min: 0, max: 500 }),
@@ -45,7 +48,10 @@ describe('estimate: properties', () => {
         expect(estimate(bump(i)).low).toBeGreaterThanOrEqual(estimate(i).low);
       }),
     );
-  it('never falls as orders queue', grows((i) => ({ ...i, ordersAhead: i.ordersAhead + 1 })));
+  it(
+    'never falls as orders queue',
+    grows((i) => ({ ...i, ordersAhead: i.ordersAhead + 1 })),
+  );
   it(
     'never falls with another unit',
     grows((i) => ({ ...i, lines: [...i.lines, { quantity: 1, prepOffset: 0 }] })),

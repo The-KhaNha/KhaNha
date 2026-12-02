@@ -2,8 +2,16 @@ import { z } from 'zod';
 import { typedText, visibleLength } from './common';
 import { LIMITS, MANAGED_ITEMS_MAX, STORE_LIST_MAX, TEMPLATE_PUSH_COPIES_MAX } from './limits';
 
-const { nameMin, nameMax, descriptionMax, categoryMax, priceMin, priceMax, stockMax, prepOffsetMax } =
-  LIMITS.menuItem;
+const {
+  nameMin,
+  nameMax,
+  descriptionMax,
+  categoryMax,
+  priceMin,
+  priceMax,
+  stockMax,
+  prepOffsetMax,
+} = LIMITS.menuItem;
 
 export const DIETS = ['VEG', 'NON_VEG', 'EGG'] as const;
 

@@ -201,7 +201,9 @@ describe('toStoreDto', () => {
   });
 
   it('passes through a null image', () => {
-    expect(toStoreDto(store({ image_url: null }), open, policy, { low: 12, high: 15 }).imageUrl).toBeNull();
+    expect(
+      toStoreDto(store({ image_url: null }), open, policy, { low: 12, high: 15 }).imageUrl,
+    ).toBeNull();
   });
 });
 

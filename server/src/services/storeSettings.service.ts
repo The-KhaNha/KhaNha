@@ -82,6 +82,12 @@ async function refuseMaxBelowBase(storeId: string, base?: number, max?: number) 
   const newMax = max ?? data.eta_max_minutes;
   if (newMax >= newBase) return;
   throw max === undefined
-    ? validationError(`One order takes must be at most the longest wait (${newMax} min).`, 'etaBaseMinutes')
-    : validationError(`Longest wait must be at least one order's time (${newBase} min).`, 'etaMaxMinutes');
+    ? validationError(
+        `One order takes must be at most the longest wait (${newMax} min).`,
+        'etaBaseMinutes',
+      )
+    : validationError(
+        `Longest wait must be at least one order's time (${newBase} min).`,
+        'etaMaxMinutes',
+      );
 }
