@@ -36,5 +36,13 @@ export default tseslint.config(
   },
   { files: ['src/lib/logger.ts'], rules: { 'no-console': 'off' } },
   // Playwright runs these in Node.
-  { files: ['e2e/**/*.ts', 'playwright.config.ts'], languageOptions: { globals: globals.node } },
+  {
+    files: [
+      'e2e/**/*.ts',
+      'e2e-staging/**/*.ts',
+      'playwright.config.ts',
+      'playwright.staging.config.ts',
+    ],
+    languageOptions: { globals: globals.node },
+  },
 );

@@ -116,7 +116,7 @@ test('--check fails on a missing secret before anything runs, naming it', () => 
     assert.equal(r.status, 1, name);
     assert.match(
       r.out,
-      new RegExp(`Missing ${name}: add them as secrets of the production Environment`),
+      new RegExp(`Missing ${name}: add them as secrets of the deploy's Environment`),
     );
     assert.doesNotMatch(r.out, /^supabase /m, 'the CLI never ran');
   }

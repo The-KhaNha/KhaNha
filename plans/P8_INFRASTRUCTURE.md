@@ -587,7 +587,7 @@ roadmap calls SLOs), `docs/CONFIGURATION.md`, `docs/JOBS.md` (the runbook points
 
 ### PR 08b — A dead letter can be closed (P8.7, follow-up)
 
-- [ ] Merged
+- [x] Merged (#221, 1 December 2026; with the CSP `blob:` fix and the csp-sources check)
 
 Follows PR 08, whose dead-letter alarm has no answer but hand-written SQL, since nothing writes
 `job_failures.resolved_at`.
@@ -701,7 +701,10 @@ bucket and distribution; the hosts in production's zone through `modules/cdn`'s 
 and no alarms (CloudWatch's free 10 alarms and 10 custom metrics are production's, plus staging's host timer's 2); the
 bootstrap's `staging-apply` and `staging-deploy` roles, the latter scoped to staging's repositories, document,
 `env = staging` hosts and release parameter, and production's deploy role narrowed the same way; `infra.yml` plans
-both roots and applies staging from `dev`. Items 2 and 3 are the next PR.
+both roots and applies staging from `dev`. Items 2 and 3 are `deploy-staging.yml` (PR C): started by the `dev`
+push, not `workflow_run` (which runs main's copy of a workflow, so a pipeline change would reach staging only after a
+release); a credential-free job waits for that push's `ci-ok`, then the deploy job deploys the head of `dev` as the
+sketch says; the browser smoke is its own job after the deploy and does not roll staging back.
 
 This section is a sketch, not the staging PRs' specification. Review points raised on it after 17 November 2026 are
 recorded on pull request #149 and are settled by the staging PRs themselves, the first of which starts by reading that
@@ -779,8 +782,11 @@ answered, or have a default the plan follows.
 - Confirm the SNS subscription email (PR 08).
 - After PR 05's apply: at the registrar of `khanha.in`, set the nameservers to the new Route 53 zone's four (D3). The
   domain is already bought; renew it yearly (about $10, not payable from credits).
-- In Supabase → Authentication → URL Configuration, for the production project: Site URL `https://khanha.in`, and the
-  three hosts as redirect URLs (PR 05b); for the staging project, staging's three hosts.
+- In Supabase → Authentication → URL Configuration, for the production project: Site URL `https://khanha.in`, and
+  `https://<host>/**` for each of the three hosts as redirect URLs (PR 05b); for the staging project, Site URL
+  `https://staging.khanha.in` and staging's three hosts the same way. The app passes no `redirectTo`, so an emailed link
+  (confirmation, password reset) goes to the Site URL: left at Supabase's default `http://localhost:3000`, it is
+  dead (found on production on 2 December 2026, fixed by the user).
 - Look at the bill at the end of the first month against the budget table.
 - Staging, unchanged until the AWS staging exists (brought forward on 17 November 2026): push its migrations and
   seed it by hand, as today.

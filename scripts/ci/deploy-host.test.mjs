@@ -25,7 +25,7 @@ case "$1 $2" in
   *) echo "unexpected aws $*" >&2; exit 2 ;;
 esac`;
 
-function run(statuses, { wait = 2, args = ['0.2.3-abc1234', '0.3.1-abc1234'] } = {}) {
+function run(statuses, { wait = 2, args = ['0.2.3-abc1234', '0.3.1-abc1234'], env = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'deploy-host-'));
   writeFileSync(join(dir, 'aws'), fake);
   chmodSync(join(dir, 'aws'), 0o755);
@@ -38,6 +38,7 @@ function run(statuses, { wait = 2, args = ['0.2.3-abc1234', '0.3.1-abc1234'] } =
       STATE: dir,
       DEPLOY_WAIT_SECONDS: String(wait),
       DEPLOY_POLL_SECONDS: '0',
+      ...env,
     },
   });
   return {
@@ -84,4 +85,19 @@ test('a command still running at the deadline fails without returning early', ()
   const r = run(['InProgress'], { wait: 1 });
   assert.equal(r.status, 1);
   assert.match(r.out, /still InProgress after 1s/);
+});
+
+test("production's host and document unless told otherwise; staging's when DEPLOY_ENV and DEPLOY_DOCUMENT say so", () => {
+  const production = run(['Success']);
+  assert.equal(production.status, 0, production.out);
+  assert.match(production.calls, /Name=tag:env,Values=production /);
+  assert.match(production.calls, /--document-name khanha-deploy /);
+
+  const staging = run(['Success'], {
+    env: { DEPLOY_ENV: 'staging', DEPLOY_DOCUMENT: 'khanha-staging-deploy' },
+  });
+  assert.equal(staging.status, 0, staging.out);
+  assert.match(staging.calls, /Name=tag:env,Values=staging /);
+  assert.match(staging.calls, /--document-name khanha-staging-deploy /);
+  assert.doesNotMatch(staging.calls, /production|--document-name khanha-deploy /);
 });
