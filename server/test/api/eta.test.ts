@@ -219,6 +219,11 @@ describe('the settings and an item’s extra time', () => {
       .update({ eta_queue_minutes: 7 })
       .eq('id', store.a)
       .throwOnError();
+    await supabaseAdmin
+      .from('menu_items')
+      .update({ prep_offset_minutes: 10 })
+      .eq('id', item.a)
+      .throwOnError();
     const { data: branchId } = await supabaseAdmin
       .rpc('create_store_from_template', {
         p_brand_id: brandId,

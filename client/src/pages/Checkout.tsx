@@ -409,7 +409,17 @@ export function CheckoutPage() {
         </div>
         {!paid && (
           <div className="mt-4" aria-live="polite">
-            {quote ? (
+            {repriceError && !error ? (
+              // A quote's PRICE_CHANGED has no Pay error card to carry this retry, and Pay is off until the prices load.
+              <ErrorState
+                compact
+                title="We couldn't load the new prices."
+                message="We can't take payment until they load."
+                unreachable={repriceError.isUnreachable}
+                code={repriceError.code}
+                onRetry={reloadMenu}
+              />
+            ) : quote ? (
               <p className="text-body font-semibold">
                 Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
               </p>

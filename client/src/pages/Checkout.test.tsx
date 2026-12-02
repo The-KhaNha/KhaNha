@@ -572,6 +572,20 @@ describe('CheckoutPage wait quote', () => {
     expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeEnabled();
   });
 
+  it('offers a menu retry when the quote says PRICE_CHANGED and the reload fails, with no Pay error', async () => {
+    fetchMenu.mockReset();
+    fetchMenu.mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', 'Offline.'));
+    quoteCheckout.mockRejectedValueOnce(
+      new ApiError(409, 'PRICE_CHANGED', 'The price of Espresso just changed to ₹100.'),
+    );
+    renderCheckout();
+    expect(await screen.findByText("We couldn't load the new prices.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Updating price/ })).toBeDisabled();
+    const calls = fetchMenu.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    await waitFor(() => expect(fetchMenu.mock.calls.length).toBeGreaterThan(calls));
+  });
+
   it('asks again when the cart changes', async () => {
     renderCheckout();
     await screen.findByText(/Ready in ~/);

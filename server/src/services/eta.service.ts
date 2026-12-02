@@ -3,6 +3,9 @@ import type { Tables } from '../types/database';
 import { cached, invalidate, PUBLIC_READ_TTL_MS } from '../utils/cache';
 import { supabaseAdmin } from '../utils/supabase';
 
+const ETA_COLUMNS =
+  'id, eta_base_minutes, eta_extra_item_minutes, eta_parallel_orders, eta_queue_minutes, eta_buffer_minutes, eta_max_minutes';
+
 type EtaStore = Pick<
   Tables<'stores'>,
   | 'id'
@@ -51,11 +54,20 @@ export async function estimateFor(
  * The store's typical wait (one unit of an item with no extra time), for its card and menu: cached under
  * `store_eta:<id>`, dropped by invalidateStoreEta when the API places or moves an order or the settings change. A
  * change made outside the API (none yet moves an order) shows after the TTL.
+ *
+ * A miss re-reads the settings instead of trusting the caller's `store`: that row may predate a settings save whose
+ * invalidation already ran, and the stale wait would then fill this key for a whole TTL.
  */
 export function storeEta(store: EtaStore): Promise<EtaMinutes> {
-  return cached(`store_eta:${store.id}`, PUBLIC_READ_TTL_MS, () =>
-    estimateFor(store, [{ quantity: 1, prepOffset: 0 }]),
-  );
+  return cached(`store_eta:${store.id}`, PUBLIC_READ_TTL_MS, async () => {
+    const { data } = await supabaseAdmin
+      .from('stores')
+      .select(ETA_COLUMNS)
+      .eq('id', store.id)
+      .maybeSingle()
+      .throwOnError();
+    return estimateFor(data ?? store, [{ quantity: 1, prepOffset: 0 }]);
+  });
 }
 
 export function invalidateStoreEta(storeId: string): void {
