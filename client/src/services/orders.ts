@@ -1,4 +1,4 @@
-import type { CreateOrderInput, Order, OrderStatus } from '../types/api';
+import type { CheckoutQuote, CreateOrderInput, Order, OrderStatus } from '../types/api';
 import { request } from './api';
 
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
@@ -39,4 +39,17 @@ export async function updateOrderStatus(
     },
   );
   return order;
+}
+
+/** What placing this cart now would cost and promise (P6.1); the same errors as `createOrder`, nothing written. */
+export async function quoteCheckout(
+  input: Pick<CreateOrderInput, 'items' | 'storeId'>,
+  signal?: AbortSignal,
+): Promise<CheckoutQuote> {
+  const { quote } = await request<{ quote: CheckoutQuote }>('/checkout/quote', {
+    method: 'POST',
+    body: input,
+    signal,
+  });
+  return quote;
 }

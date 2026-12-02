@@ -162,7 +162,7 @@ test('signing out leaves no user data in browser storage', async ({ page }) => {
   await expect(page).toHaveURL(/\/(s\/cafe)?$/);
 
   const { local, session } = await storage(page);
-  // lib/storageKeys.test.ts classifies the keys: the public cache (fp_cache:v3:<key>) and the device's cart may stay.
+  // lib/storageKeys.test.ts classifies the keys: the public cache (fp_cache:v<n>:<key>) and the device's cart may stay.
   const kept = (key: string) => key.startsWith('fp_cache') || key === 'fp_cart';
   // A store that was reset keeps its key with every field null: nobody's data.
   const emptied = (value: string) =>

@@ -58,13 +58,22 @@ function requestId(req: IncomingMessage, res: ServerResponse): string {
   return id;
 }
 
+/** POSTs that change nothing and are asked often: the checkout's quote (P6.1) on every cart change. */
+const READ_ONLY_POSTS = new Set(['/api/checkout/quote']);
+
 /**
  * One access line per request. Successful reads are debug: the customer and staff screens poll, and at info they
  * would flood production logs. Writes and every failure are info, and the error handler adds the detail, except a
  * failure it logged at debug (an expected repeat): that access line goes down with it.
  */
 export function accessLevel(req: IncomingMessage, res: ServerResponse): 'debug' | 'info' {
-  const read = req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS';
+  // Express keeps the full path in originalUrl (its routers rewrite url while they run).
+  const path = ((req as { originalUrl?: string }).originalUrl ?? req.url ?? '').split('?')[0];
+  const read =
+    req.method === 'GET' ||
+    req.method === 'HEAD' ||
+    req.method === 'OPTIONS' ||
+    (req.method === 'POST' && path !== undefined && READ_ONLY_POSTS.has(path));
   return (read && res.statusCode < 400) || loggedAtDebug.has(res) ? 'debug' : 'info';
 }
 

@@ -55,6 +55,7 @@ const withPhoto: ManagedMenuItem = {
   isEnabled: true,
   archivedAt: null,
   templateItemId: null,
+  prepOffsetMinutes: 0,
 };
 
 /** Opens the editor on `withPhoto`; `again()` renders it once more after setPhoto. */
@@ -335,5 +336,32 @@ describe('ItemEditor leave warning', () => {
     expect(warns()).toBe(true);
     unmount();
     expect(warns()).toBe(false);
+  });
+});
+
+describe('ItemEditor prep offset', () => {
+  beforeEach(() => setPhoto({}));
+
+  it('sends the extra minutes, 0 by default', async () => {
+    const { onSave } = editPhoto();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]![0]).toMatchObject({ prepOffsetMinutes: 0 });
+  });
+
+  it('sends a changed value', async () => {
+    const { onSave } = editPhoto();
+    fireEvent.change(screen.getByLabelText(/Takes longer by/), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]![0]).toMatchObject({ prepOffsetMinutes: 7 });
+  });
+
+  it('refuses a value past the bound before any request', () => {
+    const { onSave } = editPhoto();
+    fireEvent.change(screen.getByLabelText(/Takes longer by/), { target: { value: '61' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(screen.getByText('Enter a whole number from 0 to 60.')).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
   });
 });

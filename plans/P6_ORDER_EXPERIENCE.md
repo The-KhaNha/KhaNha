@@ -12,6 +12,13 @@ with its reason and what picks it up). When a PR merges, tick its box here and i
 > plan's shape the same day ([Decisions](#decisions)): notifications are in-app and Web Push only, and the counter
 > screen is built.
 
+> **How it is being built (the user, 2 December 2026).** P5 paused after its PR 06, so P6 is built on today's code
+> and the **simulated (mock) payment**: `place_order` is where an order becomes PLACED, so P6 hooks there instead of
+> `confirm_payment`, and the collect check runs before `update_order_status`. What P6 would have handed to a P5
+> function that does not exist yet is noted in that P5 PR's section. **Five PRs, straight into `dev`** (no
+> `feat/P6`), each merged by the agent once clear: 1 the wait (plan PRs 01–03), 2 pickup (04–07), 3 notifications
+> (08–10), 4 the staff board and the order page (11–14), 5 the contract and the staff shell (15–16).
+
 ## How the team works P6
 
 The standing rules apply (CLAUDE.md §13–§21) with P5's additions for money functions
@@ -202,7 +209,7 @@ Approved with the plan. Each row is written into the roadmap's P6 section by the
 
 ### PR 01 — ETA: the engine and its settings (P6.1)
 
-- [ ] Merged
+- [x] Merged (with PRs 02 and 03, as P6 PR 1)
 
 `/before-write`: schema-guard, expected EXTEND (`stores`, `menu_items`); reuse-scout, expected EXTEND
 (`STORE_SETTING_BOUNDS`, the item write's schema, the template copy functions).
@@ -230,7 +237,12 @@ Docs: `docs/CONFIGURATION.md`, `docs/SCHEMA.md`, `docs/API.md`. Intent: `--serve
 
 ### PR 02 — ETA in the API: the store's wait, the quote, the promise (P6.1)
 
-- [ ] Merged (the user merges)
+- [x] Merged (as P6 PR 1). As built: the promise is `place_order`'s new `p_promised_minutes` (it sets
+      `estimated_ready_at`), passed by `createOrder` from `cartEta()`; P5 PR 08's `confirmPaidOrder()` passes the same.
+      The store's wait is cached for the ordinary public-read TTL (10 s), not 30 s, and merged into the menu payload per
+      read (beside the open state), so the menu's own cache never holds a stale wait. `ensure_brand_template` also carries
+      the settings and the offsets. The quote takes the `POST /api/orders` body and answers
+      `{ quote: { total, etaMinutes, cancellationPolicy } }`.
 
 Skills: `/new-endpoint`. The main agent builds it: it sets the promise the SLA refund hangs on.
 
@@ -258,7 +270,8 @@ Intent: `--server minor`.
 
 ### PR 03 — Client: the wait, shown and set (P6.1)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 1). The store card and menu header did not change: `prepTimeMinMinutes` and
+      `prepTimeMaxMinutes` carry the live wait.
 
 An implementer builds it. `StoreCard`, the menu header and the checkout page read `etaMinutes` ("Ready in about
 12–15 min"; `formatPrepRange` is reused); the checkout page calls the quote when it opens and when the cart

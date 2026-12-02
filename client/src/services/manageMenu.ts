@@ -12,6 +12,8 @@ export interface MenuItemInput {
   category: string;
   diet: Diet | null;
   isPopular: boolean;
+  /** Extra minutes on top of the base wait (0-prepOffsetMax). */
+  prepOffsetMinutes?: number;
   /** A processed upload of this store to show; null removes the photo; absent keeps it. */
   imageUploadId?: string | null;
 }

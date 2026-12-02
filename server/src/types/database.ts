@@ -647,6 +647,7 @@ export type Database = {
           is_available: boolean;
           is_popular: boolean;
           name: string;
+          prep_offset_minutes: number;
           price_paise: number;
           sort_order: number;
           stock_quantity: number | null;
@@ -665,6 +666,7 @@ export type Database = {
           is_available?: boolean;
           is_popular?: boolean;
           name: string;
+          prep_offset_minutes?: number;
           price_paise: number;
           sort_order?: number;
           stock_quantity?: number | null;
@@ -682,6 +684,7 @@ export type Database = {
           is_available?: boolean;
           is_popular?: boolean;
           name?: string;
+          prep_offset_minutes?: number;
           price_paise?: number;
           sort_order?: number;
           stock_quantity?: number | null;
@@ -1426,6 +1429,12 @@ export type Database = {
           contact_phone: string | null;
           created_at: string;
           description: string;
+          eta_base_minutes: number;
+          eta_buffer_minutes: number;
+          eta_extra_item_minutes: number;
+          eta_max_minutes: number;
+          eta_parallel_orders: number;
+          eta_queue_minutes: number;
           id: string;
           image_url: string | null;
           is_open: boolean;
@@ -1456,6 +1465,12 @@ export type Database = {
           contact_phone?: string | null;
           created_at?: string;
           description: string;
+          eta_base_minutes?: number;
+          eta_buffer_minutes?: number;
+          eta_extra_item_minutes?: number;
+          eta_max_minutes?: number;
+          eta_parallel_orders?: number;
+          eta_queue_minutes?: number;
           id?: string;
           image_url?: string | null;
           is_open?: boolean;
@@ -1485,6 +1500,12 @@ export type Database = {
           contact_phone?: string | null;
           created_at?: string;
           description?: string;
+          eta_base_minutes?: number;
+          eta_buffer_minutes?: number;
+          eta_extra_item_minutes?: number;
+          eta_max_minutes?: number;
+          eta_parallel_orders?: number;
+          eta_queue_minutes?: number;
           id?: string;
           image_url?: string | null;
           is_open?: boolean;
@@ -1800,6 +1821,7 @@ export type Database = {
           p_modifiers_enabled?: boolean;
           p_note?: string;
           p_payment_status: Database['public']['Enums']['payment_status'];
+          p_promised_minutes?: number;
           p_request_id?: string;
           p_store_id: string;
           p_user_id: string;

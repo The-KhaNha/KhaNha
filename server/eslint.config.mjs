@@ -7,7 +7,11 @@ import tseslint from 'typescript-eslint';
 // that own it, so its store filter and its 404-not-403 rule live in one place and every other module calls that
 // service. A new store-scoped table gets a row here; an empty list means no file may query it directly yet.
 const TABLE_OWNERS = {
-  orders: ['src/services/order.service.ts', 'src/utils/serializers.ts'],
+  orders: [
+    'src/services/order.service.ts',
+    'src/services/eta.service.ts',
+    'src/utils/serializers.ts',
+  ],
   order_items: ['src/services/order.service.ts'],
   media_uploads: ['src/services/media.service.ts'],
   menu_items: ['src/services/menu.service.ts', 'src/services/order.service.ts'],

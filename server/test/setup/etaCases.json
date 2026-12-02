@@ -1,0 +1,92 @@
+{
+  "_comment": "The shared wait case table (P6.1): domain/eta.ts's expected outcomes, run through it by test/unit/eta.safe.test.ts and through client/src/features/manage/etaRules.ts by its test, so the settings screen's example cannot drift. JSON, read with fs by both packages: the client's container build sees only client/, so it cannot import a server file.",
+  "cases": [
+    {
+      "name": "one plain item, nothing ahead: the base, plus the buffer",
+      "settings": {
+        "base": 15,
+        "extraItem": 1,
+        "parallel": 2,
+        "perQueued": 3,
+        "buffer": 3,
+        "max": 90
+      },
+      "lines": [{ "quantity": 1, "prepOffset": 0 }],
+      "ordersAhead": 0,
+      "expect": { "low": 15, "high": 18 }
+    },
+    {
+      "name": "two items with 4 orders ahead: the settings screen example",
+      "settings": {
+        "base": 15,
+        "extraItem": 1,
+        "parallel": 2,
+        "perQueued": 3,
+        "buffer": 3,
+        "max": 90
+      },
+      "lines": [{ "quantity": 2, "prepOffset": 0 }],
+      "ordersAhead": 4,
+      "expect": { "low": 22, "high": 25 }
+    },
+    {
+      "name": "only the slowest line adds its extra time",
+      "settings": {
+        "base": 15,
+        "extraItem": 1,
+        "parallel": 2,
+        "perQueued": 3,
+        "buffer": 3,
+        "max": 90
+      },
+      "lines": [
+        { "quantity": 1, "prepOffset": 5 },
+        { "quantity": 1, "prepOffset": 8 }
+      ],
+      "ordersAhead": 0,
+      "expect": { "low": 24, "high": 27 }
+    },
+    {
+      "name": "a part batch ahead counts as a whole one",
+      "settings": {
+        "base": 15,
+        "extraItem": 1,
+        "parallel": 2,
+        "perQueued": 3,
+        "buffer": 3,
+        "max": 90
+      },
+      "lines": [{ "quantity": 1, "prepOffset": 0 }],
+      "ordersAhead": 3,
+      "expect": { "low": 21, "high": 24 }
+    },
+    {
+      "name": "never more than the maximum, and the buffer is cut by it",
+      "settings": {
+        "base": 15,
+        "extraItem": 1,
+        "parallel": 2,
+        "perQueued": 3,
+        "buffer": 3,
+        "max": 20
+      },
+      "lines": [{ "quantity": 1, "prepOffset": 0 }],
+      "ordersAhead": 10,
+      "expect": { "low": 20, "high": 20 }
+    },
+    {
+      "name": "an empty cart is the base",
+      "settings": {
+        "base": 15,
+        "extraItem": 1,
+        "parallel": 2,
+        "perQueued": 3,
+        "buffer": 3,
+        "max": 90
+      },
+      "lines": [],
+      "ordersAhead": 0,
+      "expect": { "low": 15, "high": 18 }
+    }
+  ]
+}

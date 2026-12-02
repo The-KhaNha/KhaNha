@@ -420,7 +420,9 @@ p_acceptance_enabled boolean, p_promised_minutes integer default null, p_actor, 
   while the hold lasts.
 
 `p_promised_minutes` is null throughout P5 (P6.1 passes the ETA); `p_acceptance_enabled` is false until PR 14
-turns the flag's reading on.
+turns the flag's reading on. **P6 went first (2 December 2026):** P6 PR 1 already computes the cart's ETA in
+`createOrder` (`cartEta()` in `order.service.ts`) and passes its `high` to `place_order` as `p_promised_minutes`, which
+sets `estimated_ready_at`; `confirmPaidOrder()` passes the same `cartEta()` high, not null.
 
 Tests (`test/api/confirm-payment.test.ts`, at the RPC): confirm twice and concurrently, one event and one journal;
 the amount mismatch; a late payment with stock left, and with the last unit gone (refund row for the full amount,

@@ -94,6 +94,12 @@ export type StoreSettings = Pick<
   | 'staff_order_list_limit'
   | 'last_order_minutes_before_close'
   | 'staff_can_edit_stock'
+  | 'eta_base_minutes'
+  | 'eta_extra_item_minutes'
+  | 'eta_parallel_orders'
+  | 'eta_queue_minutes'
+  | 'eta_buffer_minutes'
+  | 'eta_max_minutes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -103,6 +109,12 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     staffOrderListLimit: settings.staff_order_list_limit,
     lastOrderMinutesBeforeClose: settings.last_order_minutes_before_close,
     staffCanEditStock: settings.staff_can_edit_stock,
+    etaBaseMinutes: settings.eta_base_minutes,
+    etaExtraItemMinutes: settings.eta_extra_item_minutes,
+    etaParallelOrders: settings.eta_parallel_orders,
+    etaQueueMinutes: settings.eta_queue_minutes,
+    etaBufferMinutes: settings.eta_buffer_minutes,
+    etaMaxMinutes: settings.eta_max_minutes,
   };
 }
 
@@ -210,6 +222,7 @@ export function toStoreDto(
   store: StoreWithBrand,
   open: OpenFields,
   cancellationPolicy: CancellationPolicyDto,
+  eta: { low: number; high: number },
 ): StoreDto {
   return {
     id: store.id,
@@ -222,10 +235,14 @@ export function toStoreDto(
     description: store.description,
     imageUrl: store.image_url,
     ...open,
-    prepTimeMinMinutes: store.prep_time_min_minutes,
-    prepTimeMaxMinutes: store.prep_time_max_minutes,
+    ...etaFields(eta),
     cancellationPolicy,
   };
+}
+
+/** The wait as StoreDto carries it; the two old fields carry the same numbers, so an older client shows them too. */
+export function etaFields(eta: { low: number; high: number }) {
+  return { prepTimeMinMinutes: eta.low, prepTimeMaxMinutes: eta.high, etaMinutes: eta };
 }
 
 export function toManagedStoreDto(store: Tables<'stores'>): ManagedStoreDto {
@@ -299,6 +316,7 @@ export function toManagedMenuItemDto(item: Tables<'menu_items'>): ManagedMenuIte
     isEnabled: item.is_available,
     archivedAt: item.archived_at,
     templateItemId: item.template_item_id,
+    prepOffsetMinutes: item.prep_offset_minutes,
   };
 }
 
