@@ -20,7 +20,7 @@ that runs it is [below](#the-worker-process).
 
 ## Order events
 
-Emitted by `place_order`, `create_checkout`, `abandon_checkout` and `update_order_status` ([SCHEMA.md](SCHEMA.md#place_order)), in the same transaction as
+Emitted by `place_order`, `create_checkout`, `abandon_checkout`, `attach_payment` and `update_order_status` ([SCHEMA.md](SCHEMA.md#place_order)), in the same transaction as
 the change: a transition that raises (a stock refusal, an invalid move) leaves no event.
 
 | Type                     | Emitted when                                                                                                         | Payload                                                                                                   |
@@ -31,6 +31,7 @@ the change: a transition that raises (a stock refusal, an invalid move) leaves n
 | `order.collected`        | a status changes to `COLLECTED`                                                                                      | `{ orderNumber, from, to }`                                                                               |
 | `order.cancelled`        | a status changes to `CANCELLED`                                                                                      | `{ orderNumber, from, to }`                                                                               |
 | `order.checkout_started` | a checkout is created, `PENDING_PAYMENT` with a stock hold (`create_checkout`; the old `place_order` leaves one too) | `{ orderNumber }`                                                                                         |
+| `payment.created`        | a provider's order is attached to a checkout (`attach_payment`; aggregate `payment`, `aggregateId` the payment id)   | `{ orderId, provider }` (ids only, never an amount)                                                       |
 | `order.abandoned`        | an unpaid checkout ends: `PENDING_PAYMENT` to `ABANDONED` (`abandon_checkout`)                                       | `{ orderNumber, from, to, reason }`, `reason` is `HOLD_EXPIRED`, `CUSTOMER_CANCELLED` or `PAYMENT_FAILED` |
 
 - Payloads are ids and statuses only, never an amount or personal data. `aggregateId` is the order id.

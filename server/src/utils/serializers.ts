@@ -40,8 +40,9 @@ export function selectOrders() {
     .from('orders')
     .select(
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
-       estimated_ready_at, created_at, updated_at, user_id, store_id, store_name,
+       estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at,
        store:stores!inner (slug, brand_id),
+       payment:payments (state, provider),
        order_items (id, line_number, menu_item_id, name, unit_price_paise, base_unit_price_paise, quantity,
          line_total_paise, image_url, requested_modifier_option_ids,
          order_item_modifiers (modifier_option_id, group_name, option_name, price_delta_paise, position))`,
@@ -336,6 +337,11 @@ export function toOrderDto(order: OrderWithDetails): OrderDto {
     updatedAt: toIso(order.updated_at),
     store: { id: order.store_id, name: order.store_name, slug: order.store.slug },
     items: order.order_items.map(toOrderItemDto),
+    holdExpiresAt:
+      order.status === 'PENDING_PAYMENT' && order.hold_expires_at
+        ? toIso(order.hold_expires_at)
+        : null,
+    payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
   };
 }
 

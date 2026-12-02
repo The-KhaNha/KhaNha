@@ -1005,6 +1005,57 @@ export type Database = {
           },
         ];
       };
+      payments: {
+        Row: {
+          amount_paise: number;
+          created_at: string;
+          gateway_order_id: string;
+          id: string;
+          method: string | null;
+          order_id: string;
+          paid_at: string | null;
+          provider: string;
+          refunded_paise: number;
+          state: Database['public']['Enums']['payment_state'];
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_paise: number;
+          created_at?: string;
+          gateway_order_id: string;
+          id?: string;
+          method?: string | null;
+          order_id: string;
+          paid_at?: string | null;
+          provider: string;
+          refunded_paise?: number;
+          state?: Database['public']['Enums']['payment_state'];
+          updated_at?: string;
+        };
+        Update: {
+          amount_paise?: number;
+          created_at?: string;
+          gateway_order_id?: string;
+          id?: string;
+          method?: string | null;
+          order_id?: string;
+          paid_at?: string | null;
+          provider?: string;
+          refunded_paise?: number;
+          state?: Database['public']['Enums']['payment_state'];
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'payments_order_id_fkey';
+            columns: ['order_id'];
+            isOneToOne: true;
+            referencedRelation: 'orders';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       profiles: {
         Row: {
           created_at: string;
@@ -1575,6 +1626,17 @@ export type Database = {
         Args: { p_actor?: Json; p_group_id: string; p_request_id?: string; p_store_id: string };
         Returns: undefined;
       };
+      attach_payment: {
+        Args: {
+          p_actor?: Json;
+          p_amount_paise: number;
+          p_gateway_order_id: string;
+          p_order_id: string;
+          p_provider: string;
+          p_request_id?: string;
+        };
+        Returns: string;
+      };
       bundled_photo_refs: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -1924,6 +1986,8 @@ export type Database = {
         | 'REJECTED'
         | 'EXPIRED'
         | 'ABANDONED';
+      payment_state:
+        'CREATED' | 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'PARTIALLY_REFUNDED' | 'REFUNDED';
       payment_status: 'PENDING' | 'PAID';
       schedule_exception_kind: 'CLOSED' | 'SPECIAL_HOURS';
       stock_reason: 'MANUAL_SET' | 'MANUAL_ADJUST' | 'WASTE';
@@ -2066,6 +2130,15 @@ export const Constants = {
         'REJECTED',
         'EXPIRED',
         'ABANDONED',
+      ],
+      payment_state: [
+        'CREATED',
+        'PENDING',
+        'PAID',
+        'FAILED',
+        'EXPIRED',
+        'PARTIALLY_REFUNDED',
+        'REFUNDED',
       ],
       payment_status: ['PENDING', 'PAID'],
       schedule_exception_kind: ['CLOSED', 'SPECIAL_HOURS'],
