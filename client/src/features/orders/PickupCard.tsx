@@ -1,14 +1,20 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, type ComponentProps, type ComponentType } from 'react';
+import type QrCodeType from '../../components/QrCode';
 import type { Order } from '../../types/api';
 import { Skeleton } from '../../components/Skeleton';
 import { useWakeLock } from '../../lib/useWakeLock';
 import { codeInPairs } from './pickupRules';
 
 // The QR encoder is the only dependency of the card, and only a READY order needs it: its own chunk, never the first load.
-const QrCode = lazy(() => import('../../components/QrCode'));
+const loadQrCode = () => import('../../components/QrCode');
+// A chunk that fails on a flaky network leaves out the QR only: the token and the six digits still show, and the
+// counter can take those. Without the catch, the failed import would take the whole order page down.
+const QrCode = lazy<ComponentType<ComponentProps<typeof QrCodeType>>>(() =>
+  loadQrCode().catch(() => ({ default: () => null })),
+);
 
 interface PickupCardProps {
-  order: Pick<Order, 'pickup'>;
+  order: Pick<Order, 'pickup' | 'status'>;
 }
 
 /**
@@ -21,6 +27,10 @@ export function PickupCard({ order }: PickupCardProps) {
   const pickup = order.pickup;
   const code = pickup?.code ?? null;
   useWakeLock(code !== null);
+  // Fetched while the order is being made, so the QR is not a second wait once it is READY.
+  useEffect(() => {
+    if (order.status === 'PREPARING') loadQrCode().catch(() => {});
+  }, [order.status]);
   if (!pickup || code === null) return null;
 
   return (

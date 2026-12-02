@@ -27,7 +27,7 @@ alter table public.orders
 
 create unique index orders_store_day_token_idx on public.orders (store_id, business_date, pickup_token)
   where pickup_token is not null;
--- The counter screen and the code check read a store's ready orders on every poll and every check.
+-- The code check reads a store's ready (and recently expired) orders on every check.
 create index orders_store_ready_idx on public.orders (store_id) where status in ('READY', 'EXPIRED');
 
 -- The store-local date a moment belongs to. The day rolls over at 04:00 store-local (a platform constant, the

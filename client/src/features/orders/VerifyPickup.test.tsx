@@ -122,6 +122,20 @@ describe('VerifyPickup', () => {
     expect(screen.getByText('A-009')).toBeInTheDocument();
   });
 
+  it('keeps the typed digits after a dropped connection, and clears them after a wrong code', async () => {
+    verifyPickup.mockRejectedValueOnce(
+      new ApiError(0, 'UNREACHABLE', "Couldn't reach the server."),
+    );
+    const { user } = setup();
+    await typeAndCheck(user, '123456');
+    expect(await screen.findByText(/reach the server/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/6-digit code/i)).toHaveValue('123456');
+    verifyPickup.mockRejectedValueOnce(new ApiError(400, 'PICKUP_CODE_INVALID', 'No.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+    expect(await screen.findByText(/No order matches that code/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/6-digit code/i)).toHaveValue('');
+  });
+
   it('goes to the manual check when the scanned order is locked', async () => {
     verifyPickup.mockRejectedValue(new ApiError(423, 'PICKUP_LOCKED', 'Locked.'));
     const { user } = setup();

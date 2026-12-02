@@ -60,6 +60,26 @@ test('the customer sees the pickup card when the order is ready', async ({ page 
   expect(problems).toEqual([]);
 });
 
+test('a QR chunk that fails to load leaves the token and the six digits on screen', async ({
+  page,
+}) => {
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'READY');
+  const mine: Order = {
+    ...readyOrder,
+    pickup: { token: 'A-017', code: '123456', qrPayload: 'fp1:o1:123456' },
+  };
+  await page.route('**/api/orders/o1', (route) => route.fulfill({ json: { order: mine } }));
+  // A flaky network drops the encoder's chunk (the dev server serves it as its source module).
+  await page.route(/QrCode/, (route) => route.abort());
+
+  await page.goto('/orders/o1');
+  const card = page.getByLabel('Pickup code');
+  await expect(card.getByText('A-017')).toBeVisible();
+  await expect(card.getByText('12 34 56')).toBeVisible();
+  await expect(page.getByText(/didn.t load/i)).toHaveCount(0);
+});
+
 /** The staff board with the code check on for the store: one READY order, and the verify and collect answers. */
 async function staffBoard(page: Page) {
   await mockApi(page);

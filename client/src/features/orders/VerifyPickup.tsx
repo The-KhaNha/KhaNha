@@ -83,7 +83,6 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
       setMatches(found);
       setChosen(found.length === 1 ? found[0]! : null);
     } catch (err) {
-      setTyped('');
       if (err instanceof ApiError && err.code === 'PICKUP_CODES_OFF') {
         setManualOnly(CODES_OFF);
         setManual(true);
@@ -94,6 +93,8 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
         setManual(true);
         return;
       }
+      // Only a wrong code clears the field: after a dropped connection the same six digits are tried again.
+      if (err instanceof ApiError && err.code === 'PICKUP_CODE_INVALID') setTyped('');
       setError(
         err instanceof ApiError && err.code === 'PICKUP_CODE_INVALID'
           ? 'No order matches that code. Check it and try again.'
