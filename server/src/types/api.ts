@@ -39,8 +39,11 @@ export interface StoreDto {
   nextChangeAt: string | null;
   /** Ready to show: "Closes at 9:00 PM", "Opens tomorrow at 8:00 AM", "Closed for Diwali". */
   openLabel: string | null;
+  /** Kept for older clients: the same numbers as etaMinutes (P6.1). */
   prepTimeMinMinutes: number;
   prepTimeMaxMinutes: number;
+  /** The wait now for one typical item, queue included (domain/eta.ts); `high` is what an order would be promised. */
+  etaMinutes: { low: number; high: number };
   /** The store's active cancellation policy, under the site's maximum fee; version 0 is the default (P5 PR 04). */
   cancellationPolicy: CancellationPolicyDto;
 }
@@ -157,6 +160,8 @@ export interface ManagedMenuItemDto extends MenuItemDto {
   archivedAt: string | null;
   /** The brand template item this one was copied from (its lineage, P3.1); null for a branch's own item or a template's. */
   templateItemId: string | null;
+  /** Minutes this item adds to the store's base wait (P6.1); not in the public menu. */
+  prepOffsetMinutes: number;
 }
 
 export interface MenuCategoryDto {
@@ -201,6 +206,18 @@ export interface StoreSettingsDto {
   lastOrderMinutesBeforeClose: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
+  /** The wait (P6.1, domain/eta.ts), minutes except etaParallelOrders. One order takes this long with nothing ahead. */
+  etaBaseMinutes: number;
+  /** Each unit after the first adds this. */
+  etaExtraItemMinutes: number;
+  /** Orders the kitchen makes at once. */
+  etaParallelOrders: number;
+  /** Each batch of orders ahead adds this. */
+  etaQueueMinutes: number;
+  /** Added to the estimate for the promise. */
+  etaBufferMinutes: number;
+  /** Never promise more than this (at least etaBaseMinutes). */
+  etaMaxMinutes: number;
 }
 
 /** One hand-made stock change (GET /api/stores/:storeId/stock-movements). Sales are not movements. */
@@ -320,6 +337,16 @@ export interface OrderDto {
   holdExpiresAt: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
+}
+
+/** POST /api/checkout/quote (P6.1): what placing this cart now would cost and promise; nothing is held or written. */
+export interface CheckoutQuoteDto {
+  /** Whole rupees, priced from the database as placing the order would. */
+  total: number;
+  /** The wait for this cart and the queue now; `high` is the time the order would be promised. */
+  etaMinutes: { low: number; high: number };
+  /** The policy the customer would agree to (its version is what POST /api/checkout sends back). */
+  cancellationPolicy: CancellationPolicyDto;
 }
 
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */

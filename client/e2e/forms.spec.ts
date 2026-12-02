@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Role } from '../src/types/api';
+import { STANDARD_POLICY } from '../src/test/fixtures';
 import { CART_LINE, mockApi, seedCart, signIn } from './fixtures';
 
 test.beforeEach(async ({ page }) => mockApi(page));
@@ -140,4 +141,38 @@ test('a stale persisted cart: Pay sends the price it shows, and a refusal shows 
     }),
   ]);
   await expect(page.getByRole('button', { name: /^Pay ₹240/ })).toBeEnabled();
+});
+
+// Pay waits for the wait quote (P6.1). When the quote cannot be had the page says so and offers a retry in place, and
+// Pay turns on once a retry lands.
+test('checkout: a failed wait quote offers a retry, and Pay turns on when it recovers', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER');
+  await seedCart(page);
+  let asked = 0;
+  await page.route('**/api/checkout/quote', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    asked += 1;
+    if (asked === 1)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'SERVICE_UNAVAILABLE', message: 'Try again in a moment.' } },
+      });
+    return route.fulfill({
+      json: {
+        quote: {
+          total: 240,
+          etaMinutes: { low: 12, high: 15 },
+          cancellationPolicy: STANDARD_POLICY,
+        },
+      },
+    });
+  });
+  await page.goto('/checkout');
+  await expect(page.getByText("We couldn't check the wait.")).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Pay / })).toBeDisabled();
+  await page.getByRole('button', { name: 'Try Again' }).click();
+  await expect(page.getByText('Ready in ~12–15 min')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Pay / })).toBeEnabled();
 });

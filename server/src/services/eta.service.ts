@@ -1,0 +1,63 @@
+import { estimate } from '../domain/eta';
+import type { Tables } from '../types/database';
+import { cached, invalidate, PUBLIC_READ_TTL_MS } from '../utils/cache';
+import { supabaseAdmin } from '../utils/supabase';
+
+type EtaStore = Pick<
+  Tables<'stores'>,
+  | 'id'
+  | 'eta_base_minutes'
+  | 'eta_extra_item_minutes'
+  | 'eta_parallel_orders'
+  | 'eta_queue_minutes'
+  | 'eta_buffer_minutes'
+  | 'eta_max_minutes'
+>;
+
+interface EtaMinutes {
+  low: number;
+  high: number;
+}
+
+/** The orders the kitchen has to make before a new one: PLACED and PREPARING (orders_store_id_status_created_at_idx). */
+async function ordersAhead(storeId: string): Promise<number> {
+  const { count } = await supabaseAdmin
+    .from('orders')
+    .select('id', { count: 'exact', head: true })
+    .eq('store_id', storeId)
+    .in('status', ['PLACED', 'PREPARING'])
+    .throwOnError();
+  return count ?? 0;
+}
+
+/** The estimate for these lines at this store now (uncached: the promise a placed order gets). */
+export async function estimateFor(
+  store: EtaStore,
+  lines: { quantity: number; prepOffset: number }[],
+): Promise<EtaMinutes> {
+  return estimate({
+    base: store.eta_base_minutes,
+    extraItem: store.eta_extra_item_minutes,
+    parallel: store.eta_parallel_orders,
+    perQueued: store.eta_queue_minutes,
+    buffer: store.eta_buffer_minutes,
+    max: store.eta_max_minutes,
+    lines,
+    ordersAhead: await ordersAhead(store.id),
+  });
+}
+
+/**
+ * The store's typical wait (one unit of an item with no extra time), for its card and menu: cached under
+ * `store_eta:<id>`, dropped by invalidateStoreEta when the API places or moves an order or the settings change. A
+ * change made outside the API (none yet moves an order) shows after the TTL.
+ */
+export function storeEta(store: EtaStore): Promise<EtaMinutes> {
+  return cached(`store_eta:${store.id}`, PUBLIC_READ_TTL_MS, () =>
+    estimateFor(store, [{ quantity: 1, prepOffset: 0 }]),
+  );
+}
+
+export function invalidateStoreEta(storeId: string): void {
+  invalidate(`store_eta:${storeId}`);
+}

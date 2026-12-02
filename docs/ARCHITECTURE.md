@@ -570,7 +570,7 @@ sequenceDiagram
   Svc->>Svc: totalPaise = Σ price_paise × quantity (prices from the database)
   Svc->>Pay: simulatePayment(totalPaise)
   Pay-->>Svc: PAID
-  Svc->>DB: rpc place_order(user, store, name, PAID, lines + charged unit_price_paise, phone, note), one transaction (6.2)
+  Svc->>DB: rpc place_order(user, store, name, PAID, lines + charged unit_price_paise, phone, note, promised minutes from the cart's ETA), one transaction (6.2)
   alt not enough stock
     DB-->>Svc: raise INSUFFICIENT_STOCK { menuItemId, name, available }
     Svc-->>CO: 400 INSUFFICIENT_STOCK "Only 1 Cheese Toast left..." or "... just sold out."
@@ -581,7 +581,7 @@ sequenceDiagram
     DB-->>Svc: order id
     Svc->>DB: select order + order_items by line_number (store name and photos are order-time snapshots, no joins)
     Svc-->>API: order row
-    API-->>CO: 201 { order } (order number, PAID, PLACED, estimatedReadyAt = created + 15 min)
+    API-->>CO: 201 { order } (order number, PAID, PLACED, estimatedReadyAt = created + the cart's promised wait, domain/eta.ts)
     CO->>CO: flushSync: show green Paid state + receipt
     CO->>Cart: clear()
     CO->>CO: wait 500 ms
@@ -611,7 +611,7 @@ flowchart TD
   Avail -->|"no: switched off after the API's check"| RaiseOff["RAISE 'ITEM_UNAVAILABLE'<br/>detail = { menuItemId, name, available: 0 }<br/>→ whole transaction rolled back"]
   Avail -->|"yes"| Same{"Every line sent a unit_price_paise<br/>equal to that price_paise?"}
   Same -->|"no, or one missing"| RaisePrice["RAISE 'PRICE_CHANGED'<br/>detail = { menuItemId, name, price }<br/>→ whole transaction rolled back"]
-  Same -->|"yes"| InsOrder["INSERT orders: store_name snapshot,<br/>total_paise = Σ price_paise × quantity,<br/>status PLACED, payment status,<br/>estimated_ready_at = now() + store.prep_time_max_minutes,<br/>order_number from identity (starts at 1001)"]
+  Same -->|"yes"| InsOrder["INSERT orders: store_name snapshot,<br/>total_paise = Σ price_paise × quantity,<br/>status PLACED, payment status,<br/>estimated_ready_at = now() + p_promised_minutes<br/>(null: store.prep_time_max_minutes),<br/>order_number from identity (starts at 1001)"]
   InsOrder --> InsItems["INSERT order_items with line_number = cart position,<br/>snapshot name + unit_price_paise + image_url + category,<br/>line_total_paise"]
   InsItems --> Ret(["RETURN order id"])
 ```
@@ -1086,7 +1086,8 @@ erDiagram
     text image_url
     boolean is_open
     int prep_time_min_minutes
-    int prep_time_max_minutes "drives estimated_ready_at"
+    int prep_time_max_minutes "fallback for estimated_ready_at"
+    int eta_base_minutes "with five more eta_* settings: the wait, domain/eta.ts"
     boolean is_template
   }
   MENU_ITEMS {

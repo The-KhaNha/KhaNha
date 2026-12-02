@@ -32,6 +32,7 @@ export const store: Store = {
   openLabel: null,
   prepTimeMinMinutes: 10,
   prepTimeMaxMinutes: 15,
+  etaMinutes: { low: 10, high: 15 },
   cancellationPolicy: STANDARD_POLICY,
 };
 
@@ -140,6 +141,12 @@ export async function mockApi(page: Page): Promise<void> {
           lowStockThreshold: 5,
           staffOrderListLimit: 100,
           lastOrderMinutesBeforeClose: 0,
+          etaBaseMinutes: 15,
+          etaExtraItemMinutes: 1,
+          etaParallelOrders: 2,
+          etaQueueMinutes: 3,
+          etaBufferMinutes: 3,
+          etaMaxMinutes: 90,
           staffCanEditStock: true,
         },
       },
@@ -153,6 +160,15 @@ export async function mockApi(page: Page): Promise<void> {
       '/api/stores/s1/hours': hoursAnswer,
       '/api/stores/s1/manage/hours': hoursAnswer,
     };
+    // The checkout page asks for the wait before Pay turns on (P6.1); the cart is the seeded 2 x Cold Coffee.
+    if (path === '/api/checkout/quote' && route.request().method() === 'POST')
+      return json({
+        quote: {
+          total: 240,
+          etaMinutes: { low: 12, high: 15 },
+          cancellationPolicy: STANDARD_POLICY,
+        },
+      });
     if (!(path in reads)) return json(apiError('NOT_FOUND', `No route matches ${path}.`), 404);
     // Every default answer is a read: a write reaching it means a spec forgot to mock its own route, and a 200 here
     // would let the spec pass on a request nobody answered.

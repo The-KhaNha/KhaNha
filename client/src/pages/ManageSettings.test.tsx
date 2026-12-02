@@ -13,6 +13,12 @@ const saved = {
   lowStockThreshold: 5,
   staffOrderListLimit: 100,
   lastOrderMinutesBeforeClose: 0,
+  etaBaseMinutes: 15,
+  etaExtraItemMinutes: 1,
+  etaParallelOrders: 2,
+  etaQueueMinutes: 3,
+  etaBufferMinutes: 3,
+  etaMaxMinutes: 90,
 };
 const field = (name: RegExp) => screen.getByLabelText(name);
 
@@ -82,5 +88,30 @@ describe('canEditSettings', () => {
     expect(canEditSettings(member('MANAGER'), store)).toBe(true);
     expect(canEditSettings(member('STAFF'), store)).toBe(false);
     expect(canEditSettings({ ...base, role: 'ADMIN' }, store)).toBe(false);
+  });
+});
+
+describe('ManageSettingsTab wait time', () => {
+  it('shows one number when the longest wait cuts the example', async () => {
+    render(<ManageSettingsTab storeId="s1" />);
+    await screen.findByText(/a 2-item order shows/);
+    fireEvent.change(field(/One order takes/), { target: { value: '60' } });
+    fireEvent.change(field(/Never promise more than/), { target: { value: '60' } });
+    expect(
+      screen.getByText('With 4 orders ahead, a 2-item order shows ~60 min'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the live example and refuses a longest wait below one order', async () => {
+    render(<ManageSettingsTab storeId="s1" />);
+    expect(
+      await screen.findByText('With 4 orders ahead, a 2-item order shows ~22–25 min'),
+    ).toBeInTheDocument();
+    fireEvent.change(field(/Never promise more than/), { target: { value: '12' } });
+    expect(screen.getByText('Must be at least what one order takes.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(field(/One order takes/), { target: { value: '10' } });
+    fireEvent.change(field(/Never promise more than/), { target: { value: '60' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 });

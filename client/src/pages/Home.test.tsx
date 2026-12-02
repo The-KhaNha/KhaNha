@@ -29,6 +29,7 @@ const store: Store = {
   openLabel: null,
   prepTimeMinMinutes: 10,
   prepTimeMaxMinutes: 15,
+  etaMinutes: { low: 10, high: 15 },
   cancellationPolicy: STANDARD_POLICY,
 };
 const state = vi.hoisted(() => ({

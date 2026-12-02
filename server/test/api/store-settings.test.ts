@@ -97,6 +97,12 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       staffOrderListLimit: 100,
       lastOrderMinutesBeforeClose: 0,
       staffCanEditStock: true,
+      etaBaseMinutes: 15,
+      etaExtraItemMinutes: 1,
+      etaParallelOrders: 2,
+      etaQueueMinutes: 3,
+      etaBufferMinutes: 3,
+      etaMaxMinutes: 90,
     });
   });
 
@@ -114,13 +120,15 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
   });
 
   it.each(Object.entries(STORE_SETTING_BOUNDS))('%s is held to its bounds', async (key, bounds) => {
+    // Room for both ends of the base and the maximum, which the database also holds against each other.
+    await patch(store.a, { etaBaseMinutes: 1, etaMaxMinutes: 240 });
     for (const bad of [bounds.min - 1, bounds.max + 1, 2.5, '3'])
       expectError(await patch(store.a, { [key]: bad }), 400, 'VALIDATION_ERROR');
     expect((await patch(store.a, { [key]: bounds.max })).status).toBe(200);
     expect((await patch(store.a, { [key]: bounds.min })).status).toBe(200);
     // The database enforces the same numbers.
     const row = localSql<{ def: string }>(
-      `select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'public.stores'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%${key.replace(
+      `select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'public.stores'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%<=%' and pg_get_constraintdef(oid) like '%${key.replace(
         /[A-Z]/g,
         (c) => `_${c.toLowerCase()}`,
       )}%'`,
@@ -132,6 +140,12 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       lowStockThreshold: 5,
       staffOrderListLimit: 100,
       lastOrderMinutesBeforeClose: 0,
+      etaBaseMinutes: 15,
+      etaExtraItemMinutes: 1,
+      etaParallelOrders: 2,
+      etaQueueMinutes: 3,
+      etaBufferMinutes: 3,
+      etaMaxMinutes: 90,
     });
   });
 

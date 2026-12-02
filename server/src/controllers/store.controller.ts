@@ -10,6 +10,7 @@ import * as hoursService from '../services/storeHours.service';
 import * as settingsService from '../services/storeSettings.service';
 import * as pauseService from '../services/storePause.service';
 import * as policyService from '../services/policy.service';
+import * as etaService from '../services/eta.service';
 import type { SetCancellationPolicyInput } from '../schemas/cancellationPolicy.schema';
 import type { PauseStoreInput } from '../schemas/storePause.schema';
 import type { BodyHandler } from '../types/http';
@@ -20,11 +21,15 @@ export const listStores: RequestHandler = async (req, res) => {
   res.json({ stores: await storeService.listStores(area) });
 };
 
+// Independent reads, one round trip on a cache miss.
 const storeDto = async (store: StoreWithBrand) =>
   toStoreDto(
     store,
-    await scheduleService.getOpenFields(store),
-    await policyService.storePolicy(store),
+    ...(await Promise.all([
+      scheduleService.getOpenFields(store),
+      policyService.storePolicy(store),
+      etaService.storeEta(store),
+    ])),
   );
 
 const activeStore = async (ref: string | string[] | undefined) =>

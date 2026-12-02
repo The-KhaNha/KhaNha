@@ -6,6 +6,13 @@ export const STORE_SETTING_BOUNDS = {
   lowStockThreshold: { min: 0, max: 50 },
   staffOrderListLimit: { min: 1, max: 500 },
   lastOrderMinutesBeforeClose: { min: 0, max: 240 },
+  // The wait (P6.1, domain/eta.ts); the database also holds etaMaxMinutes >= etaBaseMinutes.
+  etaBaseMinutes: { min: 1, max: 120 },
+  etaExtraItemMinutes: { min: 0, max: 10 },
+  etaParallelOrders: { min: 1, max: 20 },
+  etaQueueMinutes: { min: 0, max: 20 },
+  etaBufferMinutes: { min: 0, max: 30 },
+  etaMaxMinutes: { min: 10, max: 240 },
 } as const;
 
 const setting = (name: string, { min, max }: { min: number; max: number }) =>
@@ -28,6 +35,12 @@ export const updateStoreSettingsSchema = z
       'Last-order cutoff',
       STORE_SETTING_BOUNDS.lastOrderMinutesBeforeClose,
     ),
+    etaBaseMinutes: setting('One order takes', STORE_SETTING_BOUNDS.etaBaseMinutes),
+    etaExtraItemMinutes: setting('Each extra item', STORE_SETTING_BOUNDS.etaExtraItemMinutes),
+    etaParallelOrders: setting('Orders made at once', STORE_SETTING_BOUNDS.etaParallelOrders),
+    etaQueueMinutes: setting('Each order ahead', STORE_SETTING_BOUNDS.etaQueueMinutes),
+    etaBufferMinutes: setting('Safety margin', STORE_SETTING_BOUNDS.etaBufferMinutes),
+    etaMaxMinutes: setting('Longest wait', STORE_SETTING_BOUNDS.etaMaxMinutes),
     staffCanEditStock: z.boolean('staffCanEditStock must be true or false.').optional(),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {

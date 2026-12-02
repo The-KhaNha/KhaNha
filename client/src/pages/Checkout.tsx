@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { Check, CircleAlert, LockKeyhole, ShoppingBag } from 'lucide-react';
@@ -8,6 +8,7 @@ import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { Input, Textarea } from '../components/Input';
 import { Price } from '../components/Price';
+import { Skeleton } from '../components/Skeleton';
 import { selectUser, useAuthStore } from '../features/auth/authStore';
 import {
   NAME_MAX_LENGTH,
@@ -34,11 +35,12 @@ import {
   type CartLine,
 } from '../features/cart/cartStore';
 import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
+import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
 import { useMenu } from '../features/menu/useMenu';
 import { ApiError } from '../services/api';
 import { createOrder } from '../services/orders';
 import { cn } from '../lib/cn';
-import { formatPrice } from '../lib/format';
+import { formatPrepRange, formatPrice } from '../lib/format';
 import { scrollBehavior } from '../lib/useReducedMotion';
 import { optionsLabel } from '../features/menu/modifierRules';
 
@@ -81,6 +83,32 @@ export function CheckoutPage() {
       menu.modifierGroups,
     );
   }, [menu, syncPrices]);
+  /** A refusal about the cart, from the quote or from Pay: reprice, flag the line, or reload the menu. */
+  function applyCartRefusal(refusal: ApiError) {
+    // Closed or paused since the menu was read: the cart stays; the refreshed menu shows the state.
+    if (refusal.code === 'STORE_CLOSED' || refusal.code === 'STORE_PAUSED') reloadMenu();
+    // A line's options no longer fit the item (a group made required, an option switched off): the server's message
+    // names the group, and the fresh menu has the item's current choices. From the quote too: retrying the same
+    // options would be refused again, and Pay waits for a quote.
+    if (refusal.code === 'MODIFIER_REQUIRED' || refusal.code === 'MODIFIER_INVALID') reloadMenu();
+    if (refusal.code === 'PRICE_CHANGED') {
+      repriceOnLoad.current = true;
+      setRepricing(true);
+      reloadMenu();
+    }
+    // The server names the line it refused and how many are left: record that so the summary highlights it.
+    if (isItemErrorCode(refusal.code) && refusal.details?.menuItemId)
+      setAvailability(refusal.details.menuItemId, refusal.details.available ?? 0);
+  }
+  // What the server would promise for this cart (P6.1), asked on arrival and on every cart change. Pay waits for it.
+  const items = useMemo(() => orderItems(lines), [lines]);
+  const {
+    quote,
+    error: quoteError,
+    loading: quoting,
+    retry: retryQuote,
+  } = useCheckoutQuote(items, storeId, applyCartRefusal);
+
   // That load failed: the error card, already scrolled into view, says so and retries it.
   const repriceError = repricing ? menuError : null;
 
@@ -118,7 +146,12 @@ export function CheckoutPage() {
   const blocked = flagged.length > 0;
   // A paused store takes no orders: say why before Pay, not after. Opening hours are left to the server's answer.
   const paused = !paid && menu?.store.openState === 'PAUSED' ? menu.store : null;
-  const payDisabled = paid || blocked || repricing || paused !== null;
+  // An API without the quote route (a new page before its server, mid-deploy) answers 404: Pay goes ahead without it,
+  // and a store that is really gone gets the same answer from Pay.
+  const quoteMissing = quoteError?.code === 'NOT_FOUND';
+  const payDisabled = paid || blocked || repricing || paused !== null || (!quote && !quoteMissing);
+  // A cart problem the flagged lines or the reprice already show is not shown twice.
+  const quoteFailure = quoteError && !blocked && !repricing ? quoteError : null;
   // An error about one specific line; anything else gets the plain retry block.
   const itemError = error && isItemErrorCode(error.code) ? error : null;
 
@@ -180,17 +213,7 @@ export function CheckoutPage() {
       // The key already placed an order for a different cart (a Pay whose answer was lost, then the cart changed):
       // that order stands, and the next Pay is a new attempt with a new key for what is in the cart now.
       if (apiError.code === 'IDEMPOTENCY_KEY_REUSED') draft.dropKey();
-      // Closed or paused since the menu was read: the cart stays; the refreshed menu shows the state.
-      if (apiError.code === 'STORE_CLOSED' || apiError.code === 'STORE_PAUSED') reloadMenu();
-      // A line's options no longer fit the item (a group made required, an option switched off): the server's message
-      // names the group, and the fresh menu has the item's current choices for when the customer goes back to it.
-      if (apiError.code === 'MODIFIER_REQUIRED' || apiError.code === 'MODIFIER_INVALID')
-        reloadMenu();
-      if (apiError.code === 'PRICE_CHANGED') {
-        repriceOnLoad.current = true;
-        setRepricing(true);
-        reloadMenu();
-      }
+      applyCartRefusal(apiError);
       // A rejected field (a phone the server will not take) is shown on that field, not in a banner above Pay.
       const apiField = apiError.details?.field;
       if (apiError.code === 'VALIDATION_ERROR' && apiField && apiField in FORM_FIELD) {
@@ -199,10 +222,6 @@ export function CheckoutPage() {
         setSubmitting(false);
         document.querySelector<HTMLElement>(`[name="${apiField}"]`)?.focus();
         return;
-      }
-      // The server names the line it refused and how many are left: record that so the summary highlights it.
-      if (isItemErrorCode(apiError.code) && apiError.details?.menuItemId) {
-        setAvailability(apiError.details.menuItemId, apiError.details.available ?? 0);
       }
       setError(apiError);
       setSubmitting(false);
@@ -388,6 +407,26 @@ export function CheckoutPage() {
             No taxes or fees. Exactly what you saw.
           </p>
         </div>
+        {!paid && (
+          <div className="mt-4" aria-live="polite">
+            {quote ? (
+              <p className="text-body font-semibold">
+                Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
+              </p>
+            ) : quoteFailure ? (
+              <ErrorState
+                compact
+                title="We couldn't check the wait."
+                message={quoteFailure.message}
+                unreachable={quoteFailure.isUnreachable}
+                code={quoteFailure.code}
+                onRetry={retryQuote}
+              />
+            ) : quoting || repricing ? (
+              <Skeleton className="h-6 w-48" />
+            ) : null}
+          </div>
+        )}
         <Button
           type="submit"
           size="lg"

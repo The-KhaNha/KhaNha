@@ -57,6 +57,12 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     pause_reason: null,
     paused_by: null,
     is_template: false,
+    eta_base_minutes: 15,
+    eta_extra_item_minutes: 1,
+    eta_parallel_orders: 2,
+    eta_queue_minutes: 3,
+    eta_buffer_minutes: 3,
+    eta_max_minutes: 90,
     ...overrides,
   };
 }
@@ -78,6 +84,7 @@ function menuItem(overrides: Partial<Tables<'menu_items'>> = {}): Tables<'menu_i
     archived_at: null,
     diet: 'VEG',
     image_variants: null,
+    prep_offset_minutes: 0,
     ...overrides,
   };
 }
@@ -174,7 +181,7 @@ const policy = effectivePolicy(null, 50);
 
 describe('toStoreDto', () => {
   it('maps snake_case store fields to camelCase', () => {
-    expect(toStoreDto(store(), open, policy)).toEqual({
+    expect(toStoreDto(store(), open, policy, { low: 12, high: 15 })).toEqual({
       id: 'store-1',
       slug: 'campus-cafe',
       name: 'Campus Cafe',
@@ -185,14 +192,16 @@ describe('toStoreDto', () => {
       description: 'Quick bites, coffee and snacks.',
       imageUrl: '/images/cafe-cover.jpg',
       ...open,
-      prepTimeMinMinutes: 10,
+      // The wait, not the stored prep_time columns: an older client shows the honest range too.
+      prepTimeMinMinutes: 12,
       prepTimeMaxMinutes: 15,
+      etaMinutes: { low: 12, high: 15 },
       cancellationPolicy: policy,
     });
   });
 
   it('passes through a null image', () => {
-    expect(toStoreDto(store({ image_url: null }), open, policy).imageUrl).toBeNull();
+    expect(toStoreDto(store({ image_url: null }), open, policy, { low: 12, high: 15 }).imageUrl).toBeNull();
   });
 });
 

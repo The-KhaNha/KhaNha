@@ -65,6 +65,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | GET    | `/stores/:storeRef/menu`                              | none                                     | none                                                                         | 200 `MenuResponse`                                             |
 | POST   | `/orders`                                             | user                                     | body: [`createOrderSchema`](#post-orders)                                    | 201 `{ order: OrderDto }`                                      |
 | POST   | `/checkout`                                           | user                                     | body: [`createCheckoutSchema`](#post-checkout)                               | 201 `CheckoutDto`                                              |
+| POST   | `/checkout/quote`                                     | user                                     | body: [`createOrderSchema`](#post-checkoutquote)                             | 200 `{ quote: CheckoutQuoteDto }`                              |
 | GET    | `/orders`                                             | user                                     | query: [`listOrdersQuerySchema`](#get-orders)                                | 200 `{ orders: OrderDto[] }`                                   |
 | GET    | `/orders/:id`                                         | user                                     | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
 | POST   | `/orders/:id/abandon`                                 | user (the owner)                         | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
@@ -357,7 +358,7 @@ What the service checks, in this order:
    nothing is placed. The client shows the message, reloads the menu and takes the new price into the cart, so the
    next Pay shows the amount it charges.
 
-A new order is `paymentStatus: "PAID"`, `status: "PLACED"`, `estimatedReadyAt = now() + store.prep_time_max_minutes`.
+A new order is `paymentStatus: "PAID"`, `status: "PLACED"`, `estimatedReadyAt = now() + etaMinutes.high` of the cart: the wait `domain/eta.ts` computes for this cart and the queue ([CONFIGURATION.md](CONFIGURATION.md#store-settings)); it is passed to `place_order` as `p_promised_minutes`, and a null falls back to `store.prep_time_max_minutes`.
 
 | Status | Code                                                                                                                          |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -434,6 +435,27 @@ the cancellation policy version the customer was shown and agreed to). `storeId`
 | 429    | `RATE_LIMITED`                                                                                                                                                                                           |
 | 503    | `PAYMENT_UNAVAILABLE` (no `details`; the provider's error is logged)                                                                                                                                     |
 
+### POST /checkout/quote
+
+Code: `requireAuth` → `validate(createOrderSchema)` → `checkout.controller.quoteCheckout` →
+`checkout.service.quoteCheckout`. What placing this cart now would cost and promise, with nothing held or written. The
+checkout page asks again on each cart change, so it has no `writeLimiter` (the flood guard covers every `/api`
+request). Logged at `debug` only (an access line, [LOGGING.md](LOGGING.md)).
+
+Body: the body of [`POST /orders`](#post-orders), the same bounds; an `idempotencyKey` is ignored (a quote is never a
+replay). The refusals are those of placing the order up to pricing: store open and `ACTIVE`, items on the menu and
+available, options, a price the customer saw. Stock is not taken, so `INSUFFICIENT_STOCK` is only found when the order
+is placed.
+
+| Status | Code                                                                                                                                                                                         |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | `{ quote: CheckoutQuoteDto }`: `{ total, etaMinutes: { low, high }, cancellationPolicy }`; `total` in whole rupees, priced from the database; `high` is the time the order would be promised |
+| 400    | the pricing refusals of `POST /orders`: `VALIDATION_ERROR`, `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `STORE_CLOSED`, `MODIFIER_*`, `BAD_REQUEST`                                                |
+| 401    | `UNAUTHORIZED`                                                                                                                                                                               |
+| 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                           |
+| 409    | `STORE_PAUSED`, `PRICE_CHANGED`                                                                                                                                                              |
+| 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                          |
+
 ### POST /orders/:id/abandon
 
 Code: `requireAuth` → `writeLimiter` → `checkout.controller.abandonCheckout` → `checkout.service.abandonCheckout`.
@@ -461,7 +483,7 @@ no access there) and 403 `FORBIDDEN` for a visible store where their access does
 Code: `requireAuth` → `requireStore('settings.edit')` → `store.controller.getStoreSettings` →
 `storeSettings.service.getStoreSettings`. Returns `{ settings: StoreSettingsDto }`: `maxQuantityPerItem` (1–50, default
 10), `lowStockThreshold` (0–50, 5), `staffOrderListLimit` (1–500, 100), `lastOrderMinutesBeforeClose` (0–240, 0;
-stored only, enforced from P2 PR 06) and `staffCanEditStock` (boolean, default true: whether staff may change stock). Read through the 10 s cache (`store_settings:<id>`). `settings.edit` is held by
+stored only, enforced from P2 PR 06), `staffCanEditStock` (boolean, default true: whether staff may change stock) and the six wait settings of P6 PR 1: `etaBaseMinutes` (1–120, 15), `etaExtraItemMinutes` (0–10, 1), `etaParallelOrders` (1–20, 2), `etaQueueMinutes` (0–20, 3), `etaBufferMinutes` (0–30, 3) and `etaMaxMinutes` (10–240, 90) ([CONFIGURATION.md](CONFIGURATION.md#store-settings)). Read through the 10 s cache (`store_settings:<id>`). `settings.edit` is held by
 MANAGER and OWNER (staff: 403; a store the caller may not know: 404). The public store (`GET /stores`) never shows them;
 only `MenuResponse.rules` carries two.
 
@@ -471,7 +493,7 @@ Code: `requireAuth` → `requireStore('settings.edit')` → `writeLimiter` → `
 `store.controller.updateStoreSettings` → `storeSettings.service.updateStoreSettings`.
 
 Body: any of the fields above (at least one); a value outside its bounds, not a whole number or not a number (not a boolean for `staffCanEditStock`) is 400
-`VALIDATION_ERROR`. Answers `{ settings: StoreSettingsDto }`. The write goes through the Data API with the `x-actor` and
+`VALIDATION_ERROR`. A `etaMaxMinutes` below `etaBaseMinutes` (the one sent against the other's stored value) is 400 `VALIDATION_ERROR` with `details: { field: "etaBaseMinutes" | "etaMaxMinutes" }` (`etaBaseMinutes` when only the base was sent, else `etaMaxMinutes`). Answers `{ settings: StoreSettingsDto }`. The write goes through the Data API with the `x-actor` and
 `x-request-id` headers, so `stores_settings_audit` records one `store_settings.changed` row with the actor and their store
 role, and drops `store_settings:<id>`, `store:<id>`, `store` and the store's menus, so the next menu shows the new rules.
 
@@ -527,7 +549,7 @@ Code: `requireAuth` → `requireStore('menu.edit')` → `writeLimiter` → `vali
 `menu.controller.createMenuItem` → `menu.service.createMenuItem`.
 
 Body: `name` (2–80), `description?` (at most 300, default `""`), `price` (whole rupees, 1–100000), `category` (1–40),
-`diet?` (`VEG`, `NON_VEG`, `EGG` or `null`), `isPopular?`, `stockQuantity?` (0–100000, or `null` for not tracked),
+`diet?` (`VEG`, `NON_VEG`, `EGG` or `null`), `isPopular?`, `prepOffsetMinutes?` (0–60, default 0: minutes this item adds to a cart's wait), `stockQuantity?` (0–100000, or `null` for not tracked),
 `imageUploadId?` (a `PROCESSED` upload of this store, [Photo uploads](#photo-uploads): the item shows its 900w variant as
 `imageUrl` and offers every size as `imageSrcSet`; anything else, including an upload swept after 24 hours unattached,
 is 400 `UPLOAD_INVALID` `state` and nothing is written; `null` removes the photo). Text
@@ -1156,24 +1178,25 @@ fields of `StoreDto` a store picker needs (client: `StoreSummary`).
 
 `StoreDto`
 
-| Field                | Type                                                                |
-| -------------------- | ------------------------------------------------------------------- |
-| `id`                 | string (uuid)                                                       |
-| `slug`               | string                                                              |
-| `name`               | string                                                              |
-| `brand`              | `{ id: string, name: string, slug: string }`                        |
-| `area`               | string \| null                                                      |
-| `address`            | string \| null                                                      |
-| `tagline`            | string                                                              |
-| `description`        | string                                                              |
-| `imageUrl`           | string \| null                                                      |
-| `isOpen`             | boolean                                                             |
-| `openState`          | `'OPEN' \| 'CLOSING_SOON' \| 'CLOSED' \| 'PAUSED' \| 'UNAVAILABLE'` |
-| `nextChangeAt`       | string (ISO 8601) \| null                                           |
-| `openLabel`          | string \| null                                                      |
-| `prepTimeMinMinutes` | number                                                              |
-| `prepTimeMaxMinutes` | number                                                              |
-| `cancellationPolicy` | `CancellationPolicyDto`                                             |
+| Field                | Type                                                                                                                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                 | string (uuid)                                                                                                                                                                                |
+| `slug`               | string                                                                                                                                                                                       |
+| `name`               | string                                                                                                                                                                                       |
+| `brand`              | `{ id: string, name: string, slug: string }`                                                                                                                                                 |
+| `area`               | string \| null                                                                                                                                                                               |
+| `address`            | string \| null                                                                                                                                                                               |
+| `tagline`            | string                                                                                                                                                                                       |
+| `description`        | string                                                                                                                                                                                       |
+| `imageUrl`           | string \| null                                                                                                                                                                               |
+| `isOpen`             | boolean                                                                                                                                                                                      |
+| `openState`          | `'OPEN' \| 'CLOSING_SOON' \| 'CLOSED' \| 'PAUSED' \| 'UNAVAILABLE'`                                                                                                                          |
+| `nextChangeAt`       | string (ISO 8601) \| null                                                                                                                                                                    |
+| `openLabel`          | string \| null                                                                                                                                                                               |
+| `prepTimeMinMinutes` | number (the same as `etaMinutes.low`, kept for older clients)                                                                                                                                |
+| `prepTimeMaxMinutes` | number (the same as `etaMinutes.high`, kept for older clients)                                                                                                                               |
+| `etaMinutes`         | `{ low: number, high: number }`: the wait now for one typical item, queue included (P6 PR 1, [CONFIGURATION.md](CONFIGURATION.md#store-settings)); `high` is what an order would be promised |
+| `cancellationPolicy` | `CancellationPolicyDto`                                                                                                                                                                      |
 
 `CancellationPolicyDto` (P5 PR 04): `{ version, template, summary, rules }`. `version` 0 is the default (`STANDARD`)
 of a store that never saved one; `summary` is the generated sentence; `rules` are every stage's, the two fixed ones
@@ -1198,7 +1221,7 @@ included. Both are under the site's maximum fee of the moment ([PAYMENTS.md](PAY
 | `stockQuantity`    | number \| null                            | units left; `null` = not tracked (only the 10-per-order cap)                                                                  |
 
 `ManagedMenuItemDto` (the editor's list): `MenuItemDto` plus `isEnabled` (boolean, the switch alone; `isAvailable` also
-counts stock), `archivedAt` (ISO 8601 \| null) and `templateItemId` (the brand template item it was copied from, its
+counts stock), `prepOffsetMinutes` (0–60, P6 PR 1; never in the public menu), `archivedAt` (ISO 8601 \| null) and `templateItemId` (the brand template item it was copied from, its
 lineage; null for a branch's own item or a template's own). The public menu never carries archived items.
 
 `ManagedStoreDto` (a store as its owner and managers see it, any status): `id`, `slug`, `name`, `status` (`DRAFT`,

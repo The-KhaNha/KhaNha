@@ -1,7 +1,8 @@
 import type { StoreSettings } from '../../types/api';
+import { ETA_KEYS, validateEtaSetting, type EtaSettingKey } from './etaRules';
 
 /** The numeric settings this form edits; the staff-stock switch lives with the stock screen (P3 PR 06). */
-export type StoreSettingKey = Exclude<keyof StoreSettings, 'staffCanEditStock'>;
+export type StoreSettingKey = Exclude<keyof StoreSettings, 'staffCanEditStock' | EtaSettingKey>;
 
 /**
  * The four store settings, in display order. Bounds are not copied here: the API validates them (docs/API.md) and its
@@ -28,21 +29,37 @@ export const STORE_SETTING_FIELDS: Record<StoreSettingKey, { label: string; hint
 
 export const STORE_SETTING_KEYS = Object.keys(STORE_SETTING_FIELDS) as StoreSettingKey[];
 
-export type StoreSettingsDraft = Record<StoreSettingKey, string>;
+/** Every number the form edits: the four limits, then the wait time (etaRules.ts). */
+export type EditedSettingKey = StoreSettingKey | EtaSettingKey;
+export const EDITED_SETTING_KEYS: EditedSettingKey[] = [...STORE_SETTING_KEYS, ...ETA_KEYS];
+
+export type StoreSettingsDraft = Record<EditedSettingKey, string>;
 
 export const toStoreDraft = (s: StoreSettings): StoreSettingsDraft =>
-  Object.fromEntries(STORE_SETTING_KEYS.map((k) => [k, String(s[k])])) as StoreSettingsDraft;
+  Object.fromEntries(EDITED_SETTING_KEYS.map((k) => [k, String(s[k])])) as StoreSettingsDraft;
 
-/** Only a shape check; the range is the server's to judge. */
+/** The four limits: only a shape check, the range is the server's to judge. */
 export const validateStoreSetting = (raw: string): string | null =>
   /^\d+$/.test(raw.trim()) ? null : 'Enter a whole number.';
+
+const isEtaKey = (key: EditedSettingKey): key is EtaSettingKey =>
+  (ETA_KEYS as string[]).includes(key);
+
+/** One field of the draft: a limit by its shape, a wait setting by its bounds and max >= base (etaRules.ts). */
+export const validateDraftField = (
+  key: EditedSettingKey,
+  draft: StoreSettingsDraft,
+): string | null =>
+  isEtaKey(key)
+    ? validateEtaSetting(key, draft[key], draft.etaBaseMinutes)
+    : validateStoreSetting(draft[key]);
 
 export function changedStoreSettings(
   saved: StoreSettings,
   draft: StoreSettingsDraft,
-): Partial<Pick<StoreSettings, StoreSettingKey>> {
-  const changes: Partial<Pick<StoreSettings, StoreSettingKey>> = {};
-  for (const k of STORE_SETTING_KEYS)
+): Partial<Pick<StoreSettings, EditedSettingKey>> {
+  const changes: Partial<Pick<StoreSettings, EditedSettingKey>> = {};
+  for (const k of EDITED_SETTING_KEYS)
     if (Number(draft[k]) !== saved[k]) changes[k] = Number(draft[k]);
   return changes;
 }

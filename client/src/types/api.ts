@@ -60,6 +60,8 @@ export interface Store {
   openLabel: string | null;
   prepTimeMinMinutes: number;
   prepTimeMaxMinutes: number;
+  /** The live wait for one typical item, queue included (P6.1); the two prep minutes above carry the same numbers. Copies cached before it were dropped by the v4 `CACHE_PREFIX`. */
+  etaMinutes: { low: number; high: number };
   /** The store's cancellation policy (P5 PR 04); copies cached before it were dropped by the v3 `CACHE_PREFIX`. */
   cancellationPolicy: CancellationPolicy;
 }
@@ -199,6 +201,8 @@ export interface ManagedMenuItem extends MenuItem {
   archivedAt: string | null;
   /** The template item this one was copied from (lineage); null for a branch's own. Optional: older answers lack it. */
   templateItemId?: string | null;
+  /** Extra minutes this item takes on top of the base wait (0-60); the owner's editor only, not in the public menu. */
+  prepOffsetMinutes: number;
 }
 
 export interface MenuCategory {
@@ -370,6 +374,13 @@ export interface StoreSettings {
   staffOrderListLimit: number;
   /** Minutes before closing at which the store stops taking orders; 0 = until it closes. */
   lastOrderMinutesBeforeClose: number;
+  /** The wait time (P6.1): minutes, except `etaParallelOrders` (orders made at once). */
+  etaBaseMinutes: number;
+  etaExtraItemMinutes: number;
+  etaParallelOrders: number;
+  etaQueueMinutes: number;
+  etaBufferMinutes: number;
+  etaMaxMinutes: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
 }
@@ -430,6 +441,15 @@ export interface CreateOrderInput {
   note?: string;
   /** One UUID per checkout attempt, resent on retry: the server returns the order it already placed for it. */
   idempotencyKey?: string;
+}
+
+/** POST /api/checkout/quote (P6.1): what placing this cart now would cost and promise; nothing is held. */
+export interface CheckoutQuote {
+  /** Whole rupees. */
+  total: number;
+  /** `high` is the time the order would be promised. */
+  etaMinutes: { low: number; high: number };
+  cancellationPolicy: CancellationPolicy;
 }
 
 /** GET /api/config (server ConfigDto). Until it loads, config/fallbacks.json stands in (features/config/useConfig). */

@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../lib/logger';
+import { CACHE_PREFIX } from '../lib/useResource';
 import { PageBoundary } from './PageBoundary';
 
 const reportError = vi.hoisted(() => vi.fn());
@@ -105,20 +106,20 @@ describe('PageBoundary', () => {
     function Crash({ message }: { message: string }): never {
       throw new TypeError(message);
     }
-    localStorage.setItem('fp_cache:v3:menu', '{"categories":null}');
+    localStorage.setItem(`${CACHE_PREFIX}menu`, '{"categories":null}');
     const chunk = render(
       <PageBoundary>
         <Crash message="Failed to fetch dynamically imported module: /assets/page.js" />
       </PageBoundary>,
     );
-    expect(localStorage.getItem('fp_cache:v3:menu')).not.toBeNull();
+    expect(localStorage.getItem(`${CACHE_PREFIX}menu`)).not.toBeNull();
     chunk.unmount();
     render(
       <PageBoundary>
         <Crash message="Cannot read properties of null (reading 'map')" />
       </PageBoundary>,
     );
-    expect(localStorage.getItem('fp_cache:v3:menu')).toBeNull();
+    expect(localStorage.getItem(`${CACHE_PREFIX}menu`)).toBeNull();
     localStorage.clear();
   });
 

@@ -31,6 +31,7 @@ import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { invalidate } from '../utils/cache';
 import { priceLine } from '../domain/pricing';
 import { isEnabled } from './flags.service';
+import { estimateFor, invalidateStoreEta } from './eta.service';
 import { invalidateMenus } from './menu.service';
 import { loadItemModifiers, type ItemModifiers } from './modifier.service';
 import { simulatePayment } from './payment.service';
@@ -233,6 +234,8 @@ export async function createOrder(
   if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
 
   const { lines, totalPaise } = await priceOrder(reads, input);
+  // The promise for this cart and the queue now (P6.1); place_order bounds it and starts the clock.
+  const eta = await cartEta(reads, input);
   // A real gateway would be charged here. With one, a refusal from place_order (sold out, price changed) must refund it.
   const paymentStatus = await simulatePayment(totalPaise);
 
@@ -252,13 +255,15 @@ export async function createOrder(
         p_actor: ctx.actor,
         p_request_id: ctx.requestId,
         p_modifiers_enabled: modifiersOn,
+        p_promised_minutes: eta.high,
       })
       .throwOnError());
   } catch (err) {
     throw placementError(err, store);
   } finally {
-    // Placed or refused for stock, the cached menu's stock counts are out of date either way.
+    // Placed or refused for stock, the cached menu's stock counts are out of date either way; the queue may have grown.
     invalidateMenus(store.id);
+    invalidateStoreEta(store.id);
   }
 
   const { data: order } = await selectOrders().eq('id', orderId).single().throwOnError();
@@ -268,6 +273,18 @@ export async function createOrder(
     throw idempotencyKeyReused(order.id, order.order_number);
   }
   return { order, replayed: false };
+}
+
+/** The wait for this cart at its store now (P6.1): each line's item's extra time, from the items already read. */
+export function cartEta(reads: OrderReads, input: CreateOrderInput) {
+  const offsets = new Map(reads.menuItems.map((item) => [item.id, item.prep_offset_minutes]));
+  return estimateFor(
+    reads.store,
+    input.items.map((line) => ({
+      quantity: line.quantity,
+      prepOffset: offsets.get(line.menuItemId) ?? 0,
+    })),
+  );
 }
 
 /** When a pause ends, for STORE_PAUSED's message; null for a pause until resumed. */
@@ -450,6 +467,8 @@ export async function updateOrderStatus(
     }
     throw err;
   }
+  // The queue the store's wait counts (PLACED, PREPARING) changed with any move; before the re-read, which may fail.
+  if (changed) invalidateStoreEta(placed.store_id);
   // Cancelling puts the items back in stock (a repeated cancel moved nothing, so a retry would not get here again).
   const restocked = changed && nextStatus === 'CANCELLED';
   let order: OrderWithDetails;

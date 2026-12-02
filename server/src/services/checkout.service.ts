@@ -1,6 +1,8 @@
 import { paymentGateway } from '../integrations/payments';
 import type { CheckoutSession, PaymentGateway } from '../integrations/payments/port';
-import type { CreateCheckoutInput } from '../schemas/order.schema';
+import type { CreateCheckoutInput, CreateOrderInput } from '../schemas/order.schema';
+import type { CheckoutQuoteDto } from '../types/api';
+import { paiseToRupees } from '../utils/money';
 import type { AuthUser, RequestContext } from '../types/auth';
 import { env } from '../utils/env';
 import {
@@ -15,7 +17,13 @@ import { isUuid } from '../utils/ids';
 import { selectOrders, type OrderWithDetails } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { invalidateMenus } from './menu.service';
-import { matchesRequest, placementError, priceOrder, readOrderInputs } from './order.service';
+import {
+  cartEta,
+  matchesRequest,
+  placementError,
+  priceOrder,
+  readOrderInputs,
+} from './order.service';
 import { storePolicy } from './policy.service';
 import { getStore } from './store.service';
 
@@ -25,6 +33,30 @@ interface Checkout {
   payment: { provider: string; session: CheckoutSession; expiresAt: string } | null;
   /** The same key answered again (a retried request): the same checkout, a session for it again. */
   replayed: boolean;
+}
+
+/**
+ * The checks and prices placing this cart would apply (store open, items on the menu, options, a price the customer
+ * saw), with this cart's wait and the policy now. Takes no stock and writes nothing: stock is only settled when the
+ * order is placed. An idempotency key is ignored (a quote is never a replay).
+ */
+export async function quoteCheckout(
+  user: AuthUser,
+  input: CreateOrderInput,
+): Promise<CheckoutQuoteDto> {
+  // No key (a quote is never a replay) and no profile read for a name the quote does not use.
+  const reads = await readOrderInputs(user, {
+    ...input,
+    idempotencyKey: undefined,
+    customerName: input.customerName ?? '',
+  });
+  if (reads.store.status !== 'ACTIVE') throw notFound('Store not found.');
+  const { totalPaise } = await priceOrder(reads, input);
+  const [etaMinutes, cancellationPolicy] = await Promise.all([
+    cartEta(reads, input),
+    storePolicy(reads.store),
+  ]);
+  return { total: paiseToRupees(totalPaise), etaMinutes, cancellationPolicy };
 }
 
 /**
