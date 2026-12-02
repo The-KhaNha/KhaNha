@@ -27,6 +27,8 @@ const order = (status: Order['status'] = 'PLACED', updatedAt = now): Order => ({
   customerPhone: null,
   note: null,
   estimatedReadyAt: now,
+  holdExpiresAt: null,
+  payment: null,
   createdAt: now,
   updatedAt,
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },

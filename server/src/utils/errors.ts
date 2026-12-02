@@ -27,6 +27,9 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   | 'UPSTREAM_UNAVAILABLE'
   | 'PAYMENTS_NOT_ENABLED'
+  | 'PAYMENT_UNAVAILABLE'
+  | 'POLICY_CHANGED'
+  | 'CHECKOUT_EXPIRED'
   | 'INTERNAL';
 
 /**
@@ -98,7 +101,15 @@ export interface ModifierErrorDetails {
   group: string | null;
 }
 
+/** The cancellation policy in force now (POLICY_CHANGED), for the customer to agree to before trying again. */
+export interface PolicyChangedDetails {
+  kind: 'policyChanged';
+  version: number;
+  summary: string;
+}
+
 export type ErrorDetails =
+  | PolicyChangedDetails
   | ModifierErrorDetails
   | ItemErrorDetails
   | ReplayedOrderDetails
@@ -176,6 +187,43 @@ export const paymentsNotEnabled = (): AppError =>
     409,
     'PAYMENTS_NOT_ENABLED',
     'Online payments are not available yet. Please try again later.',
+  );
+
+/**
+ * The payment provider could not start a payment. The checkout was let go (its stock is back, its idempotency key
+ * free), so a retry with the same key starts afresh. `cause` is the provider's error, logged with the 503.
+ */
+export const paymentUnavailable = (
+  cause: unknown,
+  logFields: { orderId: string; provider: string },
+): AppError =>
+  Object.assign(
+    new AppError(
+      503,
+      'PAYMENT_UNAVAILABLE',
+      'We could not start the payment. Nothing was charged. Please try again.',
+      undefined,
+      logFields,
+    ),
+    { cause },
+  );
+
+/** The store changed its cancellation policy since the customer saw it: they agree to the new one first. */
+export const policyChanged = (policy: { version: number; summary: string }): AppError =>
+  new AppError(
+    409,
+    'POLICY_CHANGED',
+    `The café changed its cancellation policy: ${policy.summary} Please check it and pay again.`,
+    { kind: 'policyChanged', version: policy.version, summary: policy.summary },
+  );
+
+/** The checkout is no longer waiting for payment (its hold ran out, or it was let go): start a new one. */
+export const checkoutExpired = (orderId: string, orderNumber: number): AppError =>
+  new AppError(
+    409,
+    'CHECKOUT_EXPIRED',
+    'This checkout has expired. Nothing was charged. Please check out again.',
+    { orderId, orderNumber },
   );
 
 /** `field` names the top-level request field at fault (`customerPhone`, `email`), when there is one. */

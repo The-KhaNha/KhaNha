@@ -25,7 +25,7 @@ export const CLIENT_OPTIONAL = [
   /\.(imageSrcSet|modifierGroupIds|diet)\?$/,
   /^ManagedMenuItemDto\.templateItemId\?$/,
   /^MenuResponse\.(rules|modifierGroups)\?$/,
-  /^(OrderItemDto|OrderDto\.items\[\])\.(imageUrl|baseUnitPrice|modifiers)\?$/,
+  /^(OrderItemDto|OrderDto\.items\[\]|CheckoutDto\.order\.items\[\])\.(imageUrl|baseUnitPrice|modifiers)\?$/,
   /modifiers\[\]\.optionId\?$/,
   // Also the membership Join.tsx adds from POST /me/invites/accept, whose answer carries no store settings.
   /^UserDto\.memberships\[\]\.staffCanEditStock\?$/,

@@ -1,7 +1,7 @@
 // Response shapes shared with the client. Keep these in sync with the API contract.
 import type { PolicySnapshot } from '../domain/cancellation';
 import type { OpenStateName } from '../domain/schedule';
-import type { ActorType, OrderStatus, PaymentStatus, Role, StoreRole } from './enums';
+import type { ActorType, OrderStatus, PaymentState, PaymentStatus, Role, StoreRole } from './enums';
 
 export interface UserDto {
   id: string;
@@ -316,6 +316,22 @@ export interface OrderDto {
   /** The store's name when the order was placed; its slug is the live one, for a link to the store. */
   store: { id: string; name: string; slug: string };
   items: OrderItemDto[];
+  /** While the order waits for payment, when its hold ends and its stock goes back; null otherwise. */
+  holdExpiresAt: string | null;
+  /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
+  payment: { state: PaymentState; provider: string } | null;
+}
+
+/** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
+export interface CheckoutDto {
+  order: OrderDto;
+  /** null when the order no longer waits for payment (a replay of a checkout already paid). */
+  payment: {
+    provider: string;
+    session: { mode: 'redirect'; url: string };
+    /** When the hold ends: the customer must pay before then. */
+    expiresAt: string;
+  } | null;
 }
 
 /** GET /api/config: what the client needs to run. The client's defaults are client/src/config/fallbacks.json. */

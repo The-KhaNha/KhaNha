@@ -98,7 +98,9 @@ function orderWithDetails(overrides: Partial<OrderWithDetails> = {}): OrderWithD
     user_id: 'user-1',
     store_id: 'store-1',
     store_name: 'Campus Cafe',
+    hold_expires_at: null,
     store: { slug: 'campus-cafe', brand_id: 'brand-1' },
+    payment: null,
     order_items: [
       {
         id: 'oi-1',
@@ -249,6 +251,30 @@ describe('toMenuItemDto', () => {
 });
 
 describe('toOrderDto', () => {
+  it('an order no longer waiting for payment has no holdExpiresAt, though the row keeps when its hold ended', () => {
+    const dto = toOrderDto(
+      orderWithDetails({
+        status: 'ABANDONED',
+        payment_status: 'PENDING',
+        hold_expires_at: '2026-09-25 10:10:00.000+00',
+      }),
+    );
+    expect(dto.holdExpiresAt).toBeNull();
+  });
+
+  it('an unpaid checkout carries when its hold ends (ISO 8601) and its payment', () => {
+    const dto = toOrderDto(
+      orderWithDetails({
+        status: 'PENDING_PAYMENT',
+        payment_status: 'PENDING',
+        hold_expires_at: '2026-09-25 10:10:00.000+00',
+        payment: { state: 'CREATED', provider: 'fake' },
+      }),
+    );
+    expect(dto.holdExpiresAt).toBe(new Date('2026-09-25 10:10:00.000+00').toISOString());
+    expect(dto.payment).toEqual({ state: 'CREATED', provider: 'fake' });
+  });
+
   it('maps order, store snapshot, and lines with their photo snapshot, converting every timestamp', () => {
     const dto = toOrderDto(orderWithDetails());
     expect(dto).toEqual({
@@ -264,6 +290,8 @@ describe('toOrderDto', () => {
       createdAt: new Date('2026-09-25 10:00:00.000+00').toISOString(),
       updatedAt: new Date('2026-09-25 10:00:00.000+00').toISOString(),
       store: { id: 'store-1', name: 'Campus Cafe', slug: 'campus-cafe' },
+      holdExpiresAt: null,
+      payment: null,
       items: [
         {
           id: 'oi-1',

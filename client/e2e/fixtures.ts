@@ -289,6 +289,8 @@ export async function signIn(
     customerPhone: null,
     note: 'Less sugar, please',
     estimatedReadyAt: now,
+    holdExpiresAt: null,
+    payment: null,
     createdAt: now,
     updatedAt: now,
     store: { id: store.id, name: store.name, slug: store.slug },

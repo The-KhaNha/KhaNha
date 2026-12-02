@@ -15,6 +15,8 @@ const order = (n: number): Order => ({
   customerPhone: null,
   note: null,
   estimatedReadyAt: now,
+  holdExpiresAt: null,
+  payment: null,
   createdAt: now,
   updatedAt: now,
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
