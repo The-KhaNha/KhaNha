@@ -4,8 +4,8 @@ output "domain_name" {
 }
 
 output "name_servers" {
-  description = "Set these four at the registrar of the domain, then set domain_live."
-  value       = aws_route53_zone.this.name_servers
+  description = "Set these four at the registrar of the domain, then set domain_live; null when zone_id is given."
+  value       = one(aws_route53_zone.this[*].name_servers)
 }
 
 output "distribution_id" {
