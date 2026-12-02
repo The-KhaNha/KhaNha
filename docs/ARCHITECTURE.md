@@ -923,7 +923,7 @@ stateDiagram-v2
   AWAITING_ACCEPTANCE --> CANCELLED: customer, full refund
   PLACED --> PREPARING: staff Start Preparing
   PREPARING --> READY: staff Mark Ready
-  READY --> COLLECTED: staff Mark Collected (customer picked up)
+  READY --> COLLECTED: staff Hand over (pickup code checked, or by name and phone, P6.2)
   READY --> EXPIRED: system, pickup window over
   EXPIRED --> COLLECTED: staff, collected late
   PLACED --> CANCELLED: staff Cancel (customer by policy, P5), stock restored

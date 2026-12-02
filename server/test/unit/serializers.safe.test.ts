@@ -11,6 +11,8 @@ import {
   type StoreWithBrand,
 } from '../../src/utils/serializers';
 import type { Tables } from '../../src/types/database';
+import type { OrderStatus } from '../../src/types/enums';
+import { pickupCode } from '../../src/utils/pickupCode';
 
 function profile(overrides: Partial<ProfileWithStanding> = {}): ProfileWithStanding {
   return {
@@ -35,6 +37,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     policies: [],
     status: 'ACTIVE',
     timezone: 'Asia/Kolkata',
+    token_prefix: 'A',
     area: 'Main Campus',
     address_line: null,
     contact_phone: null,
@@ -106,6 +109,7 @@ function orderWithDetails(overrides: Partial<OrderWithDetails> = {}): OrderWithD
     store_id: 'store-1',
     store_name: 'Campus Cafe',
     hold_expires_at: null,
+    pickup_token: null,
     store: { slug: 'campus-cafe', brand_id: 'brand-1' },
     payment: null,
     order_items: [
@@ -273,6 +277,22 @@ describe('toOrderDto', () => {
     expect(dto.holdExpiresAt).toBeNull();
   });
 
+  it('carries the pickup code only for the owner, only while READY or EXPIRED, never by default', () => {
+    const id = '7a1c9f6e-1b2d-4c3e-8f40-5a6b7c8d9e0f';
+    const code = pickupCode(id);
+    const pickup = (status: OrderStatus, forOwner?: boolean) =>
+      toOrderDto(orderWithDetails({ id, status, pickup_token: 'A-017' }), forOwner).pickup;
+    expect(pickup('READY')).toEqual({ token: 'A-017', code: null, qrPayload: null });
+    expect(pickup('PREPARING', true)).toEqual({ token: 'A-017', code: null, qrPayload: null });
+    for (const status of ['READY', 'EXPIRED'] as const)
+      expect(pickup(status, true)).toEqual({
+        token: 'A-017',
+        code,
+        qrPayload: code && `fp1:${id}:${code}`,
+      });
+    expect(toOrderDto(orderWithDetails()).pickup).toBeNull();
+  });
+
   it('an unpaid checkout carries when its hold ends (ISO 8601) and its payment', () => {
     const dto = toOrderDto(
       orderWithDetails({
@@ -303,6 +323,7 @@ describe('toOrderDto', () => {
       store: { id: 'store-1', name: 'Campus Cafe', slug: 'campus-cafe' },
       holdExpiresAt: null,
       payment: null,
+      pickup: null,
       items: [
         {
           id: 'oi-1',

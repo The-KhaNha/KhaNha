@@ -10,6 +10,7 @@ const TABLE_OWNERS = {
   orders: [
     'src/services/order.service.ts',
     'src/services/eta.service.ts',
+    'src/services/pickup.service.ts',
     'src/utils/serializers.ts',
   ],
   order_items: ['src/services/order.service.ts'],
@@ -23,6 +24,8 @@ const TABLE_OWNERS = {
   menu_item_modifier_groups: ['src/services/modifier.service.ts'],
   order_item_modifiers: ['src/services/order.service.ts'],
   domain_events: [],
+  // Written only by next_pickup_token (place_order); nothing reads it but the tests.
+  store_token_counters: [],
 };
 
 const ownerFiles = [...new Set(Object.values(TABLE_OWNERS).flat())];

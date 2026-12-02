@@ -119,6 +119,8 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
   { pattern: '/register', config: { ...fullScreen, title: 'Create your account' } },
   { pattern: '/join', config: { ...fullScreen, title: 'Join the team' } },
   { pattern: '/join/owner', config: { ...fullScreen, title: 'Set up your restaurant' } },
+  // A TV on the wall: no top bar, tabs or cart.
+  { pattern: '/display/:storeSlug', config: { ...fullScreen, title: 'Now serving' } },
   { pattern: '/staff', config: { ...fullScreen, title: 'Staff board' } },
   { pattern: '/staff/:storeSlug', config: { ...fullScreen, title: 'Staff board' } },
 ];

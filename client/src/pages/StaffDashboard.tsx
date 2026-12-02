@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Store as StoreIcon } from 'lucide-react';
 import { ButtonLink, buttonClasses } from '../components/Button';
@@ -33,6 +33,11 @@ import { useMyBrands } from '../features/manage/useManage';
 import { ownedBranch } from '../features/manage/manageRules';
 import { ErrorState } from '../components/ErrorState';
 
+// The check at the counter (camera, code field) opens on a tap: not part of the board's first paint.
+const VerifyPickup = lazy(() =>
+  import('../features/orders/VerifyPickup').then((m) => ({ default: m.VerifyPickup })),
+);
+
 /** The 200ms --animate-card-leave plus a 20ms margin, so the card is removed just after it finishes fading. */
 const LEAVE_MS = 220;
 
@@ -49,7 +54,9 @@ export function StaffDashboardPage() {
   const branch = ownedBranch(brands.data, storeSlug);
   const storeId = membership?.storeId ?? branch?.id;
   const maySeeStock = branch !== null || canSeeStock(membership);
-  const { polling } = useConfig();
+  const { polling, features } = useConfig();
+  const pickupChecked = features.pickup_qr === true;
+  const [verifying, setVerifying] = useState<Order | null>(null);
   // Keeps polling in the Stock view: an unchanged list is a bodiless 304, and the board is current when staff switch back.
   const { orders, isLoading, error, retry, mutate, updatedAt } = useOrders({
     audience: 'staff',
@@ -120,6 +127,12 @@ export function StaffDashboardPage() {
     leaveTimers.current.push(timer);
   }
 
+  /** An order the server moved (a status button, or a verified hand-over): in place on the board, fading out if filtered. */
+  function applyUpdated(updated: Order) {
+    if (!matchesFilter(updated.status, filter)) scheduleLeave(updated.id);
+    mutate((list) => list.map((o) => (o.id === updated.id ? updated : o)));
+  }
+
   async function changeStatus(order: Order, status: OrderStatus) {
     if (!storeId) return;
     setPendingIds((prev) => new Set(prev).add(order.id));
@@ -128,9 +141,7 @@ export function StaffDashboardPage() {
       return rest;
     });
     try {
-      const updated = await updateOrderStatus(storeId, order.id, status);
-      if (!matchesFilter(updated.status, filter)) scheduleLeave(updated.id);
-      mutate((list) => list.map((o) => (o.id === updated.id ? updated : o)));
+      applyUpdated(await updateOrderStatus(storeId, order.id, status));
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Something went wrong.';
       const unreachable = err instanceof ApiError && err.isUnreachable;
@@ -157,6 +168,8 @@ export function StaffDashboardPage() {
   const onChangeStatus = useCallback((o: Order, status: OrderStatus) => {
     void changeStatusRef.current(o, status);
   }, []);
+
+  const onVerify = useCallback((o: Order) => setVerifying(o), []);
 
   function handleLogout() {
     logout();
@@ -231,9 +244,20 @@ export function StaffDashboardPage() {
             onRetry={retry}
             onShowAll={() => selectFilter('ALL')}
             onChangeStatus={onChangeStatus}
+            onVerify={pickupChecked ? onVerify : undefined}
           />
         )}
       </main>
+      {verifying && storeId && (
+        <Suspense fallback={null}>
+          <VerifyPickup
+            storeId={storeId}
+            order={verifying}
+            onClose={() => setVerifying(null)}
+            onCollected={applyUpdated}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

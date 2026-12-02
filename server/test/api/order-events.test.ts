@@ -103,7 +103,11 @@ describe('order transitions emit their events', () => {
     const requestId = randomUUID();
     const res = await place(requestId);
     expect(res.status).toBe(201);
-    const order = res.body.order as { id: string; orderNumber: number };
+    const order = res.body.order as {
+      id: string;
+      orderNumber: number;
+      pickup: { token: string };
+    };
 
     const { data: all } = await supabaseAdmin
       .from('domain_events')
@@ -124,7 +128,7 @@ describe('order transitions emit their events', () => {
         type: 'order.placed',
         aggregate_type: 'order',
         store_id: storeId,
-        payload: { orderNumber: order.orderNumber },
+        payload: { orderNumber: order.orderNumber, pickupToken: order.pickup.token },
         actor: userActor(customer, 'CUSTOMER'),
         request_id: requestId,
       },

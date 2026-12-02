@@ -158,6 +158,8 @@ describe('browser error reporter', () => {
     ['a URL-encoded refresh token', 'callback%23refresh_token%3Dbrk7q2xw9zle', 'brk7q2xw9zle'],
     ['an encoded access token', 'next%26access_token%3Dat-secret-1', 'at-secret-1'],
     ['an encoded email with an encoded plus', 'breaker%2Bx%40example.com', 'breaker'],
+    ['a QR payload', 'qrPayload=fp1:0a1b2c3d:482913', '482913'],
+    ['a pickup code', 'pickupCode: 482913', '482913'],
     ['an email with an apostrophe', "o'brien.smith@example.com", "o'"],
     [
       'an encoded email far into an encoded URL',

@@ -13,6 +13,8 @@ import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
 import { OrderHero } from '../features/orders/OrderHero';
 import { amountLabel, timelineLabel } from '../features/orders/orderStatus';
+import { PickupCard } from '../features/orders/PickupCard';
+import { pickupHeadline } from '../features/orders/pickupRules';
 import { useOrder } from '../features/orders/useOrder';
 import { APP_TITLE } from '../config/app';
 
@@ -22,7 +24,7 @@ export function OrderPage() {
   const { reorder, reorderingId, replace } = useReorder();
 
   const status = order?.status;
-  const orderNumber = order?.orderNumber;
+  const headline = order ? pickupHeadline(order) : undefined;
   const previousStatus = useRef<OrderStatus | null>(null);
   // The status the page first showed. The hero is the page's largest paint, so it must not start inside an entrance
   // fade (Chrome would count it seconds late, at its next repaint); only a status a poll brings later plays one.
@@ -40,12 +42,12 @@ export function OrderPage() {
   }, [status]);
 
   useEffect(() => {
-    if (status !== 'READY' || orderNumber === undefined) return;
-    document.title = `Ready · #${orderNumber} — ${APP_TITLE}`;
+    if (status !== 'READY' || headline === undefined) return;
+    document.title = `Ready · ${headline} — ${APP_TITLE}`;
     return () => {
       document.title = APP_TITLE;
     };
-  }, [status, orderNumber]);
+  }, [status, headline]);
 
   if (isLoading) return <OrderSkeleton />;
 
@@ -84,6 +86,8 @@ export function OrderPage() {
           Live updates paused — reconnecting…
         </p>
       )}
+
+      <PickupCard order={order} />
 
       <Card padding="lg">
         <StatusTracker status={order.status} />

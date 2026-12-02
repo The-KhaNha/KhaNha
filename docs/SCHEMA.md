@@ -67,6 +67,7 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20261201094709_checkout_holds.sql`                    | adds `orders.hold_expires_at`, `cancellation_policy_id`, `policy_snapshot`, the check `orders_pending_payment_has_hold`, `orders_cancellation_policy_id_idx`, `orders_hold_expires_at_idx` and `site_settings.hold_ttl_seconds`; `create_checkout()`, `abandon_checkout()`, `expire_holds()`, `run_order_deadlines()` and `purge_cron_history()` (`service_role` only, the last two not callable from the API); `place_order` (same signature, grants kept) becomes a wrapper over `create_checkout`; schedules `order-deadlines` and `purge-cron-history` (P5 PR 05)                                                                  |
 | `20261201115901_payments.sql`                          | adds the `payment_state` enum, `payments` (one per order; RLS on, `select` only for `service_role`; `payments_set_updated_at`) and `attach_payment()` (security definer); `abandon_checkout` refuses to release the key of an order with a payment; `reset_demo_orders()` also truncates `payments` (P5 PR 06)                                                                                                                                                                                                                                                                                                                         |
 | `20261202122713_eta_settings.sql`                      | adds the six `stores.eta_*` columns (seeded from `prep_time_max_minutes`), the check `stores_eta_max_not_below_base` and `menu_items.prep_offset_minutes`; drops and recreates `place_order` with `p_promised_minutes`; `create_store_from_template`, `push_template_items` (new copies only) and `ensure_brand_template` carry the settings and offsets (P6 PR 1)                                                                                                                                                                                                                                                                     |
+| `20261202150451_pickup.sql`                            | P6 PR 2: adds `store_token_counters` (RLS on, revoked, `service_role` may select, insert and update), `stores.token_prefix`, the `orders` columns `business_date`, `pickup_token`, `pickup_verified_at`, `pickup_method` and `pickup_failed_attempts`, the indexes `orders_store_day_token_idx` and `orders_store_ready_idx`, `business_date()`, `next_pickup_token()` and `collect_order()` (`service_role` only), replaces `place_order` (the order gets its business date and token as it becomes `PLACED`; `order.placed` carries `pickupToken`), and inserts the `pickup_qr` flag row (off, client-visible)                       |
 | `20261113183803_bundled_photos.sql`                    | adds `bundled_photo_refs()`, `bundled_photo_row_count()` and `move_bundled_photo()` (`service_role` only): the bundled photos' move to the media store (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `20261113174022_media_sweep.sql`                       | subscribes `media.sweep` to `q_media`, adds `media_upload_shown()` and `media_sweep_candidates()` (`service_role` only), the partial index `order_items_media_image_idx` and the nightly `media-sweep` schedule (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `20261114092236_modifier_editing.sql`                  | `save_modifier_group()`, `archive_modifier_group()`, `set_item_modifier_groups()` (`service_role` only): the modifier editor (P3.2, PR 14)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -209,41 +210,42 @@ open invite before it inserts a new one, in the same transaction. RLS is on and 
 
 Five rows in the demo seed: Campus Cafe, two branches of Brew Lane, and each brand's template (`DRAFT`, never public).
 
-| Column                            | Type           | Null | Default             | Notes                                                                                                                                               |
-| --------------------------------- | -------------- | ---- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                              | uuid           | no   | `gen_random_uuid()` | primary key                                                                                                                                         |
-| `name`                            | text           | no   |                     |                                                                                                                                                     |
-| `brand_id`                        | uuid           | no   |                     | references `brands (id)`; indexed (`stores_brand_id_idx`)                                                                                           |
-| `slug`                            | text           | no   |                     | unique; same pattern as `brands.slug`                                                                                                               |
-| `status`                          | `store_status` | no   | `ACTIVE`            |                                                                                                                                                     |
-| `timezone`                        | text           | no   | `Asia/Kolkata`      |                                                                                                                                                     |
-| `area`                            | text           | yes  |                     | the neighbourhood a customer filters by                                                                                                             |
-| `address_line`                    | text           | yes  |                     | `StoreDto.address`                                                                                                                                  |
-| `contact_phone`                   | text           | yes  |                     |                                                                                                                                                     |
-| `tagline`                         | text           | no   |                     |                                                                                                                                                     |
-| `description`                     | text           | no   |                     |                                                                                                                                                     |
-| `image_url`                       | text           | yes  |                     |                                                                                                                                                     |
-| `is_open`                         | boolean        | no   | `true`              | false makes `POST /orders` return `STORE_CLOSED`                                                                                                    |
-| `prep_time_min_minutes`           | integer        | no   | `10`                |                                                                                                                                                     |
-| `prep_time_max_minutes`           | integer        | no   | `15`                | the fallback for `orders.estimated_ready_at` when `place_order` gets no `p_promised_minutes`; the live wait is the `eta_*` settings below           |
-| `eta_base_minutes`                | integer        | no   | `15`                | the wait of an empty queue and one item; check 1–120; seeded from `prep_time_max_minutes` (P6 PR 1)                                                 |
-| `eta_extra_item_minutes`          | integer        | no   | `1`                 | check 0–10; added per further unit in the cart                                                                                                      |
-| `eta_parallel_orders`             | integer        | no   | `2`                 | check 1–20; orders ahead the kitchen makes at once                                                                                                  |
-| `eta_queue_minutes`               | integer        | no   | `3`                 | check 0–20; added per batch of `eta_parallel_orders` orders ahead                                                                                   |
-| `eta_buffer_minutes`              | integer        | no   | `3`                 | check 0–30; added to the estimate to make the promise (`high`)                                                                                      |
-| `eta_max_minutes`                 | integer        | no   | `90`                | check 10–240; the cap on a promise. Table check `stores_eta_max_not_below_base`: `eta_max_minutes >= eta_base_minutes`                              |
-| `max_quantity_per_item`           | integer        | no   | `10`                | store setting; check 1–50; most of one item per order                                                                                               |
-| `low_stock_threshold`             | integer        | no   | `5`                 | store setting; check 0–50; "only N left" at or below it                                                                                             |
-| `staff_order_list_limit`          | integer        | no   | `100`               | store setting; check 1–500; finished orders on the board                                                                                            |
-| `last_order_minutes_before_close` | integer        | no   | `0`                 | store setting; check 0–240; stored only until P2 PR 06                                                                                              |
-| `staff_can_edit_stock`            | boolean        | no   | `true`              | store setting; whether STAFF hold `stock.update` here; not copied to a new branch                                                                   |
-| `created_at`                      | timestamptz    | no   | `now()`             |                                                                                                                                                     |
-| `updated_at`                      | timestamptz    | no   | `now()`             | `stores_set_updated_at`                                                                                                                             |
-| `accepting_orders`                | boolean        | no   | `true`              | false = paused; see `pause_store`                                                                                                                   |
-| `paused_until`                    | timestamptz    | yes  |                     | when the pause ends; null while paused = until resumed                                                                                              |
-| `pause_reason`                    | text           | yes  |                     | check: at most 120 characters                                                                                                                       |
-| `paused_by`                       | uuid           | yes  |                     | FK `profiles(id)`, on delete set null; `stores_paused_by_idx`                                                                                       |
-| `is_template`                     | boolean        | no   | `false`             | the brand template; check `stores_template_is_draft`: a template is always `DRAFT`; one per brand (`stores_one_template_per_brand`, partial unique) |
+| Column                            | Type           | Null | Default             | Notes                                                                                                                                                       |
+| --------------------------------- | -------------- | ---- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                              | uuid           | no   | `gen_random_uuid()` | primary key                                                                                                                                                 |
+| `name`                            | text           | no   |                     |                                                                                                                                                             |
+| `brand_id`                        | uuid           | no   |                     | references `brands (id)`; indexed (`stores_brand_id_idx`)                                                                                                   |
+| `slug`                            | text           | no   |                     | unique; same pattern as `brands.slug`                                                                                                                       |
+| `status`                          | `store_status` | no   | `ACTIVE`            |                                                                                                                                                             |
+| `timezone`                        | text           | no   | `Asia/Kolkata`      |                                                                                                                                                             |
+| `area`                            | text           | yes  |                     | the neighbourhood a customer filters by                                                                                                                     |
+| `address_line`                    | text           | yes  |                     | `StoreDto.address`                                                                                                                                          |
+| `contact_phone`                   | text           | yes  |                     |                                                                                                                                                             |
+| `tagline`                         | text           | no   |                     |                                                                                                                                                             |
+| `description`                     | text           | no   |                     |                                                                                                                                                             |
+| `image_url`                       | text           | yes  |                     |                                                                                                                                                             |
+| `is_open`                         | boolean        | no   | `true`              | false makes `POST /orders` return `STORE_CLOSED`                                                                                                            |
+| `prep_time_min_minutes`           | integer        | no   | `10`                |                                                                                                                                                             |
+| `prep_time_max_minutes`           | integer        | no   | `15`                | the fallback for `orders.estimated_ready_at` when `place_order` gets no `p_promised_minutes`; the live wait is the `eta_*` settings below                   |
+| `eta_base_minutes`                | integer        | no   | `15`                | the wait of an empty queue and one item; check 1–120; seeded from `prep_time_max_minutes` (P6 PR 1)                                                         |
+| `eta_extra_item_minutes`          | integer        | no   | `1`                 | check 0–10; added per further unit in the cart                                                                                                              |
+| `eta_parallel_orders`             | integer        | no   | `2`                 | check 1–20; orders ahead the kitchen makes at once                                                                                                          |
+| `eta_queue_minutes`               | integer        | no   | `3`                 | check 0–20; added per batch of `eta_parallel_orders` orders ahead                                                                                           |
+| `eta_buffer_minutes`              | integer        | no   | `3`                 | check 0–30; added to the estimate to make the promise (`high`)                                                                                              |
+| `eta_max_minutes`                 | integer        | no   | `90`                | check 10–240; the cap on a promise. Table check `stores_eta_max_not_below_base`: `eta_max_minutes >= eta_base_minutes`                                      |
+| `token_prefix`                    | text           | no   | `'A'`               | `check (token_prefix ~ '^[A-Z]{1,3}$')`: the letters before a pickup token (`A-017`); no settings field edits it yet ([CONFIGURATION.md](CONFIGURATION.md)) |
+| `max_quantity_per_item`           | integer        | no   | `10`                | store setting; check 1–50; most of one item per order                                                                                                       |
+| `low_stock_threshold`             | integer        | no   | `5`                 | store setting; check 0–50; "only N left" at or below it                                                                                                     |
+| `staff_order_list_limit`          | integer        | no   | `100`               | store setting; check 1–500; finished orders on the board                                                                                                    |
+| `last_order_minutes_before_close` | integer        | no   | `0`                 | store setting; check 0–240; stored only until P2 PR 06                                                                                                      |
+| `staff_can_edit_stock`            | boolean        | no   | `true`              | store setting; whether STAFF hold `stock.update` here; not copied to a new branch                                                                           |
+| `created_at`                      | timestamptz    | no   | `now()`             |                                                                                                                                                             |
+| `updated_at`                      | timestamptz    | no   | `now()`             | `stores_set_updated_at`                                                                                                                                     |
+| `accepting_orders`                | boolean        | no   | `true`              | false = paused; see `pause_store`                                                                                                                           |
+| `paused_until`                    | timestamptz    | yes  |                     | when the pause ends; null while paused = until resumed                                                                                                      |
+| `pause_reason`                    | text           | yes  |                     | check: at most 120 characters                                                                                                                               |
+| `paused_by`                       | uuid           | yes  |                     | FK `profiles(id)`, on delete set null; `stores_paused_by_idx`                                                                                               |
+| `is_template`                     | boolean        | no   | `false`             | the brand template; check `stores_template_is_draft`: a template is always `DRAFT`; one per brand (`stores_one_template_per_brand`, partial unique)         |
 
 **Profile checks and publishing** (P3.1 PR 01b; `20261112173552_store_publish.sql`). `stores_name_length` (2–80
 characters; 80 like `brands.name`, since a template takes its brand's name), `stores_address_line_length` (1–200) and
@@ -496,6 +498,11 @@ candidate only when `media_upload_shown` is false; the partial index `order_item
 | `hold_expires_at`        | timestamptz      | yes  |                     | when the checkout's hold on stock ends ([PAYMENTS.md](PAYMENTS.md#holds)); set while `PENDING_PAYMENT`, cleared when the order is `PLACED`; `check (status <> 'PENDING_PAYMENT' or hold_expires_at is not null)` (`orders_pending_payment_has_hold`)                                                                         |
 | `cancellation_policy_id` | uuid             | yes  |                     | references `cancellation_policies (id)`, indexed: the version in force at checkout; null before P5 and from the old route                                                                                                                                                                                                    |
 | `policy_snapshot`        | jsonb            | yes  |                     | `check (policy_snapshot is null or jsonb_typeof(policy_snapshot) = 'object')`: the policy as the customer was shown it at checkout, the site's maximum fee applied; every cancellation is judged by it ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)). Null before P5 and from the old route, which asked for no consent |
+| `business_date`          | date             | yes  |                     | the store-local date the order was placed on, rolling over at 04:00 (`business_date()`); set by `place_order`; null for an order placed before pickup tokens                                                                                                                                                                 |
+| `pickup_token`           | text             | yes  |                     | the day's token for the store (`A-017`), from `next_pickup_token()`; public (counter screen). Unique with `store_id` and `business_date` (`orders_store_day_token_idx`). The 6-digit code is never stored: the API derives it from `PICKUP_CODE_SECRET` and the order id                                                     |
+| `pickup_verified_at`     | timestamptz      | yes  |                     | when `collect_order` collected the order                                                                                                                                                                                                                                                                                     |
+| `pickup_method`          | text             | yes  |                     | `check (pickup_method in ('QR', 'CODE', 'MANUAL'))`: how the hand-over was verified; `MANUAL` is the status route and a check by name and phone                                                                                                                                                                              |
+| `pickup_failed_attempts` | smallint         | no   | `0`                 | `check (>= 0)`: wrong codes counted by `collect_order`; at 5 the order is locked to everything but `MANUAL`                                                                                                                                                                                                                  |
 
 ### Modifiers (P3.2)
 
@@ -644,7 +651,7 @@ audited with `*`, so it never holds a secret: every column it gains is copied he
 ### feature_flags
 
 Added by `20261102110856_feature_flags.sql`. One row per flag, evaluated by the API (`flags.service.isEnabled`) and
-read through the server read cache. No rows yet: each flag ships in the migration of the phase that uses it. Flipped
+read through the server read cache. Each flag ships in the migration of the phase that uses it (`pickup_qr`: `20261202150451_pickup.sql`, off, `client_visible`). Flipped
 by an admin through [`PATCH /api/admin/flags/:key`](API.md#patch-adminflagskey); every change is audited with `*`.
 
 | Column           | Type        | Null | Default | Constraints                                                                                                                                             |
@@ -800,50 +807,63 @@ A version is never changed, only retired: `cancellation_policies_keep_versions` 
 going from true to false and `created_by` being cleared (the `on delete set null` of an account deletion). Checkout
 (P5 PR 05) snapshots the active version onto the order.
 
+### store_token_counters
+
+Added by `20261202150451_pickup.sql`. One row per store and business day: the last token number given. RLS on, no
+policies; `service_role` may `select`, `insert` and `update` it, nobody else anything. `next_pickup_token` is its only writer.
+
+| Column          | Type    | Null | Default | Constraints                                                             |
+| --------------- | ------- | ---- | ------- | ----------------------------------------------------------------------- |
+| `store_id`      | uuid    | no   |         | references `stores (id)` on delete cascade                              |
+| `business_date` | date    | no   |         | the day, as `business_date()` computes it                               |
+| `last_value`    | integer | no   | `0`     | `check (last_value >= 0)`; primary key is (`store_id`, `business_date`) |
+
 ## Indexes
 
-| Index                                   | Columns                                                                                                  |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `brands_owner_id_idx`                   | `brands (owner_id)`                                                                                      |
-| `store_memberships_store_id_idx`        | `store_memberships (store_id)`, the team list                                                            |
-| `store_memberships_created_by_idx`      | `store_memberships (created_by)`                                                                         |
-| `stock_movements_item_time_idx`         | `stock_movements (menu_item_id, created_at desc)`, an item's trail                                       |
-| `stock_movements_store_time_idx`        | `stock_movements (store_id, created_at desc)`, the store's trail                                         |
-| `store_invites_open_email_key`          | unique `store_invites (store_id, email)` where `accepted_at is null and revoked_at is null`              |
-| `store_invites_store_id_idx`            | `store_invites (store_id)`                                                                               |
-| `store_invites_created_by_idx`          | `store_invites (created_by)`                                                                             |
-| `store_invites_accepted_by_idx`         | `store_invites (accepted_by)`                                                                            |
-| `brand_invites_open_key`                | unique `brand_invites (brand_id)` where `accepted_at is null and revoked_at is null`                     |
-| `brand_invites_brand_id_idx`            | `brand_invites (brand_id)`, the foreign key and the cascade                                              |
-| `brand_invites_created_by_idx`          | `brand_invites (created_by)`                                                                             |
-| `brand_invites_accepted_by_idx`         | `brand_invites (accepted_by)`                                                                            |
-| `stores_brand_id_idx`                   | `stores (brand_id)`                                                                                      |
-| `menu_items_store_id_category_idx`      | `menu_items (store_id, category)`                                                                        |
-| `orders_user_id_created_at_idx`         | `orders (user_id, created_at)`                                                                           |
-| `orders_status_created_at_idx`          | `orders (status, created_at)`                                                                            |
-| `orders_store_id_status_created_at_idx` | `orders (store_id, status, created_at desc)`: one store's board (P2.3)                                   |
-| `order_items_menu_item_id_idx`          | `order_items (menu_item_id)`                                                                             |
-| `orders_user_id_idempotency_key_idx`    | `orders (user_id, idempotency_key)`, unique, `where idempotency_key is not null`                         |
-| `domain_events_aggregate_idx`           | `domain_events (aggregate_type, aggregate_id, occurred_at)`                                              |
-| `audit_log_entity_idx`                  | `audit_log (entity_type, entity_id, id desc)`                                                            |
-| `audit_log_entity_type_idx`             | `audit_log (entity_type, id desc)`                                                                       |
-| `audit_log_store_idx`                   | `audit_log (store_id, id desc)`                                                                          |
-| `audit_log_actor_idx`                   | `audit_log (actor_id, id desc)`                                                                          |
-| `session_activity_user_id_idx`          | `session_activity (user_id)`, for the cascade from `profiles`                                            |
-| `fake_gateway_orders_created_at_idx`    | `fake_gateway_orders (created_at)`, for the nightly purge                                                |
-| `ledger_accounts_store_idx`             | `ledger_accounts (store_id)`                                                                             |
-| `ledger_transactions_order_idx`         | `ledger_transactions (order_id)`                                                                         |
-| `ledger_entries_account_idx`            | `ledger_entries (account_id)`                                                                            |
-| `ledger_entries_transaction_idx`        | `ledger_entries (transaction_id)`                                                                        |
-| unique constraint                       | `ledger_accounts (type, store_id)` (`nulls not distinct`), `ledger_transactions (idempotency_key)`       |
-| `orders_cancellation_policy_id_idx`     | `orders (cancellation_policy_id)`, for the foreign key                                                   |
-| `orders_hold_expires_at_idx`            | `orders (hold_expires_at)` where `status = 'PENDING_PAYMENT'`: `expire_holds`' scan, only the open holds |
-| `cancellation_policies_one_active_idx`  | unique `cancellation_policies (store_id)` where `is_active`, also the active-policy read                 |
-| `cancellation_policies_created_by_idx`  | `cancellation_policies (created_by)`, for the set-null on a profile's delete                             |
-| unique constraint                       | `cancellation_policies (store_id, version)`                                                              |
-| unique constraint                       | `fake_gateway_orders (order_id)`, our order id: the fake's idempotency key                               |
-| unique constraint                       | `order_items (order_id, line_number)`                                                                    |
-| unique constraint                       | `profiles (email)`, `orders (order_number)`, `store_memberships (user_id, store_id)`                     |
+| Index                                   | Columns                                                                                                               |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `brands_owner_id_idx`                   | `brands (owner_id)`                                                                                                   |
+| `store_memberships_store_id_idx`        | `store_memberships (store_id)`, the team list                                                                         |
+| `store_memberships_created_by_idx`      | `store_memberships (created_by)`                                                                                      |
+| `stock_movements_item_time_idx`         | `stock_movements (menu_item_id, created_at desc)`, an item's trail                                                    |
+| `stock_movements_store_time_idx`        | `stock_movements (store_id, created_at desc)`, the store's trail                                                      |
+| `store_invites_open_email_key`          | unique `store_invites (store_id, email)` where `accepted_at is null and revoked_at is null`                           |
+| `store_invites_store_id_idx`            | `store_invites (store_id)`                                                                                            |
+| `store_invites_created_by_idx`          | `store_invites (created_by)`                                                                                          |
+| `store_invites_accepted_by_idx`         | `store_invites (accepted_by)`                                                                                         |
+| `brand_invites_open_key`                | unique `brand_invites (brand_id)` where `accepted_at is null and revoked_at is null`                                  |
+| `brand_invites_brand_id_idx`            | `brand_invites (brand_id)`, the foreign key and the cascade                                                           |
+| `brand_invites_created_by_idx`          | `brand_invites (created_by)`                                                                                          |
+| `brand_invites_accepted_by_idx`         | `brand_invites (accepted_by)`                                                                                         |
+| `stores_brand_id_idx`                   | `stores (brand_id)`                                                                                                   |
+| `menu_items_store_id_category_idx`      | `menu_items (store_id, category)`                                                                                     |
+| `orders_user_id_created_at_idx`         | `orders (user_id, created_at)`                                                                                        |
+| `orders_status_created_at_idx`          | `orders (status, created_at)`                                                                                         |
+| `orders_store_id_status_created_at_idx` | `orders (store_id, status, created_at desc)`: one store's board (P2.3)                                                |
+| `order_items_menu_item_id_idx`          | `order_items (menu_item_id)`                                                                                          |
+| `orders_user_id_idempotency_key_idx`    | `orders (user_id, idempotency_key)`, unique, `where idempotency_key is not null`                                      |
+| `domain_events_aggregate_idx`           | `domain_events (aggregate_type, aggregate_id, occurred_at)`                                                           |
+| `audit_log_entity_idx`                  | `audit_log (entity_type, entity_id, id desc)`                                                                         |
+| `audit_log_entity_type_idx`             | `audit_log (entity_type, id desc)`                                                                                    |
+| `audit_log_store_idx`                   | `audit_log (store_id, id desc)`                                                                                       |
+| `audit_log_actor_idx`                   | `audit_log (actor_id, id desc)`                                                                                       |
+| `session_activity_user_id_idx`          | `session_activity (user_id)`, for the cascade from `profiles`                                                         |
+| `fake_gateway_orders_created_at_idx`    | `fake_gateway_orders (created_at)`, for the nightly purge                                                             |
+| `ledger_accounts_store_idx`             | `ledger_accounts (store_id)`                                                                                          |
+| `ledger_transactions_order_idx`         | `ledger_transactions (order_id)`                                                                                      |
+| `ledger_entries_account_idx`            | `ledger_entries (account_id)`                                                                                         |
+| `ledger_entries_transaction_idx`        | `ledger_entries (transaction_id)`                                                                                     |
+| unique constraint                       | `ledger_accounts (type, store_id)` (`nulls not distinct`), `ledger_transactions (idempotency_key)`                    |
+| `orders_cancellation_policy_id_idx`     | `orders (cancellation_policy_id)`, for the foreign key                                                                |
+| `orders_hold_expires_at_idx`            | `orders (hold_expires_at)` where `status = 'PENDING_PAYMENT'`: `expire_holds`' scan, only the open holds              |
+| `orders_store_day_token_idx`            | unique `orders (store_id, business_date, pickup_token)` where `pickup_token is not null`: one token per store and day |
+| `orders_store_ready_idx`                | `orders (store_id)` where `status in ('READY', 'EXPIRED')`: the counter screen's and the code check's scan            |
+| `cancellation_policies_one_active_idx`  | unique `cancellation_policies (store_id)` where `is_active`, also the active-policy read                              |
+| `cancellation_policies_created_by_idx`  | `cancellation_policies (created_by)`, for the set-null on a profile's delete                                          |
+| unique constraint                       | `cancellation_policies (store_id, version)`                                                                           |
+| unique constraint                       | `fake_gateway_orders (order_id)`, our order id: the fake's idempotency key                                            |
+| unique constraint                       | `order_items (order_id, line_number)`                                                                                 |
+| unique constraint                       | `profiles (email)`, `orders (order_number)`, `store_memberships (user_id, store_id)`                                  |
 
 `audit_log` has no index on `occurred_at`; the 13-month retention purge ([JOBS.md](JOBS.md)) will need one when it
 ships ([ROADMAP](../plans/ROADMAP.md), P9.5). `site_settings` has no indexes on purpose (one row), including on `updated_by`. `session_activity.last_seen_at` has
@@ -946,6 +966,9 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `ledger_integrity()`                       | sql      | invoker  | table               | `server/test/api/ledger.test.ts` and the money tests; the reconciler (P5 PR 21)                               | `service_role`       |
 | `cancellation_policies_keep_versions()`    | plpgsql  | invoker  | trigger             | `cancellation_policies_keep_versions`                                                                         | nobody               |
 | `set_cancellation_policy(...)`             | plpgsql  | definer  | integer             | `policy.service.setCancellationPolicy`, `create_store_from_template`                                          | `service_role`       |
+| `business_date(timestamptz, text)`         | sql      | invoker  | date                | `place_order`                                                                                                 | `service_role`       |
+| `next_pickup_token(uuid, date)`            | plpgsql  | invoker  | text                | `place_order`                                                                                                 | `service_role`       |
+| `collect_order(...)`                       | plpgsql  | invoker  | text                | `order.service.updateOrderStatus` (to `COLLECTED`)                                                            | `service_role`       |
 
 ### set_updated_at
 
@@ -1005,7 +1028,7 @@ Since `20261201094709_checkout_holds.sql` this is a wrapper (see [create_checkou
 re-entrant, so a second request with the key waits until the order is placed, not only checked out) and returns the
 existing order for a replay. Otherwise it calls `create_checkout` with `site_settings.hold_ttl_seconds` and no policy
 (null version and snapshot), then sets `status = 'PLACED'`, `payment_status = p_payment_status` and
-`hold_expires_at = null`, and emits `order.placed`. The old route therefore also leaves an `order.checkout_started`
+`hold_expires_at = null`, and emits `order.placed`. Since `20261202150451_pickup.sql` the same update also sets `business_date` (`business_date(now(), stores.timezone)`) and `pickup_token` (`next_pickup_token`), taken last, after the stock locks, so the counter row is the one lock all placements at a store share; a refused placement rolls the counter back, so tokens have no gaps from refusals. The old route therefore also leaves an `order.checkout_started`
 event and one `PENDING_PAYMENT` → `PLACED` audit row. The signature and the raises are unchanged. Steps 0–5 below
 describe that body as `place_order` ran it before the move. In `create_checkout` it is the same except that step 3 inserts the order as `PENDING_PAYMENT` with `payment_status = 'PENDING'` (and a `hold_expires_at`), and step 5 emits `order.checkout_started` instead of `order.placed`; the update to `PLACED` and the `order.placed` event are the wrapper's alone.
 
@@ -1065,7 +1088,7 @@ It first sets `app.actor` and
    `image_url` and `category`, all from that read. `reserved_quantity` is
    `quantity` for a line whose decrement in step 1 succeeded and `0` for an untracked item. It is decided in the
    step 1 loop, where tracked rows are locked, so an item that becomes tracked in between is not counted.
-5. Calls `emit_event('order.placed', 'order', id, store_id, { orderNumber }, p_actor, p_request_id)`. An idempotent
+5. Calls `emit_event('order.placed', 'order', id, store_id, { orderNumber, pickupToken }, p_actor, p_request_id)`. An idempotent
    replay returns at step 0 and emits nothing.
 
 The conditional decrement means two customers can never both get the last unit. The loser's `update` waits for the
@@ -1161,6 +1184,41 @@ and changes and emits nothing. Any other status raises `INVALID_STATUS_TRANSITIO
   trims. Nobody has `EXECUTE`.
 
 Schedules: [JOBS.md](JOBS.md#schedules).
+
+### business_date and next_pickup_token
+
+`business_date(p_at timestamptz, p_timezone text) returns date` is `((p_at at time zone p_timezone) - interval '4 hours')::date`:
+the business day starts at 04:00 store-local (a platform constant), so an order at 00:30 after a late shift counts with the
+evening before. `next_pickup_token(p_store_id uuid, p_business_date date) returns text` upserts the day's `store_token_counters` row
+(`last_value + 1`, which serialises placements at one store) and returns `token_prefix`, a dash and the number padded to at
+least three digits (`A-007`, `A-1204`). P0001 messages: none.
+
+### collect_order
+
+```sql
+collect_order(
+  p_order_id uuid,
+  p_method text,                    -- 'QR' | 'CODE' | 'MANUAL'
+  p_code_ok boolean,                -- the API's verdict on the typed or scanned code
+  p_from_statuses order_status[],   -- as update_order_status
+  p_actor jsonb default null,
+  p_request_id text default null
+) returns text                      -- COLLECTED | REPEATED | WRONG_CODE | LOCKED
+```
+
+The 6-digit code is compared in the API, which holds the secret; this function counts and decides under the order's lock
+(`for update`), so parallel guesses cannot pass the limit together. It raises `VALIDATION_ERROR` for another method and `NOT_FOUND`
+for no order. A collected order answers `REPEATED` and changes nothing. For `QR` and `CODE` on an order whose status is in
+`p_from_statuses`: five or more failed attempts answer `LOCKED`; a wrong code adds one to `pickup_failed_attempts` and answers
+`WRONG_CODE`. `MANUAL` skips both. Otherwise it calls [`update_order_status`](#update_order_status) to `COLLECTED` (so it
+inherits that function's `INVALID_STATUS_TRANSITION` for an order in another status, its audit row and its `order.collected` event), then sets
+`pickup_method` and `pickup_verified_at` and answers `COLLECTED`. The API maps `WRONG_CODE` to 400 `PICKUP_CODE_INVALID` and
+`LOCKED` to 423 `PICKUP_LOCKED`.
+
+| Raises             | Detail |
+| ------------------ | ------ |
+| `VALIDATION_ERROR` | none   |
+| `NOT_FOUND`        | none   |
 
 ### update_order_status
 
@@ -1447,6 +1505,7 @@ never read (a later SQL edit would carry the last admin's id).
 - `create_checkout`, `abandon_checkout` and `expire_holds` are `EXECUTE` for `service_role` only. `run_order_deadlines` and
   `purge_cron_history` have no grant at all: the `order-deadlines` and `purge-cron-history` cron jobs run them as the
   migration's role.
+- `store_token_counters` is `select`, `insert` and `update` for `service_role` only; `business_date`, `next_pickup_token` and `collect_order` are `EXECUTE` for `service_role` only.
 - `payments` is `select` only for `service_role`; `attach_payment` (security definer, `EXECUTE` for `service_role` only) is
   its only writer (`server/test/api/checkout.test.ts`).
 - `cancellation_policies` is `select` only for `service_role` as well: `set_cancellation_policy` (security definer) is

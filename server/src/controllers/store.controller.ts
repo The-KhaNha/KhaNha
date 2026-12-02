@@ -11,6 +11,7 @@ import * as settingsService from '../services/storeSettings.service';
 import * as pauseService from '../services/storePause.service';
 import * as policyService from '../services/policy.service';
 import * as etaService from '../services/eta.service';
+import * as pickupService from '../services/pickup.service';
 import type { SetCancellationPolicyInput } from '../schemas/cancellationPolicy.schema';
 import type { PauseStoreInput } from '../schemas/storePause.schema';
 import type { BodyHandler } from '../types/http';
@@ -41,6 +42,13 @@ export const getStoreByRef: RequestHandler = async (req, res) => {
 
 export const getStoreMenu: RequestHandler = async (req, res) => {
   res.json(await menuService.getStoreMenu(await activeStore(req.params.storeRef)));
+};
+
+/** GET /api/stores/:storeRef/display (P6.2): the counter screen's READY tokens. A store not trading is 404. */
+export const getStoreDisplay: RequestHandler = async (req, res) => {
+  const store = await activeStore(req.params.storeRef);
+  const ready = await pickupService.storeDisplayTokens(store);
+  res.json({ display: { storeName: store.name, ready } });
 };
 
 /** GET /api/stores/:storeRef/hours: public, the week and the exceptions from today on. */

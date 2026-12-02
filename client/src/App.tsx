@@ -44,6 +44,8 @@ const JoinPage = lazy(() => import('./pages/Join').then((m) => ({ default: m.Joi
 const ManageStorePage = lazy(() =>
   import('./pages/ManageStore').then((m) => ({ default: m.ManageStorePage })),
 );
+// The counter screen is a TV's page: it never needs the customer app, so it stays out of the first download.
+const DisplayPage = lazy(() => import('./pages/Display').then((m) => ({ default: m.DisplayPage })));
 const StaffDashboardPage = lazy(() =>
   import('./pages/StaffDashboard').then((m) => ({ default: m.StaffDashboardPage })),
 );
@@ -184,6 +186,7 @@ function AppShell() {
                 </RequireRole>
               }
             />
+            <Route path="/display/:storeSlug" element={<DisplayPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </PageBoundary>

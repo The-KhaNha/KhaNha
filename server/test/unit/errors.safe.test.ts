@@ -14,6 +14,9 @@ import {
   modifierRequired,
   notFound,
   payloadTooLarge,
+  pickupCodeInvalid,
+  pickupCodesOff,
+  pickupLocked,
   rateLimited,
   unauthorized,
   validationError,
@@ -176,7 +179,7 @@ describe('errorHandler mapping', () => {
     expect(logged[0]?.level).toBe('warn');
   });
 
-  // docs/LOGGING.md: 401/403 and the first 429 per key per window warn (a burst is worth noticing, once), a repeat 429
+  // docs/LOGGING.md: 401/403, a pickup lockout (423) and the first 429 per key per window warn (a burst is worth noticing, once), a repeat 429
   // and 426 debug (each repeat is expected), other 4xx info. A 4xx never carries err: the stack is only for 5xx.
   it.each([
     ['validationError', 400, 'info', validationError('x')],
@@ -189,6 +192,10 @@ describe('errorHandler mapping', () => {
     ['clientOutdated', 426, 'debug', clientOutdated()],
     ['rateLimited, the first in its window', 429, 'warn', rateLimited('flood', 'ip', 30, true)],
     ['rateLimited, a repeat in its window', 429, 'debug', rateLimited('flood', 'ip', 30, false)],
+    // P6.2: five wrong codes on one order is a guessing signal, like a 429; a single miss is an ordinary 4xx.
+    ['pickupLocked', 423, 'warn', pickupLocked()],
+    ['pickupCodeInvalid', 400, 'info', pickupCodeInvalid()],
+    ['pickupCodesOff', 409, 'info', pickupCodesOff()],
   ])('%s → %i, logged once at %s without err', (_name, status, level, err) => {
     const result = run(err, { id: 'u1' });
     expect(result.status).toBe(status);

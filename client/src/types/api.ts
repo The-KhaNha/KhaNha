@@ -281,7 +281,22 @@ export interface Order {
   holdExpiresAt: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
+  /**
+   * The order's pickup (P6.2), from placement; null for an order placed before tokens. `token` (A-017) is public.
+   * `code` and `qrPayload` are the owner's alone, only while READY or EXPIRED and where codes are on.
+   */
+  pickup: { token: string; code: string | null; qrPayload: string | null } | null;
 }
+
+/** GET /api/stores/:storeRef/display (P6.2): the counter screen. Tokens only: no names, no order ids. */
+export interface StoreDisplay {
+  storeName: string;
+  /** The tokens of the store's READY orders, the longest-waiting first. */
+  ready: string[];
+}
+
+/** What POST .../collect takes: the code (typed or scanned) the customer showed, or a hand-over checked by name. */
+export type CollectInput = { method: 'QR' | 'CODE'; code: string } | { method: 'MANUAL' };
 
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface Checkout {

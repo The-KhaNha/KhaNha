@@ -1,0 +1,169 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeOrder } from '../../test/orderFixture';
+
+const verifyPickup = vi.hoisted(() => vi.fn());
+const collectOrder = vi.hoisted(() => vi.fn());
+vi.mock('../../services/orders', () => ({ verifyPickup, collectOrder }));
+vi.mock('../../lib/useBackToClose', () => ({ useBackToClose: () => {} }));
+
+const { ApiError } = await import('../../services/api');
+const { VerifyPickup } = await import('./VerifyPickup');
+
+const card = makeOrder();
+const collected = makeOrder({ status: 'COLLECTED' });
+
+// fireEvent stands in for a user: the click and type calls below read the same.
+const user = { click: async (el: Element) => void fireEvent.click(el) };
+
+function setup() {
+  const onClose = vi.fn();
+  const onCollected = vi.fn();
+  render(<VerifyPickup storeId="s1" order={card} onClose={onClose} onCollected={onCollected} />);
+  return { onClose, onCollected, user };
+}
+
+async function typeAndCheck(_user: typeof user, code: string) {
+  fireEvent.change(screen.getByLabelText(/6-digit code/i), { target: { value: code } });
+  fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+}
+
+describe('VerifyPickup', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    verifyPickup.mockReset();
+    collectOrder.mockReset();
+  });
+
+  it('asks for the six digits with a numeric keypad and a one-time-code hint', () => {
+    setup();
+    const field = screen.getByLabelText(/6-digit code/i);
+    expect(field).toHaveAttribute('inputmode', 'numeric');
+    expect(field).toHaveAttribute('autocomplete', 'one-time-code');
+    expect(screen.getByRole('button', { name: 'Check code' })).toBeDisabled();
+  });
+
+  it('types the code, shows the match and hands over with CODE', async () => {
+    verifyPickup.mockResolvedValue([card]);
+    collectOrder.mockResolvedValue(collected);
+    const { user, onCollected, onClose } = setup();
+    await typeAndCheck(user, '123456');
+    expect(verifyPickup).toHaveBeenCalledWith('s1', '123456');
+    expect(await screen.findByText('A-017')).toBeInTheDocument();
+    expect(screen.getByText('Anishka')).toBeInTheDocument();
+    expect(screen.getByText(/Cold Coffee/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
+    expect(collectOrder).toHaveBeenCalledWith('s1', 'o1', { method: 'CODE', code: '123456' });
+    await waitFor(() => expect(onCollected).toHaveBeenCalledWith(collected));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('says so on a miss and lets them try again', async () => {
+    verifyPickup.mockRejectedValue(new ApiError(400, 'PICKUP_CODE_INVALID', 'Wrong code.'));
+    const { user } = setup();
+    await typeAndCheck(user, '000000');
+    expect(await screen.findByText(/No order matches that code/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/6-digit code/i)).toHaveValue('');
+    expect(collectOrder).not.toHaveBeenCalled();
+  });
+
+  it('lists several matches to choose by token', async () => {
+    verifyPickup.mockResolvedValue([
+      makeOrder({ id: 'a', pickup: { token: 'A-017', code: null, qrPayload: null } }),
+      makeOrder({ id: 'b', pickup: { token: 'A-042', code: null, qrPayload: null } }),
+    ]);
+    collectOrder.mockResolvedValue(collected);
+    const { user } = setup();
+    await typeAndCheck(user, '123456');
+    await user.click(await screen.findByRole('button', { name: 'A-042' }));
+    await user.click(screen.getByRole('button', { name: 'Hand over' }));
+    expect(collectOrder).toHaveBeenCalledWith('s1', 'b', { method: 'CODE', code: '123456' });
+  });
+
+  it('collects with MANUAL after "Can\'t check the code"', async () => {
+    collectOrder.mockResolvedValue(collected);
+    const { user, onCollected } = setup();
+    await user.click(screen.getByRole('button', { name: /Can.t check the code/ }));
+    expect(screen.getByText('A-017')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Checked the name and phone' }));
+    expect(collectOrder).toHaveBeenCalledWith('s1', 'o1', { method: 'MANUAL' });
+    await waitFor(() => expect(onCollected).toHaveBeenCalled());
+    expect(verifyPickup).not.toHaveBeenCalled();
+  });
+
+  it('offers only the manual way once the order is locked', async () => {
+    verifyPickup.mockResolvedValue([card]);
+    collectOrder.mockRejectedValue(new ApiError(423, 'PICKUP_LOCKED', 'Locked.'));
+    const { user } = setup();
+    await typeAndCheck(user, '123456');
+    await user.click(await screen.findByRole('button', { name: 'Hand over' }));
+    expect(await screen.findByText(/Too many wrong codes/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Checked the name and phone' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check code' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Try another code/ })).not.toBeInTheDocument();
+  });
+
+  it('after a lockout, hands over the order the code matched, not the ticket it was opened from', async () => {
+    const matched = makeOrder({
+      id: 'o9',
+      pickup: { token: 'A-009', code: null, qrPayload: null },
+    });
+    verifyPickup.mockResolvedValue([matched]);
+    collectOrder.mockRejectedValueOnce(new ApiError(423, 'PICKUP_LOCKED', 'Locked.'));
+    collectOrder.mockResolvedValueOnce({ ...matched, status: 'COLLECTED' });
+    const { user } = setup();
+    await typeAndCheck(user, '123456');
+    await user.click(await screen.findByRole('button', { name: 'Hand over' }));
+    await user.click(await screen.findByRole('button', { name: 'Checked the name and phone' }));
+    await waitFor(() =>
+      expect(collectOrder).toHaveBeenLastCalledWith('s1', 'o9', { method: 'MANUAL' }),
+    );
+    expect(screen.getByText('A-009')).toBeInTheDocument();
+  });
+
+  it('goes to the manual check when the scanned order is locked', async () => {
+    verifyPickup.mockRejectedValue(new ApiError(423, 'PICKUP_LOCKED', 'Locked.'));
+    const { user } = setup();
+    await typeAndCheck(user, '123456');
+    expect(await screen.findByText(/Too many wrong codes/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Checked the name and phone' })).toBeInTheDocument();
+  });
+
+  it('offers only the manual way when codes are off', async () => {
+    verifyPickup.mockResolvedValue([card]);
+    collectOrder.mockRejectedValue(new ApiError(409, 'PICKUP_CODES_OFF', 'Off.'));
+    const { user } = setup();
+    await typeAndCheck(user, '123456');
+    await user.click(await screen.findByRole('button', { name: 'Hand over' }));
+    expect(await screen.findByText(/Codes are not checked here/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check code' })).not.toBeInTheDocument();
+  });
+
+  it('goes straight to the manual check when the code check says codes are off', async () => {
+    verifyPickup.mockRejectedValue(new ApiError(409, 'PICKUP_CODES_OFF', 'Off.'));
+    const { user } = setup();
+    await typeAndCheck(user, '123456');
+    expect(await screen.findByText(/Codes are not checked here/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Checked the name and phone' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check code' })).not.toBeInTheDocument();
+  });
+
+  it('types only when the browser has no QR detector, with no error', () => {
+    vi.stubGlobal('BarcodeDetector', undefined);
+    setup();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/6-digit code/i)).toBeInTheDocument();
+  });
+
+  it('types only when the camera is refused, with no error', async () => {
+    vi.stubGlobal('BarcodeDetector', class {});
+    const getUserMedia = vi.fn().mockRejectedValue(new DOMException('no', 'NotAllowedError'));
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia } });
+    setup();
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/6-digit code/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check code' })).toBeInTheDocument();
+  });
+});

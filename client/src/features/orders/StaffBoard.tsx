@@ -24,6 +24,7 @@ interface StaffBoardProps {
   onRetry: () => void;
   onShowAll: () => void;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
+  onVerify?: (order: Order) => void;
 }
 
 /** The ticket grid with its loading, error and empty states. Rows stretch so ticket actions align. */
@@ -40,6 +41,7 @@ export function StaffBoard({
   onRetry,
   onShowAll,
   onChangeStatus,
+  onVerify,
 }: StaffBoardProps) {
   if (isLoading) {
     return (
@@ -124,6 +126,7 @@ export function StaffBoard({
                 fresh={freshIds.has(order.id)}
                 leaving={leavingIds.has(order.id)}
                 onChangeStatus={onChangeStatus}
+                onVerify={onVerify}
               />
             )}
           </LazyGroup>

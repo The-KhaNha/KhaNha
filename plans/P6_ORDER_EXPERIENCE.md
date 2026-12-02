@@ -290,7 +290,10 @@ and recovering. The visual gate; `docs/COMPONENTS.md`. Intent: `--client minor`.
 
 ### PR 04 — Pickup tokens (P6.2)
 
-- [ ] Merged (the user merges)
+- [x] Merged (with PRs 05–07, as P6 PR 2). As built (`20261202150451_pickup.sql`): the token is given in
+      `place_order` (the simulated payment's placement), not `confirm_payment`, which does not exist yet (noted in the
+      P5 plan, PR 08); `next_pickup_token(p_store_id, p_business_date)` takes the date `business_date()` computed.
+      `stores.token_prefix` is a column with its check and the default `A`; no settings field edits it yet.
 
 `/before-write`: schema-guard, expected NEW TABLE (`store_token_counters`), EXTEND (`orders`, `stores`).
 
@@ -314,7 +317,13 @@ Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PAYMENTS.md`, `docs/CONFIGURATION.m
 
 ### PR 05 — The pickup code: verify and collect (P6.2)
 
-- [ ] Merged (the user merges)
+- [x] Merged (as P6 PR 2). As built: `collect_order(p_order_id, p_method, p_code_ok, p_from_statuses, …)` is new
+      (P5's does not exist yet) and calls `update_order_status`; it counts a wrong code and refuses after five under the
+      order's lock, so no separate `note_pickup_failure` and parallel guesses cannot pass the limit together. The status
+      route's `COLLECTED` goes through it as `MANUAL`. `PICKUP_CODE_SECRET` is optional: unset outside local, codes
+      are off (no code in the DTO, 409 `PICKUP_CODES_OFF` for `QR`/`CODE`, `MANUAL` still works), so a deploy
+      without the secret does not fail to start. The server checks any code it is given; `pickup_qr` only tells the
+      board to ask for one. Collect shares `pickupVerifyLimiter` with verify.
 
 Skills: `/new-endpoint`, `agent-skills:security-and-hardening`; a `claude-security` scan of the diff.
 
@@ -350,7 +359,9 @@ Docs: `docs/API.md`, `docs/PERMISSIONS.md`, `docs/CONFIGURATION.md`, `docs/DEPLO
 
 ### PR 06 — Client: the pickup card, and the check at the counter (P6.2)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 2). As built: the QR encoder is `uqr` (its chunk about 4 KB gzip, loaded with the card
+      only). The board reads `pickup_qr` from `GET /api/config`, which evaluates flags without a store, so the flag
+      is effectively site-wide for now: a store-aware read comes with the board's commands (P6 PR 4, plan PR 11).
 
 An implementer builds it. `/before-write`: reuse-scout on a QR encoder; expected NO MATCH, so one small dependency,
 priced first: under 10 KB gzip, lazy with the pickup card, never in the initial bundle (the bundle check fails the
@@ -373,7 +384,9 @@ Docs: `docs/COMPONENTS.md` (`PickupCard`, `VerifyPickup`), `docs/FRONTEND_STRUCT
 
 ### PR 07 — The counter screen (P6.2)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 2). As built: the answer is cached for `PUBLIC_READ_TTL_MS` (10 s, the other public reads'
+      setting) rather than a new 5 s constant, and the page polls at `polling.staffBoardMs`; the API's moves clear the
+      cache, so only a move by the worker waits for the TTL.
 
 An implementer builds it. Skill: `/new-endpoint`.
 

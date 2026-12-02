@@ -2,6 +2,7 @@ import { orderLineOptions } from '../features/menu/modifierRules';
 import { RotateCcw } from 'lucide-react';
 import type { Order } from '../types/api';
 import { isTerminal } from '../features/orders/orderStatus';
+import { orderNumberRef, orderTitle } from '../features/orders/pickupRules';
 import { Button, ButtonLink } from './Button';
 import { Card } from './Card';
 import { FoodPhoto } from './FoodPhoto';
@@ -36,9 +37,11 @@ export function OrderCard({ order, onReorder, reordering = false }: OrderCardPro
     <Card as="article" className="animate-fade-up">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-lead font-bold tabular-nums">Order #{order.orderNumber}</h3>
+          <h3 className="text-lead font-bold tabular-nums">{orderTitle(order)}</h3>
           <p className="mt-0.5 text-caption text-muted">
-            {order.store.name} · <TimeText iso={order.createdAt} withDay />
+            {order.store.name}
+            {orderNumberRef(order) && ` · ${orderNumberRef(order)}`} ·{' '}
+            <TimeText iso={order.createdAt} withDay />
           </p>
         </div>
         <StatusBadge status={order.status} />
