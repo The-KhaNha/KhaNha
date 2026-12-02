@@ -519,7 +519,7 @@ async function collect(id: string, pickup: PickupInput, ctx: RequestContext): Pr
     .rpc('collect_order', {
       p_order_id: id,
       p_method: pickup.method,
-      p_code_ok: pickup.method !== 'MANUAL' && codeMatches(id, pickup.code),
+      p_code_ok: pickup.method !== 'MANUAL' && codeMatches(id.toLowerCase(), pickup.code),
       p_from_statuses: statusesLeadingTo('COLLECTED'),
       p_actor: ctx.actor,
       p_request_id: ctx.requestId,

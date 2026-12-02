@@ -18,7 +18,11 @@ export function useWakeLock(active: boolean): void {
         .request('screen')
         .then((sentinel) => {
           if (stopped) void sentinel.release().catch(() => {});
-          else lock = sentinel;
+          else {
+            // An overlapping request (tab hid and showed again) must not orphan the earlier sentinel.
+            void lock?.release().catch(() => {});
+            lock = sentinel;
+          }
         })
         .catch(() => {});
     };

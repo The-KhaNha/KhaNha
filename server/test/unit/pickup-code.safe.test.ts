@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { verifyPickup } from '../../src/services/pickup.service';
+import { supabaseAdmin } from '../../src/utils/supabase';
 import { codeMatches, parseQrPayload, pickupCode, qrPayload } from '../../src/utils/pickupCode';
 
 const SECRET = 'a-test-secret-that-is-long-enough-0123';
@@ -38,6 +40,7 @@ describe('the QR payload', () => {
       'fp2:x:012345',
       `fp1:${randomUUID()}:12345`,
       `fp1:${randomUUID()}`,
+      `fp1:${'-'.repeat(36)}:123456`,
     ])
       expect(parseQrPayload(text)).toBeNull();
   });
@@ -52,5 +55,35 @@ describe('codeMatches', () => {
     expect(codeMatches(id, code)).toBe(true);
     expect(codeMatches(id, `${code}0`)).toBe(false);
     expect(codeMatches(id, '')).toBe(false);
+  });
+});
+
+// verifyPickup compares every candidate order, not only the first page: a ready order behind 500 others still opens.
+const PAGE = 500;
+const rows = { list: [] as { id: string; pickup_failed_attempts: number }[] };
+
+const builder = (from = 0, to = Infinity): unknown => ({
+  select: () => builder(from, to),
+  eq: () => builder(from, to),
+  or: () => builder(from, to),
+  order: () => builder(from, to),
+  limit: (n: number) => builder(0, n - 1),
+  in: (_c: string, ids: string[]) => ({ throwOnError: async () => ({ data: ids }) }),
+  range: (a: number, b: number) => builder(a, b),
+  throwOnError: async () => ({ data: rows.list.slice(from, to === Infinity ? undefined : to + 1) }),
+});
+
+describe('verifyPickup paging', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('finds the matching order beyond the first page', async () => {
+    const last = randomUUID();
+    rows.list = Array.from({ length: PAGE + 1 }, (_, i) => ({
+      id: i === PAGE ? last : randomUUID(),
+      pickup_failed_attempts: 0,
+    }));
+    vi.spyOn(supabaseAdmin, 'from').mockImplementation(() => builder() as never);
+    const ctx = { actor: 'u', requestId: 'r' } as never;
+    await expect(verifyPickup('s', pickupCode(last) ?? '', ctx)).resolves.toEqual([last]);
   });
 });

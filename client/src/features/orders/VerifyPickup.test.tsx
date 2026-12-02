@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeOrder } from '../../test/orderFixture';
 
@@ -7,8 +7,20 @@ const collectOrder = vi.hoisted(() => vi.fn());
 vi.mock('../../services/orders', () => ({ verifyPickup, collectOrder }));
 vi.mock('../../lib/useBackToClose', () => ({ useBackToClose: () => {} }));
 
+const scanHandler = vi.hoisted(() => ({ current: null as ((text: string) => void) | null }));
+vi.mock('./useQrScanner', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./useQrScanner')>();
+  return {
+    useQrScanner: (active: boolean, onScan: (text: string) => void) => {
+      scanHandler.current = onScan;
+      return actual.useQrScanner(active, onScan);
+    },
+  };
+});
+
 const { ApiError } = await import('../../services/api');
 const { VerifyPickup } = await import('./VerifyPickup');
+const { useQrScanner } = await import('./useQrScanner');
 
 const card = makeOrder();
 const collected = makeOrder({ status: 'COLLECTED' });
@@ -136,6 +148,25 @@ describe('VerifyPickup', () => {
     expect(screen.getByLabelText(/6-digit code/i)).toHaveValue('');
   });
 
+  it('reads the same QR again after a dropped connection, but not after a wrong code', async () => {
+    const qr = 'fp1:abc-1:123456';
+    verifyPickup.mockRejectedValueOnce(
+      new ApiError(0, 'UNREACHABLE', "Couldn't reach the server."),
+    );
+    setup();
+    scanHandler.current!(qr);
+    expect(await screen.findByText(/reach the server/)).toBeInTheDocument();
+    expect(verifyPickup).toHaveBeenCalledTimes(1);
+
+    verifyPickup.mockRejectedValueOnce(new ApiError(400, 'PICKUP_CODE_INVALID', 'No.'));
+    scanHandler.current!(qr);
+    expect(await screen.findByText(/No order matches that code/)).toBeInTheDocument();
+    expect(verifyPickup).toHaveBeenCalledTimes(2);
+
+    scanHandler.current!(qr);
+    expect(verifyPickup).toHaveBeenCalledTimes(2);
+  });
+
   it('goes to the manual check when the scanned order is locked', async () => {
     verifyPickup.mockRejectedValue(new ApiError(423, 'PICKUP_LOCKED', 'Locked.'));
     const { user } = setup();
@@ -179,5 +210,56 @@ describe('VerifyPickup', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByLabelText(/6-digit code/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check code' })).toBeInTheDocument();
+  });
+});
+
+function stubCamera() {
+  const stop = vi.fn();
+  const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
+  return { getUserMedia, stop };
+}
+
+describe("useQrScanner (the sheet's camera)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('never opens the camera when the detector cannot be built', () => {
+    const { getUserMedia } = stubCamera();
+    vi.stubGlobal(
+      'BarcodeDetector',
+      class {
+        constructor() {
+          throw new Error('qr_code unsupported');
+        }
+      },
+    );
+    const { result } = renderHook(() => useQrScanner(true, () => {}));
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(result.current.scanning).toBe(false);
+  });
+
+  it('recovers from a refused camera on the next start', async () => {
+    const { getUserMedia } = stubCamera();
+    getUserMedia.mockRejectedValueOnce(new Error('denied'));
+    vi.stubGlobal(
+      'BarcodeDetector',
+      class {
+        detect = () => Promise.resolve([]);
+      },
+    );
+    const video = document.createElement('video');
+    video.play = () => Promise.resolve();
+    const { result, rerender } = renderHook(
+      ({ active }) => {
+        const r = useQrScanner(active, () => {});
+        (r.videoRef as { current: HTMLVideoElement }).current = video;
+        return r;
+      },
+      { initialProps: { active: true } },
+    );
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
+    rerender({ active: false });
+    rerender({ active: true });
+    await waitFor(() => expect(result.current.scanning).toBe(true));
   });
 });

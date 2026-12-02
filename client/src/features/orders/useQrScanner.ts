@@ -39,6 +39,15 @@ export function useQrScanner(active: boolean, onScan: (text: string) => void): Q
     let stopped = false;
     let timer: number | undefined;
     let stream: MediaStream | null = null;
+    // Built before the camera opens: a browser whose detector lacks qr_code must not leave the camera on with no UI.
+    let detector: Detector;
+    try {
+      detector = new Detector({ formats: ['qr_code'] });
+    } catch {
+      // Deferred: the lint rule forbids a synchronous setState in an effect body.
+      queueMicrotask(() => setRefused(true));
+      return;
+    }
 
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: 'environment' }, audio: false })
@@ -51,8 +60,8 @@ export function useQrScanner(active: boolean, onScan: (text: string) => void): Q
         stream = opened;
         video.srcObject = opened;
         void video.play().catch(() => {});
+        setRefused(false);
         setLive(true);
-        const detector = new Detector({ formats: ['qr_code'] });
         const tick = async () => {
           try {
             const hit = (await detector.detect(video)).find((code) => code.rawValue);

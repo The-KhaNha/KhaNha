@@ -249,7 +249,15 @@ export function StaffDashboardPage() {
         )}
       </main>
       {verifying && storeId && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface p-4 text-center">
+              <p role="status" className="text-sm font-semibold text-ink">
+                Opening the pickup check…
+              </p>
+            </div>
+          }
+        >
           <VerifyPickup
             storeId={storeId}
             order={verifying}

@@ -8,8 +8,8 @@ import { supabaseAdmin } from '../utils/supabase';
 
 /** A pickup code opens a ready order, or one that expired (a late collection) within the last day. */
 const EXPIRED_LOOKBACK_HOURS = 24;
-/** A safety bound on the orders one check compares, far above any counter's ready shelf. */
-const CANDIDATES_MAX = 500;
+/** Orders read per page while comparing codes, and the cap on the counter screen's tokens. */
+const CANDIDATES_PAGE = 500;
 
 /** A wrong code counts against an order no more than this before only MANUAL collects it (collect_order). */
 const LOCKOUT_FAILURES = 5;
@@ -32,15 +32,21 @@ export async function verifyPickup(
   if (!pickupCodesOn()) throw pickupCodesOff();
   const scanned = parseQrPayload(typed);
   const since = new Date(Date.now() - EXPIRED_LOOKBACK_HOURS * 3600 * 1000).toISOString();
-  // The day's window in the query, before the bound: old expired orders never crowd out a ready one.
-  let candidates = supabaseAdmin
-    .from('orders')
-    .select('id, pickup_failed_attempts')
-    .eq('store_id', storeId)
-    .or(`status.eq.READY,and(status.eq.EXPIRED,updated_at.gte."${since}")`)
-    .limit(CANDIDATES_MAX);
-  if (scanned) candidates = candidates.eq('id', scanned.orderId);
-  const { data: rows } = await candidates.throwOnError();
+  // The day's window in the query; pages in a stable order so a ready order is never cut off by a pile of expired ones.
+  const rows: { id: string; pickup_failed_attempts: number }[] = [];
+  for (let from = 0; ; from += CANDIDATES_PAGE) {
+    let page = supabaseAdmin
+      .from('orders')
+      .select('id, pickup_failed_attempts')
+      .eq('store_id', storeId)
+      .or(`status.eq.READY,and(status.eq.EXPIRED,updated_at.gte."${since}")`)
+      .order('id')
+      .range(from, from + CANDIDATES_PAGE - 1);
+    if (scanned) page = page.eq('id', scanned.orderId);
+    const { data } = await page.throwOnError();
+    rows.push(...data);
+    if (data.length < CANDIDATES_PAGE) break;
+  }
   if (scanned) {
     const [row] = rows;
     if (!row) throw pickupCodeInvalid();
@@ -97,7 +103,7 @@ export function storeDisplayTokens(store: { id: string; timezone: string }): Pro
       .not('pickup_token', 'is', null)
       // Placement order: a wrong code (which bumps updated_at) must not move a token to the back.
       .order('created_at', { ascending: true })
-      .limit(CANDIDATES_MAX)
+      .limit(CANDIDATES_PAGE)
       .throwOnError();
     return data.flatMap((row) => (row.pickup_token ? [row.pickup_token] : []));
   });

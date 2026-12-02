@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeOrder } from '../../test/orderFixture';
+import { useWakeLock } from '../../lib/useWakeLock';
 import { PickupCard } from './PickupCard';
 
 const ready = makeOrder({
@@ -47,5 +48,31 @@ describe('PickupCard', () => {
     vi.stubGlobal('navigator', { ...navigator, wakeLock: undefined });
     render(<PickupCard order={ready} />);
     expect(screen.getByText('A-017')).toBeInTheDocument();
+  });
+});
+
+describe('useWakeLock (the card keeps the screen on)', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'wakeLock');
+    vi.restoreAllMocks();
+  });
+
+  it('releases every sentinel when two requests overlap and both resolve', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const resolvers: Array<(s: WakeLockSentinel) => void> = [];
+    const request = vi.fn(() => new Promise<WakeLockSentinel>((r) => resolvers.push(r)));
+    Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+    const sentinels = [0, 1].map(() => ({ release: vi.fn(() => Promise.resolve()) }));
+
+    const { unmount } = renderHook(() => useWakeLock(true));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(request).toHaveBeenCalledTimes(2);
+    resolvers.forEach((r, i) => r(sentinels[i] as unknown as WakeLockSentinel));
+    await Promise.resolve();
+    await Promise.resolve();
+    unmount();
+
+    expect(sentinels[0]?.release).toHaveBeenCalledTimes(1);
+    expect(sentinels[1]?.release).toHaveBeenCalledTimes(1);
   });
 });

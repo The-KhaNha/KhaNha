@@ -5,7 +5,10 @@ import { env } from './env';
 const QR_PREFIX = 'fp1';
 
 /** A scanned pickup QR: the prefix, the order id and its six digits. The request schema and the parser share it. */
-export const QR_PAYLOAD_PATTERN = new RegExp(`^${QR_PREFIX}:([0-9a-f-]{36}):(\\d{6})$`, 'i');
+export const QR_PAYLOAD_PATTERN = new RegExp(
+  `^${QR_PREFIX}:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\\d{6})$`,
+  'i',
+);
 
 /**
  * The order's 6-digit pickup code (P6.2): derived from PICKUP_CODE_SECRET and the order id, never stored, so the

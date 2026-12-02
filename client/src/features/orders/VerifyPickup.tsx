@@ -95,6 +95,9 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
       }
       // Only a wrong code clears the field: after a dropped connection the same six digits are tried again.
       if (err instanceof ApiError && err.code === 'PICKUP_CODE_INVALID') setTyped('');
+      // The request never reached the server: let the QR still in view be read again.
+      if (what.method === 'QR' && err instanceof ApiError && err.isUnreachable)
+        lastScan.current = null;
       setError(
         err instanceof ApiError && err.code === 'PICKUP_CODE_INVALID'
           ? 'No order matches that code. Check it and try again.'

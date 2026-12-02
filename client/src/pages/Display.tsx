@@ -21,7 +21,7 @@ export function DisplayPage() {
   const { storeSlug = '' } = useParams();
   const { display, isLoading, error, retry } = useStoreDisplay(storeSlug);
 
-  if (error && !display) {
+  if (error && (!display || error.status === 404)) {
     return (
       <main className="mx-auto max-w-md px-4 py-10">
         <ErrorState
@@ -59,7 +59,7 @@ export function DisplayPage() {
         )}
       </header>
 
-      <section aria-label="Ready for pickup" className="mt-6 lg:mt-10">
+      <section aria-label="Ready for pickup" aria-live="polite" className="mt-6 lg:mt-10">
         {isLoading || !display ? (
           <div className={GRID} aria-busy aria-label="Loading">
             {Array.from({ length: 6 }, (_, i) => (

@@ -16,11 +16,27 @@ const boardRenders = vi.hoisted(() => ({ count: 0 }));
 const noOrders = vi.hoisted(() => [] as never[]);
 const updatedAt = vi.hoisted(() => Date.now());
 vi.mock('../features/orders/StaffBoard', () => ({
-  StaffBoard: () => {
+  StaffBoard: ({ onVerify }: { onVerify?: (o: unknown) => void }) => {
     boardRenders.count += 1;
-    return null;
+    return onVerify ? (
+      <button type="button" onClick={() => onVerify({ id: 'o1' })}>
+        Hand over
+      </button>
+    ) : null;
   },
 }));
+// A chunk that never arrives: the Suspense fallback stays on screen.
+vi.mock('../features/orders/VerifyPickup', () => new Promise(() => {}));
+vi.mock('../features/config/useConfig', async (original) => {
+  const real = await original<typeof import('../features/config/useConfig')>();
+  return {
+    ...real,
+    useConfig: () => {
+      const c = real.useConfig();
+      return { ...c, features: { ...c.features, pickup_qr: true } };
+    },
+  };
+});
 const ordersFor = vi.hoisted(() => vi.fn());
 vi.mock('../features/orders/useOrders', () => ({
   useOrders: (options: unknown) => {
@@ -239,5 +255,20 @@ describe("a brand owner on a branch's board (no membership)", () => {
     unmount();
     at('/staff/brew-template');
     expect(screen.getByText('home')).toBeInTheDocument();
+  });
+});
+
+describe('the pickup check', () => {
+  it('shows a loading state while the verifier chunk loads', async () => {
+    signInAt('cafe');
+    render(
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    act(() => screen.getByRole('button', { name: 'Hand over' }).click());
+    expect(await screen.findByRole('status')).toHaveTextContent('Opening the pickup check');
   });
 });

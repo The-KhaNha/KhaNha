@@ -260,8 +260,10 @@ describe('verify-pickup', () => {
     for (const typed of misses) {
       const res = await verify(typed);
       // A code another order at this store happens to share would match it; the miss is about the order asked for.
-      if (res.status === 200) {
-        expect((res.body.orders as Order[]).map((o) => o.id)).not.toContain(atB.id);
+      // Only a typed six-digit code may collide; a QR names its order, so a miss there is always a 400.
+      if (res.status === 200 && !typed.startsWith('fp1:')) {
+        const ids = (res.body.orders as Order[]).map((o) => o.id);
+        for (const id of [atB.id, collected.id, preparing.id]) expect(ids).not.toContain(id);
         continue;
       }
       expectError(res, 400, 'PICKUP_CODE_INVALID');
@@ -361,6 +363,13 @@ describe('verify-pickup', () => {
 });
 
 describe('collect', () => {
+  it('checks the code against the stored id when the route names the order in upper case', async () => {
+    const id = await insertOrder(store.a, 'READY');
+    const res = await collect(id.toUpperCase(), { method: 'CODE', code: codeOf(id) });
+    expect(res.status).toBe(200);
+    expect(res.body.order.status).toBe('COLLECTED');
+  });
+
   it('collects with the right code, records how, and a repeat is 200 with nothing more', async () => {
     const order = await place('a');
     await toReady(order.id);

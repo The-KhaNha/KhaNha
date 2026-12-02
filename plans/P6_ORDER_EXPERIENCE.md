@@ -290,119 +290,24 @@ and recovering. The visual gate; `docs/COMPONENTS.md`. Intent: `--client minor`.
 
 ### PR 04 — Pickup tokens (P6.2)
 
-- [x] Merged (with PRs 05–07, as P6 PR 2). As built (`20261202150451_pickup.sql`): the token is given in
-      `place_order` (the simulated payment's placement), not `confirm_payment`, which does not exist yet (noted in the
-      P5 plan, PR 08); `next_pickup_token(p_store_id, p_business_date)` takes the date `business_date()` computed.
-      `stores.token_prefix` is a column with its check and the default `A`; no settings field edits it yet.
-
-`/before-write`: schema-guard, expected NEW TABLE (`store_token_counters`), EXTEND (`orders`, `stores`).
-
-Migration `<ts>_pickup_tokens.sql`: the counter table, `orders.business_date` and `pickup_token` with the unique
-index, `stores.token_prefix`; `business_date(p_at, p_timezone)` (the store-local date, rolling over at 04:00);
-`next_pickup_token(p_store_id, p_at) returns text`, which upserts the day's counter
-(`insert … on conflict (store_id, business_date) do update set last_value = store_token_counters.last_value + 1 returning last_value`)
-and formats the result as the prefix, a dash and at least three digits; and **`confirm_payment` re-created** from
-P5's merged body with one addition: an order that reaches `PLACED` or `AWAITING_ACCEPTANCE` gets its business date
-and token in the same transaction. A late payment that ends `REJECTED` gets none, so tokens have no gaps from
-orders nobody will collect.
-
-Server: `OrderDto.pickup: { token } | null`, for the owner and for staff; the staff card and the customer's hero
-print the token where they printed `#orderNumber`, which stays as the support reference.
-
-Tests: 50 confirmations for one store and day under `Promise.all` give 50 distinct, gapless tokens; two stores
-count separately; an order paid at 03:59 and one at 04:01 store-local fall on different business dates; every
-branch of P5's `confirm_payment` tests still passes.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`. Intent: `--server minor`.
+- [x] Merged (with PRs 05–07, as P6 PR 2). Per-store daily pickup tokens, given when the order is placed. Owned by
+      [SCHEMA.md](../docs/SCHEMA.md), [API.md](../docs/API.md) and [PAYMENTS.md](../docs/PAYMENTS.md).
 
 ### PR 05 — The pickup code: verify and collect (P6.2)
 
-- [x] Merged (as P6 PR 2). As built: `collect_order(p_order_id, p_method, p_code_ok, p_from_statuses, …)` is new
-      (P5's does not exist yet) and calls `update_order_status`; it counts a wrong code and refuses after five under the
-      order's lock, so no separate `note_pickup_failure` and parallel guesses cannot pass the limit together. The status
-      route's `COLLECTED` goes through it as `MANUAL`. `PICKUP_CODE_SECRET` is optional: unset outside local, codes
-      are off (no code in the DTO, 409 `PICKUP_CODES_OFF` for `QR`/`CODE`, `MANUAL` still works), so a deploy
-      without the secret does not fail to start. The server checks any code it is given; `pickup_qr` only tells the
-      board to ask for one. Collect shares `pickupVerifyLimiter` with verify.
-
-Skills: `/new-endpoint`, `agent-skills:security-and-hardening`; a `claude-security` scan of the diff.
-
-Migration `<ts>_pickup_verification.sql`: `orders.pickup_verified_at`, `pickup_method`, `pickup_failed_attempts`;
-`collect_order` re-created with `p_method`; `note_pickup_failure(p_order_id)`; the `pickup_qr` flag row.
-
-Server:
-
-- `utils/pickupCode.ts`: `pickupCode(orderId)`, 6 decimal digits from the HMAC; `PICKUP_CODE_SECRET` in
-  `utils/env.ts`, refused in production when missing or short;
-- the **owner's** order DTO gains `pickup.code` and `pickup.qrPayload` (`fp1:<orderId>:<code>`) while the order is
-  `READY` or `EXPIRED`. A staff DTO never carries either;
-- `POST /api/stores/:storeId/orders/verify-pickup` (`requireStore('orders.transition')`, a new
-  `pickupVerifyLimiter` per user): a typed code or a scanned payload. A typed code is compared, in constant time,
-  with the codes of this store's `READY` orders and of its orders that became `EXPIRED` in the last 24 hours,
-  whatever their business date: a small bounded set. One match answers that order's token, name and items.
-  Several matches (two orders can share six digits) answer all of them, and staff choose by the token the
-  customer shows; collection then checks the code against the chosen order. Anything else is 400
-  `PICKUP_CODE_INVALID`, the same answer whether the code is wrong, the order is another store's or it was
-  already collected;
-- `POST /api/stores/:storeId/orders/:orderId/collect` with `{ method, code? }`: with `pickup_qr` on for the store,
-  `QR` and `CODE` need the right code for that order; a wrong one counts against the order, and after five the
-  order answers 423 `PICKUP_LOCKED` to everything but `MANUAL`. `MANUAL` ("verified by name and phone") always
-  works and is audited with the member's name. With the flag off, collection works as before and records `MANUAL`.
-
-Tests: the code never appears in a staff payload or a log line; a wrong code, another store's code and a collected
-order's code all answer alike; two ready orders with the same code are both offered; an order made ready before
-the 04:00 roll-over is still found after it; the lockout and the manual way out; the rate limit; `testStoreIsolation`; a
-collect repeated is 200 with no second settlement.
-
-Docs: `docs/API.md`, `docs/PERMISSIONS.md`, `docs/CONFIGURATION.md`, `docs/DEPLOYMENT.md` (the secret),
-`docs/LOGGING.md` (the code is added to the redaction list). Intent: `--server minor`.
+- [x] Merged (as P6 PR 2). The pickup code, `verify-pickup` and `collect`, with the lockout and the manual way out.
+      Owned by [API.md](../docs/API.md), [PERMISSIONS.md](../docs/PERMISSIONS.md),
+      [CONFIGURATION.md](../docs/CONFIGURATION.md) and [DEPLOYMENT.md](../docs/DEPLOYMENT.md).
 
 ### PR 06 — Client: the pickup card, and the check at the counter (P6.2)
 
-- [x] Merged (as P6 PR 2). As built: the QR encoder is `uqr` (its chunk about 4 KB gzip, loaded with the card
-      only). The board reads `pickup_qr` from `GET /api/config`, which evaluates flags without a store, so the flag
-      is effectively site-wide for now: a store-aware read comes with the board's commands (P6 PR 4, plan PR 11).
-
-An implementer builds it. `/before-write`: reuse-scout on a QR encoder; expected NO MATCH, so one small dependency,
-priced first: under 10 KB gzip, lazy with the pickup card, never in the initial bundle (the bundle check fails the
-PR otherwise).
-
-- **Customer:** `PickupCard` on the order page at `READY` (and `EXPIRED`): the token in very large type, the QR,
-  the six digits spaced in pairs, black on white, with a screen wake lock while it is open. Before `READY` the
-  page shows the token alone.
-- **Staff:** "Hand over" on a ready card opens `VerifyPickup`: the camera with `BarcodeDetector` where the browser
-  has it, and always a 6-digit field (`inputmode="numeric"`, large keys) beside it. A match shows the token, the
-  name and the items with one **Hand over** button (several matches show a short list to choose from by token);
-  no match says so and lets them try again; "Can't check the
-  code" leads to the manual confirmation. Without the flag the card's button collects as today.
-
-Tests: the card's states; the scanner falls back to typing when `BarcodeDetector` is absent or the camera is
-refused; `e2e/pickup.spec.ts` (mocked): ready → code typed → handed over, and a wrong code. Visual gate at 390px
-and on a tablet width; `perf-auditor` on the order page (the QR must not move its LCP).
-
-Docs: `docs/COMPONENTS.md` (`PickupCard`, `VerifyPickup`), `docs/FRONTEND_STRUCTURE.md`. Intent: `--client minor`.
+- [x] Merged (as P6 PR 2). `PickupCard` and `VerifyPickup`. Owned by [COMPONENTS.md](../docs/COMPONENTS.md) and
+      [FRONTEND_STRUCTURE.md](../docs/FRONTEND_STRUCTURE.md).
 
 ### PR 07 — The counter screen (P6.2)
 
-- [x] Merged (as P6 PR 2). As built: the answer is cached for `PUBLIC_READ_TTL_MS` (10 s, the other public reads'
-      setting) rather than a new 5 s constant, and the page polls at `polling.staffBoardMs`; the API's moves clear the
-      cache, so only a move by the worker waits for the TTL.
-
-An implementer builds it. Skill: `/new-endpoint`.
-
-Server: `GET /api/stores/:storeRef/display` (public, under the flood limiter): `{ storeName, ready: [token] }`,
-the store's `READY` tokens only, no names and no order ids, cached for 5 s under `store_display:<id>` and cleared
-by the API's ready and collect transitions. A store that is not `ACTIVE` is 404.
-
-Client: `/display/:storeSlug`, a lazy public route with no navigation shell: "Now serving" and the tokens in a
-grid sized for a TV, polling every 5 s through `useResource` (ETag, paused when hidden, the last tokens kept with
-a small "reconnecting" mark when a poll fails). A token leaves when it is collected.
-
-Tests: the payload carries nothing but tokens; the cache test (a ready order appears, a collected one leaves, and
-the test fails without the clearing); the page at 1280px and 1920px.
-
-Docs: `docs/API.md`, `docs/FRONTEND_STRUCTURE.md`, `.claude/rules/backend.md` §2c. Intent:
-`--server minor --client minor`.
+- [x] Merged (as P6 PR 2). The public `/display/:storeSlug` screen and its endpoint. Owned by
+      [API.md](../docs/API.md) and [FRONTEND_STRUCTURE.md](../docs/FRONTEND_STRUCTURE.md).
 
 ### PR 08 — Notifications: the rows, the audiences, the templates (P6.3)
 
@@ -523,6 +428,9 @@ nothing) and §9 (no new host). Intent: `--client minor`.
 ### PR 11 — Staff commands, the order detail, the phone (P6.4)
 
 - [ ] Merged
+
+Carried over from P6 PR 2: the board reads `pickup_qr` from `GET /api/config`, which evaluates flags without a store,
+so a flag limited to some stores never turns the code check on. Give the board a store-aware reading of it here.
 
 Skills: `/new-endpoint`, `agent-skills:api-and-interface-design`. The main agent builds it: it changes who may
 read a customer's phone.

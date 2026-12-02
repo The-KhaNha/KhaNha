@@ -72,6 +72,29 @@ describe('DisplayPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Reconnecting');
   });
 
+  it('announces token changes through a persistent polite live region', async () => {
+    vi.useFakeTimers();
+    fetchStoreDisplay.mockResolvedValue({ storeName: 'Campus Cafe', ready: ['A-017'] });
+    renderPage();
+    await advance(0);
+    expect(screen.getByRole('region', { name: 'Ready for pickup' })).toHaveAttribute(
+      'aria-live',
+      'polite',
+    );
+  });
+
+  it('drops the tokens for the not-found state when a store stops trading mid-poll', async () => {
+    vi.useFakeTimers();
+    fetchStoreDisplay
+      .mockResolvedValueOnce({ storeName: 'Campus Cafe', ready: ['A-017'] })
+      .mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'gone'));
+    renderPage();
+    await advance(0);
+    await advance(4000);
+    expect(screen.queryByText('A-017')).not.toBeInTheDocument();
+    expect(screen.getByText("We couldn't find this store.")).toBeInTheDocument();
+  });
+
   it('shows an error with a retry when the first load fails', async () => {
     vi.useFakeTimers();
     fetchStoreDisplay.mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'offline'));
