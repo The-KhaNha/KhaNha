@@ -171,7 +171,7 @@ cd server
 pnpm run db:new add_something       # creates supabase/migrations/<timestamp>_add_something.sql
 pnpm run db:reset                   # local: rebuild the local database from all migrations (wipes local data)
 pnpm run db:types                   # regenerate src/types/database.ts from the local database
-pnpm run db:push:staging            # apply new migrations to staging
+pnpm run db:push:staging            # staging by hand; once the AWS staging runs, every green dev push migrates it
 pnpm run db:push:production         # production by hand (user only); a release migrates in deploy-production
 ```
 
@@ -391,6 +391,31 @@ sequenceDiagram
   Dev->>Dash: Authentication → Sessions: set the inactivity timeout to 168h (7 days), matching local
 ```
 
+## Staging deploys
+
+Once `infra/terraform/envs/staging` is applied ([infra/README.md "Staging"](../infra/README.md#staging)),
+`.github/workflows/deploy-staging.yml` deploys **every green push to `dev`**, with no approval (P8, "Later: staging
+on AWS"; D5):
+
+1. Its `ci` job waits, without credentials, for that push's `ci-ok`.
+2. Its `deploy` job (the `staging` Environment, one at a time, never cancelled) reads the **head of `dev`** and
+   stops unless that commit's `ci-ok` is green and staging does not already run it (`/khanha/staging/release`).
+   It then builds and pushes `dev-<sha7>` to `khanha/staging/web` and `khanha/staging/server` (a retry reuses an
+   image already there), migrates the staging database with `scripts/ci/deploy-migrate.sh`, deploys with
+   `scripts/ci/deploy-host.sh` (`DEPLOY_ENV=staging`, `DEPLOY_DOCUMENT=khanha-staging-deploy`), runs
+   `deploy-smoke.sh` against `https://staging.khanha.in` and records the release. A failure after the deploy step
+   puts the host back on the recorded release; the migration stays (fix forward). On the very first deploy no release
+   is recorded yet, so nothing can be restored: the run fails and the failed candidate stays on the host, to be fixed
+   forward by hand.
+3. Its `browser` job places one real order on a 360px phone as the seeded customer
+   (`client/playwright.staging.config.ts`, `client/e2e-staging/`). A failure turns the run red without taking staging
+   back: the public smoke already passed.
+
+It starts on the push rather than on `workflow_run`, which always runs main's copy of a workflow: a pipeline change
+reaches staging before production. The `staging` Environment holds `SUPABASE_ACCESS_TOKEN` and
+`SUPABASE_DB_PASSWORD` for the **staging** project, `SMOKE_PASSWORD` (secrets), `SMOKE_EMAIL` and `AWS_ROLE_ARN`
+(variables). `pnpm run db:push:staging` by hand is then only for a fix outside a deploy.
+
 ## Production releases
 
 ### How a release reaches production
@@ -589,7 +614,8 @@ other two. `lib/hosts.ts` picks the section from `location.host`:
 Terraform sets `CLIENT_ORIGIN` to the three `https` origins and `CUSTOMER_HOST`, `STAFF_HOST` and `ADMIN_HOST` to the
 names, which the web image writes into `/runtime-env.js`; the media bucket's CORS allows the same three. With the
 host settings unset (local, CI, the staging build) every section stays on one origin with paths. Supabase Auth's
-redirect URLs must list the three hosts (a user step in the dashboard).
+redirect URLs must list the three hosts, and its Site URL be the customer host, which every emailed link goes to (a
+user step in the dashboard; [plan](../plans/P8_INFRASTRUCTURE.md#user-steps-cannot-be-done-from-the-repository)).
 
 ### Web image headers
 

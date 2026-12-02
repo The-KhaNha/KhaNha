@@ -1,0 +1,265 @@
+name: deploy-staging
+
+# Deploys the head of dev to the AWS staging (P8, "Later: staging on AWS", item 2) once ci.yml is green for it: build
+# and push dev-<sha7> to staging's repositories, migrate the staging database, deploy, smoke, record. This is the day
+# "dev deploys staging" becomes true (CLAUDE.md §21).
+#
+# Started by the push itself rather than by workflow_run, which always runs the default branch's (main's) copy of a
+# workflow: a change to this file would then reach staging only after a production release, and pipeline changes go
+# to staging first (ADR-007 as amended). The first job waits for that push's ci-ok without any credentials; the deploy
+# job then reads the head of dev inside its lock and deploys it only if its ci-ok is green, so it does not matter
+# which waiting run GitHub keeps (the newest pending run replaces an older one).
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    permissions:
+      checks: read
+    steps:
+      - name: Wait for ci-ok on this push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          # ci.yml on a dev push takes 10 to 20 minutes; its ci-ok check run appears once the run starts.
+          for _ in $(seq 1 150); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ci-ok&filter=latest" \
+              --jq '.check_runs[0] | if . == null then "none" else .status end')
+            [ "$state" = completed ] && { echo "ci-ok finished for $SHA"; exit 0; }
+            sleep 30
+          done
+          echo "::error::ci-ok did not finish for $SHA within 75 minutes."
+          exit 1
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-24.04-arm
+    # A build, migrations, then up to two host waits (the deploy and the undo, about 26 minutes each).
+    timeout-minutes: 90
+    # No reviewer: every green dev push deploys. The role behind it reaches staging only (bootstrap).
+    environment: staging
+    # One staging deploy at a time, and a running one is never cancelled (P8 plan; review on #149).
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      checks: read
+      id-token: write
+    outputs:
+      # Also true when this commit was already deployed, so a re-run after a failed browser job still runs it.
+      deployed: ${{ steps.go.outputs.deploy || steps.released.outputs.deployed }}
+      commit: ${{ steps.what.outputs.commit }}
+    env:
+      REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.ap-south-1.amazonaws.com
+      RELEASE_PARAMETER: /khanha/staging/release
+      DEPLOY_ENV: staging
+      DEPLOY_DOCUMENT: khanha-staging-deploy
+    steps:
+      # The head of dev now, inside the lock: not necessarily the commit that started this run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+      - name: What this run deploys
+        id: what
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          ci=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?check_name=ci-ok&filter=latest" \
+            --jq '.check_runs[0].conclusion // "pending"')
+          if [ "$ci" != success ]; then
+            # Its own push's run deploys it once its CI is green; a red head is not deployed at all.
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "The head of dev ($commit) has ci-ok $ci: nothing deployed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          ref=$(sed -n 's/^STAGING_REF="\([a-z0-9]*\)".*/\1/p' server/scripts/db-push.sh)
+          [ -n "$ref" ] || { echo "::error::STAGING_REF is empty in server/scripts/db-push.sh"; exit 1; }
+          {
+            echo "commit=$commit"
+            echo "tag=dev-${commit:0:7}"
+            echo "supabase_url=https://$ref.supabase.co"
+            echo "project_ref=$ref"
+          } >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.what.outputs.skip != 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+      - name: Deployed already?
+        id: released
+        if: steps.what.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.what.outputs.tag }}
+        run: |
+          if ! current=$(aws ssm get-parameter --name "$RELEASE_PARAMETER" --query Parameter.Value --output text 2>&1); then
+            case $current in *ParameterNotFound*) current= ;; *) echo "$current" >&2; exit 1 ;; esac
+          fi
+          echo "previous=$current" >> "$GITHUB_OUTPUT"
+          echo "Staging runs: ${current:-nothing yet}. The head of dev: $TAG." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$current" = "$TAG $TAG" ]; then
+            echo "deployed=true" >> "$GITHUB_OUTPUT"
+            echo "Already deployed; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Before anything changes, so a missing secret never stops a deploy half-way.
+      - name: Migration credentials
+        id: go
+        if: steps.what.outputs.skip != 'true' && steps.released.outputs.deployed != 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          scripts/ci/deploy-migrate.sh --check
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+      # Tags are immutable: a retry for the same commit reuses what an earlier run pushed (review on #149).
+      - name: Which images are new
+        id: images
+        if: steps.go.outputs.deploy == 'true'
+        env:
+          TAG: ${{ steps.what.outputs.tag }}
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          for repo in web server; do
+            if aws ecr describe-images --repository-name "khanha/staging/$repo" --image-ids "imageTag=$TAG" >/dev/null 2>&1; then
+              echo "khanha/staging/$repo:$TAG is already pushed"
+            else
+              echo "$repo=push" >> "$GITHUB_OUTPUT"
+            fi
+          done
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.images.outputs.web == 'push' || steps.images.outputs.server == 'push'
+      # From ci.yml's arm64 layer cache, which this commit's CI has just written.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.images.outputs.server == 'push'
+        with:
+          context: server
+          push: true
+          tags: ${{ env.REGISTRY }}/khanha/staging/server:${{ steps.what.outputs.tag }}
+          build-args: GIT_COMMIT=${{ steps.what.outputs.commit }}
+          cache-from: type=gha,scope=api-arm64
+          provenance: mode=max
+          sbom: true
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.images.outputs.web == 'push'
+        with:
+          context: client
+          push: true
+          tags: ${{ env.REGISTRY }}/khanha/staging/web:${{ steps.what.outputs.tag }}
+          build-args: GIT_COMMIT=${{ steps.what.outputs.commit }}
+          cache-from: type=gha,scope=web-arm64
+          provenance: mode=max
+          sbom: true
+      - name: Smoke the pushed images
+        if: steps.go.outputs.deploy == 'true'
+        env:
+          TAG: ${{ steps.what.outputs.tag }}
+          COMMIT: ${{ steps.what.outputs.commit }}
+        run: |
+          docker pull "$REGISTRY/khanha/staging/server:$TAG"
+          docker pull "$REGISTRY/khanha/staging/web:$TAG"
+          docker tag "$REGISTRY/khanha/staging/server:$TAG" fp-api:ci
+          docker tag "$REGISTRY/khanha/staging/web:$TAG" fp-web:ci
+          scripts/ci/image-smoke.sh "$COMMIT"
+      # As deploy-production.yml: the CLI pinned by the server lockfile, no install scripts in a job holding credentials.
+      - uses: ./.github/actions/setup-pnpm
+        if: steps.go.outputs.deploy == 'true'
+      - name: Install the Supabase CLI
+        if: steps.go.outputs.deploy == 'true'
+        run: |
+          pnpm --dir server install --frozen-lockfile --ignore-scripts
+          echo "$PWD/server/node_modules/.bin" >> "$GITHUB_PATH"
+      # From here the run finishes whatever is pushed meanwhile: a migration is never left without its deploy, and the
+      # next run brings staging to the newer head (P8 plan). Nothing ever reverts a migration (fix forward).
+      - name: Migrate the database
+        if: steps.go.outputs.deploy == 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PROJECT_REF: ${{ steps.what.outputs.project_ref }}
+        run: scripts/ci/deploy-migrate.sh "$PROJECT_REF" server
+      - name: Deploy to the host
+        id: deploy
+        if: steps.go.outputs.deploy == 'true'
+        env:
+          TAG: ${{ steps.what.outputs.tag }}
+        run: scripts/ci/deploy-host.sh "$TAG" "$TAG"
+      - name: Smoke the public address
+        if: steps.go.outputs.deploy == 'true'
+        env:
+          PUBLIC_URL: ${{ vars.STAGING_URL || 'https://staging.khanha.in' }}
+          COMMIT: ${{ steps.what.outputs.commit }}
+          SUPABASE_URL: ${{ steps.what.outputs.supabase_url }}
+        run: scripts/ci/deploy-smoke.sh "$PUBLIC_URL" "$COMMIT" "$SUPABASE_URL"
+      # Last, so the parameter always names the last release that passed (a replaced host comes up on it).
+      - name: Record the release
+        if: steps.go.outputs.deploy == 'true'
+        env:
+          TAG: ${{ steps.what.outputs.tag }}
+        run: |
+          for attempt in 1 2 3; do
+            aws ssm put-parameter --name "$RELEASE_PARAMETER" --type String --overwrite --value "$TAG $TAG" >/dev/null &&
+              break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 5
+          done
+          echo "Staging now runs $TAG." >> "$GITHUB_STEP_SUMMARY"
+      # A failure once the deploy started puts the host back on the parameter's release; the run stays failed and
+      # writes nothing, and staging is fixed forward (P8 plan).
+      - name: Put the last release back
+        if: failure() && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
+        env:
+          PREVIOUS: ${{ steps.released.outputs.previous }}
+        run: |
+          if [ -z "$PREVIOUS" ]; then
+            echo "::error::No earlier staging release to go back to: the failed candidate stays on the host. Fix forward."
+            exit 1
+          fi
+          scripts/ci/deploy-host.sh
+          echo "The deploy failed; staging is back on $PREVIOUS." >> "$GITHUB_STEP_SUMMARY"
+
+  # One real order in a phone-sized browser against what was just deployed (P8 plan, item 3). After the deploy, not
+  # inside it: a failure here marks the run red for a person to look at, but does not take staging back, since the
+  # public smoke already passed and the cause may be the order flow changing (fix forward).
+  browser:
+    needs: deploy
+    if: needs.deploy.outputs.deployed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.deploy.outputs.commit }}
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          cache-dependency-path: client/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium-headless-shell
+      - name: Order as the seeded customer
+        env:
+          STAGING_URL: ${{ vars.STAGING_URL || 'https://staging.khanha.in' }}
+          SMOKE_EMAIL: ${{ vars.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: pnpm exec playwright test -c playwright.staging.config.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-smoke
+          path: client/test-results
+          retention-days: 7
