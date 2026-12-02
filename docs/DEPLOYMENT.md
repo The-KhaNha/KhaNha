@@ -404,7 +404,9 @@ on AWS"; D5):
    image already there), migrates the staging database with `scripts/ci/deploy-migrate.sh`, deploys with
    `scripts/ci/deploy-host.sh` (`DEPLOY_ENV=staging`, `DEPLOY_DOCUMENT=khanha-staging-deploy`), runs
    `deploy-smoke.sh` against `https://staging.khanha.in` and records the release. A failure after the deploy step
-   puts the host back on the recorded release; the migration stays (fix forward).
+   puts the host back on the recorded release; the migration stays (fix forward). On the very first deploy no release
+   is recorded yet, so nothing can be restored: the run fails and the failed candidate stays on the host, to be fixed
+   forward by hand.
 3. Its `browser` job places one real order on a 360px phone as the seeded customer
    (`client/playwright.staging.config.ts`, `client/e2e-staging/`). A failure turns the run red without taking staging
    back: the public smoke already passed.

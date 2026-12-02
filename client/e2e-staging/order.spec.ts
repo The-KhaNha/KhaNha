@@ -7,14 +7,16 @@ const email = process.env.SMOKE_EMAIL;
 const password = process.env.SMOKE_PASSWORD;
 
 test('a customer places an order on a phone', async ({ page }) => {
-  test.skip(
-    !email || !password,
-    'SMOKE_EMAIL and SMOKE_PASSWORD are the seeded customer (the staging Environment)',
-  );
+  // A skip would let the browser job finish green without placing an order, so a missing secret fails it.
+  if (!email || !password) {
+    throw new Error(
+      'SMOKE_EMAIL and SMOKE_PASSWORD are the seeded customer (the staging Environment); set both.',
+    );
+  }
 
   await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email!);
-  await page.getByLabel('Password', { exact: true }).fill(password!);
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 

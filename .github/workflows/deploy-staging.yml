@@ -59,7 +59,8 @@ jobs:
       checks: read
       id-token: write
     outputs:
-      deployed: ${{ steps.go.outputs.deploy }}
+      # Also true when this commit was already deployed, so a re-run after a failed browser job still runs it.
+      deployed: ${{ steps.go.outputs.deploy || steps.released.outputs.deployed }}
       commit: ${{ steps.what.outputs.commit }}
     env:
       REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.ap-south-1.amazonaws.com
