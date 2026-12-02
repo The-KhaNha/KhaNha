@@ -16,7 +16,7 @@ interface EtaInput extends EtaSettings {
 
 /**
  * A mirror of server/src/domain/eta.ts, for the settings screen's live example only: every wait a customer sees comes
- * from the server. Held to the server by the shared cases in server/test/setup/etaCases.ts (etaRules.test.ts).
+ * from the server. Held to the server by the shared cases in server/test/setup/etaCases.json (etaRules.test.ts).
  */
 export function estimate(input: EtaInput): { low: number; high: number } {
   const units = input.lines.reduce((sum, line) => sum + line.quantity, 0);

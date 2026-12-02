@@ -1,8 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { estimate, type EtaInput } from '../../src/domain/eta';
 import { STORE_SETTING_BOUNDS as B } from '../../src/schemas/storeSettings.schema';
-import { ETA_CASES } from '../setup/etaCases';
+
+// Read, not imported: the client's test reads the same file (test/setup/etaCases.json).
+const ETA_CASES = (
+  JSON.parse(readFileSync(join(__dirname, '../setup/etaCases.json'), 'utf8')) as {
+    cases: {
+      name: string;
+      settings: Omit<EtaInput, 'lines' | 'ordersAhead'>;
+      lines: EtaInput['lines'];
+      ordersAhead: number;
+      expect: { low: number; high: number };
+    }[];
+  }
+).cases;
 
 describe('estimate: the shared case table', () => {
   it.each(ETA_CASES)('$name', ({ settings, lines, ordersAhead, expect: want }) => {

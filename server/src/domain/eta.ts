@@ -17,7 +17,7 @@ export interface EtaInput extends EtaSettings {
 /**
  * The wait for a cart (P6.1), pure: the base, plus the slowest line's extra time and a little per further unit, plus
  * the queue in batches of `parallel`; clamped to [base, max]. `high` (the estimate plus the buffer) is the promise.
- * client/src/features/manage/etaRules.ts mirrors this for the settings screen's example (test/setup/etaCases.ts).
+ * client/src/features/manage/etaRules.ts mirrors this for the settings screen's example (test/setup/etaCases.json).
  */
 export function estimate(input: EtaInput): { low: number; high: number } {
   const units = input.lines.reduce((sum, line) => sum + line.quantity, 0);

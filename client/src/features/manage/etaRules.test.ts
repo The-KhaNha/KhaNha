@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { ETA_CASES } from '../../../../server/test/setup/etaCases';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -10,6 +9,22 @@ import {
   validateEtaSetting,
   type EtaSettingKey,
 } from './etaRules';
+
+// The server's shared cases (server/test/setup/etaCases.json), read rather than imported: the container build sees
+// only client/, so a server import would fail its typecheck.
+const ETA_CASES = (
+  JSON.parse(
+    readFileSync(join(__dirname, '../../../../server/test/setup/etaCases.json'), 'utf8'),
+  ) as {
+    cases: {
+      name: string;
+      settings: Parameters<typeof estimate>[0];
+      lines: Parameters<typeof estimate>[0]['lines'];
+      ordersAhead: number;
+      expect: { low: number; high: number };
+    }[];
+  }
+).cases;
 
 // The form's bounds are the server's (and so the CHECK constraints, store-settings.test.ts): a drift fails here.
 // Read as text, not imported: the schema imports zod, which only the server package installs (CI's client job).
