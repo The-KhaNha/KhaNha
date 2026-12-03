@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../types/api';
+import { NotFoundPage } from '../../pages/NotFound';
 import { homeFor, worksAStore } from './roles';
 
 const auth = vi.hoisted(() => ({ token: null as string | null, user: null as User | null }));
@@ -31,7 +32,7 @@ function renderAt(role: User['role'] | null) {
         <Route
           path="/admin"
           element={
-            <RequireRole role="ADMIN">
+            <RequireRole role="ADMIN" fallback={<NotFoundPage />}>
               <p>admin page</p>
             </RequireRole>
           }
@@ -155,9 +156,11 @@ describe('RequireRole', () => {
     expect(screen.getByText('admin page')).toBeInTheDocument();
   });
 
-  it.each(['STAFF', 'CUSTOMER'] as const)('sends %s home', (role) => {
+  // Not a redirect home: on the admin host home is /admin again, and the two redirects loop (blank page).
+  it.each(['STAFF', 'CUSTOMER'] as const)('shows %s not-found where they are', (role) => {
     renderAt(role);
-    expect(screen.getByText('home')).toBeInTheDocument();
+    expect(screen.getByText('Page not found')).toBeInTheDocument();
+    expect(screen.queryByText('home')).toBeNull();
   });
 
   it('sends a signed-out visitor to login', () => {

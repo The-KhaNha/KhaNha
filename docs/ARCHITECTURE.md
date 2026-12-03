@@ -396,7 +396,7 @@ flowchart TD
   Which -->|"/admin"| RAd{"RequireRole role=ADMIN:<br/>token?"}
   RAd -->|"no"| ToLogin
   RAd -->|"yes"| RoleA{"user.role = ADMIN?"}
-  RoleA -->|"no"| Home
+  RoleA -->|"no"| NotFound["Not-found page, no redirect<br/>(a redirect to / loops on the admin host)"]
   RoleA -->|"yes"| AdminPage["Admin dashboard"]
   ToLogin --> LoginDone["After sign-in: roles.homeFor(role)<br/>(STAFF → /staff, ADMIN → /admin),<br/>else the ?next path if it is same-site, else /"]
 ```
