@@ -184,7 +184,8 @@ it does nothing.
 - **Replacing it** (a newer AMI or boot script, which plans ignore on a running host): from a local checkout with
   credentials, `terraform apply -replace=module.compute.aws_instance.this`, with the user's explicit approval.
 - **Its settings** are Parameter Store's `/khanha/production/*`, one variable each, written by `modules/secrets` from
-  `envs/production/main.tf`. A changed setting reaches the containers on the next deploy. Production's
+  `envs/production/main.tf`. A changed setting reaches the containers on the next deploy of a new release, or on a
+  reload (the secret's paragraph below). Production's
   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are empty, so not created, until the production Supabase project
   exists; then a one-line PR sets them in `envs/production/variables.tf`.
 
@@ -245,7 +246,11 @@ The app then reaches staging with the next green push to `dev`, or Actions → d
 The app's one secret per environment, `khanha/production/app` (and `khanha/staging/app`), is a JSON object of keys, today
 `{"SUPABASE_SECRET_KEY": "sb_secret_..."}`. Set it in the console (Secrets Manager → the secret → Retrieve secret
 value → Edit), never in Terraform or the repository: Terraform creates only the container. Until it has a value, a
-deploy fails at `render-env.sh`. A changed value reaches the containers on the next deploy.
+deploy fails at `render-env.sh`. A changed value reaches the containers on the next deploy **of a new release**:
+`deploy-production.yml` stops when the host already runs the tags it is given, so re-running it for the same tag
+changes nothing. Without a new release, reload it yourself: Systems Manager → Run Command → `khanha-deploy`, both tags
+empty, the host as the target. It re-renders the env files from the parameters and the secret and restarts the
+containers on the recorded release, returning to it if `/api/ready` never answers.
 
 ## Moving to another account
 

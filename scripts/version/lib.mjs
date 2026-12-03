@@ -56,6 +56,35 @@ export function readIntents(root) {
   }));
 }
 
+/** The one line an intent becomes in a CHANGELOG (release.mjs writes it, releasedIntents looks for it). */
+export const changelogLine = (summary) => `- ${summary.replace(/\s*\n\s*/g, ' ')}`;
+
+/**
+ * Intents whose line is already in their package's CHANGELOG: a release used them, but the release PR is squashed
+ * into main, which never held them, so a back-merge into dev keeps them. Released again they would bump twice.
+ */
+export function releasedIntents(root, intents = readIntents(root)) {
+  const logs = {};
+  const lines = (pkg) => {
+    if (!logs[pkg]) {
+      let text = '';
+      try {
+        text = readFileSync(join(root, pkg, 'CHANGELOG.md'), 'utf8');
+      } catch {
+        // No CHANGELOG yet: nothing released.
+      }
+      logs[pkg] = new Set(text.split('\n'));
+    }
+    return logs[pkg];
+  };
+  return intents.filter((intent) =>
+    Object.keys(intent.levels).some((pkg) => lines(pkg).has(changelogLine(intent.summary))),
+  );
+}
+
+export const releasedProblem = (released) =>
+  `.changes/ holds ${released.map((i) => i.name).join(', ')}, already in a CHANGELOG (a release used them and the back-merge kept them): delete them`;
+
 export function highestLevel(levels) {
   return levels.reduce((best, level) =>
     LEVELS.indexOf(level) > LEVELS.indexOf(best) ? level : best,

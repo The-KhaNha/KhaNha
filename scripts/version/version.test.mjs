@@ -154,6 +154,15 @@ describe('release.mjs', () => {
     assert.equal(planRelease(root, { allowMajor: true }).packages.client.version, '1.0.0');
   });
 
+  test('refuses an intent already in its CHANGELOG (a back-merge kept a used intent)', () => {
+    const used = join(root, change('--server', 'minor', 'New endpoint'));
+    const text = readFileSync(used, 'utf8');
+    applyRelease(root, planRelease(root), '2026-10-01');
+    writeFileSync(used, text);
+    change('--server', 'patch', 'A new fix');
+    assert.throws(() => planRelease(root), /already in a CHANGELOG.*delete them/);
+  });
+
   test('nothing to release without intents', () => {
     assert.deepEqual(planRelease(root).packages, {});
     assert.equal(existsSync(join(root, 'release.json')), false);
@@ -189,6 +198,13 @@ describe('check.mjs', () => {
     assert.deepEqual(feature(true), []);
   });
 
+  test('an intent already in a CHANGELOG fails, even with --allow-missing', () => {
+    write('server/CHANGELOG.md', '# Changelog\n\n## 0.2.0 — 2026-10-01\n\n- Shipped already\n');
+    change('--server', 'minor', 'Shipped already');
+    commit('back-merge that kept a used intent');
+    assert.match(feature(true).join(), /already in a CHANGELOG/);
+  });
+
   test('source change with an added intent passes', () => {
     write('server/src/app.ts', 'x');
     change('--server', 'patch', 'fix');
@@ -208,7 +224,7 @@ describe('check.mjs', () => {
     assert.equal(planRelease(root).intents.length, 2);
   });
 
-  test('release PR: intents left or a version not above its tag fail', () => {
+  test('release PR: intents left, nothing above its tag, or a version below its tag fail', () => {
     git('tag', 'client-v0.1.0');
     git('tag', 'server-v0.1.0');
     git('checkout', '-q', '-b', 'release/20261001', 'dev');
@@ -222,10 +238,17 @@ describe('check.mjs', () => {
     change('--client', 'patch', 'fix');
     const problems = release().join('\n');
     assert.match(problems, /still holds/);
-    assert.match(problems, /client: version 0\.1\.0 is not above/);
+    assert.match(problems, /No package is above its latest tag/);
 
+    // Only the client had an intent: the server stays at its tag, which is a valid release (server 0.8.1 alone hit this).
     applyRelease(root, planRelease(root));
-    write('server/package.json', JSON.stringify({ name: 'server', version: '0.1.1' }));
+    assert.equal(json('server/package.json').version, '0.1.0');
     assert.deepEqual(release(), []);
+
+    write('server/package.json', JSON.stringify({ name: 'server', version: '0.0.9' }));
+    assert.match(
+      release().join('\n'),
+      /server: version 0\.0\.9 is below the latest tag server-v0\.1\.0/,
+    );
   });
 });

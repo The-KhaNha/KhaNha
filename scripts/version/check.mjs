@@ -2,7 +2,7 @@
 // The version-intent CI job (pull requests only):
 //   node scripts/version/check.mjs --base origin/dev [--head-branch x] [--base-branch dev] [--allow-missing]
 // Feature or hotfix PR: package source changed ⇒ the PR adds a .changes/*.md intent (`--allow-missing` is the
-// `no-release` label). Release PR (release/* into main): .changes/ is empty and each version is above its last tag.
+// `no-release` label); no intent may already be in a CHANGELOG. Release PR (release/* into main): .changes/ is empty, no version is below its last tag and one is above.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +14,8 @@ import {
   PACKAGES,
   parseArgs,
   readIntents,
+  releasedIntents,
+  releasedProblem,
 } from './lib.mjs';
 
 const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -35,17 +37,25 @@ export function checkRelease(cwd) {
     problems.push(
       `.changes/ still holds ${left.map((i) => i.name).join(', ')}: run pnpm run release`,
     );
+  // A release bumps only the packages that had intents, so one may stay at its tag; none may go below it, and at
+  // least one must be above it (else there is nothing to tag).
+  let released = 0;
   for (const pkg of PACKAGES) {
     const version = JSON.parse(readFileSync(join(cwd, pkg, 'package.json'), 'utf8')).version;
     const tag = latestTag(cwd, pkg);
-    if (tag && compareVersions(version, tag) <= 0) {
-      problems.push(`${pkg}: version ${version} is not above the latest tag ${pkg}-v${tag}`);
-    }
+    const order = tag ? compareVersions(version, tag) : 1;
+    if (order < 0)
+      problems.push(`${pkg}: version ${version} is below the latest tag ${pkg}-v${tag}`);
+    if (order > 0) released += 1;
   }
+  if (released === 0) problems.push('No package is above its latest tag: nothing is released');
   return problems;
 }
 
 export function checkFeature(cwd, base, { allowMissing = false } = {}) {
+  // Checked on every PR into dev, back-merges included: CI checks out the merge result, which is where they pile up.
+  const released = releasedIntents(cwd);
+  if (released.length > 0) return [releasedProblem(released)];
   const rows = git(cwd, ['diff', '--name-status', '--no-renames', `${base}...HEAD`])
     .split('\n')
     .filter(Boolean)
