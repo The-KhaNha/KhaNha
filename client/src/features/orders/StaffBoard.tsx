@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { LazyGroup } from '../../components/LazyGroup';
 import { CARD_GROUP } from '../../lib/chunked';
 import { Inbox, CircleCheck, RefreshCw } from 'lucide-react';
@@ -38,6 +38,9 @@ interface StaffBoardProps {
   onSearchChange?: (text: string) => void;
   /** The board's clock (ms, once a minute) for the tickets' "Late" and "ago". */
   now?: number;
+  /** Shown with any connection problem, beside the warning and under "Unable to load orders" (the dashboard offers "Pause
+   * online orders" there). */
+  connectionAction?: ReactNode;
 }
 
 /** The ticket grid with its loading, error and empty states. Rows stretch so ticket actions align. */
@@ -60,6 +63,7 @@ export function StaffBoard({
   search = '',
   onSearchChange,
   now,
+  connectionAction,
 }: StaffBoardProps) {
   const wide = useMediaQuery(LANES_MEDIA);
   const [showDone, setShowDone] = useState(false);
@@ -90,6 +94,7 @@ export function StaffBoard({
           unreachable={error.isUnreachable}
           code={error.code}
         />
+        {connectionAction && <div className="mt-4 flex justify-center">{connectionAction}</div>}
       </div>
     );
   }
@@ -97,12 +102,15 @@ export function StaffBoard({
   const lanesView = layout === 'lanes' && wide;
   // Shown on the empty-search state too, so a failed poll is not mistaken for "no match".
   const connectionWarning = error && (
-    <p
-      role="status"
-      className="mb-4 inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700 animate-fade-in"
-    >
-      <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Connection lost — retrying…
-    </p>
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <p
+        role="status"
+        className="inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700 animate-fade-in"
+      >
+        <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Connection lost — retrying…
+      </p>
+      {connectionAction}
+    </div>
   );
 
   if (visible.length === 0 && !lanesView) {

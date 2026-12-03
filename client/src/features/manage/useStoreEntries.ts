@@ -15,7 +15,7 @@ export type BrandsRead = ReturnType<typeof useMyBrands>;
  */
 export function useStoreEntries(given?: BrandsRead) {
   const user = useAuthStore((s) => s.user);
-  const owner = !!user && (user.ownedBrands ?? []).length > 0;
+  const owner = !!user && user.ownedBrands.length > 0;
   const admin = user?.role === 'ADMIN';
   const own = useMyBrands(owner && !given);
   const brands = given ?? own;

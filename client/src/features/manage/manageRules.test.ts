@@ -261,11 +261,6 @@ describe('shellTabs (who sees Board and Manage)', () => {
     const admin = person({ role: 'ADMIN', memberships: [member('STAFF')] });
     expect(shellTabs(admin, north)).toEqual(['board']);
   });
-
-  it('a profile saved by an older client, without either list, gets no tabs instead of a crash', () => {
-    const old = { role: 'CUSTOMER' } as unknown as Parameters<typeof shellTabs>[0];
-    expect(shellTabs(old, branch)).toEqual([]);
-  });
 });
 
 describe('storeHref', () => {

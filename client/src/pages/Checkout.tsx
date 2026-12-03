@@ -29,6 +29,7 @@ import {
 import {
   selectLimits,
   selectLines,
+  selectMenuHref,
   selectStoreName,
   selectTotal,
   useCartStore,
@@ -60,6 +61,7 @@ export function CheckoutPage() {
   const lines = useCartStore(selectLines);
   const limits = useCartStore(selectLimits);
   const total = useCartStore(selectTotal);
+  const menuHref = useCartStore(selectMenuHref);
   const clear = useCartStore((s) => s.clear);
   const fix = useCartStore((s) => s.fix);
   const setAvailability = useCartStore((s) => s.setAvailability);
@@ -162,7 +164,7 @@ export function CheckoutPage() {
         title="Your cart is empty."
         description="Add a few items before checking out."
         action={
-          <ButtonLink to="/menu" size="lg">
+          <ButtonLink to={menuHref} size="lg">
             Browse Menu
           </ButtonLink>
         }

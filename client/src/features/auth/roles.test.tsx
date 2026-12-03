@@ -59,8 +59,6 @@ describe('homeFor', () => {
     expect(
       homeFor({ ...user('CUSTOMER'), ownedBrands: [{ id: 'b1', name: 'Cafe', slug: 'cafe' }] }),
     ).toBe('/staff');
-    // A profile saved before ownedBrands and memberships existed.
-    expect(homeFor({ role: 'CUSTOMER' } as User)).toBe('/');
   });
 });
 
@@ -70,7 +68,6 @@ describe('worksAStore', () => {
       true,
     );
     expect(worksAStore(user('STAFF'))).toBe(false);
-    expect(worksAStore({ role: 'CUSTOMER' } as User)).toBe(false);
   });
 });
 
@@ -81,7 +78,7 @@ describe('RequireMembership', () => {
   });
 
   function renderStaff(
-    memberships: User['memberships'] | null | undefined,
+    memberships: User['memberships'] | null,
     at = '/staff/cafe',
     role: User['role'] = 'CUSTOMER',
   ) {
@@ -128,14 +125,9 @@ describe('RequireMembership', () => {
     expect(screen.getByText('home')).toBeInTheDocument();
   });
 
-  it('opens the switcher for any signed-in account, and survives a profile saved without memberships', () => {
+  it('opens the switcher for any signed-in account', () => {
     renderStaff([], '/staff');
     expect(screen.getByText('switcher')).toBeInTheDocument();
-  });
-
-  it('sends a saved profile without memberships home from a board, without throwing', () => {
-    renderStaff(undefined);
-    expect(screen.getByText('home')).toBeInTheDocument();
   });
 
   it('lets an admin with no membership onto a board (the board sends them to Manage), a plain customer not', () => {

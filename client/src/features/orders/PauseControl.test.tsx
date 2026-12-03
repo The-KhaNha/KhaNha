@@ -91,4 +91,51 @@ describe('PauseControl', () => {
     fireEvent.click(screen.getByRole('button', { name: '15 min' }));
     await waitFor(() => expect(retry).toHaveBeenCalledOnce());
   });
+
+  it("sends the staff's message as the pause reason, and none when it is blank", async () => {
+    api.pauseStore.mockReset().mockReturnValue(new Promise<Store>(() => {}));
+    const { unmount } = render(<Harness initial={open} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
+    expect(screen.getByLabelText(/Message for customers/)).toHaveValue('');
+    fireEvent.change(screen.getByLabelText(/Message for customers/), {
+      target: { value: '  Back soon ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '30 min' }));
+    expect(api.pauseStore).toHaveBeenLastCalledWith('s1', { minutes: 30, reason: 'Back soon' });
+    unmount();
+    render(<Harness initial={open} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
+    fireEvent.click(screen.getByRole('button', { name: '15 min' }));
+    expect(api.pauseStore).toHaveBeenLastCalledWith('s1', { minutes: 15 });
+  });
+
+  it('caps the message at the server bound', () => {
+    render(<Harness initial={open} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
+    expect(screen.getByLabelText(/Message for customers/)).toHaveAttribute('maxLength', '120');
+  });
+
+  describe('outage', () => {
+    it('pauses with the preset, editable message even when the store never loaded', async () => {
+      api.pauseStore.mockReset().mockResolvedValue(open);
+      render(<PauseControl outage storeId="s1" loadFailed mutate={() => {}} />);
+      expect(screen.queryByText(/pausing is unavailable/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Pause online orders' }));
+      const field = screen.getByLabelText(/Message for customers/);
+      expect(field).toHaveValue('Taking orders in person only for now');
+      fireEvent.change(field, { target: { value: 'Power cut, cash only' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+      await waitFor(() =>
+        expect(api.pauseStore).toHaveBeenCalledWith('s1', { reason: 'Power cut, cash only' }),
+      );
+    });
+
+    it("shows the pause's own error when it fails too", async () => {
+      api.pauseStore.mockReset().mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'offline'));
+      render(<PauseControl outage storeId="s1" mutate={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Pause online orders' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('No connection');
+    });
+  });
 });

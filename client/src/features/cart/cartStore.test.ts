@@ -7,6 +7,7 @@ import {
   selectCount,
   selectLimits,
   selectLines,
+  selectMenuHref,
   selectQuantityOf,
   selectStoreName,
   selectTotal,
@@ -197,6 +198,12 @@ describe('selectors', () => {
     useCartStore.getState().add(menuItem({ id: 'b', price: 90 }), 3, cafe);
     expect(selectCount(useCartStore.getState())).toBe(5);
     expect(selectTotal(useCartStore.getState())).toBe(120 * 2 + 90 * 3);
+  });
+
+  it('selectMenuHref goes to the store menu of the cart, and to the store list when it is empty', () => {
+    expect(selectMenuHref(useCartStore.getState())).toBe('/');
+    useCartStore.getState().add(menuItem(), 1, { ...cafe, slug: 'bakery' });
+    expect(selectMenuHref(useCartStore.getState())).toBe('/s/bakery/menu');
   });
 
   it('selectQuantityOf is 0 for a line that is not in the cart', () => {

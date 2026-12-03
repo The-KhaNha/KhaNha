@@ -38,6 +38,8 @@ export const LIMITS = {
     descriptionMax: 300,
     areaMax: 60,
     addressMax: 200,
+    // What staff tell customers when they pause (P6 follow-up), as stores.pause_reason's CHECK.
+    pauseReasonMax: 120,
   },
 } as const;
 

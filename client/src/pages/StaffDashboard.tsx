@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { RefreshCw } from 'lucide-react';
 import { buttonClasses } from '../components/Button';
 import { PageBoundary } from '../components/PageBoundary';
 import type { Order, OrderStatus } from '../types/api';
@@ -16,6 +17,7 @@ import {
 import { StaffBoard } from '../features/orders/StaffBoard';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { StaffFilters } from '../features/orders/StaffFilters';
+import { StaffOrderCardSkeleton } from '../features/orders/StaffOrderCard';
 import { StaffHeader } from '../features/orders/StaffHeader';
 import { useOrders } from '../features/orders/useOrders';
 import { useOrderAlert } from '../features/orders/useOrderAlert';
@@ -71,19 +73,22 @@ const COMMAND_FOR: Partial<Record<OrderStatus, OrderCommand>> = {
 export function StaffDashboardPage() {
   const { storeSlug = '' } = useParams();
   const membership = useAuthStore((s) =>
-    (s.user?.memberships ?? []).find((m) => m.storeSlug === storeSlug),
+    s.user?.memberships.find((m) => m.storeSlug === storeSlug),
   );
   // A brand owner works any branch with no membership (orders.view, orders.transition, stock.update).
-  const isOwner = useAuthStore((s) => (s.user?.ownedBrands ?? []).length > 0);
+  const isOwner = useAuthStore((s) => (s.user?.ownedBrands.length ?? 0) > 0);
   const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
   // Resolved even with a membership: the server gives OWNER precedence for stock.update over a STAFF row's switch.
   const brands = useMyBrands(isOwner);
   const branch = ownedBranch(brands.data, storeSlug);
   const storeId = membership?.storeId ?? branch?.id;
   const maySeeStock = branch !== null || canSeeStock(membership);
-  const { polling, features } = useConfig();
-  // Store-aware: a flag limited to some stores is read for this one (the site-wide value stands in while it loads).
-  const storeFeatures = useStoreFeatures(storeId, features);
+  const { polling } = useConfig();
+  // Store-aware: a flag limited to some stores is read for this one. Never the site-wide value in its place: with no
+  // answer and no saved copy the board waits (below) rather than show flags this store may not have.
+  const settings = useStoreFeatures(storeId, polling.staffBoardMs);
+  const storeFeatures = settings.features ?? {};
+  const waitingForSettings = storeId !== undefined && settings.features === null;
   const pickupChecked = storeFeatures.pickup_qr === true;
   const [verifying, setVerifying] = useState<Order | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -240,6 +245,17 @@ export function StaffDashboardPage() {
       />
     );
 
+  // "Pause online orders" for when the board cannot reach the server: its own message, preset for an outage.
+  const outagePause = (id: string) => (
+    <PauseControl
+      outage
+      storeId={id}
+      store={store ?? undefined}
+      mutate={mutateStore}
+      onRetry={retryStore}
+    />
+  );
+
   return (
     <div className="min-h-dvh">
       <StaffHeader
@@ -288,7 +304,40 @@ export function StaffDashboardPage() {
       </StaffHeader>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        {stockView && storeId ? (
+        {settings.usingSaved && (
+          <p
+            role="status"
+            className="mb-4 inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700"
+          >
+            <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Using saved café settings
+            — reconnecting
+          </p>
+        )}
+        {waitingForSettings && storeId ? (
+          settings.failed ? (
+            <div className="mx-auto max-w-md space-y-4">
+              <ErrorState
+                title="Can't load this café's settings — retrying"
+                message={settings.failed.message}
+                onRetry={settings.retry}
+                retryLabel="Retry"
+                unreachable={settings.failed.isUnreachable}
+                code={settings.failed.code}
+              />
+              {outagePause(storeId)}
+            </div>
+          ) : (
+            <div
+              className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+              aria-busy
+              aria-label="Loading café settings"
+            >
+              {Array.from({ length: 3 }, (_, i) => (
+                <StaffOrderCardSkeleton key={i} />
+              ))}
+            </div>
+          )
+        ) : stockView && storeId ? (
           <div className="mx-auto max-w-2xl">
             <StockList store={{ id: storeId, slug: storeSlug }} />
           </div>
@@ -312,6 +361,7 @@ export function StaffDashboardPage() {
             search={search}
             onSearchChange={setSearch}
             now={minute}
+            connectionAction={storeId ? outagePause(storeId) : undefined}
           />
         )}
       </main>

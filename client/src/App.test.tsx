@@ -130,35 +130,15 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('shell by route', () => {
   it('the customer tabs show on customer screens and never on the operator ones', () => {
-    for (const path of [
-      '/',
-      '/s/cafe',
-      '/s/cafe/menu',
-      '/menu',
-      '/orders',
-      '/orders/o1',
-      '/profile',
-    ])
+    for (const path of ['/', '/s/cafe', '/s/cafe/menu', '/orders', '/orders/o1', '/profile'])
       expect(getShellConfig(path).bottomNav, path).toBe(true);
-    for (const path of ['/admin', '/staff', '/manage', '/manage/a/hours'])
+    for (const path of ['/admin', '/staff', '/staff/a/manage/hours'])
       expect(getShellConfig(path).bottomNav, path).toBe(false);
   });
-});
 
-describe('the old /manage bookmarks', () => {
-  beforeEach(() => {
-    window.scrollTo = vi.fn() as typeof window.scrollTo;
-  });
-
-  it('land on the same tab under the staff shell, query kept (signed out, sign-in carries it as next)', () => {
-    render(<App />);
-    go('/manage/cafe/hours?week=2#mon');
-    const next = () => new URLSearchParams(window.location.search).get('next');
-    expect(window.location.pathname).toBe('/login');
-    expect(next()).toBe('/staff/cafe/manage/hours?week=2');
-    go('/manage/cafe');
-    expect(next()).toBe('/staff/cafe/manage');
-    go('/manage');
-    expect(next()).toBe('/staff');
+  it('has no shell for the retired /menu and /manage paths, and the cart goes back to the store list', () => {
+    expect(getShellConfig('/cart').topBar?.backTo).toBe('/');
+    for (const path of ['/menu', '/manage', '/manage/cafe/hours'])
+      expect(getShellConfig(path).title, path).toBe(getShellConfig('/nowhere').title);
   });
 });

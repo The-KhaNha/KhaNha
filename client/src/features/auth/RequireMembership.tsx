@@ -19,11 +19,10 @@ export function RequireMembership({ children }: { children: ReactNode }) {
     return <Navigate to={`/login?next=${next}`} replace />;
   }
   // The switcher (no `:storeSlug`) opens for any signed-in account: with no store it says how to join one.
-  // `memberships` may be missing from a profile saved by an older client.
   const allowed =
     !storeSlug ||
-    (user?.memberships ?? []).some((m) => m.storeSlug === storeSlug) ||
-    (user?.ownedBrands ?? []).length > 0 ||
+    user?.memberships.some((m) => m.storeSlug === storeSlug) ||
+    (user?.ownedBrands.length ?? 0) > 0 ||
     // An admin has no board: the board page sends them on to Manage (support: pause, audit).
     user?.role === 'ADMIN';
   if (!allowed) return <Navigate to="/" replace />;

@@ -305,21 +305,3 @@ test('the owner opens a branch, gives it an address and publishes it', async ({ 
   await goLive.getByRole('button', { name: 'Publish' }).click();
   await expect(page.getByText('Customers can find it and order.')).toBeVisible();
 });
-
-test('an old /manage bookmark lands on the staff shell, tail and query kept', async ({ page }) => {
-  await mockApi(page);
-  await signIn(page, 'CUSTOMER', 'PLACED', {
-    memberships: [
-      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
-    ],
-  });
-  await page.goto('/manage/cafe/hours?x=1');
-  await expect(page).toHaveURL(/\/staff\/cafe\/manage\/hours\?x=1$/);
-  await expect(page.getByRole('navigation', { name: 'Manage' })).toBeVisible();
-  // A manager's shell offers both pages of the store.
-  await expect(
-    page.getByRole('navigation', { name: 'Staff' }).getByRole('link', { name: 'Board' }),
-  ).toBeVisible();
-  await page.goto('/manage');
-  await expect(page).toHaveURL(/\/staff\/cafe$/);
-});

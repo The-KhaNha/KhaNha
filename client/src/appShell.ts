@@ -52,17 +52,12 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       width: 'wide',
     },
   },
-  // Only a redirect (MenuRedirect); it keeps the menu shell while the store list loads.
-  {
-    pattern: '/menu',
-    config: { ...column, title: 'Menu', topBar: { title: 'Menu', backTo: '/' }, width: 'wide' },
-  },
   {
     pattern: '/cart',
     config: {
       ...column,
       title: 'Your cart',
-      topBar: { title: 'Your cart', backTo: '/menu' },
+      topBar: { title: 'Your cart', backTo: '/' },
       cartButton: false,
     },
   },
@@ -112,9 +107,8 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       bottomNav: false,
     },
   },
-  // The management area: the owner's and managers' pages, with no customer tabs or cart. The two old `/manage` paths
-  // only redirect, but keep the same shell for that one render.
-  ...['/staff/:storeSlug/manage/*', '/manage', '/manage/:storeSlug/*'].map((pattern) => ({
+  // The management area: the owner's and managers' pages, with no customer tabs or cart.
+  ...['/staff/:storeSlug/manage/*'].map((pattern) => ({
     pattern,
     config: {
       ...column,

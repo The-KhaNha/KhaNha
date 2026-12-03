@@ -20,7 +20,7 @@ vi.mock('../services/auth', () => ({
  */
 const STORAGE_KEYS: Record<
   string,
-  { scope: 'public' | 'device' | 'session' | 'user-typed'; why: string }
+  { scope: 'public' | 'device' | 'session' | 'user-typed' | 'user-data'; why: string }
 > = {
   fp_auth: {
     scope: 'session',
@@ -50,6 +50,10 @@ const STORAGE_KEYS: Record<
     scope: 'device',
     why: "the opaque id of this device's push subscription, kept to delete it when push is turned off",
   },
+  fp_store_features: {
+    scope: 'user-data',
+    why: "the last good per-caller café feature flags (localStorage), the staff board's fallback; cleared on sign-in and sign-out",
+  },
   fp_register: {
     scope: 'user-typed',
     why: 'sign-up name, email, phone; cleared on sign-in and sign-out',
@@ -75,6 +79,7 @@ describe('browser storage keys', () => {
   describe('user-typed keys are gone once a session ends, even if their page never loaded', () => {
     beforeEach(() => {
       sessionStorage.clear();
+      localStorage.clear();
       vi.resetModules();
     });
 
@@ -88,6 +93,11 @@ describe('browser storage keys', () => {
           JSON.stringify({ state: { name: 'Alice Private' }, version: 1 }),
         );
       }
+      const userData = Object.keys(STORAGE_KEYS).filter(
+        (k) => STORAGE_KEYS[k]?.scope === 'user-data',
+      );
+      for (const key of userData)
+        localStorage.setItem(key, JSON.stringify({ s1: { pickup_qr: true } }));
       // Only the always-loaded auth store: no page, no checkout chunk.
       const { useAuthStore } = await import('../features/auth/authStore');
       useAuthStore.setState({
@@ -108,6 +118,7 @@ describe('browser storage keys', () => {
       for (const key of userTyped) {
         expect(sessionStorage.getItem(key) ?? '', key).not.toContain('Alice Private');
       }
+      for (const key of userData) expect(localStorage.getItem(key), key).toBeNull();
     });
   });
 });

@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { typedText } from './common';
+import { LIMITS } from './limits';
 
 /** The longest pause by minutes: 12 hours. A longer one names its end (`until`) or lasts until someone resumes. */
 export const PAUSE_MINUTES_MAX = 720;
-export const PAUSE_REASON_MAX = 120;
+export const PAUSE_REASON_MAX = LIMITS.store.pauseReasonMax;
 
 // Neither `minutes` nor `until`: paused until someone resumes.
 export const pauseStoreSchema = z
