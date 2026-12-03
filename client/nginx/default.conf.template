@@ -49,6 +49,13 @@ server {
         try_files $uri =404;
     }
 
+    # The push worker (P6.3): revalidated on every load so a fix reaches phones at once; it caches nothing itself.
+    location = /sw.js {
+        include /etc/nginx/conf.d/snippets/security.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
+    }
+
     # nginx's MIME table predates web manifests (it answers application/octet-stream).
     location = /manifest.webmanifest {
         include /etc/nginx/conf.d/snippets/security.conf;

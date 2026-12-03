@@ -2,6 +2,7 @@
   "minClientVersion": "0.0.0",
   "features": {
     "modifiers": false,
+    "notifications_push": false,
     "pickup_qr": false
   },
   "payment": null,
@@ -23,6 +24,7 @@
   "clientErrors": {
     "samplePercent": 100
   },
+  "push": null,
   "validation": {
     "nameMin": 2,
     "nameMax": 60,

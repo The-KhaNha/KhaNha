@@ -311,125 +311,30 @@ and recovering. The visual gate; `docs/COMPONENTS.md`. Intent: `--client minor`.
 
 ### PR 08 — Notifications: the rows, the audiences, the templates (P6.3)
 
-- [ ] Merged
-
-`/before-write`: schema-guard, expected NEW TABLE (`notifications`); reuse-scout, expected EXTEND (`jobs/notify.ts`,
-the queue wrappers). The main agent builds it: it decides who is told what about whose order.
-
-Migration `<ts>_notifications.sql`: the roadmap's `notifications` table (`unique (event_id, user_id)`), an index
-on `(user_id, created_at desc)`, a 30-day purge; `q_notifications` also subscribes to `refund.processed`; a
-wrapper `queue_send_delayed(p_queue, p_message, p_delay_seconds)`; and `create_notification(…) returns boolean`,
-the only writer of a notification row: it inserts the row, and a repeat (the unique key) inserts nothing and
-returns false.
-
-Server:
-
-- `notifications/templates.ts`: one typed template per event and audience (a title, a body, where a tap leads),
-  ready for another language;
-- `jobs/notify.ts`, replacing the log-only handler: event → audience and template → quiet rules (older than ten
-  minutes, or the order has moved on: no "ready" for a collected order) → the row, written through
-  `create_notification` (PR 09 adds the queued pushes to it). On `order.ready` it also queues
-  a delayed `pickup.reminder` for ten minutes before the pickup deadline, which fires only if the order is still
-  `READY`;
-
-  | Event                       | Customer                                  | Store members                    |
-  | --------------------------- | ----------------------------------------- | -------------------------------- |
-  | `order.awaiting_acceptance` | "Waiting for the café to confirm"         | "Accept order A-017 (5:00 left)" |
-  | `order.placed`              | "Order confirmed"                         | –                                |
-  | `order.rejected`            | "Couldn't be made; refund on its way"     | –                                |
-  | `order.cancelled`           | when the store cancelled it               | –                                |
-  | `order.sla_breached`        | "Running late. Cancel for a full refund?" | –                                |
-  | `order.ready`               | "A-017 is ready at the counter"           | –                                |
-  | `pickup.reminder`           | "Collect A-017 in the next 10 minutes"    | –                                |
-  | `order.expired`             | "Not collected; the café has been paid"   | –                                |
-  | `refund.processed`          | "₹200 refunded"                           | –                                |
-
-- `GET /api/me/notifications?cursor` and `POST /api/me/notifications/read`, the caller's own rows only, never
-  cached.
-
-Tests: an event handled twice makes one row; a stale event makes none; "ready" after collection makes none; the
-reminder is skipped once collected; another user's rows are never returned; a store member of another store gets
-nothing.
-
-Docs: `docs/JOBS.md`, `docs/API.md`, `docs/SCHEMA.md`, `docs/ARCHITECTURE.md` (the notification flow).
-Intent: `--server minor`.
+- [x] Merged (with PRs 09–10, as P6 PR 3). `notifications`, `create_notification`, the templates and quiet rules in
+      `domain/notifications.ts`, the inbox routes. Built on today's events only (placed, ready, cancelled; the store's
+      "new order" rides `order.placed` until acceptance exists); the reminder, refunds, rejection, the SLA and expiry
+      are written into the [P5 plan](P5_PAYMENTS.md) for the PRs that emit them. Owned by
+      [JOBS.md](../docs/JOBS.md), [API.md](../docs/API.md) and [SCHEMA.md](../docs/SCHEMA.md).
 
 ### PR 09 — Web Push: subscriptions and sending (P6.3)
 
-- [ ] Merged
-
-`/before-write`: reuse-scout, expected EXTEND (the `integrations/` port layout). One new server dependency,
-`web-push` (VAPID signing and payload encryption are not a few lines), checked on the arm64 Alpine image by the
-`images` job.
-
-Migration `<ts>_push_subscriptions.sql`: the roadmap's table (`endpoint` unique, `revoked_at`); the
-`notifications_push` flag row; `create_notification` (PR 08) re-created: besides inserting the row it now sends,
-in the same transaction, one `push.send` message (`{ notificationId, subscriptionId }`) to `q_notifications` for
-each of the user's live subscriptions when the template is a pushed one; a repeat (the unique key) still inserts
-nothing and sends nothing.
-
-Server:
-
-- `integrations/push/`: `port.ts` (`PushSender.send(subscription, payload)` → sent, gone or retryable),
-  `webpush.ts`, `fake.ts` (records what it was asked to send, for tests), `index.ts`;
-- `utils/env.ts`: the three VAPID variables, all or none; with none, push is off and the rest of P6 works;
-- `POST /api/me/push-subscriptions` (upsert by endpoint, re-binding an endpoint to the caller) and
-  `DELETE /api/me/push-subscriptions/:id`; `ConfigDto.push: { publicKey } | null`;
-- **Where a push may go.** The route accepts only an `https` endpoint whose host is on an allowlist of push
-  services, a platform constant with its test (`fcm.googleapis.com`, `updates.push.services.mozilla.com`,
-  `*.notify.windows.com`, `*.push.apple.com`); anything else is 400 and is never stored. The sender checks the
-  allowlist again before each send and never follows a redirect, so a stored endpoint cannot be pointed at an
-  internal address, and the push service's status is not reported back to the user who subscribed;
-- the handler for `push.send` first confirms the subscription still belongs to the notification's user and is not
-  revoked; on a mismatch it sends nothing and the message is done (the check is made immediately before the send; what
-  remains is in Risks). Before every send, including each retry, it also applies the same quiet rules as the event's
-  handler (older than ten minutes, or overtaken by the order's state) and sends nothing when one holds; the message is
-  then done. Otherwise it sends that one push. Each subscription is retried, revoked (404 or 410) or dead-lettered on
-  its own, so a failure on one never repeats or loses another. A send whose result is unknown (a timeout) is retried:
-  the notification's `tag` is its id, and the push's `Topic` is that id without its hyphens (32 characters, inside RFC
-  8030's limit of 32 from the URL-safe Base64 alphabet), so a duplicate replaces the first on the device instead of
-  stacking. The payload is the title, the body and a path, never a phone number or a pickup code.
-
-Tests: one queued push per subscription per event however often the event arrives; one subscription failing retryably is
-retried alone while the other's push is sent once; an endpoint over `http`, on an unlisted host, or on a loopback or
-private address is refused; a redirect is not followed; a gone endpoint is revoked and not tried again; a subscription
-posted by one user and then by another belongs to the second; a push queued for one user is not sent after its endpoint
-is re-bound to another user; a "ready" push queued before its order is collected is not sent when the job runs after
-the collection; the `Topic` is 32 URL-safe characters; no push when the flag is off or the keys are missing; the
-payload's fields.
-
-Docs: `docs/API.md`, `docs/CONFIGURATION.md` (it lists the push-service allowlist), `docs/DEPLOYMENT.md`
-(generating the keys), `docs/JOBS.md`,
-`docs/LOGGING.md`. Intent: `--server minor`.
+- [x] Merged (as P6 PR 3). `push_subscriptions`, the `web-push` adapter behind `integrations/push/`, the push-service
+      allowlist, per-subscription `push.send` messages checked again before every send. Owned by
+      [CONFIGURATION.md](../docs/CONFIGURATION.md), [DEPLOYMENT.md](../docs/DEPLOYMENT.md) and
+      [JOBS.md](../docs/JOBS.md).
 
 ### PR 10 — Client: the service worker, the ask, the inbox (P6.3)
 
-- [ ] Merged
-
-An implementer builds it.
-
-- `client/public/sw.js`, hand-written: `push` shows the notification, `notificationclick` focuses an open tab on
-  the path or opens one. No `fetch` handler, no cache. nginx serves it uncached, and the CSP gains
-  `worker-src 'self'`.
-- `features/notifications/`: `usePush` (supported, permission, subscribe, unsubscribe; the worker is registered
-  only when a user opts in), the ask card ("Get a ping when it's ready?") on the order page after a first paid
-  order, and its staff twin in the board's header ("Alert me to orders that need accepting"). A refusal is
-  remembered per device and not asked again; on iOS outside the home screen the card says how to add the app.
-- Profile gains **Notifications**: the switch for this device, and the inbox (`/notifications`, the user's rows,
-  newest first, read on open, `EmptyState` when there are none).
-
-Tests: the hook's states with a mocked `PushManager`; `e2e/notifications.spec.ts` with the permission granted: the
-subscription is posted once; a test that fails if `sw.js` gains a `fetch` listener or a cache call. The visual
-gate; `perf-auditor` (nothing of this in the initial bundle beyond the ask card's trigger).
-
-Docs: `docs/FRONTEND_STRUCTURE.md`, `docs/COMPONENTS.md`, `.claude/rules/frontend.md` §2c (the worker caches
-nothing) and §9 (no new host). Intent: `--client minor`.
+- [x] Merged (as P6 PR 3). `public/sw.js` (no `fetch`, no cache), `usePush`, `PushAsk`, `PushSwitch`, the
+      `/notifications` inbox; signing out drops the device's push. Owned by [COMPONENTS.md](../docs/COMPONENTS.md)
+      and [FRONTEND_STRUCTURE.md](../docs/FRONTEND_STRUCTURE.md).
 
 ### PR 11 — Staff commands, the order detail, the phone (P6.4)
 
 - [ ] Merged
 
-Carried over from P6 PR 2: the board reads `pickup_qr` from `GET /api/config`, which evaluates flags without a store,
+Carried over from P6 PRs 2 and 3: the board reads `pickup_qr` (and the push ask reads `notifications_push`) from `GET /api/config`, which evaluates flags without a store,
 so a flag limited to some stores never turns the code check on. Give the board a store-aware reading of it here.
 
 Skills: `/new-endpoint`, `agent-skills:api-and-interface-design`. The main agent builds it: it changes who may

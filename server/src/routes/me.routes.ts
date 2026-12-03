@@ -1,8 +1,14 @@
 import { Router } from 'express';
+import * as notification from '../controllers/notification.controller';
 import * as team from '../controllers/team.controller';
 import { requireAuth } from '../middleware/auth';
 import { inviteAcceptLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
+import {
+  listNotificationsSchema,
+  pushSubscriptionParamsSchema,
+  pushSubscriptionSchema,
+} from '../schemas/notification.schema';
 import { acceptInviteSchema } from '../schemas/team.schema';
 
 export const meRouter = Router();
@@ -22,4 +28,25 @@ meRouter.post(
   inviteAcceptLimiter,
   validate(acceptInviteSchema),
   team.acceptOwnerInvite,
+);
+
+// Notifications (P6.3): the caller's own rows and devices, never cached (app.ts sends no-cache on every /api).
+meRouter.get(
+  '/notifications',
+  requireAuth,
+  validate(listNotificationsSchema, 'query'),
+  notification.listNotifications,
+);
+meRouter.post('/notifications/read', requireAuth, notification.markNotificationsRead);
+meRouter.post(
+  '/push-subscriptions',
+  requireAuth,
+  validate(pushSubscriptionSchema),
+  notification.savePushSubscription,
+);
+meRouter.delete(
+  '/push-subscriptions/:id',
+  requireAuth,
+  validate(pushSubscriptionParamsSchema, 'params'),
+  notification.deletePushSubscription,
 );

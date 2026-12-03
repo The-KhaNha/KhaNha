@@ -42,6 +42,14 @@ const STORAGE_KEYS: Record<
     scope: 'user-typed',
     why: 'checkout name, phone, note and key; cleared on sign-in and sign-out',
   },
+  fp_push_dismissed: {
+    scope: 'device',
+    why: 'a flag: this device said "not now" to the notification ask; no personal data',
+  },
+  fp_push_subscription: {
+    scope: 'device',
+    why: "the opaque id of this device's push subscription, kept to delete it when push is turned off",
+  },
   fp_register: {
     scope: 'user-typed',
     why: 'sign-up name, email, phone; cleared on sign-in and sign-out',

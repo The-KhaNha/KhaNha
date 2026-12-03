@@ -47,6 +47,26 @@ export async function listTeam(
   return { members: members.map(toMemberDto), invites: invites.map(toInviteDto) };
 }
 
+/** Everyone who works the store: its members and its brand's owner (notifications, P6.3). Ids only, each once. */
+export async function storePeopleIds(storeId: string): Promise<string[]> {
+  const [{ data: members }, { data: store }] = await Promise.all([
+    supabaseAdmin
+      .from('store_memberships')
+      .select('user_id')
+      .eq('store_id', storeId)
+      .throwOnError(),
+    supabaseAdmin
+      .from('stores')
+      .select('brand:brands!stores_brand_id_fkey!inner (owner_id)')
+      .eq('id', storeId)
+      .maybeSingle()
+      .throwOnError(),
+  ]);
+  const ids = members.map((row) => row.user_id);
+  if (store?.brand.owner_id) ids.push(store.brand.owner_id);
+  return [...new Set(ids)];
+}
+
 /**
  * A new invite and its token, which is returned here once and never again. `canManageManagers` is the caller's
  * standing for `team.manageManagers`, which inviting a MANAGER needs.

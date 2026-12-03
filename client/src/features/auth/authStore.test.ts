@@ -36,6 +36,8 @@ vi.mock('../../services/auth', () => ({
   signOut: () => signOut(),
   register: vi.fn(),
 }));
+const forgetDevicePush = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('../notifications/notificationRules', () => ({ forgetDevicePush }));
 vi.mock('../../services/api', () => ({
   ApiError: class ApiError extends Error {},
   loadSupabase: async () => (await import('../../lib/supabase')).getSupabase(),
@@ -236,6 +238,26 @@ describe('authStore.removeMembership', () => {
     useAuthStore.setState({ user: null, token: null });
     useAuthStore.getState().removeMembership('s1');
     expect(useAuthStore.getState().user).toBeNull();
+  });
+});
+
+describe('authStore: sign-out ends push on this device', () => {
+  // A shared phone must not keep showing the previous person's orders (P6.3).
+  it.each(['logout', 'clearSession'] as const)('%s drops the device push subscription', (end) => {
+    forgetDevicePush.mockClear();
+    useAuthStore.setState({ user: me, token: 'tok' });
+    useAuthStore.getState()[end]();
+    expect(forgetDevicePush).toHaveBeenCalledTimes(1);
+  });
+
+  it('a sign-out seen by supabase-js (a revoked session) drops it too, and a sign-in does not', () => {
+    forgetDevicePush.mockClear();
+    useAuthStore.setState({ user: null, token: null });
+    useAuthStore.setState({ user: me, token: 'tok' });
+    expect(forgetDevicePush).not.toHaveBeenCalled();
+    // What watchAuth's onAuthStateChange does when the session is gone.
+    useAuthStore.setState({ user: null, token: null });
+    expect(forgetDevicePush).toHaveBeenCalledTimes(1);
   });
 });
 

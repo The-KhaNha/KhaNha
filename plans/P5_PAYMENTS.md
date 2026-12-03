@@ -520,6 +520,11 @@ balances.
 
 Docs: `docs/PAYMENTS.md`, `docs/JOBS.md`, `docs/API.md` (the DTO). Intent: `--server minor`.
 
+**P6 went first (3 December 2026):** notifications exist (P6 PR 3, `20261203044412_notifications.sql`,
+`domain/notifications.ts`). Here: `insert into event_subscriptions ('refund.processed', 'q_notifications')` and a
+customer template for `refund.processed` ("₹200 refunded", pushed) in `domain/notifications.ts`, with its case in
+`notifications.test.ts`.
+
 ### PR 12 — Client: checkout v2 (P5.3)
 
 - [ ] Merged
@@ -584,6 +589,12 @@ refunds in full and returns the stock; a repeat of either is 200 with no event; 
 
 Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`. Intent: `--server minor`.
 
+**P6 went first (3 December 2026):** the store's "new order" notification (`order.new` in
+`domain/notifications.ts`) is raised by `order.placed`, the only event a new order has today. Here it moves to
+`order.awaiting_acceptance` ("Accept order A-017 (5:00 left)", `while: ['AWAITING_ACCEPTANCE']`), the customer gains
+"Waiting for the café to confirm" on the same event, and `order.rejected` gets "Couldn't be made; refund on its way";
+each with its case in `notifications.test.ts`.
+
 ### PR 15 — Client: acceptance on the board and the order page (P5.5)
 
 - [ ] Merged
@@ -627,6 +638,10 @@ keeps a fee posts nothing to the ledger; a store's cancel is always 100%; anothe
 
 Docs: `docs/API.md`, `docs/PAYMENTS.md` (the fee's postings), `docs/PERMISSIONS.md`. Intent: `--server minor`.
 
+**P6 went first (3 December 2026):** the customer's "cancelled" notification already skips a cancel the
+customer made themselves (`notByRecipient` in `domain/notifications.ts`); this PR's route makes that case real, so
+`notifications.test.ts` can cancel through it instead of rewriting the event's actor.
+
 ### PR 17 — Client: the policy editor, and cancel on the order page (P5.8)
 
 - [ ] Merged
@@ -663,6 +678,12 @@ calls `update_order_status`. This PR re-creates it from that body, adding `ready
 return values (`COLLECTED`, `REPEATED`, `WRONG_CODE`, `LOCKED`) and `pickup.test.ts` green. `verifyPickup`
 (`pickup.service.ts`) finds an `EXPIRED` order for 24 hours by `updated_at`, which a wrong code also moves: measure it
 from the expiry time this PR records instead.
+
+Notifications (P6 PR 3 built the rest): templates for `order.sla_breached` ("Running late. Cancel for a full
+refund?") and `order.expired` ("Not collected; the café has been paid"), and the pickup reminder: on `order.ready`
+the notify handler queues a delayed `pickup.reminder` for ten minutes before `pickup_deadline` (a
+`queue_send_delayed(p_queue, p_message, p_delay_seconds)` wrapper beside `queue_send`), which notifies only if the
+order is still `READY`. Its cases go in `notifications.test.ts`.
 
 Server: a customer's cancel after a breach is allowed and 100% whatever the policy says; the order DTO gains
 `promisedReadyAt`, `slaBreachedAt`, `readyAt`, `pickupDeadline`. `estimatedReadyAt` stays and equals the promise.

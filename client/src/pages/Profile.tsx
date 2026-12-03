@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  Bell,
   ChevronRight,
   LayoutDashboard,
   LogOut,
@@ -25,6 +26,7 @@ import { initialOf } from '../lib/format';
 import { hrefFor } from '../lib/hosts';
 import { runtimeEnv } from '../lib/runtimeEnv';
 import { APP_TITLE } from '../config/app';
+import { PushSwitch } from '../features/notifications/PushSwitch';
 
 export function ProfilePage() {
   const user = useAuthStore(selectUser);
@@ -105,6 +107,13 @@ export function ProfilePage() {
           icon={<ReceiptText className="h-5 w-5" aria-hidden />}
           label="Order history"
         />
+        <ProfileRow
+          to="/notifications"
+          icon={<Bell className="h-5 w-5" aria-hidden />}
+          label="Notifications"
+          className="border-t border-line/70"
+        />
+        <PushSwitch />
         {worksAStore(user) && (
           <ProfileRow
             to={hrefFor('/staff', window.location, runtimeEnv.hosts)}

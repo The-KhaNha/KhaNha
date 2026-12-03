@@ -812,6 +812,61 @@ export type Database = {
           },
         ];
       };
+      notifications: {
+        Row: {
+          body: string;
+          created_at: string;
+          data: NonNullable<Json>;
+          event_id: string;
+          id: string;
+          read_at: string | null;
+          store_id: string | null;
+          title: string;
+          type: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body: string;
+          created_at?: string;
+          data?: NonNullable<Json>;
+          event_id: string;
+          id?: string;
+          read_at?: string | null;
+          store_id?: string | null;
+          title: string;
+          type: string;
+          user_id: string;
+        };
+        Update: {
+          body?: string;
+          created_at?: string;
+          data?: NonNullable<Json>;
+          event_id?: string;
+          id?: string;
+          read_at?: string | null;
+          store_id?: string | null;
+          title?: string;
+          type?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'notifications_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'notifications_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       order_item_modifiers: {
         Row: {
           group_name: string;
@@ -1101,6 +1156,51 @@ export type Database = {
           role?: Database['public']['Enums']['user_role'];
         };
         Relationships: [];
+      };
+      push_subscriptions: {
+        Row: {
+          auth: string;
+          created_at: string;
+          endpoint: string;
+          id: string;
+          last_seen_at: string;
+          p256dh: string;
+          revoked_at: string | null;
+          user_agent: string | null;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          auth: string;
+          created_at?: string;
+          endpoint: string;
+          id?: string;
+          last_seen_at?: string;
+          p256dh: string;
+          revoked_at?: string | null;
+          user_agent?: string | null;
+          user_id: string;
+        };
+        Update: {
+          auth?: string;
+          created_at?: string;
+          endpoint?: string;
+          id?: string;
+          last_seen_at?: string;
+          p256dh?: string;
+          revoked_at?: string | null;
+          user_agent?: string | null;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'push_subscriptions_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       session_activity: {
         Row: {
@@ -1784,6 +1884,21 @@ export type Database = {
         };
         Returns: string;
       };
+      create_notification: {
+        Args: {
+          p_body: string;
+          p_data: Json;
+          p_event_id: string;
+          p_occurred_at: string;
+          p_push: boolean;
+          p_request_id?: string;
+          p_store_id: string;
+          p_title: string;
+          p_type: string;
+          p_user_id: string;
+        };
+        Returns: boolean;
+      };
       create_store_from_template: {
         Args: {
           p_actor?: Json;
@@ -1912,6 +2027,7 @@ export type Database = {
       purge_cron_history: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_domain_events: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_fake_gateway_orders: { Args: { p_keep?: string; p_now?: string }; Returns: number };
+      purge_notifications: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_session_activity: { Args: Record<PropertyKey, never>; Returns: number };
       push_template_items: {
         Args: {

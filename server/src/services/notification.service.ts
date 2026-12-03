@@ -1,0 +1,150 @@
+import type { Logger } from 'pino';
+import {
+  quietReason,
+  templatesFor,
+  type OrderFacts,
+  type OrderTemplate,
+} from '../domain/notifications';
+import { pushSender } from '../integrations/push';
+import type { NotificationsPageDto } from '../types/api';
+import type { OrderStatus } from '../types/enums';
+import { toNotificationDto } from '../utils/serializers';
+import { supabaseAdmin } from '../utils/supabase';
+import { isEnabled } from './flags.service';
+import { storePeopleIds } from './team.service';
+
+/** The inbox's page. */
+const NOTIFICATIONS_PAGE_SIZE = 20;
+
+/** The parts of an outbox event (jobs/runner.ts `DomainEvent`) a notification needs. */
+interface OrderEvent {
+  eventId: string;
+  type: string;
+  aggregateId: string;
+  actor: { type: string; id?: string } | null;
+  requestId: string | null;
+  occurredAt: string;
+}
+
+/** Whether a store's order notifications are pushed to this user: the keys are set and the flag is on for them. */
+export async function pushOn(storeId: string | null, userId: string): Promise<boolean> {
+  if (!pushSender()) return false;
+  return isEnabled('notifications_push', { storeId: storeId ?? undefined, userId });
+}
+
+/**
+ * Turns one order event into its notifications (docs/JOBS.md "Notifications"): each template the event raises, unless
+ * it is stale or the order has moved on, becomes one row per recipient through create_notification, which also queues
+ * the pushes. Idempotent: a repeat of the event writes nothing. Returns how many rows were written.
+ */
+export async function notifyOrderEvent(
+  event: OrderEvent,
+  log: Logger,
+  now = Date.now(),
+): Promise<number> {
+  const templates = templatesFor(event.type);
+  if (templates.length === 0) return 0;
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select(
+      'id, user_id, store_id, status, order_number, pickup_token, store_name, store:stores (slug)',
+    )
+    .eq('id', event.aggregateId)
+    .maybeSingle()
+    .throwOnError();
+  if (!order) return 0;
+  const facts: OrderFacts = {
+    id: order.id,
+    orderNumber: order.order_number,
+    pickupToken: order.pickup_token,
+    storeName: order.store_name,
+    storeSlug: order.store?.slug ?? null,
+  };
+
+  let written = 0;
+  for (const template of templates) {
+    const quiet = quietReason(template, {
+      occurredAt: event.occurredAt,
+      status: order.status,
+      now,
+    });
+    if (quiet) {
+      log.debug({ orderId: order.id, template: template.id, quiet }, 'Notification skipped');
+      continue;
+    }
+    const recipients =
+      template.audience === 'customer' ? [order.user_id] : await storePeopleIds(order.store_id);
+    for (const userId of recipients) {
+      if (template.notByRecipient && event.actor?.id === userId) continue;
+      if (await writeNotification(template, facts, order.store_id, userId, event)) written += 1;
+    }
+  }
+  return written;
+}
+
+async function writeNotification(
+  template: OrderTemplate,
+  order: OrderFacts,
+  storeId: string,
+  userId: string,
+  event: OrderEvent,
+): Promise<boolean> {
+  const { title, body, path } = template.render(order);
+  const { data } = await supabaseAdmin
+    .rpc('create_notification', {
+      p_user_id: userId,
+      p_store_id: storeId,
+      p_event_id: event.eventId,
+      p_type: template.id,
+      p_title: title,
+      p_body: body,
+      p_data: { path, orderId: order.id },
+      p_push: template.push && (await pushOn(storeId, userId)),
+      p_occurred_at: event.occurredAt,
+      p_request_id: event.requestId ?? undefined,
+    })
+    .throwOnError();
+  return data;
+}
+
+/** The caller's own notifications, newest first; `cursor` is the previous page's `nextCursor`. Never cached. */
+export async function listNotifications(
+  userId: string,
+  cursor?: string,
+): Promise<NotificationsPageDto> {
+  let query = supabaseAdmin
+    .from('notifications')
+    .select('id, type, title, body, data, created_at, read_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(NOTIFICATIONS_PAGE_SIZE + 1);
+  // shortcut: a row sharing the cursor's microsecond is skipped; one user's events are never that close in practice.
+  if (cursor) query = query.lt('created_at', cursor);
+  const { data } = await query.throwOnError();
+  const page = data.slice(0, NOTIFICATIONS_PAGE_SIZE);
+  return {
+    notifications: page.map(toNotificationDto),
+    nextCursor: data.length > NOTIFICATIONS_PAGE_SIZE ? (page.at(-1)?.created_at ?? null) : null,
+  };
+}
+
+/** Marks every unread notification of the caller's as read (the inbox was opened). */
+export async function markNotificationsRead(userId: string): Promise<void> {
+  await supabaseAdmin
+    .from('notifications')
+    .update({ read_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .is('read_at', null)
+    .throwOnError();
+}
+
+/** An order's status, for the push handler's quiet rule. Null once the order is gone. */
+export async function orderStatus(orderId: string): Promise<OrderStatus | null> {
+  const { data } = await supabaseAdmin
+    .from('orders')
+    .select('status')
+    .eq('id', orderId)
+    .maybeSingle()
+    .throwOnError();
+  return data?.status ?? null;
+}
