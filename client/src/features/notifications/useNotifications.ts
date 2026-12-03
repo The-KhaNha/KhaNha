@@ -25,11 +25,12 @@ export function useNotifications() {
   async function loadMore() {
     if (!nextCursor) return;
     setLoadingMore(true);
-    setMoreError(null);
     try {
       const page = await fetchNotifications(nextCursor);
       setMore((rows) => [...rows, ...page.notifications]);
       setCursor(page.nextCursor);
+      // Cleared only once it worked: the retry button keeps its place (and a keyboard user's focus) meanwhile.
+      setMoreError(null);
     } catch (err) {
       setMoreError(
         err instanceof ApiError ? err : new ApiError(0, 'INTERNAL', 'Something went wrong.'),

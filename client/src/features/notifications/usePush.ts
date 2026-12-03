@@ -60,12 +60,17 @@ export function usePush() {
       if (answer !== 'granted') return;
       const reg = await navigator.serviceWorker.register(PUSH_WORKER_URL);
       await navigator.serviceWorker.ready;
-      const browserSub =
-        (await reg.pushManager.getSubscription()) ??
-        (created = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToBytes(publicKey),
-        }));
+      const key = urlBase64ToBytes(publicKey);
+      let browserSub = await reg.pushManager.getSubscription();
+      // One made under an old VAPID key (rotated since) is dead: the push service refuses pushes signed with the new one.
+      if (browserSub && !sameKey(browserSub.options.applicationServerKey, key)) {
+        await browserSub.unsubscribe();
+        browserSub = null;
+      }
+      browserSub ??= created = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: key,
+      });
       saveSubscriptionId(await registerPush(browserSub.toJSON()));
       setSubscribed(true);
     } catch (err) {
@@ -121,4 +126,10 @@ export function usePush() {
     subscribe,
     unsubscribe,
   };
+}
+
+function sameKey(current: ArrayBuffer | null, wanted: Uint8Array): boolean {
+  if (!current || current.byteLength !== wanted.byteLength) return false;
+  const bytes = new Uint8Array(current);
+  return bytes.every((byte, i) => byte === wanted[i]);
 }

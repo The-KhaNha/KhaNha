@@ -67,7 +67,10 @@ describe('NotificationsPage', () => {
     expect(await screen.findByText("Couldn't load more notifications.")).toBeInTheDocument();
     expect(screen.getByText('Title a')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    // The retry control stays where it was (and keeps a keyboard user's focus) until the page arrives.
+    expect(screen.getByText("Couldn't load more notifications.")).toBeInTheDocument();
     expect(await screen.findByText('Title b')).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load more notifications.")).not.toBeInTheDocument();
   });
 
   it('says so when there are none', async () => {

@@ -325,6 +325,17 @@ describe('the inbox', () => {
       400,
       'VALIDATION_ERROR',
     );
+    // The right shape, a date that does not exist: refused here, never a 500 from Postgres.
+    for (const at of ['2026-02-30T00:00:00Z', '2026-12-03T25:00:00Z']) {
+      expectError(
+        await api()
+          .get('/api/me/notifications')
+          .query({ cursor: `${at}|${randomUUID()}` })
+          .set(auth(other)),
+        400,
+        'VALIDATION_ERROR',
+      );
+    }
   });
 });
 

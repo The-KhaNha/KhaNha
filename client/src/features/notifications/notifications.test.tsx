@@ -29,6 +29,8 @@ const sub = {
     keys: { p256dh: 'k', auth: 'a' },
   }),
   unsubscribe: vi.fn(() => Promise.resolve(true)),
+  // Made under the configured key ('BAAA' decodes to these bytes).
+  options: { applicationServerKey: new Uint8Array([4, 0, 0]).buffer as ArrayBuffer | null },
 };
 const pushManager = {
   subscribe: vi.fn(() => Promise.resolve(sub)),
@@ -131,6 +133,21 @@ describe('usePush', () => {
     expect(pushManager.subscribe).not.toHaveBeenCalled();
     expect(sub.unsubscribe).not.toHaveBeenCalled();
     expect(result.current.error).toBe('Boom');
+  });
+
+  it('replaces a subscription made under an old VAPID key instead of reusing it', async () => {
+    install();
+    const stale = {
+      ...sub,
+      unsubscribe: vi.fn(() => Promise.resolve(true)),
+      options: { applicationServerKey: new Uint8Array([9, 9, 9]).buffer as ArrayBuffer | null },
+    };
+    pushManager.getSubscription.mockResolvedValue(stale);
+    const { result } = renderHook(() => usePush());
+    await act(() => result.current.subscribe());
+    expect(stale.unsubscribe).toHaveBeenCalled();
+    expect(pushManager.subscribe).toHaveBeenCalledTimes(1);
+    expect(result.current.subscribed).toBe(true);
   });
 
   it('unsubscribe deletes the saved id, then the browser subscription', async () => {

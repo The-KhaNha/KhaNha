@@ -9,8 +9,27 @@ export const listNotificationsSchema = z.object({
       /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
       'cursor must be a nextCursor from the previous page.',
     )
+    .refine(
+      (cursor) => isRealTimestamp(cursor.split('|')[0] ?? ''),
+      'cursor must be a nextCursor from the previous page.',
+    )
     .optional(),
 });
+/** A calendar date and a time of day that exist (no 30 February, no 25:00): Postgres refuses the rest with a 500. */
+function isRealTimestamp(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(value);
+  if (!match) return false;
+  const [year, month, day, hour, minute, second = 0] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year!, month! - 1, day!));
+  return (
+    date.getUTCMonth() === month! - 1 &&
+    date.getUTCDate() === day &&
+    hour! < 24 &&
+    minute! < 60 &&
+    second < 60
+  );
+}
+
 export type ListNotificationsQuery = z.infer<typeof listNotificationsSchema>;
 
 /**
