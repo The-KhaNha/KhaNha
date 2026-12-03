@@ -1,7 +1,7 @@
 import type { PricingGroup } from '../domain/pricing';
 import { mediaStore } from '../integrations/media';
 import type { QueryData } from '@supabase/supabase-js';
-import type { Tables } from '../types/database';
+import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
 import type {
   AuditEntryDto,
@@ -17,8 +17,10 @@ import type {
   ModifierGroupDto,
   MenuItemDto,
   NotificationDto,
+  OrderDetailDto,
   OrderDto,
   OrderItemDto,
+  OrderTimelineEntryDto,
   SiteSettingsDto,
   StoreDto,
   StoreSettingsDto,
@@ -355,6 +357,7 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
     total: paiseToRupees(order.total_paise),
     customerName: order.customer_name,
     customerPhone: order.customer_phone,
+    hasPhone: order.customer_phone !== null,
     note: order.note,
     estimatedReadyAt: toIso(order.estimated_ready_at),
     createdAt: toIso(order.created_at),
@@ -367,6 +370,48 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
         : null,
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
     pickup: order.pickup_token ? toPickupDto(order, order.pickup_token, forOwner) : null,
+  };
+}
+
+/** The moments an order's timeline shows (P6.4), as `order.<type>` domain events. */
+export const TIMELINE_TYPES = ['placed', 'preparing', 'ready', 'collected', 'cancelled'] as const;
+
+/** One timeline event as read from domain_events, and the first names of the members who caused them. */
+export interface OrderTimeline {
+  events: { type: string; actor: Json; occurred_at: string }[];
+  memberNames: Map<string, string>;
+}
+
+/** The user an event's actor names, or null for a job, a webhook or the system. */
+export function actorUserId(actor: Json): string | null {
+  if (actor === null || typeof actor !== 'object' || Array.isArray(actor)) return null;
+  return actor.type === 'USER' && typeof actor.id === 'string' ? actor.id : null;
+}
+
+/**
+ * One order with its timeline. The owner (`forOwner`) is told `you`, `store` or `system` and never a member's name;
+ * the store is told the member's first name, `customer` or `system`.
+ */
+export function toOrderDetailDto(
+  order: OrderWithDetails,
+  timeline: OrderTimeline,
+  forOwner: boolean,
+): OrderDetailDto {
+  const by = (actor: Json): string => {
+    const id = actorUserId(actor);
+    if (id === null) return 'system';
+    if (id === order.user_id) return forOwner ? 'you' : 'customer';
+    return forOwner ? 'store' : (timeline.memberNames.get(id) ?? 'staff');
+  };
+  return {
+    ...toOrderDto(order, forOwner),
+    // The store reads the number only through reveal-phone, which audits it (P6.4); the owner's is their own.
+    customerPhone: forOwner ? order.customer_phone : null,
+    timeline: timeline.events.map((event) => ({
+      type: event.type.slice('order.'.length) as OrderTimelineEntryDto['type'],
+      at: toIso(event.occurred_at),
+      by: by(event.actor),
+    })),
   };
 }
 

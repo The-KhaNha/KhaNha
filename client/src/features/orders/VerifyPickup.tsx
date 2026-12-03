@@ -28,13 +28,13 @@ interface Shown {
   method: 'QR' | 'CODE';
 }
 
-const CODES_OFF = 'Codes are not checked here. Check the name and phone instead.';
-const LOCKED = 'Too many wrong codes for this order. Check the name and phone instead.';
+const CODES_OFF = 'Codes are not checked here. Check the name and token instead.';
+const LOCKED = 'Too many wrong codes for this order. Check the name and token instead.';
 
 /**
  * The check at the counter (flag `pickup_qr`): the camera where the browser can read a QR, and always a six-digit
  * field. A match shows who the order is for and one Hand over button; "Can't check the code" falls back to checking
- * the name and phone by eye (recorded MANUAL). Mount it only while it is open (the ReplaceCartSheet pattern).
+ * the name and token by eye (recorded MANUAL). Mount it only while it is open (the ReplaceCartSheet pattern).
  */
 export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPickupProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -177,12 +177,6 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
               <UserRound className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden />
               <span className="min-w-0 wrap-anywhere">
                 <bdi>{target.customerName}</bdi>
-                {target.customerPhone && (
-                  <span className="font-normal tabular-nums text-muted">
-                    {' '}
-                    · {target.customerPhone}
-                  </span>
-                )}
               </span>
             </p>
             <ul className="mt-3 space-y-1 text-body">
@@ -197,7 +191,7 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
             </ul>
             {manual && (
               <p className="mt-3 text-caption text-muted">
-                {manualOnly ?? 'Only confirm once you have checked their name and phone.'}
+                {manualOnly ?? 'Only confirm once you have checked their name and token.'}
               </p>
             )}
           </div>
@@ -288,7 +282,7 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
                 )
               }
             >
-              {manual ? 'Checked the name and phone' : 'Hand over'}
+              {manual ? 'Checked the name and token' : 'Hand over'}
             </Button>
           )}
           {(target || matches) && !manualOnly && (

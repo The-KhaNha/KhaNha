@@ -68,12 +68,18 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | POST   | `/checkout`                                           | user                                     | body: [`createCheckoutSchema`](#post-checkout)                               | 201 `CheckoutDto`                                              |
 | POST   | `/checkout/quote`                                     | user                                     | body: [`createOrderSchema`](#post-checkoutquote)                             | 200 `{ quote: CheckoutQuoteDto }`                              |
 | GET    | `/orders`                                             | user                                     | query: [`listOrdersQuerySchema`](#get-orders)                                | 200 `{ orders: OrderDto[] }`                                   |
-| GET    | `/orders/:id`                                         | user                                     | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
+| GET    | `/orders/:id`                                         | user                                     | path: `id`                                                                   | 200 `{ order: OrderDetailDto }`                                |
 | POST   | `/orders/:id/abandon`                                 | user (the owner)                         | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
 | GET    | `/stores/:storeId/orders`                             | user + `orders.view`                     | query: [`listOrdersQuerySchema`](#get-storesstoreidorders)                   | 200 `{ orders: OrderDto[] }`                                   |
 | PATCH  | `/stores/:storeId/orders/:orderId/status`             | user + `orders.transition`               | body: [`updateOrderStatusSchema`](#patch-storesstoreidordersorderidstatus)   | 200 `{ order: OrderDto }`                                      |
 | POST   | `/stores/:storeId/orders/verify-pickup`               | user + `orders.transition`               | body: [`verifyPickupSchema`](#post-storesstoreidordersverify-pickup)         | 200 `{ orders: OrderDto[] }`                                   |
 | POST   | `/stores/:storeId/orders/:orderId/collect`            | user + `orders.transition`               | body: [`collectOrderSchema`](#post-storesstoreidordersorderidcollect)        | 200 `{ order: OrderDto }`                                      |
+| GET    | `/stores/:storeId/orders/:orderId`                    | user + `orders.view`                     | path: [`orderId`](#get-storesstoreidordersorderid)                           | 200 `{ order: OrderDetailDto }`                                |
+| POST   | `/stores/:storeId/orders/:orderId/start`              | user + `orders.transition`               | none: [commands](#post-storesstoreidordersorderidstart-ready-cancel)         | 200 `{ order: OrderDto }`                                      |
+| POST   | `/stores/:storeId/orders/:orderId/ready`              | user + `orders.transition`               | none: [commands](#post-storesstoreidordersorderidstart-ready-cancel)         | 200 `{ order: OrderDto }`                                      |
+| POST   | `/stores/:storeId/orders/:orderId/cancel`             | user + `orders.transition`               | none: [commands](#post-storesstoreidordersorderidstart-ready-cancel)         | 200 `{ order: OrderDto }`                                      |
+| POST   | `/stores/:storeId/orders/:orderId/reveal-phone`       | user + `orders.viewCustomerPhone`        | none: [audited](#post-storesstoreidordersorderidreveal-phone)                | 200 `RevealPhoneDto`                                           |
+| GET    | `/stores/:storeId/features`                           | user + `orders.view`                     | none: [store flags](#get-storesstoreidfeatures)                              | 200 `StoreFeaturesDto`                                         |
 | GET    | `/stores/:storeId/menu-items`                         | user + `menu.edit`                       | none                                                                         | 200 `{ items: ManagedMenuItemDto[] }`                          |
 | POST   | `/stores/:storeId/menu-items`                         | user + `menu.edit`                       | body: [`createMenuItemSchema`](#post-storesstoreidmenu-items)                | 201 `{ item: ManagedMenuItemDto }`                             |
 | PATCH  | `/stores/:storeId/menu-items/:itemId`                 | user + `menu.edit`                       | body: [`updateMenuItemSchema`](#patch-storesstoreidmenu-itemsitemid)         | 200 `{ item: ManagedMenuItemDto }`                             |
@@ -403,7 +409,13 @@ yet). Anything else is 400 `VALIDATION_ERROR` "Status must be one of …" naming
 
 ### GET /orders/:id
 
-Code: `requireAuth` → `order.controller.getOrder` → `order.service.getOrder`.
+Code: `requireAuth` → `order.controller.getOrder` → `order.service.getOrderDetail`.
+
+Answers `{ order: OrderDetailDto }`: the order and its `timeline` (P6.4), the order's `order.placed`, `.preparing`,
+`.ready`, `.collected` and `.cancelled` domain events, oldest first, as `{ type, at, by }`. For the order's owner `by`
+is `you`, `store` or `system` and never names a store member; for a member of the store it is as on
+[GET …/orders/:orderId](#get-storesstoreidordersorderid). Events are purged after 30 days, so an older order's timeline is
+empty and the client shows the moments the order itself stores.
 
 - `id` that is not a UUID: 404 `NOT_FOUND` "Order not found."
 - The customer who placed it sees it, and so does a caller whose access at the order's store holds `orders.view`
@@ -529,7 +541,7 @@ until the PR that writes it adds its route ([ARCHITECTURE.md](ARCHITECTURE.md#84
 | `COLLECTED` | none                     |
 | `CANCELLED` | none                     |
 
-`COLLECTED` through this route is a hand-over checked by name and phone: it runs `collect_order` as `MANUAL` and records
+`COLLECTED` through this route is a hand-over checked by name and token: it runs `collect_order` as `MANUAL` and records
 `pickup_method = 'MANUAL'` (see [POST …/collect](#post-storesstoreidordersorderidcollect)).
 
 The service passes every status that may move to the requested one as `p_from_statuses`. The database locks the
@@ -587,9 +599,9 @@ Code: `requireAuth` → `requireStore('orders.transition')` → `pickupVerifyLim
 Body: `{ method: 'QR' | 'CODE', code }` (six digits) or `{ method: 'MANUAL' }`. The API compares the code to the order's
 and passes the verdict to `collect_order`, which counts a wrong code against the order and, after five, refuses `QR` and
 `CODE` (`PICKUP_LOCKED`) under the order's lock, so parallel guesses cannot pass the limit. `MANUAL` (staff checked the
-name and phone) always works and is audited with the member's name. The server checks a code whenever the method
+name and token) always works and is audited with the member's name. The server checks a code whenever the method
 is `QR` or `CODE`; the `pickup_qr` flag ([CONFIGURATION.md](CONFIGURATION.md)) only tells the board whether to ask for one.
-A repeat on a collected order is 200 with no second event. An order that is not `READY` is 409 `INVALID_STATUS_TRANSITION`.
+A repeat on a collected order is 200 with no second event. An order that is not `READY` is 409 `INVALID_STATUS_TRANSITION`. Unlike the board's other commands, its answer still carries `customerPhone` until P6 PR 5 removes it from every store payload with the `min_client_version` bump (a deployed client reads it).
 
 | Status | Code                        | When                                                                              |
 | ------ | --------------------------- | --------------------------------------------------------------------------------- |
@@ -603,6 +615,53 @@ A repeat on a collected order is 200 with no second event. An order that is not 
 | 409    | `PICKUP_CODES_OFF`          | `QR` or `CODE` with no `PICKUP_CODE_SECRET` here; `MANUAL` still works            |
 | 423    | `PICKUP_LOCKED`             | five wrong codes for this order; only `MANUAL` collects it now                    |
 | 429    | `RATE_LIMITED`              | the pickup check limit, shared with `verify-pickup`                               |
+
+### GET /stores/:storeId/orders/:orderId
+
+Code: `requireAuth` → `requireStore('orders.view')` → `order.controller.getStoreOrder` → `order.service.getStoreOrder`.
+
+The board's detail sheet (P6.4): `{ order: OrderDetailDto }`, with the `timeline` of [GET /orders/:id](#get-ordersid) where
+`by` is the first name of the member who moved the order, `customer` or `system`. Another store's order, an id that is not
+a UUID, or an order the board never lists (waiting for payment, abandoned) is 404 `NOT_FOUND`. Like every store order
+payload it carries `hasPhone`; the number itself only comes from [reveal-phone](#post-storesstoreidordersorderidreveal-phone).
+
+### POST /stores/:storeId/orders/:orderId/start, /ready, /cancel
+
+Code: `requireAuth` → `requireStore('orders.transition')` → `writeLimiter` → `order.controller.startStoreOrder` /
+`readyStoreOrder` / `cancelStoreOrder` → `order.service.updateOrderStatus` → `update_order_status` RPC.
+
+The board's commands (P6.4), no body: `start` moves the order to `PREPARING`, `ready` to `READY`, `cancel` to `CANCELLED`
+(its items go back in stock). They are the moves the [status patch](#patch-storesstoreidordersorderidstatus) makes, which
+keeps working until P6 PR 5 retires it. A repeat is 200 with the order unchanged and no second event; the answers and
+errors are the status patch's (409 `INVALID_STATUS_TRANSITION`, 404 for another store's order, 403 without the
+capability).
+
+### POST /stores/:storeId/orders/:orderId/reveal-phone
+
+Code: `requireAuth` → `requireStore('orders.viewCustomerPhone')` → `writeLimiter` →
+`order.controller.revealCustomerPhone` → `reveal_customer_phone` RPC.
+
+The customer's number for one order, on a member's tap (Call): `{ phone }`, or `{ phone: null }` when they left none.
+The RPC writes an `audit_log` row (`order.phone_revealed`, the member, their store role and the request id) in the same
+transaction as the read, so no number is read unrecorded; a null answer records nothing. Store order lists still include `customerPhone` until P6 PR 5 removes it; until then the board does not show it. The access line names the member,
+never the number.
+
+| Status | Code           | When                                                              |
+| ------ | -------------- | ----------------------------------------------------------------- |
+| 200    |                | `{ phone: string \| null }`                                       |
+| 401    | `UNAUTHORIZED` | see [Authentication](#authentication)                             |
+| 403    | `FORBIDDEN`    | a visible store where the caller lacks `orders.viewCustomerPhone` |
+| 404    | `NOT_FOUND`    | no such order, or an order of another store                       |
+| 429    | `RATE_LIMITED` | the write limit                                                   |
+
+### GET /stores/:storeId/features
+
+Code: `requireAuth` → `requireStore('orders.view')` → `config.controller.getStoreFeatures` →
+`config.service.clientFeatures`.
+
+`{ features }`: every client-visible flag evaluated for this store and the caller, where [GET /config](#get-config) evaluates
+for nobody (a flag limited to some stores is off there). The board reads `pickup_qr` and `notifications_push` here.
+Never cached per caller; the flags themselves come from the shared flags cache.
 
 ### GET /stores/:storeRef/display
 
@@ -1519,8 +1578,8 @@ shape carries a `kind`, and the client narrows on it.
 | 503    | `PAYMENT_UNAVAILABLE`       | `POST /checkout`: the payment provider could not start a payment. "We could not start the payment. Nothing was charged. Please try again.", no `details`; the checkout was let go and its key freed (unless a payment was attached meanwhile), logged with the provider's error, `orderId` and `provider`                                                                                                                          |
 | 413    | `PAYLOAD_TOO_LARGE`         | JSON body over 100 kB (`JSON_BODY_LIMIT_BYTES`), refused on the declared `Content-Length` before auth runs: the rest of the upload is read and thrown away (at most 1 MB or 2 s), then 413 with `Connection: close`; a chunked body when it passes the limit ("The request body is too large.")                                                                                                                                    |
 | 400    | `PICKUP_CODE_INVALID`       | `POST /stores/:storeId/orders/verify-pickup` and `…/collect`: the code matches no order that can be collected here (one answer for a wrong code, another store's order, a collected order). "That code does not match an order ready here."                                                                                                                                                                                        |
-| 423    | `PICKUP_LOCKED`             | `POST …/collect`: five wrong codes for the order; only `MANUAL` collects it. Logged at `warn`. "Too many wrong codes for this order. Check the name and phone to hand it over."                                                                                                                                                                                                                                                    |
-| 409    | `PICKUP_CODES_OFF`          | `verify-pickup`, and `collect` with `QR` or `CODE`: no `PICKUP_CODE_SECRET` in this environment. "Pickup codes are not set up here. Check the name and phone to hand it over."                                                                                                                                                                                                                                                     |
+| 423    | `PICKUP_LOCKED`             | `POST …/collect`: five wrong codes for the order; only `MANUAL` collects it. Logged at `warn`. "Too many wrong codes for this order. Check the name and token to hand it over."                                                                                                                                                                                                                                                    |
+| 409    | `PICKUP_CODES_OFF`          | `verify-pickup`, and `collect` with `QR` or `CODE`: no `PICKUP_CODE_SECRET` in this environment. "Pickup codes are not set up here. Check the name and token to hand it over."                                                                                                                                                                                                                                                     |
 | 500    | `INTERNAL`                  | anything else ("Something went wrong. Please try again."), logged with its stack                                                                                                                                                                                                                                                                                                                                                   |
 | 503    | `UPSTREAM_UNAVAILABLE`      | any route when the database or Supabase Auth cannot be reached (an `IntegrationError`): "The service is temporarily unavailable. Please try again in a moment.", with `Retry-After: 5`; logged once at `error` with the cause chain                                                                                                                                                                                                |
 

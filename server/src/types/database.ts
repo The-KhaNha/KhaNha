@@ -2084,6 +2084,10 @@ export type Database = {
         Args: { p_actor?: Json; p_now?: string; p_request_id?: string; p_store_id: string };
         Returns: boolean;
       };
+      reveal_customer_phone: {
+        Args: { p_actor: Json; p_order_id: string; p_request_id?: string; p_store_id: string };
+        Returns: string;
+      };
       run_order_deadlines: { Args: Record<PropertyKey, never>; Returns: undefined };
       save_modifier_group: {
         Args: {

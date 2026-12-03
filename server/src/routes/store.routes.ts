@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
+import { getStoreFeatures } from '../controllers/config.controller';
 import * as media from '../controllers/media.controller';
 import * as menu from '../controllers/menu.controller';
 import * as modifiers from '../controllers/modifier.controller';
@@ -70,6 +71,45 @@ storesRouter.patch(
   validate(updateOrderStatusSchema),
   orders.updateStoreOrderStatus,
 );
+// One order for the detail sheet, and the board's commands (P6.4). The PATCH above maps onto the same moves until P6
+// PR 5 retires it.
+storesRouter.get(
+  '/:storeId/orders/:orderId',
+  requireAuth,
+  requireStore('orders.view'),
+  orders.getStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/start',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  orders.startStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/ready',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  orders.readyStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/cancel',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  orders.cancelStoreOrder,
+);
+// The customer's number, one order at a time, audited.
+storesRouter.post(
+  '/:storeId/orders/:orderId/reveal-phone',
+  requireAuth,
+  requireStore('orders.viewCustomerPhone'),
+  writeLimiter,
+  orders.revealCustomerPhone,
+);
+// The client-visible flags for this store (P6.4): the board reads pickup_qr and notifications_push here.
+storesRouter.get('/:storeId/features', requireAuth, requireStore('orders.view'), getStoreFeatures);
 // Pickup (P6.2): check what the customer shows, then hand over. Each check is a guess at six digits, so it has its own
 // limit; a wrong code at collection also counts against the order (collect_order).
 storesRouter.post(

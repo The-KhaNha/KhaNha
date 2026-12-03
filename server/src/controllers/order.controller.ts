@@ -11,7 +11,7 @@ import * as orderService from '../services/order.service';
 import * as pickupService from '../services/pickup.service';
 import type { OrderStatus } from '../types/enums';
 import type { BodyHandler, QueryHandler } from '../types/http';
-import { toOrderDto } from '../utils/serializers';
+import { toOrderDetailDto, toOrderDto } from '../utils/serializers';
 
 type OrderParams = { id: string };
 type StoreOrderParams = { storeId: string; orderId: string };
@@ -47,9 +47,43 @@ export const listStoreOrders: QueryHandler<ListOrdersQuery> = async (req, res) =
 };
 
 export const getOrder: RequestHandler<OrderParams> = async (req, res) => {
-  const user = currentUser(req);
-  const order = await orderService.getOrder(user, req.params.id);
-  res.json({ order: toOrderDto(order, order.user_id === user.id) });
+  const { order, forOwner, timeline } = await orderService.getOrderDetail(
+    currentUser(req),
+    req.params.id,
+  );
+  res.json({ order: toOrderDetailDto(order, timeline, forOwner) });
+};
+
+/** GET /api/stores/:storeId/orders/:orderId, after requireStore('orders.view'): the detail sheet (P6.4). */
+export const getStoreOrder: RequestHandler<StoreOrderParams> = async (req, res) => {
+  const { order, timeline } = await orderService.getStoreOrder(
+    currentStore(req).id,
+    req.params.orderId,
+  );
+  res.json({ order: toOrderDetailDto(order, timeline, false) });
+};
+
+// The board's commands (P6.4), after requireStore('orders.transition'): one move each, a repeat 200 with no event.
+export const startStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'PREPARING', currentStore(req).id, undefined, true);
+export const readyStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'READY', currentStore(req).id, undefined, true);
+export const cancelStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'CANCELLED', currentStore(req).id, undefined, true);
+
+/**
+ * POST /api/stores/:storeId/orders/:orderId/reveal-phone, after requireStore('orders.viewCustomerPhone'): the number,
+ * audited. The log names who asked, never the number.
+ */
+export const revealCustomerPhone: RequestHandler<StoreOrderParams> = async (req, res) => {
+  const storeId = currentStore(req).id;
+  const ctx = requestContext(req);
+  const phone = await orderService.revealCustomerPhone(storeId, req.params.orderId, ctx);
+  req.log.info(
+    { orderId: req.params.orderId, storeId, by: ctx.actor.id, revealed: phone !== null },
+    'Customer phone revealed',
+  );
+  res.json({ phone });
 };
 
 /** PATCH /api/stores/:storeId/orders/:orderId/status, after requireStore('orders.transition'). */
@@ -83,6 +117,8 @@ async function moveOrder(
   nextStatus: OrderStatus,
   storeId?: string,
   pickup?: PickupInput,
+  /** The board's commands answer without the number: it is read only through reveal-phone (P6.4). */
+  withoutPhone = false,
 ): Promise<void> {
   const ctx = requestContext(req);
   const { order: updated, repeated } = await orderService.updateOrderStatus(
@@ -93,7 +129,8 @@ async function moveOrder(
     storeId,
     pickup,
   );
-  const order = toOrderDto(updated);
+  const dto = toOrderDto(updated);
+  const order = withoutPhone ? { ...dto, customerPhone: null } : dto;
   req.log.info(
     {
       orderId: order.id,

@@ -103,6 +103,7 @@ is `warn` "Process metrics failed" (`{ err }`).
   controllers throw (`AppError` or the raw error) and do not also log it. Never log and rethrow. The level each
   error factory lands on is pinned by the table in `server/test/unit/errors.safe.test.ts`: a new factory gets a row.
 - Do not log inside loops or on polling paths above `debug`.
+- Revealing a customer's phone to staff logs one `info` line, `Customer phone revealed`, with `orderId`, `storeId`, `by` (the actor's id) and `revealed` (whether a number existed), never the number. The audit row is the record ([SCHEMA.md](SCHEMA.md), [API.md](API.md)).
 
 ## Error classes
 

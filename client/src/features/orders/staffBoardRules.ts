@@ -49,3 +49,48 @@ export function visibleActionErrors(
       .map(([id, e]) => [id, e.message]),
   );
 }
+
+/** The board's columns: the New, Preparing, Ready and Done filters (a "To accept" lane joins when P5 PR 14 lands). */
+export const LANES = STAFF_FILTERS.filter((f) => f.statuses !== null);
+
+type LaneKey = Exclude<StaffFilterKey, 'ALL'>;
+
+/** The lane an order sits in; null for a hidden status (an order not paid yet). */
+export function laneOf(status: Order['status']): LaneKey | null {
+  const lane = LANES.find((f) => matchesFilter(status, f));
+  return (lane?.key as LaneKey | undefined) ?? null;
+}
+
+// Letters and digits only, lower-cased: "a017", "A-017" and "a 017" all find token A-017.
+const squash = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** True when the typed text is part of the order's token or the customer's name; empty text matches everything. */
+export function matchesSearch(order: Order, query: string): boolean {
+  const wanted = squash(query);
+  if (wanted === '') return true;
+  return [order.pickup?.token ?? `#${order.orderNumber}`, order.customerName].some((field) =>
+    squash(field).includes(wanted),
+  );
+}
+
+/** The orders per lane after the search, each lane in queue order (oldest first; Done newest first). */
+export function laneOrders(orders: readonly Order[], query: string): Record<LaneKey, Order[]> {
+  const lanes: Record<LaneKey, Order[]> = { NEW: [], PREPARING: [], READY: [], COLLECTED: [] };
+  for (const order of orders) {
+    const lane = laneOf(order.status);
+    if (lane !== null && matchesSearch(order, query)) lanes[lane].push(order);
+  }
+  for (const list of Object.values(lanes)) list.sort(queueOrder);
+  return lanes;
+}
+
+/** The PLACED orders in `orders` that the previous poll did not hold; null `known` is the first load: nothing is new. */
+export function newPlacedOrders(
+  known: ReadonlySet<string> | null,
+  orders: readonly Order[],
+): Order[] {
+  return known === null ? [] : orders.filter((o) => o.status === 'PLACED' && !known.has(o.id));
+}
+
+/** From this width the board shows its lanes side by side, and the page drops the filter chips they replace. */
+export const LANES_MEDIA = '(min-width: 768px)';

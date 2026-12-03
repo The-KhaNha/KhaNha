@@ -30,7 +30,13 @@ import {
 import { isUuid } from '../utils/ids';
 import { codeMatches, pickupCodesOn } from '../utils/pickupCode';
 import { paiseToRupees } from '../utils/money';
-import { selectOrders, type OrderWithDetails } from '../utils/serializers';
+import {
+  TIMELINE_TYPES,
+  actorUserId,
+  selectOrders,
+  type OrderTimeline,
+  type OrderWithDetails,
+} from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { invalidate } from '../utils/cache';
 import { priceLine } from '../domain/pricing';
@@ -404,6 +410,92 @@ export async function getOrder(user: AuthUser, id: string): Promise<OrderWithDet
   if (!order) throw notFound('Order not found.');
   if (order.user_id !== user.id) accessToOrder(user, order, 'orders.view');
   return order;
+}
+
+/** GET /api/orders/:id: getOrder with its timeline (P6.4); the owner's names nobody at the store. */
+export async function getOrderDetail(user: AuthUser, id: string) {
+  const order = await getOrder(user, id);
+  const forOwner = order.user_id === user.id;
+  return { order, forOwner, timeline: await loadTimeline(order, forOwner) };
+}
+
+/**
+ * GET /api/stores/:storeId/orders/:orderId, after requireStore('orders.view'): one order of the board, with its
+ * timeline naming the members who moved it. Another store's order, or one the board never lists, is 404.
+ */
+export async function getStoreOrder(storeId: string, id: string) {
+  if (!isUuid(id)) throw notFound('Order not found.');
+  const { data: order } = await selectOrders()
+    .eq('id', id)
+    .eq('store_id', storeId)
+    .maybeSingle()
+    .throwOnError();
+  if (!order || HIDDEN_STATUSES.includes(order.status)) throw notFound('Order not found.');
+  return { order, timeline: await loadTimeline(order, false) };
+}
+
+/**
+ * The order's `order.*` events (kept 30 days), oldest first, and for the store the first names of the members
+ * behind them; the owner's view names nobody, so it reads no profile.
+ */
+async function loadTimeline(order: OrderWithDetails, forOwner: boolean): Promise<OrderTimeline> {
+  const { data: events } = await supabaseAdmin
+    .from('domain_events')
+    .select('type, actor, occurred_at')
+    .eq('aggregate_type', 'order')
+    .eq('aggregate_id', order.id)
+    .in(
+      'type',
+      TIMELINE_TYPES.map((type) => `order.${type}`),
+    )
+    .order('occurred_at', { ascending: true })
+    .throwOnError();
+  const memberIds = forOwner
+    ? []
+    : [
+        ...new Set(
+          events
+            .map((event) => actorUserId(event.actor))
+            .filter((id): id is string => id !== null && id !== order.user_id),
+        ),
+      ];
+  const memberNames = new Map<string, string>();
+  if (memberIds.length > 0) {
+    const { data: people } = await supabaseAdmin
+      .from('profiles')
+      .select('id, name')
+      .in('id', memberIds)
+      .throwOnError();
+    for (const person of people)
+      memberNames.set(person.id, person.name.trim().split(/\s+/)[0] || 'staff');
+  }
+  return { events, memberNames };
+}
+
+/**
+ * POST …/orders/:orderId/reveal-phone, after requireStore('orders.viewCustomerPhone'): the customer's number, read
+ * and audited in one transaction (reveal_customer_phone). Null when they left none; nothing is audited then.
+ */
+export async function revealCustomerPhone(
+  storeId: string,
+  id: string,
+  ctx: RequestContext,
+): Promise<string | null> {
+  if (!isUuid(id)) throw notFound('Order not found.');
+  try {
+    const { data: phone } = await supabaseAdmin
+      .rpc('reveal_customer_phone', {
+        p_order_id: id,
+        p_store_id: storeId,
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId,
+      })
+      .throwOnError();
+    return phone;
+  } catch (err) {
+    if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Order not found.');
+    throw err;
+  }
 }
 
 /**

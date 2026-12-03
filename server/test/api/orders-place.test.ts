@@ -475,6 +475,7 @@ describe('envelope and DTO keys', () => {
         'total',
         'customerName',
         'customerPhone',
+        'hasPhone',
         'note',
         'estimatedReadyAt',
         'createdAt',

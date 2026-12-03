@@ -65,7 +65,7 @@ If the guard throws, the whole run stops before a single request is made. `vites
 `server/eslint.config.mjs` keeps `TABLE_OWNERS`, a map from each store-scoped table (`orders`, `order_items`,
 `menu_items`, `store_memberships`, `store_invites`, `domain_events`) to the source files allowed to query it with `.from('<table>')`.
 `pnpm run lint` fails anywhere else under `server/src/`, so a table's store filter and its 404 rule stay in its owning
-service and other modules call that service. `store_memberships` and `store_invites` belong to `src/services/team.service.ts`; `orders` to `order.service.ts`, `eta.service.ts` (the queue count) and `utils/serializers.ts`. An empty list means no file may query the table yet (`domain_events`). A new store-scoped
+service and other modules call that service. `store_memberships` and `store_invites` belong to `src/services/team.service.ts`; `orders` to `order.service.ts`, `eta.service.ts` (the queue count) and `utils/serializers.ts`. `domain_events` belongs to `order.service.ts` alone (the timeline, P6.4). An empty list means no file may query the table yet. A new store-scoped
 table gets a row in the same change. Tests and scripts are exempt; they set up fixtures directly.
 `test/unit/table-ownership.safe.test.ts` proves the rule fires.
 

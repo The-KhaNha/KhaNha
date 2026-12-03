@@ -98,7 +98,7 @@ describe('VerifyPickup', () => {
     const { user, onCollected } = setup();
     await user.click(screen.getByRole('button', { name: /Can.t check the code/ }));
     expect(screen.getByText('A-017')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Checked the name and phone' }));
+    await user.click(screen.getByRole('button', { name: 'Checked the name and token' }));
     expect(collectOrder).toHaveBeenCalledWith('s1', 'o1', { method: 'MANUAL' });
     await waitFor(() => expect(onCollected).toHaveBeenCalled());
     expect(verifyPickup).not.toHaveBeenCalled();
@@ -111,7 +111,7 @@ describe('VerifyPickup', () => {
     await typeAndCheck(user, '123456');
     await user.click(await screen.findByRole('button', { name: 'Hand over' }));
     expect(await screen.findByText(/Too many wrong codes/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Checked the name and phone' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Checked the name and token' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check code' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Try another code/ })).not.toBeInTheDocument();
   });
@@ -127,7 +127,7 @@ describe('VerifyPickup', () => {
     const { user } = setup();
     await typeAndCheck(user, '123456');
     await user.click(await screen.findByRole('button', { name: 'Hand over' }));
-    await user.click(await screen.findByRole('button', { name: 'Checked the name and phone' }));
+    await user.click(await screen.findByRole('button', { name: 'Checked the name and token' }));
     await waitFor(() =>
       expect(collectOrder).toHaveBeenLastCalledWith('s1', 'o9', { method: 'MANUAL' }),
     );
@@ -172,7 +172,7 @@ describe('VerifyPickup', () => {
     const { user } = setup();
     await typeAndCheck(user, '123456');
     expect(await screen.findByText(/Too many wrong codes/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Checked the name and phone' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Checked the name and token' })).toBeInTheDocument();
   });
 
   it('offers only the manual way when codes are off', async () => {
@@ -190,7 +190,7 @@ describe('VerifyPickup', () => {
     const { user } = setup();
     await typeAndCheck(user, '123456');
     expect(await screen.findByText(/Codes are not checked here/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Checked the name and phone' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Checked the name and token' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check code' })).not.toBeInTheDocument();
   });
 

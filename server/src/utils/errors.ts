@@ -236,20 +236,20 @@ export const checkoutExpired = (orderId: string, orderNumber: number): AppError 
 export const pickupCodeInvalid = (): AppError =>
   new AppError(400, 'PICKUP_CODE_INVALID', 'That code does not match an order ready here.');
 
-/** Five wrong codes for one order: only a hand-over checked by name and phone (MANUAL) collects it now. */
+/** Five wrong codes for one order: only a hand-over checked by name and token (MANUAL) collects it now. */
 export const pickupLocked = (): AppError =>
   new AppError(
     423,
     'PICKUP_LOCKED',
-    'Too many wrong codes for this order. Check the name and phone to hand it over.',
+    'Too many wrong codes for this order. Check the name and token to hand it over.',
   );
 
-/** No PICKUP_CODE_SECRET in this environment: there are no codes to check, so staff hand over by name and phone. */
+/** No PICKUP_CODE_SECRET in this environment: there are no codes to check, so staff hand over by name and token. */
 export const pickupCodesOff = (): AppError =>
   new AppError(
     409,
     'PICKUP_CODES_OFF',
-    'Pickup codes are not set up here. Check the name and phone to hand it over.',
+    'Pickup codes are not set up here. Check the name and token to hand it over.',
   );
 
 /** `field` names the top-level request field at fault (`customerPhone`, `email`), when there is one. */

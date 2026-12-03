@@ -24,7 +24,8 @@ const TABLE_OWNERS = {
   modifier_options: ['src/services/modifier.service.ts'],
   menu_item_modifier_groups: ['src/services/modifier.service.ts'],
   order_item_modifiers: ['src/services/order.service.ts'],
-  domain_events: [],
+  // An order's timeline (P6.4); the outbox writes it, through emit_event.
+  domain_events: ['src/services/order.service.ts'],
   // A user's own rows (P6.3), written only by create_notification.
   notifications: ['src/services/notification.service.ts', 'src/services/push.service.ts'],
   // Written only by next_pickup_token (place_order); nothing reads it but the tests.

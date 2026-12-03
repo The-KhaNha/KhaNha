@@ -14,6 +14,7 @@ const order: Order = {
   total: 120,
   customerName: `Anu${RLO}evil`,
   customerPhone: '9876543210',
+  hasPhone: false,
   note: `Less sugar${RLO}gnirts`,
   estimatedReadyAt: now,
   holdExpiresAt: null,
@@ -35,14 +36,14 @@ const order: Order = {
 };
 
 describe('StaffOrderCard', () => {
-  // A direction override (U+202E) in the name would otherwise reverse the phone shown after it.
-  it('isolates customer-typed text in <bdi>, with the phone outside it', () => {
+  // A direction override (U+202E) in the name would otherwise reverse the rest of its line.
+  it('isolates customer-typed text in <bdi>, and shows no phone number (P6.4)', () => {
     const { container } = render(
       <StaffOrderCard order={order} pending={false} onChangeStatus={() => {}} />,
     );
     const isolated = [...container.querySelectorAll('bdi')].map((el) => el.textContent);
     expect(isolated).toEqual([order.customerName, order.note]);
-    expect(screen.getByText(/9876543210/).closest('bdi')).toBeNull();
+    expect(screen.queryByText(/9876543210/)).toBeNull();
   });
 
   it("names each line's options at full size, so the kitchen makes it right (P3.2)", () => {

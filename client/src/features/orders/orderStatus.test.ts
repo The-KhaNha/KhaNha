@@ -5,10 +5,12 @@ import {
   STATUS_META,
   amountLabel,
   isActive,
+  isLate,
   isTerminal,
   matchesFilter,
   statusMeta,
   stepIndex,
+  timelineEntries,
   timelineLabel,
 } from './orderStatus';
 import type { Order, OrderStatus } from '../../types/api';
@@ -175,13 +177,13 @@ describe('timelineLabel', () => {
     });
   });
 
-  it('PLACED / PREPARING -> "Estimated ready" at estimatedReadyAt', () => {
+  it('PLACED / PREPARING -> "Ready by about" at estimatedReadyAt', () => {
     expect(timelineLabel(order({ status: 'PLACED' }))).toEqual({
-      label: 'Estimated ready',
+      label: 'Ready by about',
       iso: '2026-09-26T10:15:00.000Z',
     });
     expect(timelineLabel(order({ status: 'PREPARING' }))).toEqual({
-      label: 'Estimated ready',
+      label: 'Ready by about',
       iso: '2026-09-26T10:15:00.000Z',
     });
   });
@@ -227,5 +229,23 @@ describe('the payment states (P5)', () => {
 
   it('"Total" for a rejected order, even if paid: it is refunded', () => {
     expect(amountLabel(order({ status: 'REJECTED', paymentStatus: 'PAID' }))).toBe('Total');
+  });
+});
+
+describe('isLate / timelineEntries', () => {
+  const at = (iso: string) => Date.parse(iso);
+  it('is late only while still to be made and past the promised time', () => {
+    const o = { estimatedReadyAt: '2026-09-26T10:15:00.000Z' };
+    expect(isLate({ ...o, status: 'PLACED' }, at('2026-09-26T10:16:00Z'))).toBe(true);
+    expect(isLate({ ...o, status: 'PREPARING' }, at('2026-09-26T10:14:00Z'))).toBe(false);
+    expect(isLate({ ...o, status: 'READY' }, at('2026-09-26T11:00:00Z'))).toBe(false);
+  });
+
+  it("falls back to the order's own placed moment when events are gone", () => {
+    expect(timelineEntries({ createdAt: 'c', timeline: [] })).toEqual([
+      { type: 'placed', at: 'c', by: 'system' },
+    ]);
+    const kept = [{ type: 'ready' as const, at: 'r', by: 'store' }];
+    expect(timelineEntries({ createdAt: 'c', timeline: kept })).toBe(kept);
   });
 });

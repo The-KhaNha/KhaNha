@@ -2,22 +2,23 @@ import type { ConfigDto } from '../types/api';
 import { env } from '../utils/env';
 import { logger } from '../utils/logger';
 import { APP_VERSION } from '../utils/version';
-import { evaluateFlag, getFlags } from './flags.service';
+import { evaluateFlag, getFlags, type FlagContext } from './flags.service';
 import { getSettings } from './settings.service';
 
 // Every app start fetches the config, so an unreadable flags table would log on each one: once per outage instead.
 let flagsUnreadable = false;
 
 /**
- * Every client-visible flag, as it evaluates for nobody in particular: an untargeted flag is its `enabled`, a targeted
- * one is false (it needs the caller, which the planned `/api/me/config` will supply). Fails closed: if the flags
- * cannot be read the client gets no features, never a 500 on the config every app start needs.
+ * Every client-visible flag, evaluated for `ctx`. With none (`/api/config`), for nobody in particular: an untargeted
+ * flag is its `enabled`, a targeted one is false. The staff board passes its store and caller (`GET …/features`, P6.4),
+ * so a flag limited to some stores turns on there. Fails closed: if the flags cannot be read the client gets no
+ * features, never a 500 on the config every app start needs.
  */
-async function clientFeatures(): Promise<Record<string, boolean>> {
+export async function clientFeatures(ctx: FlagContext = {}): Promise<Record<string, boolean>> {
   try {
     const flags = [...(await getFlags()).values()].filter((flag) => flag.clientVisible);
     flagsUnreadable = false;
-    return Object.fromEntries(flags.map((flag) => [flag.key, evaluateFlag(flag, {})]));
+    return Object.fromEntries(flags.map((flag) => [flag.key, evaluateFlag(flag, ctx)]));
   } catch (err) {
     if (!flagsUnreadable) logger.warn({ err }, 'Feature flags unreadable, no features');
     flagsUnreadable = true;

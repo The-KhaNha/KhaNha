@@ -1,0 +1,38 @@
+import type { OrderTimelineEntry } from '../../types/api';
+import { TimeText } from '../../components/TimeText';
+import { TIMELINE_LABEL } from './orderStatus';
+
+interface OrderTimelineProps {
+  entries: OrderTimelineEntry[];
+  /** Whose words: the board names a member or "customer"; the customer's page says "you" or "the café". */
+  audience: 'staff' | 'customer';
+}
+
+const CUSTOMER_BY: Record<string, string> = { you: 'you', store: 'the café' };
+
+/** Who did it, or null for the system (nothing worth saying). The server sends `by` per audience (PR 11). */
+function byText(by: string, audience: OrderTimelineProps['audience']): string | null {
+  if (by === 'system') return null;
+  return audience === 'customer' ? (CUSTOMER_BY[by] ?? null) : by;
+}
+
+/** An order's history, oldest first: what happened, when, and by whom. */
+export function OrderTimeline({ entries, audience }: OrderTimelineProps) {
+  return (
+    <ol className="space-y-2.5">
+      {entries.map((entry, i) => {
+        const by = byText(entry.by, audience);
+        return (
+          <li key={`${entry.type}-${i}`} className="flex items-baseline gap-3 text-body">
+            <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-500" />
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="font-semibold">{TIMELINE_LABEL[entry.type] ?? entry.type}</span>
+              {by && <span className="text-muted"> · {by}</span>}
+            </span>
+            <TimeText iso={entry.at} className="shrink-0 text-caption text-muted" />
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

@@ -12,6 +12,7 @@ const order = (status: OrderStatus): Order => ({
   total: 240,
   customerName: 'Anishka',
   customerPhone: null,
+  hasPhone: false,
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,
@@ -89,5 +90,40 @@ describe('OrderPage pickup', () => {
     state.order = order('PREPARING');
     render(page());
     expect(screen.getByRole('heading', { name: 'Order #1042' })).toBeInTheDocument();
+  });
+});
+
+describe('OrderPage timeline', () => {
+  it("lists the order's events, or its own placed moment once they are gone", () => {
+    state.order = {
+      ...order('READY'),
+      timeline: [
+        { type: 'placed', at: now, by: 'you' },
+        { type: 'ready', at: now, by: 'store' },
+      ],
+    } as Order;
+    const { unmount } = render(page());
+    expect(screen.getByText('Ready for pickup', { selector: 'li span span' })).toBeInTheDocument();
+    expect(screen.getByText(/the café/)).toBeInTheDocument();
+    unmount();
+    state.order = { ...order('PLACED'), timeline: [] } as Order;
+    render(page());
+    expect(screen.getByRole('heading', { name: 'Timeline' }).nextElementSibling).toHaveTextContent(
+      'Placed',
+    );
+  });
+
+  it('says nothing about who for a system event, and never prints a raw by value', () => {
+    state.order = {
+      ...order('PLACED'),
+      timeline: [
+        { type: 'placed', at: now, by: 'system' },
+        { type: 'cancelled', at: now, by: 'Asha' },
+      ],
+    } as Order;
+    render(page());
+    const list = screen.getByRole('heading', { name: 'Timeline' }).nextElementSibling;
+    expect(list?.querySelectorAll('li')[0]).not.toHaveTextContent('·');
+    expect(list).not.toHaveTextContent('Asha');
   });
 });
