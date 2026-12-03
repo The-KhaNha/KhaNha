@@ -176,7 +176,7 @@ relationships.
 ## 21. Branches, PR size, versions and releases
 
 **Branches.** Feature branches → PR into `dev` (`ci-ok` green before merging, enforced by the `ci-ok required`
-ruleset on `main`, `dev` and each `feat/P<n>`, ADR-011; each green `dev` push deploys the AWS staging through `deploy-staging.yml` once `infra/terraform/envs/staging` is applied, `docs/DEPLOYMENT.md` "Staging deploys") → a release PR into `main`
+ruleset on `main`, `dev` and each `feat/P<n>`, ADR-011; each green `dev` push that changes what staging runs (`scripts/ci/deploy-needed.sh`) deploys the AWS staging through `deploy-staging.yml` once `infra/terraform/envs/staging` is applied, `docs/DEPLOYMENT.md` "Staging deploys") → a release PR into `main`
 (production, merged by the user) → a back-merge PR into `dev`. Hotfixes branch off `main` as `hotfix/*`, carry their
 own intent, get their own release run and are back-merged the same way. Migrations are immutable once merged into
 `dev`. Agents that compare against "the base" use the PR's base branch: `origin/dev` for features, `origin/main` for
