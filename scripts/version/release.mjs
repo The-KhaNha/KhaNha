@@ -7,6 +7,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   bump,
+  changelogLine,
   CHANGES_DIR,
   highestLevel,
   isMain,
@@ -14,6 +15,8 @@ import {
   parseArgs,
   parseVersion,
   readIntents,
+  releasedIntents,
+  releasedProblem,
 } from './lib.mjs';
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -21,6 +24,8 @@ const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, 
 
 export function planRelease(root, { allowMajor = false } = {}) {
   const intents = readIntents(root);
+  const released = releasedIntents(root, intents);
+  if (released.length > 0) throw new Error(releasedProblem(released));
   const packages = {};
   for (const pkg of PACKAGES) {
     const relevant = intents.filter((intent) => intent.levels[pkg]);
@@ -51,7 +56,7 @@ function prependChangelog(path, version, date, summaries) {
   } catch {
     existing = '# Changelog\n';
   }
-  const entry = `## ${version} — ${date}\n\n${summaries.map((s) => `- ${s.replace(/\s*\n\s*/g, ' ')}`).join('\n')}\n`;
+  const entry = `## ${version} — ${date}\n\n${summaries.map(changelogLine).join('\n')}\n`;
   const [title, ...rest] = existing.split(/\n(?=## )/);
   const body = rest.length > 0 ? `\n${rest.join('\n')}` : '';
   writeFileSync(path, `${title.trimEnd()}\n\n${entry}${body}`);

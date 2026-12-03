@@ -154,6 +154,15 @@ describe('release.mjs', () => {
     assert.equal(planRelease(root, { allowMajor: true }).packages.client.version, '1.0.0');
   });
 
+  test('refuses an intent already in its CHANGELOG (a back-merge kept a used intent)', () => {
+    const used = join(root, change('--server', 'minor', 'New endpoint'));
+    const text = readFileSync(used, 'utf8');
+    applyRelease(root, planRelease(root), '2026-10-01');
+    writeFileSync(used, text);
+    change('--server', 'patch', 'A new fix');
+    assert.throws(() => planRelease(root), /already in a CHANGELOG.*delete them/);
+  });
+
   test('nothing to release without intents', () => {
     assert.deepEqual(planRelease(root).packages, {});
     assert.equal(existsSync(join(root, 'release.json')), false);
@@ -187,6 +196,13 @@ describe('check.mjs', () => {
     commit('src');
     assert.match(feature().join(), /no change intent/);
     assert.deepEqual(feature(true), []);
+  });
+
+  test('an intent already in a CHANGELOG fails, even with --allow-missing', () => {
+    write('server/CHANGELOG.md', '# Changelog\n\n## 0.2.0 — 2026-10-01\n\n- Shipped already\n');
+    change('--server', 'minor', 'Shipped already');
+    commit('back-merge that kept a used intent');
+    assert.match(feature(true).join(), /already in a CHANGELOG/);
   });
 
   test('source change with an added intent passes', () => {
