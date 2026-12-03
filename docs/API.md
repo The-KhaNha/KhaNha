@@ -777,7 +777,7 @@ movements are its trail.
 
 Code: `requireAuth` → `requireStore('stock.update')` → `stock.controller.listStock` (`menu.service.listManagedItems`
 and the store row). The store's live (unarchived) items in menu order, as `ManagedMenuItemDto`, and its
-`lowStockThreshold`: the stock screen's one read, for `/manage` and the staff board alike. Never cached (stock is
+`lowStockThreshold`: the stock screen's one read, for the Manage screen and the staff board alike. Never cached (stock is
 always the server's word), and a draft branch's stock is readable too (the public menu serves only `ACTIVE` stores).
 Staff get 403 here while the store's `staffCanEditStock` is off.
 
@@ -1034,7 +1034,7 @@ Code: `requireAuth` → `inviteAcceptLimiter` (the same instance as `POST /me/in
 together) → `validate(acceptInviteSchema)` → `team.controller.acceptOwnerInvite` → `team.service.acceptOwnerInvite` →
 `accept_brand_invite` RPC ([SCHEMA.md](SCHEMA.md#accept_brand_invite)).
 
-Body: `token` (1–100 characters). Answers 200 `{ brand: { id, name, slug } }`, so the client can go to `/manage`. The
+Body: `token` (1–100 characters). Answers 200 `{ brand: { id, name, slug } }`, so the client can go to `/staff`. The
 account becomes the brand's owner. **Every refusal is the same 404 `NOT_FOUND`** ("That invite is not valid any
 more."): an unknown token, another account's invite, an expired, revoked or already used one, a brand that has an
 owner by now, or a platform `ADMIN` account ([PERMISSIONS.md](PERMISSIONS.md#owner-invites)). A repeat by the account

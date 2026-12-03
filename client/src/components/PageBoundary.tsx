@@ -38,7 +38,7 @@ export class PageBoundary extends Component<
   // the network, and the cache is what still renders offline, so it stays.
   componentDidCatch(error: unknown) {
     if (this.state.chunk) {
-      logger.error('Page chunk failed to load');
+      logger.error('Page chunk failed to load', { scope: this.props.scope ?? 'page' });
       return;
     }
     // The scope only: the message and stack may carry user data, and reportError scrubs them on its own path.

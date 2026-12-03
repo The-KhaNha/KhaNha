@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BrandsRead } from '../features/manage/useStoreEntries';
 import type {
   ManageStoreResponse,
   ManagedStore,
@@ -72,12 +73,15 @@ const manage = (
 };
 vi.mock('../features/manage/useManage', async (actual) => ({
   ...(await actual<typeof import('../features/manage/useManage')>()),
-  useMyBrands: (enabled: boolean) => ({
-    data: enabled ? state.brands : null,
-    isLoading: false,
-    error: enabled ? state.brandsError : null,
-    reload: () => {},
-  }),
+  useMyBrands: (enabled: boolean) => (
+    brandsAsked(enabled),
+    {
+      data: enabled ? state.brands : null,
+      isLoading: false,
+      error: enabled ? state.brandsError : null,
+      reload: () => {},
+    }
+  ),
   useManagedStore: (id: string | null) => ({
     data: id ? (state.managed[id] ?? null) : null,
     isLoading: false,
@@ -88,9 +92,11 @@ vi.mock('../features/manage/useManage', async (actual) => ({
 vi.mock('../features/auth/authStore', () => ({
   useAuthStore: (select: (s: typeof state) => unknown) => select(state),
 }));
+const storesAsked = vi.hoisted(() => vi.fn());
+const brandsAsked = vi.hoisted(() => vi.fn());
 vi.mock('../features/stores/useStores', () => ({
-  useStores: () => ({
-    stores: state.stores,
+  useStores: (enabled = true) => ({
+    stores: (storesAsked(enabled), state.stores),
     isLoading: false,
     error: state.storesError,
     retry: () => {},
@@ -118,6 +124,15 @@ vi.mock('../lib/useResource', async (actual) => ({
 const { StaffStoresPage } = await import('./Manage');
 const { ManageStorePage } = await import('./ManageStore');
 const { StaffShellNav } = await import('../features/manage/StaffShellNav');
+// What a page passes the nav: its own read of the owner's brands.
+const brandsRead = (): BrandsRead => ({
+  data: state.brands,
+  isLoading: false,
+  error: null,
+  updatedAt: null,
+  reload: () => {},
+  mutate: () => {},
+});
 const { RequireAuth } = await import('../features/auth/RequireAuth');
 
 const renderAt = (path: string) =>
@@ -244,6 +259,21 @@ describe('/staff selector', () => {
     expect(screen.getByText("You are not on a store's team.")).toBeInTheDocument();
   });
 
+  it('asks for the public store list only for an admin', () => {
+    for (const [who, asked] of [
+      [user({}), false],
+      [owner(), false],
+      [user({ role: 'ADMIN' }), true],
+    ] as const) {
+      storesAsked.mockClear();
+      state.user = who;
+      const { unmount } = renderAt('/staff');
+      expect(storesAsked, who.role).toHaveBeenCalledWith(asked);
+      expect(storesAsked, who.role).not.toHaveBeenCalledWith(!asked);
+      unmount();
+    }
+  });
+
   it('shows an admin every active store', () => {
     state.user = user({ role: 'ADMIN' });
     state.stores = [summary('a'), summary('b', 'b2')];
@@ -366,7 +396,10 @@ describe('StaffShellNav', () => {
     render(
       <MemoryRouter initialEntries={['/staff/' + slug]}>
         <Routes>
-          <Route path="/staff/:storeSlug" element={<StaffShellNav slug={slug} active={active} />} />
+          <Route
+            path="/staff/:storeSlug"
+            element={<StaffShellNav slug={slug} active={active} brands={brandsRead()} />}
+          />
           <Route path="/staff/:storeSlug/manage" element={<p>Manage page of a store</p>} />
         </Routes>
       </MemoryRouter>,
@@ -376,6 +409,15 @@ describe('StaffShellNav', () => {
     storeSlug: slug,
     storeName: slug.toUpperCase(),
     role,
+  });
+
+  it("reads the owner's brands from its page and never asks for them again", () => {
+    state.user = owner();
+    state.brands = [{ ...brand, template: null, stores: [managedStore('a')] }];
+    brandsAsked.mockClear();
+    at('a');
+    expect(screen.getByRole('link', { name: 'Manage' })).toBeInTheDocument();
+    expect(brandsAsked).not.toHaveBeenCalledWith(true);
   });
 
   it('a STAFF member with one store sees no selector and no tab bar', () => {
@@ -391,7 +433,12 @@ describe('StaffShellNav', () => {
     expect(within(nav).getByRole('link', { name: 'Board' })).toHaveAttribute('href', '/staff/a');
     expect(within(nav).getByRole('link', { name: 'Manage' })).toHaveAttribute(
       'href',
-      '/staff/a/manage',
+      // A tab, never a bare /manage: its index redirect would remount the page and read everything twice.
+      '/staff/a/manage/hours',
+    );
+    expect(within(nav).getByRole('link', { name: 'Board' })).toHaveAttribute(
+      'aria-current',
+      'page',
     );
     expect(screen.queryByRole('combobox', { name: 'Restaurant' })).toBeNull();
   });

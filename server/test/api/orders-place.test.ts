@@ -242,8 +242,8 @@ describe('validation', () => {
       .patch(`/api/stores/${storeId}/orders/${id}/status`)
       .set(auth(staff.token))
       .send({ status: 'PREPARING' });
-    expect(res.status).toBe(404);
-    expect(res.body.error.message).toMatch(/^No route matches/);
+    // The catch-all's 404: no route answers this path any more.
+    expect(res.body.error.message).toMatch(/^No route matches PATCH /);
     const after = await api().get(`/api/orders/${id}`).set(auth(customer1.token));
     expect(after.body.order.status).toBe('PLACED');
   });

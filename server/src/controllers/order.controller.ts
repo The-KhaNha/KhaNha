@@ -64,11 +64,11 @@ export const getStoreOrder: RequestHandler<StoreOrderParams> = async (req, res) 
 
 // The board's commands (P6.4), after requireStore('orders.transition'): one move each, a repeat 200 with no event.
 export const startStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'PREPARING', currentStore(req).id);
+  moveOrder(req, res, req.params.orderId, 'PREPARING');
 export const readyStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'READY', currentStore(req).id);
+  moveOrder(req, res, req.params.orderId, 'READY');
 export const cancelStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'CANCELLED', currentStore(req).id);
+  moveOrder(req, res, req.params.orderId, 'CANCELLED');
 
 /**
  * POST /api/stores/:storeId/orders/:orderId/reveal-phone, after requireStore('orders.viewCustomerPhone'): the number,
@@ -101,17 +101,17 @@ export const verifyPickup: BodyHandler<VerifyPickupInput, { storeId: string }> =
 
 /** POST /api/stores/:storeId/orders/:orderId/collect, after requireStore('orders.transition'). */
 export const collectStoreOrder: BodyHandler<PickupInput, StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'COLLECTED', currentStore(req).id, req.body);
+  moveOrder(req, res, req.params.orderId, 'COLLECTED', req.body);
 
 async function moveOrder(
   req: Parameters<RequestHandler>[0],
   res: Response,
   orderId: string,
   nextStatus: OrderStatus,
-  storeId: string,
   pickup?: PickupInput,
 ): Promise<void> {
   const ctx = requestContext(req);
+  const storeId = currentStore(req).id;
   const { order: updated, repeated } = await orderService.updateOrderStatus(
     currentUser(req),
     orderId,

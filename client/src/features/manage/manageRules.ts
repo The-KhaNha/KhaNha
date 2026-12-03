@@ -67,6 +67,12 @@ export type ShellTab = 'board' | 'manage';
 export const storeHref = (slug: string, tab: ShellTab, tail = ''): string =>
   tab === 'board' ? `/staff/${slug}` : `/staff/${slug}/manage${tail && `/${tail}`}`;
 
+/**
+ * The tab Manage opens on: a template has no hours, so its menu. Links name it, never a bare `/manage`: the index redirect
+ * changes the path, and the page boundary keyed on the path remounts the page and reads everything twice.
+ */
+export const manageHome = (isTemplate: boolean): string => (isTemplate ? 'menu' : 'hours');
+
 /** One row of the staff selector. `note` says what is unusual about it (a template, a draft, the person's role). */
 export interface PickerEntry {
   id: string;
@@ -88,9 +94,10 @@ export function shellTabs(
   user: Pick<User, 'role' | 'ownedBrands' | 'memberships'>,
   store: Pick<PickerEntry, 'id' | 'brandId' | 'isTemplate'>,
 ): ShellTab[] {
-  if (store.brandId && user.ownedBrands.some((b) => b.id === store.brandId))
+  // `?? []`: a profile saved by an older client may lack either list (as in pickerEntries).
+  if (store.brandId && (user.ownedBrands ?? []).some((b) => b.id === store.brandId))
     return store.isTemplate ? ['manage'] : ['board', 'manage'];
-  const member = user.memberships.find((m) => m.storeId === store.id);
+  const member = (user.memberships ?? []).find((m) => m.storeId === store.id);
   if (member) return member.role === 'MANAGER' ? ['board', 'manage'] : ['board'];
   return user.role === 'ADMIN' ? ['manage'] : [];
 }

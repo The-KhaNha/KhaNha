@@ -144,3 +144,21 @@ describe('shell by route', () => {
       expect(getShellConfig(path).bottomNav, path).toBe(false);
   });
 });
+
+describe('the old /manage bookmarks', () => {
+  beforeEach(() => {
+    window.scrollTo = vi.fn() as typeof window.scrollTo;
+  });
+
+  it('land on the same tab under the staff shell, query kept (signed out, sign-in carries it as next)', () => {
+    render(<App />);
+    go('/manage/cafe/hours?week=2#mon');
+    const next = () => new URLSearchParams(window.location.search).get('next');
+    expect(window.location.pathname).toBe('/login');
+    expect(next()).toBe('/staff/cafe/manage/hours?week=2');
+    go('/manage/cafe');
+    expect(next()).toBe('/staff/cafe/manage');
+    go('/manage');
+    expect(next()).toBe('/staff');
+  });
+});

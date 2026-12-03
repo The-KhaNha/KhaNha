@@ -13,6 +13,7 @@ import {
   canEditSettings,
   canManage,
   canPublish,
+  manageHome,
   ownStoreId,
   storeHref,
 } from '../features/manage/manageRules';
@@ -126,7 +127,7 @@ export function ManageStorePage() {
 
   return (
     <div className="pt-2">
-      <StaffShellNav slug={view.slug} active="manage" />
+      <StaffShellNav slug={view.slug} active="manage" brands={brands} />
       {source.error && (
         <ErrorState
           compact
@@ -168,7 +169,7 @@ export function ManageStorePage() {
         ))}
       </nav>
       <Routes>
-        <Route index element={<Navigate to={view.isTemplate ? 'menu' : 'hours'} replace />} />
+        <Route index element={<Navigate to={manageHome(!!view.isTemplate)} replace />} />
         {tabs.map(({ path }) => (
           <Route key={path} path={path} element={elements[path] ?? <ComingNext />} />
         ))}

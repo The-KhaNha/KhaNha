@@ -223,7 +223,7 @@ describe("a brand owner on a branch's board (no membership)", () => {
               </RequireMembership>
             }
           />
-          <Route path="/staff/:storeSlug/manage" element={<p>manage</p>} />
+          <Route path="/staff/:storeSlug/manage/:tab" element={<p>manage</p>} />
           <Route path="/" element={<p>home</p>} />
         </Routes>
       </MemoryRouter>,
@@ -256,6 +256,39 @@ describe("a brand owner on a branch's board (no membership)", () => {
     unmount();
     at('/staff/brew-template');
     expect(screen.getByText('manage')).toBeInTheDocument();
+  });
+});
+
+describe('an admin on a board (no store role)', () => {
+  it('is sent to Manage, and an admin who also owns the branch keeps the board', () => {
+    signInAt();
+    const base = useAuthStore.getState().user!;
+    useAuthStore.setState({ user: { ...base, role: 'ADMIN' } });
+    myBrands.data = null;
+    const at = () =>
+      render(
+        <MemoryRouter initialEntries={['/staff/north']}>
+          <Routes>
+            <Route
+              path="/staff/:storeSlug"
+              element={
+                <RequireMembership>
+                  <StaffDashboardPage />
+                </RequireMembership>
+              }
+            />
+            <Route path="/staff/:storeSlug/manage/:tab" element={<p>manage</p>} />
+            <Route path="/" element={<p>home</p>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    const { unmount } = at();
+    expect(screen.getByText('manage')).toBeInTheDocument();
+    unmount();
+    useAuthStore.setState({ user: { ...base, role: 'ADMIN', memberships: [member('north')] } });
+    at();
+    expect(screen.queryByText('manage')).toBeNull();
+    expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-north' });
   });
 });
 
