@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mockApi } from './fixtures';
+import { mockApi, signIn } from './fixtures';
 
 // Production's three hosts (P8 PR 05b, lib/hosts.ts), played by localhost aliases whose requests the page answers
 // from the one dev server at baseURL (no browser resolves the aliases the same way, and Vite binds 127.0.0.1 on one
@@ -40,4 +40,19 @@ test('each section lives on its own host, and old links land there', async ({ pa
 
   await page.goto(`http://staff.localhost:${port}/s/campus-cafe`);
   await expect(page).toHaveURL(`http://localhost:${port}/s/campus-cafe`);
+});
+
+// A guard's "go home" must settle on the admin host, whose home is /admin itself: a customer signed in there once
+// bounced between /admin and / until the browser throttled it, leaving a blank page.
+test('an account without the role settles on the admin host instead of looping', async ({
+  page,
+  baseURL,
+}) => {
+  const port = new URL(baseURL ?? '').port;
+  await signIn(page, 'CUSTOMER');
+  for (const path of ['/admin', '/login']) {
+    await page.goto(`http://admin.localhost:${port}${path}`);
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    await expect(page).toHaveURL(`http://admin.localhost:${port}/admin`);
+  }
 });
