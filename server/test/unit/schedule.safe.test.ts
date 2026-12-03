@@ -180,4 +180,17 @@ describe('openState', () => {
     });
     expect(openState(paused, [], [], 0, india(0, 16 * 60)).state).toBe('OPEN');
   });
+
+  it("labels a pause with the staff's own words when they gave some, keeping its end", () => {
+    const until = india(0, 15 * 60);
+    const said = 'Taking orders in person only for now';
+    const paused = { ...store, acceptingOrders: false, pausedUntil: until, pauseReason: said };
+    expect(openState(paused, [], [], 0, india(0, 14 * 60)).label).toBe(`${said} · back at 3:00 PM`);
+    expect(openState({ ...paused, pausedUntil: null }, [], [], 0, india(0, 14 * 60)).label).toBe(
+      said,
+    );
+    expect(openState({ ...paused, pauseReason: '  ' }, [], [], 0, india(0, 14 * 60)).label).toBe(
+      'Paused, back at 3:00 PM',
+    );
+  });
 });

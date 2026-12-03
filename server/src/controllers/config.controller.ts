@@ -13,6 +13,6 @@ export const getConfig: RequestHandler = async (_req, res) => {
 export const getStoreFeatures: RequestHandler = async (req, res) => {
   const { id: userId, role } = currentUser(req);
   res.json({
-    features: await configService.clientFeatures({ storeId: currentStore(req).id, userId, role }),
+    features: await configService.storeFeatures({ storeId: currentStore(req).id, userId, role }),
   });
 };

@@ -1,5 +1,6 @@
 import type { ConfigDto } from '../types/api';
 import { env } from '../utils/env';
+import { IntegrationError } from '../utils/errors';
 import { logger } from '../utils/logger';
 import { APP_VERSION } from '../utils/version';
 import { evaluateFlag, getFlags, type FlagContext } from './flags.service';
@@ -16,14 +17,33 @@ let flagsUnreadable = false;
  */
 export async function clientFeatures(ctx: FlagContext = {}): Promise<Record<string, boolean>> {
   try {
-    const flags = [...(await getFlags()).values()].filter((flag) => flag.clientVisible);
+    const features = visibleFeatures(await getFlags(), ctx);
     flagsUnreadable = false;
-    return Object.fromEntries(flags.map((flag) => [flag.key, evaluateFlag(flag, ctx)]));
+    return features;
   } catch (err) {
     if (!flagsUnreadable) logger.warn({ err }, 'Feature flags unreadable, no features');
     flagsUnreadable = true;
     return {};
   }
+}
+
+/**
+ * One store's client-visible flags for the staff board (`GET /stores/:storeId/features`, P6.4). Unlike the config, an
+ * unreadable flags table is an error (503 `UPSTREAM_UNAVAILABLE`): "nothing on" would quietly turn a store's pickup-code
+ * check off, so the board keeps its saved copy, or waits, instead.
+ */
+export async function storeFeatures(ctx: FlagContext): Promise<Record<string, boolean>> {
+  try {
+    return visibleFeatures(await getFlags(), ctx);
+  } catch (err) {
+    if (err instanceof IntegrationError) throw err;
+    throw new IntegrationError('supabase', 'feature_flags read', true, { cause: err });
+  }
+}
+
+function visibleFeatures(flags: Awaited<ReturnType<typeof getFlags>>, ctx: FlagContext) {
+  const visible = [...flags.values()].filter((flag) => flag.clientVisible);
+  return Object.fromEntries(visible.map((flag) => [flag.key, evaluateFlag(flag, ctx)]));
 }
 
 /**

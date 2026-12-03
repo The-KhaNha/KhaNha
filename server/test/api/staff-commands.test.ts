@@ -1,7 +1,7 @@
 // Local only: the board's commands (P6.4): start, ready, cancel, the order's detail with its timeline, the audited
 // phone reveal and the store's own reading of the flags.
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OrderStatus } from '../../src/types/enums';
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -337,6 +337,29 @@ describe('GET /api/stores/:storeId/features', () => {
     const atY = await api().get(`/api/stores/${store.y}/features`).set(auth(staffY));
     expect(atY.body.features[key]).toBe(false);
     expect((await api().get('/api/config')).body.features[key]).toBe(false);
+  });
+
+  it('is 503 when the flags cannot be read, never a quiet "nothing on" (the board keeps its saved copy)', async () => {
+    invalidate('feature_flags');
+    const realFrom = supabaseAdmin.from.bind(supabaseAdmin) as unknown as (
+      table: string,
+    ) => unknown;
+    const fake = (table: string) => {
+      if (table === 'feature_flags') throw new Error('flags table unreachable');
+      return realFrom(table);
+    };
+    const spy = vi
+      .spyOn(supabaseAdmin, 'from')
+      .mockImplementation(fake as unknown as typeof supabaseAdmin.from);
+    try {
+      const res = await api().get(`/api/stores/${store.x}/features`).set(auth(staffX));
+      expectError(res, 503, 'UPSTREAM_UNAVAILABLE');
+      // The app-start config still fails closed, as before.
+      expect((await api().get('/api/config')).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+      invalidate('feature_flags');
+    }
   });
 
   it('is 403 for a customer', async () => {

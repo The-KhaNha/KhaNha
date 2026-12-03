@@ -111,6 +111,7 @@ export function computeOpenState(
       timezone: store.timezone,
       acceptingOrders: store.accepting_orders,
       pausedUntil: store.paused_until ? new Date(store.paused_until) : null,
+      pauseReason: store.pause_reason,
     },
     schedule.hours,
     schedule.exceptions,

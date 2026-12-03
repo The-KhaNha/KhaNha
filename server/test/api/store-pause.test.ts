@@ -137,6 +137,8 @@ describe('pause and resume', () => {
     const paused = await pause({ minutes: 30, reason: 'Restocking' });
     expect(paused.status).toBe(200);
     expect(paused.body.store).toMatchObject({ openState: 'PAUSED', isOpen: false });
+    // Customers read the staff's words on the store page (P6 follow-up), with the pause's end.
+    expect(paused.body.store.openLabel).toMatch(/^Restocking · back /);
     const sentAt = new Date();
     const refused = await order();
     const answeredAt = new Date();

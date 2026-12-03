@@ -28,6 +28,8 @@ export interface ScheduleStore {
   /** A pause (P2.5): no orders until `pausedUntil`, or until resumed when it is null. */
   acceptingOrders?: boolean;
   pausedUntil?: Date | null;
+  /** What staff told customers when they paused ("Taking orders in person only for now"): the label while paused. */
+  pauseReason?: string | null;
 }
 
 export interface OpenState {
@@ -160,6 +162,13 @@ export function describeWhen(target: Date, now: Date, timeZone: string): string 
   return `${formatter(timeZone, { weekday: 'short' }).format(target)} at ${time}`;
 }
 
+/** "Paused, back at 6:00 PM", or the staff's own words with the same end: "Taking orders in person only · back at 6:00 PM". */
+function pausedLabel(reason: string | null | undefined, back: string | null): string {
+  const said = reason?.trim();
+  if (said) return back ? `${said} · back ${back}` : said;
+  return back ? `Paused, back ${back}` : 'Paused';
+}
+
 export function openState(
   store: ScheduleStore,
   hours: ScheduleHours[],
@@ -175,7 +184,7 @@ export function openState(
     return {
       state: 'PAUSED',
       nextChangeAt: back,
-      label: back ? `Paused, back ${describeWhen(back, now, timeZone)}` : 'Paused',
+      label: pausedLabel(store.pauseReason, back && describeWhen(back, now, timeZone)),
     };
   }
   if (!store.isOpen) return { state: 'CLOSED', nextChangeAt: null, label: 'Closed right now' };
