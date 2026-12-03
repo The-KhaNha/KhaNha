@@ -2,6 +2,10 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.8.1 — 2026-12-03
+
+- No code change: a redeploy of 0.8.0, so the production host reloads its app secret (the Web Push keys and the pickup-code secret added after 0.8.0 shipped).
+
 ## 0.8.0 — 2026-12-03
 
 - Checkout API: POST /api/checkout holds stock and starts a payment with the provider; POST /api/orders/:id/abandon; orders carry holdExpiresAt and payment
