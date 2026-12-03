@@ -68,6 +68,12 @@ describe('App shell on navigation', () => {
     expect(setSamplePercent).toHaveBeenCalledExactlyOnceWith(0);
   });
 
+  it.each(['/menu', '/manage', '/manage/cafe/hours'])('%s lands on the not-found page', (path) => {
+    go(path);
+    render(<App />);
+    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  });
+
   it('catches a shell crash and still configures reporting', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const preventError = (event: ErrorEvent) => event.preventDefault();

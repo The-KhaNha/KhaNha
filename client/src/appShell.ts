@@ -108,8 +108,8 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     },
   },
   // The management area: the owner's and managers' pages, with no customer tabs or cart.
-  ...['/staff/:storeSlug/manage/*'].map((pattern) => ({
-    pattern,
+  {
+    pattern: '/staff/:storeSlug/manage/*',
     config: {
       ...column,
       title: 'Manage store',
@@ -117,7 +117,7 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       cartButton: false,
       bottomNav: false,
     },
-  })),
+  },
   { pattern: '/login', config: { ...fullScreen, title: 'Sign in' } },
   { pattern: '/register', config: { ...fullScreen, title: 'Create your account' } },
   { pattern: '/join', config: { ...fullScreen, title: 'Join the team' } },

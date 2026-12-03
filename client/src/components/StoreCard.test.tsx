@@ -42,6 +42,20 @@ describe('StoreCard cover', () => {
     expect(img.getAttribute('srcset')).toContain('cafe-cover-400.jpg 400w');
     expect(consoleError).not.toHaveBeenCalled();
   });
+
+  // A paused store's label is what staff typed (P6 follow-up): one long unbroken word ran the cover pill past a 360px
+  // screen. jsdom has no layout, so this holds the two classes that keep it inside: wrap anywhere, and the cover's cap.
+  it('keeps a long staff message inside the card: the pill wraps anywhere and the cover caps its width', () => {
+    const label = `Closed${'x'.repeat(80)}`;
+    render(
+      <MemoryRouter>
+        <StoreCard store={{ ...store, isOpen: false, openState: 'PAUSED', openLabel: label }} />
+      </MemoryRouter>,
+    );
+    const pill = screen.getByText(label);
+    expect(pill).toHaveClass('wrap-anywhere');
+    expect(pill).toHaveClass('max-w-[calc(100%-2rem)]');
+  });
 });
 
 describe('StoreCard compact', () => {

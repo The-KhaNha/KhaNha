@@ -654,11 +654,13 @@ never the number.
 ### GET /stores/:storeId/features
 
 Code: `requireAuth` → `requireStore('orders.view')` → `config.controller.getStoreFeatures` →
-`config.service.clientFeatures`.
+`config.service.storeFeatures`.
 
 `{ features }`: every client-visible flag evaluated for this store and the caller, where [GET /config](#get-config) evaluates
 for nobody (a flag limited to some stores is off there). The board reads `pickup_qr` and `notifications_push` here.
-Never cached per caller; the flags themselves come from the shared flags cache.
+Never cached per caller; the flags themselves come from the shared flags cache. If the flags cannot be read this is 503
+`UPSTREAM_UNAVAILABLE`, not `{}` as in `GET /config` (which still fails closed): an empty answer would quietly turn a store's
+pickup-code check off, so the board keeps its saved copy or waits ([COMPONENTS.md](COMPONENTS.md)). Other errors: 401, 404 and 403 as for any store route.
 
 ### GET /stores/:storeRef/display
 
@@ -872,8 +874,9 @@ MANAGER, OWNER and ADMIN ([PERMISSIONS.md](PERMISSIONS.md)).
 
 Body `{ minutes?, until?, reason? }`: `minutes` a whole number 1 to 720, or `until` an ISO 8601 time with an offset, in the
 future; not both (400 `VALIDATION_ERROR`, `field` `until`). With neither, the store is paused until someone resumes.
-`reason` is at most 120 characters. Answers 200 `{ store: StoreDto }`, read uncached: `openState` `PAUSED`, `openLabel`
-"Paused, back at 3:40 PM" ("Paused" without an end). While paused, `POST /orders` is 409 `STORE_PAUSED`; paid orders and
+`reason` is at most 120 characters (`LIMITS.store.pauseReasonMax`) and customers see it: the paused store's `openLabel` is
+"<reason> · back at 3:40 PM" (just the reason without an end). Answers 200 `{ store: StoreDto }`, read uncached: `openState`
+`PAUSED`, `openLabel` "Paused, back at 3:40 PM" ("Paused" without an end or a reason). While paused, `POST /orders` is 409 `STORE_PAUSED`; paid orders and
 carts are untouched. The pause is derived: it ends by itself at `until`, and nothing lifts it. A repeat of the same
 pause (same end and reason) is 200 and emits no event; a new end or reason is a change. Emits `store.paused` and drops
 `store:<id>`, `store`, `stores:list` and the store's menus.

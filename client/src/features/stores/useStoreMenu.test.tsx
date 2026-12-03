@@ -130,6 +130,21 @@ describe('useStoreFeatures', () => {
     expect(result.current.usingSaved).toBe(false);
   });
 
+  it('stays failed through a retry, so the waiting screen and its pause do not flicker away', () => {
+    featuresResult.error = down;
+    const { result, rerender } = renderHook(() => useStoreFeatures('s1'));
+    expect(result.current.failed).toBe(down);
+    // A retry: useResource clears `error` at once while the new request is in flight.
+    featuresResult.error = null;
+    rerender();
+    expect(result.current.failed).toBe(down);
+    // The answer arrives: the failure is over.
+    featuresResult.data = { pickup_qr: true };
+    rerender();
+    expect(result.current.failed).toBeNull();
+    expect(result.current.features).toEqual({ pickup_qr: true });
+  });
+
   it('asks again while it fails, but not while the tab is hidden', () => {
     vi.useFakeTimers();
     featuresResult.error = down;

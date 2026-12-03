@@ -280,7 +280,7 @@ Code: `client/src/features/auth/RequireAuth.tsx`, `RequireRole.tsx`, `useAuthRed
 | `RequireRole role="ADMIN"`                  | redirect to `/login?next=<path+query>` | redirect to `/`                                                                                                          | render        |
 
 `RequireStaff.tsx` was replaced by the generic `RequireRole.tsx` (one role prop instead of one component per role);
-The staff shell's tabs (`shellTabs` in `manageRules.ts`, presentation only): a STAFF member sees the board and no tab bar; a MANAGER member and a brand owner on a branch see Board and Manage; an owner on the brand template sees Manage only (the board URL sends them there); an ADMIN with no role at the store sees Manage only (the board URL sends them to Manage). `/manage` and `/manage/:storeSlug/*` redirect to `/staff` and `/staff/:storeSlug/manage/*`.
+The staff shell's tabs (`shellTabs` in `manageRules.ts`, presentation only): a STAFF member sees the board and no tab bar; a MANAGER member and a brand owner on a branch see Board and Manage; an owner on the brand template sees Manage only (the board URL sends them there); an ADMIN with no role at the store sees Manage only (the board URL sends them to Manage). The manage screens live only under `/staff/:storeSlug/manage/*`; the old `/manage` paths are gone.
 
 `/staff` renders `<RequireMembership>` (a store role from `user.memberships`, at the route's store) and `/admin` renders `<RequireRole role="ADMIN">`. The guard does not know brands: `StaffDashboard` sends a brand owner home when the slug is not one of their branches.
 

@@ -10,14 +10,13 @@ import { getSettings } from './settings.service';
 let flagsUnreadable = false;
 
 /**
- * Every client-visible flag, evaluated for `ctx`. With none (`/api/config`), for nobody in particular: an untargeted
- * flag is its `enabled`, a targeted one is false. The staff board passes its store and caller (`GET …/features`, P6.4),
- * so a flag limited to some stores turns on there. Fails closed: if the flags cannot be read the client gets no
- * features, never a 500 on the config every app start needs.
+ * Every client-visible flag for `/api/config`, for nobody in particular: an untargeted flag is its `enabled`, a targeted
+ * one is false (the staff board reads its store's through `storeFeatures`). Fails closed: if the flags cannot be read,
+ * the client gets no features, never a 500 on the config every app start needs.
  */
-export async function clientFeatures(ctx: FlagContext = {}): Promise<Record<string, boolean>> {
+export async function clientFeatures(): Promise<Record<string, boolean>> {
   try {
-    const features = visibleFeatures(await getFlags(), ctx);
+    const features = visibleFeatures(await getFlags(), {});
     flagsUnreadable = false;
     return features;
   } catch (err) {

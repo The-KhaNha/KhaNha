@@ -121,14 +121,23 @@ const freshStore = async (id: string) => storeDto(await storeService.getStore(id
 /** POST /api/stores/:storeId/pause, after requireStore('store.pause'). */
 export const pauseStore: BodyHandler<PauseStoreInput> = async (req, res) => {
   const { id } = currentStore(req);
-  await pauseService.pauseStore(id, req.body, requestContext(req));
+  const ctx = requestContext(req);
+  await pauseService.pauseStore(id, req.body, ctx);
+  // Whether staff left customers a message, never its text: it is free text.
+  const { minutes, until, reason } = req.body;
+  req.log.info(
+    { storeId: id, by: ctx.actor.id, minutes, until, withMessage: Boolean(reason) },
+    'Store paused',
+  );
   res.json({ store: await freshStore(id) });
 };
 
 /** POST /api/stores/:storeId/resume, after requireStore('store.pause'). */
 export const resumeStore: RequestHandler = async (req, res) => {
   const { id } = currentStore(req);
-  await pauseService.resumeStore(id, requestContext(req));
+  const ctx = requestContext(req);
+  await pauseService.resumeStore(id, ctx);
+  req.log.info({ storeId: id, by: ctx.actor.id }, 'Store resumed');
   res.json({ store: await freshStore(id) });
 };
 

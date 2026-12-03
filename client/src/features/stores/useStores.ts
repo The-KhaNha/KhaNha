@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fetchStoreByRef, fetchStoreFeatures, fetchStores } from '../../services/stores';
 import { useResource } from '../../lib/useResource';
 import { readSavedFeatures, saveFeatures } from './savedFeatures';
@@ -53,13 +53,18 @@ export function useStoreFeatures(storeId: string | undefined, retryMs?: number) 
       document.removeEventListener('visibilitychange', again);
     };
   }, [error, retryMs, reload]);
+  // The last failure stands until an answer arrives: a retry clears `error` at once, and the board must not flicker
+  // back to loading (dropping the outage pause being typed into) every poll. Adjusted during render, not in an effect.
+  const [lastFailure, setLastFailure] = useState(error);
+  if (error && error !== lastFailure) setLastFailure(error);
+  if (!error && data && lastFailure) setLastFailure(null);
   const features = data ?? saved;
   return {
     features,
     /** The read failed and there is nothing to show: the board waits. */
-    failed: features === null && error !== null ? error : null,
+    failed: features === null && lastFailure !== null ? lastFailure : null,
     /** The read failed and the saved copy is in use. */
-    usingSaved: data === null && saved !== null && error !== null,
+    usingSaved: data === null && saved !== null && lastFailure !== null,
     retry: reload,
   };
 }

@@ -384,7 +384,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
   Nav["Navigate to a route"] --> Which{"Route"}
-  Which -->|"/ , /menu, /cart, /profile, /login, /register"| Open["Render (public)"]
+  Which -->|"/ , /s/:storeSlug, /s/:storeSlug/menu, /cart, /profile, /login, /register"| Open["Render (public)"]
   Which -->|"/checkout, /orders, /orders/:id, /orders/:id/success"| RA{"RequireAuth:<br/>token in authStore?"}
   RA -->|"no"| ToLogin["Redirect /login?next=current path"]
   RA -->|"yes"| Render["Render page<br/>(API still verifies the token)"]

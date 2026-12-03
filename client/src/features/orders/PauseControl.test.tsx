@@ -23,7 +23,8 @@ describe('PauseControl', () => {
     const pauseButton = screen.getByRole('button', { name: 'Pause orders' });
     pauseButton.focus();
     fireEvent.click(pauseButton);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: '15 min' }));
+    // The message field first: the presets come after it in the panel.
+    expect(document.activeElement).toBe(screen.getByLabelText(/Message for customers/));
     fireEvent.click(screen.getByRole('button', { name: '15 min' }));
     await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument());
     expect(document.activeElement).not.toBe(document.body);
@@ -128,6 +129,16 @@ describe('PauseControl', () => {
       await waitFor(() =>
         expect(api.pauseStore).toHaveBeenCalledWith('s1', { reason: 'Power cut, cash only' }),
       );
+    });
+
+    it('shows the pause it made, with Resume, when no store was loaded to update', async () => {
+      api.pauseStore
+        .mockReset()
+        .mockResolvedValue({ ...open, openState: 'PAUSED', isOpen: false, nextChangeAt: null });
+      render(<PauseControl outage storeId="s1" loadFailed mutate={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Pause online orders' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+      expect(await screen.findByRole('button', { name: /Resume/ })).toBeInTheDocument();
     });
 
     it("shows the pause's own error when it fails too", async () => {

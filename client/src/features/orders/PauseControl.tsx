@@ -55,23 +55,29 @@ export function PauseControl({
   const [reason, setReason] = useState(outage ? OUTAGE_REASON : '');
   // One request at a time: a late answer must never overwrite a newer change (pause, then Resume at once).
   const [pending, setPending] = useState(false);
+  // The outage variant may pause with no store loaded: the answer is then the only store it has to show.
+  const [answered, setAnswered] = useState<Store | null>(null);
+  const current = store ?? answered;
   // Every press swaps the buttons, so the pressed one leaves the screen: move focus within the control, never let it
   // fall back to the page (a keyboard or screen-reader user would lose their place).
   const box = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
 
-  const until = store?.nextChangeAt ? Date.parse(store.nextChangeAt) : null;
+  const until = current?.nextChangeAt ? Date.parse(current.nextChangeAt) : null;
   // A timed pause that ran out is over even before the next refresh says so.
-  const paused = store?.openState === 'PAUSED' && (until === null || until > now.getTime());
+  const paused = current?.openState === 'PAUSED' && (until === null || until > now.getTime());
   const minutesLeft = until === null ? null : Math.round((until - now.getTime()) / 60_000);
+  // The outage variant pauses with no store loaded; the normal one needs it for the optimistic update.
+  const unavailable = !store && !outage;
 
   useEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
-    const firstPreset = choosing
-      ? box.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+    // The message field comes first in the panel, so keyboard and screen-reader users reach it before the presets.
+    const first = choosing
+      ? box.current?.querySelector<HTMLElement>('input, button:not(:disabled)')
       : null;
-    (firstPreset ?? box.current)?.focus();
+    (first ?? box.current)?.focus();
   }, [choosing, paused]);
 
   const choose = (open: boolean) => {
@@ -80,7 +86,7 @@ export function PauseControl({
   };
 
   async function change(next: Partial<Store>, request: () => Promise<Store>) {
-    if ((!store && !outage) || pending) return;
+    if (unavailable || pending) return;
     const previous = store;
     refocus.current = true;
     setPending(true);
@@ -90,6 +96,7 @@ export function PauseControl({
     try {
       const saved = await request();
       mutate((s) => ({ ...s, ...saved }));
+      setAnswered(saved);
     } catch (err) {
       if (previous) mutate(() => previous);
       // No answer: the server may have saved it all the same, so ask the store again instead of guessing.
@@ -180,7 +187,7 @@ export function PauseControl({
             Cancel
           </Button>
         </div>
-      ) : !store && loadFailed && !outage ? (
+      ) : unavailable && loadFailed ? (
         <>
           <p role="alert" className="text-xs font-semibold text-cancel-700">
             Couldn't load the store, so pausing is unavailable.
@@ -192,7 +199,7 @@ export function PauseControl({
       ) : (
         <Button
           variant="secondary"
-          disabled={(!store && !outage) || pending}
+          disabled={unavailable || pending}
           onClick={() => choose(true)}
           iconLeft={<Pause className="h-4 w-4" aria-hidden />}
         >
