@@ -97,7 +97,7 @@ Other variables read outside `env.ts`:
 Push needs one VAPID key pair per environment (P6.3). Generate it once, on your machine:
 
 ```bash
-npx web-push generate-vapid-keys
+cd server && pnpm exec web-push generate-vapid-keys
 ```
 
 It prints a public and a private key. Then:

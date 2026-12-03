@@ -74,7 +74,7 @@ const envSchema = z
       .min(32, 'PICKUP_CODE_SECRET must be at least 32 characters.')
       .optional(),
     /**
-     * Web Push (P6.3, integrations/push/): the VAPID key pair (`npx web-push generate-vapid-keys`) and a contact for
+     * Web Push (P6.3, integrations/push/): the VAPID key pair (`pnpm exec web-push generate-vapid-keys`) and a contact for
      * the push services, `mailto:` or `https:`. All three or none; with none, nothing is pushed and the in-app
      * notifications still work. The private key is a secret: never in the client, never in a log.
      */
