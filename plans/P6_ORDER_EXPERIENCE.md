@@ -523,6 +523,10 @@ when an order needs accepting; Call reveals the number once and the audit shows 
   picks up the new code on its next poll.
 - **iOS only delivers Web Push to an app on the home screen** (16.4 and later). The ask card says so, and the
   order page's own polling still shows every change.
+- **Signing out drops this device's push only if the browser lets it.** Sign-out unsubscribes the browser at the push
+  service (the session, and so the token for a DELETE, is already gone); if the browser refuses, the server row stays
+  the previous account's until a push to it answers 410 or someone turns alerts on there again. Accepted: it needs the
+  browser to fail its own unsubscribe, and the payload is a title, a body and a path.
 - **A push can still reach a device re-bound in the instant between the check and the send.** The handler checks the
   subscription's owner immediately before it sends, so the window is milliseconds. The payload is a title, a body and
   a path, never a phone number or a pickup code, and the page the path opens still asks for the right user's sign-in.

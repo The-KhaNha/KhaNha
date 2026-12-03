@@ -121,6 +121,18 @@ describe('usePush', () => {
     expect(result.current.error).toBe('Boom');
   });
 
+  it('a failed post keeps a subscription another tab already made', async () => {
+    install();
+    serviceWorker.getRegistration.mockResolvedValue(undefined);
+    pushManager.getSubscription.mockResolvedValue(sub);
+    registerPush.mockRejectedValue(new ApiError(500, 'INTERNAL', 'Boom'));
+    const { result } = renderHook(() => usePush());
+    await act(() => result.current.subscribe());
+    expect(pushManager.subscribe).not.toHaveBeenCalled();
+    expect(sub.unsubscribe).not.toHaveBeenCalled();
+    expect(result.current.error).toBe('Boom');
+  });
+
   it('unsubscribe deletes the saved id, then the browser subscription', async () => {
     install('granted');
     localStorage.setItem('fp_push_subscription', 'sub-1');

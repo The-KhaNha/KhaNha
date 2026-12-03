@@ -117,14 +117,20 @@ export async function listNotifications(
     .select('id, type, title, body, data, created_at, read_at')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
+    // The id breaks ties, so two rows at the same instant are both paged, in a fixed order.
+    .order('id', { ascending: false })
     .limit(NOTIFICATIONS_PAGE_SIZE + 1);
-  // shortcut: a row sharing the cursor's microsecond is skipped; one user's events are never that close in practice.
-  if (cursor) query = query.lt('created_at', cursor);
+  if (cursor) {
+    const [at, id] = cursor.split('|');
+    query = query.or(`created_at.lt."${at}",and(created_at.eq."${at}",id.lt.${id})`);
+  }
   const { data } = await query.throwOnError();
   const page = data.slice(0, NOTIFICATIONS_PAGE_SIZE);
+  const last = page.at(-1);
   return {
     notifications: page.map(toNotificationDto),
-    nextCursor: data.length > NOTIFICATIONS_PAGE_SIZE ? (page.at(-1)?.created_at ?? null) : null,
+    nextCursor:
+      data.length > NOTIFICATIONS_PAGE_SIZE && last ? `${last.created_at}|${last.id}` : null,
   };
 }
 

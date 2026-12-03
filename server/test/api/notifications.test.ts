@@ -5,13 +5,14 @@
 // only.
 import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { notifyHandler } from '../../src/jobs/notify';
 import type { DomainEvent } from '../../src/jobs/runner';
 import { fakePushSender, type FakePushSender } from '../../src/integrations/push/fake';
 import { usePushSender } from '../../src/integrations/push';
 import type { OrderStatus } from '../../src/types/enums';
 import { invalidate } from '../../src/utils/cache';
+import { env } from '../../src/utils/env';
 import { IntegrationError } from '../../src/utils/errors';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -271,6 +272,30 @@ describe('the inbox', () => {
     expect(after.body.notifications.every((row: { read: boolean }) => row.read)).toBe(true);
   });
 
+  it('pages rows that share one instant without losing any', async () => {
+    const at = new Date(Date.now() - 60 * 1000).toISOString();
+    const rows = Array.from({ length: 21 }, (_, i) => ({
+      user_id: staffB.id,
+      event_id: randomUUID(),
+      type: 'order.new',
+      title: `Tie ${i}`,
+      body: 'Test',
+      data: { path: '/staff', orderId: randomUUID() },
+      created_at: at,
+    }));
+    await supabaseAdmin.from('notifications').insert(rows).throwOnError();
+    const first = await api().get('/api/me/notifications').set(auth(staffB));
+    const second = await api()
+      .get('/api/me/notifications')
+      .query({ cursor: first.body.nextCursor })
+      .set(auth(staffB));
+    const titles = [...first.body.notifications, ...second.body.notifications].map(
+      (row: { title: string }) => row.title,
+    );
+    expect(new Set(titles).size).toBe(21);
+    expect(second.body.nextCursor).toBeNull();
+  });
+
   it('pages by cursor, newest first', async () => {
     const rows = Array.from({ length: 21 }, (_, i) => ({
       user_id: other.id,
@@ -413,6 +438,16 @@ describe('Web Push', () => {
     });
   });
 
+  it('lets the push service hold a retried push only for what is left of its ten minutes', async () => {
+    const { pushes } = await readyWithPush();
+    const late = pushes[0]?.message;
+    if (!late) throw new Error('no push queued');
+    await handle({ ...late, occurredAt: new Date(Date.now() - 9 * 60 * 1000).toISOString() });
+    const ttl = fake.sent[0]?.ttlSeconds ?? 0;
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(60);
+  });
+
   it('retries a failing device alone, and the other is sent once', async () => {
     const { devices, pushes } = await readyWithPush();
     const failing = devices[0]?.endpoint;
@@ -460,7 +495,20 @@ describe('Web Push', () => {
 
   it('queues nothing when the flag is off or the keys are missing, and the inbox row is still written', async () => {
     await subscribe(customer);
-    // The flag on but no sender (no VAPID keys locally).
+    // The flag on but no sender: no VAPID keys, whatever this machine's .env says.
+    const keys = {
+      VAPID_PUBLIC_KEY: env.VAPID_PUBLIC_KEY,
+      VAPID_PRIVATE_KEY: env.VAPID_PRIVATE_KEY,
+      VAPID_SUBJECT: env.VAPID_SUBJECT,
+    };
+    Object.assign(env, {
+      VAPID_PUBLIC_KEY: undefined,
+      VAPID_PRIVATE_KEY: undefined,
+      VAPID_SUBJECT: undefined,
+    });
+    onTestFinished(() => {
+      Object.assign(env, keys);
+    });
     await setPushFlag(true);
     const noKeys = await place();
     await move(noKeys.id, 'PREPARING');

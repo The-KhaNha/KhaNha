@@ -58,6 +58,18 @@ describe('NotificationsPage', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
+  it('a failed Load more keeps the rows and offers the offline retry', async () => {
+    fetchNotifications.mockResolvedValueOnce({ notifications: [row('a', true)], nextCursor: 'c1' });
+    fetchNotifications.mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'You are offline.'));
+    fetchNotifications.mockResolvedValueOnce({ notifications: [row('b', true)], nextCursor: null });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText("Couldn't load more notifications.")).toBeInTheDocument();
+    expect(screen.getByText('Title a')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(await screen.findByText('Title b')).toBeInTheDocument();
+  });
+
   it('says so when there are none', async () => {
     fetchNotifications.mockResolvedValue({ notifications: [], nextCursor: null });
     renderPage();

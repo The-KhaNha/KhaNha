@@ -983,7 +983,7 @@ sequenceDiagram
   PS->>PS: re-check ownership, flag, keys, staleness, order status
   PS->>WP: send (VAPID, Topic = id without hyphens)
   WP->>Dev: HTTPS POST to the allowlisted endpoint
-  Dev-->>WP: 201, or 400/401/403/404/410 (revoke), or 429 and 5xx (retry)
+  Dev-->>WP: 201, or 404 and 410 (revoke), or 429 and 5xx (retry)
   Dev->>SW: push event, shows the notification
 ```
 

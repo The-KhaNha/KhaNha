@@ -52,22 +52,25 @@ export function usePush() {
     if (!supported || publicKey === null) return;
     setBusy(true);
     setError(null);
-    let browserSub: PushSubscription | null = null;
+    // Only a subscription this attempt created is undone on failure: another tab's working one is left alone.
+    let created: PushSubscription | null = null;
     try {
       const answer = await Notification.requestPermission();
       setPermission(answer);
       if (answer !== 'granted') return;
       const reg = await navigator.serviceWorker.register(PUSH_WORKER_URL);
       await navigator.serviceWorker.ready;
-      browserSub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToBytes(publicKey),
-      });
+      const browserSub =
+        (await reg.pushManager.getSubscription()) ??
+        (created = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToBytes(publicKey),
+        }));
       saveSubscriptionId(await registerPush(browserSub.toJSON()));
       setSubscribed(true);
     } catch (err) {
       // Not left half-done: a browser subscription the server never heard of would look "on" and never ping.
-      await browserSub?.unsubscribe().catch(() => {});
+      await created?.unsubscribe().catch(() => {});
       logger.warn('Push subscribe failed', { error: err instanceof Error ? err.name : 'Unknown' });
       setError(
         err instanceof ApiError ? err.message : "Couldn't turn notifications on. Try again.",

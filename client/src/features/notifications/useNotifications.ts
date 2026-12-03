@@ -13,7 +13,7 @@ export function useNotifications() {
   const [more, setMore] = useState<AppNotification[]>([]);
   const [cursor, setCursor] = useState<string | null | undefined>(undefined);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState<ApiError | null>(null);
 
   const loaded = first.data !== null;
   useEffect(() => {
@@ -31,7 +31,9 @@ export function useNotifications() {
       setMore((rows) => [...rows, ...page.notifications]);
       setCursor(page.nextCursor);
     } catch (err) {
-      setMoreError(err instanceof ApiError ? err.message : 'Something went wrong.');
+      setMoreError(
+        err instanceof ApiError ? err : new ApiError(0, 'INTERNAL', 'Something went wrong.'),
+      );
     } finally {
       setLoadingMore(false);
     }

@@ -521,7 +521,7 @@ balances.
 Docs: `docs/PAYMENTS.md`, `docs/JOBS.md`, `docs/API.md` (the DTO). Intent: `--server minor`.
 
 **P6 went first (3 December 2026):** notifications exist (P6 PR 3, `20261203044412_notifications.sql`,
-`domain/notifications.ts`). Here: `insert into event_subscriptions ('refund.processed', 'q_notifications')` and a
+`domain/notifications.ts`). Here: `insert into public.event_subscriptions (event_type, queue_name) values ('refund.processed', 'q_notifications')` and a
 customer template for `refund.processed` ("₹200 refunded", pushed) in `domain/notifications.ts`, with its case in
 `notifications.test.ts`.
 
@@ -590,10 +590,12 @@ refunds in full and returns the stock; a repeat of either is 200 with no event; 
 Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`. Intent: `--server minor`.
 
 **P6 went first (3 December 2026):** the store's "new order" notification (`order.new` in
-`domain/notifications.ts`) is raised by `order.placed`, the only event a new order has today. Here it moves to
-`order.awaiting_acceptance` ("Accept order A-017 (5:00 left)", `while: ['AWAITING_ACCEPTANCE']`), the customer gains
-"Waiting for the café to confirm" on the same event, and `order.rejected` gets "Couldn't be made; refund on its way";
-each with its case in `notifications.test.ts`.
+`domain/notifications.ts`) is raised by `order.placed`, the only event a new order has today. It stays there
+(`while: ['PLACED']`): with `acceptance_flow` off a paid order goes straight to `PLACED` and emits only `order.placed`.
+Here a second store template on `order.awaiting_acceptance` ("Accept order A-017 (5:00 left)",
+`while: ['AWAITING_ACCEPTANCE']`) covers the flow when it is on, the customer gains "Waiting for the café to confirm" on
+the same event, and `order.rejected` gets "Couldn't be made; refund on its way"; each with its case in
+`notifications.test.ts`, with `acceptance_flow` off and on.
 
 ### PR 15 — Client: acceptance on the board and the order page (P5.5)
 

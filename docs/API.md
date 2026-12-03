@@ -992,9 +992,9 @@ Code: `server/src/routes/me.routes.ts` → `requireAuth` → `validate` → `not
 `userId`; like every `/api` response none is cached (`no-cache`). The rows are written by the worker, never by a
 route ([JOBS.md](JOBS.md#notifications)). None of the four uses `writeLimiter`.
 
-- **`GET /me/notifications`** takes `cursor?` (an ISO 8601 timestamp with offset: the previous page's `nextCursor`; 400
-  `VALIDATION_ERROR` otherwise). Answers 200 `NotificationsPageDto`: up to 20 rows, newest first, and `nextCursor` (the
-  last row's `createdAt`, or null on the last page). A row sharing the cursor's exact microsecond is skipped.
+- **`GET /me/notifications`** takes `cursor?` (the previous page's `nextCursor`, `<created_at>|<id>`; 400
+  `VALIDATION_ERROR` otherwise). Answers 200 `NotificationsPageDto`: up to 20 rows, newest first (the id breaking ties),
+  and `nextCursor` (the last row's pair, or null on the last page). Rows sharing one instant are all paged.
 - **`POST /me/notifications/read`** takes no body and marks every unread row of the caller's as read. 204; repeating
   it changes nothing.
 - **`POST /me/push-subscriptions`** takes the browser's `PushSubscription.toJSON()`: `endpoint` (an `https` URL of at

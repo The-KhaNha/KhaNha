@@ -1,9 +1,15 @@
 import { z } from 'zod';
 import { isAllowedPushEndpoint } from '../domain/notifications';
 
-/** GET /api/me/notifications: `cursor` is the previous page's `nextCursor`, a timestamp. */
+/** GET /api/me/notifications: `cursor` is the previous page's `nextCursor`, `<created_at>|<id>`. */
 export const listNotificationsSchema = z.object({
-  cursor: z.iso.datetime({ offset: true, message: 'cursor must be a timestamp.' }).optional(),
+  cursor: z
+    .string()
+    .regex(
+      /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      'cursor must be a nextCursor from the previous page.',
+    )
+    .optional(),
 });
 export type ListNotificationsQuery = z.infer<typeof listNotificationsSchema>;
 

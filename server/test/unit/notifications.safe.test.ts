@@ -118,29 +118,32 @@ describe('the web-push adapter', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('sends the message with its Topic, a TTL and a timeout', async () => {
+  it('sends the message with its Topic, the TTL it is given and a timeout', async () => {
     const send = vi
       .spyOn(webpush, 'sendNotification')
       .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-    expect(await sender.send(target, message)).toBe('sent');
+    expect(await sender.send(target, message, 123)).toBe('sent');
     const [, payload, options] = send.mock.calls[0] ?? [];
     expect(JSON.parse(String(payload))).toEqual(message);
     expect(options).toMatchObject({
       topic: '0b6a1f8e3c2d4e5f8a9b0c1d2e3f4a5b',
-      TTL: 600,
+      TTL: 123,
       timeout: 10_000,
     });
   });
 
-  // 400/401/403: a bad token or rotated keys, which no retry fixes; revoked like an expired one.
-  it.each([400, 401, 403, 404, 410])('reads %i as gone', async (status) => {
+  it.each([404, 410])('reads %i as gone', async (status) => {
     answer(status);
-    expect(await sender.send(target, message)).toBe('gone');
+    expect(await sender.send(target, message, 600)).toBe('gone');
   });
 
   it.each([
     [429, true],
     [503, true],
+    // 401/403 mean our VAPID keys or subject are wrong, for every device: dead-lettered loudly, never revoked.
+    [400, false],
+    [401, false],
+    [403, false],
     [413, false],
     // A redirect is not followed (web-push sends with one https.request): it fails like any other non-2xx.
     [301, false],
@@ -148,7 +151,7 @@ describe('the web-push adapter', () => {
     'reads %i as a failure, retryable: %s, without the endpoint in the error',
     async (status, retryable) => {
       answer(status);
-      const err = await sender.send(target, message).catch((e: unknown) => e);
+      const err = await sender.send(target, message, 600).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(IntegrationError);
       expect((err as IntegrationError).retryable).toBe(retryable);
       expect(JSON.stringify(err, Object.getOwnPropertyNames(err))).not.toContain(
@@ -159,14 +162,14 @@ describe('the web-push adapter', () => {
 
   it('retries a network failure or a timeout', async () => {
     vi.spyOn(webpush, 'sendNotification').mockRejectedValue(new Error('Socket timeout'));
-    const err = await sender.send(target, message).catch((e: unknown) => e);
+    const err = await sender.send(target, message, 600).catch((e: unknown) => e);
     expect((err as IntegrationError).retryable).toBe(true);
   });
 
   it('never calls an endpoint off the allowlist, even one already stored', async () => {
     const send = vi.spyOn(webpush, 'sendNotification');
     const err = await sender
-      .send({ ...target, endpoint: 'https://10.0.0.5/x' }, message)
+      .send({ ...target, endpoint: 'https://10.0.0.5/x' }, message, 600)
       .catch((e: unknown) => e);
     expect((err as IntegrationError).retryable).toBe(false);
     expect(send).not.toHaveBeenCalled();

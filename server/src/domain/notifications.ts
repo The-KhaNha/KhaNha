@@ -111,12 +111,17 @@ export function templateById(id: string): OrderTemplate | undefined {
   return TEMPLATES.find((template) => template.id === id);
 }
 
+/** Seconds left before a notification about an event at `occurredAt` goes stale; 0 or less once it has. */
+export function freshSecondsLeft(occurredAt: string, now: number): number {
+  return NOTIFICATION_STALE_MINUTES * 60 - Math.floor((now - Date.parse(occurredAt)) / 1000);
+}
+
 /** Why a notification is no longer worth sending, or null when it is. */
 export function quietReason(
   template: Pick<OrderTemplate, 'while'>,
   { occurredAt, status, now }: { occurredAt: string; status: OrderStatus; now: number },
 ): 'stale' | 'overtaken' | null {
-  if (now - Date.parse(occurredAt) > NOTIFICATION_STALE_MINUTES * 60 * 1000) return 'stale';
+  if (freshSecondsLeft(occurredAt, now) <= 0) return 'stale';
   if (!template.while.includes(status)) return 'overtaken';
   return null;
 }

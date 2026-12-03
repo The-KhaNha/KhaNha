@@ -15,10 +15,11 @@ export interface PushMessage {
 }
 
 /**
- * Sends one push (docs/JOBS.md "Web Push"). Resolves `sent`, or `gone` when the push service will never take it
- * (404, 410; 400, 401 or 403 for a bad token or rotated keys: revoke it). Throws an IntegrationError otherwise, retryable when a later try may succeed
+ * Sends one push (docs/JOBS.md "Web Push"). Resolves `sent`, or `gone` when the push service no longer knows the
+ * subscription (404 or 410: revoke it). Throws an IntegrationError otherwise, retryable when a later try may succeed
  * (a timeout, a 429 or a 5xx).
  */
 export interface PushSender {
-  send(target: PushTarget, message: PushMessage): Promise<'sent' | 'gone'>;
+  /** `ttlSeconds`: how long the push service may hold it, what is left of the notification's fresh window. */
+  send(target: PushTarget, message: PushMessage, ttlSeconds: number): Promise<'sent' | 'gone'>;
 }

@@ -90,17 +90,25 @@ Each `push.send` is checked again immediately before sending, on every try. Any 
 | `overtaken`    | the order's status is no longer one of the template's `while` list                        |
 
 The send (`webPushSender`) uses the `web-push` library: VAPID signing and RFC 8291 encryption, one `https.request` with
-a 10 s timeout, no redirects, `TTL` of 10 minutes, urgency `high`. It refuses an endpoint that is not on the push-service
+a 10 s timeout, no redirects, urgency `high`, and a `TTL` of what is left of the notification's ten minutes (a retry at
+minute 9 lets the push service hold it for one minute, so nothing stale is delivered later). It refuses an endpoint that is not on the push-service
 allowlist, again at send time ([CONFIGURATION.md](CONFIGURATION.md#platform-constants)). The **Topic** is the
-notification id without hyphens (at most 32 URL-safe characters, RFC 8030), so a retry replaces the first push instead
-of showing two; the shown notification's `tag` is the same id.
+notification id without hyphens (at most 32 URL-safe characters, RFC 8030): a retry replaces the first push while that
+one is still waiting at the push service. Once the first has reached the device, the Topic cannot replace it; the shown
+notification's `tag` (the same id) does, so the device still shows one.
 
-| Push service answers                     | Result                                                                                                                                                                                               |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2xx                                      | `sent`; logs `info` "Push sent"                                                                                                                                                                      |
-| 400, 401, 403, 404 or 410                | `gone`: the subscription is revoked (`revoked_at`), nothing is retried; logs "Push sent" with `result: gone`. 400/401/403 mean a bad token or keys rotated since it subscribed, which no retry fixes |
-| 429, 5xx, a network error or the timeout | a retryable `IntegrationError`: the runner retries with backoff                                                                                                                                      |
-| any other status (413, a 3xx, …)         | a non-retryable `IntegrationError`: dead-lettered                                                                                                                                                    |
+| Push service answers                         | Result                                                                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 2xx                                          | `sent`; logs `info` "Push sent"                                                                              |
+| 404 or 410                                   | `gone`: the subscription is revoked (`revoked_at`), nothing is retried; logs "Push sent" with `result: gone` |
+| 429, 5xx, a network error or the timeout     | a retryable `IntegrationError`: the runner retries with backoff                                              |
+| any other status (400, 401, 403, 413, a 3xx) | a non-retryable `IntegrationError`: dead-lettered, `error`                                                   |
+
+401 and 403 are not revoked on purpose: they mostly mean our own VAPID keys or subject are wrong, which fails every
+device at once, and revoking would wipe them all. A burst of `push.send` dead-letters with 401 or 403 is the alarm: fix
+the keys ([DEPLOYMENT.md](DEPLOYMENT.md#web-push-keys)). After a deliberate key rotation the old subscriptions keep
+answering 403; revoke them (`update push_subscriptions set revoked_at = now() where revoked_at is null`) and people
+turn alerts on again.
 
 The error carries a fresh `Error("Push service answered <status>")`, never the library's, because that one holds the
 endpoint. "Push sent" is logged once per send (not per attempt that was skipped): P8.7 counts it

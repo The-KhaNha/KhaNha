@@ -80,15 +80,27 @@ export function NotificationsPage() {
           </li>
         ))}
       </ul>
-      {moreError && (
-        <p role="alert" className="text-center text-caption font-semibold text-brand-700">
-          {moreError}
-        </p>
-      )}
-      {nextCursor && (
-        <Button variant="secondary" fullWidth onClick={() => void loadMore()} loading={loadingMore}>
-          {moreError ? 'Try again' : 'Load more'}
-        </Button>
+      {moreError ? (
+        <ErrorState
+          compact
+          title="Couldn't load more notifications."
+          message={moreError.message}
+          onRetry={() => void loadMore()}
+          retrying={loadingMore}
+          unreachable={moreError.isUnreachable}
+          code={moreError.code}
+        />
+      ) : (
+        nextCursor && (
+          <Button
+            variant="secondary"
+            fullWidth
+            onClick={() => void loadMore()}
+            loading={loadingMore}
+          >
+            Load more
+          </Button>
+        )
       )}
     </div>
   );

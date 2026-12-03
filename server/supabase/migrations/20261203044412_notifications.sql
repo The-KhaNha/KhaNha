@@ -17,8 +17,11 @@ create table public.notifications (
   -- An event delivered twice by the queue makes one row per user.
   unique (event_id, user_id)
 );
--- The inbox: one user's rows, newest first.
-create index notifications_user_created_idx on public.notifications (user_id, created_at desc);
+-- The inbox: one user's rows, newest first, the id breaking ties (the page cursor is the pair).
+create index notifications_user_created_idx on public.notifications (user_id, created_at desc, id desc);
+-- The 30-day purge, and a store's deletion setting store_id to null.
+create index notifications_created_idx on public.notifications (created_at);
+create index notifications_store_idx on public.notifications (store_id);
 
 create table public.push_subscriptions (
   id uuid primary key default gen_random_uuid(),
@@ -33,8 +36,8 @@ create table public.push_subscriptions (
   -- Set when the push service answers 404 or 410, or the user turns push off: never sent to again.
   revoked_at timestamptz
 );
--- create_notification's read: one user's live devices.
-create index push_subscriptions_user_idx on public.push_subscriptions (user_id) where revoked_at is null;
+-- create_notification's read (one user's live devices), the device cap, and an account's deletion.
+create index push_subscriptions_user_idx on public.push_subscriptions (user_id);
 
 alter table public.notifications enable row level security;
 alter table public.push_subscriptions enable row level security;

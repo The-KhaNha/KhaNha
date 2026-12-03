@@ -1,9 +1,5 @@
 import webpush, { WebPushError } from 'web-push';
-import {
-  isAllowedPushEndpoint,
-  NOTIFICATION_STALE_MINUTES,
-  pushTopic,
-} from '../../domain/notifications';
+import { isAllowedPushEndpoint, pushTopic } from '../../domain/notifications';
 import { IntegrationError } from '../../utils/errors';
 import type { PushSender } from './port';
 
@@ -22,7 +18,7 @@ const SEND_TIMEOUT_MS = 10 * 1000;
  */
 export function webPushSender(vapid: VapidDetails): PushSender {
   return {
-    async send(target, message) {
+    async send(target, message, ttlSeconds) {
       // Checked again here, not only when stored: an endpoint written before the allowlist changed is never called.
       if (!isAllowedPushEndpoint(target.endpoint)) {
         throw new IntegrationError('webpush', 'send', false, {
@@ -35,8 +31,8 @@ export function webPushSender(vapid: VapidDetails): PushSender {
           JSON.stringify(message),
           {
             vapidDetails: vapid,
-            // Held by the push service no longer than the notification is worth showing.
-            TTL: NOTIFICATION_STALE_MINUTES * 60,
+            // Held by the push service only for what is left of the notification's fresh window.
+            TTL: ttlSeconds,
             topic: pushTopic(message.id),
             urgency: 'high',
             timeout: SEND_TIMEOUT_MS,
@@ -48,9 +44,9 @@ export function webPushSender(vapid: VapidDetails): PushSender {
           // A network error or the timeout: the result is unknown, so try again.
           throw new IntegrationError('webpush', 'send', true, { cause: err });
         }
-        // 404/410: the subscription expired or was removed. 400/401/403: the push service will never take it (a bad
-        // token, or keys rotated since it subscribed): trying again only dead-letters each notification forever.
-        if ([400, 401, 403, 404, 410].includes(err.statusCode)) return 'gone';
+        // 404/410: this subscription expired or was removed. Not 401/403: those come from our own VAPID keys or subject
+        // being wrong, for every device at once; revoking would wipe them all. They dead-letter loudly instead.
+        if (err.statusCode === 404 || err.statusCode === 410) return 'gone';
         // A fresh error: WebPushError carries the endpoint, which must not reach a log line.
         throw new IntegrationError(
           'webpush',

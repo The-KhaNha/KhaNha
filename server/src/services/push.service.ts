@@ -1,5 +1,10 @@
 import type { Logger } from 'pino';
-import { MAX_PUSH_DEVICES, quietReason, templateById } from '../domain/notifications';
+import {
+  freshSecondsLeft,
+  MAX_PUSH_DEVICES,
+  quietReason,
+  templateById,
+} from '../domain/notifications';
 import { pushSender } from '../integrations/push';
 import type { PushSubscriptionInput } from '../schemas/notification.schema';
 import type { PushSubscriptionDto } from '../types/api';
@@ -46,6 +51,8 @@ export async function savePushSubscription(
     await supabaseAdmin
       .from('push_subscriptions')
       .update({ revoked_at: new Date().toISOString() })
+      // A device re-bound to another account between the read and this write is that account's now: left alone.
+      .eq('user_id', userId)
       .in(
         'id',
         extra.map((row) => row.id),
@@ -71,35 +78,26 @@ type PushResult = 'sent' | 'gone' | 'skipped';
 
 /**
  * Sends one notification to one subscription (a `push.send` message from create_notification). Everything is checked
- * again immediately before the send, on every try: the notification still exists, the subscription is live and still
- * the notification's user's, push is still on, and the notification is not stale or overtaken. Any of those failing
- * sends nothing and the message is done. A gone endpoint is revoked; a retryable failure throws for the runner.
+ * again on every try: the notification still exists, push is still on, it is not stale or overtaken, and (read last,
+ * just before the send) the subscription is live and still the notification's user's. Any of those failing sends
+ * nothing and the message is done. The push service holds it only for what is left of the fresh window. A gone
+ * endpoint is revoked; a retryable failure throws for the runner. `clock` is read at each check, not once at entry.
  */
 export async function sendPush(
   { notificationId, subscriptionId }: { notificationId: string; subscriptionId: string },
   occurredAt: string,
   log: Logger,
-  now = Date.now(),
+  clock: () => number = Date.now,
 ): Promise<PushResult> {
   const sender = pushSender();
   if (!sender) return skipped(log, notificationId, 'off');
-  const [{ data: notification }, { data: subscription }] = await Promise.all([
-    supabaseAdmin
-      .from('notifications')
-      .select('id, user_id, store_id, type, title, body, data')
-      .eq('id', notificationId)
-      .maybeSingle()
-      .throwOnError(),
-    supabaseAdmin
-      .from('push_subscriptions')
-      .select('id, user_id, endpoint, p256dh, auth, revoked_at')
-      .eq('id', subscriptionId)
-      .maybeSingle()
-      .throwOnError(),
-  ]);
+  const { data: notification } = await supabaseAdmin
+    .from('notifications')
+    .select('id, user_id, store_id, type, title, body, data')
+    .eq('id', notificationId)
+    .maybeSingle()
+    .throwOnError();
   if (!notification) return skipped(log, notificationId, 'purged');
-  if (!subscription || subscription.revoked_at || subscription.user_id !== notification.user_id)
-    return skipped(log, notificationId, 'unsubscribed');
   if (!(await pushOn(notification.store_id, notification.user_id)))
     return skipped(log, notificationId, 'off');
 
@@ -107,15 +105,26 @@ export async function sendPush(
   const template = templateById(notification.type);
   const status = orderId ? await orderStatus(orderId) : null;
   if (!template || !status || !path) return skipped(log, notificationId, 'orphaned');
-  const quiet = quietReason(template, { occurredAt, status, now });
+  const quiet = quietReason(template, { occurredAt, status, now: clock() });
   if (quiet) return skipped(log, notificationId, quiet);
 
-  const result = await sender.send(subscription, {
-    id: notification.id,
-    title: notification.title,
-    body: notification.body,
-    path,
-  });
+  // Last, so a device re-bound to another account while the checks above ran is seen.
+  const { data: subscription } = await supabaseAdmin
+    .from('push_subscriptions')
+    .select('id, user_id, endpoint, p256dh, auth, revoked_at')
+    .eq('id', subscriptionId)
+    .maybeSingle()
+    .throwOnError();
+  if (!subscription || subscription.revoked_at || subscription.user_id !== notification.user_id)
+    return skipped(log, notificationId, 'unsubscribed');
+  const ttlSeconds = freshSecondsLeft(occurredAt, clock());
+  if (ttlSeconds <= 0) return skipped(log, notificationId, 'stale');
+
+  const result = await sender.send(
+    subscription,
+    { id: notification.id, title: notification.title, body: notification.body, path },
+    ttlSeconds,
+  );
   if (result === 'gone') {
     await supabaseAdmin
       .from('push_subscriptions')
