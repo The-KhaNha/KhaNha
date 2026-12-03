@@ -193,7 +193,7 @@ cd server
 pnpm run db:new add_something       # creates supabase/migrations/<timestamp>_add_something.sql
 pnpm run db:reset                   # local: rebuild the local database from all migrations (wipes local data)
 pnpm run db:types                   # regenerate src/types/database.ts from the local database
-pnpm run db:push:staging            # staging by hand; once the AWS staging runs, every green dev push migrates it
+pnpm run db:push:staging            # staging by hand; once the AWS staging runs, every green dev push that changes what staging runs migrates it
 pnpm run db:push:production         # production by hand (user only); a release migrates in deploy-production
 ```
 
@@ -416,10 +416,14 @@ sequenceDiagram
 ## Staging deploys
 
 Once `infra/terraform/envs/staging` is applied ([infra/README.md "Staging"](../infra/README.md#staging)),
-`.github/workflows/deploy-staging.yml` deploys **every green push to `dev`**, with no approval (P8, "Later: staging
-on AWS"; D5):
+`.github/workflows/deploy-staging.yml` deploys **every green push to `dev` that changes what staging runs**, with no
+approval (P8, "Later: staging on AWS"; D5):
 
-1. Its `ci` job waits, without credentials, for that push's `ci-ok`.
+1. Its `ci` job, without credentials, first asks `scripts/ci/deploy-needed.sh` whether anything that reaches staging
+   changed since the commit staging serves (its `/api/health`): `client/` and `server/` (migrations included, tests
+   and Markdown not), `infra/host/`, the deploy scripts and this workflow. If nothing did (docs, tests, plans, other
+   CI), the run ends there: no build, no deploy, no approval prompt. An unknown commit counts as changed, and a
+   manual run (Actions → deploy-staging → Run workflow) always deploys. Otherwise it waits for that push's `ci-ok`.
 2. Its `deploy` job (the `staging` Environment, one at a time, never cancelled) reads the **head of `dev`** and
    stops unless that commit's `ci-ok` is green and staging does not already run it (`/khanha/staging/release`).
    It then builds and pushes `dev-<sha7>` to `khanha/staging/web` and `khanha/staging/server` (a retry reuses an

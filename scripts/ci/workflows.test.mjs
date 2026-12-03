@@ -250,6 +250,16 @@ test('deploy-staging keeps its rules', () => {
   const deploy = jobs.find((body) => /^deploy:/.test(body.trimStart())) ?? '';
   assert.ok(!grantsIdToken(ci), 'the waiting job mints no token');
   assert.match(deploy, /^ {4}needs: ci$/m);
+  assert.match(
+    deploy,
+    /^ {4}if: needs\.ci\.outputs\.needed == 'true'$/m,
+    'a no-op push asks for no approval',
+  );
+  assert.ok(
+    ci.indexOf('deploy-needed.sh') > 0 &&
+      ci.indexOf('deploy-needed.sh') < ci.indexOf('Wait for ci-ok'),
+    'decided before the wait, by the tested script',
+  );
   assert.match(deploy, /^ {4}environment: staging$/m);
   assert.doesNotMatch(text, /^concurrency:/m, 'no workflow-level concurrency');
   const concurrency = deploy.match(/^ {4}concurrency:\n((?: {6}.*\n)+)/m)?.[1] ?? '';

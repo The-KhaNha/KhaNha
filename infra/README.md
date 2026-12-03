@@ -104,13 +104,13 @@ disagree. `gh api repos/The-KhaNha/KhaNha/actions/oidc/customization/sub` shows 
 
 In GitHub → Settings → **Environments**, create:
 
-| Environment        | Protection                                                                                                  | Variable `AWS_ROLE_ARN`                     |
-| ------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `infra-plan`       | none (it plans pull requests; its role is read-only)                                                        | `terraform output` → `role_arns.infra-plan` |
-| `production-infra` | required reviewer: you; deployment branches: `main` only                                                    | `role_arns.production-infra`                |
-| `production`       | required reviewer: you; deployment branches and tags: `main`, `client-v*`, `server-v*` (used from PR 07 on) | `role_arns.production`                      |
-| `staging-infra`    | required reviewer: you; deployment branches: `dev` only                                                     | `role_arns.staging-infra`                   |
-| `staging`          | none (it deploys every green `dev` push, deploy-staging.yml); deployment branches: `dev` only               | `role_arns.staging`                         |
+| Environment        | Protection                                                                                                                   | Variable `AWS_ROLE_ARN`                     |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `infra-plan`       | none (it plans pull requests; its role is read-only)                                                                         | `terraform output` → `role_arns.infra-plan` |
+| `production-infra` | required reviewer: you; deployment branches: `main` only                                                                     | `role_arns.production-infra`                |
+| `production`       | required reviewer: you; deployment branches and tags: `main`, `client-v*`, `server-v*` (used from PR 07 on)                  | `role_arns.production`                      |
+| `staging-infra`    | required reviewer: you; deployment branches: `dev` only                                                                      | `role_arns.staging-infra`                   |
+| `staging`          | none (it deploys every green `dev` push that changes what staging runs, deploy-staging.yml); deployment branches: `dev` only | `role_arns.staging`                         |
 
 Then the repository variables (Settings → Secrets and variables → Actions → **Variables**), or with `gh`:
 
