@@ -92,13 +92,16 @@ export function PauseControl({
     setPending(true);
     setChoosing(false);
     setError(null);
-    if (store) mutate((s) => ({ ...s, ...next }));
+    // One object, so a rollback can tell whether the store is still this optimistic state or another control changed it.
+    const optimistic = store ? { ...store, ...next } : null;
+    if (optimistic) mutate(() => optimistic);
     try {
       const saved = await request();
       mutate((s) => ({ ...s, ...saved }));
       setAnswered(saved);
     } catch (err) {
-      if (previous) mutate(() => previous);
+      // The header and outage controls each run their own request: a failure must not undo the other's success.
+      if (previous) mutate((s) => (s === optimistic ? previous : s));
       // No answer: the server may have saved it all the same, so ask the store again instead of guessing.
       if (err instanceof ApiError && err.isUnreachable) onRetry?.();
       setError(

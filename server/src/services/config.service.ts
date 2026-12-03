@@ -8,6 +8,8 @@ import { getSettings } from './settings.service';
 
 // Every app start fetches the config, so an unreadable flags table would log on each one: once per outage instead.
 let flagsUnreadable = false;
+// The same for the staff board's per-store read, which retries every poll while it fails.
+let storeFlagsUnreadable = false;
 
 /**
  * Every client-visible flag for `/api/config`, for nobody in particular: an untargeted flag is its `enabled`, a targeted
@@ -33,10 +35,22 @@ export async function clientFeatures(): Promise<Record<string, boolean>> {
  */
 export async function storeFeatures(ctx: FlagContext): Promise<Record<string, boolean>> {
   try {
-    return visibleFeatures(await getFlags(), ctx);
+    const features = visibleFeatures(await getFlags(), ctx);
+    storeFlagsUnreadable = false;
+    return features;
   } catch (err) {
-    if (err instanceof IntegrationError) throw err;
-    throw new IntegrationError('supabase', 'feature_flags read', true, { cause: err });
+    // The board retries every few seconds while this fails: the error handler logs the first failure of an outage at
+    // `error` and the repeats at `debug`.
+    const repeat = storeFlagsUnreadable;
+    storeFlagsUnreadable = true;
+    if (err instanceof IntegrationError)
+      throw repeat
+        ? new IntegrationError(err.provider, err.operation, err.retryable, {
+            cause: err.cause,
+            repeat,
+          })
+        : err;
+    throw new IntegrationError('supabase', 'feature_flags read', true, { cause: err, repeat });
   }
 }
 

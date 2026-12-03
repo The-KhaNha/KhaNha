@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OrderStatus } from '../../src/types/enums';
 import { invalidate } from '../../src/utils/cache';
+import { logger } from '../../src/utils/logger';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
@@ -351,14 +352,35 @@ describe('GET /api/stores/:storeId/features', () => {
     const spy = vi
       .spyOn(supabaseAdmin, 'from')
       .mockImplementation(fake as unknown as typeof supabaseAdmin.from);
+    // The board retries every poll while this fails: only the first failure of the outage may log at error.
+    const children: ReturnType<typeof logger.child>[] = [];
+    const realChild = logger.child.bind(logger);
+    vi.spyOn(logger, 'child').mockImplementation((...args) => {
+      const child = realChild(...args);
+      vi.spyOn(child, 'error');
+      children.push(child);
+      return child;
+    });
     try {
       const res = await api().get(`/api/stores/${store.x}/features`).set(auth(staffX));
       expectError(res, 503, 'UPSTREAM_UNAVAILABLE');
+      expectError(
+        await api().get(`/api/stores/${store.x}/features`).set(auth(staffX)),
+        503,
+        'UPSTREAM_UNAVAILABLE',
+      );
+      const errors = children
+        .flatMap((child) => vi.mocked(child.error).mock.calls)
+        .filter(([, message]) => message === 'Request failed');
+      expect(errors).toHaveLength(1);
       // The app-start config still fails closed, as before.
       expect((await api().get('/api/config')).status).toBe(200);
     } finally {
       spy.mockRestore();
+      vi.mocked(logger.child).mockRestore();
       invalidate('feature_flags');
+      // One good read ends the outage, so the next one logs at error again.
+      await api().get(`/api/stores/${store.x}/features`).set(auth(staffX));
     }
   });
 

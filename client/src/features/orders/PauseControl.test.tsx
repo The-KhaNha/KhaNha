@@ -76,6 +76,39 @@ describe('PauseControl', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it("keeps another control's confirmed changes when its own request fails late", async () => {
+    const paused = { ...open, openState: 'PAUSED', isOpen: false } as Store;
+    let fail!: (e: Error) => void;
+    api.pauseStore
+      .mockReset()
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValueOnce(paused);
+    api.resumeStore.mockReset().mockResolvedValueOnce(open);
+    function Two() {
+      const [store, setStore] = useState(open);
+      const mutate = (fn: (s: Store) => Store) => setStore(fn);
+      return (
+        <>
+          <PauseControl storeId="s1" store={store} mutate={mutate} />
+          <PauseControl outage storeId="s1" store={store} mutate={mutate} />
+          <p data-testid="state">{store.openState}</p>
+        </>
+      );
+    }
+    render(<Two />);
+    // The header's pause hangs; meanwhile the outage control resumes, then pauses again, both confirmed.
+    fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Resume' })[1]!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause online orders' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('PAUSED'));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Resume' })).toHaveLength(2));
+    fail(new ApiError(500, 'INTERNAL', 'Could not pause.'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not pause.');
+    expect(screen.getByTestId('state')).toHaveTextContent('PAUSED');
+  });
+
   it('says so and offers a retry when the store could not be loaded', () => {
     const retry = vi.fn();
     render(<PauseControl storeId="s1" mutate={() => {}} loadFailed onRetry={retry} />);
