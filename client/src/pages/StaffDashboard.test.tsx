@@ -290,6 +290,48 @@ describe('an admin on a board (no store role)', () => {
     expect(screen.queryByText('manage')).toBeNull();
     expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-north' });
   });
+
+  it('an admin who owns a brand but not this branch is sent to Manage; owning it keeps the board', () => {
+    signInAt();
+    const base = useAuthStore.getState().user!;
+    useAuthStore.setState({
+      user: { ...base, role: 'ADMIN', ownedBrands: [{ id: 'b1', name: 'Brew', slug: 'brew' }] },
+    });
+    const brand = (slug: string) => [
+      {
+        id: 'b1',
+        name: 'Brew',
+        slug: 'brew',
+        template: { id: 'id-tpl', slug: 'brew-template', name: 'Brew' },
+        stores: [{ id: `id-${slug}`, slug, name: `Brew ${slug}` }],
+      },
+    ];
+    const at = () =>
+      render(
+        <MemoryRouter initialEntries={['/staff/north']}>
+          <Routes>
+            <Route
+              path="/staff/:storeSlug"
+              element={
+                <RequireMembership>
+                  <StaffDashboardPage />
+                </RequireMembership>
+              }
+            />
+            <Route path="/staff/:storeSlug/manage/:tab" element={<p>manage</p>} />
+            <Route path="/" element={<p>home</p>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    myBrands.data = brand('south');
+    const { unmount } = at();
+    expect(screen.getByText('manage')).toBeInTheDocument();
+    unmount();
+    myBrands.data = brand('north');
+    at();
+    expect(screen.queryByText('manage')).toBeNull();
+    expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-north' });
+  });
 });
 
 describe('the pickup check', () => {

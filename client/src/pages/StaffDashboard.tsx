@@ -226,7 +226,7 @@ export function StaffDashboardPage() {
 
   // The board is a kitchen's: a brand template has none, and an admin with no role here only has Manage.
   const isTemplate = (brands.data ?? []).some((b) => b.template?.slug === storeSlug);
-  if (!membership && (isTemplate || (isAdmin && !isOwner)))
+  if (!membership && (isTemplate || (isAdmin && (!isOwner || (brands.data && !branch)))))
     return <Navigate to={storeHref(storeSlug, 'manage', manageHome(isTemplate))} replace />;
   // Not this store's member, and not the owner of a branch by this name: nothing to show here.
   if (!membership && (!isOwner || (brands.data && !branch))) return <Navigate to="/" replace />;
