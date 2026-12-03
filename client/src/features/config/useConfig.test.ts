@@ -59,6 +59,7 @@ describe('useConfig', () => {
     expect(result.current.features).toEqual({
       modifiers: false,
       pickup_qr: false,
+      notifications_push: false,
       multi_store_ui: true,
     });
   });

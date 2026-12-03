@@ -388,6 +388,32 @@ export interface ConfigDto {
   session: { idleDays: number };
   /** The share of page loads (0–100) that report their errors to POST /api/client-errors. */
   clientErrors: { samplePercent: number };
+  /** Web Push's VAPID public key; null when push is not configured (P6.3). */
+  push: { publicKey: string } | null;
+}
+
+/** One of the caller's notifications (GET /api/me/notifications, P6.3). */
+export interface NotificationDto {
+  id: string;
+  /** The template: 'order.confirmed', 'order.new', 'order.ready', 'order.cancelled'. */
+  type: string;
+  title: string;
+  body: string;
+  /** Where a tap leads, an app path. */
+  path: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationsPageDto {
+  notifications: NotificationDto[];
+  /** Pass as `cursor` for the next page; null on the last. */
+  nextCursor: string | null;
+}
+
+/** POST /api/me/push-subscriptions: the id to DELETE when push is turned off on this device. */
+export interface PushSubscriptionDto {
+  id: string;
 }
 
 /** One audit_log row (GET /api/admin/audit): who changed what, when. */

@@ -952,6 +952,41 @@ stateDiagram-v2
 
 ---
 
+### 8.6 Notifications
+
+Decision (P6 PR 3). **Context:** an order change must tell the right people, once, even when the queue delivers twice
+and a phone is offline. **Decision:** the worker turns the event into rows and pushes, not the request that made the
+change, and `create_notification` writes the row and queues every push in one transaction; each push is re-checked
+before it is sent. **Consequences:** a slow or dead push service never slows an order; a stale push (over 10 minutes) is
+dropped rather than shown late; push stays off until VAPID keys exist and the `notifications_push` flag is on. Rules,
+statuses and retry policy: [JOBS.md](JOBS.md#notifications).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Ev as emit_event (order.placed, order.ready, order.cancelled)
+  participant W as Worker (notifyHandler)
+  participant NS as notification.service
+  participant CN as create_notification
+  participant PS as push.service
+  participant WP as integrations/push (webpush)
+  participant Dev as Browser push service
+  participant SW as Service worker (sw.js)
+
+  Ev->>W: queue_read q_notifications (order.*)
+  W->>NS: notifyOrderEvent(event)
+  NS->>NS: domain/notifications: templates, stale and overtaken checks
+  NS->>CN: rpc create_notification (per recipient)
+  CN->>CN: INSERT notifications (unique event_id, user_id)
+  CN->>CN: pgmq.send push.send per live push_subscriptions row
+  W->>PS: sendPush(notificationId, subscriptionId)
+  PS->>PS: re-check ownership, flag, keys, staleness, order status
+  PS->>WP: send (VAPID, Topic = id without hyphens)
+  WP->>Dev: HTTPS POST to the allowlisted endpoint
+  Dev-->>WP: 201, or 404 and 410 (revoke), or 429 and 5xx (retry)
+  Dev->>SW: push event, shows the notification
+```
+
 ## 9. Server request pipeline and error handling
 
 Code: [server/src/app.ts](../server/src/app.ts), [server/src/routes/](../server/src/routes/), [server/src/middleware/](../server/src/middleware/), [server/src/utils/serializers.ts](../server/src/utils/serializers.ts). [server/src/server.ts](../server/src/server.ts) only calls `createApp()` from `app.ts`, listens on `PORT`, and on `SIGINT`/`SIGTERM` closes the server and flushes the logger (`utils/shutdown.ts`, shared with the worker). Module-by-module detail is in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md).

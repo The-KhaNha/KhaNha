@@ -38,6 +38,9 @@ const LoginPage = lazy(() => import('./pages/Login').then((m) => ({ default: m.L
 const RegisterPage = lazy(() =>
   import('./pages/Register').then((m) => ({ default: m.RegisterPage })),
 );
+const NotificationsPage = lazy(() =>
+  import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })),
+);
 const AdminPage = lazy(() => import('./pages/Admin').then((m) => ({ default: m.AdminPage })));
 const ManagePage = lazy(() => import('./pages/Manage').then((m) => ({ default: m.ManagePage })));
 const JoinPage = lazy(() => import('./pages/Join').then((m) => ({ default: m.JoinPage })));
@@ -138,6 +141,14 @@ function AppShell() {
               element={
                 <RequireAuth>
                   <OrderSuccessPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/notifications"
+              element={
+                <RequireAuth>
+                  <NotificationsPage />
                 </RequireAuth>
               }
             />

@@ -39,9 +39,80 @@ the change: a transition that raises (a stock refusal, an invalid move) leaves n
   `RequestContext` from `server/src/types/auth.ts`) and passed down as `p_actor`. `requestId` is the request's `x-request-id`. An API deployed before this change calls
   the functions without them, and its events carry neither.
 - `expire_holds`, run by the every-minute sweep, passes `{ type: 'SCHEDULER' }` and no request ID instead, so its `order.abandoned` events carry that actor and a null `requestId`.
-- `order.*` is subscribed to `q_notifications`, consumed by `notifyHandler`.
+- `order.*` is subscribed to `q_notifications`, consumed by `notifyHandler` ([Notifications](#notifications)).
 - An idempotent replay of `POST /orders` and a repeated status change ([API.md](API.md#patch-ordersidstatus)) emit
   nothing.
+
+## Notifications
+
+Code: `server/src/jobs/notify.ts` → `services/notification.service.ts` (events to rows) and `services/push.service.ts`
+(one push); templates in `server/src/domain/notifications.ts`; the sender behind `server/src/integrations/push/`. The
+tables and `create_notification` are in [SCHEMA.md](SCHEMA.md#notifications). The inbox API is
+[API.md](API.md#notifications-me). The flow is a diagram in [ARCHITECTURE.md](ARCHITECTURE.md#86-notifications).
+
+`notifyHandler` reads two kinds of message from `q_notifications`:
+
+- **An `order.*` event.** `notifyOrderEvent` looks up the templates for the event type (`templatesFor`). A type with no
+  template writes nothing. For each template it reads the order, skips the template when it is **stale** (the event is
+  more than `NOTIFICATION_STALE_MINUTES`, 10, old) or **overtaken** (the order's status is not in the template's
+  `while` list; both log `debug` "Notification skipped" with `quiet`), then calls `create_notification` once per
+  recipient: the order's customer, or everyone who works the store (its members and its brand's owner) for a store
+  template. A template with `notByRecipient` skips the user who caused the event. `create_notification` inserts the row
+  and, when the template pushes and `pushOn` holds (VAPID keys set and the `notifications_push` flag on for that user and
+  store), queues one `push.send` per live subscription, in the same transaction.
+- **A `push.send`.** `sendPush` sends one notification to one device.
+
+Only events that fire today have a template. The rest (acceptance and rejection, the SLA, the pickup reminder, expiry,
+refunds) come with the P5 PRs that emit them ([the P5 plan](../plans/P5_PAYMENTS.md)).
+
+| Event             | Template (`type`) | Audience                                           | Pushed | Still news while      |
+| ----------------- | ----------------- | -------------------------------------------------- | ------ | --------------------- |
+| `order.placed`    | `order.confirmed` | the customer                                       | no     | `PLACED`, `PREPARING` |
+| `order.placed`    | `order.new`       | the store's people (members and the brand's owner) | yes    | `PLACED`              |
+| `order.ready`     | `order.ready`     | the customer                                       | yes    | `READY`               |
+| `order.cancelled` | `order.cancelled` | the customer, unless they cancelled it themselves  | yes    | `CANCELLED`           |
+
+The customer's `order.confirmed` is in-app only: they are on the order page when the order is placed. A notification
+carries a title, a body and a `path` (an app path), never a phone number or a pickup code.
+
+### Web Push
+
+Each `push.send` is checked again immediately before sending, on every try. Any failure here sends nothing, logs `debug`
+"Push skipped" with a `reason`, and finishes the message:
+
+| `reason`       | Cause                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| `off`          | the VAPID keys are not set, or the flag is off for the notification's user and store      |
+| `purged`       | the notification row is gone                                                              |
+| `unsubscribed` | the subscription is gone, revoked, or now belongs to another user than the notification's |
+| `orphaned`     | the order is gone, or the notification's template or `path` cannot be found               |
+| `stale`        | the event is more than 10 minutes old (`occurredAt` is the event's, not the push's)       |
+| `overtaken`    | the order's status is no longer one of the template's `while` list                        |
+
+The send (`webPushSender`) uses the `web-push` library: VAPID signing and RFC 8291 encryption, one `https.request` with
+a 10 s timeout, no redirects, urgency `high`, and a `TTL` of what is left of the notification's ten minutes (a retry at
+minute 9 lets the push service hold it for one minute, so nothing stale is delivered later). It refuses an endpoint that is not on the push-service
+allowlist, again at send time ([CONFIGURATION.md](CONFIGURATION.md#platform-constants)). The **Topic** is the
+notification id without hyphens (at most 32 URL-safe characters, RFC 8030): a retry replaces the first push while that
+one is still waiting at the push service. Once the first has reached the device, the Topic cannot replace it; the shown
+notification's `tag` (the same id) does, so the device still shows one.
+
+| Push service answers                         | Result                                                                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 2xx                                          | `sent`; logs `info` "Push sent"                                                                              |
+| 404 or 410                                   | `gone`: the subscription is revoked (`revoked_at`), nothing is retried; logs "Push sent" with `result: gone` |
+| 429, 5xx, a network error or the timeout     | a retryable `IntegrationError`: the runner retries with backoff                                              |
+| any other status (400, 401, 403, 413, a 3xx) | a non-retryable `IntegrationError`: dead-lettered, `error`                                                   |
+
+401 and 403 are not revoked on purpose: they mostly mean our own VAPID keys or subject are wrong, which fails every
+device at once, and revoking would wipe them all. A burst of `push.send` dead-letters with 401 or 403 is the alarm: fix
+the keys ([DEPLOYMENT.md](DEPLOYMENT.md#web-push-keys)). After a deliberate key rotation the old subscriptions keep
+answering 403; revoke them (`update push_subscriptions set revoked_at = now() where revoked_at is null`) and people
+turn alerts on again.
+
+The error carries a fresh `Error("Push service answered <status>")`, never the library's, because that one holds the
+endpoint. "Push sent" is logged once per send (not per attempt that was skipped): P8.7 counts it
+([LOGGING.md](LOGGING.md#jobs)). A repeat of an event writes no second row (the unique key) and so queues nothing.
 
 ## Store events
 
@@ -165,10 +236,10 @@ would stay hidden for its whole visibility timeout with no one to handle it. A f
 message simply comes back. A message never read, or one that is not a domain event, is an `InvariantError`:
 dead-lettered, logged with `invariant: true`. Log lines: [LOGGING.md](LOGGING.md#jobs).
 
-| Handler         | Queue             | Concurrency | Visibility | Attempts | Backoff      | Does (until P6.3)                                                                                                                    |
-| --------------- | ----------------- | ----------- | ---------- | -------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `notifyHandler` | `q_notifications` | 4           | 30 s       | 5        | 5 s → 900 s  | logs `info` "Order event" with `orderId`                                                                                             |
-| `mediaHandler`  | `q_media`         | 1           | 120 s      | 5        | 10 s → 900 s | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure` |
+| Handler         | Queue             | Concurrency | Visibility | Attempts | Backoff      | Does                                                                                                                                       |
+| --------------- | ----------------- | ----------- | ---------- | -------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `notifyHandler` | `q_notifications` | 4           | 30 s       | 5        | 5 s → 900 s  | `order.*`: logs `info` "Order event" with `orderId`, writes the notifications; `push.send`: one Web Push ([Notifications](#notifications)) |
+| `mediaHandler`  | `q_media`         | 1           | 120 s      | 5        | 10 s → 900 s | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`       |
 
 ## The worker process
 
@@ -205,6 +276,7 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | Job                         | Schedule (UTC)             | Runs                                                                                      | Added by                              |
 | --------------------------- | -------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------- |
 | `purge-domain-events`       | `17 21 * * *` (02:47 IST)  | `public.purge_domain_events()`                                                            | `20261024181904_outbox.sql`           |
+| `purge-notifications`       | `22 21 * * *` (02:52 IST)  | `public.purge_notifications()`: keeps 30 days (P6.3)                                      | `20261203044412_notifications.sql`    |
 | `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                         | `20261102110929_session_activity.sql` |
 | `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))         | `20261113174022_media_sweep.sql`      |
 | `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                               | `20261119151656_fake_gateway.sql`     |
@@ -221,6 +293,7 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | What                    | Kept                                                                                                                         |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `domain_events`         | 30 days (`purge_domain_events`, nightly)                                                                                     |
+| `notifications`         | 30 days (`purge_notifications`, nightly, job `purge-notifications`)                                                          |
 | a handled queue message | deleted when handled, never archived                                                                                         |
 | `job_failures`          | until an operator replays or closes it                                                                                       |
 | `audit_log`             | 13 months; no purge job yet (P9.5)                                                                                           |

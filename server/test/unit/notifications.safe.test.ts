@@ -1,0 +1,177 @@
+// The pure parts of notifications (P6.3): where a push may go, its Topic, the quiet rules, the templates' copy, and how
+// the web-push adapter reads a push service's answer.
+import webpush, { WebPushError } from 'web-push';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  isAllowedPushEndpoint,
+  pushTopic,
+  quietReason,
+  templateById,
+  templatesFor,
+} from '../../src/domain/notifications';
+import { webPushSender } from '../../src/integrations/push/webpush';
+import { IntegrationError } from '../../src/utils/errors';
+
+describe('the push-service allowlist', () => {
+  it.each([
+    'https://fcm.googleapis.com/fcm/send/abc',
+    'https://updates.push.services.mozilla.com/wpush/v2/abc',
+    'https://wns2-par02p.notify.windows.com/w/?token=abc',
+    'https://web.push.apple.com/abc',
+    'https://fcm.googleapis.com:443/fcm/send/abc',
+  ])('accepts %s', (endpoint) => expect(isAllowedPushEndpoint(endpoint)).toBe(true));
+
+  it.each([
+    'http://fcm.googleapis.com/fcm/send/abc',
+    'https://fcm.googleapis.com:8443/abc',
+    'https://user:pass@fcm.googleapis.com/abc',
+    'https://fcm.googleapis.com.evil.com/abc',
+    'https://evilpush.apple.com/abc',
+    'https://push.apple.com.evil.com/abc',
+    'https://127.0.0.1/abc',
+    'https://[::1]/abc',
+    'https://169.254.169.254/latest',
+    'https://localhost/abc',
+    'not a url',
+  ])('refuses %s', (endpoint) => expect(isAllowedPushEndpoint(endpoint)).toBe(false));
+});
+
+describe('the Topic', () => {
+  it("is 32 characters of RFC 8030's URL-safe alphabet", () => {
+    const topic = pushTopic('0b6a1f8e-3c2d-4e5f-8a9b-0c1d2e3f4a5b');
+    expect(topic).toMatch(/^[A-Za-z0-9_-]{32}$/);
+  });
+});
+
+describe('quiet rules', () => {
+  const ready = templateById('order.ready');
+  if (!ready) throw new Error('no ready template');
+  const now = Date.parse('2026-12-03T10:00:00Z');
+
+  it('sends a fresh notification whose order is still where it was', () => {
+    expect(
+      quietReason(ready, { occurredAt: '2026-12-03T09:55:00Z', status: 'READY', now }),
+    ).toBeNull();
+  });
+
+  it('drops one older than ten minutes', () => {
+    expect(quietReason(ready, { occurredAt: '2026-12-03T09:49:59Z', status: 'READY', now })).toBe(
+      'stale',
+    );
+  });
+
+  it('drops one its order has moved past', () => {
+    expect(
+      quietReason(ready, { occurredAt: '2026-12-03T09:59:00Z', status: 'COLLECTED', now }),
+    ).toBe('overtaken');
+  });
+});
+
+describe('templates', () => {
+  const order = {
+    id: 'o1',
+    orderNumber: 1042,
+    pickupToken: 'A-017',
+    storeName: 'Campus Cafe',
+    storeSlug: 'campus-cafe',
+  };
+
+  it('tells the customer and the store about a placed order; the customer is not pushed', () => {
+    expect(templatesFor('order.placed').map((t) => [t.id, t.audience, t.push])).toEqual([
+      ['order.confirmed', 'customer', false],
+      ['order.new', 'store', true],
+    ]);
+  });
+
+  it('names the token, or the order number for an order placed before tokens', () => {
+    expect(templateById('order.ready')?.render(order).title).toBe('A-017 is ready at the counter');
+    expect(templateById('order.ready')?.render({ ...order, pickupToken: null }).title).toBe(
+      '#1042 is ready at the counter',
+    );
+  });
+
+  it('has nothing for events nobody is told about', () => {
+    expect(templatesFor('order.preparing')).toEqual([]);
+    expect(templatesFor('order.checkout_started')).toEqual([]);
+  });
+});
+
+describe('the web-push adapter', () => {
+  const sender = webPushSender({
+    subject: 'mailto:ops@example.com',
+    publicKey: 'public',
+    privateKey: 'private',
+  });
+  const target = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'k', auth: 'a' };
+  const message = {
+    id: '0b6a1f8e-3c2d-4e5f-8a9b-0c1d2e3f4a5b',
+    title: 'T',
+    body: 'B',
+    path: '/orders',
+  };
+  const answer = (statusCode: number) =>
+    vi
+      .spyOn(webpush, 'sendNotification')
+      .mockRejectedValue(
+        new WebPushError('Received unexpected response code', statusCode, {}, '', target.endpoint),
+      );
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('sends the message with its Topic, the TTL it is given and a timeout', async () => {
+    const send = vi
+      .spyOn(webpush, 'sendNotification')
+      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+    expect(await sender.send(target, message, 123)).toBe('sent');
+    const [, payload, options] = send.mock.calls[0] ?? [];
+    expect(JSON.parse(String(payload))).toEqual(message);
+    expect(options).toMatchObject({
+      topic: '0b6a1f8e3c2d4e5f8a9b0c1d2e3f4a5b',
+      TTL: 123,
+      timeout: 10_000,
+    });
+  });
+
+  it.each([404, 410])('reads %i as gone', async (status) => {
+    answer(status);
+    expect(await sender.send(target, message, 600)).toBe('gone');
+  });
+
+  it.each([
+    [429, true],
+    [503, true],
+    // 401/403 mean our VAPID keys or subject are wrong, for every device: dead-lettered loudly, never revoked.
+    [400, false],
+    [401, false],
+    [403, false],
+    [413, false],
+    // A redirect is not followed (web-push sends with one https.request): it fails like any other non-2xx.
+    [301, false],
+  ])(
+    'reads %i as a failure, retryable: %s, without the endpoint in the error',
+    async (status, retryable) => {
+      answer(status);
+      const err = await sender.send(target, message, 600).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(IntegrationError);
+      expect((err as IntegrationError).retryable).toBe(retryable);
+      expect(JSON.stringify(err, Object.getOwnPropertyNames(err))).not.toContain(
+        'fcm.googleapis.com',
+      );
+    },
+  );
+
+  it('retries a network failure or a timeout', async () => {
+    vi.spyOn(webpush, 'sendNotification').mockRejectedValue(new Error('Socket timeout'));
+    const err = await sender.send(target, message, 600).catch((e: unknown) => e);
+    expect((err as IntegrationError).retryable).toBe(true);
+  });
+
+  it('never calls an endpoint off the allowlist, even one already stored', async () => {
+    const send = vi.spyOn(webpush, 'sendNotification');
+    const err = await sender
+      .send({ ...target, endpoint: 'https://10.0.0.5/x' }, message, 600)
+      .catch((e: unknown) => e);
+    expect((err as IntegrationError).retryable).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+});

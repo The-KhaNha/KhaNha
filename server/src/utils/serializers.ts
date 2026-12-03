@@ -16,6 +16,7 @@ import type {
   MediaUploadDto,
   ModifierGroupDto,
   MenuItemDto,
+  NotificationDto,
   OrderDto,
   OrderItemDto,
   SiteSettingsDto,
@@ -392,6 +393,25 @@ export function toAuditEntryDto(entry: Tables<'audit_log'>): AuditEntryDto {
     changes: entry.changes as AuditEntryDto['changes'],
     reason: entry.reason,
     requestId: entry.request_id,
+  };
+}
+
+/** A notifications row. `data.path` is where a tap leads; nothing else in `data` reaches the client. */
+export function toNotificationDto(
+  row: Pick<
+    Tables<'notifications'>,
+    'id' | 'type' | 'title' | 'body' | 'data' | 'created_at' | 'read_at'
+  >,
+): NotificationDto {
+  const { path } = row.data as { path?: unknown };
+  return {
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    body: row.body,
+    path: typeof path === 'string' ? path : '/',
+    read: row.read_at !== null,
+    createdAt: toIso(row.created_at),
   };
 }
 

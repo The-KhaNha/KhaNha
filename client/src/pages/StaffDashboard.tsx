@@ -32,6 +32,7 @@ import { canSeeStock } from '../features/stock/stockRules';
 import { useMyBrands } from '../features/manage/useManage';
 import { ownedBranch } from '../features/manage/manageRules';
 import { ErrorState } from '../components/ErrorState';
+import { PushAsk } from '../features/notifications/PushAsk';
 
 // The check at the counter (camera, code field) opens on a tap: not part of the board's first paint.
 const VerifyPickup = lazy(() =>
@@ -207,6 +208,7 @@ export function StaffDashboardPage() {
           )
         }
       >
+        <PushAsk variant="staff" className="mt-2" />
         {maySeeStock && (
           <div role="group" aria-label="View" className="flex gap-1 pt-2">
             {(['orders', 'stock'] as const).map((v) => (

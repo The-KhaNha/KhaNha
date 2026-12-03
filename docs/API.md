@@ -111,6 +111,10 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | DELETE | `/stores/:storeId/membership`                         | user + `team.leave`                      | none                                                                         | 204, no body                                                   |
 | POST   | `/me/invites/accept`                                  | user                                     | body: [`acceptInviteSchema`](#post-meinvitesaccept)                          | 200 `{ membership: { id, role, store: { id, slug, name } } }`  |
 | POST   | `/me/brand-invites/accept`                            | user                                     | body: [`acceptInviteSchema`](#post-mebrand-invitesaccept)                    | 200 `{ brand: { id, name, slug } }`                            |
+| GET    | `/me/notifications`                                   | user                                     | query: [`listNotificationsSchema`](#notifications-me)                        | 200 `NotificationsPageDto`                                     |
+| POST   | `/me/notifications/read`                              | user                                     | none                                                                         | 204, no body                                                   |
+| POST   | `/me/push-subscriptions`                              | user                                     | body: [`pushSubscriptionSchema`](#notifications-me)                          | 201 `{ subscription: PushSubscriptionDto }`                    |
+| DELETE | `/me/push-subscriptions/:id`                          | user (the owner)                         | path: `id` (uuid)                                                            | 204, no body                                                   |
 | GET    | `/admin/settings`                                     | user + ADMIN                             | none                                                                         | 200 `{ settings: SiteSettingsDto }`                            |
 | PATCH  | `/admin/settings`                                     | user + ADMIN                             | body: [`updateSettingsSchema`](#patch-adminsettings)                         | 200 `{ settings: SiteSettingsDto }`                            |
 | GET    | `/stores/:storeId/audit`                              | user + `audit.store`                     | query: [`auditQuerySchema`](#get-storesstoreidaudit)                         | 200 `AuditPageDto`                                             |
@@ -158,7 +162,8 @@ every cached read, since the cached store and menu payloads carry the cancellati
   "limits": { "maxLinesPerOrder": 30 },
   "polling": { "orderMs": 4000, "ordersMs": 8000, "staffBoardMs": 4000 },
   "session": { "idleDays": 7 },
-  "clientErrors": { "samplePercent": 100 }
+  "clientErrors": { "samplePercent": 100 },
+  "push": null
 }
 ```
 
@@ -171,6 +176,11 @@ database.
 
 `clientErrors.samplePercent` is `site_settings.client_error_sample_percent` (0–100): the share of page loads that send
 their errors to [`POST /client-errors`](#post-client-errors).
+
+`push` is `{ publicKey }`, the VAPID public key the browser subscribes with, or `null` when the server has no VAPID keys
+([CONFIGURATION.md](CONFIGURATION.md#deployment-settings)). It says only that the server can push; whether a user
+gets pushes is the `notifications_push` [flag](CONFIGURATION.md#feature-flags), read per user. The private key never
+leaves the server.
 
 ### GET /ready
 
@@ -974,6 +984,33 @@ more."): an unknown token, another account's invite, an expired, revoked or alre
 owner by now, or a platform `ADMIN` account ([PERMISSIONS.md](PERMISSIONS.md#owner-invites)). A repeat by the account
 that accepted it answers 200 with the same brand. Limited per signed-in user by `RATE_LIMIT_INVITE_ACCEPT_MAX` (429
 `RATE_LIMITED`). The controller logs `Owner invite accepted` with `brandId`; the token is never logged.
+
+### Notifications (/me)
+
+Code: `server/src/routes/me.routes.ts` → `requireAuth` → `validate` → `notification.controller` →
+`notification.service` (the inbox) and `push.service` (the devices). Every route is the caller's own and scoped by
+`userId`; like every `/api` response none is cached (`no-cache`). The rows are written by the worker, never by a
+route ([JOBS.md](JOBS.md#notifications)). None of the four uses `writeLimiter`.
+
+- **`GET /me/notifications`** takes `cursor?` (the previous page's `nextCursor`, `<created_at>|<id>`; 400
+  `VALIDATION_ERROR` otherwise). Answers 200 `NotificationsPageDto`: up to 20 rows, newest first (the id breaking ties),
+  and `nextCursor` (the last row's pair, or null on the last page). Rows sharing one instant are all paged.
+- **`POST /me/notifications/read`** takes no body and marks every unread row of the caller's as read. 204; repeating
+  it changes nothing.
+- **`POST /me/push-subscriptions`** takes the browser's `PushSubscription.toJSON()`: `endpoint` (an `https` URL of at
+  most 1024 characters, on a browser push service: `fcm.googleapis.com`, `updates.push.services.mozilla.com`,
+  `*.notify.windows.com`, `*.push.apple.com`; no port, no credentials) and `keys.p256dh` and `keys.auth` (base64url of exactly a
+  65-byte P-256 key and a 16-byte secret). Anything else is 400 `VALIDATION_ERROR`. The row is keyed by `endpoint`: a
+  device that was another account's is re-bound to the caller, and a revoked one is revived. An account keeps at most
+  `MAX_PUSH_DEVICES` (10) live devices: subscribing another revokes the least recently seen. Answers 201 `{ subscription: { id } }`; the client keeps the
+  id for the DELETE. It does not need `push` to be configured or the flag to be on.
+- **`DELETE /me/push-subscriptions/:id`** removes one of the caller's own subscriptions: 204. An unknown id or
+  another user's is 404 `NOT_FOUND` ("There is no such push subscription."). A malformed id is 400.
+
+`NotificationsPageDto`: `{ notifications: NotificationDto[], nextCursor: string | null }`. `NotificationDto`: `id`,
+`type` (the template: `order.confirmed`, `order.new`, `order.ready`, `order.cancelled`), `title`, `body`, `path` (an
+app path a tap opens), `read` (boolean) and `createdAt` (ISO 8601). Nothing else of the row's `data` is sent. A
+notification never carries a phone number or a pickup code.
 
 ### GET /admin/settings
 

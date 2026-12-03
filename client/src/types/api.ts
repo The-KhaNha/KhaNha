@@ -479,6 +479,33 @@ export interface Config {
   session: { idleDays: number };
   /** The share of page loads (0–100) that report their errors to POST /api/client-errors. */
   clientErrors: { samplePercent: number };
+  /** Web Push's VAPID public key; null when push is not configured (P6.3). */
+  push: { publicKey: string } | null;
+}
+
+/** One of the caller's notifications (server NotificationDto). */
+export interface Notification {
+  id: string;
+  /** The template: 'order.confirmed', 'order.new', 'order.ready', 'order.cancelled'. */
+  type: string;
+  title: string;
+  body: string;
+  /** Where a tap leads, an app path. */
+  path: string;
+  read: boolean;
+  createdAt: string;
+}
+
+/** GET /api/me/notifications (server NotificationsPageDto). */
+export interface NotificationsPage {
+  notifications: Notification[];
+  /** Pass as `cursor` for the next page; null on the last. */
+  nextCursor: string | null;
+}
+
+/** POST /api/me/push-subscriptions (server PushSubscriptionDto): the id to DELETE when push is turned off. */
+export interface PushSubscription {
+  id: string;
 }
 
 /** One audit_log row (server AuditEntryDto). No screen reads it until the admin audit view (P7.4). */

@@ -90,6 +90,14 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     },
   },
   {
+    pattern: '/notifications',
+    config: {
+      ...column,
+      title: 'Notifications',
+      topBar: { title: 'Notifications', backTo: '/profile' },
+    },
+  },
+  {
     pattern: '/profile',
     config: { ...column, title: 'Profile', topBar: { title: 'Profile', backTo: '/' } },
   },

@@ -11,6 +11,7 @@ const TABLE_OWNERS = {
     'src/services/order.service.ts',
     'src/services/eta.service.ts',
     'src/services/pickup.service.ts',
+    'src/services/notification.service.ts',
     'src/utils/serializers.ts',
   ],
   order_items: ['src/services/order.service.ts'],
@@ -24,6 +25,8 @@ const TABLE_OWNERS = {
   menu_item_modifier_groups: ['src/services/modifier.service.ts'],
   order_item_modifiers: ['src/services/order.service.ts'],
   domain_events: [],
+  // A user's own rows (P6.3), written only by create_notification.
+  notifications: ['src/services/notification.service.ts', 'src/services/push.service.ts'],
   // Written only by next_pickup_token (place_order); nothing reads it but the tests.
   store_token_counters: [],
 };

@@ -139,6 +139,20 @@ logger, also handed to the handler); never the payload.
 
 An empty poll logs nothing.
 
+Notifications (P6.3, [JOBS.md](JOBS.md#notifications)) log these lines, all with structured fields and no endpoint,
+key, title or body:
+
+| Line                        | Level   | Fields                                       | When                                                                                                             |
+| --------------------------- | ------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| "Push sent"                 | `info`  | `notificationId`, `subscriptionId`, `result` | once per push actually handed to the push service (`sent`, or `gone` when it revoked the device); P8.7 counts it |
+| "Push skipped"              | `debug` | `notificationId`, `reason`                   | a `push.send` that was checked and not sent (`off`, `purged`, `unsubscribed`, `orphaned`, `stale`, `overtaken`)  |
+| "Notification skipped"      | `debug` | `orderId`, `template`, `quiet`               | a template dropped for being `stale` or `overtaken`                                                              |
+| "Push subscription saved"   | `info`  | `subscriptionId`                             | `POST /api/me/push-subscriptions` (request logger)                                                               |
+| "Push subscription removed" | `info`  | `subscriptionId`                             | `DELETE /api/me/push-subscriptions/:id` (request logger)                                                         |
+
+A failed send is logged once by the runner as "Job failed, retrying" or "Job dead-lettered"; its `err` is a fresh error
+(`Push service answered <status>`), because the library's own error carries the endpoint.
+
 ### The worker process
 
 | Line                         | Level   | Fields                                                            | When                                                                                     |
@@ -203,6 +217,8 @@ The server redacts these paths to `[Redacted]` (`REDACT_PATHS` in `server/src/ut
 - payment and pickup secrets, ahead of P5: `signature`, `checksum`, `secret`, `apiKey`, `api_key`, `key_secret`,
   `webhookSecret`, `webhook_secret`, `vpa`, `pickupCode`, `pickup_code`, `customerPhone`, `customer_phone`, and
   `headers.authorization` (an outbound call's headers), each at the top level and one level down
+- Web Push (P6.3): `VAPID_PRIVATE_KEY`, and a push subscription's `endpoint` (a capability URL: whoever has it can push
+  to that device) and `p256dh` (its encryption key), each at the top level and one level down
 
 An invite token travels in the request body (`POST /api/me/invites/accept` and `POST /api/me/brand-invites/accept`) and comes back once in the answer of `POST /api/stores/:storeId/invites` and of `POST /api/admin/brands/:brandId/invites` (the admin's `Owner invite created` line carries ids only, and the answer is `no-store`); `token` and `*.token` are in the list above, and `server/test/api/team-logs.test.ts` fails if a token reaches a log line. The shared link carries the token in the URL fragment (`/join#<token>`, `/join/owner#<token>`), which a browser never sends, so it is in no request line or access log either ([PERMISSIONS.md](PERMISSIONS.md#team-invites-and-removals)).
 

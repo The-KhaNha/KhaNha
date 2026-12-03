@@ -15,6 +15,8 @@ import { OrderHero } from '../features/orders/OrderHero';
 import { amountLabel, timelineLabel } from '../features/orders/orderStatus';
 import { PickupCard } from '../features/orders/PickupCard';
 import { pickupHeadline } from '../features/orders/pickupRules';
+import { PushAsk } from '../features/notifications/PushAsk';
+import { asksForPushOnOrder } from '../features/notifications/notificationRules';
 import { useOrder } from '../features/orders/useOrder';
 import { APP_TITLE } from '../config/app';
 
@@ -88,6 +90,8 @@ export function OrderPage() {
       )}
 
       <PickupCard order={order} />
+
+      {asksForPushOnOrder(order.status) && <PushAsk />}
 
       <Card padding="lg">
         <StatusTracker status={order.status} />

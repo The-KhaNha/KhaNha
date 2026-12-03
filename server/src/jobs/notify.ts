@@ -1,16 +1,27 @@
-import type { JobHandler } from './runner';
+import { notifyOrderEvent } from '../services/notification.service';
+import { sendPush } from '../services/push.service';
+import type { DomainEvent, JobHandler } from './runner';
+
+type PushSend = { notificationId: string; subscriptionId: string };
 
 /**
- * Order events (`order.*`). P6.3 sends the notifications from here; until then each event is one log line, which shows
- * the outbox working end to end: transition → event → queue → worker.
+ * `q_notifications` (docs/JOBS.md "Notifications"): order events (`order.*`) become notifications, and each
+ * `push.send` that create_notification queues becomes one Web Push to one device. Both are idempotent: a repeated
+ * event writes nothing (the row's unique key), and a repeated push carries the same Topic, so it replaces the first.
  */
-export const notifyHandler: JobHandler<{ orderNumber?: number; status?: string }> = {
+export const notifyHandler: JobHandler<unknown> = {
   queue: 'q_notifications',
   concurrency: 4,
   visibilityTimeoutSec: 30,
   maxAttempts: 5,
   backoff: { baseSec: 5, maxSec: 900 },
   async handle({ event }, { log }) {
+    if (event.type === 'push.send') {
+      const { payload, occurredAt } = event as DomainEvent<PushSend>;
+      await sendPush(payload, occurredAt, log);
+      return;
+    }
     log.info({ orderId: event.aggregateId }, 'Order event');
+    await notifyOrderEvent(event, log);
   },
 };
