@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../lib/logger';
 import { CACHE_PREFIX } from '../lib/useResource';
@@ -85,6 +85,26 @@ describe('PageBoundary', () => {
     );
     expect(screen.getByText("This page didn't load")).toBeInTheDocument();
     expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('sheet scope fails into a compact bar and leaves its sibling on screen, with a Close', () => {
+    const onDismiss = vi.fn();
+    function Crash(): never {
+      throw new TypeError('Failed to fetch dynamically imported module: /assets/sheet.js');
+    }
+    render(
+      <>
+        <p>Board tickets</p>
+        <PageBoundary scope="sheet" onDismiss={onDismiss}>
+          <Crash />
+        </PageBoundary>
+      </>,
+    );
+    expect(screen.getByText('Board tickets')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent("This didn't load");
+    expect(screen.getByRole('button', { name: 'Try Again' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onDismiss).toHaveBeenCalledOnce();
   });
 
   it('app scope leaves suspense to the page and has no skeleton', () => {

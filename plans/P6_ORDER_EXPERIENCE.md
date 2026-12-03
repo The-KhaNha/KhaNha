@@ -332,7 +332,7 @@ and recovering. The visual gate; `docs/COMPONENTS.md`. Intent: `--client minor`.
 
 ### PR 11 — Staff commands, the order detail, the phone (P6.4)
 
-- [ ] Merged
+- [x] Merged (with PRs 12–14, as P6 PR 4, #234)
 
 Carried over from P6 PRs 2 and 3: the board reads `pickup_qr` (and the push ask reads `notifications_push`) from `GET /api/config`, which evaluates flags without a store,
 so a flag limited to some stores never turns the code check on. Give the board a store-aware reading of it here.
@@ -361,7 +361,7 @@ Docs: `docs/API.md`, `docs/PERMISSIONS.md`, `docs/ARCHITECTURE.md`. Intent: `--s
 
 ### PR 12 — Client: the board in lanes (P6.4)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 4, #234)
 
 An implementer builds it. Skills: `frontend-design:frontend-design` for the direction (inside the `@theme`
 tokens), then `agent-skills:frontend-ui-engineering`.
@@ -381,7 +381,7 @@ Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client mino
 
 ### PR 13 — Client: the order detail sheet, Call, sound (P6.4)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 4, #234)
 
 An implementer builds it. `/before-write`: reuse-scout on the sheet; expected EXTEND: the portal, backdrop, Escape
 and scroll lock that `ConfirmSheet` already has move into `components/Sheet.tsx`, used by `ConfirmSheet` and the
@@ -401,7 +401,7 @@ Docs: `docs/COMPONENTS.md` (`Sheet`, `OrderDetailSheet`). Intent: `--client mino
 
 ### PR 14 — Client: the customer's order page v2 (P6.5)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 4, #234)
 
 An implementer builds it. The page P5 left gains what the tracks produced: the token in the hero from payment on; "Ready
 by about 1:35 pm", the promise itself (one time: the range is shown before payment, where the server computes both
@@ -417,7 +417,7 @@ Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client mino
 
 ### PR 15 — Contract: the status patch and the phone in lists retire (P6.4)
 
-- [ ] Merged
+- [x] Merged (with PR 16, as P6 PR 5). As built: `OrderDto` drops `customerPhone` for every caller (the owner's own read too: nothing shows it), keeping `hasPhone`; the guards are `staff-commands.test.ts` (no store payload carries the number) and `retired-routes.safe.test.ts` (no source names the route). Raise `min_client_version` to `0.6.0` with this release.
 
 `PATCH /api/stores/:storeId/orders/:orderId/status` and the client's `updateOrderStatus` are removed; store order
 payloads stop carrying `customerPhone`. Both are things a deployed client reads, so `docs/API.md` records them
@@ -428,7 +428,7 @@ Intent: `--server minor --client patch`.
 
 ### PR 16 — Client: the staff shell, one restaurant selector, Board and Manage (P6.4)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 5). As built: an ADMIN with no role at a store gets Manage alone (their support access through `/manage` today), and the board sends them there; the sheets' local boundary is `PageBoundary scope="sheet"`.
 
 Decided by the user (18 November 2026, P8 D3): the staff board and `/manage` become one shell, which
 [P8 PR 05b](P8_INFRASTRUCTURE.md#pr-05b--three-hosts-the-apex-staff-and-admin-p83) serves at `staff.khanha.in`.

@@ -270,9 +270,10 @@ export interface Order {
   paymentStatus: PaymentStatus;
   total: number;
   customerName: string;
-  /** Retiring (P6 PR 5): the board reads `hasPhone` and asks for the number with reveal-phone. */
-  customerPhone: string | null;
-  /** Whether the customer left a number: the board offers Call only then (P6.4). */
+  /**
+   * Whether the customer left a number: the board offers Call only then (P6.4). The number itself is never in an order
+   * payload (removed in P6 PR 5): staff read it through reveal-phone, audited.
+   */
   hasPhone: boolean;
   note: string | null;
   estimatedReadyAt: string;

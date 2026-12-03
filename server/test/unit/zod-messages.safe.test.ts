@@ -3,11 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { describeIssue } from '../../src/middleware/validate';
 import { registerSchema } from '../../src/schemas/auth.schema';
-import {
-  createOrderSchema,
-  listOrdersQuerySchema,
-  updateOrderStatusSchema,
-} from '../../src/schemas/order.schema';
+import { createOrderSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
 
 function message(schema: z.ZodType, input: unknown, source: 'body' | 'query' = 'body'): string {
   const result = schema.safeParse(input);
@@ -19,10 +15,9 @@ const items = [{ menuItemId: 'a', quantity: 1 }];
 const reg = { name: 'Ann', email: 'ann@example.test', password: 'pw123456' };
 
 describe('user-facing validation wording', () => {
-  it('names the allowed statuses on an unknown status (body and query)', () => {
+  it('names the allowed statuses on an unknown status', () => {
     const want =
       'Status must be one of PLACED, PREPARING, READY, COLLECTED, CANCELLED, PENDING_PAYMENT, AWAITING_ACCEPTANCE, REJECTED, EXPIRED, ABANDONED.';
-    expect(message(updateOrderStatusSchema, { status: 'DONE' })).toBe(want);
     expect(message(listOrdersQuerySchema, { status: 'x' }, 'query')).toBe(want);
   });
 
@@ -44,7 +39,5 @@ describe('user-facing validation wording', () => {
   it('missing vs wrong-typed fields', () => {
     expect(message(createOrderSchema, {})).toBe('Items is required.');
     expect(message(createOrderSchema, { items: 'x' })).toBe('Items is invalid.');
-    // A missing status is "required", as with zod 3; a wrong one names the allowed statuses (above).
-    expect(message(updateOrderStatusSchema, {})).toBe('Status is required.'); // as with zod 3
   });
 });

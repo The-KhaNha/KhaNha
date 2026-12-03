@@ -71,7 +71,6 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | GET    | `/orders/:id`                                         | user                                     | path: `id`                                                                   | 200 `{ order: OrderDetailDto }`                                |
 | POST   | `/orders/:id/abandon`                                 | user (the owner)                         | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
 | GET    | `/stores/:storeId/orders`                             | user + `orders.view`                     | query: [`listOrdersQuerySchema`](#get-storesstoreidorders)                   | 200 `{ orders: OrderDto[] }`                                   |
-| PATCH  | `/stores/:storeId/orders/:orderId/status`             | user + `orders.transition`               | body: [`updateOrderStatusSchema`](#patch-storesstoreidordersorderidstatus)   | 200 `{ order: OrderDto }`                                      |
 | POST   | `/stores/:storeId/orders/verify-pickup`               | user + `orders.transition`               | body: [`verifyPickupSchema`](#post-storesstoreidordersverify-pickup)         | 200 `{ orders: OrderDto[] }`                                   |
 | POST   | `/stores/:storeId/orders/:orderId/collect`            | user + `orders.transition`               | body: [`collectOrderSchema`](#post-storesstoreidordersorderidcollect)        | 200 `{ order: OrderDto }`                                      |
 | GET    | `/stores/:storeId/orders/:orderId`                    | user + `orders.view`                     | path: [`orderId`](#get-storesstoreidordersorderid)                           | 200 `{ order: OrderDetailDto }`                                |
@@ -138,7 +137,8 @@ one that matches no route, returns 401 without a valid token. `adminRouter.use(r
 same for every path under `/api/admin`.
 
 **Removed in P2.** `GET /api/store`, `GET /api/menu` and `PATCH /api/orders/:id/status` answer 404; use
-`GET /api/stores/:storeRef`, `GET /api/stores/:storeRef/menu` and `PATCH /api/stores/:storeId/orders/:orderId/status`.
+`GET /api/stores/:storeRef`, `GET /api/stores/:storeRef/menu` and the store route (itself replaced by the
+[board's commands](#post-storesstoreidordersorderidstart-ready-cancel) in P6 PR 5).
 `GET /api/orders` returns the caller's own orders for everyone (a store's board is `GET /api/stores/:storeId/orders`),
 `POST /api/orders` requires `storeId` (400 without), and `SiteSettingsDto` has no `staffOrderListLimit` (the per-store
 setting stays). The `STAFF` profile role is gone: staff are store memberships.
@@ -522,46 +522,14 @@ Body: any of the fields above (at least one); a value outside its bounds, not a 
 `x-request-id` headers, so `stores_settings_audit` records one `store_settings.changed` row with the actor and their store
 role, and drops `store_settings:<id>`, `store:<id>`, `store` and the store's menus, so the next menu shows the new rules.
 
-### PATCH /stores/:storeId/orders/:orderId/status
+### PATCH /stores/:storeId/orders/:orderId/status (removed in P6 PR 5)
 
-Code: `requireAuth` → `requireStore('orders.transition')` → `writeLimiter` → `validate(updateOrderStatusSchema)` →
-`order.controller.updateStoreOrderStatus` → `order.service.updateOrderStatus` → `update_order_status` RPC.
-
-Body: `{ status }`, one of the order statuses. `requireStore` answers first (404 or 403, as above). An order of another store is 404 through this store's route, even for a member of both stores. The caller's standing is recorded as the actor's `storeRole` with the event and the audit row.
-
-Allowed transitions (`ALLOWED_TRANSITIONS` in `server/src/services/order.service.ts`: the staff moves of `ORDER_MACHINE`,
-`server/src/domain/orderMachine.ts`, among the original five statuses). Every move into or out of a P5 status is 409
-until the PR that writes it adds its route ([ARCHITECTURE.md](ARCHITECTURE.md#84-order-lifecycle)):
-
-| From        | To                       |
-| ----------- | ------------------------ |
-| `PLACED`    | `PREPARING`, `CANCELLED` |
-| `PREPARING` | `READY`, `CANCELLED`     |
-| `READY`     | `COLLECTED`              |
-| `COLLECTED` | none                     |
-| `CANCELLED` | none                     |
-
-`COLLECTED` through this route is a hand-over checked by name and token: it runs `collect_order` as `MANUAL` and records
-`pickup_method = 'MANUAL'` (see [POST …/collect](#post-storesstoreidordersorderidcollect)).
-
-The service passes every status that may move to the requested one as `p_from_statuses`. The database locks the
-order row, so two staff devices pressing at once are served one after the other. Cancelling puts the order's
-tracked stock back in the same transaction (see [SCHEMA.md](SCHEMA.md#update_order_status)).
-
-A repeat is not an error. When the order already has the requested status and some transition leads to that status
-(anything but `PLACED`), the answer is 200 with the order unchanged: nothing is written, no stock moves and no event is
-emitted. This makes a retry after a lost answer, and two devices pressing the same button, safe. Only a real invalid
-move is a 409, `PLACED` → `PLACED` included. The request's `x-request-id` is recorded with the event of a change
-([JOBS.md](JOBS.md#order-events)).
-
-| Status | Code                        | When                                                                                                                     |
-| ------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 200    |                             | `{ order: OrderDto }` with the new status, or unchanged for a repeat of a transition that already happened               |
-| 400    | `VALIDATION_ERROR`          | `status` missing or not one of the five                                                                                  |
-| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                                                                    |
-| 403    | `FORBIDDEN`                 | a visible store where the caller's access does not hold `orders.transition`                                              |
-| 404    | `NOT_FOUND`                 | `:storeId` or the order id not a UUID, no such order, or an order of another store                                       |
-| 409    | `INVALID_STATUS_TRANSITION` | "Order #<number> cannot move from <current status> to <requested status>." The status quoted is the order's current one. |
+Answers 404 ("No route matches"). The [board's commands](#post-storesstoreidordersorderidstart-ready-cancel) replaced
+it: `PREPARING` is `start`, `READY` is `ready`, `CANCELLED` is `cancel`, and `COLLECTED` is
+[`collect`](#post-storesstoreidordersorderidcollect) with `{ "method": "MANUAL" }`. The same release removed
+`customerPhone` from `OrderDto`. Client 0.6.0 is the first that needs neither, so raise `min_client_version` to
+`0.6.0` when this reaches an environment ([Client version gate](#client-version-gate)).
+`server/test/unit/retired-routes.safe.test.ts` fails if any source names the route again.
 
 ### POST /stores/:storeId/orders/verify-pickup
 
@@ -601,7 +569,7 @@ and passes the verdict to `collect_order`, which counts a wrong code against the
 `CODE` (`PICKUP_LOCKED`) under the order's lock, so parallel guesses cannot pass the limit. `MANUAL` (staff checked the
 name and token) always works and is audited with the member's name. The server checks a code whenever the method
 is `QR` or `CODE`; the `pickup_qr` flag ([CONFIGURATION.md](CONFIGURATION.md)) only tells the board whether to ask for one.
-A repeat on a collected order is 200 with no second event. An order that is not `READY` is 409 `INVALID_STATUS_TRANSITION`. Unlike the board's other commands, its answer still carries `customerPhone` until P6 PR 5 removes it from every store payload with the `min_client_version` bump (a deployed client reads it).
+A repeat on a collected order is 200 with no second event. An order that is not `READY` is 409 `INVALID_STATUS_TRANSITION`.
 
 | Status | Code                        | When                                                                              |
 | ------ | --------------------------- | --------------------------------------------------------------------------------- |
@@ -631,10 +599,39 @@ Code: `requireAuth` → `requireStore('orders.transition')` → `writeLimiter` �
 `readyStoreOrder` / `cancelStoreOrder` → `order.service.updateOrderStatus` → `update_order_status` RPC.
 
 The board's commands (P6.4), no body: `start` moves the order to `PREPARING`, `ready` to `READY`, `cancel` to `CANCELLED`
-(its items go back in stock). They are the moves the [status patch](#patch-storesstoreidordersorderidstatus) makes, which
-keeps working until P6 PR 5 retires it. A repeat is 200 with the order unchanged and no second event; the answers and
-errors are the status patch's (409 `INVALID_STATUS_TRANSITION`, 404 for another store's order, 403 without the
-capability).
+(its items go back in stock). With [collect](#post-storesstoreidordersorderidcollect) they are the only way an order moves
+through the API. `requireStore` answers first (404 or 403, as above). An order of another store is 404 through this
+store's route, even for a member of both stores. The caller's standing is recorded as the actor's `storeRole` with the
+event and the audit row.
+
+Allowed transitions (`ALLOWED_TRANSITIONS` in `server/src/services/order.service.ts`: the staff moves of `ORDER_MACHINE`,
+`server/src/domain/orderMachine.ts`, among the original five statuses). Every move into or out of a P5 status is 409
+until the PR that writes it adds its route ([ARCHITECTURE.md](ARCHITECTURE.md#84-order-lifecycle)):
+
+| From        | To                       |
+| ----------- | ------------------------ |
+| `PLACED`    | `PREPARING`, `CANCELLED` |
+| `PREPARING` | `READY`, `CANCELLED`     |
+| `READY`     | `COLLECTED`              |
+| `COLLECTED` | none                     |
+| `CANCELLED` | none                     |
+
+The service passes every status that may move to the requested one as `p_from_statuses`. The database locks the
+order row, so two staff devices pressing at once are served one after the other. Cancelling puts the order's
+tracked stock back in the same transaction (see [SCHEMA.md](SCHEMA.md#update_order_status)).
+
+A repeat is not an error. When the order already has the status a command moves it to, the answer is 200 with the order unchanged: nothing is written, no stock moves and no event is
+emitted. This makes a retry after a lost answer, and two devices pressing the same button, safe. Only a real invalid
+move is a 409. The request's `x-request-id` is recorded with the event of a change
+([JOBS.md](JOBS.md#order-events)).
+
+| Status | Code                        | When                                                                                                                     |
+| ------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 200    |                             | `{ order: OrderDto }` with the new status, or unchanged for a repeat of a transition that already happened               |
+| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                                                                    |
+| 403    | `FORBIDDEN`                 | a visible store where the caller's access does not hold `orders.transition`                                              |
+| 404    | `NOT_FOUND`                 | `:storeId` or the order id not a UUID, no such order, or an order of another store                                       |
+| 409    | `INVALID_STATUS_TRANSITION` | "Order #<number> cannot move from <current status> to <requested status>." The status quoted is the order's current one. |
 
 ### POST /stores/:storeId/orders/:orderId/reveal-phone
 
@@ -643,7 +640,7 @@ Code: `requireAuth` → `requireStore('orders.viewCustomerPhone')` → `writeLim
 
 The customer's number for one order, on a member's tap (Call): `{ phone }`, or `{ phone: null }` when they left none.
 The RPC writes an `audit_log` row (`order.phone_revealed`, the member, their store role and the request id) in the same
-transaction as the read, so no number is read unrecorded; a null answer records nothing. Store order lists still include `customerPhone` until P6 PR 5 removes it; until then the board does not show it. The access line names the member,
+transaction as the read, so no number is read unrecorded; a null answer records nothing. No order payload carries the number (P6 PR 5 removed `customerPhone`; `hasPhone` says whether there is one). The access line names the member,
 never the number.
 
 | Status | Code           | When                                                              |
@@ -780,7 +777,7 @@ movements are its trail.
 
 Code: `requireAuth` → `requireStore('stock.update')` → `stock.controller.listStock` (`menu.service.listManagedItems`
 and the store row). The store's live (unarchived) items in menu order, as `ManagedMenuItemDto`, and its
-`lowStockThreshold`: the stock screen's one read, for `/manage` and the staff board alike. Never cached (stock is
+`lowStockThreshold`: the stock screen's one read, for the Manage screen and the staff board alike. Never cached (stock is
 always the server's word), and a draft branch's stock is readable too (the public menu serves only `ACTIVE` stores).
 Staff get 403 here while the store's `staffCanEditStock` is off.
 
@@ -1037,7 +1034,7 @@ Code: `requireAuth` → `inviteAcceptLimiter` (the same instance as `POST /me/in
 together) → `validate(acceptInviteSchema)` → `team.controller.acceptOwnerInvite` → `team.service.acceptOwnerInvite` →
 `accept_brand_invite` RPC ([SCHEMA.md](SCHEMA.md#accept_brand_invite)).
 
-Body: `token` (1–100 characters). Answers 200 `{ brand: { id, name, slug } }`, so the client can go to `/manage`. The
+Body: `token` (1–100 characters). Answers 200 `{ brand: { id, name, slug } }`, so the client can go to `/staff`. The
 account becomes the brand's owner. **Every refusal is the same 404 `NOT_FOUND`** ("That invite is not valid any
 more."): an unknown token, another account's invite, an expired, revoked or already used one, a brand that has an
 owner by now, or a platform `ADMIN` account ([PERMISSIONS.md](PERMISSIONS.md#owner-invites)). A repeat by the account
@@ -1409,7 +1406,6 @@ required and nothing is chosen.
 | `paymentStatus`    | `'PENDING'` \| `'PAID'`                                                      | new orders are `PAID`                                                                                                                                                                                                                                                                                                                                                                                         |
 | `total`            | number                                                                       | whole rupees                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `customerName`     | string                                                                       |                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `customerPhone`    | string \| null                                                               |                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `note`             | string \| null                                                               |                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `estimatedReadyAt` | string (ISO 8601)                                                            |                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `createdAt`        | string (ISO 8601)                                                            |                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -1567,7 +1563,7 @@ shape carries a `kind`, and the client narrows on it.
 | 409    | `MENU_FULL`                 | `POST /stores/:storeId/menu-items`, `POST /brands/:brandId/stores` (a template past the cap) and `POST /brands/:brandId/template/push` (a branch the new copies would pass it): the store already has `MENU_ITEMS_MAX` (500) live items; nothing is created (a push is refused whole); `details: { kind: 'menuFull', max }`                                                                                                        |
 | 409    | `STORE_NOT_READY`           | `POST /stores/:storeId/publish`: no address, no weekly hours or no orderable item; `PUT /stores/:storeId/hours` with `[]` at a published store (`missing: ['hours']`); `details: { kind: 'storeNotReady', missing }`                                                                                                                                                                                                               |
 | 400    | `UPLOAD_INVALID`            | a photo upload refused: the bytes are not the declared type, size or format, the upload is not finished, or it is already done; `details: { kind: 'uploadInvalid', reason }`                                                                                                                                                                                                                                                       |
-| 409    | `INVALID_STATUS_TRANSITION` | `PATCH /orders/:id/status` (from `update_order_status`); `POST /stores/:storeId/publish` and `/unpublish` on a `SUSPENDED` or `ARCHIVED` store (from `set_store_status`)                                                                                                                                                                                                                                                           |
+| 409    | `INVALID_STATUS_TRANSITION` | the board's commands and `collect` (from `update_order_status`, `collect_order`); `POST /stores/:storeId/publish` and `/unpublish` on a `SUSPENDED` or `ARCHIVED` store (from `set_store_status`)                                                                                                                                                                                                                                  |
 | 409    | `IDEMPOTENCY_KEY_REUSED`    | `POST /orders`: the `idempotencyKey` already placed an order that differs from this request. "Your earlier order #<n> already went through. Pay again to order what is in your cart now." with `details: { orderId, orderNumber }` (`ReplayedOrderDetails`)                                                                                                                                                                        |
 | 400    | `MODIFIER_REQUIRED`         | `POST /orders`: a required option group was left empty and has no default. "Choose your <group> for <name>.", `details: { kind: 'modifier', menuItemId, name, group }`; nothing is placed                                                                                                                                                                                                                                          |
 | 400    | `MODIFIER_INVALID`          | `POST /orders`: the options chosen for a line cannot be ordered (not the item's, unavailable, twice, too many in a group, a price below zero, or any option while the store's `modifiers` flag is off). Same `details`; nothing is placed                                                                                                                                                                                          |
@@ -1630,6 +1626,8 @@ label is ignored, so a staging build is never older than its own release.
   envelope's message in `ErrorState`, which is the intended fallback for the first gated release.
 - Raise the minimum with `PATCH /admin/settings` `{ "minClientVersion": "x.y.z" }` when a change ships that the
   deployed client cannot survive (CLAUDE.md §2); `0.0.0` gates nothing.
+- **Raises owed:** `0.6.0`, for the retired status route and `customerPhone` (P6 PR 5,
+  [above](#patch-storesstoreidordersorderidstatus-removed-in-p6-pr-5)), when that release reaches an environment.
 
 ## Headers and limits
 

@@ -34,21 +34,6 @@ export async function fetchStoreOrders(storeId: string): Promise<Order[]> {
   return orders;
 }
 
-export async function updateOrderStatus(
-  storeId: string,
-  id: string,
-  status: OrderStatus,
-): Promise<Order> {
-  const { order } = await request<{ order: Order }>(
-    storeOrders(storeId, `/${encodeURIComponent(id)}/status`),
-    {
-      method: 'PATCH',
-      body: { status },
-    },
-  );
-  return order;
-}
-
 /** What placing this cart now would cost and promise (P6.1); the same errors as `createOrder`, nothing written. */
 export async function quoteCheckout(
   input: Pick<CreateOrderInput, 'items' | 'storeId'>,

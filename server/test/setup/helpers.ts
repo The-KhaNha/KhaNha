@@ -3,7 +3,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Role, StoreRole } from '../../src/types/enums';
+import type { OrderStatus, Role, StoreRole } from '../../src/types/enums';
 import { invalidate } from '../../src/utils/cache';
 import { env } from '../../src/utils/env';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -311,6 +311,29 @@ export async function deleteTestStores(
   await supabaseAdmin.from('stores').delete().in('id', storeIds).throwOnError();
   await supabaseAdmin.from('brands').delete().in('id', brandIds).throwOnError();
   invalidate();
+}
+
+// The board's commands (P6.4): since P6 PR 5 the only way an order moves through the API.
+const COMMAND_FOR: Partial<Record<OrderStatus, string>> = {
+  PREPARING: 'start',
+  READY: 'ready',
+  CANCELLED: 'cancel',
+  COLLECTED: 'collect',
+};
+/** The statuses a command moves an order to. */
+export const MOVE_TARGETS = Object.keys(COMMAND_FOR) as OrderStatus[];
+
+/** Moves an order to `status` the way the board does; COLLECTED is a hand-over checked by name (MANUAL). */
+export function moveOrder(
+  http: ReturnType<typeof api>,
+  storeId: string,
+  orderId: string,
+  status: OrderStatus,
+): request.Test {
+  const command = COMMAND_FOR[status];
+  if (!command) throw new Error(`No command moves an order to ${status}.`);
+  const req = http.post(`/api/stores/${storeId}/orders/${orderId}/${command}`);
+  return status === 'COLLECTED' ? req.send({ method: 'MANUAL' }) : req;
 }
 
 /**

@@ -11,6 +11,8 @@ import {
   ownStoreId,
   ownedBranch,
   pickerEntries,
+  shellTabs,
+  storeHref,
 } from './manageRules';
 
 const store = (slug: string, isTemplate = false): ManagedStore => ({
@@ -146,9 +148,10 @@ describe('manage capabilities per actor (server MATRIX parity)', () => {
 });
 
 const summary = (id: string, name = id): StoreSummary =>
-  ({ id, slug: `${id}-slug`, name }) as StoreSummary;
+  ({ id, slug: `${id}-slug`, name, brand: { id: 'pb', name: 'PB', slug: 'pb' } }) as StoreSummary;
 
 describe('pickerEntries', () => {
+  const of = { group: 'Brand', brandId: 'b1' };
   it('lists a template first, then each branch with its status note', () => {
     const rows = pickerEntries(
       ACTORS.OWNER,
@@ -169,11 +172,11 @@ describe('pickerEntries', () => {
       null,
     );
     expect(rows).toEqual([
-      { id: 'id-tpl', slug: 'tpl', name: 'Brand', note: 'Brand template' },
-      { id: 'id-a', slug: 'a', name: 'a', note: 'Draft: not public yet' },
-      { id: 'id-b', slug: 'b', name: 'b', note: null },
-      { id: 'id-c', slug: 'c', name: 'c', note: 'Suspended' },
-      { id: 'id-d', slug: 'd', name: 'd', note: 'Closed' },
+      { ...of, id: 'id-tpl', slug: 'tpl', name: 'Brand', note: 'Brand template', isTemplate: true },
+      { ...of, id: 'id-a', slug: 'a', name: 'a', note: 'Draft: not public yet', isTemplate: false },
+      { ...of, id: 'id-b', slug: 'b', name: 'b', note: null, isTemplate: false },
+      { ...of, id: 'id-c', slug: 'c', name: 'c', note: 'Suspended', isTemplate: false },
+      { ...of, id: 'id-d', slug: 'd', name: 'd', note: 'Closed', isTemplate: false },
     ]);
   });
 
@@ -183,22 +186,32 @@ describe('pickerEntries', () => {
     ]);
   });
 
-  it('adds the stores the account manages, once even when the brand lists them too', () => {
+  it('adds the stores the account is a member of, once even when the brand lists them too', () => {
     const user = person({
       memberships: [member('MANAGER', 'id-a', 'a'), member('STAFF', 'x', 'x')],
     });
     const rows = pickerEntries(user, [brand([store('a')])], null);
-    expect(rows).toEqual([{ id: 'id-a', slug: 'a', name: 'a', note: null }]);
+    expect(rows.map((r) => [r.id, r.group, r.note])).toEqual([
+      ['id-a', 'B', null],
+      ['x', null, 'Staff'],
+    ]);
     const alone = pickerEntries(user, null, null);
-    expect(alone).toEqual([{ id: 'id-a', slug: 'a', name: 'North', note: null }]);
+    expect(alone[0]).toEqual({
+      id: 'id-a',
+      slug: 'a',
+      name: 'North',
+      note: 'Manager',
+      group: null,
+      brandId: null,
+      isTemplate: false,
+    });
   });
 
   it('an admin also gets the public stores, each once; anyone else does not', () => {
     const publicStores = [summary('p1', 'P1'), summary('p2', 'P2')];
-    expect(pickerEntries(ACTORS.ADMIN, null, [...publicStores, publicStores[0]!])).toEqual([
-      { id: 'p1', slug: 'p1-slug', name: 'P1', note: null },
-      { id: 'p2', slug: 'p2-slug', name: 'P2', note: null },
-    ]);
+    expect(
+      pickerEntries(ACTORS.ADMIN, null, [...publicStores, publicStores[0]!]).map((r) => r.id),
+    ).toEqual(['p1', 'p2']);
     expect(pickerEntries(ACTORS.CUSTOMER, null, publicStores)).toEqual([]);
     expect(pickerEntries(ACTORS.ADMIN, null, null)).toEqual([]);
   });
@@ -224,5 +237,41 @@ describe('ownStoreId', () => {
   it('is null for a slug that is none of the account’s own', () => {
     expect(ownStoreId(ACTORS.OWNER, brands, 'nope')).toBeNull();
     expect(ownStoreId(ACTORS.CUSTOMER, null, 'a')).toBeNull();
+  });
+});
+
+describe('shellTabs (who sees Board and Manage)', () => {
+  const branch = { id: 'id-a', brandId: 'b1', isTemplate: false };
+  const template = { id: 'id-tpl', brandId: 'b1', isTemplate: true };
+  const north = { id: 's1', brandId: null, isTemplate: false };
+
+  it.each([
+    ['the brand owner on a branch', ACTORS.OWNER, branch, ['board', 'manage']],
+    ['the brand owner on the template (no kitchen)', ACTORS.OWNER, template, ['manage']],
+    ['a MANAGER member', ACTORS.MANAGER, north, ['board', 'manage']],
+    ['a STAFF member: no tab bar', ACTORS.STAFF, north, ['board']],
+    ['an ADMIN with no role there', ACTORS.ADMIN, north, ['manage']],
+    ['a customer', ACTORS.CUSTOMER, north, []],
+    ['an owner of another brand', ACTORS.OWNER, { ...branch, brandId: 'b2' }, []],
+  ] as const)('%s', (_name, user, entry, tabs) => {
+    expect(shellTabs(user, entry)).toEqual(tabs);
+  });
+
+  it('an ADMIN who is also a STAFF member is the member: the board, no Manage', () => {
+    const admin = person({ role: 'ADMIN', memberships: [member('STAFF')] });
+    expect(shellTabs(admin, north)).toEqual(['board']);
+  });
+
+  it('a profile saved by an older client, without either list, gets no tabs instead of a crash', () => {
+    const old = { role: 'CUSTOMER' } as unknown as Parameters<typeof shellTabs>[0];
+    expect(shellTabs(old, branch)).toEqual([]);
+  });
+});
+
+describe('storeHref', () => {
+  it('builds the board and Manage paths, with a tail', () => {
+    expect(storeHref('north', 'board')).toBe('/staff/north');
+    expect(storeHref('north', 'manage')).toBe('/staff/north/manage');
+    expect(storeHref('north', 'manage', 'hours')).toBe('/staff/north/manage/hours');
   });
 });

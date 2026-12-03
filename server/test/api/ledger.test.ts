@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Enums } from '../../src/types/database';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { localExec, localSql } from '../setup/helpers';
-import { customer1, patchStatus, placeOrder, storeId, useOrdersFixture } from '../setup/orders';
+import { customer1, moveStatus, placeOrder, storeId, useOrdersFixture } from '../setup/orders';
 
 useOrdersFixture();
 
@@ -395,8 +395,8 @@ describe('ledger_integrity', () => {
     expect(await integrity()).toEqual([]);
 
     // Collected but not settled: the customer's money is still held.
-    for (const next of ['PREPARING', 'READY', 'COLLECTED'])
-      await patchStatus(order.id, next).expect(200);
+    for (const next of ['PREPARING', 'READY', 'COLLECTED'] as const)
+      await moveStatus(order.id, next).expect(200);
     expect(await integrity()).toEqual([
       expect.objectContaining({
         violation: 'ORDER_FUNDS_MISMATCH',
@@ -531,7 +531,7 @@ describe('ledger_integrity for a finished order', () => {
       .throwOnError();
     const total = Number(order.total_paise);
     await post('PAYMENT_CONFIRMED', order.id, paid(total)).throwOnError();
-    await patchStatus(order.id, 'CANCELLED').expect(200);
+    await moveStatus(order.id, 'CANCELLED').expect(200);
     expect(await integrity()).toEqual([
       {
         violation: 'ORDER_FUNDS_MISMATCH',

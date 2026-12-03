@@ -13,6 +13,7 @@ import {
   testStoreIsolation,
   type TestUser,
   expectError,
+  moveOrder,
 } from '../setup/helpers';
 
 const tag = randomUUID().slice(0, 8);
@@ -420,11 +421,10 @@ describe('publish and unpublish', () => {
       .send({ storeId: branchId, items: [{ menuItemId: itemId, quantity: 1 }] });
     expectError(refused, 404, 'NOT_FOUND');
 
-    for (const status of ['PREPARING', 'READY', 'COLLECTED']) {
-      const moved = await api()
-        .patch(`/api/stores/${branchId}/orders/${order.body.order.id}/status`)
-        .set(auth(branchStaff))
-        .send({ status });
+    for (const status of ['PREPARING', 'READY', 'COLLECTED'] as const) {
+      const moved = await moveOrder(api(), branchId, order.body.order.id, status).set(
+        auth(branchStaff),
+      );
       expect(moved.status).toBe(200);
     }
   });

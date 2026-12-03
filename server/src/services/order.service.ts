@@ -525,8 +525,8 @@ export async function updateOrderStatus(
   nextStatus: OrderStatus,
   requestCtx: RequestContext,
   /** The store route's store: an order of any other store is 404 there. */
-  storeId?: string,
-  /** How a collection was verified (P6.2); the status route's COLLECTED is a hand-over checked by name (MANUAL). */
+  storeId: string,
+  /** How a collection was verified (P6.2); without one, a hand-over checked by name (MANUAL). */
   pickup?: PickupInput,
 ): Promise<UpdatedOrder> {
   if (!isUuid(id)) throw notFound('Order not found.');
@@ -537,10 +537,8 @@ export async function updateOrderStatus(
     .eq('id', id)
     .maybeSingle()
     .throwOnError();
-  if (!placed || (storeId !== undefined && placed.store_id !== storeId))
-    throw notFound('Order not found.');
+  if (!placed || placed.store_id !== storeId) throw notFound('Order not found.');
   const access = accessToOrder(user, placed, 'orders.transition');
-  // The old route has no requireStore: the audit row and the event still record the caller's standing at the store.
   const ctx = { ...requestCtx, actor: { ...requestCtx.actor, storeRole: access } };
 
   let changed: boolean;

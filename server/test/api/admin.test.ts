@@ -59,9 +59,8 @@ describe('admin settings: role', () => {
 
   it('an admin has no staff powers', async () => {
     const res = await api()
-      .patch(`/api/stores/${await oldestStoreId()}/orders/${crypto.randomUUID()}/status`)
-      .set(bearer(admin))
-      .send({ status: 'PREPARING' });
+      .post(`/api/stores/${await oldestStoreId()}/orders/${crypto.randomUUID()}/start`)
+      .set(bearer(admin));
     expectError(res, 403, 'FORBIDDEN'); // sees the store, holds no capability there
   });
 });

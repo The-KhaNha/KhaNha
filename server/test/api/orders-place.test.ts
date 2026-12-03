@@ -16,7 +16,7 @@ import {
   customer2,
   menuItem,
   orderBody,
-  patchStatus,
+  moveStatus,
   placeOrder,
   staff,
   storeId,
@@ -34,8 +34,8 @@ const NO_STACK_TRACE = /\bat .*\.(ts|js)|stack|PGRST|SQLSTATE|select |insert |up
 testAuthMatrix('POST /api/orders', (http) => http.post('/api/orders').send(orderBody()));
 testAuthMatrix('GET /api/orders', (http) => http.get('/api/orders'));
 testAuthMatrix('GET /api/orders/:id', (http) => http.get(`/api/orders/${randomUUID()}`));
-testAuthMatrix('PATCH /api/stores/:storeId/orders/:id/status', (http) =>
-  http.patch(`/api/stores/${storeId}/orders/${randomUUID()}/status`).send({ status: 'PREPARING' }),
+testAuthMatrix('POST /api/stores/:storeId/orders/:id/start', (http) =>
+  http.post(`/api/stores/${storeId}/orders/${randomUUID()}/start`),
 );
 
 // ---------------------------------------------------------------------------
@@ -235,11 +235,17 @@ describe('validation', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
-  it('status outside the enum is rejected on the PATCH body', async () => {
+  it('the retired status PATCH is gone (P6 PR 5): 404, and the order does not move', async () => {
     const placed = await placeOrder(customer1);
-    const res = await patchStatus(placed.body.order.id as string, 'BOGUS');
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    const id = placed.body.order.id as string;
+    const res = await api()
+      .patch(`/api/stores/${storeId}/orders/${id}/status`)
+      .set(auth(staff.token))
+      .send({ status: 'PREPARING' });
+    // The catch-all's 404: no route answers this path any more.
+    expect(res.body.error.message).toMatch(/^No route matches PATCH /);
+    const after = await api().get(`/api/orders/${id}`).set(auth(customer1.token));
+    expect(after.body.order.status).toBe('PLACED');
   });
 
   it('status outside the enum is rejected on ?status=', async () => {
@@ -327,8 +333,8 @@ describe('not found', () => {
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
-  it('a staff PATCH on a missing id -> 404 NOT_FOUND', async () => {
-    const res = await patchStatus(randomUUID(), 'PREPARING');
+  it('a staff command on a missing id -> 404 NOT_FOUND', async () => {
+    const res = await moveStatus(randomUUID(), 'PREPARING');
     expectError(res, 404, 'NOT_FOUND');
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
@@ -474,7 +480,6 @@ describe('envelope and DTO keys', () => {
         'paymentStatus',
         'total',
         'customerName',
-        'customerPhone',
         'hasPhone',
         'note',
         'estimatedReadyAt',

@@ -55,6 +55,13 @@ vi.mock('../features/stock/StockList', () => ({
   StockList: ({ store }: { store: { id: string } }) => <p>Stock list of {store.id}</p>,
 }));
 vi.mock('../features/stores/useStores', () => ({
+  useStores: () => ({
+    stores: null,
+    isLoading: false,
+    error: null,
+    retry: () => {},
+    updatedAt: null,
+  }),
   useStoreByRef: () => ({ store: undefined, mutate: () => {} }),
   useStoreFeatures: () => ({ pickup_qr: true }),
 }));
@@ -62,7 +69,7 @@ const myBrands = vi.hoisted(() => ({ data: null as unknown, error: null, reload:
 vi.mock('../features/manage/useManage', () => ({ useMyBrands: () => myBrands }));
 const { useAuthStore } = await import('../features/auth/authStore');
 const { RequireMembership } = await import('../features/auth/RequireMembership');
-const { StaffDashboardPage, StaffStoresPage } = await import('./StaffDashboard');
+const { StaffDashboardPage } = await import('./StaffDashboard');
 
 const member = (slug: string, role: 'STAFF' | 'MANAGER' = 'STAFF') => ({
   storeId: `id-${slug}`,
@@ -148,41 +155,6 @@ describe('the staff board per store', () => {
     expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-bistro' });
     expect(screen.getByRole('button', { name: 'Pause orders' })).toBeDisabled();
   });
-
-  it('offers a switcher with several stores and skips it with one', () => {
-    const at = () =>
-      render(
-        <MemoryRouter initialEntries={['/staff']}>
-          <Routes>
-            <Route path="/staff" element={<StaffStoresPage />} />
-            <Route path="/staff/:storeSlug" element={<p>board of a store</p>} />
-          </Routes>
-        </MemoryRouter>,
-      );
-    signInAt('cafe', 'bistro');
-    const { unmount } = at();
-    expect(screen.getByRole('link', { name: /Store bistro/ })).toHaveAttribute(
-      'href',
-      '/staff/bistro',
-    );
-    unmount();
-    signInAt('cafe');
-    at();
-    expect(screen.getByText('board of a store')).toBeInTheDocument();
-  });
-
-  it('shows a profile saved without memberships the empty switcher, with a way out', () => {
-    signInAt();
-    const { user } = useAuthStore.getState();
-    useAuthStore.setState({ user: { ...user!, memberships: undefined as never } });
-    render(
-      <MemoryRouter>
-        <StaffStoresPage />
-      </MemoryRouter>,
-    );
-    expect(screen.getByText("You are not on a store's team.")).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Browse stores' })).toHaveAttribute('href', '/');
-  });
 });
 
 describe('the Stock view', () => {
@@ -251,6 +223,7 @@ describe("a brand owner on a branch's board (no membership)", () => {
               </RequireMembership>
             }
           />
+          <Route path="/staff/:storeSlug/manage/:tab" element={<p>manage</p>} />
           <Route path="/" element={<p>home</p>} />
         </Routes>
       </MemoryRouter>,
@@ -276,13 +249,88 @@ describe("a brand owner on a branch's board (no membership)", () => {
     expect(screen.getByRole('button', { name: /stock/i })).toBeInTheDocument();
   });
 
-  it('is sent home from a store that is not one of their branches, or their template (no kitchen)', () => {
+  it('is sent home from a store that is not one of their branches, and to Manage from their template (no kitchen)', () => {
     signInAsOwner();
     const { unmount } = at('/staff/elsewhere');
     expect(screen.getByText('home')).toBeInTheDocument();
     unmount();
     at('/staff/brew-template');
-    expect(screen.getByText('home')).toBeInTheDocument();
+    expect(screen.getByText('manage')).toBeInTheDocument();
+  });
+});
+
+describe('an admin on a board (no store role)', () => {
+  it('is sent to Manage, and an admin who also owns the branch keeps the board', () => {
+    signInAt();
+    const base = useAuthStore.getState().user!;
+    useAuthStore.setState({ user: { ...base, role: 'ADMIN' } });
+    myBrands.data = null;
+    const at = () =>
+      render(
+        <MemoryRouter initialEntries={['/staff/north']}>
+          <Routes>
+            <Route
+              path="/staff/:storeSlug"
+              element={
+                <RequireMembership>
+                  <StaffDashboardPage />
+                </RequireMembership>
+              }
+            />
+            <Route path="/staff/:storeSlug/manage/:tab" element={<p>manage</p>} />
+            <Route path="/" element={<p>home</p>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    const { unmount } = at();
+    expect(screen.getByText('manage')).toBeInTheDocument();
+    unmount();
+    useAuthStore.setState({ user: { ...base, role: 'ADMIN', memberships: [member('north')] } });
+    at();
+    expect(screen.queryByText('manage')).toBeNull();
+    expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-north' });
+  });
+
+  it('an admin who owns a brand but not this branch is sent to Manage; owning it keeps the board', () => {
+    signInAt();
+    const base = useAuthStore.getState().user!;
+    useAuthStore.setState({
+      user: { ...base, role: 'ADMIN', ownedBrands: [{ id: 'b1', name: 'Brew', slug: 'brew' }] },
+    });
+    const brand = (slug: string) => [
+      {
+        id: 'b1',
+        name: 'Brew',
+        slug: 'brew',
+        template: { id: 'id-tpl', slug: 'brew-template', name: 'Brew' },
+        stores: [{ id: `id-${slug}`, slug, name: `Brew ${slug}` }],
+      },
+    ];
+    const at = () =>
+      render(
+        <MemoryRouter initialEntries={['/staff/north']}>
+          <Routes>
+            <Route
+              path="/staff/:storeSlug"
+              element={
+                <RequireMembership>
+                  <StaffDashboardPage />
+                </RequireMembership>
+              }
+            />
+            <Route path="/staff/:storeSlug/manage/:tab" element={<p>manage</p>} />
+            <Route path="/" element={<p>home</p>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    myBrands.data = brand('south');
+    const { unmount } = at();
+    expect(screen.getByText('manage')).toBeInTheDocument();
+    unmount();
+    myBrands.data = brand('north');
+    at();
+    expect(screen.queryByText('manage')).toBeNull();
+    expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-north' });
   });
 });
 

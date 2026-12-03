@@ -826,9 +826,8 @@ sequenceDiagram
 
   S->>B: Start Preparing / Mark Ready / Mark Collected / Cancel order
   B->>B: mark card pending, clear its old error
-  B->>API: PATCH /api/stores/:storeId/orders/:orderId/status { status }
+  B->>API: POST /api/stores/:storeId/orders/:orderId/start | ready | cancel | collect
   API->>API: requireAuth → requireStore('orders.transition') (not a member: 404)
-  API->>API: validate: status is one of the 10 enum values (else 400)
   API->>Svc: updateOrderStatus(id, next, storeId)
   Svc->>Svc: id must be a UUID and the order of :storeId (else 404)
   Svc->>Svc: from = every status whose ALLOWED_TRANSITIONS (the staff moves of ORDER_MACHINE) include next
@@ -853,7 +852,7 @@ sequenceDiagram
 
 ### 8.2b The board's commands, the reveal and the timeline (P6.4)
 
-The board calls one command route per move (`POST /api/stores/:storeId/orders/:orderId/start`, `ready`, `cancel`, each through `requireStore('orders.transition')`) next to the status route above; both end in `update_order_status`. A card opens an order detail sheet. The customer's phone stays hidden until staff press reveal: `POST …/reveal-phone` (`requireStore('orders.viewCustomerPhone')`) calls `reveal_customer_phone`, which writes an `order.phone_revealed` audit row in the same transaction and returns the number; the controller logs who asked, never the number ([LOGGING.md](LOGGING.md#how-to-log)). The sheet's timeline is built from the order's `domain_events` rows by `order.service.ts` (the only module allowed to read that table), and `GET /api/orders/:id` returns it too. Shapes and rules: [API.md](API.md), [PERMISSIONS.md](PERMISSIONS.md), [SCHEMA.md](SCHEMA.md).
+The board calls one command route per move (`POST /api/stores/:storeId/orders/:orderId/start`, `ready`, `cancel`, each through `requireStore('orders.transition')`), and `collect` for the hand-over; they are the only way an order moves (P6 PR 5 retired `PATCH …/status` and `customerPhone` in order payloads). Each ends in `update_order_status` (`collect_order` for `collect`). A card opens an order detail sheet. The customer's phone stays hidden until staff press reveal: `POST …/reveal-phone` (`requireStore('orders.viewCustomerPhone')`) calls `reveal_customer_phone`, which writes an `order.phone_revealed` audit row in the same transaction and returns the number; the controller logs who asked, never the number ([LOGGING.md](LOGGING.md#how-to-log)). The sheet's timeline is built from the order's `domain_events` rows by `order.service.ts` (the only module allowed to read that table), and `GET /api/orders/:id` returns it too. Shapes and rules: [API.md](API.md), [PERMISSIONS.md](PERMISSIONS.md), [SCHEMA.md](SCHEMA.md).
 
 ### 8.3 Inside `update_order_status`, and two staff pressing at once
 
@@ -1012,7 +1011,7 @@ flowchart TD
   AuthO -->|"POST /"| ValC["validate(createOrderSchema)"] --> CCtl["createOrder"]
   AuthO -->|"GET /"| ValQ["validate(listOrdersQuerySchema, query)"] --> LCtl["listOrders"]
   AuthO -->|"GET /:id"| GCtl["getOrder"]
-  Router -->|"PATCH /stores/:storeId/orders/:orderId/status"| Staff["requireAuth → requireStore('orders.transition')"] --> ValS["validate(updateOrderStatusSchema)"] --> UCtl["updateStoreOrderStatus"]
+  Router -->|"POST /stores/:storeId/orders/:orderId/start · ready · cancel"| Staff["requireAuth → requireStore('orders.transition')"] --> UCtl["startStoreOrder · readyStoreOrder · cancelStoreOrder"]
   Public --> Svc["services → supabaseAdmin (PostgREST / rpc) → Postgres"]
   RegCtl --> Svc
   MeCtl --> Svc

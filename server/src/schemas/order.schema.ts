@@ -138,17 +138,9 @@ export const createCheckoutSchema = orderFields
 
 export type CreateCheckoutInput = z.infer<typeof createCheckoutSchema>;
 
-// zod 4 reports a missing enum value as a wrong one (invalid_value), so the "required" wording zod 3 gave is kept here.
 const status = z.enum(ORDER_STATUSES, {
-  error: (issue) =>
-    issue.input === undefined
-      ? 'Status is required.'
-      : `Status must be one of ${ORDER_STATUSES.join(', ')}.`,
+  error: `Status must be one of ${ORDER_STATUSES.join(', ')}.`,
 });
-
-export const updateOrderStatusSchema = z.object({ status });
-
-export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;
 
 export const listOrdersQuerySchema = z.object({ status: status.optional() });
 

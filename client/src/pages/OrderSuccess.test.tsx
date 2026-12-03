@@ -13,7 +13,6 @@ const placed: Order = {
   paymentStatus: 'PAID',
   total: 240,
   customerName: 'Anishka',
-  customerPhone: null,
   hasPhone: false,
   note: null,
   estimatedReadyAt: now,

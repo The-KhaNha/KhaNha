@@ -13,6 +13,7 @@ import {
   deleteTestStores,
   expectError,
   type TestUser,
+  moveOrder,
 } from '../setup/helpers';
 
 const tag = randomUUID().slice(0, 8);
@@ -44,7 +45,7 @@ const place = async () => {
   return res.body.order as Order;
 };
 const move = (id: string, status: OrderStatus, user = staff) =>
-  api().patch(`${base()}/${id}/status`).set(auth(user)).send({ status });
+  moveOrder(api(), ids.storeA, id, status).set(auth(user));
 const ready = async () => {
   const order = await place();
   for (const s of ['PREPARING', 'READY'] as const)

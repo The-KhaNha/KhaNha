@@ -4,7 +4,6 @@ import type {
   CreateOrderInput,
   ListOrdersQuery,
   PickupInput,
-  UpdateOrderStatusInput,
   VerifyPickupInput,
 } from '../schemas/order.schema';
 import * as orderService from '../services/order.service';
@@ -65,11 +64,11 @@ export const getStoreOrder: RequestHandler<StoreOrderParams> = async (req, res) 
 
 // The board's commands (P6.4), after requireStore('orders.transition'): one move each, a repeat 200 with no event.
 export const startStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'PREPARING', currentStore(req).id, undefined, true);
+  moveOrder(req, res, req.params.orderId, 'PREPARING');
 export const readyStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'READY', currentStore(req).id, undefined, true);
+  moveOrder(req, res, req.params.orderId, 'READY');
 export const cancelStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'CANCELLED', currentStore(req).id, undefined, true);
+  moveOrder(req, res, req.params.orderId, 'CANCELLED');
 
 /**
  * POST /api/stores/:storeId/orders/:orderId/reveal-phone, after requireStore('orders.viewCustomerPhone'): the number,
@@ -85,12 +84,6 @@ export const revealCustomerPhone: RequestHandler<StoreOrderParams> = async (req,
   );
   res.json({ phone });
 };
-
-/** PATCH /api/stores/:storeId/orders/:orderId/status, after requireStore('orders.transition'). */
-export const updateStoreOrderStatus: BodyHandler<UpdateOrderStatusInput, StoreOrderParams> = (
-  req,
-  res,
-) => moveOrder(req, res, req.params.orderId, req.body.status, currentStore(req).id);
 
 /**
  * POST /api/stores/:storeId/orders/verify-pickup, after requireStore('orders.transition'): the orders the code opens.
@@ -108,19 +101,17 @@ export const verifyPickup: BodyHandler<VerifyPickupInput, { storeId: string }> =
 
 /** POST /api/stores/:storeId/orders/:orderId/collect, after requireStore('orders.transition'). */
 export const collectStoreOrder: BodyHandler<PickupInput, StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'COLLECTED', currentStore(req).id, req.body);
+  moveOrder(req, res, req.params.orderId, 'COLLECTED', req.body);
 
 async function moveOrder(
   req: Parameters<RequestHandler>[0],
   res: Response,
   orderId: string,
   nextStatus: OrderStatus,
-  storeId?: string,
   pickup?: PickupInput,
-  /** The board's commands answer without the number: it is read only through reveal-phone (P6.4). */
-  withoutPhone = false,
 ): Promise<void> {
   const ctx = requestContext(req);
+  const storeId = currentStore(req).id;
   const { order: updated, repeated } = await orderService.updateOrderStatus(
     currentUser(req),
     orderId,
@@ -129,8 +120,7 @@ async function moveOrder(
     storeId,
     pickup,
   );
-  const dto = toOrderDto(updated);
-  const order = withoutPhone ? { ...dto, customerPhone: null } : dto;
+  const order = toOrderDto(updated);
   req.log.info(
     {
       orderId: order.id,

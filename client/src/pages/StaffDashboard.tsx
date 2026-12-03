@@ -1,9 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { Store as StoreIcon } from 'lucide-react';
-import { ButtonLink, buttonClasses } from '../components/Button';
-import { Card } from '../components/Card';
-import { EmptyState } from '../components/EmptyState';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { buttonClasses } from '../components/Button';
+import { PageBoundary } from '../components/PageBoundary';
 import type { Order, OrderStatus } from '../types/api';
 import { useAuthStore } from '../features/auth/authStore';
 import { PauseControl } from '../features/orders/PauseControl';
@@ -35,7 +33,8 @@ import { collectOrder, commandOrder, type OrderCommand } from '../services/order
 import { StockList } from '../features/stock/StockList';
 import { canSeeStock } from '../features/stock/stockRules';
 import { useMyBrands } from '../features/manage/useManage';
-import { ownedBranch } from '../features/manage/manageRules';
+import { manageHome, ownedBranch, storeHref } from '../features/manage/manageRules';
+import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { ErrorState } from '../components/ErrorState';
 import { PushAsk } from '../features/notifications/PushAsk';
 
@@ -47,6 +46,15 @@ const OrderDetailSheet = lazy(() =>
 // The check at the counter (camera, code field) opens on a tap: not part of the board's first paint.
 const VerifyPickup = lazy(() =>
   import('../features/orders/VerifyPickup').then((m) => ({ default: m.VerifyPickup })),
+);
+
+/** The bar over the board while a lazy sheet's chunk loads. */
+const SheetLoading = ({ label }: { label: string }) => (
+  <div className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface p-4 text-center">
+    <p role="status" className="text-sm font-semibold text-ink">
+      {label}
+    </p>
+  </div>
 );
 
 /** The 200ms --animate-card-leave plus a 20ms margin, so the card is removed just after it finishes fading. */
@@ -67,6 +75,7 @@ export function StaffDashboardPage() {
   );
   // A brand owner works any branch with no membership (orders.view, orders.transition, stock.update).
   const isOwner = useAuthStore((s) => (s.user?.ownedBrands ?? []).length > 0);
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
   // Resolved even with a membership: the server gives OWNER precedence for stock.update over a STAFF row's switch.
   const brands = useMyBrands(isOwner);
   const branch = ownedBranch(brands.data, storeSlug);
@@ -215,6 +224,10 @@ export function StaffDashboardPage() {
     navigate('/login', { replace: true });
   }
 
+  // The board is a kitchen's: a brand template has none, and an admin with no role here only has Manage.
+  const isTemplate = (brands.data ?? []).some((b) => b.template?.slug === storeSlug);
+  if (!membership && (isTemplate || (isAdmin && (!isOwner || (brands.data && !branch)))))
+    return <Navigate to={storeHref(storeSlug, 'manage', manageHome(isTemplate))} replace />;
   // Not this store's member, and not the owner of a branch by this name: nothing to show here.
   if (!membership && (!isOwner || (brands.data && !branch))) return <Navigate to="/" replace />;
   if (!membership && !branch && brands.error)
@@ -247,6 +260,7 @@ export function StaffDashboardPage() {
           )
         }
       >
+        <StaffShellNav slug={storeSlug} active="board" brands={brands} />
         <PushAsk
           variant="staff"
           className="mt-2"
@@ -302,90 +316,34 @@ export function StaffDashboardPage() {
         )}
       </main>
       {opened && storeId && (
-        <Suspense
-          fallback={
-            <div className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface p-4 text-center">
-              <p role="status" className="text-sm font-semibold text-ink">
-                Opening the order…
-              </p>
-            </div>
-          }
-        >
-          <OrderDetailSheet
-            storeId={storeId}
-            order={opened}
-            pending={pendingIds.has(opened.id)}
-            error={shownErrors[opened.id]}
-            offline={error !== null && orders !== null}
-            onChangeStatus={onChangeStatus}
-            onVerify={pickupChecked ? onVerify : undefined}
-            onClose={() => setOpenId(null)}
-          />
-        </Suspense>
+        // A failed chunk here must not replace the live board: the bar shows over it and the tickets stay.
+        <PageBoundary scope="sheet" onDismiss={() => setOpenId(null)}>
+          <Suspense fallback={<SheetLoading label="Opening the order…" />}>
+            <OrderDetailSheet
+              storeId={storeId}
+              order={opened}
+              pending={pendingIds.has(opened.id)}
+              error={shownErrors[opened.id]}
+              offline={error !== null && orders !== null}
+              onChangeStatus={onChangeStatus}
+              onVerify={pickupChecked ? onVerify : undefined}
+              onClose={() => setOpenId(null)}
+            />
+          </Suspense>
+        </PageBoundary>
       )}
       {verifying && storeId && (
-        <Suspense
-          fallback={
-            <div className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface p-4 text-center">
-              <p role="status" className="text-sm font-semibold text-ink">
-                Opening the pickup check…
-              </p>
-            </div>
-          }
-        >
-          <VerifyPickup
-            storeId={storeId}
-            order={verifying}
-            onClose={() => setVerifying(null)}
-            onCollected={applyUpdated}
-          />
-        </Suspense>
+        <PageBoundary scope="sheet" onDismiss={() => setVerifying(null)}>
+          <Suspense fallback={<SheetLoading label="Opening the pickup check…" />}>
+            <VerifyPickup
+              storeId={storeId}
+              order={verifying}
+              onClose={() => setVerifying(null)}
+              onCollected={applyUpdated}
+            />
+          </Suspense>
+        </PageBoundary>
       )}
     </div>
-  );
-}
-
-const NO_MEMBERSHIPS: never[] = [];
-
-/** `/staff`: the stores this account works at. With one there is nothing to choose, so it goes straight to its board. */
-export function StaffStoresPage() {
-  // The fallback outside the selector: a new [] on every read would re-render without end (zustand v5).
-  const memberships = useAuthStore((s) => s.user?.memberships) ?? NO_MEMBERSHIPS;
-  if (memberships.length === 1)
-    return <Navigate to={`/staff/${memberships[0]!.storeSlug}`} replace />;
-  return (
-    <main className="mx-auto max-w-md px-4 py-8">
-      <h1 className="mb-4 text-xl font-bold">Choose a store</h1>
-      {memberships.length === 0 ? (
-        <EmptyState
-          icon={StoreIcon}
-          title="You are not on a store's team."
-          description="Ask a manager to invite you."
-          action={
-            <ButtonLink to="/" variant="secondary" fullWidth>
-              Browse stores
-            </ButtonLink>
-          }
-        />
-      ) : (
-        <ul className="space-y-3">
-          {memberships.map((m) => (
-            <li key={m.storeId}>
-              <Card padding="none">
-                <Link
-                  to={`/staff/${m.storeSlug}`}
-                  className="flex min-h-14 items-center justify-between gap-3 px-4 py-3 font-semibold"
-                >
-                  {m.storeName}
-                  <span className="text-xs font-normal text-muted">
-                    {m.role === 'MANAGER' ? 'Manager' : 'Staff'}
-                  </span>
-                </Link>
-              </Card>
-            </li>
-          ))}
-        </ul>
-      )}
-    </main>
   );
 }

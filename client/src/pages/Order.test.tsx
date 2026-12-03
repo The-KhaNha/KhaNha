@@ -11,7 +11,6 @@ const order = (status: OrderStatus): Order => ({
   paymentStatus: 'PAID',
   total: 240,
   customerName: 'Anishka',
-  customerPhone: null,
   hasPhone: false,
   note: null,
   estimatedReadyAt: now,

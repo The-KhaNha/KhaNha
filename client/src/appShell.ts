@@ -112,8 +112,9 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       bottomNav: false,
     },
   },
-  // The management area: the owner's and managers' pages, with no customer tabs or cart.
-  ...['/manage', '/manage/:storeSlug/*'].map((pattern) => ({
+  // The management area: the owner's and managers' pages, with no customer tabs or cart. The two old `/manage` paths
+  // only redirect, but keep the same shell for that one render.
+  ...['/staff/:storeSlug/manage/*', '/manage', '/manage/:storeSlug/*'].map((pattern) => ({
     pattern,
     config: {
       ...column,
@@ -129,7 +130,17 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
   { pattern: '/join/owner', config: { ...fullScreen, title: 'Set up your restaurant' } },
   // A TV on the wall: no top bar, tabs or cart.
   { pattern: '/display/:storeSlug', config: { ...fullScreen, title: 'Now serving' } },
-  { pattern: '/staff', config: { ...fullScreen, title: 'Staff board' } },
+  // The selector: the shell's own top bar, like Manage.
+  {
+    pattern: '/staff',
+    config: {
+      ...column,
+      title: 'Your stores',
+      topBar: { title: 'Your stores', backTo: '/profile' },
+      cartButton: false,
+      bottomNav: false,
+    },
+  },
   { pattern: '/staff/:storeSlug', config: { ...fullScreen, title: 'Staff board' } },
 ];
 

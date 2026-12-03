@@ -60,12 +60,46 @@ export const canEditMenu = canEditHours;
 /** The tabs a brand template has: what a new branch copies (no kitchen, no team, no hours, no stock). */
 export const TEMPLATE_TABS: readonly string[] = ['menu', 'profile', 'settings'];
 
-/** One row of the `/manage` picker. `note` says what is unusual about it (a template, a branch not yet public). */
+/** The staff shell's two pages of one store: the board and Manage. The only place these paths are built. */
+export type ShellTab = 'board' | 'manage';
+
+/** `/staff/:slug` (the board) or `/staff/:slug/manage[/tail]`; `tail` is a tab path (`hours`) and may carry a search. */
+export const storeHref = (slug: string, tab: ShellTab, tail = ''): string =>
+  tab === 'board' ? `/staff/${slug}` : `/staff/${slug}/manage${tail && `/${tail}`}`;
+
+/**
+ * The tab Manage opens on: a template has no hours, so its menu. Links name it, never a bare `/manage`: the index redirect
+ * changes the path, and the page boundary keyed on the path remounts the page and reads everything twice.
+ */
+export const manageHome = (isTemplate: boolean): string => (isTemplate ? 'menu' : 'hours');
+
+/** One row of the staff selector. `note` says what is unusual about it (a template, a draft, the person's role). */
 export interface PickerEntry {
   id: string;
   slug: string;
   name: string;
   note: string | null;
+  /** The brand's name, for grouping; null for a store known only by a membership. */
+  group: string | null;
+  brandId: string | null;
+  isTemplate: boolean;
+}
+
+/**
+ * Which tabs of the shell the account sees for a store (presentation only; the server's capability map decides every
+ * call). A brand's owner: Board and Manage on a branch, Manage alone on the template (no kitchen). A MANAGER member:
+ * both. A STAFF member: the board alone. An ADMIN with no role there: Manage alone (support: pause, audit).
+ */
+export function shellTabs(
+  user: Pick<User, 'role' | 'ownedBrands' | 'memberships'>,
+  store: Pick<PickerEntry, 'id' | 'brandId' | 'isTemplate'>,
+): ShellTab[] {
+  // `?? []`: a profile saved by an older client may lack either list (as in pickerEntries).
+  if (store.brandId && (user.ownedBrands ?? []).some((b) => b.id === store.brandId))
+    return store.isTemplate ? ['manage'] : ['board', 'manage'];
+  const member = (user.memberships ?? []).find((m) => m.storeId === store.id);
+  if (member) return member.role === 'MANAGER' ? ['board', 'manage'] : ['board'];
+  return user.role === 'ADMIN' ? ['manage'] : [];
 }
 
 const STATUS_NOTE: Record<StoreStatus, string | null> = {
@@ -76,8 +110,8 @@ const STATUS_NOTE: Record<StoreStatus, string | null> = {
 };
 
 /**
- * The picker's rows: each owned brand's template first, then its branches at every status; then the stores the
- * account manages as a MANAGER; then, for an admin, the public stores. Each store once.
+ * The selector's rows: each owned brand's template first, then its branches at every status; then the stores the
+ * account is a MANAGER or STAFF member of; then, for an admin, the public stores. Each store once.
  */
 export function pickerEntries(
   user: User,
@@ -92,14 +126,40 @@ export function pickerEntries(
     rows.push(row);
   };
   for (const brand of brands ?? []) {
-    if (brand.template) add({ ...pick(brand.template), name: brand.name, note: 'Brand template' });
-    for (const store of brand.stores) add({ ...pick(store), note: STATUS_NOTE[store.status] });
+    const of = { group: brand.name, brandId: brand.id };
+    if (brand.template)
+      add({
+        ...pick(brand.template),
+        ...of,
+        name: brand.name,
+        note: 'Brand template',
+        isTemplate: true,
+      });
+    for (const store of brand.stores)
+      add({ ...pick(store), ...of, note: STATUS_NOTE[store.status], isTemplate: false });
   }
-  for (const m of user.memberships)
-    if (m.role === 'MANAGER')
-      add({ id: m.storeId, slug: m.storeSlug, name: m.storeName, note: null });
+  // `memberships` may be missing from a profile saved by an older client.
+  for (const m of user.memberships ?? [])
+    add({
+      id: m.storeId,
+      slug: m.storeSlug,
+      name: m.storeName,
+      note: m.role === 'MANAGER' ? 'Manager' : 'Staff',
+      group: null,
+      brandId: null,
+      isTemplate: false,
+    });
   if (user.role === 'ADMIN')
-    for (const s of publicStores ?? []) add({ id: s.id, slug: s.slug, name: s.name, note: null });
+    for (const s of publicStores ?? [])
+      add({
+        id: s.id,
+        slug: s.slug,
+        name: s.name,
+        note: null,
+        group: s.brand.name,
+        brandId: s.brand.id,
+        isTemplate: false,
+      });
   return rows;
 }
 

@@ -20,7 +20,6 @@ import {
 
 const EXPECTED: Record<string, Capability> = {
   'GET /:storeId/orders': 'orders.view',
-  'PATCH /:storeId/orders/:orderId/status': 'orders.transition',
   'POST /:storeId/orders/verify-pickup': 'orders.transition',
   'POST /:storeId/orders/:orderId/collect': 'orders.transition',
   'GET /:storeId/orders/:orderId': 'orders.view',

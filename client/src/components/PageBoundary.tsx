@@ -3,12 +3,16 @@ import { logger } from '../lib/logger';
 import { CHUNK_FAILURE, reportError } from '../lib/errorReporter';
 import { reloadPage } from '../lib/reloadPage';
 import { clearPersistedCache } from '../lib/useResource';
+import { Button } from './Button';
 import { ErrorState } from './ErrorState';
 import { Skeleton } from './Skeleton';
 
 interface PageBoundaryProps {
   children: ReactNode;
-  scope?: 'page' | 'app';
+  /** `sheet`: a lazy panel over a live page; a failure shows a compact bar and leaves the page under it as it was. */
+  scope?: 'page' | 'app' | 'sheet';
+  /** `sheet` scope: adds a Close button to the failure bar, so the bar can be put away without a reload. */
+  onDismiss?: () => void;
   /** Renders nothing on failure (still logged and reported): for a boundary around a component that renders nothing. */
   silent?: boolean;
 }
@@ -34,7 +38,7 @@ export class PageBoundary extends Component<
   // the network, and the cache is what still renders offline, so it stays.
   componentDidCatch(error: unknown) {
     if (this.state.chunk) {
-      logger.error('Page chunk failed to load');
+      logger.error('Page chunk failed to load', { scope: this.props.scope ?? 'page' });
       return;
     }
     // The scope only: the message and stack may carry user data, and reportError scrubs them on its own path.
@@ -46,6 +50,27 @@ export class PageBoundary extends Component<
   render() {
     if (this.state.failed) {
       if (this.props.silent) return null;
+      if (this.props.scope === 'sheet')
+        return (
+          <div
+            role="alert"
+            className="fixed inset-x-0 bottom-0 z-50 flex flex-wrap items-center justify-center gap-3 border-t border-line bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+          >
+            <p className="text-sm font-semibold">
+              {this.state.chunk
+                ? "This didn't load. Check your connection."
+                : 'Something went wrong.'}
+            </p>
+            <Button variant="secondary" onClick={reloadPage}>
+              {this.state.chunk ? 'Try Again' : 'Reload'}
+            </Button>
+            {this.props.onDismiss && (
+              <Button variant="ghost" onClick={this.props.onDismiss}>
+                Close
+              </Button>
+            )}
+          </div>
+        );
       return (
         <ErrorState
           unreachable={this.state.chunk}
@@ -61,7 +86,7 @@ export class PageBoundary extends Component<
         />
       );
     }
-    if (this.props.scope === 'app') return this.props.children;
+    if (this.props.scope === 'app' || this.props.scope === 'sheet') return this.props.children;
     // Padding, not a margin: on a full-screen route nothing sits above the fallback, and its margin would collapse
     // through <body>, moving the whole page 16px down and back while the chunk loads.
     return (

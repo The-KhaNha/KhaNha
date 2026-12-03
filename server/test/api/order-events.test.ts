@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { OrderStatus } from '../../src/types/enums';
 import { notifyHandler } from '../../src/jobs/notify';
 import { runQueue } from '../../src/jobs/runner';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -12,6 +13,7 @@ import {
   resetDemoData,
   type TestUser,
   oldestStoreId,
+  moveOrder,
 } from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
@@ -56,12 +58,8 @@ function place(requestId: string, body: object = {}) {
     .send({ storeId, items: [{ menuItemId: untracked, quantity: 1 }], ...body });
 }
 
-function move(orderId: string, status: string, requestId = randomUUID()) {
-  return api()
-    .patch(`/api/stores/${storeId}/orders/${orderId}/status`)
-    .set(auth(staff))
-    .set('x-request-id', requestId)
-    .send({ status });
+function move(orderId: string, status: OrderStatus, requestId = randomUUID()) {
+  return moveOrder(api(), storeId, orderId, status).set(auth(staff)).set('x-request-id', requestId);
 }
 
 /**
@@ -228,7 +226,7 @@ describe('order transitions emit their events', () => {
   it('every staff transition emits order.<status> with the staff actor, its request and where it came from', async () => {
     const placed = await place(randomUUID());
     const { id, orderNumber } = placed.body.order as { id: string; orderNumber: number };
-    const steps = ['PREPARING', 'READY', 'COLLECTED'];
+    const steps = ['PREPARING', 'READY', 'COLLECTED'] as const;
     const requestIds = steps.map(() => randomUUID());
     for (const [i, status] of steps.entries()) {
       expect((await move(id, status, requestIds[i])).status).toBe(200);
