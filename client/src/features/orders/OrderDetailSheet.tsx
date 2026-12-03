@@ -180,16 +180,19 @@ export function OrderDetailSheet({
             <Skeleton className="h-5 w-full" />
             <Skeleton className="h-5 w-4/5" />
           </div>
-        ) : detail ? (
-          <OrderTimeline entries={timelineEntries(detail)} audience="staff" />
         ) : (
-          <ErrorState
-            compact
-            title="History didn't load"
-            message={timelineError?.message}
-            unreachable={timelineError?.isUnreachable}
-            onRetry={retry}
-          />
+          <>
+            {detail && <OrderTimeline entries={timelineEntries(detail)} audience="staff" />}
+            {(timelineError || !detail) && (
+              <ErrorState
+                compact
+                title="History didn't load"
+                message={timelineError?.message}
+                unreachable={timelineError?.isUnreachable}
+                onRetry={retry}
+              />
+            )}
+          </>
         )}
       </div>
 

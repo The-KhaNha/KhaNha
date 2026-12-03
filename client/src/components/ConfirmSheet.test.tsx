@@ -83,4 +83,18 @@ describe('ConfirmSheet', () => {
     expect(onClose).not.toHaveBeenCalled();
     boxes.mockRestore();
   });
+
+  it('leaves the page scrollable when nested sheets unmount in one commit', () => {
+    const { unmount } = render(
+      <Sheet labelledBy="outer" onClose={vi.fn()}>
+        <h2 id="outer">Order</h2>
+        <Sheet labelledBy="inner" onClose={vi.fn()}>
+          <h2 id="inner">Confirm</h2>
+        </Sheet>
+      </Sheet>,
+    );
+    expect(document.body.style.overflow).toBe('hidden');
+    unmount();
+    expect(document.body.style.overflow).toBe('');
+  });
 });

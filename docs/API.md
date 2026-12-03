@@ -601,7 +601,7 @@ and passes the verdict to `collect_order`, which counts a wrong code against the
 `CODE` (`PICKUP_LOCKED`) under the order's lock, so parallel guesses cannot pass the limit. `MANUAL` (staff checked the
 name and token) always works and is audited with the member's name. The server checks a code whenever the method
 is `QR` or `CODE`; the `pickup_qr` flag ([CONFIGURATION.md](CONFIGURATION.md)) only tells the board whether to ask for one.
-A repeat on a collected order is 200 with no second event. An order that is not `READY` is 409 `INVALID_STATUS_TRANSITION`.
+A repeat on a collected order is 200 with no second event. An order that is not `READY` is 409 `INVALID_STATUS_TRANSITION`. Unlike the board's other commands, its answer still carries `customerPhone` until P6 PR 5 removes it from every store payload with the `min_client_version` bump (a deployed client reads it).
 
 | Status | Code                        | When                                                                              |
 | ------ | --------------------------- | --------------------------------------------------------------------------------- |
@@ -643,8 +643,7 @@ Code: `requireAuth` → `requireStore('orders.viewCustomerPhone')` → `writeLim
 
 The customer's number for one order, on a member's tap (Call): `{ phone }`, or `{ phone: null }` when they left none.
 The RPC writes an `audit_log` row (`order.phone_revealed`, the member, their store role and the request id) in the same
-transaction as the read, so no number is read unrecorded; a null answer records nothing. No list carries the number (P6
-PR 5 removes `customerPhone` from them; until then the board no longer shows it). The access line names the member,
+transaction as the read, so no number is read unrecorded; a null answer records nothing. Store order lists still include `customerPhone` until P6 PR 5 removes it; until then the board does not show it. The access line names the member,
 never the number.
 
 | Status | Code           | When                                                              |

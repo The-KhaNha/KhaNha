@@ -105,7 +105,7 @@ function OrderCard({
                 'min-h-11 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
             )}
           >
-            <span className="block text-number font-extrabold leading-none tabular-nums tracking-tight">
+            <span className="block text-number font-extrabold leading-none tabular-nums tracking-tight wrap-anywhere">
               {pickupHeadline(order)}
             </span>
             <span className="mt-1.5 block text-caption text-muted">

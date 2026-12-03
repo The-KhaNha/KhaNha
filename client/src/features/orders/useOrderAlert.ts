@@ -59,6 +59,15 @@ export function useOrderAlert(orders: Order[] | null) {
     navigator.vibrate?.([200, 100, 200]);
   }, [orders]);
 
+  // Release the audio device when the board unmounts; a reopened board makes a fresh context on its next tap.
+  useEffect(
+    () => () => {
+      void ctx.current?.close();
+      ctx.current = null;
+    },
+    [],
+  );
+
   const toggle = useCallback((next: boolean) => {
     if (next) {
       const Ctor = audioContextCtor();

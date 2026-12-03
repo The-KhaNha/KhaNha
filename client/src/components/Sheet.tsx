@@ -8,6 +8,9 @@ import { cn } from '../lib/cn';
 // taken at first render, where a parent comes before the sheet it opens (effects run the other way round).
 let lastRank = 0;
 const openSheets = new Set<number>();
+// One owner of the body scroll lock: per-sheet save/restore leaves it stuck when nested sheets unmount in one commit.
+let scrollLocks = 0;
+let savedOverflow = '';
 
 interface SheetProps {
   /** Id of the element naming the dialog. */
@@ -49,16 +52,21 @@ export function Sheet({
   }, [rank]);
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (scrollLocks++ === 0) {
+      savedOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    return () => {
+      if (--scrollLocks === 0) document.body.style.overflow = savedOverflow;
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && Math.max(...openSheets) === rank) dismiss?.();
     };
     window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', onKey);
-    };
+    return () => window.removeEventListener('keydown', onKey);
   }, [dismiss, rank]);
 
   return createPortal(

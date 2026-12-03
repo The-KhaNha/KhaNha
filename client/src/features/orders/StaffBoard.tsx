@@ -95,6 +95,15 @@ export function StaffBoard({
   }
 
   const lanesView = layout === 'lanes' && wide;
+  // Shown on the empty-search state too, so a failed poll is not mistaken for "no match".
+  const connectionWarning = error && (
+    <p
+      role="status"
+      className="mb-4 inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700 animate-fade-in"
+    >
+      <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Connection lost — retrying…
+    </p>
+  );
 
   if (visible.length === 0 && !lanesView) {
     const showingAll = filter.statuses === null;
@@ -102,6 +111,7 @@ export function StaffBoard({
     return (
       <>
         {layout === 'lanes' && <BoardSearch value={search} onChange={onSearchChange} />}
+        {connectionWarning}
         <div className="mx-auto max-w-md">
           <EmptyState
             icon={Inbox}
@@ -167,14 +177,7 @@ export function StaffBoard({
           }
         />
       )}
-      {error && (
-        <p
-          role="status"
-          className="mb-4 inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700 animate-fade-in"
-        >
-          <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Connection lost — retrying…
-        </p>
-      )}
+      {connectionWarning}
       {lanesView ? (
         <div className={showDone ? 'grid grid-cols-4 gap-4' : 'grid grid-cols-3 gap-4'}>
           {LANES.filter((lane) => showDone || lane.key !== 'COLLECTED').map((lane) => {

@@ -5,7 +5,8 @@ import { StaffBoard } from './StaffBoard';
 import { STAFF_FILTERS } from './orderStatus';
 import { OrderDetailSheet } from './OrderDetailSheet';
 import { useOrderAlert } from './useOrderAlert';
-import { revealCustomerPhone } from '../../services/orders';
+import { fetchStoreOrder, revealCustomerPhone } from '../../services/orders';
+import { ApiError } from '../../services/api';
 
 vi.mock('../../services/orders', () => ({
   fetchStoreOrder: vi.fn().mockResolvedValue({ timeline: [] }),
@@ -128,6 +129,33 @@ describe('StaffBoard lanes', () => {
     expect(screen.queryByRole('region', { name: 'New' })).toBeNull();
     expect(screen.getByText('Customer 1')).toBeInTheDocument();
   });
+
+  // CodeRabbit on #234: an empty search returned before the warning, so a failed poll looked like "no match".
+  it('keeps the connection warning visible when a search matches nothing', () => {
+    wide(false);
+    const orders = [order(1)];
+    render(
+      <StaffBoard
+        orders={orders}
+        visible={[]}
+        isLoading={false}
+        error={new ApiError(0, 'NETWORK', 'Offline')}
+        filter={STAFF_FILTERS[0]!}
+        pendingIds={new Set()}
+        actionErrors={{}}
+        freshIds={new Set()}
+        leavingIds={new Set()}
+        onRetry={() => {}}
+        onShowAll={() => {}}
+        onChangeStatus={() => {}}
+        layout="lanes"
+        search="zzz"
+      />,
+    );
+    expect(screen.getByText('No order matches.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Connection lost');
+    expect(screen.getByLabelText('Search orders')).toBeInTheDocument();
+  });
 });
 
 describe('OrderDetailSheet Call', () => {
@@ -165,14 +193,43 @@ describe('OrderDetailSheet Call', () => {
     );
     expect(screen.queryByRole('button', { name: 'Call' })).toBeNull();
   });
+
+  // CodeRabbit on #234: a failed history refresh kept the old timeline and hid the retry.
+  it('keeps the history and offers a retry when a later refresh fails', async () => {
+    vi.mocked(fetchStoreOrder).mockResolvedValueOnce({
+      timeline: [],
+    } as unknown as Awaited<ReturnType<typeof fetchStoreOrder>>);
+    const sheet = (o: Order) => (
+      <OrderDetailSheet
+        storeId="s1"
+        order={o}
+        pending={false}
+        offline={false}
+        onChangeStatus={() => {}}
+        onClose={() => {}}
+      />
+    );
+    const { rerender } = render(sheet(order(1)));
+    await screen.findByRole('heading', { name: 'History' });
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: /try again|retry/i })).toBeNull();
+    vi.mocked(fetchStoreOrder).mockRejectedValueOnce(new ApiError(500, 'x', 'Boom'));
+    rerender(sheet({ ...order(1), updatedAt: new Date(Date.now() + 1000).toISOString() }));
+    expect(await screen.findByRole('button', { name: /try again|retry/i })).toBeInTheDocument();
+  });
 });
 
 describe('useOrderAlert', () => {
   const tones = vi.fn();
+  const closed = vi.fn();
   class FakeAudio {
     currentTime = 0;
     destination = {};
     resume = () => Promise.resolve();
+    close = () => {
+      closed();
+      return Promise.resolve();
+    };
     createGain = () => ({
       gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
       connect: (n: unknown) => n,
@@ -187,6 +244,16 @@ describe('useOrderAlert', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     tones.mockClear();
+    closed.mockClear();
+  });
+
+  it('closes its AudioContext once when the board unmounts, and not before', () => {
+    vi.stubGlobal('AudioContext', FakeAudio);
+    const { result, unmount } = renderHook(() => useOrderAlert([order(1)]));
+    act(() => result.current.toggle(true));
+    expect(closed).not.toHaveBeenCalled();
+    unmount();
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 
   it('plays only for a new PLACED order, once, and never before the switch is on or for the first load', () => {

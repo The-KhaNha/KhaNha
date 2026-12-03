@@ -262,3 +262,15 @@ test('staff open a ticket, call the customer once and hand the order over', asyn
   await sheet.getByRole('button', { name: 'Mark Collected' }).click();
   await expect.poll(() => collected).toEqual({ method: 'MANUAL' });
 });
+
+test('the board never renders a customer phone it was handed before a reveal', async ({ page }) => {
+  await signIn(page, 'STAFF', 'READY');
+  // A regression that ships the number in the list must fail here: the normal journey's fixture has none.
+  const leaky = { ...orderAt('READY'), hasPhone: true, customerPhone: '91234 56789' };
+  await page.route('**/api/stores/s1/orders', (route) =>
+    route.fulfill({ json: { orders: [leaky] } }),
+  );
+  await page.goto('/staff/cafe');
+  await expect(page.getByRole('button', { name: /Open order/ })).toBeVisible();
+  await expect(page.getByText(/91234\s?56789/)).toHaveCount(0);
+});
