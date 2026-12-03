@@ -1,6 +1,7 @@
 // Destructive (local only): changes site settings and a menu item, and moves orders; resetDemoData() puts them back.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { OrderStatus } from '../../src/types/enums';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import {
   createTestUser,
@@ -9,6 +10,7 @@ import {
   resetDemoData,
   type TestUser,
   oldestStoreId,
+  moveOrder,
 } from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
@@ -134,12 +136,10 @@ describe('orders', () => {
       },
     ]);
 
-    const move = (status: string, requestId: string) =>
-      api()
-        .patch(`/api/stores/${storeId}/orders/${orderId}/status`)
+    const move = (status: OrderStatus, requestId: string) =>
+      moveOrder(api(), storeId, orderId, status)
         .set(auth(staff))
         .set('x-request-id', requestId)
-        .send({ status })
         .expect(200);
 
     const preparing = randomUUID();

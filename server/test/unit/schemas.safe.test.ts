@@ -2,11 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { registerSchema } from '../../src/schemas/auth.schema';
 import { phoneField } from '../../src/schemas/common';
-import {
-  createOrderSchema,
-  listOrdersQuerySchema,
-  updateOrderStatusSchema,
-} from '../../src/schemas/order.schema';
+import { createOrderSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
 
 const validOrder = {
   storeId: '11111111-1111-4111-8111-111111111111',
@@ -214,12 +210,7 @@ describe('createOrderSchema', () => {
   });
 });
 
-describe('updateOrderStatusSchema / listOrdersQuerySchema', () => {
-  it('rejects a status outside the enum on the PATCH body', () => {
-    expect(updateOrderStatusSchema.safeParse({ status: 'BOGUS' }).success).toBe(false);
-    expect(updateOrderStatusSchema.safeParse({ status: 'PLACED' }).success).toBe(true);
-  });
-
+describe('listOrdersQuerySchema', () => {
   it('rejects a status outside the enum on ?status=', () => {
     expect(listOrdersQuerySchema.safeParse({ status: 'BOGUS' }).success).toBe(false);
     expect(listOrdersQuerySchema.safeParse({ status: 'READY' }).success).toBe(true);

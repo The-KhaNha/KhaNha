@@ -267,8 +267,13 @@ export function isOrderInput(body: unknown): boolean {
   );
 }
 
-const isStatusInput = (body: unknown): body is { status: OrderStatus } =>
-  isRecord(body) && typeof body.status === 'string';
+// The board's commands (P6.4) and the status each one moves an order to.
+const COMMAND_STATUS: Record<string, OrderStatus> = {
+  start: 'PREPARING',
+  ready: 'READY',
+  cancel: 'CANCELLED',
+  collect: 'COLLECTED',
+};
 
 /**
  * Signs the page in as `role` without a backend: the persisted auth store, a supabase-js session that is not near
@@ -304,7 +309,6 @@ export async function signIn(
     paymentStatus: 'PAID',
     total: 240,
     customerName: user.name,
-    customerPhone: null,
     hasPhone: false,
     note: 'Less sugar, please',
     estimatedReadyAt: now,
@@ -341,13 +345,9 @@ export async function signIn(
             status: 400,
             json: apiError('VALIDATION_ERROR', 'The order body is not what the client sends.'),
           });
-    if (method === 'PATCH' && /\/status$/.test(path))
-      return isStatusInput(body)
-        ? route.fulfill({ json: { order: { ...order, status: body.status } } })
-        : route.fulfill({
-            status: 400,
-            json: apiError('VALIDATION_ERROR', 'A status change sends { status }.'),
-          });
+    const command = COMMAND_STATUS[path.split('/').pop() ?? ''];
+    if (method === 'POST' && command)
+      return route.fulfill({ json: { order: { ...order, status: command } } });
     return route.fulfill({
       status: 405,
       json: apiError('METHOD_NOT_ALLOWED', `${method} ${path} is not mocked.`),

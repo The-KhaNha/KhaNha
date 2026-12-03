@@ -1,7 +1,14 @@
 import { afterAll, beforeAll } from 'vitest';
 import { paiseToRupees } from '../../src/utils/money';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { createTestUser, deleteTestUser, resetDemoData, type TestUser } from '../setup/helpers';
+import type { OrderStatus } from '../../src/types/enums';
+import {
+  createTestUser,
+  deleteTestUser,
+  moveOrder,
+  resetDemoData,
+  type TestUser,
+} from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
 
@@ -97,9 +104,7 @@ export function placeOrder(user: TestUser, overrides: OrderBodyOverrides = {}) {
   return api().post('/api/orders').set(auth(user.token)).send(orderBody(overrides));
 }
 
-export function patchStatus(orderId: string, status: string, token = staff.token) {
-  return api()
-    .patch(`/api/stores/${storeId}/orders/${orderId}/status`)
-    .set(auth(token))
-    .send({ status });
+/** Moves one of this fixture's orders with the board's command for `status`. */
+export function moveStatus(orderId: string, status: OrderStatus, token = staff.token) {
+  return moveOrder(api(), storeId, orderId, status).set(auth(token));
 }

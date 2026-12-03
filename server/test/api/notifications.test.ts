@@ -25,6 +25,7 @@ import {
   localExec,
   localSql,
   type TestUser,
+  moveOrder,
 } from '../setup/helpers';
 
 const tag = randomUUID().slice(0, 8);
@@ -50,10 +51,7 @@ const place = async (key: 'a' | 'b' = 'a') => {
   return res.body.order as { id: string; pickup: { token: string } };
 };
 const move = async (orderId: string, status: OrderStatus, by: TestUser = staffA) => {
-  const res = await api()
-    .patch(`/api/stores/${store.a}/orders/${orderId}/status`)
-    .set(auth(by))
-    .send({ status });
+  const res = await moveOrder(api(), store.a, orderId, status).set(auth(by));
   expect(res.status).toBe(200);
 };
 

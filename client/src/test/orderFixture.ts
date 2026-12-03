@@ -11,7 +11,6 @@ export function makeOrder(overrides: Partial<Order> = {}): Order {
     paymentStatus: 'PAID',
     total: 240,
     customerName: 'Anishka',
-    customerPhone: '9876543210',
     hasPhone: true,
     note: null,
     estimatedReadyAt: now,

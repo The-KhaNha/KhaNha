@@ -316,7 +316,6 @@ describe('toOrderDto', () => {
       paymentStatus: 'PAID',
       total: 240,
       customerName: 'Ann',
-      customerPhone: '9876543210',
       hasPhone: true,
       note: null,
       estimatedReadyAt: new Date('2026-09-25 10:15:00.000+00').toISOString(),
@@ -342,10 +341,11 @@ describe('toOrderDto', () => {
     });
   });
 
-  it('passes through a null note and null customer phone', () => {
+  it('passes through a null note; no payload carries the phone, only whether there is one (P6 PR 5)', () => {
     const dto = toOrderDto(orderWithDetails({ note: null, customer_phone: null }));
     expect(dto.note).toBeNull();
-    expect(dto.customerPhone).toBeNull();
+    expect(dto).not.toHaveProperty('customerPhone');
+    expect(toOrderDto(orderWithDetails())).not.toHaveProperty('customerPhone');
     expect(dto.hasPhone).toBe(false);
   });
 

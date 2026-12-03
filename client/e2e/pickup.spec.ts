@@ -19,7 +19,6 @@ const readyOrder: Order = {
   paymentStatus: 'PAID',
   total: 240,
   customerName: 'Anishka',
-  customerPhone: '9876543210',
   hasPhone: false,
   note: null,
   estimatedReadyAt: now,

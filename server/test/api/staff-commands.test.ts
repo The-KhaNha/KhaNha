@@ -349,22 +349,38 @@ describe('GET /api/stores/:storeId/features', () => {
 });
 
 describe('the number reaches a member only through reveal-phone', () => {
-  it('is withheld from the order detail and from each command answer, which still say it exists', async () => {
+  // P6 PR 5: no order payload carries the number, only whether there is one. Every store answer is checked, the list
+  // and the hand-over included, so a regression that puts it back anywhere fails here.
+  it('is in no store payload (list, detail, commands, collect), which still say it exists', async () => {
     const id = await insertOrder(store.x);
-    const detail = await api().get(`/api/stores/${store.x}/orders/${id}`).set(auth(staffX));
-    expect(detail.body.order).toMatchObject({ customerPhone: null, hasPhone: true });
-    for (const name of ['start', 'ready']) {
-      const res = await command(staffX, store.x, id, name);
-      expect(res.body.order).toMatchObject({ customerPhone: null, hasPhone: true });
+    const bodies = [
+      (await api().get(`/api/stores/${store.x}/orders`).set(auth(staffX))).body,
+      (await api().get(`/api/stores/${store.x}/orders/${id}`).set(auth(staffX))).body,
+    ];
+    for (const name of ['start', 'ready'])
+      bodies.push((await command(staffX, store.x, id, name)).body);
+    bodies.push(
+      (
+        await api()
+          .post(`/api/stores/${store.x}/orders/${id}/collect`)
+          .set(auth(staffX))
+          .send({ method: 'MANUAL' })
+      ).body,
+    );
+    const listed = (bodies[0].orders as { id: string }[]).find((o) => o.id === id);
+    for (const order of [listed, ...bodies.slice(1).map((b) => b.order)]) {
+      expect(order).toMatchObject({ id, hasPhone: true });
+      expect(order).not.toHaveProperty('customerPhone');
     }
-    expect(JSON.stringify(detail.body)).not.toContain('9876543210');
+    for (const body of bodies) expect(JSON.stringify(body)).not.toContain('9876543210');
     expect(await revealsOf(id)).toEqual([]);
   });
 
-  it("keeps the owner's own number on their read", async () => {
+  it("is not in the owner's own read either: nothing there shows it", async () => {
     const id = await insertOrder(store.x);
     const res = await api().get(`/api/orders/${id}`).set(auth(customer));
-    expect(res.body.order.customerPhone).toBe('9876543210');
+    expect(res.body.order).toMatchObject({ id, hasPhone: true });
+    expect(res.body.order).not.toHaveProperty('customerPhone');
   });
 
   it('is 404 for an order the board never lists, and audits nothing', async () => {

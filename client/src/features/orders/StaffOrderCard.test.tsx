@@ -13,7 +13,6 @@ const order: Order = {
   paymentStatus: 'PAID',
   total: 120,
   customerName: `Anu${RLO}evil`,
-  customerPhone: '9876543210',
   hasPhone: false,
   note: `Less sugar${RLO}gnirts`,
   estimatedReadyAt: now,

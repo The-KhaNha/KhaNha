@@ -150,7 +150,6 @@ test('the kitchen ticket names the options at full size', async ({ page }) => {
     paymentStatus: 'PAID',
     total: toast.price + 20,
     customerName: 'Anishka',
-    customerPhone: null,
     hasPhone: false,
     note: null,
     estimatedReadyAt: now,

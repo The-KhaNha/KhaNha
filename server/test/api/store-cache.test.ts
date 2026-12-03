@@ -11,6 +11,7 @@ import {
   oldestStoreId,
   resetDemoData,
   type TestUser,
+  moveOrder,
 } from '../setup/helpers';
 
 let customer: TestUser;
@@ -113,10 +114,10 @@ describe('menu:<storeId> stays in step with orders', () => {
     expect(afterOrder.stockQuantity).toBe(0);
     expect(afterOrder.isAvailable).toBe(false);
 
-    const cancelled = await api()
-      .patch(`/api/stores/${storeId}/orders/${placed.body.order.id}/status`)
-      .set('Authorization', `Bearer ${staff.token}`)
-      .send({ status: 'CANCELLED' });
+    const cancelled = await moveOrder(api(), storeId, placed.body.order.id, 'CANCELLED').set(
+      'Authorization',
+      `Bearer ${staff.token}`,
+    );
     expect(cancelled.status).toBe(200);
     expect(await stockOf('Blueberry Muffin')).toBe(5);
   });
@@ -146,10 +147,10 @@ describe('menu:<storeId> stays in step with orders', () => {
       .spyOn(supabaseAdmin, 'from')
       .mockImplementation(fake as unknown as typeof supabaseAdmin.from);
     try {
-      const cancelled = await api()
-        .patch(`/api/stores/${storeId}/orders/${placed.body.order.id}/status`)
-        .set('Authorization', `Bearer ${staff.token}`)
-        .send({ status: 'CANCELLED' });
+      const cancelled = await moveOrder(api(), storeId, placed.body.order.id, 'CANCELLED').set(
+        'Authorization',
+        `Bearer ${staff.token}`,
+      );
       expect(cancelled.status).toBe(500);
     } finally {
       spy.mockRestore();

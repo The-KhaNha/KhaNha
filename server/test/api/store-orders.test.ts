@@ -15,6 +15,8 @@ import {
   testStoreIsolation,
   type TestUser,
   expectError,
+  MOVE_TARGETS,
+  moveOrder,
 } from '../setup/helpers';
 
 const tag = randomUUID().slice(0, 8);
@@ -197,7 +199,7 @@ describe('GET /api/stores/:storeId/orders', () => {
   });
 });
 
-describe('PATCH /api/stores/:storeId/orders/:orderId/status', () => {
+describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/start|ready|cancel|collect", () => {
   // Every status, the payment states (P5) included: the staff route neither enters nor leaves them until the PRs that
   // write them give it those moves, with their refunds.
   const ALL = ORDER_STATUSES;
@@ -217,14 +219,14 @@ describe('PATCH /api/stores/:storeId/orders/:orderId/status', () => {
   // (PLACED → PLACED is not a transition).
   const ok = (from: OrderStatus, to: OrderStatus) =>
     NEXT[from].includes(to) || (from === to && ALL.some((s) => NEXT[s].includes(to)));
-  const pairs = ALL.flatMap((from) => ALL.map((to): [OrderStatus, OrderStatus] => [from, to]));
+  // Only the statuses a command moves to: nothing asks for PLACED or a payment state any more (P6 PR 5).
+  const pairs = ALL.flatMap((from) =>
+    MOVE_TARGETS.map((to): [OrderStatus, OrderStatus] => [from, to]),
+  );
 
   it.each(pairs)('%s → %s', async (from, to) => {
     const id = await insertOrder(store.x, from);
-    const res = await api()
-      .patch(`/api/stores/${store.x}/orders/${id}/status`)
-      .set(auth(staffX))
-      .send({ status: to });
+    const res = await moveOrder(api(), store.x, id, to).set(auth(staffX));
     if (ok(from, to)) {
       expect(res.status).toBe(200);
       expect(res.body.order.status).toBe(to);
@@ -236,20 +238,14 @@ describe('PATCH /api/stores/:storeId/orders/:orderId/status', () => {
 
   it("another store's order through this store's route is 404, even for a member of both", async () => {
     const atY = await insertOrder(store.y);
-    const res = await api()
-      .patch(`/api/stores/${store.x}/orders/${atY}/status`)
-      .set(auth(staffBoth))
-      .send({ status: 'PREPARING' });
+    const res = await moveOrder(api(), store.x, atY, 'PREPARING').set(auth(staffBoth));
     expectError(res, 404, 'NOT_FOUND');
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
   it("records the caller's store role as the audit row's actor_role", async () => {
     const id = await insertOrder(store.x);
-    const res = await api()
-      .patch(`/api/stores/${store.x}/orders/${id}/status`)
-      .set(auth(managerX))
-      .send({ status: 'PREPARING' });
+    const res = await moveOrder(api(), store.x, id, 'PREPARING').set(auth(managerX));
     expect(res.status).toBe(200);
     const { data: rows } = await supabaseAdmin
       .from('audit_log')
@@ -264,10 +260,7 @@ describe('PATCH /api/stores/:storeId/orders/:orderId/status', () => {
   // CUSTOMER, so a lost store role would show here as CUSTOMER.
   it("records a brand owner moving an order as the audit row's actor_role OWNER", async () => {
     const id = await insertOrder(store.x);
-    const res = await api()
-      .patch(`/api/stores/${store.x}/orders/${id}/status`)
-      .set(auth(owner))
-      .send({ status: 'PREPARING' });
+    const res = await moveOrder(api(), store.x, id, 'PREPARING').set(auth(owner));
     expect(res.status).toBe(200);
     const { data: rows } = await supabaseAdmin
       .from('audit_log')
@@ -283,9 +276,8 @@ testStoreIsolation('GET /api/stores/:storeId/orders', (http, storeId) =>
   http.get(`/api/stores/${storeId}/orders`),
 );
 testStoreIsolation(
-  'PATCH /api/stores/:storeId/orders/:orderId/status',
-  (http, storeId, orderId) =>
-    http.patch(`/api/stores/${storeId}/orders/${orderId}/status`).send({ status: 'PREPARING' }),
+  'POST /api/stores/:storeId/orders/:orderId/start',
+  (http, storeId, orderId) => moveOrder(http, storeId, orderId, 'PREPARING'),
   (storeId) => insertOrder(storeId),
 );
 
@@ -294,10 +286,7 @@ describe('an order of a store the caller does not work at', () => {
     const elsewhere = await insertOrder(store.y);
     const read = await api().get(`/api/orders/${elsewhere}`).set(auth(legacyStaff));
     expectError(read, 404, 'NOT_FOUND');
-    const move = await api()
-      .patch(`/api/stores/${store.y}/orders/${elsewhere}/status`)
-      .set(auth(legacyStaff))
-      .send({ status: 'PREPARING' });
+    const move = await moveOrder(api(), store.y, elsewhere, 'PREPARING').set(auth(legacyStaff));
     expectError(move, 403, 'FORBIDDEN');
     const { data } = await supabaseAdmin
       .from('orders')

@@ -356,7 +356,6 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
     paymentStatus: order.payment_status,
     total: paiseToRupees(order.total_paise),
     customerName: order.customer_name,
-    customerPhone: order.customer_phone,
     hasPhone: order.customer_phone !== null,
     note: order.note,
     estimatedReadyAt: toIso(order.estimated_ready_at),
@@ -405,8 +404,6 @@ export function toOrderDetailDto(
   };
   return {
     ...toOrderDto(order, forOwner),
-    // The store reads the number only through reveal-phone, which audits it (P6.4); the owner's is their own.
-    customerPhone: forOwner ? order.customer_phone : null,
     timeline: timeline.events.map((event) => ({
       type: event.type.slice('order.'.length) as OrderTimelineEntryDto['type'],
       at: toIso(event.occurred_at),

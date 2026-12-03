@@ -24,7 +24,6 @@ import {
 import {
   collectOrderSchema,
   listOrdersQuerySchema,
-  updateOrderStatusSchema,
   verifyPickupSchema,
 } from '../schemas/order.schema';
 import { updateStoreSettingsSchema } from '../schemas/storeSettings.schema';
@@ -63,16 +62,7 @@ storesRouter.get(
   validate(listOrdersQuerySchema, 'query'),
   orders.listStoreOrders,
 );
-storesRouter.patch(
-  '/:storeId/orders/:orderId/status',
-  requireAuth,
-  requireStore('orders.transition'),
-  writeLimiter,
-  validate(updateOrderStatusSchema),
-  orders.updateStoreOrderStatus,
-);
-// One order for the detail sheet, and the board's commands (P6.4). The PATCH above maps onto the same moves until P6
-// PR 5 retires it.
+// One order for the detail sheet, and the board's commands (P6.4); they replaced PATCH …/status (P6 PR 5).
 storesRouter.get(
   '/:storeId/orders/:orderId',
   requireAuth,

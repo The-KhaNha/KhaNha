@@ -3,6 +3,7 @@
 // placed order is promised the quote's `high`, items carry their extra time, and a branch copies the template's.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { OrderStatus } from '../../src/types/enums';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
@@ -12,6 +13,7 @@ import {
   deleteTestStores,
   expectError,
   type TestUser,
+  moveOrder,
 } from '../setup/helpers';
 
 const tag = randomUUID().slice(0, 8);
@@ -41,15 +43,8 @@ const place = async (body: object) => {
   expect(res.status).toBe(201);
   return res.body.order as { id: string; estimatedReadyAt: string; createdAt: string };
 };
-const move = async (orderId: string, status: string) =>
-  expect(
-    (
-      await api()
-        .patch(`/api/stores/${store.a}/orders/${orderId}/status`)
-        .set(auth(staff))
-        .send({ status })
-    ).status,
-  ).toBe(200);
+const move = async (orderId: string, status: OrderStatus) =>
+  expect((await moveOrder(api(), store.a, orderId, status).set(auth(staff))).status).toBe(200);
 const counts = async () => {
   const [{ count: orders }, { count: events }, { data: row }] = await Promise.all([
     supabaseAdmin
@@ -132,7 +127,7 @@ describe('the store wait', () => {
     // Another store's queue is its own.
     expect(await wait('b')).toEqual({ low: 15, high: 18 });
 
-    for (const status of ['PREPARING', 'READY', 'COLLECTED']) await move(order.id, status);
+    for (const status of ['PREPARING', 'READY', 'COLLECTED'] as const) await move(order.id, status);
     expect(await wait('a')).toEqual({ low: 15, high: 18 });
   });
 });

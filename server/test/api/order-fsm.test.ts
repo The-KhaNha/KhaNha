@@ -17,6 +17,7 @@ import {
   localExec,
   localSql,
   type TestUser,
+  moveOrder,
 } from '../setup/helpers';
 
 // The transitions this suite expects, written out: "the table is the service's" below holds the service to it, and
@@ -37,6 +38,8 @@ const NEXT: Record<OrderStatus, OrderStatus[]> = {
 // The statuses an order placed through the API can reach today.
 type Reachable = 'PLACED' | 'PREPARING' | 'READY' | 'COLLECTED' | 'CANCELLED';
 const ALL: Reachable[] = ['PLACED', 'PREPARING', 'READY', 'COLLECTED', 'CANCELLED'];
+// The statuses a move can ask for: every one a board command reaches (P6 PR 5 retired asking for PLACED).
+const TARGETS = ALL.filter((s) => s !== 'PLACED');
 // The moves that reach each status from PLACED.
 const PATH: Record<Reachable, OrderStatus[]> = {
   PLACED: [],
@@ -80,12 +83,7 @@ const move = (
   user: TestUser = staff,
   storeId = store.a,
   requestId = randomUUID(),
-) =>
-  api()
-    .patch(`/api/stores/${storeId}/orders/${orderId}/status`)
-    .set(auth(user))
-    .set('x-request-id', requestId)
-    .send({ status });
+) => moveOrder(api(), storeId, orderId, status).set(auth(user)).set('x-request-id', requestId);
 const adjust = (body: object) =>
   api().patch(`/api/stores/${store.a}/menu-items/${item.T}/stock`).set(auth(manager)).send(body);
 
@@ -215,7 +213,7 @@ describe('the transition table', () => {
 describe('every transition and refusal, with its side effects', () => {
   beforeAll(() => setStock(item.T, 100));
 
-  const pairs = ALL.flatMap((from) => ALL.map((to) => [from, to, outcome(from, to)] as const));
+  const pairs = ALL.flatMap((from) => TARGETS.map((to) => [from, to, outcome(from, to)] as const));
   it.each(pairs)('%s → %s is %s', async (from, to, result) => {
     const id = await orderAt(from);
     const stockBefore = await stockOf(item.T);
@@ -777,7 +775,7 @@ class Adjust implements fc.AsyncCommand<Model, Real> {
 }
 
 const idx = fc.nat({ max: 20 });
-const status = fc.constantFrom(...ALL);
+const status = fc.constantFrom(...TARGETS);
 const moveArb = fc.tuple(idx, status).map(([i, to]) => new Move(i, to));
 const commands = [
   fc

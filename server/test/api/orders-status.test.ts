@@ -9,7 +9,7 @@ import {
   auth,
   customer1,
   menuItem,
-  patchStatus,
+  moveStatus,
   placeOrder,
   staff,
   storeId,
@@ -28,11 +28,11 @@ describe('role', () => {
     expect(placed.status).toBe(201);
     const orderId = placed.body.order.id as string;
 
-    const asCustomer = await patchStatus(orderId, 'PREPARING', customer1.token);
+    const asCustomer = await moveStatus(orderId, 'PREPARING', customer1.token);
     expect(asCustomer.status).toBe(403);
     expect(asCustomer.body.error.code).toBe('FORBIDDEN');
 
-    const asStaff = await patchStatus(orderId, 'PREPARING');
+    const asStaff = await moveStatus(orderId, 'PREPARING');
     expect(asStaff.status).toBe(200);
     expect(asStaff.body.order.status).toBe('PREPARING');
   });
@@ -61,7 +61,7 @@ describe('cancelling restores stock', () => {
         .throwOnError();
       expect(afterOrder.stock_quantity).toBe(3);
 
-      const cancelled = await patchStatus(orderId, 'CANCELLED');
+      const cancelled = await moveStatus(orderId, 'CANCELLED');
       expect(cancelled.status).toBe(200);
 
       const { data: afterCancel } = await supabaseAdmin
@@ -72,7 +72,7 @@ describe('cancelling restores stock', () => {
         .throwOnError();
       expect(afterCancel.stock_quantity).toBe(5);
 
-      const secondCancel = await patchStatus(orderId, 'CANCELLED');
+      const secondCancel = await moveStatus(orderId, 'CANCELLED');
       expect(secondCancel.status).toBe(200);
       expect(secondCancel.body.order.status).toBe('CANCELLED');
 
@@ -96,7 +96,7 @@ describe('cancelling restores stock', () => {
     const item = menuItem('Cold Coffee');
     const placed = await placeOrder(customer1, { items: [{ menuItemId: item.id, quantity: 1 }] });
     const orderId = placed.body.order.id as string;
-    const cancelled = await patchStatus(orderId, 'CANCELLED');
+    const cancelled = await moveStatus(orderId, 'CANCELLED');
     expect(cancelled.status).toBe(200);
     const { data } = await supabaseAdmin
       .from('menu_items')
@@ -122,7 +122,7 @@ describe('cancelling restores stock', () => {
         .eq('id', item.id)
         .throwOnError();
 
-      const cancelled = await patchStatus(placed.body.order.id as string, 'CANCELLED');
+      const cancelled = await moveStatus(placed.body.order.id as string, 'CANCELLED');
       expect(cancelled.status).toBe(200);
       const { data } = await supabaseAdmin
         .from('menu_items')
@@ -162,7 +162,7 @@ describe('cancelling restores stock', () => {
         .eq('id', item.id)
         .throwOnError();
 
-      const cancelled = await patchStatus(placed.body.order.id as string, 'CANCELLED');
+      const cancelled = await moveStatus(placed.body.order.id as string, 'CANCELLED');
       expect(cancelled.status).toBe(200);
       const { data } = await supabaseAdmin
         .from('menu_items')
@@ -201,12 +201,12 @@ describe('concurrency', () => {
       });
       expect(placed.status).toBe(201);
       const orderId = placed.body.order.id as string;
-      const toPreparing = await patchStatus(orderId, 'PREPARING');
+      const toPreparing = await moveStatus(orderId, 'PREPARING');
       expect(toPreparing.status).toBe(200);
 
       const [ready, cancel] = await Promise.all([
-        patchStatus(orderId, 'READY'),
-        patchStatus(orderId, 'CANCELLED'),
+        moveStatus(orderId, 'READY'),
+        moveStatus(orderId, 'CANCELLED'),
       ]);
       expect([ready.status, cancel.status].sort()).toEqual([200, 409]);
 
