@@ -2,7 +2,7 @@
 // The version-intent CI job (pull requests only):
 //   node scripts/version/check.mjs --base origin/dev [--head-branch x] [--base-branch dev] [--allow-missing]
 // Feature or hotfix PR: package source changed ⇒ the PR adds a .changes/*.md intent (`--allow-missing` is the
-// `no-release` label). Release PR (release/* into main): .changes/ is empty and each version is above its last tag.
+// `no-release` label); no intent may already be in a CHANGELOG. Release PR (release/* into main): .changes/ is empty and each version is above its last tag.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +14,8 @@ import {
   PACKAGES,
   parseArgs,
   readIntents,
+  releasedIntents,
+  releasedProblem,
 } from './lib.mjs';
 
 const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -46,6 +48,9 @@ export function checkRelease(cwd) {
 }
 
 export function checkFeature(cwd, base, { allowMissing = false } = {}) {
+  // Checked on every PR into dev, back-merges included: CI checks out the merge result, which is where they pile up.
+  const released = releasedIntents(cwd);
+  if (released.length > 0) return [releasedProblem(released)];
   const rows = git(cwd, ['diff', '--name-status', '--no-renames', `${base}...HEAD`])
     .split('\n')
     .filter(Boolean)
