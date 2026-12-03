@@ -2,6 +2,16 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.6.0 — 2026-12-03
+
+- Checkout API: POST /api/checkout holds stock and starts a payment with the provider; POST /api/orders/:id/abandon; orders carry holdExpiresAt and payment
+- The wait: stores estimate pickup time from their queue and six wait settings; POST /api/checkout/quote; items can take longer (prepOffsetMinutes); checkout shows the quote and managers set the wait
+- Pickup tokens, the pickup code check at the counter, and the counter screen (P6.2)
+- Notifications: an in-app inbox and Web Push for order updates (ready, new order, cancelled), opt-in per device
+- P6 PR 4: staff commands (start, ready, cancel), the order detail with its timeline, the audited phone reveal, store-aware flags; the board in lanes with search, the detail sheet, Call and sound; the order page's timeline and receipt
+- Staff: the old status route and the customer's phone in order payloads are retired (the board's commands and reveal-phone replace them; raise min_client_version to 0.6.0); one staff shell with a restaurant selector and Board and Manage tabs.
+- Staff: the board keeps its café's settings on the device and waits rather than guessing when they cannot load; the features read answers 503 instead of turning features off; staff can pause online orders with a message customers see; the old /manage and /menu redirects are removed.
+
 ## 0.5.0 — 2026-12-02
 
 - The order lifecycle gains the payment states (PENDING_PAYMENT, AWAITING_ACCEPTANCE, REJECTED, EXPIRED, ABANDONED) and one transition table; nothing writes them yet, and unpaid or abandoned orders are never listed.
