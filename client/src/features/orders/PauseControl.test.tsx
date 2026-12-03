@@ -23,7 +23,8 @@ describe('PauseControl', () => {
     const pauseButton = screen.getByRole('button', { name: 'Pause orders' });
     pauseButton.focus();
     fireEvent.click(pauseButton);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: '15 min' }));
+    // The message field first: the presets come after it in the panel.
+    expect(document.activeElement).toBe(screen.getByLabelText(/Message for customers/));
     fireEvent.click(screen.getByRole('button', { name: '15 min' }));
     await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument());
     expect(document.activeElement).not.toBe(document.body);
@@ -75,6 +76,39 @@ describe('PauseControl', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it("keeps another control's confirmed changes when its own request fails late", async () => {
+    const paused = { ...open, openState: 'PAUSED', isOpen: false } as Store;
+    let fail!: (e: Error) => void;
+    api.pauseStore
+      .mockReset()
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValueOnce(paused);
+    api.resumeStore.mockReset().mockResolvedValueOnce(open);
+    function Two() {
+      const [store, setStore] = useState(open);
+      const mutate = (fn: (s: Store) => Store) => setStore(fn);
+      return (
+        <>
+          <PauseControl storeId="s1" store={store} mutate={mutate} />
+          <PauseControl outage storeId="s1" store={store} mutate={mutate} />
+          <p data-testid="state">{store.openState}</p>
+        </>
+      );
+    }
+    render(<Two />);
+    // The header's pause hangs; meanwhile the outage control resumes, then pauses again, both confirmed.
+    fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Resume' })[1]!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause online orders' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('PAUSED'));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Resume' })).toHaveLength(2));
+    fail(new ApiError(500, 'INTERNAL', 'Could not pause.'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not pause.');
+    expect(screen.getByTestId('state')).toHaveTextContent('PAUSED');
+  });
+
   it('says so and offers a retry when the store could not be loaded', () => {
     const retry = vi.fn();
     render(<PauseControl storeId="s1" mutate={() => {}} loadFailed onRetry={retry} />);
@@ -90,5 +124,62 @@ describe('PauseControl', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
     fireEvent.click(screen.getByRole('button', { name: '15 min' }));
     await waitFor(() => expect(retry).toHaveBeenCalledOnce());
+  });
+
+  it("sends the staff's message as the pause reason, and none when it is blank", async () => {
+    api.pauseStore.mockReset().mockReturnValue(new Promise<Store>(() => {}));
+    const { unmount } = render(<Harness initial={open} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
+    expect(screen.getByLabelText(/Message for customers/)).toHaveValue('');
+    fireEvent.change(screen.getByLabelText(/Message for customers/), {
+      target: { value: '  Back soon ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '30 min' }));
+    expect(api.pauseStore).toHaveBeenLastCalledWith('s1', { minutes: 30, reason: 'Back soon' });
+    unmount();
+    render(<Harness initial={open} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
+    fireEvent.click(screen.getByRole('button', { name: '15 min' }));
+    expect(api.pauseStore).toHaveBeenLastCalledWith('s1', { minutes: 15 });
+  });
+
+  it('caps the message at the server bound', () => {
+    render(<Harness initial={open} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause orders' }));
+    expect(screen.getByLabelText(/Message for customers/)).toHaveAttribute('maxLength', '120');
+  });
+
+  describe('outage', () => {
+    it('pauses with the preset, editable message even when the store never loaded', async () => {
+      api.pauseStore.mockReset().mockResolvedValue(open);
+      render(<PauseControl outage storeId="s1" loadFailed mutate={() => {}} />);
+      expect(screen.queryByText(/pausing is unavailable/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Pause online orders' }));
+      const field = screen.getByLabelText(/Message for customers/);
+      expect(field).toHaveValue('Taking orders in person only for now');
+      fireEvent.change(field, { target: { value: 'Power cut, cash only' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+      await waitFor(() =>
+        expect(api.pauseStore).toHaveBeenCalledWith('s1', { reason: 'Power cut, cash only' }),
+      );
+    });
+
+    it('shows the pause it made, with Resume, when no store was loaded to update', async () => {
+      api.pauseStore
+        .mockReset()
+        .mockResolvedValue({ ...open, openState: 'PAUSED', isOpen: false, nextChangeAt: null });
+      render(<PauseControl outage storeId="s1" loadFailed mutate={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Pause online orders' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+      expect(await screen.findByRole('button', { name: /Resume/ })).toBeInTheDocument();
+    });
+
+    it("shows the pause's own error when it fails too", async () => {
+      api.pauseStore.mockReset().mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'offline'));
+      render(<PauseControl outage storeId="s1" mutate={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Pause online orders' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('No connection');
+    });
   });
 });

@@ -9,11 +9,11 @@ type Account = Pick<User, 'role' | 'memberships' | 'ownedBrands'>;
  */
 export function homeFor(user: Account): string {
   if (user.role === 'ADMIN') return '/admin';
-  if ((user.ownedBrands ?? []).length > 0 || worksAStore(user)) return '/staff';
+  if (user.ownedBrands.length > 0 || worksAStore(user)) return '/staff';
   return '/';
 }
 
 /** Store roles are memberships; the profile role says nothing about them. */
 export function worksAStore(user: Pick<User, 'memberships'>): boolean {
-  return (user.memberships ?? []).length > 0;
+  return user.memberships.length > 0;
 }

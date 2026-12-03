@@ -1,5 +1,5 @@
 // Production serves one build on three hosts (P8 PR 05b): the apex for customers, `staff.` for the board and
-// /manage, `admin.` for /admin. Each host is its own browser origin, so each keeps its own sign-in. With the host
+// its Manage pages, `admin.` for /admin. Each host is its own browser origin, so each keeps its own sign-in. With the host
 // names unset (local, CI, the staging build) every section stays on one origin with paths, and nothing here acts.
 
 export type Section = 'customer' | 'staff' | 'admin';
@@ -31,7 +31,7 @@ const under = (pathname: string, prefix: string) =>
 export function sectionOfPath(path: string): Section | null {
   const pathname = path.toLowerCase();
   if (SHARED.some((p) => under(pathname, p))) return null;
-  if (['/staff', '/manage', '/join'].some((p) => under(pathname, p))) return 'staff';
+  if (['/staff', '/join'].some((p) => under(pathname, p))) return 'staff';
   if (under(pathname, '/admin')) return 'admin';
   return 'customer';
 }

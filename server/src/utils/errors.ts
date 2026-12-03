@@ -129,14 +129,18 @@ export type ErrorDetails =
  * handler answers 503 UPSTREAM_UNAVAILABLE with Retry-After, and logs it once at error with the whole cause chain.
  */
 export class IntegrationError extends Error {
+  /** An outage already logged at `error` for an earlier request: the error handler writes this repeat at `debug`. */
+  readonly repeat: boolean;
+
   constructor(
     public readonly provider: string,
     public readonly operation: string,
     public readonly retryable: boolean,
-    options: { cause: unknown },
+    options: { cause: unknown; repeat?: boolean },
   ) {
-    super(`${provider} ${operation} failed`, options);
+    super(`${provider} ${operation} failed`, { cause: options.cause });
     this.name = 'IntegrationError';
+    this.repeat = options.repeat ?? false;
   }
 }
 

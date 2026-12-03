@@ -65,7 +65,8 @@
       "taglineMax": 120,
       "descriptionMax": 300,
       "areaMax": 60,
-      "addressMax": 200
+      "addressMax": 200,
+      "pauseReasonMax": 120
     }
   }
 }

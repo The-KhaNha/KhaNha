@@ -1,5 +1,6 @@
 import type { ConfigDto } from '../types/api';
 import { env } from '../utils/env';
+import { IntegrationError } from '../utils/errors';
 import { logger } from '../utils/logger';
 import { APP_VERSION } from '../utils/version';
 import { evaluateFlag, getFlags, type FlagContext } from './flags.service';
@@ -7,23 +8,55 @@ import { getSettings } from './settings.service';
 
 // Every app start fetches the config, so an unreadable flags table would log on each one: once per outage instead.
 let flagsUnreadable = false;
+// The same for the staff board's per-store read, which retries every poll while it fails.
+let storeFlagsUnreadable = false;
 
 /**
- * Every client-visible flag, evaluated for `ctx`. With none (`/api/config`), for nobody in particular: an untargeted
- * flag is its `enabled`, a targeted one is false. The staff board passes its store and caller (`GET …/features`, P6.4),
- * so a flag limited to some stores turns on there. Fails closed: if the flags cannot be read the client gets no
- * features, never a 500 on the config every app start needs.
+ * Every client-visible flag for `/api/config`, for nobody in particular: an untargeted flag is its `enabled`, a targeted
+ * one is false (the staff board reads its store's through `storeFeatures`). Fails closed: if the flags cannot be read,
+ * the client gets no features, never a 500 on the config every app start needs.
  */
-export async function clientFeatures(ctx: FlagContext = {}): Promise<Record<string, boolean>> {
+export async function clientFeatures(): Promise<Record<string, boolean>> {
   try {
-    const flags = [...(await getFlags()).values()].filter((flag) => flag.clientVisible);
+    const features = visibleFeatures(await getFlags(), {});
     flagsUnreadable = false;
-    return Object.fromEntries(flags.map((flag) => [flag.key, evaluateFlag(flag, ctx)]));
+    return features;
   } catch (err) {
     if (!flagsUnreadable) logger.warn({ err }, 'Feature flags unreadable, no features');
     flagsUnreadable = true;
     return {};
   }
+}
+
+/**
+ * One store's client-visible flags for the staff board (`GET /stores/:storeId/features`, P6.4). Unlike the config, an
+ * unreadable flags table is an error (503 `UPSTREAM_UNAVAILABLE`): "nothing on" would quietly turn a store's pickup-code
+ * check off, so the board keeps its saved copy, or waits, instead.
+ */
+export async function storeFeatures(ctx: FlagContext): Promise<Record<string, boolean>> {
+  try {
+    const features = visibleFeatures(await getFlags(), ctx);
+    storeFlagsUnreadable = false;
+    return features;
+  } catch (err) {
+    // The board retries every few seconds while this fails: the error handler logs the first failure of an outage at
+    // `error` and the repeats at `debug`.
+    const repeat = storeFlagsUnreadable;
+    storeFlagsUnreadable = true;
+    if (err instanceof IntegrationError)
+      throw repeat
+        ? new IntegrationError(err.provider, err.operation, err.retryable, {
+            cause: err.cause,
+            repeat,
+          })
+        : err;
+    throw new IntegrationError('supabase', 'feature_flags read', true, { cause: err, repeat });
+  }
+}
+
+function visibleFeatures(flags: Awaited<ReturnType<typeof getFlags>>, ctx: FlagContext) {
+  const visible = [...flags.values()].filter((flag) => flag.clientVisible);
+  return Object.fromEntries(visible.map((flag) => [flag.key, evaluateFlag(flag, ctx)]));
 }
 
 /**

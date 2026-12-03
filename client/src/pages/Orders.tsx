@@ -7,6 +7,7 @@ import { ErrorState } from '../components/ErrorState';
 import { OrderCard, OrderCardSkeleton } from '../components/OrderCard';
 import { Skeleton } from '../components/Skeleton';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
+import { selectMenuHref, useCartStore } from '../features/cart/cartStore';
 import { useReorder } from '../features/cart/useReorder';
 import { isActive } from '../features/orders/orderStatus';
 import { useOrders } from '../features/orders/useOrders';
@@ -18,6 +19,7 @@ function newestFirst(a: Order, b: Order): number {
 export function OrdersPage() {
   const { orders, isLoading, error, retry } = useOrders();
   const { reorder, reorderingId, replace } = useReorder();
+  const menuHref = useCartStore(selectMenuHref);
 
   const { active, past } = useMemo(() => {
     const sorted = [...(orders ?? [])].sort(newestFirst);
@@ -57,7 +59,7 @@ export function OrdersPage() {
         title="No orders yet."
         description="Your next quick pickup is just a few taps away."
         action={
-          <ButtonLink to="/menu" size="lg">
+          <ButtonLink to={menuHref} size="lg">
             Browse Menu
           </ButtonLink>
         }

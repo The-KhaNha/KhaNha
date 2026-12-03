@@ -94,10 +94,9 @@ export function shellTabs(
   user: Pick<User, 'role' | 'ownedBrands' | 'memberships'>,
   store: Pick<PickerEntry, 'id' | 'brandId' | 'isTemplate'>,
 ): ShellTab[] {
-  // `?? []`: a profile saved by an older client may lack either list (as in pickerEntries).
-  if (store.brandId && (user.ownedBrands ?? []).some((b) => b.id === store.brandId))
+  if (store.brandId && user.ownedBrands.some((b) => b.id === store.brandId))
     return store.isTemplate ? ['manage'] : ['board', 'manage'];
-  const member = (user.memberships ?? []).find((m) => m.storeId === store.id);
+  const member = user.memberships.find((m) => m.storeId === store.id);
   if (member) return member.role === 'MANAGER' ? ['board', 'manage'] : ['board'];
   return user.role === 'ADMIN' ? ['manage'] : [];
 }
@@ -138,8 +137,7 @@ export function pickerEntries(
     for (const store of brand.stores)
       add({ ...pick(store), ...of, note: STATUS_NOTE[store.status], isTemplate: false });
   }
-  // `memberships` may be missing from a profile saved by an older client.
-  for (const m of user.memberships ?? [])
+  for (const m of user.memberships)
     add({
       id: m.storeId,
       slug: m.storeSlug,

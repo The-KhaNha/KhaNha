@@ -155,6 +155,41 @@ describe('StaffBoard lanes', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Connection lost');
     expect(screen.getByLabelText('Search orders')).toBeInTheDocument();
   });
+
+  it("shows the dashboard's action (Pause online orders) beside the connection warning, only while it shows", () => {
+    wide(false);
+    const props = {
+      orders: [order(1)],
+      visible: [order(1)],
+      isLoading: false,
+      filter: STAFF_FILTERS[0]!,
+      pendingIds: new Set<string>(),
+      actionErrors: {},
+      freshIds: new Set<string>(),
+      leavingIds: new Set<string>(),
+      onRetry: () => {},
+      onShowAll: () => {},
+      onChangeStatus: () => {},
+      connectionAction: <button type="button">Pause online orders</button>,
+    };
+    const { rerender } = render(
+      <StaffBoard {...props} error={new ApiError(0, 'NETWORK', 'Offline')} />,
+    );
+    expect(screen.getByRole('button', { name: 'Pause online orders' })).toBeInTheDocument();
+    rerender(<StaffBoard {...props} error={null} />);
+    expect(screen.queryByRole('button', { name: 'Pause online orders' })).toBeNull();
+    // And when the orders never loaded at all: the error screen offers it too.
+    rerender(
+      <StaffBoard
+        {...props}
+        orders={null}
+        visible={[]}
+        error={new ApiError(0, 'NETWORK', 'Offline')}
+      />,
+    );
+    expect(screen.getByText('Unable to load orders.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause online orders' })).toBeInTheDocument();
+  });
 });
 
 describe('OrderDetailSheet Call', () => {

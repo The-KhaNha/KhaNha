@@ -52,17 +52,12 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       width: 'wide',
     },
   },
-  // Only a redirect (MenuRedirect); it keeps the menu shell while the store list loads.
-  {
-    pattern: '/menu',
-    config: { ...column, title: 'Menu', topBar: { title: 'Menu', backTo: '/' }, width: 'wide' },
-  },
   {
     pattern: '/cart',
     config: {
       ...column,
       title: 'Your cart',
-      topBar: { title: 'Your cart', backTo: '/menu' },
+      topBar: { title: 'Your cart', backTo: '/' },
       cartButton: false,
     },
   },
@@ -112,10 +107,9 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       bottomNav: false,
     },
   },
-  // The management area: the owner's and managers' pages, with no customer tabs or cart. The two old `/manage` paths
-  // only redirect, but keep the same shell for that one render.
-  ...['/staff/:storeSlug/manage/*', '/manage', '/manage/:storeSlug/*'].map((pattern) => ({
-    pattern,
+  // The management area: the owner's and managers' pages, with no customer tabs or cart.
+  {
+    pattern: '/staff/:storeSlug/manage/*',
     config: {
       ...column,
       title: 'Manage store',
@@ -123,7 +117,7 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       cartButton: false,
       bottomNav: false,
     },
-  })),
+  },
   { pattern: '/login', config: { ...fullScreen, title: 'Sign in' } },
   { pattern: '/register', config: { ...fullScreen, title: 'Create your account' } },
   { pattern: '/join', config: { ...fullScreen, title: 'Join the team' } },

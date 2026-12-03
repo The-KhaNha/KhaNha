@@ -11,6 +11,7 @@ import {
   selectCount,
   selectLimits,
   selectLines,
+  selectMenuHref,
   selectStoreName,
   selectTotal,
   useCartStore,
@@ -25,6 +26,7 @@ export function CartPage() {
   const count = useCartStore(selectCount);
   const total = useCartStore(selectTotal);
   const storeName = useCartStore(selectStoreName);
+  const menuHref = useCartStore(selectMenuHref);
   const clear = useCartStore((s) => s.clear);
   const location = useLocation();
   const navigate = useNavigate();
@@ -44,7 +46,7 @@ export function CartPage() {
           title="Your cart is empty."
           description="Add something tasty from the menu and it will show up here."
           action={
-            <ButtonLink to="/menu" size="lg">
+            <ButtonLink to={menuHref} size="lg">
               Browse Menu
             </ButtonLink>
           }
@@ -71,7 +73,7 @@ export function CartPage() {
       {/* Wraps at large text so "Clear cart" drops to its own line instead of off the screen. */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3">
         <Link
-          to="/menu"
+          to={menuHref}
           className="inline-flex h-11 items-center gap-1 rounded-control px-2 text-body font-semibold text-brand-600 transition-colors hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           <Plus className="h-4 w-4" aria-hidden /> Continue shopping

@@ -19,7 +19,6 @@ describe('sectionOfPath', () => {
     ['/staffing', 'customer'],
     ['/staff', 'staff'],
     ['/staff/campus-cafe', 'staff'],
-    ['/manage/campus-cafe/menu', 'staff'],
     ['/join', 'staff'],
     ['/admin', 'admin'],
     ['/Admin', 'admin'],
@@ -69,7 +68,7 @@ describe('hostRedirect', () => {
 
   it('stays for a path of this host, and for sign-in on any host', () => {
     expect(hostRedirect(at('khanha.in', '/'), hosts)).toBeNull();
-    expect(hostRedirect(at('staff.khanha.in', '/manage'), hosts)).toBeNull();
+    expect(hostRedirect(at('staff.khanha.in', '/staff/campus-cafe/manage'), hosts)).toBeNull();
     expect(hostRedirect(at('admin.khanha.in', '/login'), hosts)).toBeNull();
   });
 
@@ -106,7 +105,7 @@ describe('hrefFor', () => {
 describe('homeOnHost', () => {
   it("keeps a sign-in on this host's section", () => {
     expect(homeOnHost('/admin', 'khanha.in', hosts)).toBe('/');
-    expect(homeOnHost('/manage', 'staff.khanha.in', hosts)).toBe('/manage');
+    expect(homeOnHost('/staff/x', 'staff.khanha.in', hosts)).toBe('/staff/x');
     expect(homeOnHost('/', 'staff.khanha.in', hosts)).toBe('/staff');
     expect(homeOnHost('/admin', 'localhost', {})).toBe('/admin');
   });

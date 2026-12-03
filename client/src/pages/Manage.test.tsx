@@ -479,15 +479,4 @@ describe('StaffShellNav', () => {
     fireEvent.change(select, { target: { value: 'b' } });
     expect(screen.queryByText('Manage page of a store')).toBeNull();
   });
-
-  it('a profile saved without memberships still renders the empty list, with a way out', () => {
-    state.user = user({ memberships: undefined as never });
-    render(
-      <MemoryRouter initialEntries={['/staff']}>
-        <StaffStoresPage />
-      </MemoryRouter>,
-    );
-    expect(screen.getByText("You are not on a store's team.")).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Browse stores' })).toHaveAttribute('href', '/');
-  });
 });

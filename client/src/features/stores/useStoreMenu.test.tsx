@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MenuResponse } from '../../types/api';
+import { ApiError } from '../../services/api';
 
 const menu = {
   store: { id: 's1' },
@@ -31,14 +32,18 @@ const menu = {
   },
 } as unknown as MenuResponse;
 
-// The store's flags answer through the same hook; null stands for "still loading or failed".
-const featuresResult = vi.hoisted(() => ({ data: null as Record<string, boolean> | null }));
+// The store's flags answer through the same hook; null data stands for "still loading or failed".
+const featuresResult = vi.hoisted(() => ({
+  data: null as Record<string, boolean> | null,
+  error: null as unknown,
+  reload: (() => {}) as () => void,
+}));
 vi.mock('../../lib/useResource', () => ({
   useResource: (_fetch: unknown, options: { key: string }) => ({
     data: options.key.startsWith('store-features:') ? featuresResult.data : menu,
     isLoading: false,
-    error: null,
-    reload: vi.fn(),
+    error: options.key.startsWith('store-features:') ? featuresResult.error : null,
+    reload: options.key.startsWith('store-features:') ? featuresResult.reload : vi.fn(),
   }),
 }));
 // The page passes its own config in: a second useConfig() would mount a second GET /api/config.
@@ -50,6 +55,7 @@ vi.mock('../config/useConfig', () => ({
 const { useCartStore } = await import('../cart/cartStore');
 const { useStoreMenu } = await import('./useStoreMenu');
 const { useStoreFeatures } = await import('./useStores');
+const { SAVED_FEATURES_KEY } = await import('./savedFeatures');
 
 const line = {
   lineKey: 't1:gone',
@@ -86,17 +92,74 @@ describe('useStoreMenu', () => {
 });
 
 describe('useStoreFeatures', () => {
-  it('falls back to the site-wide flags while the store answer is missing (loading or failed)', () => {
+  const down = new ApiError(0, 'UNREACHABLE', 'offline');
+  beforeEach(() => {
+    localStorage.clear();
     featuresResult.data = null;
-    expect(renderHook(() => useStoreFeatures('s1', { pickup_qr: false })).result.current).toEqual({
-      pickup_qr: false,
+    featuresResult.error = null;
+    featuresResult.reload = vi.fn();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("uses the store's own answer and saves it on the device", () => {
+    featuresResult.data = { pickup_qr: true };
+    const { result } = renderHook(() => useStoreFeatures('s1'));
+    expect(result.current.features).toEqual({ pickup_qr: true });
+    expect(JSON.parse(localStorage.getItem(SAVED_FEATURES_KEY) ?? '{}')).toEqual({
+      s1: { pickup_qr: true },
     });
   });
 
-  it("uses the store's own answer once it arrives", () => {
+  it('falls back to the saved copy of that store when the read fails', () => {
+    localStorage.setItem(
+      SAVED_FEATURES_KEY,
+      JSON.stringify({ s1: { pickup_qr: true }, s2: { pickup_qr: false } }),
+    );
+    featuresResult.error = down;
+    const { result } = renderHook(() => useStoreFeatures('s1'));
+    expect(result.current.features).toEqual({ pickup_qr: true });
+    expect(result.current.usingSaved).toBe(true);
+    expect(result.current.failed).toBeNull();
+  });
+
+  it('reports not loaded, never the site-wide flags, with no saved copy', () => {
+    featuresResult.error = down;
+    const { result } = renderHook(() => useStoreFeatures('s1'));
+    expect(result.current.features).toBeNull();
+    expect(result.current.failed).toBe(down);
+    expect(result.current.usingSaved).toBe(false);
+  });
+
+  it('stays failed through a retry, so the waiting screen and its pause do not flicker away', () => {
+    featuresResult.error = down;
+    const { result, rerender } = renderHook(() => useStoreFeatures('s1'));
+    expect(result.current.failed).toBe(down);
+    // A retry: useResource clears `error` at once while the new request is in flight.
+    featuresResult.error = null;
+    rerender();
+    expect(result.current.failed).toBe(down);
+    // The answer arrives: the failure is over.
     featuresResult.data = { pickup_qr: true };
-    expect(renderHook(() => useStoreFeatures('s1', { pickup_qr: false })).result.current).toEqual({
-      pickup_qr: true,
-    });
+    rerender();
+    expect(result.current.failed).toBeNull();
+    expect(result.current.features).toEqual({ pickup_qr: true });
+  });
+
+  it('asks again while it fails, but not while the tab is hidden', () => {
+    vi.useFakeTimers();
+    featuresResult.error = down;
+    renderHook(() => useStoreFeatures('s1', 4000));
+    vi.advanceTimersByTime(3999);
+    expect(featuresResult.reload).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(featuresResult.reload).toHaveBeenCalledTimes(1);
+
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    vi.advanceTimersByTime(4000);
+    expect(featuresResult.reload).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(featuresResult.reload).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
   });
 });

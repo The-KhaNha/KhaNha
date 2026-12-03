@@ -1,6 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent } from '@testing-library/react';
+import { ApiError } from '../services/api';
 
 // jsdom has none; the filter row's edge fades use it.
 vi.stubGlobal(
@@ -13,16 +15,35 @@ vi.stubGlobal(
 );
 const boardRenders = vi.hoisted(() => ({ count: 0 }));
 // Stable, as useResource's data is: a new array every render would read as a new poll.
+const settingsRead = vi.hoisted(() => ({
+  current: {
+    features: { pickup_qr: true } as Record<string, boolean> | null,
+    failed: null as unknown,
+    usingSaved: false,
+    retry: () => {},
+  },
+}));
 const noOrders = vi.hoisted(() => [] as never[]);
 const updatedAt = vi.hoisted(() => Date.now());
 vi.mock('../features/orders/StaffBoard', () => ({
-  StaffBoard: ({ onVerify }: { onVerify?: (o: unknown) => void }) => {
+  StaffBoard: ({
+    onVerify,
+    connectionAction,
+  }: {
+    onVerify?: (o: unknown) => void;
+    connectionAction?: React.ReactNode;
+  }) => {
     boardRenders.count += 1;
-    return onVerify ? (
-      <button type="button" onClick={() => onVerify({ id: 'o1' })}>
-        Hand over
-      </button>
-    ) : null;
+    return (
+      <>
+        {onVerify && (
+          <button type="button" onClick={() => onVerify({ id: 'o1' })}>
+            Hand over
+          </button>
+        )}
+        {connectionAction}
+      </>
+    );
   },
 }));
 // A chunk that never arrives: the Suspense fallback stays on screen.
@@ -63,7 +84,12 @@ vi.mock('../features/stores/useStores', () => ({
     updatedAt: null,
   }),
   useStoreByRef: () => ({ store: undefined, mutate: () => {} }),
-  useStoreFeatures: () => ({ pickup_qr: true }),
+  useStoreFeatures: () => settingsRead.current,
+}));
+const pause = vi.hoisted(() => vi.fn());
+vi.mock('../services/stores', async (original) => ({
+  ...(await original<typeof import('../services/stores')>()),
+  pauseStore: pause,
 }));
 const myBrands = vi.hoisted(() => ({ data: null as unknown, error: null, reload: () => {} }));
 vi.mock('../features/manage/useManage', () => ({ useMyBrands: () => myBrands }));
@@ -154,6 +180,60 @@ describe('the staff board per store', () => {
     );
     expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-bistro' });
     expect(screen.getByRole('button', { name: 'Pause orders' })).toBeDisabled();
+  });
+});
+
+describe('when the café settings cannot be read', () => {
+  const renderBoard = () => {
+    signInAt('cafe');
+    render(
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  };
+  const fresh = { ...settingsRead.current };
+  afterEach(() => {
+    settingsRead.current = fresh;
+    pause.mockReset();
+  });
+
+  it('waits with no saved copy: no board, a Retry, and Pause online orders with its message', async () => {
+    const retry = vi.fn();
+    settingsRead.current = {
+      features: null,
+      failed: new ApiError(0, 'UNREACHABLE', 'offline'),
+      usingSaved: false,
+      retry,
+    };
+    pause.mockResolvedValue({});
+    renderBoard();
+    expect(screen.getByText("Can't load this café's settings — retrying")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hand over' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause online orders' }));
+    expect(screen.getByLabelText(/Message for customers/)).toHaveValue(
+      'Taking orders in person only for now',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+    await vi.waitFor(() =>
+      expect(pause).toHaveBeenCalledWith('id-cafe', {
+        reason: 'Taking orders in person only for now',
+      }),
+    );
+  });
+
+  it('shows the board on the saved copy, with a note', () => {
+    settingsRead.current = { ...fresh, usingSaved: true };
+    renderBoard();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Using saved café settings — reconnecting',
+    );
+    expect(screen.getByRole('button', { name: 'Hand over' })).toBeInTheDocument();
   });
 });
 
