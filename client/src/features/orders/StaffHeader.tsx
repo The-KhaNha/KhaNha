@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { LogOut, UserRound } from 'lucide-react';
+import { LogOut, UserRound, Volume2, VolumeOff } from 'lucide-react';
 import { Button, ButtonLink } from '../../components/Button';
+import { Switch } from '../../components/Switch';
 import { Wordmark } from '../../components/Wordmark';
 import { formatAgo, formatTime } from '../../lib/format';
 import { useNow } from '../../lib/useNow';
@@ -13,6 +14,8 @@ interface StaffHeaderProps {
   /** True when the last fetch failed and nothing has loaded yet. */
   offline: boolean;
   onLogout: () => void;
+  /** The sound switch for new orders; absent where the browser cannot play sound. */
+  sound?: { on: boolean; onChange: (on: boolean) => void };
   /** The pause control, in a row of its own so it never moves the board when the store loads. */
   pause?: ReactNode;
   /** The filter row, rendered inside the sticky header. */
@@ -25,13 +28,15 @@ export function StaffHeader({
   updatedAt,
   offline,
   onLogout,
+  sound,
   pause,
   children,
 }: StaffHeaderProps) {
   // The clock lives here, not in the page: a tick re-renders the header, never the board of cards below it.
   const now = useNow(1000);
   return (
-    <header className="sticky top-0 z-40 border-b border-line/60 bg-bg/90 backdrop-blur-md">
+    // Sticky only from md: at 360x640 with 200% text the header alone is taller than the screen.
+    <header className="z-40 border-b border-line/60 bg-bg/90 backdrop-blur-md md:sticky md:top-0">
       {/* min-h + wrap: at large text the clock and Log out move to a second line instead of off the screen. */}
       <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
         <Wordmark />
@@ -59,6 +64,16 @@ export function StaffHeader({
                   : 'Connecting…'}
             </p>
           </div>
+          {sound && (
+            <span className="inline-flex items-center gap-1 text-muted">
+              {sound.on ? (
+                <Volume2 className="h-4 w-4" aria-hidden />
+              ) : (
+                <VolumeOff className="h-4 w-4" aria-hidden />
+              )}
+              <Switch checked={sound.on} label="Sound for new orders" onChange={sound.onChange} />
+            </span>
+          )}
           {/* The board is full-screen with no bottom nav: this is staff's way to their profile and settings. */}
           <ButtonLink
             to="/profile"

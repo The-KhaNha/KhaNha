@@ -31,11 +31,25 @@ const menu = {
   },
 } as unknown as MenuResponse;
 
+// The store's flags answer through the same hook; null stands for "still loading or failed".
+const featuresResult = vi.hoisted(() => ({ data: null as Record<string, boolean> | null }));
 vi.mock('../../lib/useResource', () => ({
-  useResource: () => ({ data: menu, isLoading: false, error: null, reload: vi.fn() }),
+  useResource: (_fetch: unknown, options: { key: string }) => ({
+    data: options.key.startsWith('store-features:') ? featuresResult.data : menu,
+    isLoading: false,
+    error: null,
+    reload: vi.fn(),
+  }),
+}));
+// The page passes its own config in: a second useConfig() would mount a second GET /api/config.
+vi.mock('../config/useConfig', () => ({
+  useConfig: () => {
+    throw new Error('useStoreFeatures must not read the config itself');
+  },
 }));
 const { useCartStore } = await import('../cart/cartStore');
 const { useStoreMenu } = await import('./useStoreMenu');
+const { useStoreFeatures } = await import('./useStores');
 
 const line = {
   lineKey: 't1:gone',
@@ -68,5 +82,21 @@ describe('useStoreMenu', () => {
       useCartStore.setState((s) => ({ lines: s.lines.map((l) => ({ ...l, quantity: 1 })) })),
     );
     expect(useCartStore.getState().lines[0]?.maxQuantity).toBe(1);
+  });
+});
+
+describe('useStoreFeatures', () => {
+  it('falls back to the site-wide flags while the store answer is missing (loading or failed)', () => {
+    featuresResult.data = null;
+    expect(renderHook(() => useStoreFeatures('s1', { pickup_qr: false })).result.current).toEqual({
+      pickup_qr: false,
+    });
+  });
+
+  it("uses the store's own answer once it arrives", () => {
+    featuresResult.data = { pickup_qr: true };
+    expect(renderHook(() => useStoreFeatures('s1', { pickup_qr: false })).result.current).toEqual({
+      pickup_qr: true,
+    });
   });
 });

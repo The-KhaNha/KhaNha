@@ -11,7 +11,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import type { Order, OrderStatus } from '../../types/api';
+import type { Order, OrderStatus, OrderTimelineEntry } from '../../types/api';
 
 /** The happy path, in order. CANCELLED sits outside the flow. */
 export const ORDER_STEPS: readonly OrderStatus[] = ['PLACED', 'PREPARING', 'READY', 'COLLECTED'];
@@ -296,6 +296,38 @@ export function timelineLabel(
     case 'CANCELLED':
       return { label: 'Placed', iso: order.createdAt };
     default:
-      return { label: 'Estimated ready', iso: order.estimatedReadyAt };
+      return { label: 'Ready by about', iso: order.estimatedReadyAt };
   }
+}
+
+/** An order still to be made whose promised time has passed: the board's "Late" badge. */
+export function isLate(
+  order: Pick<Order, 'status' | 'estimatedReadyAt'>,
+  now: number = Date.now(),
+): boolean {
+  return (
+    (order.status === 'PLACED' || order.status === 'PREPARING') &&
+    Date.parse(order.estimatedReadyAt) < now
+  );
+}
+
+/** The timeline's words, for the customer's page and the board's sheet; `by` is added where it is known. */
+export const TIMELINE_LABEL: Record<OrderTimelineEntry['type'], string> = {
+  placed: 'Placed',
+  preparing: 'Being prepared',
+  ready: 'Ready for pickup',
+  collected: 'Collected',
+  cancelled: 'Cancelled',
+};
+
+/**
+ * What to list as the order's history: its events, or, for an order older than the 30 days events are kept (an
+ * empty timeline), the one moment the order itself stores.
+ */
+export function timelineEntries(
+  order: Pick<Order, 'createdAt'> & { timeline?: OrderTimelineEntry[] },
+): OrderTimelineEntry[] {
+  return order.timeline && order.timeline.length > 0
+    ? order.timeline
+    : [{ type: 'placed', at: order.createdAt, by: 'system' }];
 }

@@ -175,7 +175,7 @@ export type VerifyPickupInput = z.infer<typeof verifyPickupSchema>;
 
 /**
  * POST /api/stores/:storeId/orders/:orderId/collect (P6.2): how the hand-over was verified. QR and CODE carry the
- * order's six digits; MANUAL (staff checked the name and phone) carries none.
+ * order's six digits; MANUAL (staff checked the name and token) carries none.
  */
 export const collectOrderSchema = z.discriminatedUnion(
   'method',

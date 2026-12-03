@@ -325,7 +325,10 @@ export interface OrderDto {
   paymentStatus: PaymentStatus;
   total: number;
   customerName: string;
+  /** Retiring (P6 PR 5): the board reads `hasPhone` and asks for the number with reveal-phone. */
   customerPhone: string | null;
+  /** Whether the customer left a number: the board offers Call only then (P6.4). */
+  hasPhone: boolean;
   note: string | null;
   estimatedReadyAt: string;
   createdAt: string;
@@ -343,6 +346,32 @@ export interface OrderDto {
    * is yours: only its owner gets them, only while it is READY or EXPIRED, and only where codes are on.
    */
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;
+}
+
+/**
+ * One moment in an order's life (P6.4), from its domain events, oldest first. `by` is a store member's first name,
+ * `customer` or `system` for the store; for the order's owner it is `you`, `store` or `system`, never a member's name.
+ * Events are kept 30 days, so an older order has an empty timeline.
+ */
+export interface OrderTimelineEntryDto {
+  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  at: string;
+  by: string;
+}
+
+/** GET /api/orders/:id and GET /api/stores/:storeId/orders/:orderId: one order, with its timeline. */
+export interface OrderDetailDto extends OrderDto {
+  timeline: OrderTimelineEntryDto[];
+}
+
+/** POST /api/stores/:storeId/orders/:orderId/reveal-phone (P6.4): null when the customer left no number. */
+export interface RevealPhoneDto {
+  phone: string | null;
+}
+
+/** GET /api/stores/:storeId/features (P6.4): the client-visible flags, evaluated for this store and caller. */
+export interface StoreFeaturesDto {
+  features: Record<string, boolean>;
 }
 
 /** GET /api/stores/:storeRef/display (P6.2): the counter screen. Tokens only: no names, no order ids. */

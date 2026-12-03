@@ -446,6 +446,12 @@ Until then it lives at `/staff`, as today.
 - Reuse: the P2 store switcher and the P3 store picker merge into this one selector (`reuse-scout` first); the
   `docs/COMPONENTS.md` entry is updated, not duplicated.
 
+Carried over from P6 PR 4 (perf-auditor, 3 December 2026): the board's two lazy sheets (`OrderDetailSheet`,
+`VerifyPickup`) sit under the page's `PageBoundary`, so a failed chunk on a flaky connection replaces the whole live
+board with "This page didn't load". Give them a local boundary (a `PageBoundary` variant that shows a compact retry
+over the board) while the shell is rebuilt here, with an e2e case that aborts the chunk and finds the tickets still
+there.
+
 Tests: the selector with one and several stores; the Manage tab per role (OWNER, MANAGER, STAFF); the redirects
 from `/manage…`; the layout at 360px and 1280px; the visual gate at 390px throttled.
 Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`, `docs/PERMISSIONS.md` (where each role lands).

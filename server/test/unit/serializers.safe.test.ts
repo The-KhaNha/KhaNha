@@ -3,6 +3,7 @@ import { effectivePolicy } from '../../src/domain/cancellation';
 import {
   isPurchasable,
   toMenuItemDto,
+  toOrderDetailDto,
   toOrderDto,
   toStoreDto,
   toUserDto,
@@ -10,7 +11,7 @@ import {
   type OrderWithDetails,
   type StoreWithBrand,
 } from '../../src/utils/serializers';
-import type { Tables } from '../../src/types/database';
+import type { Json, Tables } from '../../src/types/database';
 import type { OrderStatus } from '../../src/types/enums';
 import { pickupCode } from '../../src/utils/pickupCode';
 
@@ -316,6 +317,7 @@ describe('toOrderDto', () => {
       total: 240,
       customerName: 'Ann',
       customerPhone: '9876543210',
+      hasPhone: true,
       note: null,
       estimatedReadyAt: new Date('2026-09-25 10:15:00.000+00').toISOString(),
       createdAt: new Date('2026-09-25 10:00:00.000+00').toISOString(),
@@ -344,6 +346,7 @@ describe('toOrderDto', () => {
     const dto = toOrderDto(orderWithDetails({ note: null, customer_phone: null }));
     expect(dto.note).toBeNull();
     expect(dto.customerPhone).toBeNull();
+    expect(dto.hasPhone).toBe(false);
   });
 
   it('keeps lines in the order returned by the query (cart order)', () => {
@@ -380,5 +383,58 @@ describe('toOrderDto', () => {
       }),
     );
     expect(dto.items.map((item) => item.name)).toEqual(['Espresso', 'Cold Coffee']);
+  });
+});
+
+describe('toOrderDetailDto', () => {
+  const event = (type: string, actor: Json) => ({
+    type,
+    actor,
+    occurred_at: '2026-09-25 10:01:00.000+00',
+  });
+  const user = (id: string) => ({ type: 'USER', id, role: 'STAFF' });
+  const byOf = (events: ReturnType<typeof event>[], forOwner: boolean, names: [string, string][]) =>
+    toOrderDetailDto(
+      orderWithDetails(),
+      { events, memberNames: new Map(names) },
+      forOwner,
+    ).timeline.map((entry) => entry.by);
+
+  it.each<[string, Json]>([
+    ['null', null],
+    ['an array', []],
+    ['a job', { type: 'JOB' }],
+    ['a user without an id', { type: 'USER' }],
+    ['a user with a numeric id', { type: 'USER', id: 7 }],
+  ])('names an actor that is %s as the system, for both audiences', (_label, actor) => {
+    const events = [event('order.placed', actor)];
+    expect(byOf(events, true, [])).toEqual(['system']);
+    expect(byOf(events, false, [])).toEqual(['system']);
+  });
+
+  it("falls back to 'staff' for a member the store has no name for", () => {
+    expect(byOf([event('order.preparing', user('m-1'))], false, [])).toEqual(['staff']);
+  });
+
+  it("never gives the owner a member's name, even when the map holds one", () => {
+    const dto = toOrderDetailDto(
+      orderWithDetails(),
+      {
+        events: [event('order.placed', user('user-1')), event('order.ready', user('m-1'))],
+        memberNames: new Map([['m-1', 'Asha']]),
+      },
+      true,
+    );
+    expect(dto.timeline.map((entry) => entry.by)).toEqual(['you', 'store']);
+    expect(JSON.stringify(dto)).not.toContain('Asha');
+  });
+
+  it('strips the order. prefix and converts the time to ISO 8601', () => {
+    const [entry] = toOrderDetailDto(
+      orderWithDetails(),
+      { events: [event('order.cancelled', user('user-1'))], memberNames: new Map() },
+      false,
+    ).timeline;
+    expect(entry).toEqual({ type: 'cancelled', at: '2026-09-25T10:01:00.000Z', by: 'customer' });
   });
 });

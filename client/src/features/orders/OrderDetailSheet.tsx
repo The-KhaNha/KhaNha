@@ -1,0 +1,254 @@
+import { useEffect, useRef, useState } from 'react';
+import { CircleAlert, MessageSquareText, Phone, UserRound, X } from 'lucide-react';
+import type { Order, OrderStatus } from '../../types/api';
+import { Button, buttonClasses } from '../../components/Button';
+import { ConfirmSheet } from '../../components/ConfirmSheet';
+import { ErrorState } from '../../components/ErrorState';
+import { IconButton } from '../../components/IconButton';
+import { Price } from '../../components/Price';
+import { Sheet } from '../../components/Sheet';
+import { Skeleton } from '../../components/Skeleton';
+import { StatusBadge } from '../../components/StatusBadge';
+import { ApiError } from '../../services/api';
+import { revealCustomerPhone } from '../../services/orders';
+import { orderLineOptions } from '../menu/modifierRules';
+import { OrderTimeline } from './OrderTimeline';
+import { statusMeta, timelineEntries } from './orderStatus';
+import { orderNumberRef, pickupHeadline } from './pickupRules';
+import { useStoreOrder } from './useOrder';
+
+interface OrderDetailSheetProps {
+  storeId: string;
+  /** The board's live copy of the order: it moves when an action here succeeds. */
+  order: Order;
+  pending: boolean;
+  /** The last action's failure, from the board. */
+  error?: string;
+  offline: boolean;
+  onChangeStatus: (order: Order, status: OrderStatus) => void;
+  /** Where the pickup code is checked: Hand over opens that check (and this sheet gives way to it). */
+  onVerify?: (order: Order) => void;
+  onClose: () => void;
+}
+
+type Reveal =
+  | { state: 'idle' }
+  | { state: 'loading' }
+  | { state: 'done'; phone: string | null }
+  | { state: 'error'; message: string };
+
+/**
+ * One ticket in full: items, options, note, history, the customer's name with Call, and the moves its state allows.
+ * Mount it while open; the number is asked for once per opening and only when Call is tapped.
+ */
+export function OrderDetailSheet({
+  storeId,
+  order,
+  pending,
+  error,
+  offline,
+  onChangeStatus,
+  onVerify,
+  onClose,
+}: OrderDetailSheetProps) {
+  const meta = statusMeta(order.status);
+  const { detail, isLoading, error: timelineError, retry } = useStoreOrder(storeId, order.id);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [reveal, setReveal] = useState<Reveal>({ state: 'idle' });
+  // A ref, not the state: two taps in one frame both see "idle" in a render's closure.
+  const asked = useRef(false);
+
+  // The order moved (here or elsewhere): the timeline has a new line.
+  const lastSeen = useRef(order.updatedAt);
+  useEffect(() => {
+    if (lastSeen.current === order.updatedAt) return;
+    lastSeen.current = order.updatedAt;
+    retry();
+  }, [order.updatedAt, retry]);
+
+  async function call() {
+    if (asked.current) return;
+    asked.current = true;
+    setReveal({ state: 'loading' });
+    try {
+      setReveal({ state: 'done', phone: await revealCustomerPhone(storeId, order.id) });
+    } catch (err) {
+      // A failed request wrote nothing: Call may try again.
+      asked.current = false;
+      setReveal({
+        state: 'error',
+        message: err instanceof ApiError ? err.message : 'Something went wrong.',
+      });
+    }
+  }
+
+  const next = meta.next;
+  const verifying = onVerify !== undefined && order.status === 'READY';
+
+  return (
+    <Sheet
+      labelledBy="order-detail-title"
+      onClose={onClose}
+      className="max-h-[90dvh] overflow-y-auto md:max-w-[480px]"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2
+            id="order-detail-title"
+            className="text-number font-extrabold leading-none tabular-nums tracking-tight"
+          >
+            {pickupHeadline(order)}
+          </h2>
+          <p className="mt-1.5 text-caption text-muted">{orderNumberRef(order)}</p>
+        </div>
+        <div className="flex items-center gap-1">
+          <StatusBadge status={order.status} size="md" />
+          <IconButton
+            label="Close"
+            data-autofocus
+            icon={<X className="h-5 w-5" aria-hidden />}
+            onClick={onClose}
+          />
+        </div>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="flex min-w-0 items-start gap-1.5 text-body font-semibold">
+          <UserRound className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden />
+          <span className="min-w-0 wrap-anywhere">
+            <bdi>{order.customerName}</bdi>
+          </span>
+        </p>
+        {!order.hasPhone || (reveal.state === 'done' && !reveal.phone) ? (
+          <p className="text-caption text-muted">No number left</p>
+        ) : reveal.state === 'done' && reveal.phone ? (
+          <a
+            href={`tel:${reveal.phone.replace(/[^\d+]/g, '')}`}
+            className={buttonClasses({ variant: 'secondary' })}
+          >
+            <Phone className="h-4 w-4" aria-hidden />
+            <span className="tabular-nums">{reveal.phone}</span>
+          </a>
+        ) : (
+          <Button
+            variant="secondary"
+            loading={reveal.state === 'loading'}
+            disabled={offline}
+            onClick={() => void call()}
+            iconLeft={<Phone className="h-4 w-4" aria-hidden />}
+          >
+            Call
+          </Button>
+        )}
+      </div>
+      {reveal.state === 'error' && (
+        <p role="alert" className="mt-2 text-caption font-semibold text-brand-700">
+          {reveal.message}
+        </p>
+      )}
+
+      <ul className="mt-4 space-y-1.5 text-body">
+        {order.items.map((item) => (
+          <li key={item.id} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 wrap-anywhere">
+              <span className="font-bold tabular-nums">{item.quantity} ×</span> {item.name}
+              {orderLineOptions(item) && (
+                <span className="block font-semibold">{orderLineOptions(item)}</span>
+              )}
+            </span>
+            <Price value={item.lineTotal} className="shrink-0 text-muted" />
+          </li>
+        ))}
+      </ul>
+      {order.note && (
+        <div className="mt-3 flex items-start gap-2 rounded-2xl bg-gold-50 px-3.5 py-2.5 text-sm text-gold-700">
+          <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <p className="min-w-0 wrap-anywhere">
+            <span className="font-bold">Note:</span> <bdi>{order.note}</bdi>
+          </p>
+        </div>
+      )}
+      <div className="mt-3 flex items-baseline justify-between border-t border-line/70 pt-3">
+        <span className="text-sm font-semibold text-muted">Total</span>
+        <Price value={order.total} className="text-lg font-extrabold" />
+      </div>
+
+      <h3 className="eyebrow mt-5 text-muted">History</h3>
+      <div className="mt-3">
+        {isLoading ? (
+          <div aria-busy aria-label="Loading history" className="space-y-2.5">
+            <Skeleton className="h-5 w-full" />
+            <Skeleton className="h-5 w-4/5" />
+          </div>
+        ) : detail ? (
+          <OrderTimeline entries={timelineEntries(detail)} audience="staff" />
+        ) : (
+          <ErrorState
+            compact
+            title="History didn't load"
+            message={timelineError?.message}
+            unreachable={timelineError?.isUnreachable}
+            onRetry={retry}
+          />
+        )}
+      </div>
+
+      {error && (
+        <p
+          role="alert"
+          className="mt-4 flex items-start gap-2 rounded-xl bg-brand-50 px-3 py-2 text-caption font-semibold text-brand-700"
+        >
+          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 wrap-anywhere">{error}</span>
+        </p>
+      )}
+
+      {next && meta.actionLabel && (
+        <div className="mt-5 space-y-2 pb-2">
+          <Button
+            size="lg"
+            fullWidth
+            loading={pending}
+            disabled={offline}
+            onClick={() => {
+              if (verifying) {
+                onClose();
+                onVerify(order);
+              } else onChangeStatus(order, next);
+            }}
+          >
+            {verifying ? 'Hand over' : meta.actionLabel}
+          </Button>
+          {meta.canCancel && (
+            <Button
+              variant="ghost-danger"
+              fullWidth
+              disabled={pending || offline}
+              onClick={() => setConfirmingCancel(true)}
+            >
+              Cancel order
+            </Button>
+          )}
+          {offline && (
+            <p className="text-center text-caption font-semibold text-muted">
+              Offline: reconnect to update this order.
+            </p>
+          )}
+        </div>
+      )}
+      {confirmingCancel && (
+        <ConfirmSheet
+          title="Cancel this order?"
+          text={`${pickupHeadline(order)} for ${order.customerName} will be cancelled.`}
+          confirmLabel="Yes, cancel order"
+          busy={pending}
+          onCancel={() => setConfirmingCancel(false)}
+          onConfirm={() => {
+            onChangeStatus(order, 'CANCELLED');
+            setConfirmingCancel(false);
+          }}
+        />
+      )}
+    </Sheet>
+  );
+}

@@ -270,7 +270,10 @@ export interface Order {
   paymentStatus: PaymentStatus;
   total: number;
   customerName: string;
+  /** Retiring (P6 PR 5): the board reads `hasPhone` and asks for the number with reveal-phone. */
   customerPhone: string | null;
+  /** Whether the customer left a number: the board offers Call only then (P6.4). */
+  hasPhone: boolean;
   note: string | null;
   estimatedReadyAt: string;
   createdAt: string;
@@ -286,6 +289,31 @@ export interface Order {
    * `code` and `qrPayload` are the owner's alone, only while READY or EXPIRED and where codes are on.
    */
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;
+}
+
+/**
+ * One moment in an order's life (P6.4), oldest first. `by` is a member's first name, `customer` or `system` on the
+ * board; `you`, `store` or `system` for the order's owner. Events are kept 30 days: an older order has none.
+ */
+export interface OrderTimelineEntry {
+  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  at: string;
+  by: string;
+}
+
+/** One order with its timeline (GET /api/orders/:id, GET /api/stores/:storeId/orders/:orderId). */
+export interface OrderDetail extends Order {
+  timeline: OrderTimelineEntry[];
+}
+
+/** POST …/orders/:orderId/reveal-phone (P6.4): null when the customer left no number. */
+export interface RevealPhone {
+  phone: string | null;
+}
+
+/** GET /api/stores/:storeId/features (P6.4): the client-visible flags for this store and caller. */
+export interface StoreFeatures {
+  features: Record<string, boolean>;
 }
 
 /** GET /api/stores/:storeRef/display (P6.2): the counter screen. Tokens only: no names, no order ids. */

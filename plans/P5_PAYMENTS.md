@@ -608,6 +608,13 @@ with its count. The order page shows "Waiting for {store} to confirm (2:31 left)
 automatically if they can't", and a rejected order shows the reason and the refund's state. The acceptance
 settings appear in `/manage` → Settings.
 
+**P6 went first (3 December 2026):** the board is in lanes (P6 PR 4: New, Preparing, Ready, and Done behind a toggle,
+from `staffBoardRules.ts`), with an order detail sheet (`OrderDetailSheet`) whose actions are the commands
+`POST …/orders/:orderId/start`, `/ready`, `/cancel` and `/collect`. This PR adds the **To accept** lane first (with
+its countdown), `accept` and `reject` as commands of the same shape (one SQL function each, a repeat 200 with no
+event), both actions in the sheet, and the refund's state there; the sheet's timeline (`OrderTimelineEntryDto`)
+gains `paid`, `accepted` and `rejected`.
+
 Tests: the card's states; the countdown stops at zero and the next poll moves the card; `e2e/acceptance.spec.ts`
 (mocked): accept, and reject with a reason. Visual gate; `docs/COMPONENTS.md`. Intent: `--client minor`.
 

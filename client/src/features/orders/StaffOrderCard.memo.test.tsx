@@ -25,6 +25,7 @@ const order = (status: Order['status'] = 'PLACED', updatedAt = now): Order => ({
   total: 120,
   customerName: 'Anu',
   customerPhone: null,
+  hasPhone: false,
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,

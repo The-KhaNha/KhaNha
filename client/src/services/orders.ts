@@ -3,7 +3,9 @@ import type {
   CollectInput,
   CreateOrderInput,
   Order,
+  OrderDetail,
   OrderStatus,
+  RevealPhone,
 } from '../types/api';
 import { request } from './api';
 
@@ -18,8 +20,8 @@ export async function fetchOrders(status?: OrderStatus): Promise<Order[]> {
   return orders;
 }
 
-export async function fetchOrder(id: string): Promise<Order> {
-  const { order } = await request<{ order: Order }>(`/orders/${encodeURIComponent(id)}`);
+export async function fetchOrder(id: string): Promise<OrderDetail> {
+  const { order } = await request<{ order: OrderDetail }>(`/orders/${encodeURIComponent(id)}`);
   return order;
 }
 
@@ -69,7 +71,7 @@ export async function verifyPickup(storeId: string, code: string): Promise<Order
   return orders;
 }
 
-/** Hands an order over: `QR`/`CODE` with the checked code, or `MANUAL` (name and phone checked). A repeat is a 200. */
+/** Hands an order over: `QR`/`CODE` with the checked code, or `MANUAL` (name and token checked). A repeat is a 200. */
 export async function collectOrder(
   storeId: string,
   orderId: string,
@@ -80,4 +82,39 @@ export async function collectOrder(
     { method: 'POST', body },
   );
   return order;
+}
+
+/** One order of a store with its timeline (`orders.view`); the board opens it from a ticket. */
+export async function fetchStoreOrder(storeId: string, orderId: string): Promise<OrderDetail> {
+  const { order } = await request<{ order: OrderDetail }>(
+    storeOrders(storeId, `/${encodeURIComponent(orderId)}`),
+  );
+  return order;
+}
+
+export type OrderCommand = 'start' | 'ready' | 'cancel';
+
+/** Moves an order one step (`start`, `ready`, `cancel`); a repeat is a 200, an impossible move a 409. */
+export async function commandOrder(
+  storeId: string,
+  orderId: string,
+  command: OrderCommand,
+): Promise<Order> {
+  const { order } = await request<{ order: Order }>(
+    storeOrders(storeId, `/${encodeURIComponent(orderId)}/${command}`),
+    { method: 'POST' },
+  );
+  return order;
+}
+
+/** The customer's number, for Call. Every call is audited server-side: ask once per opening, never on render. */
+export async function revealCustomerPhone(
+  storeId: string,
+  orderId: string,
+): Promise<string | null> {
+  const { phone } = await request<RevealPhone>(
+    storeOrders(storeId, `/${encodeURIComponent(orderId)}/reveal-phone`),
+    { method: 'POST' },
+  );
+  return phone;
 }

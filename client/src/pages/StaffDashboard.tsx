@@ -7,7 +7,7 @@ import { EmptyState } from '../components/EmptyState';
 import type { Order, OrderStatus } from '../types/api';
 import { useAuthStore } from '../features/auth/authStore';
 import { PauseControl } from '../features/orders/PauseControl';
-import { useStoreByRef } from '../features/stores/useStores';
+import { useStoreByRef, useStoreFeatures } from '../features/stores/useStores';
 import { useConfig } from '../features/config/useConfig';
 import {
   STAFF_FILTERS,
@@ -16,23 +16,33 @@ import {
   type StaffFilterKey,
 } from '../features/orders/orderStatus';
 import { StaffBoard } from '../features/orders/StaffBoard';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { StaffFilters } from '../features/orders/StaffFilters';
 import { StaffHeader } from '../features/orders/StaffHeader';
 import { useOrders } from '../features/orders/useOrders';
+import { useOrderAlert } from '../features/orders/useOrderAlert';
+import { useNow } from '../lib/useNow';
 import {
+  LANES_MEDIA,
   countByFilter,
+  matchesSearch,
   queueOrder,
   visibleActionErrors,
   type StaffActionError,
 } from '../features/orders/staffBoardRules';
 import { ApiError } from '../services/api';
-import { updateOrderStatus } from '../services/orders';
+import { collectOrder, commandOrder, type OrderCommand } from '../services/orders';
 import { StockList } from '../features/stock/StockList';
 import { canSeeStock } from '../features/stock/stockRules';
 import { useMyBrands } from '../features/manage/useManage';
 import { ownedBranch } from '../features/manage/manageRules';
 import { ErrorState } from '../components/ErrorState';
 import { PushAsk } from '../features/notifications/PushAsk';
+
+// The ticket in full opens on a tap, like the check at the counter below: not part of the board's first paint.
+const OrderDetailSheet = lazy(() =>
+  import('../features/orders/OrderDetailSheet').then((m) => ({ default: m.OrderDetailSheet })),
+);
 
 // The check at the counter (camera, code field) opens on a tap: not part of the board's first paint.
 const VerifyPickup = lazy(() =>
@@ -41,6 +51,13 @@ const VerifyPickup = lazy(() =>
 
 /** The 200ms --animate-card-leave plus a 20ms margin, so the card is removed just after it finishes fading. */
 const LEAVE_MS = 220;
+
+/** The board command for a target status. No entry, no move: an unknown target never falls through to a cancel. */
+const COMMAND_FOR: Partial<Record<OrderStatus, OrderCommand>> = {
+  PREPARING: 'start',
+  READY: 'ready',
+  CANCELLED: 'cancel',
+};
 
 /** The kitchen board: owns polling, filtering and status changes; the header, filters and grid are presentational. */
 export function StaffDashboardPage() {
@@ -56,8 +73,14 @@ export function StaffDashboardPage() {
   const storeId = membership?.storeId ?? branch?.id;
   const maySeeStock = branch !== null || canSeeStock(membership);
   const { polling, features } = useConfig();
-  const pickupChecked = features.pickup_qr === true;
+  // Store-aware: a flag limited to some stores is read for this one (the site-wide value stands in while it loads).
+  const storeFeatures = useStoreFeatures(storeId, features);
+  const pickupChecked = storeFeatures.pickup_qr === true;
   const [verifying, setVerifying] = useState<Order | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  // Once a minute: the tickets' "Late" and "ago" move without a timer per card.
+  const minute = Math.floor(useNow(60_000).getTime() / 60_000) * 60_000;
   // Keeps polling in the Stock view: an unchanged list is a bodiless 304, and the board is current when staff switch back.
   const { orders, isLoading, error, retry, mutate, updatedAt } = useOrders({
     audience: 'staff',
@@ -69,6 +92,8 @@ export function StaffDashboardPage() {
     error: storeError,
     retry: retryStore,
   } = useStoreByRef(storeSlug, polling.staffBoardMs);
+  const alert = useOrderAlert(orders);
+  const wide = useMediaQuery(LANES_MEDIA);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
 
@@ -106,9 +131,12 @@ export function StaffDashboardPage() {
   const visible = useMemo(
     () =>
       (orders ?? [])
-        .filter((o) => matchesFilter(o.status, filter) || leavingIds.has(o.id))
+        .filter(
+          (o) =>
+            (matchesFilter(o.status, filter) || leavingIds.has(o.id)) && matchesSearch(o, search),
+        )
         .sort(queueOrder),
-    [orders, filter, leavingIds],
+    [orders, filter, leavingIds, search],
   );
 
   function selectFilter(key: StaffFilterKey) {
@@ -142,7 +170,14 @@ export function StaffDashboardPage() {
       return rest;
     });
     try {
-      applyUpdated(await updateOrderStatus(storeId, order.id, status));
+      // The commands, not the status patch: a hand-over without the code check is a MANUAL collect.
+      const command = COMMAND_FOR[status];
+      if (status !== 'COLLECTED' && !command) throw new Error(`No board command for ${status}`);
+      applyUpdated(
+        command
+          ? await commandOrder(storeId, order.id, command)
+          : await collectOrder(storeId, order.id, { method: 'MANUAL' }),
+      );
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Something went wrong.';
       const unreachable = err instanceof ApiError && err.isUnreachable;
@@ -171,6 +206,9 @@ export function StaffDashboardPage() {
   }, []);
 
   const onVerify = useCallback((o: Order) => setVerifying(o), []);
+  const onOpen = useCallback((o: Order) => setOpenId(o.id), []);
+  const opened = openId ? (orders ?? []).find((o) => o.id === openId) : undefined;
+  const shownErrors = visibleActionErrors(actionErrors, updatedAt);
 
   function handleLogout() {
     logout();
@@ -196,6 +234,7 @@ export function StaffDashboardPage() {
         updatedAt={updatedAt}
         offline={error !== null}
         onLogout={handleLogout}
+        sound={alert.supported ? { on: alert.on, onChange: alert.toggle } : undefined}
         pause={
           storeId && (
             <PauseControl
@@ -208,7 +247,11 @@ export function StaffDashboardPage() {
           )
         }
       >
-        <PushAsk variant="staff" className="mt-2" />
+        <PushAsk
+          variant="staff"
+          className="mt-2"
+          enabled={storeFeatures.notifications_push === true}
+        />
         {maySeeStock && (
           <div role="group" aria-label="View" className="flex gap-1 pt-2">
             {(['orders', 'stock'] as const).map((v) => (
@@ -224,7 +267,10 @@ export function StaffDashboardPage() {
             ))}
           </div>
         )}
-        {!stockView && <StaffFilters value={filterKey} counts={counts} onChange={selectFilter} />}
+        {/* The lanes are the filter from tablet width; the chips are the phone's. */}
+        {!stockView && !wide && (
+          <StaffFilters value={filterKey} counts={counts} onChange={selectFilter} />
+        )}
       </StaffHeader>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
@@ -240,16 +286,43 @@ export function StaffDashboardPage() {
             error={error}
             filter={filter}
             pendingIds={pendingIds}
-            actionErrors={visibleActionErrors(actionErrors, updatedAt)}
+            actionErrors={shownErrors}
             freshIds={freshIds}
             leavingIds={leavingIds}
             onRetry={retry}
             onShowAll={() => selectFilter('ALL')}
             onChangeStatus={onChangeStatus}
             onVerify={pickupChecked ? onVerify : undefined}
+            onOpen={onOpen}
+            layout="lanes"
+            search={search}
+            onSearchChange={setSearch}
+            now={minute}
           />
         )}
       </main>
+      {opened && storeId && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface p-4 text-center">
+              <p role="status" className="text-sm font-semibold text-ink">
+                Opening the order…
+              </p>
+            </div>
+          }
+        >
+          <OrderDetailSheet
+            storeId={storeId}
+            order={opened}
+            pending={pendingIds.has(opened.id)}
+            error={shownErrors[opened.id]}
+            offline={error !== null && orders !== null}
+            onChangeStatus={onChangeStatus}
+            onVerify={pickupChecked ? onVerify : undefined}
+            onClose={() => setOpenId(null)}
+          />
+        </Suspense>
+      )}
       {verifying && storeId && (
         <Suspense
           fallback={

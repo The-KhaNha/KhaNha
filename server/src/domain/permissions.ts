@@ -9,6 +9,8 @@ export type StoreAccess = 'OWNER' | StoreRole | 'ADMIN';
 const MATRIX = {
   'orders.view': ['STAFF', 'MANAGER', 'OWNER'],
   'orders.transition': ['STAFF', 'MANAGER', 'OWNER'],
+  // One order's number, on a member's tap, audited (P6.4); never in a list. An operator has no kitchen to call from.
+  'orders.viewCustomerPhone': ['STAFF', 'MANAGER', 'OWNER'],
   // ADMIN pauses a store as support and reads its audit; it has no other store power (CLAUDE.md §2), not even the
   // team: an admin who could invite would make itself STAFF or MANAGER anywhere (/break, P3 close).
   'store.pause': ['STAFF', 'MANAGER', 'OWNER', 'ADMIN'],

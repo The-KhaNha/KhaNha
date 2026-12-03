@@ -157,6 +157,8 @@ export async function mockApi(page: Page): Promise<void> {
       '/api/stores/s1/modifier-groups': { groups: [], itemGroupIds: {} },
       // The manage screen reads its own store and hours at any status (GET /manage, /manage/hours).
       '/api/stores/s1/manage': { store: managed(store), brand: store.brand, missing: [] },
+      // The flags for this store and caller (P6.4): the site-wide ones, unless a spec says otherwise.
+      '/api/stores/s1/features': { features: config.features },
       '/api/stores/s1/hours': hoursAnswer,
       '/api/stores/s1/manage/hours': hoursAnswer,
     };
@@ -303,6 +305,7 @@ export async function signIn(
     total: 240,
     customerName: user.name,
     customerPhone: null,
+    hasPhone: false,
     note: 'Less sugar, please',
     estimatedReadyAt: now,
     holdExpiresAt: null,

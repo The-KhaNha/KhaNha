@@ -72,7 +72,7 @@ options on the menu and, from P3 PR 13b, in orders; turned on per store with `ru
 storeId })`: `enabled`, then the store list, then the role list, then a stable percentage of signed-in users. An
 unknown key is off, so code can ship before its flag's row. Read through `getFlags()` (cached as `feature_flags`,
 invalidated by the flip). A `client_visible` flag also reaches the client through `GET /api/config`'s `features`
-([API.md](API.md#get-config)), as `false` while it has targeting rules. A flag the client cannot read (the table unreachable) is `false` there too, so a client-visible flag must be named so that `false` is the safe value: `menu_v2_enabled`, never `ordering_paused`. Flipped through [`PATCH /api/admin/flags/:key`](API.md#patch-adminflagskey), audited with
+([API.md](API.md#get-config)), as `false` while it has targeting rules. A flag with `rules.storeIds` (`pickup_qr`, `notifications_push`) is read per store through `GET /api/stores/:storeId/features` (P6.4), which the staff board uses ([API.md](API.md)). A flag the client cannot read (the table unreachable) is `false` there too, so a client-visible flag must be named so that `false` is the safe value: `menu_v2_enabled`, never `ordering_paused`. Flipped through [`PATCH /api/admin/flags/:key`](API.md#patch-adminflagskey), audited with
 the admin's name; there is no screen until P7.4.
 
 ## Deployment settings

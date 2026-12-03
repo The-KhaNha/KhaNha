@@ -56,6 +56,7 @@ vi.mock('../features/stock/StockList', () => ({
 }));
 vi.mock('../features/stores/useStores', () => ({
   useStoreByRef: () => ({ store: undefined, mutate: () => {} }),
+  useStoreFeatures: () => ({ pickup_qr: true }),
 }));
 const myBrands = vi.hoisted(() => ({ data: null as unknown, error: null, reload: () => {} }));
 vi.mock('../features/manage/useManage', () => ({ useMyBrands: () => myBrands }));
@@ -108,6 +109,33 @@ describe('StaffDashboardPage clock', () => {
 });
 
 describe('the staff board per store', () => {
+  it('drops the filter chips where the lanes show, and keeps them on a phone', () => {
+    // Only matchMedia is swapped and put back: unstubbing every global would drop the file's own stubs.
+    const original = window.matchMedia;
+    const at = (matches: boolean) => {
+      vi.stubGlobal('matchMedia', () => ({
+        matches,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      signInAt('cafe');
+      return render(
+        <MemoryRouter initialEntries={['/staff/cafe']}>
+          <Routes>
+            <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    };
+    const wide = at(true);
+    expect(screen.getByRole('button', { name: 'Pause orders' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Filter orders' })).toBeNull();
+    wide.unmount();
+    at(false);
+    expect(screen.getByRole('group', { name: 'Filter orders' })).toBeInTheDocument();
+    window.matchMedia = original;
+  });
+
   it('reads the orders of the store in the URL, by its id', () => {
     signInAt('cafe', 'bistro');
     render(

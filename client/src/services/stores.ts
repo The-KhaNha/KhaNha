@@ -3,6 +3,7 @@ import type {
   ScheduleException,
   Store,
   StoreDisplay,
+  StoreFeatures,
   StoreHours,
   StoreScheduleResponse,
   StoreSummary,
@@ -101,4 +102,9 @@ export const fetchStores = () => take('stores', requestStores);
 export async function fetchStoreDisplay(ref: string, signal?: AbortSignal) {
   return (await request<{ display: StoreDisplay }>(path(ref, '/display'), { auth: false, signal }))
     .display;
+}
+
+/** The client-visible flags as evaluated for this store and the signed-in caller (a flag limited to some stores). */
+export async function fetchStoreFeatures(storeId: string) {
+  return (await request<StoreFeatures>(path(storeId, '/features'))).features;
 }

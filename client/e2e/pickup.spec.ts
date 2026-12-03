@@ -20,6 +20,7 @@ const readyOrder: Order = {
   total: 240,
   customerName: 'Anishka',
   customerPhone: '9876543210',
+  hasPhone: false,
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,
@@ -86,6 +87,10 @@ async function staffBoard(page: Page) {
   await signIn(page, 'STAFF', 'READY');
   await page.route('**/api/config', (route) =>
     route.fulfill({ json: { ...config, features: { ...config.features, pickup_qr: true } } }),
+  );
+  // The store-aware reading the board uses (a flag limited to some stores is on for this one).
+  await page.route('**/api/stores/s1/features', (route) =>
+    route.fulfill({ json: { features: { ...config.features, pickup_qr: true } } }),
   );
   const collected: unknown[] = [];
   await page.route('**/api/stores/s1/orders', (route) =>

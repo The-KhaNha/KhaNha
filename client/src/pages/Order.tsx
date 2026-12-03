@@ -12,7 +12,8 @@ import { TimeText } from '../components/TimeText';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
 import { OrderHero } from '../features/orders/OrderHero';
-import { amountLabel, timelineLabel } from '../features/orders/orderStatus';
+import { amountLabel, timelineEntries, timelineLabel } from '../features/orders/orderStatus';
+import { OrderTimeline } from '../features/orders/OrderTimeline';
 import { PickupCard } from '../features/orders/PickupCard';
 import { pickupHeadline } from '../features/orders/pickupRules';
 import { PushAsk } from '../features/notifications/PushAsk';
@@ -112,7 +113,15 @@ export function OrderPage() {
       </Card>
 
       <Card padding="lg">
-        <h3 className="eyebrow text-muted">Items</h3>
+        <h3 className="eyebrow text-muted">Timeline</h3>
+        {/* An order older than the 30 days events are kept has none: the moment it stores itself stands in. */}
+        <div className="mt-3">
+          <OrderTimeline entries={timelineEntries(order)} audience="customer" />
+        </div>
+      </Card>
+
+      <Card padding="lg">
+        <h3 className="eyebrow text-muted">Receipt</h3>
         <ul className="mt-3 divide-y divide-line/70">
           {order.items.map((item) => (
             <li

@@ -15,6 +15,8 @@ interface PushAskProps {
   /** customer: the order page. staff: the board's header, a tighter row. */
   variant?: 'customer' | 'staff';
   className?: string;
+  /** The board's store-aware `notifications_push`; absent, the site-wide flag decides. */
+  enabled?: boolean;
 }
 
 /**
@@ -22,8 +24,8 @@ interface PushAskProps {
  * used on this device and the user has neither accepted, refused nor dismissed it (shouldAsk). "Not now" is
  * remembered per device. On iOS outside the home screen it explains how to add the app instead.
  */
-export function PushAsk({ variant = 'customer', className }: PushAskProps) {
-  const push = usePush();
+export function PushAsk({ variant = 'customer', className, enabled }: PushAskProps) {
+  const push = usePush(enabled);
   const [dismissed, setDismissed] = useState(isDismissed);
   if (!push.checked || !shouldAsk({ ...push, dismissed })) return null;
 

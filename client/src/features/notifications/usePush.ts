@@ -14,12 +14,13 @@ import {
 
 /**
  * Web Push on this device. The worker is registered only inside `subscribe()`, on the user's tap: a visitor who never
- * opts in never installs one. Permission is asked first, after that tap, never on load.
+ * opts in never installs one. Permission is asked first, after that tap, never on load. `pushFlag` is a store-aware
+ * reading of `notifications_push` (the staff board); without it the site-wide flag decides (the customer side).
  */
-export function usePush() {
+export function usePush(pushFlag?: boolean) {
   const config = useConfig();
   const publicKey = config.push?.publicKey ?? null;
-  const enabled = publicKey !== null && config.features.notifications_push === true;
+  const enabled = publicKey !== null && (pushFlag ?? config.features.notifications_push === true);
   const supported = pushSupported();
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(
     supported ? Notification.permission : 'unsupported',

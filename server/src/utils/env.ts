@@ -67,7 +67,7 @@ const envSchema = z
     RATE_LIMIT_PICKUP_VERIFY_MAX: z.coerce.number().int().min(0).default(30),
     /**
      * Derives each order's 6-digit pickup code (P6.2, utils/pickupCode.ts). Unset outside local: pickup codes are off
-     * (no code is shown, and staff hand over by name and phone). Rotating it changes every code on screen.
+     * (no code is shown, and staff hand over by name and token). Rotating it changes every code on screen.
      */
     PICKUP_CODE_SECRET: z
       .string()

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfirmSheet } from './ConfirmSheet';
+import { Sheet } from './Sheet';
 
 function renderSheet(busy: boolean) {
   const onCancel = vi.fn();
@@ -35,5 +36,51 @@ describe('ConfirmSheet', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     fireEvent.click(backdrop);
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('keeps Tab inside the dialog and closes on Android Back', async () => {
+    // The earlier tests' sheets are still taking their history entries back off.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const { onCancel } = renderSheet(false);
+    // jsdom has no layout, so the trap falls back to the dialog itself: focus must not escape to the page.
+    document.body.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('over another sheet: one Escape closes only the top one, and its Tab never hands focus to the one below', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // jsdom has no layout: give every element a box so each trap sees its buttons.
+    const boxes = vi
+      .spyOn(HTMLElement.prototype, 'getClientRects')
+      .mockReturnValue([{}] as unknown as DOMRectList);
+    const onClose = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <Sheet labelledBy="outer" onClose={onClose}>
+        <h2 id="outer">Order</h2>
+        <button type="button">Outer</button>
+        <ConfirmSheet
+          title="Cancel this order?"
+          text="It cannot be undone."
+          confirmLabel="Yes, cancel order"
+          onConfirm={vi.fn()}
+          onCancel={onCancel}
+          busy={false}
+        />
+      </Sheet>,
+    );
+    const stolen = vi.fn();
+    screen.getByRole('button', { name: 'Outer' }).addEventListener('focus', stolen);
+    screen.getByRole('button', { name: 'Keep' }).focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(stolen).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    boxes.mockRestore();
   });
 });

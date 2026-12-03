@@ -851,6 +851,10 @@ sequenceDiagram
   Note over B: The customer's tracking page picks up the change on its next 4 s poll
 ```
 
+### 8.2b The board's commands, the reveal and the timeline (P6.4)
+
+The board calls one command route per move (`POST /api/stores/:storeId/orders/:orderId/start`, `ready`, `cancel`, each through `requireStore('orders.transition')`) next to the status route above; both end in `update_order_status`. A card opens an order detail sheet. The customer's phone stays hidden until staff press reveal: `POST …/reveal-phone` (`requireStore('orders.viewCustomerPhone')`) calls `reveal_customer_phone`, which writes an `order.phone_revealed` audit row in the same transaction and returns the number; the controller logs who asked, never the number ([LOGGING.md](LOGGING.md#how-to-log)). The sheet's timeline is built from the order's `domain_events` rows by `order.service.ts` (the only module allowed to read that table), and `GET /api/orders/:id` returns it too. Shapes and rules: [API.md](API.md), [PERMISSIONS.md](PERMISSIONS.md), [SCHEMA.md](SCHEMA.md).
+
 ### 8.3 Inside `update_order_status`, and two staff pressing at once
 
 ```mermaid
@@ -923,7 +927,7 @@ stateDiagram-v2
   AWAITING_ACCEPTANCE --> CANCELLED: customer, full refund
   PLACED --> PREPARING: staff Start Preparing
   PREPARING --> READY: staff Mark Ready
-  READY --> COLLECTED: staff Hand over (pickup code checked, or by name and phone, P6.2)
+  READY --> COLLECTED: staff Hand over (pickup code checked, or by name and token, P6.2)
   READY --> EXPIRED: system, pickup window over
   EXPIRED --> COLLECTED: staff, collected late
   PLACED --> CANCELLED: staff Cancel (customer by policy, P5), stock restored
