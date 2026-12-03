@@ -35,6 +35,23 @@ const order: Order = {
 };
 
 describe('StaffOrderCard', () => {
+  // The customer pays at the counter (no money is taken online): the card says what to take.
+  it('labels the total "To collect" while a counter payment is due, and "Total" once collected', () => {
+    const { rerender } = render(
+      <StaffOrderCard order={order} pending={false} onChangeStatus={() => {}} />,
+    );
+    expect(screen.getByText('To collect')).toBeInTheDocument();
+    rerender(
+      <StaffOrderCard
+        order={{ ...order, status: 'COLLECTED' }}
+        pending={false}
+        onChangeStatus={() => {}}
+      />,
+    );
+    expect(screen.queryByText('To collect')).not.toBeInTheDocument();
+    expect(screen.getByText('Total')).toBeInTheDocument();
+  });
+
   // A direction override (U+202E) in the name would otherwise reverse the rest of its line.
   it('isolates customer-typed text in <bdi>, and shows no phone number (P6.4)', () => {
     const { container } = render(

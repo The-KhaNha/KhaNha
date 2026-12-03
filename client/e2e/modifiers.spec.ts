@@ -123,7 +123,7 @@ test('a customer orders the item with Extra cheese, and Pay sends the option', a
   await page.goto('/checkout');
   await expect(page.getByText('Extra cheese')).toBeVisible();
   await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
-  await page.getByRole('button', { name: /^Pay / }).click();
+  await page.getByRole('button', { name: /^Place order · / }).click();
   await expect(page.getByText('The store just closed.')).toBeVisible();
   expect(bodies).toEqual([
     expect.objectContaining({

@@ -302,7 +302,7 @@ export const idempotencyKeyReused = (orderId: string, orderNumber: number): AppE
   new AppError(
     409,
     'IDEMPOTENCY_KEY_REUSED',
-    `Your earlier order #${orderNumber} already went through. Pay again to order what is in your cart now.`,
+    `Your earlier order #${orderNumber} already went through. Place the order again to get what is in your cart now.`,
     { orderId, orderNumber },
   );
 

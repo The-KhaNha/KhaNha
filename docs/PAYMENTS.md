@@ -4,7 +4,8 @@ How the API talks to a payment provider (P5.1), and how the platform accounts fo
 P5.6). The plan is [`plans/P5_PAYMENTS.md`](../plans/P5_PAYMENTS.md). Today
 only the fake provider exists. `POST /api/checkout` starts a payment ([Checkout](#checkout)), but nothing confirms one yet
 (PR 08) and the webhook route arrives in PR 10: the old `POST /api/orders` still uses `payment.service.ts`
-([API.md](API.md#post-orders)).
+([API.md](API.md#post-orders)). Until a provider is live, customers pay at the counter and the app says so
+([ARCHITECTURE.md](ARCHITECTURE.md#61-end-to-end), "Paying at the counter").
 
 Code: `server/src/integrations/payments/` (`port.ts`, `fake.ts`, `index.ts`), `server/src/routes/fakeGateway.routes.ts`,
 `server/src/controllers/fakeGateway.controller.ts`, `server/src/schemas/fakeGateway.schema.ts`.
