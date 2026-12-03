@@ -4,6 +4,7 @@ import { ButtonLink } from '../components/Button';
 import { ErrorState } from '../components/ErrorState';
 import { Skeleton } from '../components/Skeleton';
 import { selectUser, useAuthStore } from '../features/auth/authStore';
+import { storeHref } from '../features/manage/manageRules';
 import { ApiError } from '../services/api';
 import { acceptInvite, acceptOwnerInvite } from '../services/manage';
 
@@ -28,7 +29,7 @@ async function acceptAndRoute(
     const brand = await acceptOwnerInvite(token);
     if (!stillTheSameAccount()) return null;
     useAuthStore.getState().addOwnedBrand(brand);
-    return '/manage';
+    return '/staff';
   }
   const membership = await acceptInvite(token);
   if (!stillTheSameAccount()) return null;
@@ -41,8 +42,8 @@ async function acceptAndRoute(
     role: membership.role,
   });
   return membership.role === 'MANAGER'
-    ? `/manage/${membership.store.slug}`
-    : `/staff/${membership.store.slug}`;
+    ? storeHref(membership.store.slug, 'manage')
+    : storeHref(membership.store.slug, 'board');
 }
 
 const COPY: Record<JoinKind, { title: string; next: string; busy: string }> = {

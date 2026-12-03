@@ -136,6 +136,20 @@ test('a wrong code is refused and nothing is collected', async ({ page }) => {
   expect(collected).toEqual([]);
 });
 
+test('a pickup-check chunk that fails to load leaves the board and its tickets on screen', async ({
+  page,
+}) => {
+  await staffBoard(page);
+  await page.route(/VerifyPickup/, (route) => route.abort());
+  await page.getByRole('button', { name: 'Hand over' }).click();
+  const bar = page.getByRole('alert');
+  await expect(bar).toContainText("This didn't load");
+  await expect(page.getByText('A-017')).toBeVisible();
+  await bar.getByRole('button', { name: 'Close' }).click();
+  await expect(bar).toBeHidden();
+  await expect(page.getByText('A-017')).toBeVisible();
+});
+
 test.describe('the counter screen', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 

@@ -54,11 +54,11 @@ describe('homeFor', () => {
     );
     expect(homeFor(user('STAFF'))).toBe('/');
     expect(homeFor({ ...user('CUSTOMER'), memberships: [{ ...cafe, role: 'MANAGER' }] })).toBe(
-      '/manage',
+      '/staff',
     );
     expect(
       homeFor({ ...user('CUSTOMER'), ownedBrands: [{ id: 'b1', name: 'Cafe', slug: 'cafe' }] }),
-    ).toBe('/manage');
+    ).toBe('/staff');
     // A profile saved before ownedBrands and memberships existed.
     expect(homeFor({ role: 'CUSTOMER' } as User)).toBe('/');
   });

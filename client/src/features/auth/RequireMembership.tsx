@@ -23,7 +23,9 @@ export function RequireMembership({ children }: { children: ReactNode }) {
   const allowed =
     !storeSlug ||
     (user?.memberships ?? []).some((m) => m.storeSlug === storeSlug) ||
-    (user?.ownedBrands ?? []).length > 0;
+    (user?.ownedBrands ?? []).length > 0 ||
+    // An admin has no board: the board page sends them on to Manage (support: pause, audit).
+    user?.role === 'ADMIN';
   if (!allowed) return <Navigate to="/" replace />;
   return <>{children}</>;
 }

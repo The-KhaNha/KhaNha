@@ -5,6 +5,7 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { ApiError } from '../../services/api';
+import { storeHref } from './manageRules';
 import { publishStore, unpublishStore } from '../../services/manageStores';
 import type { ManagedStore, PublishMissing } from '../../types/api';
 
@@ -89,7 +90,7 @@ export function GoLive({ store, missing, onChanged }: GoLiveProps) {
           return (
             <li key={key}>
               <Link
-                to={`/manage/${store.slug}/${tab}`}
+                to={storeHref(store.slug, 'manage', tab)}
                 className="flex min-h-11 items-center gap-2 rounded-control px-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <Icon

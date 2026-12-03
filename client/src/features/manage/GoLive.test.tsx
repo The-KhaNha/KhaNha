@@ -27,15 +27,15 @@ describe('GoLive', () => {
     const card = screen.getByRole('region', { name: 'Go live' });
     expect(within(card).getByRole('link', { name: /An address: still needed/ })).toHaveAttribute(
       'href',
-      '/manage/north/profile',
+      '/staff/north/manage/profile',
     );
     expect(within(card).getByRole('link', { name: /Opening hours: done/ })).toHaveAttribute(
       'href',
-      '/manage/north/hours',
+      '/staff/north/manage/hours',
     );
     expect(within(card).getByRole('link', { name: /order: still needed/ })).toHaveAttribute(
       'href',
-      '/manage/north/menu',
+      '/staff/north/manage/menu',
     );
     expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
   });

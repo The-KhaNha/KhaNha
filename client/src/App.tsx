@@ -1,5 +1,5 @@
 import { lazy, useEffect, useMemo, useRef } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { BottomNav } from './components/BottomNav';
 import { CartButton } from './components/CartButton';
 import { PageBoundary } from './components/PageBoundary';
@@ -8,6 +8,7 @@ import { useAuthStore } from './features/auth/authStore';
 import { RequireAuth } from './features/auth/RequireAuth';
 import { RequireMembership } from './features/auth/RequireMembership';
 import { RequireRole } from './features/auth/RequireRole';
+import { storeHref } from './features/manage/manageRules';
 import { MenuRedirect } from './features/stores/MenuRedirect';
 import { CartBar } from './features/cart/CartBar';
 import { selectCount, useCartStore } from './features/cart/cartStore';
@@ -42,7 +43,6 @@ const NotificationsPage = lazy(() =>
   import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })),
 );
 const AdminPage = lazy(() => import('./pages/Admin').then((m) => ({ default: m.AdminPage })));
-const ManagePage = lazy(() => import('./pages/Manage').then((m) => ({ default: m.ManagePage })));
 const JoinPage = lazy(() => import('./pages/Join').then((m) => ({ default: m.JoinPage })));
 const ManageStorePage = lazy(() =>
   import('./pages/ManageStore').then((m) => ({ default: m.ManageStorePage })),
@@ -53,8 +53,15 @@ const StaffDashboardPage = lazy(() =>
   import('./pages/StaffDashboard').then((m) => ({ default: m.StaffDashboardPage })),
 );
 const StaffStoresPage = lazy(() =>
-  import('./pages/StaffDashboard').then((m) => ({ default: m.StaffStoresPage })),
+  import('./pages/Manage').then((m) => ({ default: m.StaffStoresPage })),
 );
+
+/** An old `/manage/:storeSlug/<tab>` bookmark: the same tab under the staff shell, query and fragment kept. */
+function ManageRedirect() {
+  const { storeSlug = '', '*': tail = '' } = useParams();
+  const { search, hash } = useLocation();
+  return <Navigate to={storeHref(storeSlug, 'manage', tail) + search + hash} replace />;
+}
 
 const WIDTH_CLASS = { default: 'max-w-md md:max-w-lg', wide: 'max-w-md md:max-w-2xl' } as const;
 
@@ -174,21 +181,15 @@ function AppShell() {
               }
             />
             <Route
-              path="/manage"
-              element={
-                <RequireAuth>
-                  <ManagePage />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/manage/:storeSlug/*"
+              path="/staff/:storeSlug/manage/*"
               element={
                 <RequireAuth>
                   <ManageStorePage />
                 </RequireAuth>
               }
             />
+            <Route path="/manage" element={<Navigate to="/staff" replace />} />
+            <Route path="/manage/:storeSlug/*" element={<ManageRedirect />} />
             <Route
               path="/admin"
               element={

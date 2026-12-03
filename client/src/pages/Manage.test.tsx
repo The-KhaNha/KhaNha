@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -115,8 +115,9 @@ vi.mock('../lib/useResource', async (actual) => ({
   ...(await actual<typeof import('../lib/useResource')>()),
   dropPersisted: dropped,
 }));
-const { ManagePage } = await import('./Manage');
+const { StaffStoresPage } = await import('./Manage');
 const { ManageStorePage } = await import('./ManageStore');
+const { StaffShellNav } = await import('../features/manage/StaffShellNav');
 const { RequireAuth } = await import('../features/auth/RequireAuth');
 
 const renderAt = (path: string) =>
@@ -124,21 +125,22 @@ const renderAt = (path: string) =>
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route
-          path="/manage"
+          path="/staff"
           element={
             <RequireAuth>
-              <ManagePage />
+              <StaffStoresPage />
             </RequireAuth>
           }
         />
         <Route
-          path="/manage/:storeSlug/*"
+          path="/staff/:storeSlug/manage/*"
           element={
             <RequireAuth>
               <ManageStorePage />
             </RequireAuth>
           }
         />
+        <Route path="/staff/:storeSlug" element={<p>Board page</p>} />
         <Route path="/login" element={<p>Sign in page</p>} />
       </Routes>
     </MemoryRouter>,
@@ -159,10 +161,10 @@ beforeEach(() => {
 });
 const owner = () => user({ ownedBrands: [brand] });
 
-describe('/manage picker', () => {
+describe('/staff selector', () => {
   it('sends a signed-out visitor to sign in', () => {
     state.token = null;
-    renderAt('/manage');
+    renderAt('/staff');
     expect(screen.getByText('Sign in page')).toBeInTheDocument();
   });
 
@@ -171,7 +173,7 @@ describe('/manage picker', () => {
     state.stores = [summary('a'), summary('b')];
     state.storesError = { message: 'offline', isUnreachable: true };
     state.updatedAt = null;
-    renderAt('/manage');
+    renderAt('/staff');
     expect(screen.getByText('Showing saved stores')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Store a/ })).toBeInTheDocument();
   });
@@ -186,12 +188,12 @@ describe('/manage picker', () => {
       },
     ];
     state.stores = [summary('a'), summary('c', 'b2')];
-    renderAt('/manage');
+    renderAt('/staff');
     const links = screen.getAllByRole('link');
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
-      '/manage/t',
-      '/manage/a',
-      '/manage/d',
+      '/staff/t/manage',
+      '/staff/a',
+      '/staff/d',
     ]);
     expect(links[0]).toHaveTextContent('Brand template');
     expect(links[2]).toHaveTextContent('Draft: not public yet');
@@ -202,49 +204,64 @@ describe('/manage picker', () => {
   it("says why when the owner's brands fail to load, with a retry", () => {
     state.user = owner();
     state.brandsError = { message: 'Server down', isUnreachable: false };
-    renderAt('/manage');
+    renderAt('/staff');
     expect(screen.getByText('Server down')).toBeInTheDocument();
   });
 
-  it('goes straight to the one store a manager manages, ignoring a STAFF membership', () => {
+  it('goes straight to the board of the one store a person works at', () => {
+    state.user = user({
+      memberships: [{ storeId: 'a', storeSlug: 'a', storeName: 'A', role: 'MANAGER' }],
+    });
+    renderAt('/staff');
+    expect(screen.getByText('Board page')).toBeInTheDocument();
+  });
+
+  it('lists a manager and a staff memberships together, each with its role', () => {
     state.user = user({
       memberships: [
         { storeId: 'a', storeSlug: 'a', storeName: 'A', role: 'MANAGER' },
         { storeId: 'b', storeSlug: 'b', storeName: 'B', role: 'STAFF' },
       ],
     });
-    manage('a');
-    renderAt('/manage');
-    expect(screen.getByRole('heading', { name: 'Store a' })).toBeInTheDocument();
+    renderAt('/staff');
+    const links = screen.getAllByRole('link');
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/staff/a', '/staff/b']);
+    expect(links[0]).toHaveTextContent('Manager');
+    expect(links[1]).toHaveTextContent('Staff');
   });
 
-  it('says so when the account manages nothing', () => {
-    state.user = user({
-      memberships: [{ storeId: 'a', storeSlug: 'a', storeName: 'A', role: 'STAFF' }],
-    });
-    state.stores = [summary('a')];
-    renderAt('/manage');
-    expect(screen.getByText('No stores to manage')).toBeInTheDocument();
+  it("groups an admin's public stores under their brand", () => {
+    state.user = user({ role: 'ADMIN' });
+    state.stores = [summary('a'), summary('b', 'b2')];
+    renderAt('/staff');
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    expect(screen.getByRole('region', { name: 'B' })).toBeInTheDocument();
+  });
+
+  it('says so when the account is on no team', () => {
+    state.user = user({});
+    renderAt('/staff');
+    expect(screen.getByText("You are not on a store's team.")).toBeInTheDocument();
   });
 
   it('shows an admin every active store', () => {
     state.user = user({ role: 'ADMIN' });
     state.stores = [summary('a'), summary('b', 'b2')];
-    renderAt('/manage');
+    renderAt('/staff');
     expect(screen.getAllByRole('link')).toHaveLength(2);
   });
 });
 
-describe('/manage/:storeSlug shell', () => {
+describe('/staff/:storeSlug/manage shell', () => {
   it('shows the tabs as links, Hours first', () => {
     state.user = user({
       memberships: [{ storeId: 'a', storeSlug: 'a', storeName: 'A', role: 'MANAGER' }],
     });
     manage('a');
-    renderAt('/manage/a');
+    renderAt('/staff/a/manage');
     const nav = screen.getByRole('navigation', { name: 'Manage' });
     for (const tab of ['hours', 'settings', 'team'])
-      expect(nav.querySelector(`a[href="/manage/a/${tab}"]`)).not.toBeNull();
+      expect(nav.querySelector(`a[href="/staff/a/manage/${tab}"]`)).not.toBeNull();
     expect(screen.getByLabelText('Loading the hours')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Hours' })).toHaveAttribute('aria-current', 'page');
   });
@@ -254,7 +271,7 @@ describe('/manage/:storeSlug shell', () => {
     state.brands = [{ ...brand, template: null, stores: [managedStore('a')] }];
     manage('a');
     state.managedError = { status: 0, message: 'offline', isUnreachable: true };
-    renderAt('/manage/a');
+    renderAt('/staff/a/manage');
     expect(screen.getByText('Showing the saved store')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Manage' })).toBeInTheDocument();
   });
@@ -264,7 +281,7 @@ describe('/manage/:storeSlug shell', () => {
       memberships: [{ storeId: 'a', storeSlug: 'a', storeName: 'A', role: 'STAFF' }],
     });
     state.store = summary('a') as unknown as Store;
-    renderAt('/manage/a/hours');
+    renderAt('/staff/a/manage/hours');
     expect(screen.getByText('Page not found')).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Manage' })).toBeNull();
   });
@@ -272,17 +289,17 @@ describe('/manage/:storeSlug shell', () => {
   it('offers an admin neither the settings nor the team tab (it holds no team power)', () => {
     state.user = user({ role: 'ADMIN' });
     state.store = summary('a') as unknown as Store;
-    renderAt('/manage/a/hours');
+    renderAt('/staff/a/manage/hours');
     const nav = screen.getByRole('navigation', { name: 'Manage' });
-    expect(nav.querySelector('a[href="/manage/a/team"]')).toBeNull();
-    expect(nav.querySelector('a[href="/manage/a/settings"]')).toBeNull();
-    expect(nav.querySelector('a[href="/manage/a/hours"]')).not.toBeNull();
+    expect(nav.querySelector('a[href="/staff/a/manage/team"]')).toBeNull();
+    expect(nav.querySelector('a[href="/staff/a/manage/settings"]')).toBeNull();
+    expect(nav.querySelector('a[href="/staff/a/manage/hours"]')).not.toBeNull();
   });
 
   it('is not found when the store does not exist', () => {
     state.user = user({ role: 'ADMIN' });
     state.storeError = { status: 404, message: 'Not found', isUnreachable: false };
-    renderAt('/manage/zzz');
+    renderAt('/staff/zzz/manage');
     expect(screen.getByText('Page not found')).toBeInTheDocument();
   });
 
@@ -292,10 +309,10 @@ describe('/manage/:storeSlug shell', () => {
       { ...brand, template: managedStore('t', { isTemplate: true, status: 'DRAFT' }), stores: [] },
     ];
     state.stores = [];
-    renderAt('/manage');
+    renderAt('/staff');
     expect(screen.getByRole('link', { name: /Brand template/ })).toHaveAttribute(
       'href',
-      '/manage/t',
+      '/staff/t/manage',
     );
     expect(screen.getByText(/No branches yet/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open a branch' })).toBeInTheDocument();
@@ -307,7 +324,7 @@ describe('/manage/:storeSlug shell', () => {
       { ...brand, template: managedStore('t', { isTemplate: true, status: 'DRAFT' }), stores: [] },
     ];
     manage('t', { isTemplate: true, status: 'DRAFT' }, ['address', 'hours']);
-    renderAt('/manage/t/profile');
+    renderAt('/staff/t/manage/profile');
     const nav = screen.getByRole('navigation', { name: 'Manage' });
     expect([...nav.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
       'Menu',
@@ -322,13 +339,13 @@ describe('/manage/:storeSlug shell', () => {
     state.user = owner();
     state.brands = [{ ...brand, template: null, stores: [managedStore('d', { status: 'DRAFT' })] }];
     manage('d', { status: 'DRAFT' }, ['hours']);
-    const { unmount } = renderAt('/manage/d/profile');
+    const { unmount } = renderAt('/staff/d/manage/profile');
     expect(screen.getByRole('region', { name: 'Go live' })).toBeInTheDocument();
     unmount();
     state.user = user({
       memberships: [{ storeId: 'd', storeSlug: 'd', storeName: 'D', role: 'MANAGER' }],
     });
-    renderAt('/manage/d/profile');
+    renderAt('/staff/d/manage/profile');
     expect(screen.getByRole('heading', { name: 'Store d' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Go live' })).toBeNull();
   });
@@ -338,8 +355,92 @@ describe('/manage/:storeSlug shell', () => {
     state.user = owner();
     state.brands = [{ ...brand, template: null, stores: [managedStore('d', { status: 'DRAFT' })] }];
     manage('d', { status: 'DRAFT' }, []);
-    renderAt('/manage/d/hours');
+    renderAt('/staff/d/manage/hours');
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     await waitFor(() => expect(dropped).toHaveBeenCalledWith('store:d'));
+  });
+});
+
+describe('StaffShellNav', () => {
+  const at = (slug: string, active: 'board' | 'manage' = 'board') =>
+    render(
+      <MemoryRouter initialEntries={['/staff/' + slug]}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffShellNav slug={slug} active={active} />} />
+          <Route path="/staff/:storeSlug/manage" element={<p>Manage page of a store</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  const member = (slug: string, role: 'MANAGER' | 'STAFF') => ({
+    storeId: slug,
+    storeSlug: slug,
+    storeName: slug.toUpperCase(),
+    role,
+  });
+
+  it('a STAFF member with one store sees no selector and no tab bar', () => {
+    state.user = user({ memberships: [member('a', 'STAFF')] });
+    const { container } = at('a');
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('a MANAGER member sees Board and Manage', () => {
+    state.user = user({ memberships: [member('a', 'MANAGER')] });
+    at('a');
+    const nav = screen.getByRole('navigation', { name: 'Staff' });
+    expect(within(nav).getByRole('link', { name: 'Board' })).toHaveAttribute('href', '/staff/a');
+    expect(within(nav).getByRole('link', { name: 'Manage' })).toHaveAttribute(
+      'href',
+      '/staff/a/manage',
+    );
+    expect(screen.queryByRole('combobox', { name: 'Restaurant' })).toBeNull();
+  });
+
+  it('the owner sees both on a branch and Manage alone on the brand template', () => {
+    state.user = owner();
+    state.brands = [
+      {
+        ...brand,
+        template: managedStore('t', { isTemplate: true, status: 'DRAFT' }),
+        stores: [managedStore('a')],
+      },
+    ];
+    const first = at('a');
+    expect(screen.getAllByRole('link').map((l) => l.textContent)).toEqual(['Board', 'Manage']);
+    first.unmount();
+    at('t');
+    expect(screen.queryByRole('link', { name: 'Board' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Restaurant' })).toHaveValue('t');
+  });
+
+  it('an admin with no role at the store is offered no Board', () => {
+    state.user = user({ role: 'ADMIN' });
+    state.stores = [summary('a')];
+    at('a');
+    expect(screen.queryByRole('link', { name: 'Board' })).toBeNull();
+  });
+
+  it('with several stores a selector lists them by brand and switches the store', () => {
+    state.user = owner();
+    state.brands = [{ ...brand, template: null, stores: [managedStore('a'), managedStore('b')] }];
+    at('a');
+    const select = screen.getByRole('combobox', { name: 'Restaurant' });
+    expect(select).toHaveValue('a');
+    expect(within(screen.getByRole('group', { name: 'Brew' })).getAllByRole('option')).toHaveLength(
+      2,
+    );
+    fireEvent.change(select, { target: { value: 'b' } });
+    expect(screen.queryByText('Manage page of a store')).toBeNull();
+  });
+
+  it('a profile saved without memberships still renders the empty list, with a way out', () => {
+    state.user = user({ memberships: undefined as never });
+    render(
+      <MemoryRouter initialEntries={['/staff']}>
+        <StaffStoresPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("You are not on a store's team.")).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Browse stores' })).toHaveAttribute('href', '/');
   });
 });

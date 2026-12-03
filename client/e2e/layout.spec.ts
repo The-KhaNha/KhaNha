@@ -206,9 +206,11 @@ const LAYOUT_ROUTES: {
   { path: '/staff/cafe', role: 'STAFF' },
   // An account on no store's team: the switcher's empty state.
   { path: '/staff', role: 'CUSTOMER' },
+  // A manager's board carries the shell's Board | Manage tabs under the header.
+  { path: '/staff/cafe', role: 'CUSTOMER', account: manager },
   // The stock screen of a manager: the staff switch, a row with a count and a low one.
   {
-    path: '/manage/cafe/stock',
+    path: '/staff/cafe/manage/stock',
     role: 'CUSTOMER',
     account: {
       memberships: [
@@ -217,9 +219,9 @@ const LAYOUT_ROUTES: {
     },
   },
   // The hours editor of a manager, with a day that has hours (its Add and Copy row).
-  { path: '/manage/cafe/hours', role: 'CUSTOMER', account: manager },
+  { path: '/staff/cafe/manage/hours', role: 'CUSTOMER', account: manager },
   // The menu editor of a manager: each row's name, move buttons and switch, and the Choices heading's Add choice.
-  { path: '/manage/cafe/menu', role: 'CUSTOMER', account: manager },
+  { path: '/staff/cafe/manage/menu', role: 'CUSTOMER', account: manager },
 ];
 
 /**

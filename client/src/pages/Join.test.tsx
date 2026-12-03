@@ -24,7 +24,7 @@ async function renderJoin() {
     <MemoryRouter initialEntries={['/join']}>
       <Routes>
         <Route path="/join" element={<JoinPage />} />
-        <Route path="/manage/:slug" element={<p>manage page</p>} />
+        <Route path="/staff/:slug/manage" element={<p>manage page</p>} />
         <Route path="/staff/:slug" element={<p>staff page</p>} />
       </Routes>
     </MemoryRouter>,
@@ -37,7 +37,7 @@ async function renderOwnerJoin() {
     <MemoryRouter initialEntries={['/join/owner']}>
       <Routes>
         <Route path="/join/owner" element={<JoinPage kind="owner" />} />
-        <Route path="/manage" element={<p>manage list</p>} />
+        <Route path="/staff" element={<p>manage list</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -48,7 +48,7 @@ describe('/join/owner (P7.4a)', () => {
     window.history.replaceState(null, '', '/join/owner#own456');
   });
 
-  it('accepts through the owner endpoint, records the brand and lands on /manage', async () => {
+  it('accepts through the owner endpoint, records the brand and lands on /staff', async () => {
     state.user = { id: 'u' };
     const brand = { id: 'b', name: 'Waffles', slug: 'waffles' };
     acceptOwner.mockImplementation(async () => {
