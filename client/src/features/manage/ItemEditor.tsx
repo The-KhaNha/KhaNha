@@ -31,7 +31,7 @@ interface ItemEditorProps {
   groupIds?: string[];
 }
 
-const { nameMax, descriptionMax, categoryMax } = VALIDATION.menuItem;
+const { nameMax, descriptionMax, categoryMax, prepOffsetMax } = VALIDATION.menuItem;
 
 const DIETS: { value: Diet | null; label: string }[] = [
   { value: null, label: 'Not marked' },
@@ -43,6 +43,10 @@ const DIETS: { value: Diet | null; label: string }[] = [
 /** Whole rupees only, as the API wants; null for anything else so the form says so before the round-trip. */
 const parsePrice = (text: string): number | null =>
   /^\d+$/.test(text.trim()) ? Number(text) : null;
+
+/** The extra minutes: a whole number 0-prepOffsetMax, or null so the form says so before the round-trip. */
+const parseOffset = (text: string): number | null =>
+  /^\d+$/.test(text.trim()) && Number(text) <= prepOffsetMax ? Number(text) : null;
 
 const PHOTO_STEPS: Partial<Record<PhotoUploadStatus, string>> = {
   preparing: 'Preparing the photo…',
@@ -77,6 +81,7 @@ export function ItemEditor({
     category: item?.category ?? '',
     diet: item?.diet ?? null,
     isPopular: item?.isPopular ?? false,
+    prepOffset: String(item?.prepOffsetMinutes ?? 0),
   });
   const [busy, setBusy] = useState(false);
   const [chosenGroups, setChosenGroups] = useState<string[]>(groupIds);
@@ -141,6 +146,9 @@ export function ItemEditor({
     event.preventDefault();
     const price = parsePrice(form.price);
     if (price === null) return setFieldErrors({ price: 'Enter the price in whole rupees.' });
+    const prepOffsetMinutes = parseOffset(form.prepOffset);
+    if (prepOffsetMinutes === null)
+      return setFieldErrors({ prepOffset: `Enter a whole number from 0 to ${prepOffsetMax}.` });
     setBusy(true);
     setFieldErrors({});
     setFormError(null);
@@ -157,6 +165,7 @@ export function ItemEditor({
           category: form.category.trim(),
           diet: form.diet,
           isPopular: form.isPopular,
+          prepOffsetMinutes,
           ...(photo.uploadId
             ? { imageUploadId: photo.uploadId }
             : photoRemoved
@@ -306,6 +315,15 @@ export function ItemEditor({
             maxLength={categoryMax}
             error={fieldErrors.category}
             onChange={(e) => set('category', e.target.value)}
+          />
+          <Input
+            label="Takes longer by (min)"
+            hint="Added to the wait for orders with this item"
+            hintPlacement="below"
+            inputMode="numeric"
+            value={form.prepOffset}
+            error={fieldErrors.prepOffset}
+            onChange={(e) => set('prepOffset', e.target.value)}
           />
           <datalist id={listId}>
             {categories.map((c) => (

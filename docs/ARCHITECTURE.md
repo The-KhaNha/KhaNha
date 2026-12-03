@@ -384,7 +384,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
   Nav["Navigate to a route"] --> Which{"Route"}
-  Which -->|"/ , /menu, /cart, /profile, /login, /register"| Open["Render (public)"]
+  Which -->|"/ , /s/:storeSlug, /s/:storeSlug/menu, /cart, /profile, /login, /register"| Open["Render (public)"]
   Which -->|"/checkout, /orders, /orders/:id, /orders/:id/success"| RA{"RequireAuth:<br/>token in authStore?"}
   RA -->|"no"| ToLogin["Redirect /login?next=current path"]
   RA -->|"yes"| Render["Render page<br/>(API still verifies the token)"]
@@ -570,7 +570,7 @@ sequenceDiagram
   Svc->>Svc: totalPaise = Σ price_paise × quantity (prices from the database)
   Svc->>Pay: simulatePayment(totalPaise)
   Pay-->>Svc: PAID
-  Svc->>DB: rpc place_order(user, store, name, PAID, lines + charged unit_price_paise, phone, note), one transaction (6.2)
+  Svc->>DB: rpc place_order(user, store, name, PAID, lines + charged unit_price_paise, phone, note, promised minutes from the cart's ETA), one transaction (6.2)
   alt not enough stock
     DB-->>Svc: raise INSUFFICIENT_STOCK { menuItemId, name, available }
     Svc-->>CO: 400 INSUFFICIENT_STOCK "Only 1 Cheese Toast left..." or "... just sold out."
@@ -581,7 +581,7 @@ sequenceDiagram
     DB-->>Svc: order id
     Svc->>DB: select order + order_items by line_number (store name and photos are order-time snapshots, no joins)
     Svc-->>API: order row
-    API-->>CO: 201 { order } (order number, PAID, PLACED, estimatedReadyAt = created + 15 min)
+    API-->>CO: 201 { order } (order number, PAID, PLACED, estimatedReadyAt = created + the cart's promised wait, domain/eta.ts)
     CO->>CO: flushSync: show green Paid state + receipt
     CO->>Cart: clear()
     CO->>CO: wait 500 ms
@@ -611,7 +611,7 @@ flowchart TD
   Avail -->|"no: switched off after the API's check"| RaiseOff["RAISE 'ITEM_UNAVAILABLE'<br/>detail = { menuItemId, name, available: 0 }<br/>→ whole transaction rolled back"]
   Avail -->|"yes"| Same{"Every line sent a unit_price_paise<br/>equal to that price_paise?"}
   Same -->|"no, or one missing"| RaisePrice["RAISE 'PRICE_CHANGED'<br/>detail = { menuItemId, name, price }<br/>→ whole transaction rolled back"]
-  Same -->|"yes"| InsOrder["INSERT orders: store_name snapshot,<br/>total_paise = Σ price_paise × quantity,<br/>status PLACED, payment status,<br/>estimated_ready_at = now() + store.prep_time_max_minutes,<br/>order_number from identity (starts at 1001)"]
+  Same -->|"yes"| InsOrder["INSERT orders: store_name snapshot,<br/>total_paise = Σ price_paise × quantity,<br/>status PLACED, payment status,<br/>estimated_ready_at = now() + p_promised_minutes<br/>(null: store.prep_time_max_minutes),<br/>order_number from identity (starts at 1001)"]
   InsOrder --> InsItems["INSERT order_items with line_number = cart position,<br/>snapshot name + unit_price_paise + image_url + category,<br/>line_total_paise"]
   InsItems --> Ret(["RETURN order id"])
 ```
@@ -826,9 +826,8 @@ sequenceDiagram
 
   S->>B: Start Preparing / Mark Ready / Mark Collected / Cancel order
   B->>B: mark card pending, clear its old error
-  B->>API: PATCH /api/stores/:storeId/orders/:orderId/status { status }
+  B->>API: POST /api/stores/:storeId/orders/:orderId/start | ready | cancel | collect
   API->>API: requireAuth → requireStore('orders.transition') (not a member: 404)
-  API->>API: validate: status is one of the 10 enum values (else 400)
   API->>Svc: updateOrderStatus(id, next, storeId)
   Svc->>Svc: id must be a UUID and the order of :storeId (else 404)
   Svc->>Svc: from = every status whose ALLOWED_TRANSITIONS (the staff moves of ORDER_MACHINE) include next
@@ -850,6 +849,10 @@ sequenceDiagram
   end
   Note over B: The customer's tracking page picks up the change on its next 4 s poll
 ```
+
+### 8.2b The board's commands, the reveal and the timeline (P6.4)
+
+The board calls one command route per move (`POST /api/stores/:storeId/orders/:orderId/start`, `ready`, `cancel`, each through `requireStore('orders.transition')`), and `collect` for the hand-over; they are the only way an order moves (P6 PR 5 retired `PATCH …/status` and `customerPhone` in order payloads). Each ends in `update_order_status` (`collect_order` for `collect`). A card opens an order detail sheet. The customer's phone stays hidden until staff press reveal: `POST …/reveal-phone` (`requireStore('orders.viewCustomerPhone')`) calls `reveal_customer_phone`, which writes an `order.phone_revealed` audit row in the same transaction and returns the number; the controller logs who asked, never the number ([LOGGING.md](LOGGING.md#how-to-log)). The sheet's timeline is built from the order's `domain_events` rows by `order.service.ts` (the only module allowed to read that table), and `GET /api/orders/:id` returns it too. Shapes and rules: [API.md](API.md), [PERMISSIONS.md](PERMISSIONS.md), [SCHEMA.md](SCHEMA.md).
 
 ### 8.3 Inside `update_order_status`, and two staff pressing at once
 
@@ -923,7 +926,7 @@ stateDiagram-v2
   AWAITING_ACCEPTANCE --> CANCELLED: customer, full refund
   PLACED --> PREPARING: staff Start Preparing
   PREPARING --> READY: staff Mark Ready
-  READY --> COLLECTED: staff Mark Collected (customer picked up)
+  READY --> COLLECTED: staff Hand over (pickup code checked, or by name and token, P6.2)
   READY --> EXPIRED: system, pickup window over
   EXPIRED --> COLLECTED: staff, collected late
   PLACED --> CANCELLED: staff Cancel (customer by policy, P5), stock restored
@@ -952,6 +955,41 @@ stateDiagram-v2
 
 ---
 
+### 8.6 Notifications
+
+Decision (P6 PR 3). **Context:** an order change must tell the right people, once, even when the queue delivers twice
+and a phone is offline. **Decision:** the worker turns the event into rows and pushes, not the request that made the
+change, and `create_notification` writes the row and queues every push in one transaction; each push is re-checked
+before it is sent. **Consequences:** a slow or dead push service never slows an order; a stale push (over 10 minutes) is
+dropped rather than shown late; push stays off until VAPID keys exist and the `notifications_push` flag is on. Rules,
+statuses and retry policy: [JOBS.md](JOBS.md#notifications).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Ev as emit_event (order.placed, order.ready, order.cancelled)
+  participant W as Worker (notifyHandler)
+  participant NS as notification.service
+  participant CN as create_notification
+  participant PS as push.service
+  participant WP as integrations/push (webpush)
+  participant Dev as Browser push service
+  participant SW as Service worker (sw.js)
+
+  Ev->>W: queue_read q_notifications (order.*)
+  W->>NS: notifyOrderEvent(event)
+  NS->>NS: domain/notifications: templates, stale and overtaken checks
+  NS->>CN: rpc create_notification (per recipient)
+  CN->>CN: INSERT notifications (unique event_id, user_id)
+  CN->>CN: pgmq.send push.send per live push_subscriptions row
+  W->>PS: sendPush(notificationId, subscriptionId)
+  PS->>PS: re-check ownership, flag, keys, staleness, order status
+  PS->>WP: send (VAPID, Topic = id without hyphens)
+  WP->>Dev: HTTPS POST to the allowlisted endpoint
+  Dev-->>WP: 201, or 404 and 410 (revoke), or 429 and 5xx (retry)
+  Dev->>SW: push event, shows the notification
+```
+
 ## 9. Server request pipeline and error handling
 
 Code: [server/src/app.ts](../server/src/app.ts), [server/src/routes/](../server/src/routes/), [server/src/middleware/](../server/src/middleware/), [server/src/utils/serializers.ts](../server/src/utils/serializers.ts). [server/src/server.ts](../server/src/server.ts) only calls `createApp()` from `app.ts`, listens on `PORT`, and on `SIGINT`/`SIGTERM` closes the server and flushes the logger (`utils/shutdown.ts`, shared with the worker). Module-by-module detail is in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md).
@@ -973,7 +1011,7 @@ flowchart TD
   AuthO -->|"POST /"| ValC["validate(createOrderSchema)"] --> CCtl["createOrder"]
   AuthO -->|"GET /"| ValQ["validate(listOrdersQuerySchema, query)"] --> LCtl["listOrders"]
   AuthO -->|"GET /:id"| GCtl["getOrder"]
-  Router -->|"PATCH /stores/:storeId/orders/:orderId/status"| Staff["requireAuth → requireStore('orders.transition')"] --> ValS["validate(updateOrderStatusSchema)"] --> UCtl["updateStoreOrderStatus"]
+  Router -->|"POST /stores/:storeId/orders/:orderId/start · ready · cancel"| Staff["requireAuth → requireStore('orders.transition')"] --> UCtl["startStoreOrder · readyStoreOrder · cancelStoreOrder"]
   Public --> Svc["services → supabaseAdmin (PostgREST / rpc) → Postgres"]
   RegCtl --> Svc
   MeCtl --> Svc
@@ -1086,7 +1124,8 @@ erDiagram
     text image_url
     boolean is_open
     int prep_time_min_minutes
-    int prep_time_max_minutes "drives estimated_ready_at"
+    int prep_time_max_minutes "fallback for estimated_ready_at"
+    int eta_base_minutes "with five more eta_* settings: the wait, domain/eta.ts"
     boolean is_template
   }
   MENU_ITEMS {

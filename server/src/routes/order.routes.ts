@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { abandonCheckout } from '../controllers/checkout.controller';
 import * as orders from '../controllers/order.controller';
 import { requireAuth } from '../middleware/auth';
 import { writeLimiter } from '../middleware/rateLimit';
@@ -12,3 +13,4 @@ orderRouter.use(requireAuth);
 orderRouter.post('/', writeLimiter, validate(createOrderSchema), orders.createOrder);
 orderRouter.get('/', validate(listOrdersQuerySchema, 'query'), orders.listOrders);
 orderRouter.get('/:id', orders.getOrder);
+orderRouter.post('/:id/abandon', writeLimiter, abandonCheckout);

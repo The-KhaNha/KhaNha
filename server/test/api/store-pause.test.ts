@@ -137,6 +137,8 @@ describe('pause and resume', () => {
     const paused = await pause({ minutes: 30, reason: 'Restocking' });
     expect(paused.status).toBe(200);
     expect(paused.body.store).toMatchObject({ openState: 'PAUSED', isOpen: false });
+    // Customers read the staff's words on the store page (P6 follow-up), with the pause's end.
+    expect(paused.body.store.openLabel).toMatch(/^Restocking · back /);
     const sentAt = new Date();
     const refused = await order();
     const answeredAt = new Date();
@@ -271,6 +273,16 @@ describe('pause and resume', () => {
     [{ reason: 'x'.repeat(121) }],
   ])('%j → 400', async (body) => {
     expect((await pause(body)).status).toBe(400);
+  });
+
+  it('a reason over the limit is VALIDATION_ERROR; one at the limit is kept', async () => {
+    const over = await pause({ reason: 'x'.repeat(121) });
+    expect(over.status).toBe(400);
+    expect(over.body.error.code).toBe('VALIDATION_ERROR');
+    const at = await pause({ reason: 'x'.repeat(120) });
+    expect(at.status).toBe(200);
+    expect(at.body.store.openLabel).toContain('x'.repeat(120));
+    await resume();
   });
 });
 

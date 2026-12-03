@@ -1,0 +1,261 @@
+import { paymentGateway } from '../integrations/payments';
+import type { CheckoutSession, PaymentGateway } from '../integrations/payments/port';
+import type { CreateCheckoutInput, CreateOrderInput } from '../schemas/order.schema';
+import type { CheckoutQuoteDto } from '../types/api';
+import { paiseToRupees } from '../utils/money';
+import type { AuthUser, RequestContext } from '../types/auth';
+import { env } from '../utils/env';
+import {
+  AppError,
+  checkoutExpired,
+  idempotencyKeyReused,
+  notFound,
+  paymentUnavailable,
+  policyChanged,
+} from '../utils/errors';
+import { isUuid } from '../utils/ids';
+import { selectOrders, type OrderWithDetails } from '../utils/serializers';
+import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
+import { invalidateMenus } from './menu.service';
+import {
+  cartEta,
+  matchesRequest,
+  placementError,
+  priceOrder,
+  readOrderInputs,
+} from './order.service';
+import { storePolicy } from './policy.service';
+import { getStore } from './store.service';
+
+/** A checkout: its order, and where its customer pays (null when the order no longer waits for payment). */
+interface Checkout {
+  order: OrderWithDetails;
+  payment: { provider: string; session: CheckoutSession; expiresAt: string } | null;
+  /** The same key answered again (a retried request): the same checkout, a session for it again. */
+  replayed: boolean;
+}
+
+/**
+ * The checks and prices placing this cart would apply (store open, items on the menu, options, a price the customer
+ * saw), with this cart's wait and the policy now. Takes no stock and writes nothing: stock is only settled when the
+ * order is placed. An idempotency key is ignored (a quote is never a replay).
+ */
+export async function quoteCheckout(
+  user: AuthUser,
+  input: CreateOrderInput,
+): Promise<CheckoutQuoteDto> {
+  // No key (a quote is never a replay) and no profile read for a name the quote does not use.
+  const reads = await readOrderInputs(user, {
+    ...input,
+    idempotencyKey: undefined,
+    customerName: input.customerName ?? '',
+  });
+  if (reads.store.status !== 'ACTIVE') throw notFound('Store not found.');
+  const { totalPaise } = await priceOrder(reads, input);
+  const [etaMinutes, cancellationPolicy] = await Promise.all([
+    cartEta(reads, input),
+    storePolicy(reads.store),
+  ]);
+  return { total: paiseToRupees(totalPaise), etaMinutes, cancellationPolicy };
+}
+
+/**
+ * POST /api/checkout (P5.3; docs/PAYMENTS.md "Checkout"). The order is checked and priced as createOrder does it, then
+ * create_checkout holds its stock as PENDING_PAYMENT under the policy version the customer agreed to. The provider's
+ * order is made after that transaction has committed (never inside one: a slow provider would hold row locks), then
+ * attach_payment records it. A provider that fails lets the checkout go (abandon_checkout releases its key, so the
+ * retry starts afresh) and answers 503 PAYMENT_UNAVAILABLE; a process that dies in between leaves a hold that expires.
+ */
+export async function createCheckout(
+  user: AuthUser,
+  input: CreateCheckoutInput,
+  ctx: RequestContext,
+): Promise<Checkout> {
+  // Before any stock is held: with no provider (production until a merchant account is live), 409 PAYMENTS_NOT_ENABLED.
+  const gateway = paymentGateway();
+  const reads = await readOrderInputs(user, input);
+  const { existing, store, settings, customerName, modifiersOn } = reads;
+
+  // A replay: the order this key checked out, and a session for it again while it still waits for payment.
+  if (existing && existing.store_id === store.id && matchesRequest(existing, input))
+    return { ...(await pay(existing, gateway, user, ctx)), replayed: true };
+  // A store that is not trading is not there to the public; the same key for another order is never a replay.
+  if (store.status !== 'ACTIVE') throw notFound('Store not found.');
+  if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
+
+  // The policy the customer is shown now (the site's maximum fee applied): the snapshot the order keeps.
+  const policy = await storePolicy(store);
+  if (policy.version !== input.policyVersion) throw policyChanged(policy);
+  const { lines } = await priceOrder(reads, input);
+
+  let orderId: string;
+  try {
+    ({ data: orderId } = await supabaseAdmin
+      .rpc('create_checkout', {
+        p_user_id: user.id,
+        p_store_id: store.id,
+        p_customer_name: customerName,
+        p_customer_phone: input.customerPhone,
+        p_note: input.note,
+        p_lines: lines,
+        p_hold_seconds: settings.hold_ttl_seconds,
+        p_policy_version: policy.version,
+        p_policy_snapshot: { ...policy },
+        p_idempotency_key: input.idempotencyKey,
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId,
+        p_modifiers_enabled: modifiersOn,
+      })
+      .throwOnError());
+  } catch (err) {
+    // Saved between the check above and the checkout's lock on the store: the customer sees the new policy.
+    if (raisedByDatabase(err, 'POLICY_CHANGED'))
+      throw policyChanged(await storePolicy(await getStore(store.id)));
+    throw placementError(err, store);
+  } finally {
+    // Held or refused for stock, the cached menu's stock counts are out of date either way.
+    invalidateMenus(store.id);
+  }
+
+  const order = await loadOrder(orderId);
+  // Two requests with one key raced past the check above: create_checkout answered the second with the first's order,
+  // which must be the order this request asked for.
+  if (!matchesRequest(order, input, customerName))
+    throw idempotencyKeyReused(order.id, order.order_number);
+  return { ...(await pay(order, gateway, user, ctx)), replayed: false };
+}
+
+/**
+ * The provider's order for a checkout, attached to it. The provider's create is idempotent on our order id and
+ * attach_payment on the provider's order, so a replay or a race of two requests gets the one session.
+ */
+async function pay(
+  order: OrderWithDetails,
+  gateway: PaymentGateway,
+  user: AuthUser,
+  ctx: RequestContext,
+): Promise<Omit<Checkout, 'replayed'>> {
+  if (order.status === 'ABANDONED') throw checkoutExpired(order.id, order.order_number);
+  // Paid since (a replay after the payment went through): the order as it is, nothing left to pay.
+  if (order.status !== 'PENDING_PAYMENT' || !order.hold_expires_at) return { order, payment: null };
+  // Run out, but not yet swept (the sweep runs every minute): no session for it, or the sweep would abandon an order
+  // that has a payment.
+  if (new Date(order.hold_expires_at).getTime() <= Date.now())
+    throw checkoutExpired(order.id, order.order_number);
+
+  // The app and the API share one origin in every environment (/api is proxied), so both addresses are the app's.
+  const origin = env.CLIENT_ORIGIN[0];
+  let created: Awaited<ReturnType<PaymentGateway['createOrder']>>;
+  try {
+    created = await gateway.createOrder({
+      orderId: order.id,
+      amountPaise: order.total_paise,
+      customer: {
+        id: user.id,
+        name: order.customer_name,
+        ...(order.customer_phone && { phone: order.customer_phone }),
+      },
+      returnUrl: `${origin}/orders/${order.id}`,
+      notifyUrl: `${origin}/api/webhooks/${gateway.provider}`,
+      expiresAt: new Date(order.hold_expires_at),
+    });
+  } catch (err) {
+    // Let the checkout go so a retry with the same key starts afresh, unless another request with the key has attached
+    // a payment meanwhile: then abandon_checkout leaves it, payable through that request's session.
+    const { error: releaseFailed } = await supabaseAdmin.rpc('abandon_checkout', {
+      p_order_id: order.id,
+      p_reason: 'PAYMENT_FAILED',
+      p_actor: ctx.actor,
+      p_request_id: ctx.requestId,
+      p_release_key: true,
+    });
+    if (!releaseFailed) invalidateMenus(order.store_id);
+    // The provider's error is always the one logged; a release that failed too is logged with it (its hold expires).
+    throw paymentUnavailable(
+      releaseFailed
+        ? new AggregateError(
+            [err, releaseFailed],
+            'payment provider failed; releasing the checkout failed too',
+          )
+        : err,
+      { orderId: order.id, provider: gateway.provider },
+    );
+  }
+
+  try {
+    await supabaseAdmin
+      .rpc('attach_payment', {
+        p_order_id: order.id,
+        p_provider: gateway.provider,
+        p_gateway_order_id: created.gatewayOrderId,
+        p_amount_paise: order.total_paise,
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId,
+      })
+      .throwOnError();
+  } catch (err) {
+    // The hold ran out while the provider was asked: nothing to pay for any more.
+    if (raisedByDatabase(err, 'CHECKOUT_EXPIRED'))
+      throw checkoutExpired(order.id, order.order_number);
+    throw err;
+  }
+
+  // Abandoned by the customer while the provider was asked: no session for it.
+  const loaded = await loadOrder(order.id);
+  if (loaded.status === 'ABANDONED') throw checkoutExpired(loaded.id, loaded.order_number);
+  return {
+    order: loaded,
+    payment: {
+      provider: gateway.provider,
+      session: created.session,
+      expiresAt: new Date(order.hold_expires_at).toISOString(),
+    },
+  };
+}
+
+/**
+ * POST /api/orders/:id/abandon: the customer lets their unpaid checkout go and its stock goes back. Only the
+ * customer's own order (anyone else's is 404); one that is no longer waiting for payment is 409. A repeat answers the
+ * order as it is. The idempotency key is kept: a retry of the same checkout must not start a second one.
+ */
+export async function abandonCheckout(
+  user: AuthUser,
+  id: string,
+  ctx: RequestContext,
+): Promise<{ order: OrderWithDetails; changed: boolean }> {
+  if (!isUuid(id)) throw notFound('Order not found.');
+  const { data: own } = await selectOrders()
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .maybeSingle()
+    .throwOnError();
+  if (!own) throw notFound('Order not found.');
+
+  let changed: boolean;
+  try {
+    ({ data: changed } = await supabaseAdmin
+      .rpc('abandon_checkout', {
+        p_order_id: id,
+        p_reason: 'CUSTOMER_CANCELLED',
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId,
+      })
+      .throwOnError());
+  } catch (err) {
+    const current = raisedByDatabase(err, 'INVALID_STATUS_TRANSITION');
+    if (current)
+      throw new AppError(
+        409,
+        'INVALID_STATUS_TRANSITION',
+        `Order #${String(current.orderNumber)} is ${String(current.status)}: only an unpaid checkout can be abandoned.`,
+      );
+    throw err;
+  }
+  if (changed) invalidateMenus(own.store_id);
+  return { order: await loadOrder(id), changed };
+}
+
+async function loadOrder(id: string): Promise<OrderWithDetails> {
+  const { data } = await selectOrders().eq('id', id).single().throwOnError();
+  return data;
+}

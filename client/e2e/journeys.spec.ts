@@ -17,9 +17,12 @@ const orderAt = (status: OrderStatus): Order => {
     paymentStatus: 'PAID',
     total: 240,
     customerName: 'Anishka',
-    customerPhone: null,
+    hasPhone: false,
     note: null,
     estimatedReadyAt: now,
+    holdExpiresAt: null,
+    payment: null,
+    pickup: null,
     createdAt: now,
     updatedAt: now,
     store: { id: store.id, name: store.name, slug: store.slug },
@@ -71,7 +74,7 @@ test('staff move an order PLACED, PREPARING, READY, COLLECTED; Cancel is offered
 }) => {
   await signIn(page, 'STAFF');
   let current = orderAt('PLACED');
-  const patches: unknown[] = [];
+  const commands: string[] = [];
   await page.route('**/api/stores/s1/orders', (route) =>
     route.request().method() === 'GET'
       ? route.fulfill({ json: { orders: [current] } })
@@ -80,16 +83,12 @@ test('staff move an order PLACED, PREPARING, READY, COLLECTED; Cancel is offered
           json: { error: { code: 'METHOD_NOT_ALLOWED', message: 'x' } },
         }),
   );
-  await page.route('**/api/stores/s1/orders/o1/status', (route) => {
-    if (route.request().method() !== 'PATCH')
-      return route.fulfill({
-        status: 405,
-        json: { error: { code: 'METHOD_NOT_ALLOWED', message: 'x' } },
-      });
-    const body = route.request().postDataJSON() as { status: OrderStatus };
-    patches.push(body);
+  const moves = { start: 'PREPARING', ready: 'READY', collect: 'COLLECTED' } as const;
+  await page.route(/\/api\/stores\/s1\/orders\/o1\/(start|ready|collect)$/, (route) => {
+    const command = new URL(route.request().url()).pathname.split('/').pop() as keyof typeof moves;
+    commands.push(command);
     current = {
-      ...orderAt(body.status),
+      ...orderAt(moves[command]),
       id: 'o1',
       updatedAt: new Date(Date.now() + 1000).toISOString(),
     };
@@ -110,8 +109,8 @@ test('staff move an order PLACED, PREPARING, READY, COLLECTED; Cancel is offered
   await expect(card.getByRole('button', { name: 'Cancel order' })).toHaveCount(0);
 
   await card.getByRole('button', { name: 'Mark Collected' }).click();
-  await expect.poll(() => patches.length).toBe(3);
-  expect(patches).toEqual([{ status: 'PREPARING' }, { status: 'READY' }, { status: 'COLLECTED' }]);
+  await expect.poll(() => commands.length).toBe(3);
+  expect(commands).toEqual(['start', 'ready', 'collect']);
   await expect(page.getByRole('button', { name: 'Mark Collected' })).toHaveCount(0);
 });
 
@@ -160,7 +159,7 @@ test('signing out leaves no user data in browser storage', async ({ page }) => {
   await expect(page).toHaveURL(/\/(s\/cafe)?$/);
 
   const { local, session } = await storage(page);
-  // lib/storageKeys.test.ts classifies the keys: the public cache (fp_cache:v3:<key>) and the device's cart may stay.
+  // lib/storageKeys.test.ts classifies the keys: the public cache (fp_cache:v<n>:<key>) and the device's cart may stay.
   const kept = (key: string) => key.startsWith('fp_cache') || key === 'fp_cart';
   // A store that was reset keeps its key with every field null: nobody's data.
   const emptied = (value: string) =>
@@ -222,4 +221,55 @@ test('an invite link: sign in, land on the store board, and the token leaves the
   await expect(page).toHaveURL(/\/staff\/cafe$/);
   expect(accepted).toEqual({ token: 'invite-token-123' });
   expect(page.url()).not.toContain('#');
+});
+
+test('staff open a ticket, call the customer once and hand the order over', async ({ page }) => {
+  await signIn(page, 'STAFF', 'READY');
+  const ready = { ...orderAt('READY'), hasPhone: true };
+  let reveals = 0;
+  let collected: unknown = null;
+  await page.route('**/api/stores/s1/orders', (route) =>
+    route.fulfill({ json: { orders: [ready] } }),
+  );
+  await page.route('**/api/stores/s1/orders/o1', (route) =>
+    route.fulfill({
+      json: {
+        order: { ...ready, timeline: [{ type: 'placed', at: ready.createdAt, by: 'customer' }] },
+      },
+    }),
+  );
+  await page.route('**/api/stores/s1/orders/o1/reveal-phone', (route) => {
+    reveals += 1;
+    return route.fulfill({ json: { phone: '98765 43210' } });
+  });
+  await page.route('**/api/stores/s1/orders/o1/collect', (route) => {
+    collected = route.request().postDataJSON();
+    return route.fulfill({ json: { order: { ...ready, status: 'COLLECTED' } } });
+  });
+
+  await page.goto('/staff/cafe');
+  await expect(page.getByText('9876543210')).toHaveCount(0);
+  await page.getByRole('button', { name: /Open order/ }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByText('Placed')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Call' }).dblclick();
+  await expect(sheet.getByRole('link', { name: /98765 43210/ })).toHaveAttribute(
+    'href',
+    'tel:9876543210',
+  );
+  expect(reveals).toBe(1);
+  await sheet.getByRole('button', { name: 'Mark Collected' }).click();
+  await expect.poll(() => collected).toEqual({ method: 'MANUAL' });
+});
+
+test('the board never renders a customer phone it was handed before a reveal', async ({ page }) => {
+  await signIn(page, 'STAFF', 'READY');
+  // A regression that ships the number in the list must fail here: the normal journey's fixture has none.
+  const leaky = { ...orderAt('READY'), hasPhone: true, customerPhone: '91234 56789' };
+  await page.route('**/api/stores/s1/orders', (route) =>
+    route.fulfill({ json: { orders: [leaky] } }),
+  );
+  await page.goto('/staff/cafe');
+  await expect(page.getByRole('button', { name: /Open order/ })).toBeVisible();
+  await expect(page.getByText(/91234\s?56789/)).toHaveCount(0);
 });

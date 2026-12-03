@@ -101,8 +101,9 @@ test('a failed sign-in chunk: Reload, then Pay goes through', async ({ page, bro
     return route.fulfill({ status: 503, json: { error: { code: 'X', message: 'Reached.' } } });
   });
   await page.goto('/checkout');
-  await page.getByRole('button', { name: /^Pay / }).click();
+  // The checkout's quote (P6.1) is the first signed-in call, so it meets the broken chunk before Pay can be tapped.
   await expect(page.getByText(/Reload the page to continue/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Pay / })).toBeDisabled();
   broken = false;
   await page.getByRole('button', { name: 'Reload' }).click();
   await page.getByRole('button', { name: /^Pay / }).click();

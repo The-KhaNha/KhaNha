@@ -24,7 +24,7 @@ The principle is in `CLAUDE.md` §2c; the client side is in `.claude/rules/front
 - Every write through the API that changes cached data calls `invalidate(key)` in the same service, as
   `order.service.ts` does after an order is placed or cancelled. A new cached read ships with its invalidation, and a
   test that fails without it (`server/test/api/menu-cache.test.ts`). Keys: `menu`, `store` (old single-store routes),
-  `stores:list`, `store:<id>`, `store_settings:<id>`, `store_hours:<id>`, `store_ref:<slug>`, `menu:<storeId>`; stock changes call `invalidateMenus(storeId)`, which
+  `stores:list`, `store:<id>`, `store_settings:<id>`, `store_hours:<id>`, `store_ref:<slug>`, `menu:<storeId>`, `store_display:<id>` (the counter screen's READY tokens, `PUBLIC_READ_TTL_MS`; `invalidateStoreDisplay` drops it from `updateOrderStatus` on any change, so ready, collect and cancel; a move by the worker waits for the TTL; `server/test/api/pickup.test.ts` "the counter screen"), `store_eta:<id>` (the live wait, `PUBLIC_READ_TTL_MS`; `invalidateStoreEta` drops it from `createOrder`, from `updateOrderStatus` on any change and from `updateStoreSettings`; merged into the menu payload per read, never cached with the menu); stock changes call `invalidateMenus(storeId)`, which
   drops `menu` and `menu:<storeId>` (`server/test/api/store-cache.test.ts`).
 - Write paths never read through the cache (`createOrder` checks `is_open` with the uncached `getStore()`).
   Nothing user-specific ever goes into `cached()`.
@@ -130,7 +130,7 @@ refusals left neither. Then confirm the UI shows the result.
 | Level   | Meaning                                                                                                   | In this app                                                                                                        |
 | ------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `error` | 5xx or unexpected; server logs it with `err` (stack and cause chain), `route`, `status`, `code`, `userId` | unhandled route error; 503 `UPSTREAM_UNAVAILABLE` (database or Auth unreachable, an `IntegrationError`)            |
-| `warn`  | expected but worth noticing                                                                               | 401 / 403, the first 429 per key per window (repeats and 426 `CLIENT_OUTDATED` are `debug`: each is expected); a browser's `Client error` report (never `error`: a client cannot page anyone) |
+| `warn`  | expected but worth noticing                                                                               | 401 / 403, 423 `PICKUP_LOCKED`, the first 429 per key per window (repeats and 426 `CLIENT_OUTDATED` are `debug`: each is expected); a browser's `Client error` report (never `error`: a client cannot page anyone) |
 | `info`  | lifecycle and business events                                                                             | listening/shutdown, `Order placed`, `Order status changed`, 4xx like `INSUFFICIENT_STOCK`, access lines for writes |
 | `debug` | dev tracing                                                                                               | access lines for successful reads (polled lists)                                                                   |
 

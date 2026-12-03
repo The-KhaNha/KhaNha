@@ -6,10 +6,10 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { rateLimited } from '../../src/utils/errors';
 
-const call = (method: string, status: number, quiet = false) => {
+const call = (method: string, status: number, quiet = false, originalUrl = '/api/x') => {
   const res = { statusCode: status } as ServerResponse;
   if (quiet) loggedAtDebug.add(res);
-  return accessLevel({ method } as IncomingMessage, res);
+  return accessLevel({ method, originalUrl } as IncomingMessage & { originalUrl: string }, res);
 };
 
 describe('accessLevel', () => {
@@ -24,6 +24,16 @@ describe('accessLevel', () => {
     ['GET', 426, true, 'debug'],
   ] as const)('%s %i (quiet %s) is %s', (method, status, quiet, level) => {
     expect(call(method, status, quiet)).toBe(level);
+  });
+
+  // The checkout asks for a quote on every cart change: a read, though it is a POST. Its refusals stay info.
+  it.each([
+    [200, '/api/checkout/quote', 'debug'],
+    [200, '/api/checkout/quote?x=1', 'debug'],
+    [409, '/api/checkout/quote', 'info'],
+    [201, '/api/checkout', 'info'],
+  ] as const)('POST %i %s is %s', (status, url, level) => {
+    expect(call('POST', status, false, url)).toBe(level);
   });
 });
 

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../types/api';
@@ -54,13 +54,11 @@ describe('homeFor', () => {
     );
     expect(homeFor(user('STAFF'))).toBe('/');
     expect(homeFor({ ...user('CUSTOMER'), memberships: [{ ...cafe, role: 'MANAGER' }] })).toBe(
-      '/manage',
+      '/staff',
     );
     expect(
       homeFor({ ...user('CUSTOMER'), ownedBrands: [{ id: 'b1', name: 'Cafe', slug: 'cafe' }] }),
-    ).toBe('/manage');
-    // A profile saved before ownedBrands and memberships existed.
-    expect(homeFor({ role: 'CUSTOMER' } as User)).toBe('/');
+    ).toBe('/staff');
   });
 });
 
@@ -70,7 +68,6 @@ describe('worksAStore', () => {
       true,
     );
     expect(worksAStore(user('STAFF'))).toBe(false);
-    expect(worksAStore({ role: 'CUSTOMER' } as User)).toBe(false);
   });
 });
 
@@ -80,9 +77,13 @@ describe('RequireMembership', () => {
     auth.user = null;
   });
 
-  function renderStaff(memberships: User['memberships'] | null | undefined, at = '/staff/cafe') {
+  function renderStaff(
+    memberships: User['memberships'] | null,
+    at = '/staff/cafe',
+    role: User['role'] = 'CUSTOMER',
+  ) {
     auth.token = memberships === null ? null : 'token';
-    auth.user = memberships === null ? null : ({ ...user('CUSTOMER'), memberships } as User);
+    auth.user = memberships === null ? null : ({ ...user(role), memberships } as User);
     render(
       <MemoryRouter initialEntries={[at]}>
         <Routes>
@@ -124,14 +125,17 @@ describe('RequireMembership', () => {
     expect(screen.getByText('home')).toBeInTheDocument();
   });
 
-  it('opens the switcher for any signed-in account, and survives a profile saved without memberships', () => {
+  it('opens the switcher for any signed-in account', () => {
     renderStaff([], '/staff');
     expect(screen.getByText('switcher')).toBeInTheDocument();
   });
 
-  it('sends a saved profile without memberships home from a board, without throwing', () => {
-    renderStaff(undefined);
-    expect(screen.getByText('home')).toBeInTheDocument();
+  it('lets an admin with no membership onto a board (the board sends them to Manage), a plain customer not', () => {
+    renderStaff([]);
+    expect(screen.queryByText('board')).toBeNull();
+    cleanup();
+    renderStaff([], '/staff/cafe', 'ADMIN');
+    expect(screen.getByText('board')).toBeInTheDocument();
   });
 
   it('sends a signed-out visitor to login', () => {

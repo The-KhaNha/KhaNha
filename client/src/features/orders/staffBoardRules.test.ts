@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Order } from '../../types/api';
-import { countByFilter, queueOrder, visibleActionErrors } from './staffBoardRules';
+import {
+  countByFilter,
+  laneOf,
+  laneOrders,
+  matchesSearch,
+  newPlacedOrders,
+  queueOrder,
+  visibleActionErrors,
+} from './staffBoardRules';
 
 describe('visibleActionErrors', () => {
   const offline = { message: "We couldn't reach the server.", unreachable: true, at: 1_000 };
@@ -64,5 +72,70 @@ describe('countByFilter', () => {
       READY: 1,
       COLLECTED: 2,
     });
+  });
+});
+
+describe('lanes', () => {
+  const order = (
+    id: string,
+    status: Order['status'],
+    createdAt: string,
+    extra: Partial<Order> = {},
+  ) =>
+    ({
+      id,
+      status,
+      createdAt,
+      orderNumber: 1,
+      customerName: 'Anu',
+      pickup: null,
+      ...extra,
+    }) as Order;
+
+  it('puts each status in its lane and leaves hidden statuses out', () => {
+    expect(laneOf('PLACED')).toBe('NEW');
+    expect(laneOf('PREPARING')).toBe('PREPARING');
+    expect(laneOf('READY')).toBe('READY');
+    expect(laneOf('CANCELLED')).toBe('COLLECTED');
+    expect(laneOf('COLLECTED')).toBe('COLLECTED');
+    expect(laneOf('PENDING_PAYMENT')).toBeNull();
+  });
+
+  it('orders each lane oldest first (Done newest first)', () => {
+    const lanes = laneOrders(
+      [
+        order('n2', 'PLACED', '2026-01-01T10:00:00Z'),
+        order('n1', 'PLACED', '2026-01-01T09:00:00Z'),
+        order('d1', 'COLLECTED', '2026-01-01T07:00:00Z'),
+        order('d2', 'CANCELLED', '2026-01-01T08:00:00Z'),
+      ],
+      '',
+    );
+    expect(lanes.NEW.map((o) => o.id)).toEqual(['n1', 'n2']);
+    expect(lanes.COLLECTED.map((o) => o.id)).toEqual(['d2', 'd1']);
+  });
+
+  it('searches by token or name, ignoring case, spaces and dashes', () => {
+    const a = order('a', 'PLACED', '2026-01-01T09:00:00Z', {
+      pickup: { token: 'A-017', code: null, qrPayload: null },
+      customerName: 'Meera Rao',
+    });
+    const b = order('b', 'READY', '2026-01-01T09:00:00Z', { customerName: 'Dev' });
+    expect(matchesSearch(a, 'a017')).toBe(true);
+    expect(matchesSearch(a, ' A 017 ')).toBe(true);
+    expect(matchesSearch(a, 'meera')).toBe(true);
+    expect(matchesSearch(a, 'dev')).toBe(false);
+    expect(matchesSearch(a, '')).toBe(true);
+    const lanes = laneOrders([a, b], 'dev');
+    expect(lanes.NEW).toEqual([]);
+    expect(lanes.READY).toEqual([b]);
+  });
+
+  it('counts as new only a PLACED order the previous poll did not hold, never on the first load', () => {
+    const a = order('a', 'PLACED', '2026-01-01T09:00:00Z');
+    const b = order('b', 'PLACED', '2026-01-01T09:00:00Z');
+    const c = order('c', 'PREPARING', '2026-01-01T09:00:00Z');
+    expect(newPlacedOrders(null, [a, b])).toEqual([]);
+    expect(newPlacedOrders(new Set(['a']), [a, b, c])).toEqual([b]);
   });
 });

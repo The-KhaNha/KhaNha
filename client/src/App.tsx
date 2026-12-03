@@ -8,7 +8,6 @@ import { useAuthStore } from './features/auth/authStore';
 import { RequireAuth } from './features/auth/RequireAuth';
 import { RequireMembership } from './features/auth/RequireMembership';
 import { RequireRole } from './features/auth/RequireRole';
-import { MenuRedirect } from './features/stores/MenuRedirect';
 import { CartBar } from './features/cart/CartBar';
 import { selectCount, useCartStore } from './features/cart/cartStore';
 import { OutdatedBanner } from './features/version/OutdatedBanner';
@@ -38,17 +37,21 @@ const LoginPage = lazy(() => import('./pages/Login').then((m) => ({ default: m.L
 const RegisterPage = lazy(() =>
   import('./pages/Register').then((m) => ({ default: m.RegisterPage })),
 );
+const NotificationsPage = lazy(() =>
+  import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })),
+);
 const AdminPage = lazy(() => import('./pages/Admin').then((m) => ({ default: m.AdminPage })));
-const ManagePage = lazy(() => import('./pages/Manage').then((m) => ({ default: m.ManagePage })));
 const JoinPage = lazy(() => import('./pages/Join').then((m) => ({ default: m.JoinPage })));
 const ManageStorePage = lazy(() =>
   import('./pages/ManageStore').then((m) => ({ default: m.ManageStorePage })),
 );
+// The counter screen is a TV's page: it never needs the customer app, so it stays out of the first download.
+const DisplayPage = lazy(() => import('./pages/Display').then((m) => ({ default: m.DisplayPage })));
 const StaffDashboardPage = lazy(() =>
   import('./pages/StaffDashboard').then((m) => ({ default: m.StaffDashboardPage })),
 );
 const StaffStoresPage = lazy(() =>
-  import('./pages/StaffDashboard').then((m) => ({ default: m.StaffStoresPage })),
+  import('./pages/Manage').then((m) => ({ default: m.StaffStoresPage })),
 );
 
 const WIDTH_CLASS = { default: 'max-w-md md:max-w-lg', wide: 'max-w-md md:max-w-2xl' } as const;
@@ -105,7 +108,6 @@ function AppShell() {
             <Route path="/" element={<StoreListPage />} />
             <Route path="/s/:storeSlug" element={<HomePage />} />
             <Route path="/s/:storeSlug/menu" element={<MenuPage />} />
-            <Route path="/menu" element={<MenuRedirect />} />
             <Route path="/cart" element={<CartPage />} />
             <Route
               path="/checkout"
@@ -139,6 +141,14 @@ function AppShell() {
                 </RequireAuth>
               }
             />
+            <Route
+              path="/notifications"
+              element={
+                <RequireAuth>
+                  <NotificationsPage />
+                </RequireAuth>
+              }
+            />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
@@ -161,15 +171,7 @@ function AppShell() {
               }
             />
             <Route
-              path="/manage"
-              element={
-                <RequireAuth>
-                  <ManagePage />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="/manage/:storeSlug/*"
+              path="/staff/:storeSlug/manage/*"
               element={
                 <RequireAuth>
                   <ManageStorePage />
@@ -184,6 +186,7 @@ function AppShell() {
                 </RequireRole>
               }
             />
+            <Route path="/display/:storeSlug" element={<DisplayPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </PageBoundary>

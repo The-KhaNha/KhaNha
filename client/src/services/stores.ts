@@ -2,6 +2,8 @@ import type {
   MenuResponse,
   ScheduleException,
   Store,
+  StoreDisplay,
+  StoreFeatures,
   StoreHours,
   StoreScheduleResponse,
   StoreSummary,
@@ -95,3 +97,14 @@ export const prefetchStoreMenu = (ref: string) =>
   prefetch(`menu:${ref}`, () => requestStoreMenu(ref));
 export const fetchStoreMenu = (ref: string) => take(`menu:${ref}`, () => requestStoreMenu(ref));
 export const fetchStores = () => take('stores', requestStores);
+
+/** The counter screen's READY tokens (P6.2): public, polled; `signal` ends a request the page no longer waits for. */
+export async function fetchStoreDisplay(ref: string, signal?: AbortSignal) {
+  return (await request<{ display: StoreDisplay }>(path(ref, '/display'), { auth: false, signal }))
+    .display;
+}
+
+/** The client-visible flags as evaluated for this store and the signed-in caller (a flag limited to some stores). */
+export async function fetchStoreFeatures(storeId: string) {
+  return (await request<StoreFeatures>(path(storeId, '/features'))).features;
+}

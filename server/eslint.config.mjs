@@ -7,7 +7,13 @@ import tseslint from 'typescript-eslint';
 // that own it, so its store filter and its 404-not-403 rule live in one place and every other module calls that
 // service. A new store-scoped table gets a row here; an empty list means no file may query it directly yet.
 const TABLE_OWNERS = {
-  orders: ['src/services/order.service.ts', 'src/utils/serializers.ts'],
+  orders: [
+    'src/services/order.service.ts',
+    'src/services/eta.service.ts',
+    'src/services/pickup.service.ts',
+    'src/services/notification.service.ts',
+    'src/utils/serializers.ts',
+  ],
   order_items: ['src/services/order.service.ts'],
   media_uploads: ['src/services/media.service.ts'],
   menu_items: ['src/services/menu.service.ts', 'src/services/order.service.ts'],
@@ -18,7 +24,12 @@ const TABLE_OWNERS = {
   modifier_options: ['src/services/modifier.service.ts'],
   menu_item_modifier_groups: ['src/services/modifier.service.ts'],
   order_item_modifiers: ['src/services/order.service.ts'],
-  domain_events: [],
+  // An order's timeline (P6.4); the outbox writes it, through emit_event.
+  domain_events: ['src/services/order.service.ts'],
+  // A user's own rows (P6.3), written only by create_notification.
+  notifications: ['src/services/notification.service.ts', 'src/services/push.service.ts'],
+  // Written only by next_pickup_token (place_order); nothing reads it but the tests.
+  store_token_counters: [],
 };
 
 const ownerFiles = [...new Set(Object.values(TABLE_OWNERS).flat())];

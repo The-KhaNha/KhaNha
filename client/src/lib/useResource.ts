@@ -33,8 +33,8 @@ interface Resource<T> extends ResourceState<T> {
 
 const CACHE_ROOT = 'fp_cache:';
 // Bump when a persisted response shape changes, so an old cached shape is never rendered by new code. v2: a store
-// gained slug, brand, area and address (P2). v3: a store gained cancellationPolicy (P5 PR 04).
-export const CACHE_PREFIX = `${CACHE_ROOT}v3:`;
+// gained slug, brand, area and address (P2). v3: a store gained cancellationPolicy (P5 PR 04). v4: a store gained etaMinutes (P6 PR 1). v5: the config gained push (P6 PR 3).
+export const CACHE_PREFIX = `${CACHE_ROOT}v5:`;
 // Keys whose storage failure was already logged: writeCache runs on every successful poll.
 const reportedKeys = new Set<string>();
 

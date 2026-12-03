@@ -42,7 +42,7 @@ test('a manager closes today and the store list says so', async ({ page }) => {
     route.fulfill({ json: { store: exceptions.length ? closed : store } }),
   );
 
-  await page.goto('/manage/cafe/hours');
+  await page.goto('/staff/cafe/manage/hours');
   await expect(page.getByLabel('Monday opens')).toHaveCount(0);
   await noHorizontalOverflow(page);
   await page.getByRole('button', { name: 'Closed for …' }).click();
@@ -83,7 +83,7 @@ test('a manager adds an item and a customer sees it', async ({ page }) => {
     }),
   );
 
-  await page.goto('/manage/cafe/menu');
+  await page.goto('/staff/cafe/manage/menu');
   await noHorizontalOverflow(page);
   await page.getByRole('button', { name: 'Add item' }).first().click();
   await page.getByLabel('Name').fill('Masala Chai');
@@ -177,7 +177,7 @@ test('a manager adds an item with a photo, and a phone downloads its 400w size',
     }),
   );
 
-  await page.goto('/manage/cafe/menu');
+  await page.goto('/staff/cafe/manage/menu');
   await page.getByRole('button', { name: 'Add item' }).first().click();
   await page.getByLabel('Name').fill('Filter Coffee');
   await page.getByLabel('Price (₹)').fill('40');
@@ -289,13 +289,13 @@ test('the owner opens a branch, gives it an address and publishes it', async ({ 
     return route.fulfill({ json: { store: branch } });
   });
 
-  await page.goto('/manage');
+  await page.goto('/staff');
   await expect(page.getByRole('link', { name: /Brand template/ })).toBeVisible();
   await noHorizontalOverflow(page);
   await page.getByRole('button', { name: 'Open a branch' }).click();
   await page.getByLabel('Branch name').fill('North Gate');
   await page.getByRole('button', { name: 'Open the branch' }).click();
-  await expect(page).toHaveURL(/\/manage\/north-gate\/profile/);
+  await expect(page).toHaveURL(/\/staff\/north-gate\/manage\/profile/);
   const goLive = page.getByRole('region', { name: 'Go live' });
   await expect(goLive.getByRole('button', { name: 'Publish' })).toBeDisabled();
   await page.getByLabel('Address').fill('Gate 2, North Campus');

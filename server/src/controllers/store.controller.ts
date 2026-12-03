@@ -10,6 +10,8 @@ import * as hoursService from '../services/storeHours.service';
 import * as settingsService from '../services/storeSettings.service';
 import * as pauseService from '../services/storePause.service';
 import * as policyService from '../services/policy.service';
+import * as etaService from '../services/eta.service';
+import * as pickupService from '../services/pickup.service';
 import type { SetCancellationPolicyInput } from '../schemas/cancellationPolicy.schema';
 import type { PauseStoreInput } from '../schemas/storePause.schema';
 import type { BodyHandler } from '../types/http';
@@ -20,11 +22,15 @@ export const listStores: RequestHandler = async (req, res) => {
   res.json({ stores: await storeService.listStores(area) });
 };
 
+// Independent reads, one round trip on a cache miss.
 const storeDto = async (store: StoreWithBrand) =>
   toStoreDto(
     store,
-    await scheduleService.getOpenFields(store),
-    await policyService.storePolicy(store),
+    ...(await Promise.all([
+      scheduleService.getOpenFields(store),
+      policyService.storePolicy(store),
+      etaService.storeEta(store),
+    ])),
   );
 
 const activeStore = async (ref: string | string[] | undefined) =>
@@ -36,6 +42,13 @@ export const getStoreByRef: RequestHandler = async (req, res) => {
 
 export const getStoreMenu: RequestHandler = async (req, res) => {
   res.json(await menuService.getStoreMenu(await activeStore(req.params.storeRef)));
+};
+
+/** GET /api/stores/:storeRef/display (P6.2): the counter screen's READY tokens. A store not trading is 404. */
+export const getStoreDisplay: RequestHandler = async (req, res) => {
+  const store = await activeStore(req.params.storeRef);
+  const ready = await pickupService.storeDisplayTokens(store);
+  res.json({ display: { storeName: store.name, ready } });
 };
 
 /** GET /api/stores/:storeRef/hours: public, the week and the exceptions from today on. */
@@ -108,14 +121,23 @@ const freshStore = async (id: string) => storeDto(await storeService.getStore(id
 /** POST /api/stores/:storeId/pause, after requireStore('store.pause'). */
 export const pauseStore: BodyHandler<PauseStoreInput> = async (req, res) => {
   const { id } = currentStore(req);
-  await pauseService.pauseStore(id, req.body, requestContext(req));
+  const ctx = requestContext(req);
+  await pauseService.pauseStore(id, req.body, ctx);
+  // Whether staff left customers a message, never its text: it is free text.
+  const { minutes, until, reason } = req.body;
+  req.log.info(
+    { storeId: id, by: ctx.actor.id, minutes, until, withMessage: Boolean(reason) },
+    'Store paused',
+  );
   res.json({ store: await freshStore(id) });
 };
 
 /** POST /api/stores/:storeId/resume, after requireStore('store.pause'). */
 export const resumeStore: RequestHandler = async (req, res) => {
   const { id } = currentStore(req);
-  await pauseService.resumeStore(id, requestContext(req));
+  const ctx = requestContext(req);
+  await pauseService.resumeStore(id, ctx);
+  req.log.info({ storeId: id, by: ctx.actor.id }, 'Store resumed');
   res.json({ store: await freshStore(id) });
 };
 

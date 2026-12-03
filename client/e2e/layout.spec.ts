@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import budget from '../perf-budget.json' with { type: 'json' };
 import type { OrderStatus, Role, User } from '../src/types/api';
-import { mockApi, seedCart, signIn, store, summary } from './fixtures';
+import { mockApi, noHorizontalOverflow, seedCart, signIn, store, summary } from './fixtures';
 
 // Every route fits a 320px screen and 200% text with 44px controls, and loading or a late web font moves nothing.
 
@@ -206,9 +206,11 @@ const LAYOUT_ROUTES: {
   { path: '/staff/cafe', role: 'STAFF' },
   // An account on no store's team: the switcher's empty state.
   { path: '/staff', role: 'CUSTOMER' },
+  // A manager's board carries the shell's Board | Manage tabs under the header.
+  { path: '/staff/cafe', role: 'CUSTOMER', account: manager },
   // The stock screen of a manager: the staff switch, a row with a count and a low one.
   {
-    path: '/manage/cafe/stock',
+    path: '/staff/cafe/manage/stock',
     role: 'CUSTOMER',
     account: {
       memberships: [
@@ -217,9 +219,9 @@ const LAYOUT_ROUTES: {
     },
   },
   // The hours editor of a manager, with a day that has hours (its Add and Copy row).
-  { path: '/manage/cafe/hours', role: 'CUSTOMER', account: manager },
+  { path: '/staff/cafe/manage/hours', role: 'CUSTOMER', account: manager },
   // The menu editor of a manager: each row's name, move buttons and switch, and the Choices heading's Add choice.
-  { path: '/manage/cafe/menu', role: 'CUSTOMER', account: manager },
+  { path: '/staff/cafe/manage/menu', role: 'CUSTOMER', account: manager },
 ];
 
 /**
@@ -541,3 +543,48 @@ for (const { path, role, width } of [
     );
   });
 }
+
+// P6.4: the board in lanes from tablet width; a phone keeps the one list with its filter chips.
+for (const { width, lanes } of [
+  { width: 360, lanes: false },
+  { width: 768, lanes: true },
+  { width: 1280, lanes: true },
+]) {
+  test(`the staff board at ${width}px ${lanes ? 'shows a lane per stage' : 'keeps one list'} with no overflow`, async ({
+    page,
+  }) => {
+    await mockApi(page);
+    await signIn(page, 'STAFF');
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/staff/cafe');
+    await expect(page.getByRole('article')).toHaveCount(1);
+    await expect(page.getByRole('region', { name: 'New' })).toHaveCount(lanes ? 1 : 0);
+    await expect(page.getByRole('searchbox', { name: 'Search orders' })).toBeVisible();
+    await noHorizontalOverflow(page);
+  });
+}
+
+// P6.4: at 360×640 and 200% text the staff header alone (clock, Pause, view toggle, chips) once stood 734px tall and
+// sticky, so no ticket could ever be scrolled out from under it and tapped.
+test('the staff board on a phone at 200% text: a ticket can still be opened', async ({ page }) => {
+  await mockApi(page);
+  await signIn(page, 'STAFF');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/staff/cafe');
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const reachable = () =>
+    page.getByRole('button', { name: /^Open order / }).evaluateAll(
+      (buttons) =>
+        buttons.filter((el) => {
+          el.scrollIntoView({ block: 'center' });
+          const box = el.getBoundingClientRect();
+          const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return top !== null && el.contains(top);
+        }).length,
+    );
+  await expect.poll(reachable).toBeGreaterThan(0);
+});

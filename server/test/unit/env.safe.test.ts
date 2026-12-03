@@ -239,3 +239,27 @@ describe('a production process with an unsafe environment', () => {
     expect(result.stderr).toContain('MEDIA_STORAGE=local is for development');
   });
 });
+
+describe('VAPID keys (P6.3)', () => {
+  const vapid = {
+    VAPID_PUBLIC_KEY: 'public',
+    VAPID_PRIVATE_KEY: 'private',
+    VAPID_SUBJECT: 'mailto:ops@example.com',
+  };
+
+  it('takes all three or none', () => {
+    expect(parse(vapid).ok).toBe(true);
+    expect(parse().ok).toBe(true);
+    for (const missing of Object.keys(vapid)) {
+      expect(problems({ ...vapid, [missing]: undefined })).toContain(
+        'Set all three of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none.',
+      );
+    }
+  });
+
+  it('wants a mailto: or https: subject', () => {
+    expect(problems({ ...vapid, VAPID_SUBJECT: 'ops@example.com' })).toContain(
+      'VAPID_SUBJECT must be a mailto: or https:// URL.',
+    );
+  });
+});

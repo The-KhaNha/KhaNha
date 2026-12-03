@@ -2,8 +2,9 @@
 
 How the API talks to a payment provider (P5.1), and how the platform accounts for every rupee ([the ledger](#the-ledger),
 P5.6). The plan is [`plans/P5_PAYMENTS.md`](../plans/P5_PAYMENTS.md). Today
-only the fake provider exists and no route takes a payment yet: checkout still uses `payment.service.ts`
-([API.md](API.md#post-orders)). The checkout route that calls the port arrives in P5 PR 06, the webhook route in PR 10.
+only the fake provider exists. `POST /api/checkout` starts a payment ([Checkout](#checkout)), but nothing confirms one yet
+(PR 08) and the webhook route arrives in PR 10: the old `POST /api/orders` still uses `payment.service.ts`
+([API.md](API.md#post-orders)).
 
 Code: `server/src/integrations/payments/` (`port.ts`, `fake.ts`, `index.ts`), `server/src/routes/fakeGateway.routes.ts`,
 `server/src/controllers/fakeGateway.controller.ts`, `server/src/schemas/fakeGateway.schema.ts`.
@@ -68,8 +69,8 @@ The cost is one table that exists in production, empty.
   own pg_cron job, `purge-fake-gateway-orders` ([JOBS.md](JOBS.md#schedules)).
 
 To pay locally: with `PAYMENT_PROVIDER` unset (so `fake`) and the API running, open the session URL
-(`http://localhost:8000/api/fake-gateway/<gatewayOrderId>`) and press Pay. Until PR 06 no checkout route returns a
-session, so tests and scripts create the order through `fakeGateway().createOrder(...)`.
+(`http://localhost:8000/api/fake-gateway/<gatewayOrderId>`) and press Pay. `POST /api/checkout` returns that session
+(`payment.session.url`); tests and scripts may also create the order through `fakeGateway().createOrder(...)`.
 
 ## The contract suite
 
@@ -201,7 +202,7 @@ the stock, held in the database: nothing in the API keeps a timer.
 
 Code: SQL only. `create_checkout`, `abandon_checkout`, `expire_holds`, `run_order_deadlines` and `purge_cron_history`
 are in [SCHEMA.md](SCHEMA.md#create_checkout); the schedules are in [JOBS.md](JOBS.md#schedules). The checkout route
-that calls `create_checkout` arrives in PR 06; until then only `place_order` does, through the old route.
+that calls `create_checkout` is `POST /api/checkout` ([Checkout](#checkout)); `place_order` still calls it too, through the old route.
 
 - **Taking it.** `create_checkout` is `place_order`'s body (stock, prices, modifiers, store open and pause checks),
   with the order left unpaid. Two checkouts for the last unit race inside the transaction and one wins. A checkout
@@ -230,3 +231,35 @@ that calls `create_checkout` arrives in PR 06; until then only `place_order` doe
   snapshot ([Cancellation policies](#cancellation-policies)). Orders from before P5 and from the old route have none.
 - **The old route.** `place_order` now calls `create_checkout` and at once marks the order `PLACED` and paid, so it
   leaves an `order.checkout_started` event as well as `order.placed`.
+
+## Checkout
+
+`POST /api/checkout` ([API.md](API.md#post-checkout), P5.3, P5 PR 06) turns a cart into an unpaid order and a payment
+session. Code: `server/src/services/checkout.service.ts`; the table and the SQL are in
+[SCHEMA.md](SCHEMA.md#payments).
+
+1. **Provider check.** `paymentGateway()` first: `none` is 409 `PAYMENTS_NOT_ENABLED` before anything is held. A
+   store without the `real_payments` flag will answer the same once a real provider adapter exists (the flag and its
+   check arrive with that adapter; today the only provider is the fake one).
+2. **Checks and pricing.** The same as `POST /orders` (`readOrderInputs`, `priceOrder`), then the policy version: the
+   one sent must be the store's active one, else 409 `POLICY_CHANGED`. The snapshot kept is the policy as shown to the
+   customer, the site's maximum fee applied ([Cancellation policies](#cancellation-policies)).
+3. **`create_checkout`.** Holds the stock and writes the order `PENDING_PAYMENT` ([Holds](#holds)).
+4. **`gateway.createOrder`**, outside any transaction (a slow provider must not hold row locks). `returnUrl` is the
+   first `CLIENT_ORIGIN` + `/orders/<id>`; `notifyUrl` is the first `CLIENT_ORIGIN` + `/api/webhooks/<provider>` (the app
+   and the API share one origin, `/api` is proxied). The provider's create is idempotent on our order id.
+5. **`attach_payment`.** Records the provider's order under the order's lock. If the hold ended meanwhile: 409
+   `CHECKOUT_EXPIRED`.
+
+**The promised time.** The order's `estimated_ready_at` (P6 PR 1) is the wait `domain/eta.ts` computes for this cart and the queue (`eta.service.estimateFor`, through `order.service.cartEta`), not a store constant: `createOrder` counts the queue again at placement and passes that estimate's `high` to `place_order` as `p_promised_minutes`. It is a new estimate, so it can differ from the one `POST /api/checkout/quote` showed ([API.md](API.md#post-checkoutquote)) if the queue moved in between. The settings are in [CONFIGURATION.md](CONFIGURATION.md#store-settings). `confirm_payment` (P5 PR 08) will pass the same promise when it moves a paid checkout to `PLACED`.
+**Failure.** If step 4 fails, the service calls `abandon_checkout(..., 'PAYMENT_FAILED', p_release_key)`: stock back,
+`idempotency_key` freed, so a retry with the same key starts afresh, and the answer is 503 `PAYMENT_UNAVAILABLE`. If
+another request with the same key has attached a payment meanwhile, the abandon changes nothing and that checkout
+stays payable through the other request's session; this request still answers 503. If the process dies between steps
+3 and 5, the hold expires by itself ([Holds](#holds)).
+
+**Replay.** The same key and request answer the same order and a session for it again while it is `PENDING_PAYMENT`
+(steps 4 and 5 are idempotent), so a retried request after a lost response finds its payment.
+
+**Abandon.** `POST /api/orders/:id/abandon` ([API.md](API.md#post-ordersidabandon)) lets the customer end an unpaid
+checkout; it keeps the key.

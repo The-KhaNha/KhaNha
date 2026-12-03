@@ -1,6 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent } from '@testing-library/react';
+import { ApiError } from '../services/api';
 
 // jsdom has none; the filter row's edge fades use it.
 vi.stubGlobal(
@@ -13,14 +15,49 @@ vi.stubGlobal(
 );
 const boardRenders = vi.hoisted(() => ({ count: 0 }));
 // Stable, as useResource's data is: a new array every render would read as a new poll.
+const settingsRead = vi.hoisted(() => ({
+  current: {
+    features: { pickup_qr: true } as Record<string, boolean> | null,
+    failed: null as unknown,
+    usingSaved: false,
+    retry: () => {},
+  },
+}));
 const noOrders = vi.hoisted(() => [] as never[]);
 const updatedAt = vi.hoisted(() => Date.now());
 vi.mock('../features/orders/StaffBoard', () => ({
-  StaffBoard: () => {
+  StaffBoard: ({
+    onVerify,
+    connectionAction,
+  }: {
+    onVerify?: (o: unknown) => void;
+    connectionAction?: React.ReactNode;
+  }) => {
     boardRenders.count += 1;
-    return null;
+    return (
+      <>
+        {onVerify && (
+          <button type="button" onClick={() => onVerify({ id: 'o1' })}>
+            Hand over
+          </button>
+        )}
+        {connectionAction}
+      </>
+    );
   },
 }));
+// A chunk that never arrives: the Suspense fallback stays on screen.
+vi.mock('../features/orders/VerifyPickup', () => new Promise(() => {}));
+vi.mock('../features/config/useConfig', async (original) => {
+  const real = await original<typeof import('../features/config/useConfig')>();
+  return {
+    ...real,
+    useConfig: () => {
+      const c = real.useConfig();
+      return { ...c, features: { ...c.features, pickup_qr: true } };
+    },
+  };
+});
 const ordersFor = vi.hoisted(() => vi.fn());
 vi.mock('../features/orders/useOrders', () => ({
   useOrders: (options: unknown) => {
@@ -39,13 +76,26 @@ vi.mock('../features/stock/StockList', () => ({
   StockList: ({ store }: { store: { id: string } }) => <p>Stock list of {store.id}</p>,
 }));
 vi.mock('../features/stores/useStores', () => ({
+  useStores: () => ({
+    stores: null,
+    isLoading: false,
+    error: null,
+    retry: () => {},
+    updatedAt: null,
+  }),
   useStoreByRef: () => ({ store: undefined, mutate: () => {} }),
+  useStoreFeatures: () => settingsRead.current,
+}));
+const pause = vi.hoisted(() => vi.fn());
+vi.mock('../services/stores', async (original) => ({
+  ...(await original<typeof import('../services/stores')>()),
+  pauseStore: pause,
 }));
 const myBrands = vi.hoisted(() => ({ data: null as unknown, error: null, reload: () => {} }));
 vi.mock('../features/manage/useManage', () => ({ useMyBrands: () => myBrands }));
 const { useAuthStore } = await import('../features/auth/authStore');
 const { RequireMembership } = await import('../features/auth/RequireMembership');
-const { StaffDashboardPage, StaffStoresPage } = await import('./StaffDashboard');
+const { StaffDashboardPage } = await import('./StaffDashboard');
 
 const member = (slug: string, role: 'STAFF' | 'MANAGER' = 'STAFF') => ({
   storeId: `id-${slug}`,
@@ -92,6 +142,33 @@ describe('StaffDashboardPage clock', () => {
 });
 
 describe('the staff board per store', () => {
+  it('drops the filter chips where the lanes show, and keeps them on a phone', () => {
+    // Only matchMedia is swapped and put back: unstubbing every global would drop the file's own stubs.
+    const original = window.matchMedia;
+    const at = (matches: boolean) => {
+      vi.stubGlobal('matchMedia', () => ({
+        matches,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      signInAt('cafe');
+      return render(
+        <MemoryRouter initialEntries={['/staff/cafe']}>
+          <Routes>
+            <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    };
+    const wide = at(true);
+    expect(screen.getByRole('button', { name: 'Pause orders' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Filter orders' })).toBeNull();
+    wide.unmount();
+    at(false);
+    expect(screen.getByRole('group', { name: 'Filter orders' })).toBeInTheDocument();
+    window.matchMedia = original;
+  });
+
   it('reads the orders of the store in the URL, by its id', () => {
     signInAt('cafe', 'bistro');
     render(
@@ -104,40 +181,59 @@ describe('the staff board per store', () => {
     expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-bistro' });
     expect(screen.getByRole('button', { name: 'Pause orders' })).toBeDisabled();
   });
+});
 
-  it('offers a switcher with several stores and skips it with one', () => {
-    const at = () =>
-      render(
-        <MemoryRouter initialEntries={['/staff']}>
-          <Routes>
-            <Route path="/staff" element={<StaffStoresPage />} />
-            <Route path="/staff/:storeSlug" element={<p>board of a store</p>} />
-          </Routes>
-        </MemoryRouter>,
-      );
-    signInAt('cafe', 'bistro');
-    const { unmount } = at();
-    expect(screen.getByRole('link', { name: /Store bistro/ })).toHaveAttribute(
-      'href',
-      '/staff/bistro',
-    );
-    unmount();
+describe('when the café settings cannot be read', () => {
+  const renderBoard = () => {
     signInAt('cafe');
-    at();
-    expect(screen.getByText('board of a store')).toBeInTheDocument();
-  });
-
-  it('shows a profile saved without memberships the empty switcher, with a way out', () => {
-    signInAt();
-    const { user } = useAuthStore.getState();
-    useAuthStore.setState({ user: { ...user!, memberships: undefined as never } });
     render(
-      <MemoryRouter>
-        <StaffStoresPage />
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
       </MemoryRouter>,
     );
-    expect(screen.getByText("You are not on a store's team.")).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Browse stores' })).toHaveAttribute('href', '/');
+  };
+  const fresh = { ...settingsRead.current };
+  afterEach(() => {
+    settingsRead.current = fresh;
+    pause.mockReset();
+  });
+
+  it('waits with no saved copy: no board, a Retry, and Pause online orders with its message', async () => {
+    const retry = vi.fn();
+    settingsRead.current = {
+      features: null,
+      failed: new ApiError(0, 'UNREACHABLE', 'offline'),
+      usingSaved: false,
+      retry,
+    };
+    pause.mockResolvedValue({});
+    renderBoard();
+    expect(screen.getByText("Can't load this café's settings — retrying")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hand over' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause online orders' }));
+    expect(screen.getByLabelText(/Message for customers/)).toHaveValue(
+      'Taking orders in person only for now',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Until I resume' }));
+    await vi.waitFor(() =>
+      expect(pause).toHaveBeenCalledWith('id-cafe', {
+        reason: 'Taking orders in person only for now',
+      }),
+    );
+  });
+
+  it('shows the board on the saved copy, with a note', () => {
+    settingsRead.current = { ...fresh, usingSaved: true };
+    renderBoard();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Using saved café settings — reconnecting',
+    );
+    expect(screen.getByRole('button', { name: 'Hand over' })).toBeInTheDocument();
   });
 });
 
@@ -207,6 +303,7 @@ describe("a brand owner on a branch's board (no membership)", () => {
               </RequireMembership>
             }
           />
+          <Route path="/staff/:storeSlug/manage/:tab" element={<p>manage</p>} />
           <Route path="/" element={<p>home</p>} />
         </Routes>
       </MemoryRouter>,
@@ -232,12 +329,102 @@ describe("a brand owner on a branch's board (no membership)", () => {
     expect(screen.getByRole('button', { name: /stock/i })).toBeInTheDocument();
   });
 
-  it('is sent home from a store that is not one of their branches, or their template (no kitchen)', () => {
+  it('is sent home from a store that is not one of their branches, and to Manage from their template (no kitchen)', () => {
     signInAsOwner();
     const { unmount } = at('/staff/elsewhere');
     expect(screen.getByText('home')).toBeInTheDocument();
     unmount();
     at('/staff/brew-template');
-    expect(screen.getByText('home')).toBeInTheDocument();
+    expect(screen.getByText('manage')).toBeInTheDocument();
+  });
+});
+
+describe('an admin on a board (no store role)', () => {
+  it('is sent to Manage, and an admin who also owns the branch keeps the board', () => {
+    signInAt();
+    const base = useAuthStore.getState().user!;
+    useAuthStore.setState({ user: { ...base, role: 'ADMIN' } });
+    myBrands.data = null;
+    const at = () =>
+      render(
+        <MemoryRouter initialEntries={['/staff/north']}>
+          <Routes>
+            <Route
+              path="/staff/:storeSlug"
+              element={
+                <RequireMembership>
+                  <StaffDashboardPage />
+                </RequireMembership>
+              }
+            />
+            <Route path="/staff/:storeSlug/manage/:tab" element={<p>manage</p>} />
+            <Route path="/" element={<p>home</p>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    const { unmount } = at();
+    expect(screen.getByText('manage')).toBeInTheDocument();
+    unmount();
+    useAuthStore.setState({ user: { ...base, role: 'ADMIN', memberships: [member('north')] } });
+    at();
+    expect(screen.queryByText('manage')).toBeNull();
+    expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-north' });
+  });
+
+  it('an admin who owns a brand but not this branch is sent to Manage; owning it keeps the board', () => {
+    signInAt();
+    const base = useAuthStore.getState().user!;
+    useAuthStore.setState({
+      user: { ...base, role: 'ADMIN', ownedBrands: [{ id: 'b1', name: 'Brew', slug: 'brew' }] },
+    });
+    const brand = (slug: string) => [
+      {
+        id: 'b1',
+        name: 'Brew',
+        slug: 'brew',
+        template: { id: 'id-tpl', slug: 'brew-template', name: 'Brew' },
+        stores: [{ id: `id-${slug}`, slug, name: `Brew ${slug}` }],
+      },
+    ];
+    const at = () =>
+      render(
+        <MemoryRouter initialEntries={['/staff/north']}>
+          <Routes>
+            <Route
+              path="/staff/:storeSlug"
+              element={
+                <RequireMembership>
+                  <StaffDashboardPage />
+                </RequireMembership>
+              }
+            />
+            <Route path="/staff/:storeSlug/manage/:tab" element={<p>manage</p>} />
+            <Route path="/" element={<p>home</p>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    myBrands.data = brand('south');
+    const { unmount } = at();
+    expect(screen.getByText('manage')).toBeInTheDocument();
+    unmount();
+    myBrands.data = brand('north');
+    at();
+    expect(screen.queryByText('manage')).toBeNull();
+    expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-north' });
+  });
+});
+
+describe('the pickup check', () => {
+  it('shows a loading state while the verifier chunk loads', async () => {
+    signInAt('cafe');
+    render(
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    act(() => screen.getByRole('button', { name: 'Hand over' }).click());
+    expect(await screen.findByRole('status')).toHaveTextContent('Opening the pickup check');
   });
 });

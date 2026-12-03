@@ -17,6 +17,7 @@ import { logger } from '../utils/logger';
 import { rupeesToPaise } from '../utils/money';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import {
+  etaFields,
   toMenuItemDto,
   toModifierGroupDto,
   toStoreDto,
@@ -24,6 +25,7 @@ import {
 } from '../utils/serializers';
 import { isEnabled } from './flags.service';
 import { loadItemModifiers } from './modifier.service';
+import { storeEta } from './eta.service';
 import { storePolicy } from './policy.service';
 import { getOpenFields } from './schedule.service';
 
@@ -55,9 +57,13 @@ function withoutModifiers(menu: MenuResponse): MenuResponse {
   };
 }
 
-/** The open state changes with the clock, not with the menu: computed on every read, never cached with the menu. */
+/**
+ * The open state changes with the clock and the wait with the queue, not with the menu: both are read on every request
+ * (the wait through its own cache), never cached with the menu.
+ */
 async function withOpenFields(menu: MenuResponse, store: StoreWithBrand): Promise<MenuResponse> {
-  return { ...menu, store: { ...menu.store, ...(await getOpenFields(store)) } };
+  const [open, eta] = await Promise.all([getOpenFields(store), storeEta(store)]);
+  return { ...menu, store: { ...menu.store, ...open, ...etaFields(eta) } };
 }
 
 /** Drops the store's cached menu: stock changed through this API (an order placed or cancelled). */
@@ -97,7 +103,10 @@ async function loadMenu(store: StoreWithBrand): Promise<MenuResponse> {
       maxQuantityPerItem: store.max_quantity_per_item,
       lowStockThreshold: store.low_stock_threshold,
     },
-    store: toStoreDto(store, await getOpenFields(store), await storePolicy(store)),
+    store: toStoreDto(
+      store,
+      ...(await Promise.all([getOpenFields(store), storePolicy(store), storeEta(store)])),
+    ),
     popular: items.filter((item) => item.isPopular),
     categories: groupByCategory(items),
     modifierGroups: Object.fromEntries(
@@ -146,6 +155,7 @@ function toRow(input: UpdateMenuItemInput): TablesUpdate<'menu_items'> {
     diet: input.diet,
     is_popular: input.isPopular,
     is_available: input.isAvailable,
+    prep_offset_minutes: input.prepOffsetMinutes,
   };
 }
 

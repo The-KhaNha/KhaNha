@@ -1,7 +1,8 @@
 import { Suspense } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../lib/logger';
+import { CACHE_PREFIX } from '../lib/useResource';
 import { PageBoundary } from './PageBoundary';
 
 const reportError = vi.hoisted(() => vi.fn());
@@ -86,6 +87,26 @@ describe('PageBoundary', () => {
     expect(reportError).not.toHaveBeenCalled();
   });
 
+  it('sheet scope fails into a compact bar and leaves its sibling on screen, with a Close', () => {
+    const onDismiss = vi.fn();
+    function Crash(): never {
+      throw new TypeError('Failed to fetch dynamically imported module: /assets/sheet.js');
+    }
+    render(
+      <>
+        <p>Board tickets</p>
+        <PageBoundary scope="sheet" onDismiss={onDismiss}>
+          <Crash />
+        </PageBoundary>
+      </>,
+    );
+    expect(screen.getByText('Board tickets')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent("This didn't load");
+    expect(screen.getByRole('button', { name: 'Try Again' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
   it('app scope leaves suspense to the page and has no skeleton', () => {
     function Pending(): never {
       throw new Promise(() => {});
@@ -105,20 +126,20 @@ describe('PageBoundary', () => {
     function Crash({ message }: { message: string }): never {
       throw new TypeError(message);
     }
-    localStorage.setItem('fp_cache:v3:menu', '{"categories":null}');
+    localStorage.setItem(`${CACHE_PREFIX}menu`, '{"categories":null}');
     const chunk = render(
       <PageBoundary>
         <Crash message="Failed to fetch dynamically imported module: /assets/page.js" />
       </PageBoundary>,
     );
-    expect(localStorage.getItem('fp_cache:v3:menu')).not.toBeNull();
+    expect(localStorage.getItem(`${CACHE_PREFIX}menu`)).not.toBeNull();
     chunk.unmount();
     render(
       <PageBoundary>
         <Crash message="Cannot read properties of null (reading 'map')" />
       </PageBoundary>,
     );
-    expect(localStorage.getItem('fp_cache:v3:menu')).toBeNull();
+    expect(localStorage.getItem(`${CACHE_PREFIX}menu`)).toBeNull();
     localStorage.clear();
   });
 

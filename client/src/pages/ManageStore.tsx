@@ -13,8 +13,11 @@ import {
   canEditSettings,
   canManage,
   canPublish,
+  manageHome,
   ownStoreId,
+  storeHref,
 } from '../features/manage/manageRules';
+import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { useManagedStore, useMyBrands } from '../features/manage/useManage';
 import { useStoreByRef, useStores } from '../features/stores/useStores';
 import { cn } from '../lib/cn';
@@ -43,7 +46,7 @@ const Loading = () => (
 );
 
 /**
- * `/manage/:storeSlug/*`: the tabs, for a store the account manages. The owner's and a manager's own stores are read
+ * `/staff/:storeSlug/manage/*`: the tabs, for a store the account manages. The owner's and a manager's own stores are read
  * through the manage route at any status (a DRAFT branch, the template); an admin reads the public store. Anyone else
  * gets the not-found page.
  */
@@ -123,7 +126,8 @@ export function ManageStorePage() {
   };
 
   return (
-    <div className="pt-4">
+    <div className="pt-2">
+      <StaffShellNav slug={view.slug} active="manage" brands={brands} />
       {source.error && (
         <ErrorState
           compact
@@ -151,7 +155,7 @@ export function ManageStorePage() {
         {tabs.map(({ path, label }) => (
           <NavLink
             key={path}
-            to={`/manage/${view.slug}/${path}`}
+            to={storeHref(view.slug, 'manage', path)}
             className={({ isActive }) =>
               cn(
                 'grid min-h-11 flex-auto place-items-center whitespace-nowrap border-b-2 px-3 text-sm font-semibold',
@@ -165,7 +169,7 @@ export function ManageStorePage() {
         ))}
       </nav>
       <Routes>
-        <Route index element={<Navigate to={view.isTemplate ? 'menu' : 'hours'} replace />} />
+        <Route index element={<Navigate to={manageHome(!!view.isTemplate)} replace />} />
         {tabs.map(({ path }) => (
           <Route key={path} path={path} element={elements[path] ?? <ComingNext />} />
         ))}

@@ -1,7 +1,9 @@
 {
   "minClientVersion": "0.0.0",
   "features": {
-    "modifiers": false
+    "modifiers": false,
+    "notifications_push": false,
+    "pickup_qr": false
   },
   "payment": null,
   "limits": {
@@ -22,6 +24,7 @@
   "clientErrors": {
     "samplePercent": 100
   },
+  "push": null,
   "validation": {
     "nameMin": 2,
     "nameMax": 60,
@@ -51,7 +54,8 @@
       "categoryMax": 40,
       "priceMin": 1,
       "priceMax": 100000,
-      "stockMax": 100000
+      "stockMax": 100000,
+      "prepOffsetMax": 60
     },
     "store": {
       "nameMin": 2,
@@ -61,7 +65,8 @@
       "taglineMax": 120,
       "descriptionMax": 300,
       "areaMax": 60,
-      "addressMax": 200
+      "addressMax": 200,
+      "pauseReasonMax": 120
     }
   }
 }

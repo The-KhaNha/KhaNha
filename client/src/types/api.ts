@@ -12,6 +12,9 @@ export type OrderStatus =
   | 'EXPIRED'
   | 'ABANDONED';
 export type PaymentStatus = 'PENDING' | 'PAID';
+/** An online payment's state (P5.3), as the server's payment_state enum has it. */
+export type PaymentState =
+  'CREATED' | 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'PARTIALLY_REFUNDED' | 'REFUNDED';
 export type ActorType = 'USER' | 'WORKER' | 'RECONCILER' | 'WEBHOOK' | 'SCHEDULER' | 'SYSTEM';
 /** A role at one store (P2.2); the brand's owner is not a membership. */
 export type StoreRole = 'MANAGER' | 'STAFF';
@@ -57,6 +60,8 @@ export interface Store {
   openLabel: string | null;
   prepTimeMinMinutes: number;
   prepTimeMaxMinutes: number;
+  /** The live wait for one typical item, queue included (P6.1); the two prep minutes above carry the same numbers. Copies cached before it were dropped by the v4 `CACHE_PREFIX`. */
+  etaMinutes: { low: number; high: number };
   /** The store's cancellation policy (P5 PR 04); copies cached before it were dropped by the v3 `CACHE_PREFIX`. */
   cancellationPolicy: CancellationPolicy;
 }
@@ -196,6 +201,8 @@ export interface ManagedMenuItem extends MenuItem {
   archivedAt: string | null;
   /** The template item this one was copied from (lineage); null for a branch's own. Optional: older answers lack it. */
   templateItemId?: string | null;
+  /** Extra minutes this item takes on top of the base wait (0-60); the owner's editor only, not in the public menu. */
+  prepOffsetMinutes: number;
 }
 
 export interface MenuCategory {
@@ -263,13 +270,73 @@ export interface Order {
   paymentStatus: PaymentStatus;
   total: number;
   customerName: string;
-  customerPhone: string | null;
+  /**
+   * Whether the customer left a number: the board offers Call only then (P6.4). The number itself is never in an order
+   * payload (removed in P6 PR 5): staff read it through reveal-phone, audited.
+   */
+  hasPhone: boolean;
   note: string | null;
   estimatedReadyAt: string;
   createdAt: string;
   updatedAt: string;
   store: { id: string; name: string; slug: string };
   items: OrderItem[];
+  /** While the order waits for payment, when its hold ends and its stock goes back; null otherwise. */
+  holdExpiresAt: string | null;
+  /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
+  payment: { state: PaymentState; provider: string } | null;
+  /**
+   * The order's pickup (P6.2), from placement; null for an order placed before tokens. `token` (A-017) is public.
+   * `code` and `qrPayload` are the owner's alone, only while READY or EXPIRED and where codes are on.
+   */
+  pickup: { token: string; code: string | null; qrPayload: string | null } | null;
+}
+
+/**
+ * One moment in an order's life (P6.4), oldest first. `by` is a member's first name, `customer` or `system` on the
+ * board; `you`, `store` or `system` for the order's owner. Events are kept 30 days: an older order has none.
+ */
+export interface OrderTimelineEntry {
+  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  at: string;
+  by: string;
+}
+
+/** One order with its timeline (GET /api/orders/:id, GET /api/stores/:storeId/orders/:orderId). */
+export interface OrderDetail extends Order {
+  timeline: OrderTimelineEntry[];
+}
+
+/** POST …/orders/:orderId/reveal-phone (P6.4): null when the customer left no number. */
+export interface RevealPhone {
+  phone: string | null;
+}
+
+/** GET /api/stores/:storeId/features (P6.4): the client-visible flags for this store and caller. */
+export interface StoreFeatures {
+  features: Record<string, boolean>;
+}
+
+/** GET /api/stores/:storeRef/display (P6.2): the counter screen. Tokens only: no names, no order ids. */
+export interface StoreDisplay {
+  storeName: string;
+  /** The tokens of the store's READY orders, the longest-waiting first. */
+  ready: string[];
+}
+
+/** What POST .../collect takes: the code (typed or scanned) the customer showed, or a hand-over checked by name. */
+export type CollectInput = { method: 'QR' | 'CODE'; code: string } | { method: 'MANUAL' };
+
+/** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
+export interface Checkout {
+  order: Order;
+  /** null when the order no longer waits for payment (a replay of a checkout already paid). */
+  payment: {
+    provider: string;
+    session: { mode: 'redirect'; url: string };
+    /** When the hold ends: the customer must pay before then. */
+    expiresAt: string;
+  } | null;
 }
 
 /** Sent with errors about ONE cart line (INSUFFICIENT_STOCK, ITEM_UNAVAILABLE, ITEM_NOT_FOUND) so the UI can point at it. */
@@ -351,6 +418,13 @@ export interface StoreSettings {
   staffOrderListLimit: number;
   /** Minutes before closing at which the store stops taking orders; 0 = until it closes. */
   lastOrderMinutesBeforeClose: number;
+  /** The wait time (P6.1): minutes, except `etaParallelOrders` (orders made at once). */
+  etaBaseMinutes: number;
+  etaExtraItemMinutes: number;
+  etaParallelOrders: number;
+  etaQueueMinutes: number;
+  etaBufferMinutes: number;
+  etaMaxMinutes: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
 }
@@ -413,6 +487,15 @@ export interface CreateOrderInput {
   idempotencyKey?: string;
 }
 
+/** POST /api/checkout/quote (P6.1): what placing this cart now would cost and promise; nothing is held. */
+export interface CheckoutQuote {
+  /** Whole rupees. */
+  total: number;
+  /** `high` is the time the order would be promised. */
+  etaMinutes: { low: number; high: number };
+  cancellationPolicy: CancellationPolicy;
+}
+
 /** GET /api/config (server ConfigDto). Until it loads, config/fallbacks.json stands in (features/config/useConfig). */
 export interface Config {
   serverVersion: string;
@@ -425,6 +508,33 @@ export interface Config {
   session: { idleDays: number };
   /** The share of page loads (0–100) that report their errors to POST /api/client-errors. */
   clientErrors: { samplePercent: number };
+  /** Web Push's VAPID public key; null when push is not configured (P6.3). */
+  push: { publicKey: string } | null;
+}
+
+/** One of the caller's notifications (server NotificationDto). */
+export interface Notification {
+  id: string;
+  /** The template: 'order.confirmed', 'order.new', 'order.ready', 'order.cancelled'. */
+  type: string;
+  title: string;
+  body: string;
+  /** Where a tap leads, an app path. */
+  path: string;
+  read: boolean;
+  createdAt: string;
+}
+
+/** GET /api/me/notifications (server NotificationsPageDto). */
+export interface NotificationsPage {
+  notifications: Notification[];
+  /** Pass as `cursor` for the next page; null on the last. */
+  nextCursor: string | null;
+}
+
+/** POST /api/me/push-subscriptions (server PushSubscriptionDto): the id to DELETE when push is turned off. */
+export interface PushSubscription {
+  id: string;
 }
 
 /** One audit_log row (server AuditEntryDto). No screen reads it until the admin audit view (P7.4). */

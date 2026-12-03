@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import type { Order } from '../../types/api';
 import { StaffOrderCard } from './StaffOrderCard';
 import { STATUS_META } from './orderStatus';
@@ -13,9 +13,12 @@ const order: Order = {
   paymentStatus: 'PAID',
   total: 120,
   customerName: `Anu${RLO}evil`,
-  customerPhone: '9876543210',
+  hasPhone: false,
   note: `Less sugar${RLO}gnirts`,
   estimatedReadyAt: now,
+  holdExpiresAt: null,
+  payment: null,
+  pickup: null,
   createdAt: now,
   updatedAt: now,
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
@@ -32,14 +35,14 @@ const order: Order = {
 };
 
 describe('StaffOrderCard', () => {
-  // A direction override (U+202E) in the name would otherwise reverse the phone shown after it.
-  it('isolates customer-typed text in <bdi>, with the phone outside it', () => {
+  // A direction override (U+202E) in the name would otherwise reverse the rest of its line.
+  it('isolates customer-typed text in <bdi>, and shows no phone number (P6.4)', () => {
     const { container } = render(
       <StaffOrderCard order={order} pending={false} onChangeStatus={() => {}} />,
     );
     const isolated = [...container.querySelectorAll('bdi')].map((el) => el.textContent);
     expect(isolated).toEqual([order.customerName, order.note]);
-    expect(screen.getByText(/9876543210/).closest('bdi')).toBeNull();
+    expect(screen.queryByText(/9876543210/)).toBeNull();
   });
 
   it("names each line's options at full size, so the kitchen makes it right (P3.2)", () => {
@@ -86,4 +89,46 @@ describe('StaffOrderCard on the payment states', () => {
       expect(screen.queryByRole('button')).toBeNull();
     },
   );
+});
+
+describe('StaffOrderCard pickup token', () => {
+  const pickup = { token: 'A-007', code: null, qrPayload: null };
+
+  it('headlines the token and keeps the order number as a quiet reference', () => {
+    render(
+      <StaffOrderCard order={{ ...order, pickup }} pending={false} onChangeStatus={() => {}} />,
+    );
+    expect(screen.getByText('A-007')).toBeInTheDocument();
+    expect(screen.getByText(/Order #7/)).toBeInTheDocument();
+  });
+
+  it('keeps #number for an order placed before tokens', () => {
+    render(<StaffOrderCard order={order} pending={false} onChangeStatus={() => {}} />);
+    expect(screen.getByText('#7')).toBeInTheDocument();
+  });
+
+  it('opens the check instead of collecting when the code is checked here', () => {
+    const onChangeStatus = vi.fn();
+    const onVerify = vi.fn();
+    const ready = { ...order, pickup, status: 'READY' as const };
+    render(
+      <StaffOrderCard
+        order={ready}
+        pending={false}
+        onChangeStatus={onChangeStatus}
+        onVerify={onVerify}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Hand over' }));
+    expect(onVerify).toHaveBeenCalledWith(ready);
+    expect(onChangeStatus).not.toHaveBeenCalled();
+  });
+
+  it('collects as before without the check', () => {
+    const onChangeStatus = vi.fn();
+    const ready = { ...order, pickup, status: 'READY' as const };
+    render(<StaffOrderCard order={ready} pending={false} onChangeStatus={onChangeStatus} />);
+    fireEvent.click(screen.getByRole('button', { name: STATUS_META.READY.actionLabel! }));
+    expect(onChangeStatus).toHaveBeenCalledWith(ready, 'COLLECTED');
+  });
 });

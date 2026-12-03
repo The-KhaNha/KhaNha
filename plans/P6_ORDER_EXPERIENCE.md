@@ -12,6 +12,13 @@ with its reason and what picks it up). When a PR merges, tick its box here and i
 > plan's shape the same day ([Decisions](#decisions)): notifications are in-app and Web Push only, and the counter
 > screen is built.
 
+> **How it is being built (the user, 2 December 2026).** P5 paused after its PR 06, so P6 is built on today's code
+> and the **simulated (mock) payment**: `place_order` is where an order becomes PLACED, so P6 hooks there instead of
+> `confirm_payment`, and the collect check runs before `update_order_status`. What P6 would have handed to a P5
+> function that does not exist yet is noted in that P5 PR's section. **Five PRs, straight into `dev`** (no
+> `feat/P6`), each merged by the agent once clear: 1 the wait (plan PRs 01–03), 2 pickup (04–07), 3 notifications
+> (08–10), 4 the staff board and the order page (11–14), 5 the contract and the staff shell (15–16).
+
 ## How the team works P6
 
 The standing rules apply (CLAUDE.md §13–§21) with P5's additions for money functions
@@ -202,7 +209,7 @@ Approved with the plan. Each row is written into the roadmap's P6 section by the
 
 ### PR 01 — ETA: the engine and its settings (P6.1)
 
-- [ ] Merged
+- [x] Merged (with PRs 02 and 03, as P6 PR 1)
 
 `/before-write`: schema-guard, expected EXTEND (`stores`, `menu_items`); reuse-scout, expected EXTEND
 (`STORE_SETTING_BOUNDS`, the item write's schema, the template copy functions).
@@ -230,7 +237,12 @@ Docs: `docs/CONFIGURATION.md`, `docs/SCHEMA.md`, `docs/API.md`. Intent: `--serve
 
 ### PR 02 — ETA in the API: the store's wait, the quote, the promise (P6.1)
 
-- [ ] Merged (the user merges)
+- [x] Merged (as P6 PR 1). As built: the promise is `place_order`'s new `p_promised_minutes` (it sets
+      `estimated_ready_at`), passed by `createOrder` from `cartEta()`; P5 PR 08's `confirmPaidOrder()` passes the same.
+      The store's wait is cached for the ordinary public-read TTL (10 s), not 30 s, and merged into the menu payload per
+      read (beside the open state), so the menu's own cache never holds a stale wait. `ensure_brand_template` also carries
+      the settings and the offsets. The quote takes the `POST /api/orders` body and answers
+      `{ quote: { total, etaMinutes, cancellationPolicy } }`.
 
 Skills: `/new-endpoint`. The main agent builds it: it sets the promise the SLA refund hangs on.
 
@@ -258,7 +270,8 @@ Intent: `--server minor`.
 
 ### PR 03 — Client: the wait, shown and set (P6.1)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 1). The store card and menu header did not change: `prepTimeMinMinutes` and
+      `prepTimeMaxMinutes` carry the live wait.
 
 An implementer builds it. `StoreCard`, the menu header and the checkout page read `etaMinutes` ("Ready in about
 12–15 min"; `formatPrepRange` is reused); the checkout page calls the quote when it opens and when the cart
@@ -277,226 +290,52 @@ and recovering. The visual gate; `docs/COMPONENTS.md`. Intent: `--client minor`.
 
 ### PR 04 — Pickup tokens (P6.2)
 
-- [ ] Merged (the user merges)
-
-`/before-write`: schema-guard, expected NEW TABLE (`store_token_counters`), EXTEND (`orders`, `stores`).
-
-Migration `<ts>_pickup_tokens.sql`: the counter table, `orders.business_date` and `pickup_token` with the unique
-index, `stores.token_prefix`; `business_date(p_at, p_timezone)` (the store-local date, rolling over at 04:00);
-`next_pickup_token(p_store_id, p_at) returns text`, which upserts the day's counter
-(`insert … on conflict (store_id, business_date) do update set last_value = store_token_counters.last_value + 1 returning last_value`)
-and formats the result as the prefix, a dash and at least three digits; and **`confirm_payment` re-created** from
-P5's merged body with one addition: an order that reaches `PLACED` or `AWAITING_ACCEPTANCE` gets its business date
-and token in the same transaction. A late payment that ends `REJECTED` gets none, so tokens have no gaps from
-orders nobody will collect.
-
-Server: `OrderDto.pickup: { token } | null`, for the owner and for staff; the staff card and the customer's hero
-print the token where they printed `#orderNumber`, which stays as the support reference.
-
-Tests: 50 confirmations for one store and day under `Promise.all` give 50 distinct, gapless tokens; two stores
-count separately; an order paid at 03:59 and one at 04:01 store-local fall on different business dates; every
-branch of P5's `confirm_payment` tests still passes.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`. Intent: `--server minor`.
+- [x] Merged (with PRs 05–07, as P6 PR 2). Per-store daily pickup tokens, given when the order is placed. Owned by
+      [SCHEMA.md](../docs/SCHEMA.md), [API.md](../docs/API.md) and [PAYMENTS.md](../docs/PAYMENTS.md).
 
 ### PR 05 — The pickup code: verify and collect (P6.2)
 
-- [ ] Merged (the user merges)
-
-Skills: `/new-endpoint`, `agent-skills:security-and-hardening`; a `claude-security` scan of the diff.
-
-Migration `<ts>_pickup_verification.sql`: `orders.pickup_verified_at`, `pickup_method`, `pickup_failed_attempts`;
-`collect_order` re-created with `p_method`; `note_pickup_failure(p_order_id)`; the `pickup_qr` flag row.
-
-Server:
-
-- `utils/pickupCode.ts`: `pickupCode(orderId)`, 6 decimal digits from the HMAC; `PICKUP_CODE_SECRET` in
-  `utils/env.ts`, refused in production when missing or short;
-- the **owner's** order DTO gains `pickup.code` and `pickup.qrPayload` (`fp1:<orderId>:<code>`) while the order is
-  `READY` or `EXPIRED`. A staff DTO never carries either;
-- `POST /api/stores/:storeId/orders/verify-pickup` (`requireStore('orders.transition')`, a new
-  `pickupVerifyLimiter` per user): a typed code or a scanned payload. A typed code is compared, in constant time,
-  with the codes of this store's `READY` orders and of its orders that became `EXPIRED` in the last 24 hours,
-  whatever their business date: a small bounded set. One match answers that order's token, name and items.
-  Several matches (two orders can share six digits) answer all of them, and staff choose by the token the
-  customer shows; collection then checks the code against the chosen order. Anything else is 400
-  `PICKUP_CODE_INVALID`, the same answer whether the code is wrong, the order is another store's or it was
-  already collected;
-- `POST /api/stores/:storeId/orders/:orderId/collect` with `{ method, code? }`: with `pickup_qr` on for the store,
-  `QR` and `CODE` need the right code for that order; a wrong one counts against the order, and after five the
-  order answers 423 `PICKUP_LOCKED` to everything but `MANUAL`. `MANUAL` ("verified by name and phone") always
-  works and is audited with the member's name. With the flag off, collection works as before and records `MANUAL`.
-
-Tests: the code never appears in a staff payload or a log line; a wrong code, another store's code and a collected
-order's code all answer alike; two ready orders with the same code are both offered; an order made ready before
-the 04:00 roll-over is still found after it; the lockout and the manual way out; the rate limit; `testStoreIsolation`; a
-collect repeated is 200 with no second settlement.
-
-Docs: `docs/API.md`, `docs/PERMISSIONS.md`, `docs/CONFIGURATION.md`, `docs/DEPLOYMENT.md` (the secret),
-`docs/LOGGING.md` (the code is added to the redaction list). Intent: `--server minor`.
+- [x] Merged (as P6 PR 2). The pickup code, `verify-pickup` and `collect`, with the lockout and the manual way out.
+      Owned by [API.md](../docs/API.md), [PERMISSIONS.md](../docs/PERMISSIONS.md),
+      [CONFIGURATION.md](../docs/CONFIGURATION.md) and [DEPLOYMENT.md](../docs/DEPLOYMENT.md).
 
 ### PR 06 — Client: the pickup card, and the check at the counter (P6.2)
 
-- [ ] Merged
-
-An implementer builds it. `/before-write`: reuse-scout on a QR encoder; expected NO MATCH, so one small dependency,
-priced first: under 10 KB gzip, lazy with the pickup card, never in the initial bundle (the bundle check fails the
-PR otherwise).
-
-- **Customer:** `PickupCard` on the order page at `READY` (and `EXPIRED`): the token in very large type, the QR,
-  the six digits spaced in pairs, black on white, with a screen wake lock while it is open. Before `READY` the
-  page shows the token alone.
-- **Staff:** "Hand over" on a ready card opens `VerifyPickup`: the camera with `BarcodeDetector` where the browser
-  has it, and always a 6-digit field (`inputmode="numeric"`, large keys) beside it. A match shows the token, the
-  name and the items with one **Hand over** button (several matches show a short list to choose from by token);
-  no match says so and lets them try again; "Can't check the
-  code" leads to the manual confirmation. Without the flag the card's button collects as today.
-
-Tests: the card's states; the scanner falls back to typing when `BarcodeDetector` is absent or the camera is
-refused; `e2e/pickup.spec.ts` (mocked): ready → code typed → handed over, and a wrong code. Visual gate at 390px
-and on a tablet width; `perf-auditor` on the order page (the QR must not move its LCP).
-
-Docs: `docs/COMPONENTS.md` (`PickupCard`, `VerifyPickup`), `docs/FRONTEND_STRUCTURE.md`. Intent: `--client minor`.
+- [x] Merged (as P6 PR 2). `PickupCard` and `VerifyPickup`. Owned by [COMPONENTS.md](../docs/COMPONENTS.md) and
+      [FRONTEND_STRUCTURE.md](../docs/FRONTEND_STRUCTURE.md).
 
 ### PR 07 — The counter screen (P6.2)
 
-- [ ] Merged
-
-An implementer builds it. Skill: `/new-endpoint`.
-
-Server: `GET /api/stores/:storeRef/display` (public, under the flood limiter): `{ storeName, ready: [token] }`,
-the store's `READY` tokens only, no names and no order ids, cached for 5 s under `store_display:<id>` and cleared
-by the API's ready and collect transitions. A store that is not `ACTIVE` is 404.
-
-Client: `/display/:storeSlug`, a lazy public route with no navigation shell: "Now serving" and the tokens in a
-grid sized for a TV, polling every 5 s through `useResource` (ETag, paused when hidden, the last tokens kept with
-a small "reconnecting" mark when a poll fails). A token leaves when it is collected.
-
-Tests: the payload carries nothing but tokens; the cache test (a ready order appears, a collected one leaves, and
-the test fails without the clearing); the page at 1280px and 1920px.
-
-Docs: `docs/API.md`, `docs/FRONTEND_STRUCTURE.md`, `.claude/rules/backend.md` §2c. Intent:
-`--server minor --client minor`.
+- [x] Merged (as P6 PR 2). The public `/display/:storeSlug` screen and its endpoint. Owned by
+      [API.md](../docs/API.md) and [FRONTEND_STRUCTURE.md](../docs/FRONTEND_STRUCTURE.md).
 
 ### PR 08 — Notifications: the rows, the audiences, the templates (P6.3)
 
-- [ ] Merged
-
-`/before-write`: schema-guard, expected NEW TABLE (`notifications`); reuse-scout, expected EXTEND (`jobs/notify.ts`,
-the queue wrappers). The main agent builds it: it decides who is told what about whose order.
-
-Migration `<ts>_notifications.sql`: the roadmap's `notifications` table (`unique (event_id, user_id)`), an index
-on `(user_id, created_at desc)`, a 30-day purge; `q_notifications` also subscribes to `refund.processed`; a
-wrapper `queue_send_delayed(p_queue, p_message, p_delay_seconds)`; and `create_notification(…) returns boolean`,
-the only writer of a notification row: it inserts the row, and a repeat (the unique key) inserts nothing and
-returns false.
-
-Server:
-
-- `notifications/templates.ts`: one typed template per event and audience (a title, a body, where a tap leads),
-  ready for another language;
-- `jobs/notify.ts`, replacing the log-only handler: event → audience and template → quiet rules (older than ten
-  minutes, or the order has moved on: no "ready" for a collected order) → the row, written through
-  `create_notification` (PR 09 adds the queued pushes to it). On `order.ready` it also queues
-  a delayed `pickup.reminder` for ten minutes before the pickup deadline, which fires only if the order is still
-  `READY`;
-
-  | Event                       | Customer                                  | Store members                    |
-  | --------------------------- | ----------------------------------------- | -------------------------------- |
-  | `order.awaiting_acceptance` | "Waiting for the café to confirm"         | "Accept order A-017 (5:00 left)" |
-  | `order.placed`              | "Order confirmed"                         | –                                |
-  | `order.rejected`            | "Couldn't be made; refund on its way"     | –                                |
-  | `order.cancelled`           | when the store cancelled it               | –                                |
-  | `order.sla_breached`        | "Running late. Cancel for a full refund?" | –                                |
-  | `order.ready`               | "A-017 is ready at the counter"           | –                                |
-  | `pickup.reminder`           | "Collect A-017 in the next 10 minutes"    | –                                |
-  | `order.expired`             | "Not collected; the café has been paid"   | –                                |
-  | `refund.processed`          | "₹200 refunded"                           | –                                |
-
-- `GET /api/me/notifications?cursor` and `POST /api/me/notifications/read`, the caller's own rows only, never
-  cached.
-
-Tests: an event handled twice makes one row; a stale event makes none; "ready" after collection makes none; the
-reminder is skipped once collected; another user's rows are never returned; a store member of another store gets
-nothing.
-
-Docs: `docs/JOBS.md`, `docs/API.md`, `docs/SCHEMA.md`, `docs/ARCHITECTURE.md` (the notification flow).
-Intent: `--server minor`.
+- [x] Merged (with PRs 09–10, as P6 PR 3). `notifications`, `create_notification`, the templates and quiet rules in
+      `domain/notifications.ts`, the inbox routes. Built on today's events only (placed, ready, cancelled; the store's
+      "new order" rides `order.placed` until acceptance exists); the reminder, refunds, rejection, the SLA and expiry
+      are written into the [P5 plan](P5_PAYMENTS.md) for the PRs that emit them. Owned by
+      [JOBS.md](../docs/JOBS.md), [API.md](../docs/API.md) and [SCHEMA.md](../docs/SCHEMA.md).
 
 ### PR 09 — Web Push: subscriptions and sending (P6.3)
 
-- [ ] Merged
-
-`/before-write`: reuse-scout, expected EXTEND (the `integrations/` port layout). One new server dependency,
-`web-push` (VAPID signing and payload encryption are not a few lines), checked on the arm64 Alpine image by the
-`images` job.
-
-Migration `<ts>_push_subscriptions.sql`: the roadmap's table (`endpoint` unique, `revoked_at`); the
-`notifications_push` flag row; `create_notification` (PR 08) re-created: besides inserting the row it now sends,
-in the same transaction, one `push.send` message (`{ notificationId, subscriptionId }`) to `q_notifications` for
-each of the user's live subscriptions when the template is a pushed one; a repeat (the unique key) still inserts
-nothing and sends nothing.
-
-Server:
-
-- `integrations/push/`: `port.ts` (`PushSender.send(subscription, payload)` → sent, gone or retryable),
-  `webpush.ts`, `fake.ts` (records what it was asked to send, for tests), `index.ts`;
-- `utils/env.ts`: the three VAPID variables, all or none; with none, push is off and the rest of P6 works;
-- `POST /api/me/push-subscriptions` (upsert by endpoint, re-binding an endpoint to the caller) and
-  `DELETE /api/me/push-subscriptions/:id`; `ConfigDto.push: { publicKey } | null`;
-- **Where a push may go.** The route accepts only an `https` endpoint whose host is on an allowlist of push
-  services, a platform constant with its test (`fcm.googleapis.com`, `updates.push.services.mozilla.com`,
-  `*.notify.windows.com`, `*.push.apple.com`); anything else is 400 and is never stored. The sender checks the
-  allowlist again before each send and never follows a redirect, so a stored endpoint cannot be pointed at an
-  internal address, and the push service's status is not reported back to the user who subscribed;
-- the handler for `push.send` first confirms the subscription still belongs to the notification's user and is not
-  revoked; on a mismatch it sends nothing and the message is done (the check is made immediately before the send; what
-  remains is in Risks). Before every send, including each retry, it also applies the same quiet rules as the event's
-  handler (older than ten minutes, or overtaken by the order's state) and sends nothing when one holds; the message is
-  then done. Otherwise it sends that one push. Each subscription is retried, revoked (404 or 410) or dead-lettered on
-  its own, so a failure on one never repeats or loses another. A send whose result is unknown (a timeout) is retried:
-  the notification's `tag` is its id, and the push's `Topic` is that id without its hyphens (32 characters, inside RFC
-  8030's limit of 32 from the URL-safe Base64 alphabet), so a duplicate replaces the first on the device instead of
-  stacking. The payload is the title, the body and a path, never a phone number or a pickup code.
-
-Tests: one queued push per subscription per event however often the event arrives; one subscription failing retryably is
-retried alone while the other's push is sent once; an endpoint over `http`, on an unlisted host, or on a loopback or
-private address is refused; a redirect is not followed; a gone endpoint is revoked and not tried again; a subscription
-posted by one user and then by another belongs to the second; a push queued for one user is not sent after its endpoint
-is re-bound to another user; a "ready" push queued before its order is collected is not sent when the job runs after
-the collection; the `Topic` is 32 URL-safe characters; no push when the flag is off or the keys are missing; the
-payload's fields.
-
-Docs: `docs/API.md`, `docs/CONFIGURATION.md` (it lists the push-service allowlist), `docs/DEPLOYMENT.md`
-(generating the keys), `docs/JOBS.md`,
-`docs/LOGGING.md`. Intent: `--server minor`.
+- [x] Merged (as P6 PR 3). `push_subscriptions`, the `web-push` adapter behind `integrations/push/`, the push-service
+      allowlist, per-subscription `push.send` messages checked again before every send. Owned by
+      [CONFIGURATION.md](../docs/CONFIGURATION.md), [DEPLOYMENT.md](../docs/DEPLOYMENT.md) and
+      [JOBS.md](../docs/JOBS.md).
 
 ### PR 10 — Client: the service worker, the ask, the inbox (P6.3)
 
-- [ ] Merged
-
-An implementer builds it.
-
-- `client/public/sw.js`, hand-written: `push` shows the notification, `notificationclick` focuses an open tab on
-  the path or opens one. No `fetch` handler, no cache. nginx serves it uncached, and the CSP gains
-  `worker-src 'self'`.
-- `features/notifications/`: `usePush` (supported, permission, subscribe, unsubscribe; the worker is registered
-  only when a user opts in), the ask card ("Get a ping when it's ready?") on the order page after a first paid
-  order, and its staff twin in the board's header ("Alert me to orders that need accepting"). A refusal is
-  remembered per device and not asked again; on iOS outside the home screen the card says how to add the app.
-- Profile gains **Notifications**: the switch for this device, and the inbox (`/notifications`, the user's rows,
-  newest first, read on open, `EmptyState` when there are none).
-
-Tests: the hook's states with a mocked `PushManager`; `e2e/notifications.spec.ts` with the permission granted: the
-subscription is posted once; a test that fails if `sw.js` gains a `fetch` listener or a cache call. The visual
-gate; `perf-auditor` (nothing of this in the initial bundle beyond the ask card's trigger).
-
-Docs: `docs/FRONTEND_STRUCTURE.md`, `docs/COMPONENTS.md`, `.claude/rules/frontend.md` §2c (the worker caches
-nothing) and §9 (no new host). Intent: `--client minor`.
+- [x] Merged (as P6 PR 3). `public/sw.js` (no `fetch`, no cache), `usePush`, `PushAsk`, `PushSwitch`, the
+      `/notifications` inbox; signing out drops the device's push. Owned by [COMPONENTS.md](../docs/COMPONENTS.md)
+      and [FRONTEND_STRUCTURE.md](../docs/FRONTEND_STRUCTURE.md).
 
 ### PR 11 — Staff commands, the order detail, the phone (P6.4)
 
-- [ ] Merged
+- [x] Merged (with PRs 12–14, as P6 PR 4, #234)
+
+Carried over from P6 PRs 2 and 3: the board reads `pickup_qr` (and the push ask reads `notifications_push`) from `GET /api/config`, which evaluates flags without a store,
+so a flag limited to some stores never turns the code check on. Give the board a store-aware reading of it here.
 
 Skills: `/new-endpoint`, `agent-skills:api-and-interface-design`. The main agent builds it: it changes who may
 read a customer's phone.
@@ -522,7 +361,7 @@ Docs: `docs/API.md`, `docs/PERMISSIONS.md`, `docs/ARCHITECTURE.md`. Intent: `--s
 
 ### PR 12 — Client: the board in lanes (P6.4)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 4, #234)
 
 An implementer builds it. Skills: `frontend-design:frontend-design` for the direction (inside the `@theme`
 tokens), then `agent-skills:frontend-ui-engineering`.
@@ -542,7 +381,7 @@ Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client mino
 
 ### PR 13 — Client: the order detail sheet, Call, sound (P6.4)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 4, #234)
 
 An implementer builds it. `/before-write`: reuse-scout on the sheet; expected EXTEND: the portal, backdrop, Escape
 and scroll lock that `ConfirmSheet` already has move into `components/Sheet.tsx`, used by `ConfirmSheet` and the
@@ -562,7 +401,7 @@ Docs: `docs/COMPONENTS.md` (`Sheet`, `OrderDetailSheet`). Intent: `--client mino
 
 ### PR 14 — Client: the customer's order page v2 (P6.5)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 4, #234)
 
 An implementer builds it. The page P5 left gains what the tracks produced: the token in the hero from payment on; "Ready
 by about 1:35 pm", the promise itself (one time: the range is shown before payment, where the server computes both
@@ -578,7 +417,7 @@ Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client mino
 
 ### PR 15 — Contract: the status patch and the phone in lists retire (P6.4)
 
-- [ ] Merged
+- [x] Merged (with PR 16, as P6 PR 5). As built: `OrderDto` drops `customerPhone` for every caller (the owner's own read too: nothing shows it), keeping `hasPhone`; the guards are `staff-commands.test.ts` (no store payload carries the number) and `retired-routes.safe.test.ts` (no source names the route). Raise `min_client_version` to `0.6.0` with this release.
 
 `PATCH /api/stores/:storeId/orders/:orderId/status` and the client's `updateOrderStatus` are removed; store order
 payloads stop carrying `customerPhone`. Both are things a deployed client reads, so `docs/API.md` records them
@@ -589,7 +428,7 @@ Intent: `--server minor --client patch`.
 
 ### PR 16 — Client: the staff shell, one restaurant selector, Board and Manage (P6.4)
 
-- [ ] Merged
+- [x] Merged (as P6 PR 5). As built: an ADMIN with no role at a store gets Manage alone (their support access through `/manage` today), and the board sends them there; the sheets' local boundary is `PageBoundary scope="sheet"`.
 
 Decided by the user (18 November 2026, P8 D3): the staff board and `/manage` become one shell, which
 [P8 PR 05b](P8_INFRASTRUCTURE.md#pr-05b--three-hosts-the-apex-staff-and-admin-p83) serves at `staff.khanha.in`.
@@ -606,6 +445,12 @@ Until then it lives at `/staff`, as today.
 - `/manage` and `/manage/:storeSlug/*` redirect to `/staff/:storeSlug/manage/*`, so bookmarks keep working.
 - Reuse: the P2 store switcher and the P3 store picker merge into this one selector (`reuse-scout` first); the
   `docs/COMPONENTS.md` entry is updated, not duplicated.
+
+Carried over from P6 PR 4 (perf-auditor, 3 December 2026): the board's two lazy sheets (`OrderDetailSheet`,
+`VerifyPickup`) sit under the page's `PageBoundary`, so a failed chunk on a flaky connection replaces the whole live
+board with "This page didn't load". Give them a local boundary (a `PageBoundary` variant that shows a compact retry
+over the board) while the shell is rebuilt here, with an e2e case that aborts the chunk and finds the tickets still
+there.
 
 Tests: the selector with one and several stores; the Manage tab per role (OWNER, MANAGER, STAFF); the redirects
 from `/manage…`; the layout at 360px and 1280px; the visual gate at 390px throttled.
@@ -684,6 +529,10 @@ when an order needs accepting; Call reveals the number once and the audit shows 
   picks up the new code on its next poll.
 - **iOS only delivers Web Push to an app on the home screen** (16.4 and later). The ask card says so, and the
   order page's own polling still shows every change.
+- **Signing out drops this device's push only if the browser lets it.** Sign-out unsubscribes the browser at the push
+  service (the session, and so the token for a DELETE, is already gone); if the browser refuses, the server row stays
+  the previous account's until a push to it answers 410 or someone turns alerts on there again. Accepted: it needs the
+  browser to fail its own unsubscribe, and the payload is a title, a body and a path.
 - **A push can still reach a device re-bound in the instant between the check and the send.** The handler checks the
   subscription's owner immediately before it sends, so the window is milliseconds. The payload is a title, a body and
   a path, never a phone number or a pickup code, and the page the path opens still asks for the right user's sign-in.

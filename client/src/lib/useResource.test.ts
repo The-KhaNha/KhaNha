@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/api', () => ({ ApiError: class ApiError extends Error {} }));
 
-const { clearPersistedCache, dropOldCacheVersions, useResource } = await import('./useResource');
+const { CACHE_PREFIX, clearPersistedCache, dropOldCacheVersions, useResource } =
+  await import('./useResource');
 
-const CACHE = 'fp_cache:v3:menu';
+const CACHE = `${CACHE_PREFIX}menu`;
 
 function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -240,11 +241,11 @@ describe('clearPersistedCache', () => {
 
   it('drops every persisted response and nothing else', () => {
     localStorage.setItem(CACHE, '{}');
-    localStorage.setItem('fp_cache:v3:config', '{}');
+    localStorage.setItem(`${CACHE_PREFIX}config`, '{}');
     localStorage.setItem('fp_cart', '{"lines":[]}');
     clearPersistedCache();
     expect(localStorage.getItem(CACHE)).toBeNull();
-    expect(localStorage.getItem('fp_cache:v3:config')).toBeNull();
+    expect(localStorage.getItem(`${CACHE_PREFIX}config`)).toBeNull();
     expect(localStorage.getItem('fp_cart')).toBe('{"lines":[]}');
   });
 });

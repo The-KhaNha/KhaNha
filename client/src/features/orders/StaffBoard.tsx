@@ -1,12 +1,16 @@
+import { useMemo, useState, type ReactNode } from 'react';
 import { LazyGroup } from '../../components/LazyGroup';
 import { CARD_GROUP } from '../../lib/chunked';
-import { Inbox, RefreshCw } from 'lucide-react';
+import { Inbox, CircleCheck, RefreshCw } from 'lucide-react';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
+import { Input } from '../../components/Input';
 import { ErrorState } from '../../components/ErrorState';
 import type { ApiError } from '../../services/api';
 import type { StaffFilter } from './orderStatus';
+import { useMediaQuery } from '../../lib/useMediaQuery';
+import { LANES, LANES_MEDIA, laneOrders } from './staffBoardRules';
 import { StaffOrderCard, StaffOrderCardSkeleton } from './StaffOrderCard';
 
 interface StaffBoardProps {
@@ -24,6 +28,19 @@ interface StaffBoardProps {
   onRetry: () => void;
   onShowAll: () => void;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
+  onVerify?: (order: Order) => void;
+  /** Opens an order's detail sheet. */
+  onOpen?: (order: Order) => void;
+  /** `grid`: one list of tickets. `lanes`: from tablet width, a column per stage (a phone keeps the one list). */
+  layout?: 'grid' | 'lanes';
+  /** The search text (token or name); the lanes layout shows the field. */
+  search?: string;
+  onSearchChange?: (text: string) => void;
+  /** The board's clock (ms, once a minute) for the tickets' "Late" and "ago". */
+  now?: number;
+  /** Shown with any connection problem, beside the warning and under "Unable to load orders" (the dashboard offers "Pause
+   * online orders" there). */
+  connectionAction?: ReactNode;
 }
 
 /** The ticket grid with its loading, error and empty states. Rows stretch so ticket actions align. */
@@ -40,7 +57,19 @@ export function StaffBoard({
   onRetry,
   onShowAll,
   onChangeStatus,
+  onVerify,
+  onOpen,
+  layout = 'grid',
+  search = '',
+  onSearchChange,
+  now,
+  connectionAction,
 }: StaffBoardProps) {
+  const wide = useMediaQuery(LANES_MEDIA);
+  const [showDone, setShowDone] = useState(false);
+  const lanes = useMemo(() => laneOrders(orders ?? [], search), [orders, search]);
+  // The board has loaded once and the last poll failed: its actions would only fail too.
+  const offline = error !== null && orders !== null;
   if (isLoading) {
     return (
       <div
@@ -65,70 +94,169 @@ export function StaffBoard({
           unreachable={error.isUnreachable}
           code={error.code}
         />
+        {connectionAction && <div className="mt-4 flex justify-center">{connectionAction}</div>}
       </div>
     );
   }
 
-  if (visible.length === 0) {
+  const lanesView = layout === 'lanes' && wide;
+  // Shown on the empty-search state too, so a failed poll is not mistaken for "no match".
+  const connectionWarning = error && (
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <p
+        role="status"
+        className="inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700 animate-fade-in"
+      >
+        <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Connection lost — retrying…
+      </p>
+      {connectionAction}
+    </div>
+  );
+
+  if (visible.length === 0 && !lanesView) {
     const showingAll = filter.statuses === null;
+    const searching = search.trim() !== '';
     return (
-      <div className="mx-auto max-w-md">
-        <EmptyState
-          icon={Inbox}
-          tone="neutral"
-          title="No orders right now."
-          description={
-            showingAll
-              ? 'New orders will appear here automatically as customers place them.'
-              : `Nothing in “${filter.label}” at the moment.`
-          }
-          action={
-            showingAll ? undefined : (
-              <Button variant="secondary" onClick={onShowAll}>
-                Show all orders
-              </Button>
-            )
-          }
-        />
-      </div>
+      <>
+        {layout === 'lanes' && <BoardSearch value={search} onChange={onSearchChange} />}
+        {connectionWarning}
+        <div className="mx-auto max-w-md">
+          <EmptyState
+            icon={Inbox}
+            tone="neutral"
+            title={searching ? 'No order matches.' : 'No orders right now.'}
+            description={emptyDescription(search.trim(), filter)}
+            action={
+              showingAll ? undefined : (
+                <Button variant="secondary" onClick={onShowAll}>
+                  Show all orders
+                </Button>
+              )
+            }
+          />
+        </div>
+      </>
     );
   }
+
+  // One parent per list, keyed by order, so a card keeps its state (an open "Cancel order" confirmation, focus) when
+  // orders before it leave. Each mounts only as it nears the screen: a board of hundreds of orders mounted every
+  // card at load (perf-auditor, P3 close). The first rows are on screen.
+  const cards = (list: Order[]) =>
+    list.map((order, at) => (
+      <LazyGroup
+        key={order.id}
+        eager={at < CARD_GROUP}
+        // The grid item now: min-w-0, or a long word in the card widens the page at large text.
+        className="min-w-0"
+        placeholderClassName="h-48"
+      >
+        {() => (
+          <StaffOrderCard
+            order={order}
+            pending={pendingIds.has(order.id)}
+            error={actionErrors[order.id]}
+            fresh={freshIds.has(order.id)}
+            leaving={leavingIds.has(order.id)}
+            onChangeStatus={onChangeStatus}
+            onVerify={onVerify}
+            onOpen={onOpen}
+            offline={offline}
+            now={now}
+          />
+        )}
+      </LazyGroup>
+    ));
 
   return (
     <>
-      {error && (
-        <p
-          role="status"
-          className="mb-4 inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700 animate-fade-in"
-        >
-          <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Connection lost — retrying…
-        </p>
+      {layout === 'lanes' && (
+        <BoardSearch
+          value={search}
+          onChange={onSearchChange}
+          done={
+            lanesView
+              ? {
+                  shown: showDone,
+                  count: lanes.COLLECTED.length,
+                  onToggle: () => setShowDone((s) => !s),
+                }
+              : undefined
+          }
+        />
       )}
-      {/* Every card under this one grid, each mounting only as it nears the screen: a board of hundreds of orders
-          mounted every card at load (perf-auditor, P3 close). One parent, keyed by order, so a card keeps its state
-          (an open "Cancel order" confirmation, focus) when orders before it leave. The first rows are on screen. */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {visible.map((order, at) => (
-          <LazyGroup
-            key={order.id}
-            eager={at < CARD_GROUP}
-            // The grid item now: min-w-0, or a long word in the card widens the page at large text.
-            className="min-w-0"
-            placeholderClassName="h-48"
-          >
-            {() => (
-              <StaffOrderCard
-                order={order}
-                pending={pendingIds.has(order.id)}
-                error={actionErrors[order.id]}
-                fresh={freshIds.has(order.id)}
-                leaving={leavingIds.has(order.id)}
-                onChangeStatus={onChangeStatus}
-              />
-            )}
-          </LazyGroup>
-        ))}
-      </div>
+      {connectionWarning}
+      {lanesView ? (
+        <div className={showDone ? 'grid grid-cols-4 gap-4' : 'grid grid-cols-3 gap-4'}>
+          {LANES.filter((lane) => showDone || lane.key !== 'COLLECTED').map((lane) => {
+            const list = lanes[lane.key as keyof typeof lanes];
+            return (
+              <section key={lane.key} aria-label={lane.label} className="min-w-0">
+                <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-ink">
+                  {lane.label}
+                  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-2xs font-bold tabular-nums text-muted">
+                    {list.length}
+                  </span>
+                </h2>
+                {list.length === 0 ? (
+                  <p className="rounded-card border border-dashed border-line px-3 py-6 text-center text-caption text-muted">
+                    Nothing here
+                  </p>
+                ) : (
+                  <div className="grid gap-4">{cards(list)}</div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{cards(visible)}</div>
+      )}
     </>
+  );
+}
+
+/** The empty board's explanation: what was searched for, or which filter is empty. */
+function emptyDescription(query: string, filter: StaffFilter): string {
+  const showingAll = filter.statuses === null;
+  if (query !== '')
+    return `Nothing for “${query}” in ${showingAll ? 'any lane' : `“${filter.label}”`}.`;
+  if (showingAll) return 'New orders will appear here automatically as customers place them.';
+  return `Nothing in “${filter.label}” at the moment.`;
+}
+
+interface BoardSearchProps {
+  value: string;
+  onChange?: (text: string) => void;
+  /** Wide layouts only: the Done lane is hidden until asked for. */
+  done?: { shown: boolean; count: number; onToggle: () => void };
+}
+
+/** The lanes layout's toolbar: find a ticket by token or name, and show or hide the Done lane. */
+function BoardSearch({ value, onChange, done }: BoardSearchProps) {
+  return (
+    <div className="mb-4 flex flex-wrap items-end gap-3">
+      <Input
+        label="Search orders"
+        type="search"
+        inputMode="search"
+        autoComplete="off"
+        placeholder="Token or name, e.g. A-017"
+        value={value}
+        onChange={(e) => onChange?.(e.target.value)}
+        className="min-w-0 flex-1 basis-56"
+        maxLength={40}
+      />
+      {done && (
+        <Button
+          variant={done.shown ? 'primary' : 'secondary'}
+          aria-pressed={done.shown}
+          onClick={done.onToggle}
+          iconLeft={<CircleCheck className="h-4 w-4" aria-hidden />}
+        >
+          {done.shown ? 'Hide done' : `Show done (${done.count})`}
+        </Button>
+      )}
+    </div>
   );
 }

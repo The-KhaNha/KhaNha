@@ -22,7 +22,7 @@ export function OpenPill({ state, label, className }: OpenPillProps) {
   return (
     <span
       className={cn(
-        'inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-xs font-bold leading-tight shadow-sm',
+        'wrap-anywhere inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-xs font-bold leading-tight shadow-sm',
         look.ink,
         className,
       )}

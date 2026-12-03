@@ -3,6 +3,7 @@ import { effectivePolicy } from '../../src/domain/cancellation';
 import {
   isPurchasable,
   toMenuItemDto,
+  toOrderDetailDto,
   toOrderDto,
   toStoreDto,
   toUserDto,
@@ -10,7 +11,9 @@ import {
   type OrderWithDetails,
   type StoreWithBrand,
 } from '../../src/utils/serializers';
-import type { Tables } from '../../src/types/database';
+import type { Json, Tables } from '../../src/types/database';
+import type { OrderStatus } from '../../src/types/enums';
+import { pickupCode } from '../../src/utils/pickupCode';
 
 function profile(overrides: Partial<ProfileWithStanding> = {}): ProfileWithStanding {
   return {
@@ -35,6 +38,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     policies: [],
     status: 'ACTIVE',
     timezone: 'Asia/Kolkata',
+    token_prefix: 'A',
     area: 'Main Campus',
     address_line: null,
     contact_phone: null,
@@ -57,6 +61,12 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     pause_reason: null,
     paused_by: null,
     is_template: false,
+    eta_base_minutes: 15,
+    eta_extra_item_minutes: 1,
+    eta_parallel_orders: 2,
+    eta_queue_minutes: 3,
+    eta_buffer_minutes: 3,
+    eta_max_minutes: 90,
     ...overrides,
   };
 }
@@ -78,6 +88,7 @@ function menuItem(overrides: Partial<Tables<'menu_items'>> = {}): Tables<'menu_i
     archived_at: null,
     diet: 'VEG',
     image_variants: null,
+    prep_offset_minutes: 0,
     ...overrides,
   };
 }
@@ -98,7 +109,10 @@ function orderWithDetails(overrides: Partial<OrderWithDetails> = {}): OrderWithD
     user_id: 'user-1',
     store_id: 'store-1',
     store_name: 'Campus Cafe',
+    hold_expires_at: null,
+    pickup_token: null,
     store: { slug: 'campus-cafe', brand_id: 'brand-1' },
+    payment: null,
     order_items: [
       {
         id: 'oi-1',
@@ -172,7 +186,7 @@ const policy = effectivePolicy(null, 50);
 
 describe('toStoreDto', () => {
   it('maps snake_case store fields to camelCase', () => {
-    expect(toStoreDto(store(), open, policy)).toEqual({
+    expect(toStoreDto(store(), open, policy, { low: 12, high: 15 })).toEqual({
       id: 'store-1',
       slug: 'campus-cafe',
       name: 'Campus Cafe',
@@ -183,14 +197,18 @@ describe('toStoreDto', () => {
       description: 'Quick bites, coffee and snacks.',
       imageUrl: '/images/cafe-cover.jpg',
       ...open,
-      prepTimeMinMinutes: 10,
+      // The wait, not the stored prep_time columns: an older client shows the honest range too.
+      prepTimeMinMinutes: 12,
       prepTimeMaxMinutes: 15,
+      etaMinutes: { low: 12, high: 15 },
       cancellationPolicy: policy,
     });
   });
 
   it('passes through a null image', () => {
-    expect(toStoreDto(store({ image_url: null }), open, policy).imageUrl).toBeNull();
+    expect(
+      toStoreDto(store({ image_url: null }), open, policy, { low: 12, high: 15 }).imageUrl,
+    ).toBeNull();
   });
 });
 
@@ -249,6 +267,46 @@ describe('toMenuItemDto', () => {
 });
 
 describe('toOrderDto', () => {
+  it('an order no longer waiting for payment has no holdExpiresAt, though the row keeps when its hold ended', () => {
+    const dto = toOrderDto(
+      orderWithDetails({
+        status: 'ABANDONED',
+        payment_status: 'PENDING',
+        hold_expires_at: '2026-09-25 10:10:00.000+00',
+      }),
+    );
+    expect(dto.holdExpiresAt).toBeNull();
+  });
+
+  it('carries the pickup code only for the owner, only while READY or EXPIRED, never by default', () => {
+    const id = '7a1c9f6e-1b2d-4c3e-8f40-5a6b7c8d9e0f';
+    const code = pickupCode(id);
+    const pickup = (status: OrderStatus, forOwner?: boolean) =>
+      toOrderDto(orderWithDetails({ id, status, pickup_token: 'A-017' }), forOwner).pickup;
+    expect(pickup('READY')).toEqual({ token: 'A-017', code: null, qrPayload: null });
+    expect(pickup('PREPARING', true)).toEqual({ token: 'A-017', code: null, qrPayload: null });
+    for (const status of ['READY', 'EXPIRED'] as const)
+      expect(pickup(status, true)).toEqual({
+        token: 'A-017',
+        code,
+        qrPayload: code && `fp1:${id}:${code}`,
+      });
+    expect(toOrderDto(orderWithDetails()).pickup).toBeNull();
+  });
+
+  it('an unpaid checkout carries when its hold ends (ISO 8601) and its payment', () => {
+    const dto = toOrderDto(
+      orderWithDetails({
+        status: 'PENDING_PAYMENT',
+        payment_status: 'PENDING',
+        hold_expires_at: '2026-09-25 10:10:00.000+00',
+        payment: { state: 'CREATED', provider: 'fake' },
+      }),
+    );
+    expect(dto.holdExpiresAt).toBe(new Date('2026-09-25 10:10:00.000+00').toISOString());
+    expect(dto.payment).toEqual({ state: 'CREATED', provider: 'fake' });
+  });
+
   it('maps order, store snapshot, and lines with their photo snapshot, converting every timestamp', () => {
     const dto = toOrderDto(orderWithDetails());
     expect(dto).toEqual({
@@ -258,12 +316,15 @@ describe('toOrderDto', () => {
       paymentStatus: 'PAID',
       total: 240,
       customerName: 'Ann',
-      customerPhone: '9876543210',
+      hasPhone: true,
       note: null,
       estimatedReadyAt: new Date('2026-09-25 10:15:00.000+00').toISOString(),
       createdAt: new Date('2026-09-25 10:00:00.000+00').toISOString(),
       updatedAt: new Date('2026-09-25 10:00:00.000+00').toISOString(),
       store: { id: 'store-1', name: 'Campus Cafe', slug: 'campus-cafe' },
+      holdExpiresAt: null,
+      payment: null,
+      pickup: null,
       items: [
         {
           id: 'oi-1',
@@ -280,10 +341,12 @@ describe('toOrderDto', () => {
     });
   });
 
-  it('passes through a null note and null customer phone', () => {
+  it('passes through a null note; no payload carries the phone, only whether there is one (P6 PR 5)', () => {
     const dto = toOrderDto(orderWithDetails({ note: null, customer_phone: null }));
     expect(dto.note).toBeNull();
-    expect(dto.customerPhone).toBeNull();
+    expect(dto).not.toHaveProperty('customerPhone');
+    expect(toOrderDto(orderWithDetails())).not.toHaveProperty('customerPhone');
+    expect(dto.hasPhone).toBe(false);
   });
 
   it('keeps lines in the order returned by the query (cart order)', () => {
@@ -320,5 +383,58 @@ describe('toOrderDto', () => {
       }),
     );
     expect(dto.items.map((item) => item.name)).toEqual(['Espresso', 'Cold Coffee']);
+  });
+});
+
+describe('toOrderDetailDto', () => {
+  const event = (type: string, actor: Json) => ({
+    type,
+    actor,
+    occurred_at: '2026-09-25 10:01:00.000+00',
+  });
+  const user = (id: string) => ({ type: 'USER', id, role: 'STAFF' });
+  const byOf = (events: ReturnType<typeof event>[], forOwner: boolean, names: [string, string][]) =>
+    toOrderDetailDto(
+      orderWithDetails(),
+      { events, memberNames: new Map(names) },
+      forOwner,
+    ).timeline.map((entry) => entry.by);
+
+  it.each<[string, Json]>([
+    ['null', null],
+    ['an array', []],
+    ['a job', { type: 'JOB' }],
+    ['a user without an id', { type: 'USER' }],
+    ['a user with a numeric id', { type: 'USER', id: 7 }],
+  ])('names an actor that is %s as the system, for both audiences', (_label, actor) => {
+    const events = [event('order.placed', actor)];
+    expect(byOf(events, true, [])).toEqual(['system']);
+    expect(byOf(events, false, [])).toEqual(['system']);
+  });
+
+  it("falls back to 'staff' for a member the store has no name for", () => {
+    expect(byOf([event('order.preparing', user('m-1'))], false, [])).toEqual(['staff']);
+  });
+
+  it("never gives the owner a member's name, even when the map holds one", () => {
+    const dto = toOrderDetailDto(
+      orderWithDetails(),
+      {
+        events: [event('order.placed', user('user-1')), event('order.ready', user('m-1'))],
+        memberNames: new Map([['m-1', 'Asha']]),
+      },
+      true,
+    );
+    expect(dto.timeline.map((entry) => entry.by)).toEqual(['you', 'store']);
+    expect(JSON.stringify(dto)).not.toContain('Asha');
+  });
+
+  it('strips the order. prefix and converts the time to ISO 8601', () => {
+    const [entry] = toOrderDetailDto(
+      orderWithDetails(),
+      { events: [event('order.cancelled', user('user-1'))], memberNames: new Map() },
+      false,
+    ).timeline;
+    expect(entry).toEqual({ type: 'cancelled', at: '2026-09-25T10:01:00.000Z', by: 'customer' });
   });
 });

@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
+import { getStoreFeatures } from '../controllers/config.controller';
 import * as media from '../controllers/media.controller';
 import * as menu from '../controllers/menu.controller';
 import * as modifiers from '../controllers/modifier.controller';
@@ -8,7 +9,7 @@ import * as store from '../controllers/store.controller';
 import * as stock from '../controllers/stock.controller';
 import * as team from '../controllers/team.controller';
 import { requireAuth, requireStore } from '../middleware/auth';
-import { uploadLimiter, writeLimiter } from '../middleware/rateLimit';
+import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { auditQuerySchema } from '../schemas/admin.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
@@ -20,7 +21,11 @@ import {
   reorderMenuSchema,
   updateMenuItemSchema,
 } from '../schemas/menuItem.schema';
-import { listOrdersQuerySchema, updateOrderStatusSchema } from '../schemas/order.schema';
+import {
+  collectOrderSchema,
+  listOrdersQuerySchema,
+  verifyPickupSchema,
+} from '../schemas/order.schema';
 import { updateStoreSettingsSchema } from '../schemas/storeSettings.schema';
 import { setCancellationPolicySchema } from '../schemas/cancellationPolicy.schema';
 import {
@@ -42,6 +47,12 @@ storesRouter.get('/', validate(storeListQuerySchema, 'query'), store.listStores)
 storesRouter.get('/:storeRef', validate(storeRefParamsSchema, 'params'), store.getStoreByRef);
 storesRouter.get('/:storeRef/hours', validate(storeRefParamsSchema, 'params'), store.getStoreHours);
 storesRouter.get('/:storeRef/menu', validate(storeRefParamsSchema, 'params'), store.getStoreMenu);
+// The counter screen (P6.2): public, tokens only.
+storesRouter.get(
+  '/:storeRef/display',
+  validate(storeRefParamsSchema, 'params'),
+  store.getStoreDisplay,
+);
 
 // Store-scoped staff routes (P2.3): requireStore admits the caller by capability (domain/permissions.ts).
 storesRouter.get(
@@ -51,13 +62,61 @@ storesRouter.get(
   validate(listOrdersQuerySchema, 'query'),
   orders.listStoreOrders,
 );
-storesRouter.patch(
-  '/:storeId/orders/:orderId/status',
+// One order for the detail sheet, and the board's commands (P6.4); they replaced PATCH …/status (P6 PR 5).
+storesRouter.get(
+  '/:storeId/orders/:orderId',
+  requireAuth,
+  requireStore('orders.view'),
+  orders.getStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/start',
   requireAuth,
   requireStore('orders.transition'),
   writeLimiter,
-  validate(updateOrderStatusSchema),
-  orders.updateStoreOrderStatus,
+  orders.startStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/ready',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  orders.readyStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/cancel',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  orders.cancelStoreOrder,
+);
+// The customer's number, one order at a time, audited.
+storesRouter.post(
+  '/:storeId/orders/:orderId/reveal-phone',
+  requireAuth,
+  requireStore('orders.viewCustomerPhone'),
+  writeLimiter,
+  orders.revealCustomerPhone,
+);
+// The client-visible flags for this store (P6.4): the board reads pickup_qr and notifications_push here.
+storesRouter.get('/:storeId/features', requireAuth, requireStore('orders.view'), getStoreFeatures);
+// Pickup (P6.2): check what the customer shows, then hand over. Each check is a guess at six digits, so it has its own
+// limit; a wrong code at collection also counts against the order (collect_order).
+storesRouter.post(
+  '/:storeId/orders/verify-pickup',
+  requireAuth,
+  requireStore('orders.transition'),
+  pickupVerifyLimiter,
+  validate(verifyPickupSchema),
+  orders.verifyPickup,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/collect',
+  requireAuth,
+  requireStore('orders.transition'),
+  pickupVerifyLimiter,
+  validate(collectOrderSchema),
+  orders.collectStoreOrder,
 );
 storesRouter.get(
   '/:storeId/settings',

@@ -1,7 +1,7 @@
 import type { PricingGroup } from '../domain/pricing';
 import { mediaStore } from '../integrations/media';
 import type { QueryData } from '@supabase/supabase-js';
-import type { Tables } from '../types/database';
+import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
 import type {
   AuditEntryDto,
@@ -16,8 +16,11 @@ import type {
   MediaUploadDto,
   ModifierGroupDto,
   MenuItemDto,
+  NotificationDto,
+  OrderDetailDto,
   OrderDto,
   OrderItemDto,
+  OrderTimelineEntryDto,
   SiteSettingsDto,
   StoreDto,
   StoreSettingsDto,
@@ -25,6 +28,7 @@ import type {
   StoreSummaryDto,
   UserDto,
 } from '../types/api';
+import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
 import { supabaseAdmin } from './supabase';
 
@@ -40,8 +44,9 @@ export function selectOrders() {
     .from('orders')
     .select(
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
-       estimated_ready_at, created_at, updated_at, user_id, store_id, store_name,
+       estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
        store:stores!inner (slug, brand_id),
+       payment:payments (state, provider),
        order_items (id, line_number, menu_item_id, name, unit_price_paise, base_unit_price_paise, quantity,
          line_total_paise, image_url, requested_modifier_option_ids,
          order_item_modifiers (modifier_option_id, group_name, option_name, price_delta_paise, position))`,
@@ -93,6 +98,12 @@ export type StoreSettings = Pick<
   | 'staff_order_list_limit'
   | 'last_order_minutes_before_close'
   | 'staff_can_edit_stock'
+  | 'eta_base_minutes'
+  | 'eta_extra_item_minutes'
+  | 'eta_parallel_orders'
+  | 'eta_queue_minutes'
+  | 'eta_buffer_minutes'
+  | 'eta_max_minutes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -102,6 +113,12 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     staffOrderListLimit: settings.staff_order_list_limit,
     lastOrderMinutesBeforeClose: settings.last_order_minutes_before_close,
     staffCanEditStock: settings.staff_can_edit_stock,
+    etaBaseMinutes: settings.eta_base_minutes,
+    etaExtraItemMinutes: settings.eta_extra_item_minutes,
+    etaParallelOrders: settings.eta_parallel_orders,
+    etaQueueMinutes: settings.eta_queue_minutes,
+    etaBufferMinutes: settings.eta_buffer_minutes,
+    etaMaxMinutes: settings.eta_max_minutes,
   };
 }
 
@@ -209,6 +226,7 @@ export function toStoreDto(
   store: StoreWithBrand,
   open: OpenFields,
   cancellationPolicy: CancellationPolicyDto,
+  eta: { low: number; high: number },
 ): StoreDto {
   return {
     id: store.id,
@@ -221,10 +239,14 @@ export function toStoreDto(
     description: store.description,
     imageUrl: store.image_url,
     ...open,
-    prepTimeMinMinutes: store.prep_time_min_minutes,
-    prepTimeMaxMinutes: store.prep_time_max_minutes,
+    ...etaFields(eta),
     cancellationPolicy,
   };
+}
+
+/** The wait as StoreDto carries it; the two old fields carry the same numbers, so an older client shows them too. */
+export function etaFields(eta: { low: number; high: number }) {
+  return { prepTimeMinMinutes: eta.low, prepTimeMaxMinutes: eta.high, etaMinutes: eta };
 }
 
 export function toManagedStoreDto(store: Tables<'stores'>): ManagedStoreDto {
@@ -298,6 +320,7 @@ export function toManagedMenuItemDto(item: Tables<'menu_items'>): ManagedMenuIte
     isEnabled: item.is_available,
     archivedAt: item.archived_at,
     templateItemId: item.template_item_id,
+    prepOffsetMinutes: item.prep_offset_minutes,
   };
 }
 
@@ -321,7 +344,11 @@ function toOrderItemDto(item: OrderItemRow): OrderItemDto {
   };
 }
 
-export function toOrderDto(order: OrderWithDetails): OrderDto {
+/**
+ * `forOwner`: the caller placed this order, so a READY (or EXPIRED) order carries its pickup code (P6.2). Off by
+ * default: a staff payload never carries the code, which proves the order is the customer's.
+ */
+export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto {
   return {
     id: order.id,
     orderNumber: order.order_number,
@@ -329,14 +356,68 @@ export function toOrderDto(order: OrderWithDetails): OrderDto {
     paymentStatus: order.payment_status,
     total: paiseToRupees(order.total_paise),
     customerName: order.customer_name,
-    customerPhone: order.customer_phone,
+    hasPhone: order.customer_phone !== null,
     note: order.note,
     estimatedReadyAt: toIso(order.estimated_ready_at),
     createdAt: toIso(order.created_at),
     updatedAt: toIso(order.updated_at),
     store: { id: order.store_id, name: order.store_name, slug: order.store.slug },
     items: order.order_items.map(toOrderItemDto),
+    holdExpiresAt:
+      order.status === 'PENDING_PAYMENT' && order.hold_expires_at
+        ? toIso(order.hold_expires_at)
+        : null,
+    payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
+    pickup: order.pickup_token ? toPickupDto(order, order.pickup_token, forOwner) : null,
   };
+}
+
+/** The moments an order's timeline shows (P6.4), as `order.<type>` domain events. */
+export const TIMELINE_TYPES = ['placed', 'preparing', 'ready', 'collected', 'cancelled'] as const;
+
+/** One timeline event as read from domain_events, and the first names of the members who caused them. */
+export interface OrderTimeline {
+  events: { type: string; actor: Json; occurred_at: string }[];
+  memberNames: Map<string, string>;
+}
+
+/** The user an event's actor names, or null for a job, a webhook or the system. */
+export function actorUserId(actor: Json): string | null {
+  if (actor === null || typeof actor !== 'object' || Array.isArray(actor)) return null;
+  return actor.type === 'USER' && typeof actor.id === 'string' ? actor.id : null;
+}
+
+/**
+ * One order with its timeline. The owner (`forOwner`) is told `you`, `store` or `system` and never a member's name;
+ * the store is told the member's first name, `customer` or `system`.
+ */
+export function toOrderDetailDto(
+  order: OrderWithDetails,
+  timeline: OrderTimeline,
+  forOwner: boolean,
+): OrderDetailDto {
+  const by = (actor: Json): string => {
+    const id = actorUserId(actor);
+    if (id === null) return 'system';
+    if (id === order.user_id) return forOwner ? 'you' : 'customer';
+    return forOwner ? 'store' : (timeline.memberNames.get(id) ?? 'staff');
+  };
+  return {
+    ...toOrderDto(order, forOwner),
+    timeline: timeline.events.map((event) => ({
+      type: event.type.slice('order.'.length) as OrderTimelineEntryDto['type'],
+      at: toIso(event.occurred_at),
+      by: by(event.actor),
+    })),
+  };
+}
+
+function toPickupDto(order: OrderWithDetails, token: string, forOwner: boolean) {
+  const code =
+    forOwner && (order.status === 'READY' || order.status === 'EXPIRED')
+      ? pickupCode(order.id)
+      : null;
+  return { token, code, qrPayload: code && qrPayload(order.id, code) };
 }
 
 export function toAuditEntryDto(entry: Tables<'audit_log'>): AuditEntryDto {
@@ -354,6 +435,25 @@ export function toAuditEntryDto(entry: Tables<'audit_log'>): AuditEntryDto {
     changes: entry.changes as AuditEntryDto['changes'],
     reason: entry.reason,
     requestId: entry.request_id,
+  };
+}
+
+/** A notifications row. `data.path` is where a tap leads; nothing else in `data` reaches the client. */
+export function toNotificationDto(
+  row: Pick<
+    Tables<'notifications'>,
+    'id' | 'type' | 'title' | 'body' | 'data' | 'created_at' | 'read_at'
+  >,
+): NotificationDto {
+  const { path } = row.data as { path?: unknown };
+  return {
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    body: row.body,
+    path: typeof path === 'string' ? path : '/',
+    read: row.read_at !== null,
+    createdAt: toIso(row.created_at),
   };
 }
 

@@ -5,6 +5,7 @@ import { Card } from '../../components/Card';
 import { StatusBadge } from '../../components/StatusBadge';
 import { cn } from '../../lib/cn';
 import { statusMeta } from './orderStatus';
+import { orderNumberRef, orderTitle, pickupHeadline } from './pickupRules';
 import { APP_TITLE } from '../../config/app';
 
 interface OrderHeroProps {
@@ -42,12 +43,17 @@ export function OrderHero({ order, entrance = false, onReorder, reordering }: Or
             Your order is ready!
           </h2>
           <p className="relative mt-4 text-order-number font-extrabold tabular-nums tracking-tight wrap-anywhere animate-check-pop">
-            #{order.orderNumber}
+            {pickupHeadline(order)}
           </p>
-          <p className="relative mt-2 text-lead font-bold text-white">{order.store.name}</p>
+          <p className="relative mt-2 text-lead font-bold text-white">
+            {order.store.name}
+            {orderNumberRef(order) && ` · ${orderNumberRef(order)}`}
+          </p>
           <p className="relative mt-4 text-lead font-bold">Head to the pickup counter.</p>
           <p className="relative mt-1 text-body font-semibold text-white">
-            Tell the staff your order number.
+            {order.pickup?.code
+              ? 'Show the code below, or tell them this number.'
+              : 'Tell the staff your order number.'}
           </p>
         </section>
       </div>
@@ -93,10 +99,13 @@ export function OrderHero({ order, entrance = false, onReorder, reordering }: Or
         {/* On a phone the badge always takes its own line: beside the heading it only just fits, so the web font arriving (a few px narrower than the fallback) would pull it up and shift the page. */}
         <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-3">
           <div>
-            <h2 className="text-2xl font-extrabold leading-tight">
-              Order <span className="tabular-nums">#{order.orderNumber}</span>
+            <h2 className="text-2xl font-extrabold leading-tight tabular-nums">
+              {orderTitle(order)}
             </h2>
-            <p className="mt-0.5 text-sm text-muted">{order.store.name}</p>
+            <p className="mt-0.5 text-sm text-muted">
+              {order.store.name}
+              {orderNumberRef(order) && ` · ${orderNumberRef(order)}`}
+            </p>
           </div>
           <StatusBadge status={order.status} size="md" className="bg-surface" />
         </div>
@@ -120,10 +129,13 @@ export function OrderHero({ order, entrance = false, onReorder, reordering }: Or
     <Card as="section" padding="lg" className={enter}>
       <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-3">
         <div>
-          <h2 className="text-title font-extrabold leading-[1.15]">
-            Order <span className="tabular-nums">#{order.orderNumber}</span>
+          <h2 className="text-title font-extrabold leading-[1.15] tabular-nums">
+            {orderTitle(order)}
           </h2>
-          <p className="mt-0.5 text-sm text-muted">{order.store.name}</p>
+          <p className="mt-0.5 text-sm text-muted">
+            {order.store.name}
+            {orderNumberRef(order) && ` · ${orderNumberRef(order)}`}
+          </p>
         </div>
         <StatusBadge status={order.status} size="md" />
       </div>

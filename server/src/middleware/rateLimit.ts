@@ -120,3 +120,14 @@ export const uploadLimiter = createRateLimiter({
   limit: env.RATE_LIMIT_UPLOAD_MAX,
   keyBy: 'user',
 });
+
+/**
+ * Pickup code checks, per signed-in staff account (RATE_LIMIT_PICKUP_VERIFY_MAX): each check is a guess at six
+ * digits, so this, the per-order lockout and the one answer for every miss are what make guessing pointless.
+ */
+export const pickupVerifyLimiter = createRateLimiter({
+  name: 'pickupVerify',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_PICKUP_VERIFY_MAX,
+  keyBy: 'user',
+});

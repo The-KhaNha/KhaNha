@@ -47,8 +47,8 @@ The principle is in `CLAUDE.md` §2c; the server side is in `.claude/rules/backe
   `features/auth/authStore.ts` (always loaded), never from a lazy chunk: a sign-out before that chunk loads leaks it
   to the next account on a shared phone. `lib/storageKeys.test.ts` fails for any `fp_` key nobody classified.
 - Public data uses `useResource({ persist: true })` (menu, store, the store list: keys `menu`, `store`, `stores`, `store:<ref>`, `menu:<ref>`): the last good copy in `localStorage`
-  (`fp_cache:v2:<key>`) renders instantly on the next visit and is refreshed at once (stale-while-revalidate). Bump
-  the version in `CACHE_PREFIX` (`lib/useResource.ts`) when a persisted response shape changes. Never `persist`
+  (`fp_cache:v4:<key>`) renders instantly on the next visit and is refreshed at once (stale-while-revalidate). Bump
+  the version in `CACHE_PREFIX` (`lib/useResource.ts`) when a persisted response shape changes; `lib/cachePrefix.test.ts` fails until you do. Never `persist`
   orders, the profile, or anything else user-specific.
 - Every bundled photo has a 400px thumbnail next to it and fits ~80 KB: run
   `python3 client/scripts/optimize-images.py` after adding one (`--refit` for an existing one over budget;
@@ -57,6 +57,7 @@ The principle is in `CLAUDE.md` §2c; the server side is in `.claude/rules/backe
 - Screens a customer does not need to browse and fill a cart (checkout, order success, login, register, staff) are
   `lazy()` routes in `App.tsx`, behind `PageBoundary` (skeleton while loading, retry if the chunk fails).
 - The browser HTTP cache does the rest: never add cache-busting query strings to API calls or images.
+- The push worker (`public/sw.js`, P6.3) caches nothing: no `fetch` handler, no `caches`, no `skipWaiting` (a unit test reads the file and fails on one). nginx serves it `no-cache` and the CSP allows `worker-src 'self'`. It is registered only inside `usePush().subscribe()`, on the user's tap, never on load.
 
 ## 4. Client layering
 
@@ -120,6 +121,7 @@ Mandates:
 - Every `<img>` has `alt`, explicit dimensions or an aspect box, and `loading="lazy"` below the fold.
 - Runtime hosts allowed: Google Fonts, the Supabase project, and the media bucket the browser posts photo uploads to
   (`MEDIA_UPLOAD_ORIGIN`, the CSP's `connect-src`; photos themselves load from `/media` on the app's origin). Nothing else.
+  Web Push adds no host: the push service the browser talks to is the browser's own, and the worker never fetches.
 - Restaurant uploads (P3.3) go to S3 behind CloudFront (`docs/adr/006-media-s3-cloudfront.md`) and are never
   committed; `MEDIA_STORAGE=local` is a development-only fallback, refused in production.
 

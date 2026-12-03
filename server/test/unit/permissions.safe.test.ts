@@ -11,6 +11,7 @@ import {
 const EXPECTED: Record<Capability, Record<StoreAccess, boolean>> = {
   'orders.view': { STAFF: true, MANAGER: true, OWNER: true, ADMIN: false },
   'orders.transition': { STAFF: true, MANAGER: true, OWNER: true, ADMIN: false },
+  'orders.viewCustomerPhone': { STAFF: true, MANAGER: true, OWNER: true, ADMIN: false },
   'store.pause': { STAFF: true, MANAGER: true, OWNER: true, ADMIN: true },
   'hours.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'settings.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },

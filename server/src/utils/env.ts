@@ -63,6 +63,27 @@ const envSchema = z
     RATE_LIMIT_INVITE_ACCEPT_MAX: z.coerce.number().int().min(0).default(10),
     /** Photo uploads started per signed-in account per window (P3.3). */
     RATE_LIMIT_UPLOAD_MAX: z.coerce.number().int().min(0).default(20),
+    /** Pickup code checks per signed-in account per window (P6.2): each is a guess at six digits. */
+    RATE_LIMIT_PICKUP_VERIFY_MAX: z.coerce.number().int().min(0).default(30),
+    /**
+     * Derives each order's 6-digit pickup code (P6.2, utils/pickupCode.ts). Unset outside local: pickup codes are off
+     * (no code is shown, and staff hand over by name and token). Rotating it changes every code on screen.
+     */
+    PICKUP_CODE_SECRET: z
+      .string()
+      .min(32, 'PICKUP_CODE_SECRET must be at least 32 characters.')
+      .optional(),
+    /**
+     * Web Push (P6.3, integrations/push/): the VAPID key pair (`pnpm exec web-push generate-vapid-keys`) and a contact for
+     * the push services, `mailto:` or `https:`. All three or none; with none, nothing is pushed and the in-app
+     * notifications still work. The private key is a secret: never in the client, never in a log.
+     */
+    VAPID_PUBLIC_KEY: z.string().min(1).optional(),
+    VAPID_PRIVATE_KEY: z.string().min(1).optional(),
+    VAPID_SUBJECT: z
+      .string()
+      .regex(/^(mailto:|https:\/\/)\S+$/, 'VAPID_SUBJECT must be a mailto: or https:// URL.')
+      .optional(),
     /**
      * Where uploaded photos live (P3.3): `s3` (S3 behind CloudFront, ADR-006) or `local`, a folder on this machine for
      * development. Unset: `local` when APP_ENV is local, else `s3`. `local` is refused in production.
@@ -139,6 +160,15 @@ const envSchema = z
     SEED_CUSTOMER_PASSWORD: seedPassword('SEED_CUSTOMER_PASSWORD'),
     SEED_OWNER_PASSWORD: seedPassword('SEED_OWNER_PASSWORD'),
   })
+  .refine(
+    (env) =>
+      new Set([env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].map(Boolean))
+        .size === 1,
+    {
+      message: 'Set all three of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none.',
+      path: ['VAPID_PUBLIC_KEY'],
+    },
+  )
   .transform((env) => ({
     ...env,
     LOG_LEVEL: env.LOG_LEVEL ?? (env.APP_ENV === 'local' ? 'debug' : 'info'),
@@ -148,6 +178,10 @@ const envSchema = z
     FAKE_GATEWAY_SECRET:
       env.FAKE_GATEWAY_SECRET ??
       (env.APP_ENV === 'local' ? 'local-fake-gateway-secret' : undefined),
+    // Published, like the fake gateway's: only a developer's machine may use it.
+    PICKUP_CODE_SECRET:
+      env.PICKUP_CODE_SECRET ??
+      (env.APP_ENV === 'local' ? 'local-pickup-code-secret-0123456789abcdef' : undefined),
   }));
 
 type Env = z.infer<typeof envSchema>;

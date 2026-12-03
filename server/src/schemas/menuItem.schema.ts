@@ -2,8 +2,16 @@ import { z } from 'zod';
 import { typedText, visibleLength } from './common';
 import { LIMITS, MANAGED_ITEMS_MAX, STORE_LIST_MAX, TEMPLATE_PUSH_COPIES_MAX } from './limits';
 
-const { nameMin, nameMax, descriptionMax, categoryMax, priceMin, priceMax, stockMax } =
-  LIMITS.menuItem;
+const {
+  nameMin,
+  nameMax,
+  descriptionMax,
+  categoryMax,
+  priceMin,
+  priceMax,
+  stockMax,
+  prepOffsetMax,
+} = LIMITS.menuItem;
 
 export const DIETS = ['VEG', 'NON_VEG', 'EGG'] as const;
 
@@ -39,6 +47,12 @@ const fields = {
     .min(0, 'Stock cannot be negative.')
     .max(stockMax, `Stock must be at most ${stockMax}.`)
     .nullable(),
+  // How much longer than the store's base this item takes (P6.1, domain/eta.ts).
+  prepOffsetMinutes: z
+    .number('Extra time must be a number.')
+    .int('Extra time must be a whole number of minutes.')
+    .min(0, 'Extra time cannot be negative.')
+    .max(prepOffsetMax, `Extra time must be at most ${prepOffsetMax} minutes.`),
 };
 
 export const createMenuItemSchema = z.strictObject({
@@ -49,6 +63,7 @@ export const createMenuItemSchema = z.strictObject({
   diet: fields.diet.optional(),
   isPopular: fields.isPopular.optional(),
   stockQuantity: fields.stockQuantity.optional(),
+  prepOffsetMinutes: fields.prepOffsetMinutes.optional(),
   imageUploadId,
 });
 
@@ -62,6 +77,7 @@ export const updateMenuItemSchema = z
     isPopular: fields.isPopular.optional(),
     // No stockQuantity: a stock edit goes through the stock function and its trail (PR 04).
     isAvailable: z.boolean('isAvailable must be true or false.').optional(),
+    prepOffsetMinutes: fields.prepOffsetMinutes.optional(),
     imageUploadId,
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {

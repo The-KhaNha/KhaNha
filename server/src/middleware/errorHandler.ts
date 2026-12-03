@@ -55,17 +55,27 @@ export const errorHandler: ErrorRequestHandler = (thrown: unknown, req, res, _ne
   const { status, code, message, details, logLevel, logFields } = describeError(err);
   if (err instanceof IntegrationError) res.set('Retry-After', RETRY_AFTER_SECONDS);
   // The one place a failed request is logged. Only 5xx carries the error and its stack; a 4xx is an expected
-  // client error, and 401/403/429 are warn because a burst of them is worth noticing. A repeat 429 in its window
+  // client error, and 401/403/429 and a pickup lockout (423) are warn because a burst of them is worth noticing. A repeat 429 in its window
   // is debug (AppError.logLevel): the first one already said so. A PGRST102 400 is warn (describeDatabaseError).
   // A 426 is debug: a stale tab keeps asking until it reloads, and each ask is expected.
   if (status >= 500) {
     const route = req.route ? `${req.baseUrl}${String(req.route.path)}` : req.path;
     const invariant = err instanceof InvariantError || undefined;
-    req.log.error({ err, route, status, code, userId: req.user?.id, invariant }, 'Request failed');
+    // An error's own fields too (which order, which provider), so a 5xx names what it was about.
+    const fields = { err, route, status, code, userId: req.user?.id, invariant, ...logFields };
+    // A repeat of an outage already logged (the staff board retries every few seconds) is debug, like a repeat 429.
+    if (err instanceof IntegrationError && err.repeat) {
+      loggedAtDebug.add(res);
+      req.log.debug(fields, 'Request failed');
+    } else {
+      req.log.error(fields, 'Request failed');
+    }
   } else {
     const fields = { status, code, ...logFields };
     const level =
-      status === 426 ? 'debug' : logLevel || ([401, 403, 429].includes(status) ? 'warn' : 'info');
+      status === 426
+        ? 'debug'
+        : logLevel || ([401, 403, 423, 429].includes(status) ? 'warn' : 'info');
     if (level === 'debug') loggedAtDebug.add(res);
     req.log[level](fields, message);
   }

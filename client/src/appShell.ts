@@ -52,17 +52,12 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       width: 'wide',
     },
   },
-  // Only a redirect (MenuRedirect); it keeps the menu shell while the store list loads.
-  {
-    pattern: '/menu',
-    config: { ...column, title: 'Menu', topBar: { title: 'Menu', backTo: '/' }, width: 'wide' },
-  },
   {
     pattern: '/cart',
     config: {
       ...column,
       title: 'Your cart',
-      topBar: { title: 'Your cart', backTo: '/menu' },
+      topBar: { title: 'Your cart', backTo: '/' },
       cartButton: false,
     },
   },
@@ -90,6 +85,14 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     },
   },
   {
+    pattern: '/notifications',
+    config: {
+      ...column,
+      title: 'Notifications',
+      topBar: { title: 'Notifications', backTo: '/profile' },
+    },
+  },
+  {
     pattern: '/profile',
     config: { ...column, title: 'Profile', topBar: { title: 'Profile', backTo: '/' } },
   },
@@ -105,8 +108,8 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     },
   },
   // The management area: the owner's and managers' pages, with no customer tabs or cart.
-  ...['/manage', '/manage/:storeSlug/*'].map((pattern) => ({
-    pattern,
+  {
+    pattern: '/staff/:storeSlug/manage/*',
     config: {
       ...column,
       title: 'Manage store',
@@ -114,12 +117,24 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       cartButton: false,
       bottomNav: false,
     },
-  })),
+  },
   { pattern: '/login', config: { ...fullScreen, title: 'Sign in' } },
   { pattern: '/register', config: { ...fullScreen, title: 'Create your account' } },
   { pattern: '/join', config: { ...fullScreen, title: 'Join the team' } },
   { pattern: '/join/owner', config: { ...fullScreen, title: 'Set up your restaurant' } },
-  { pattern: '/staff', config: { ...fullScreen, title: 'Staff board' } },
+  // A TV on the wall: no top bar, tabs or cart.
+  { pattern: '/display/:storeSlug', config: { ...fullScreen, title: 'Now serving' } },
+  // The selector: the shell's own top bar, like Manage.
+  {
+    pattern: '/staff',
+    config: {
+      ...column,
+      title: 'Your stores',
+      topBar: { title: 'Your stores', backTo: '/profile' },
+      cartButton: false,
+      bottomNav: false,
+    },
+  },
   { pattern: '/staff/:storeSlug', config: { ...fullScreen, title: 'Staff board' } },
 ];
 

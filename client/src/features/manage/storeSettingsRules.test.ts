@@ -6,6 +6,7 @@ import {
   changedStoreSettings,
   toStoreDraft,
   validateStoreSetting,
+  validateDraftField,
 } from './storeSettingsRules';
 
 const saved: StoreSettings = {
@@ -13,6 +14,12 @@ const saved: StoreSettings = {
   lowStockThreshold: 5,
   staffOrderListLimit: 50,
   lastOrderMinutesBeforeClose: 0,
+  etaBaseMinutes: 15,
+  etaExtraItemMinutes: 1,
+  etaParallelOrders: 2,
+  etaQueueMinutes: 3,
+  etaBufferMinutes: 3,
+  etaMaxMinutes: 90,
   staffCanEditStock: false,
 };
 
@@ -62,6 +69,12 @@ describe('toStoreDraft / changedStoreSettings', () => {
       lowStockThreshold: '5',
       staffOrderListLimit: '50',
       lastOrderMinutesBeforeClose: '0',
+      etaBaseMinutes: '15',
+      etaExtraItemMinutes: '1',
+      etaParallelOrders: '2',
+      etaQueueMinutes: '3',
+      etaBufferMinutes: '3',
+      etaMaxMinutes: '90',
     });
   });
 
@@ -70,5 +83,24 @@ describe('toStoreDraft / changedStoreSettings', () => {
       { lowStockThreshold: 3 },
     );
     expect(changedStoreSettings(saved, toStoreDraft(saved))).toEqual({});
+  });
+
+  it('sends a changed wait setting', () => {
+    expect(changedStoreSettings(saved, { ...toStoreDraft(saved), etaBaseMinutes: '20' })).toEqual({
+      etaBaseMinutes: 20,
+    });
+  });
+});
+
+describe('validateDraftField', () => {
+  it('judges a limit by shape and a wait setting by bounds and max >= base', () => {
+    const draft = toStoreDraft(saved);
+    expect(validateDraftField('lowStockThreshold', draft)).toBeNull();
+    expect(validateDraftField('etaBaseMinutes', { ...draft, etaBaseMinutes: '0' })).toMatch(
+      /between 1 and 120/,
+    );
+    expect(validateDraftField('etaMaxMinutes', { ...draft, etaMaxMinutes: '12' })).toMatch(
+      /at least/,
+    );
   });
 });

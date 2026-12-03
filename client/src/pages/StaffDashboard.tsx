@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { Store as StoreIcon } from 'lucide-react';
-import { ButtonLink, buttonClasses } from '../components/Button';
-import { Card } from '../components/Card';
-import { EmptyState } from '../components/EmptyState';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { RefreshCw } from 'lucide-react';
+import { buttonClasses } from '../components/Button';
+import { PageBoundary } from '../components/PageBoundary';
 import type { Order, OrderStatus } from '../types/api';
 import { useAuthStore } from '../features/auth/authStore';
 import { PauseControl } from '../features/orders/PauseControl';
-import { useStoreByRef } from '../features/stores/useStores';
+import { useStoreByRef, useStoreFeatures } from '../features/stores/useStores';
 import { useConfig } from '../features/config/useConfig';
 import {
   STAFF_FILTERS,
@@ -16,40 +15,86 @@ import {
   type StaffFilterKey,
 } from '../features/orders/orderStatus';
 import { StaffBoard } from '../features/orders/StaffBoard';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { StaffFilters } from '../features/orders/StaffFilters';
+import { StaffOrderCardSkeleton } from '../features/orders/StaffOrderCard';
 import { StaffHeader } from '../features/orders/StaffHeader';
 import { useOrders } from '../features/orders/useOrders';
+import { useOrderAlert } from '../features/orders/useOrderAlert';
+import { useNow } from '../lib/useNow';
 import {
+  LANES_MEDIA,
   countByFilter,
+  matchesSearch,
   queueOrder,
   visibleActionErrors,
   type StaffActionError,
 } from '../features/orders/staffBoardRules';
 import { ApiError } from '../services/api';
-import { updateOrderStatus } from '../services/orders';
+import { collectOrder, commandOrder, type OrderCommand } from '../services/orders';
 import { StockList } from '../features/stock/StockList';
 import { canSeeStock } from '../features/stock/stockRules';
 import { useMyBrands } from '../features/manage/useManage';
-import { ownedBranch } from '../features/manage/manageRules';
+import { manageHome, ownedBranch, storeHref } from '../features/manage/manageRules';
+import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { ErrorState } from '../components/ErrorState';
+import { PushAsk } from '../features/notifications/PushAsk';
+
+// The ticket in full opens on a tap, like the check at the counter below: not part of the board's first paint.
+const OrderDetailSheet = lazy(() =>
+  import('../features/orders/OrderDetailSheet').then((m) => ({ default: m.OrderDetailSheet })),
+);
+
+// The check at the counter (camera, code field) opens on a tap: not part of the board's first paint.
+const VerifyPickup = lazy(() =>
+  import('../features/orders/VerifyPickup').then((m) => ({ default: m.VerifyPickup })),
+);
+
+/** The bar over the board while a lazy sheet's chunk loads. */
+const SheetLoading = ({ label }: { label: string }) => (
+  <div className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface p-4 text-center">
+    <p role="status" className="text-sm font-semibold text-ink">
+      {label}
+    </p>
+  </div>
+);
 
 /** The 200ms --animate-card-leave plus a 20ms margin, so the card is removed just after it finishes fading. */
 const LEAVE_MS = 220;
+
+/** The board command for a target status. No entry, no move: an unknown target never falls through to a cancel. */
+const COMMAND_FOR: Partial<Record<OrderStatus, OrderCommand>> = {
+  PREPARING: 'start',
+  READY: 'ready',
+  CANCELLED: 'cancel',
+};
 
 /** The kitchen board: owns polling, filtering and status changes; the header, filters and grid are presentational. */
 export function StaffDashboardPage() {
   const { storeSlug = '' } = useParams();
   const membership = useAuthStore((s) =>
-    (s.user?.memberships ?? []).find((m) => m.storeSlug === storeSlug),
+    s.user?.memberships.find((m) => m.storeSlug === storeSlug),
   );
   // A brand owner works any branch with no membership (orders.view, orders.transition, stock.update).
-  const isOwner = useAuthStore((s) => (s.user?.ownedBrands ?? []).length > 0);
+  const isOwner = useAuthStore((s) => (s.user?.ownedBrands.length ?? 0) > 0);
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
   // Resolved even with a membership: the server gives OWNER precedence for stock.update over a STAFF row's switch.
   const brands = useMyBrands(isOwner);
   const branch = ownedBranch(brands.data, storeSlug);
   const storeId = membership?.storeId ?? branch?.id;
   const maySeeStock = branch !== null || canSeeStock(membership);
   const { polling } = useConfig();
+  // Store-aware: a flag limited to some stores is read for this one. Never the site-wide value in its place: with no
+  // answer and no saved copy the board waits (below) rather than show flags this store may not have.
+  const settings = useStoreFeatures(storeId, polling.staffBoardMs);
+  const storeFeatures = settings.features ?? {};
+  const waitingForSettings = storeId !== undefined && settings.features === null;
+  const pickupChecked = storeFeatures.pickup_qr === true;
+  const [verifying, setVerifying] = useState<Order | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  // Once a minute: the tickets' "Late" and "ago" move without a timer per card.
+  const minute = Math.floor(useNow(60_000).getTime() / 60_000) * 60_000;
   // Keeps polling in the Stock view: an unchanged list is a bodiless 304, and the board is current when staff switch back.
   const { orders, isLoading, error, retry, mutate, updatedAt } = useOrders({
     audience: 'staff',
@@ -61,6 +106,8 @@ export function StaffDashboardPage() {
     error: storeError,
     retry: retryStore,
   } = useStoreByRef(storeSlug, polling.staffBoardMs);
+  const alert = useOrderAlert(orders);
+  const wide = useMediaQuery(LANES_MEDIA);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
 
@@ -98,9 +145,12 @@ export function StaffDashboardPage() {
   const visible = useMemo(
     () =>
       (orders ?? [])
-        .filter((o) => matchesFilter(o.status, filter) || leavingIds.has(o.id))
+        .filter(
+          (o) =>
+            (matchesFilter(o.status, filter) || leavingIds.has(o.id)) && matchesSearch(o, search),
+        )
         .sort(queueOrder),
-    [orders, filter, leavingIds],
+    [orders, filter, leavingIds, search],
   );
 
   function selectFilter(key: StaffFilterKey) {
@@ -120,6 +170,12 @@ export function StaffDashboardPage() {
     leaveTimers.current.push(timer);
   }
 
+  /** An order the server moved (a status button, or a verified hand-over): in place on the board, fading out if filtered. */
+  function applyUpdated(updated: Order) {
+    if (!matchesFilter(updated.status, filter)) scheduleLeave(updated.id);
+    mutate((list) => list.map((o) => (o.id === updated.id ? updated : o)));
+  }
+
   async function changeStatus(order: Order, status: OrderStatus) {
     if (!storeId) return;
     setPendingIds((prev) => new Set(prev).add(order.id));
@@ -128,9 +184,14 @@ export function StaffDashboardPage() {
       return rest;
     });
     try {
-      const updated = await updateOrderStatus(storeId, order.id, status);
-      if (!matchesFilter(updated.status, filter)) scheduleLeave(updated.id);
-      mutate((list) => list.map((o) => (o.id === updated.id ? updated : o)));
+      // The commands, not the status patch: a hand-over without the code check is a MANUAL collect.
+      const command = COMMAND_FOR[status];
+      if (status !== 'COLLECTED' && !command) throw new Error(`No board command for ${status}`);
+      applyUpdated(
+        command
+          ? await commandOrder(storeId, order.id, command)
+          : await collectOrder(storeId, order.id, { method: 'MANUAL' }),
+      );
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Something went wrong.';
       const unreachable = err instanceof ApiError && err.isUnreachable;
@@ -158,11 +219,20 @@ export function StaffDashboardPage() {
     void changeStatusRef.current(o, status);
   }, []);
 
+  const onVerify = useCallback((o: Order) => setVerifying(o), []);
+  const onOpen = useCallback((o: Order) => setOpenId(o.id), []);
+  const opened = openId ? (orders ?? []).find((o) => o.id === openId) : undefined;
+  const shownErrors = visibleActionErrors(actionErrors, updatedAt);
+
   function handleLogout() {
     logout();
     navigate('/login', { replace: true });
   }
 
+  // The board is a kitchen's: a brand template has none, and an admin with no role here only has Manage.
+  const isTemplate = (brands.data ?? []).some((b) => b.template?.slug === storeSlug);
+  if (!membership && (isTemplate || (isAdmin && (!isOwner || (brands.data && !branch)))))
+    return <Navigate to={storeHref(storeSlug, 'manage', manageHome(isTemplate))} replace />;
   // Not this store's member, and not the owner of a branch by this name: nothing to show here.
   if (!membership && (!isOwner || (brands.data && !branch))) return <Navigate to="/" replace />;
   if (!membership && !branch && brands.error)
@@ -175,6 +245,17 @@ export function StaffDashboardPage() {
       />
     );
 
+  // "Pause online orders" for when the board cannot reach the server: its own message, preset for an outage.
+  const outagePause = (id: string) => (
+    <PauseControl
+      outage
+      storeId={id}
+      store={store ?? undefined}
+      mutate={mutateStore}
+      onRetry={retryStore}
+    />
+  );
+
   return (
     <div className="min-h-dvh">
       <StaffHeader
@@ -182,6 +263,7 @@ export function StaffDashboardPage() {
         updatedAt={updatedAt}
         offline={error !== null}
         onLogout={handleLogout}
+        sound={alert.supported ? { on: alert.on, onChange: alert.toggle } : undefined}
         pause={
           storeId && (
             <PauseControl
@@ -194,6 +276,12 @@ export function StaffDashboardPage() {
           )
         }
       >
+        <StaffShellNav slug={storeSlug} active="board" brands={brands} />
+        <PushAsk
+          variant="staff"
+          className="mt-2"
+          enabled={storeFeatures.notifications_push === true}
+        />
         {maySeeStock && (
           <div role="group" aria-label="View" className="flex gap-1 pt-2">
             {(['orders', 'stock'] as const).map((v) => (
@@ -209,11 +297,47 @@ export function StaffDashboardPage() {
             ))}
           </div>
         )}
-        {!stockView && <StaffFilters value={filterKey} counts={counts} onChange={selectFilter} />}
+        {/* The lanes are the filter from tablet width; the chips are the phone's. */}
+        {!stockView && !wide && (
+          <StaffFilters value={filterKey} counts={counts} onChange={selectFilter} />
+        )}
       </StaffHeader>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        {stockView && storeId ? (
+        {settings.usingSaved && (
+          <p
+            role="status"
+            className="mb-4 inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700"
+          >
+            <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Using saved café settings
+            — reconnecting
+          </p>
+        )}
+        {waitingForSettings && storeId ? (
+          settings.failed ? (
+            <div className="mx-auto max-w-md space-y-4">
+              <ErrorState
+                title="Can't load this café's settings — retrying"
+                message={settings.failed.message}
+                onRetry={settings.retry}
+                retryLabel="Retry"
+                unreachable={settings.failed.isUnreachable}
+                code={settings.failed.code}
+              />
+              {outagePause(storeId)}
+            </div>
+          ) : (
+            <div
+              className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+              aria-busy
+              aria-label="Loading café settings"
+            >
+              {Array.from({ length: 3 }, (_, i) => (
+                <StaffOrderCardSkeleton key={i} />
+              ))}
+            </div>
+          )
+        ) : stockView && storeId ? (
           <div className="mx-auto max-w-2xl">
             <StockList store={{ id: storeId, slug: storeSlug }} />
           </div>
@@ -225,60 +349,51 @@ export function StaffDashboardPage() {
             error={error}
             filter={filter}
             pendingIds={pendingIds}
-            actionErrors={visibleActionErrors(actionErrors, updatedAt)}
+            actionErrors={shownErrors}
             freshIds={freshIds}
             leavingIds={leavingIds}
             onRetry={retry}
             onShowAll={() => selectFilter('ALL')}
             onChangeStatus={onChangeStatus}
+            onVerify={pickupChecked ? onVerify : undefined}
+            onOpen={onOpen}
+            layout="lanes"
+            search={search}
+            onSearchChange={setSearch}
+            now={minute}
+            connectionAction={storeId ? outagePause(storeId) : undefined}
           />
         )}
       </main>
-    </div>
-  );
-}
-
-const NO_MEMBERSHIPS: never[] = [];
-
-/** `/staff`: the stores this account works at. With one there is nothing to choose, so it goes straight to its board. */
-export function StaffStoresPage() {
-  // The fallback outside the selector: a new [] on every read would re-render without end (zustand v5).
-  const memberships = useAuthStore((s) => s.user?.memberships) ?? NO_MEMBERSHIPS;
-  if (memberships.length === 1)
-    return <Navigate to={`/staff/${memberships[0]!.storeSlug}`} replace />;
-  return (
-    <main className="mx-auto max-w-md px-4 py-8">
-      <h1 className="mb-4 text-xl font-bold">Choose a store</h1>
-      {memberships.length === 0 ? (
-        <EmptyState
-          icon={StoreIcon}
-          title="You are not on a store's team."
-          description="Ask a manager to invite you."
-          action={
-            <ButtonLink to="/" variant="secondary" fullWidth>
-              Browse stores
-            </ButtonLink>
-          }
-        />
-      ) : (
-        <ul className="space-y-3">
-          {memberships.map((m) => (
-            <li key={m.storeId}>
-              <Card padding="none">
-                <Link
-                  to={`/staff/${m.storeSlug}`}
-                  className="flex min-h-14 items-center justify-between gap-3 px-4 py-3 font-semibold"
-                >
-                  {m.storeName}
-                  <span className="text-xs font-normal text-muted">
-                    {m.role === 'MANAGER' ? 'Manager' : 'Staff'}
-                  </span>
-                </Link>
-              </Card>
-            </li>
-          ))}
-        </ul>
+      {opened && storeId && (
+        // A failed chunk here must not replace the live board: the bar shows over it and the tickets stay.
+        <PageBoundary scope="sheet" onDismiss={() => setOpenId(null)}>
+          <Suspense fallback={<SheetLoading label="Opening the order…" />}>
+            <OrderDetailSheet
+              storeId={storeId}
+              order={opened}
+              pending={pendingIds.has(opened.id)}
+              error={shownErrors[opened.id]}
+              offline={error !== null && orders !== null}
+              onChangeStatus={onChangeStatus}
+              onVerify={pickupChecked ? onVerify : undefined}
+              onClose={() => setOpenId(null)}
+            />
+          </Suspense>
+        </PageBoundary>
       )}
-    </main>
+      {verifying && storeId && (
+        <PageBoundary scope="sheet" onDismiss={() => setVerifying(null)}>
+          <Suspense fallback={<SheetLoading label="Opening the pickup check…" />}>
+            <VerifyPickup
+              storeId={storeId}
+              order={verifying}
+              onClose={() => setVerifying(null)}
+              onCollected={applyUpdated}
+            />
+          </Suspense>
+        </PageBoundary>
+      )}
+    </div>
   );
 }

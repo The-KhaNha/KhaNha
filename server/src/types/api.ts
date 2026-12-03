@@ -1,7 +1,7 @@
 // Response shapes shared with the client. Keep these in sync with the API contract.
 import type { PolicySnapshot } from '../domain/cancellation';
 import type { OpenStateName } from '../domain/schedule';
-import type { ActorType, OrderStatus, PaymentStatus, Role, StoreRole } from './enums';
+import type { ActorType, OrderStatus, PaymentState, PaymentStatus, Role, StoreRole } from './enums';
 
 export interface UserDto {
   id: string;
@@ -39,8 +39,11 @@ export interface StoreDto {
   nextChangeAt: string | null;
   /** Ready to show: "Closes at 9:00 PM", "Opens tomorrow at 8:00 AM", "Closed for Diwali". */
   openLabel: string | null;
+  /** Kept for older clients: the same numbers as etaMinutes (P6.1). */
   prepTimeMinMinutes: number;
   prepTimeMaxMinutes: number;
+  /** The wait now for one typical item, queue included (domain/eta.ts); `high` is what an order would be promised. */
+  etaMinutes: { low: number; high: number };
   /** The store's active cancellation policy, under the site's maximum fee; version 0 is the default (P5 PR 04). */
   cancellationPolicy: CancellationPolicyDto;
 }
@@ -157,6 +160,8 @@ export interface ManagedMenuItemDto extends MenuItemDto {
   archivedAt: string | null;
   /** The brand template item this one was copied from (its lineage, P3.1); null for a branch's own item or a template's. */
   templateItemId: string | null;
+  /** Minutes this item adds to the store's base wait (P6.1); not in the public menu. */
+  prepOffsetMinutes: number;
 }
 
 export interface MenuCategoryDto {
@@ -201,6 +206,18 @@ export interface StoreSettingsDto {
   lastOrderMinutesBeforeClose: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
+  /** The wait (P6.1, domain/eta.ts), minutes except etaParallelOrders. One order takes this long with nothing ahead. */
+  etaBaseMinutes: number;
+  /** Each unit after the first adds this. */
+  etaExtraItemMinutes: number;
+  /** Orders the kitchen makes at once. */
+  etaParallelOrders: number;
+  /** Each batch of orders ahead adds this. */
+  etaQueueMinutes: number;
+  /** Added to the estimate for the promise. */
+  etaBufferMinutes: number;
+  /** Never promise more than this (at least etaBaseMinutes). */
+  etaMaxMinutes: number;
 }
 
 /** One hand-made stock change (GET /api/stores/:storeId/stock-movements). Sales are not movements. */
@@ -308,7 +325,11 @@ export interface OrderDto {
   paymentStatus: PaymentStatus;
   total: number;
   customerName: string;
-  customerPhone: string | null;
+  /**
+   * Whether the customer left a number: the board offers Call only then (P6.4). The number itself is never in an order
+   * payload (removed in P6 PR 5): staff read it through reveal-phone, audited.
+   */
+  hasPhone: boolean;
   note: string | null;
   estimatedReadyAt: string;
   createdAt: string;
@@ -316,6 +337,71 @@ export interface OrderDto {
   /** The store's name when the order was placed; its slug is the live one, for a link to the store. */
   store: { id: string; name: string; slug: string };
   items: OrderItemDto[];
+  /** While the order waits for payment, when its hold ends and its stock goes back; null otherwise. */
+  holdExpiresAt: string | null;
+  /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
+  payment: { state: PaymentState; provider: string } | null;
+  /**
+   * The order's pickup (P6.2), from the moment it is placed; null for an order not placed yet or placed before tokens.
+   * `token` (A-017) is public: called out and shown on the counter screen. `code` and `qrPayload` prove the order
+   * is yours: only its owner gets them, only while it is READY or EXPIRED, and only where codes are on.
+   */
+  pickup: { token: string; code: string | null; qrPayload: string | null } | null;
+}
+
+/**
+ * One moment in an order's life (P6.4), from its domain events, oldest first. `by` is a store member's first name,
+ * `customer` or `system` for the store; for the order's owner it is `you`, `store` or `system`, never a member's name.
+ * Events are kept 30 days, so an older order has an empty timeline.
+ */
+export interface OrderTimelineEntryDto {
+  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  at: string;
+  by: string;
+}
+
+/** GET /api/orders/:id and GET /api/stores/:storeId/orders/:orderId: one order, with its timeline. */
+export interface OrderDetailDto extends OrderDto {
+  timeline: OrderTimelineEntryDto[];
+}
+
+/** POST /api/stores/:storeId/orders/:orderId/reveal-phone (P6.4): null when the customer left no number. */
+export interface RevealPhoneDto {
+  phone: string | null;
+}
+
+/** GET /api/stores/:storeId/features (P6.4): the client-visible flags, evaluated for this store and caller. */
+export interface StoreFeaturesDto {
+  features: Record<string, boolean>;
+}
+
+/** GET /api/stores/:storeRef/display (P6.2): the counter screen. Tokens only: no names, no order ids. */
+export interface StoreDisplayDto {
+  storeName: string;
+  /** The tokens of the store's READY orders, the longest-waiting first. */
+  ready: string[];
+}
+
+/** POST /api/checkout/quote (P6.1): what placing this cart now would cost and promise; nothing is held or written. */
+export interface CheckoutQuoteDto {
+  /** Whole rupees, priced from the database as placing the order would. */
+  total: number;
+  /** The wait for this cart and the queue now; `high` is the time the order would be promised. */
+  etaMinutes: { low: number; high: number };
+  /** The policy the customer would agree to (its version is what POST /api/checkout sends back). */
+  cancellationPolicy: CancellationPolicyDto;
+}
+
+/** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
+export interface CheckoutDto {
+  order: OrderDto;
+  /** null when the order no longer waits for payment (a replay of a checkout already paid). */
+  payment: {
+    provider: string;
+    session: { mode: 'redirect'; url: string };
+    /** When the hold ends: the customer must pay before then. */
+    expiresAt: string;
+  } | null;
 }
 
 /** GET /api/config: what the client needs to run. The client's defaults are client/src/config/fallbacks.json. */
@@ -332,6 +418,32 @@ export interface ConfigDto {
   session: { idleDays: number };
   /** The share of page loads (0–100) that report their errors to POST /api/client-errors. */
   clientErrors: { samplePercent: number };
+  /** Web Push's VAPID public key; null when push is not configured (P6.3). */
+  push: { publicKey: string } | null;
+}
+
+/** One of the caller's notifications (GET /api/me/notifications, P6.3). */
+export interface NotificationDto {
+  id: string;
+  /** The template: 'order.confirmed', 'order.new', 'order.ready', 'order.cancelled'. */
+  type: string;
+  title: string;
+  body: string;
+  /** Where a tap leads, an app path. */
+  path: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationsPageDto {
+  notifications: NotificationDto[];
+  /** Pass as `cursor` for the next page; null on the last. */
+  nextCursor: string | null;
+}
+
+/** POST /api/me/push-subscriptions: the id to DELETE when push is turned off on this device. */
+export interface PushSubscriptionDto {
+  id: string;
 }
 
 /** One audit_log row (GET /api/admin/audit): who changed what, when. */

@@ -79,7 +79,7 @@ export function StoreCard(props: StoreCardProps) {
         <OpenPill
           state={store.openState}
           label={store.openLabel}
-          className="absolute left-4 top-4"
+          className="absolute left-4 top-4 max-w-[calc(100%-2rem)]"
         />
       </div>
       <div className="p-5">

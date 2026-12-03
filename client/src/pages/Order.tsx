@@ -12,7 +12,12 @@ import { TimeText } from '../components/TimeText';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
 import { OrderHero } from '../features/orders/OrderHero';
-import { amountLabel, timelineLabel } from '../features/orders/orderStatus';
+import { amountLabel, timelineEntries, timelineLabel } from '../features/orders/orderStatus';
+import { OrderTimeline } from '../features/orders/OrderTimeline';
+import { PickupCard } from '../features/orders/PickupCard';
+import { pickupHeadline } from '../features/orders/pickupRules';
+import { PushAsk } from '../features/notifications/PushAsk';
+import { asksForPushOnOrder } from '../features/notifications/notificationRules';
 import { useOrder } from '../features/orders/useOrder';
 import { APP_TITLE } from '../config/app';
 
@@ -22,7 +27,7 @@ export function OrderPage() {
   const { reorder, reorderingId, replace } = useReorder();
 
   const status = order?.status;
-  const orderNumber = order?.orderNumber;
+  const headline = order ? pickupHeadline(order) : undefined;
   const previousStatus = useRef<OrderStatus | null>(null);
   // The status the page first showed. The hero is the page's largest paint, so it must not start inside an entrance
   // fade (Chrome would count it seconds late, at its next repaint); only a status a poll brings later plays one.
@@ -40,12 +45,12 @@ export function OrderPage() {
   }, [status]);
 
   useEffect(() => {
-    if (status !== 'READY' || orderNumber === undefined) return;
-    document.title = `Ready · #${orderNumber} — ${APP_TITLE}`;
+    if (status !== 'READY' || headline === undefined) return;
+    document.title = `Ready · ${headline} — ${APP_TITLE}`;
     return () => {
       document.title = APP_TITLE;
     };
-  }, [status, orderNumber]);
+  }, [status, headline]);
 
   if (isLoading) return <OrderSkeleton />;
 
@@ -85,6 +90,10 @@ export function OrderPage() {
         </p>
       )}
 
+      <PickupCard order={order} />
+
+      {asksForPushOnOrder(order.status) && <PushAsk />}
+
       <Card padding="lg">
         <StatusTracker status={order.status} />
         <dl className="mt-6 grid grid-cols-2 gap-3 border-t border-line/70 pt-5">
@@ -104,7 +113,15 @@ export function OrderPage() {
       </Card>
 
       <Card padding="lg">
-        <h3 className="eyebrow text-muted">Items</h3>
+        <h3 className="eyebrow text-muted">Timeline</h3>
+        {/* An order older than the 30 days events are kept has none: the moment it stores itself stands in. */}
+        <div className="mt-3">
+          <OrderTimeline entries={timelineEntries(order)} audience="customer" />
+        </div>
+      </Card>
+
+      <Card padding="lg">
+        <h3 className="eyebrow text-muted">Receipt</h3>
         <ul className="mt-3 divide-y divide-line/70">
           {order.items.map((item) => (
             <li

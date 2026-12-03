@@ -1,22 +1,25 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { ChevronRight, Lock, Plus } from 'lucide-react';
-import { Button } from '../components/Button';
+import { ChevronRight, Plus, Store as StoreIcon } from 'lucide-react';
+import { Button, ButtonLink } from '../components/Button';
 import { Card } from '../components/Card';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { Skeleton } from '../components/Skeleton';
-import { useAuthStore } from '../features/auth/authStore';
 import { OpenBranch } from '../features/manage/OpenBranch';
-import { pickerEntries, type PickerEntry } from '../features/manage/manageRules';
-import { useMyBrands } from '../features/manage/useManage';
-import { useStores } from '../features/stores/useStores';
+import { shellTabs, storeHref, type PickerEntry } from '../features/manage/manageRules';
+import { useStoreEntries } from '../features/manage/useStoreEntries';
+import type { User } from '../types/api';
 
-function EntryLink({ entry }: { entry: PickerEntry }) {
+/** Where a row opens: its first tab (the board, or Manage for a template or an admin with no role there). */
+const entryHref = (user: User, e: PickerEntry) =>
+  storeHref(e.slug, shellTabs(user, e)[0] ?? 'board');
+
+function EntryLink({ entry, user }: { entry: PickerEntry; user: User }) {
   return (
     <Card padding="none">
       <Link
-        to={`/manage/${entry.slug}`}
+        to={entryHref(user, entry)}
         className="flex min-h-14 items-center justify-between gap-3 rounded-card px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <span className="min-w-0">
@@ -30,28 +33,30 @@ function EntryLink({ entry }: { entry: PickerEntry }) {
 }
 
 /**
- * `/manage`: the stores this account manages. An owner sees each brand's template first, its branches at every status,
- * and "Open a branch"; a manager their stores; an admin the public ones. One store and nothing to open: straight to it.
+ * `/staff`: one list of every store the account works at, by brand. An owner sees each brand's template first, its
+ * branches at every status, and "Open a branch"; a manager or staff member their stores; an admin the public ones.
+ * One store and nothing to open: straight to it.
  */
-export function ManagePage() {
-  const user = useAuthStore((s) => s.user);
+export function StaffStoresPage() {
+  const { user, entries: rows, owner, admin, brands, stores } = useStoreEntries();
+  const { isLoading, error, retry, updatedAt } = stores;
   const navigate = useNavigate();
-  const owner = !!user && user.ownedBrands.length > 0;
-  const brands = useMyBrands(owner);
-  const { stores, isLoading, error, retry, updatedAt } = useStores();
   const [opening, setOpening] = useState<string | null>(null);
-  const admin = user?.role === 'ADMIN';
-  const rows = user ? pickerEntries(user, brands.data, admin ? stores : null) : [];
   const own = new Set(
     (brands.data ?? []).flatMap((b) => [b.template?.id, ...b.stores.map((s) => s.id)]),
   );
   const others = rows.filter((r) => !own.has(r.id));
+  const otherGroups = [...new Set(others.map((r) => r.group))];
 
   // An admin's list is the public one: only a fresh answer may decide (a saved list must not decide who manages what).
   if (!owner && rows.length === 1 && (!admin || updatedAt !== null))
-    return <Navigate to={`/manage/${rows[0]!.slug}`} replace />;
+    return <Navigate to={entryHref(user!, rows[0]!)} replace />;
 
-  if (!user || (owner && brands.isLoading && !brands.data) || (admin && isLoading && !stores))
+  if (
+    !user ||
+    (owner && brands.isLoading && !brands.data) ||
+    (admin && isLoading && !stores.stores)
+  )
     return (
       <div className="space-y-3 pt-4" aria-busy aria-label="Loading your stores">
         <Skeleton className="h-24" />
@@ -77,10 +82,14 @@ export function ManagePage() {
   if (rows.length === 0 && !owner)
     return (
       <EmptyState
-        icon={Lock}
-        tone="neutral"
-        title="No stores to manage"
-        description="You are not an owner or manager of any store. Ask the store's owner to invite you."
+        icon={StoreIcon}
+        title="You are not on a store's team."
+        description="Ask a manager to invite you."
+        action={
+          <ButtonLink to="/" variant="secondary" fullWidth>
+            Browse stores
+          </ButtonLink>
+        }
       />
     );
 
@@ -109,7 +118,7 @@ export function ManagePage() {
               .filter((r) => r.id === brand.template?.id || brand.stores.some((s) => s.id === r.id))
               .map((entry) => (
                 <li key={entry.id}>
-                  <EntryLink entry={entry} />
+                  <EntryLink entry={entry} user={user} />
                 </li>
               ))}
           </ul>
@@ -119,7 +128,7 @@ export function ManagePage() {
               onCancel={() => setOpening(null)}
               onOpened={(store) => {
                 brands.reload();
-                navigate(`/manage/${store.slug}/profile`);
+                navigate(storeHref(store.slug, 'manage', 'profile'));
               }}
             />
           ) : (
@@ -134,15 +143,20 @@ export function ManagePage() {
           )}
         </section>
       ))}
-      {others.length > 0 && (
-        <ul className="space-y-3">
-          {others.map((entry) => (
-            <li key={entry.id}>
-              <EntryLink entry={entry} />
-            </li>
-          ))}
-        </ul>
-      )}
+      {otherGroups.map((group) => (
+        <section key={group ?? ''} aria-label={group ?? 'Your stores'}>
+          {group && <h2 className="mb-2 font-bold">{group}</h2>}
+          <ul className="space-y-3">
+            {others
+              .filter((r) => r.group === group)
+              .map((entry) => (
+                <li key={entry.id}>
+                  <EntryLink entry={entry} user={user} />
+                </li>
+              ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

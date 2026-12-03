@@ -1,0 +1,41 @@
+import type { Order } from '../../types/api';
+
+/** What an order is called at the counter: its pickup token (A-017), or `#number` for an order placed before tokens. */
+export function pickupHeadline(order: Pick<Order, 'orderNumber' | 'pickup'>): string {
+  return order.pickup?.token ?? `#${order.orderNumber}`;
+}
+
+/** A heading for an order: the token alone, or "Order #17" for one placed before tokens. */
+export function orderTitle(order: Pick<Order, 'orderNumber' | 'pickup'>): string {
+  return order.pickup ? order.pickup.token : `Order #${order.orderNumber}`;
+}
+
+/** The order number as a quiet support reference ("Order #17"); null when it already is the headline. */
+export function orderNumberRef(order: Pick<Order, 'orderNumber' | 'pickup'>): string | null {
+  return order.pickup ? `Order #${order.orderNumber}` : null;
+}
+
+/** Six digits in pairs (the code 123456 reads 12-34-56): easier to read out and to copy at a counter. */
+export function codeInPairs(code: string): string {
+  return code.replace(/(\d{2})(?=\d)/g, '$1 ');
+}
+
+const SIX_DIGITS = /^\d{6}$/;
+/** The QR payload the customer's card encodes: `fp1:<orderId>:<code>`. */
+const QR_PAYLOAD = /^fp1:[\w-]+:\d{6}$/;
+
+/** True for a complete typed code. Spaces are ignored, so a code pasted in pairs works. */
+export function isCompleteCode(typed: string): boolean {
+  return SIX_DIGITS.test(typed.replace(/\s+/g, ''));
+}
+
+/** Keeps digits only, at most six: what the code field holds. */
+export function cleanCodeInput(typed: string): string {
+  return typed.replace(/\D/g, '').slice(0, 6);
+}
+
+/** The code a scan holds: the six digits when the QR is ours, null for any other QR (the camera keeps looking). */
+export function codeFromScan(text: string): { payload: string; code: string } | null {
+  const trimmed = text.trim();
+  return QR_PAYLOAD.test(trimmed) ? { payload: trimmed, code: trimmed.slice(-6) } : null;
+}

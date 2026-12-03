@@ -9,17 +9,27 @@ import { Skeleton } from '../../components/Skeleton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { TimeText } from '../../components/TimeText';
 import { cn } from '../../lib/cn';
-import { isTerminal, statusMeta } from './orderStatus';
+import { formatAgo } from '../../lib/format';
+import { isLate, isTerminal, statusMeta } from './orderStatus';
+import { orderNumberRef, pickupHeadline } from './pickupRules';
 
 interface StaffOrderCardProps {
   order: Order;
   pending: boolean;
   error?: string;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
+  /** Set where the pickup code is checked (flag `pickup_qr`): a READY order's hand-over opens the check instead. */
+  onVerify?: (order: Order) => void;
   /** True when this order arrived after the first fetch: plays the arrival flash once. */
   fresh?: boolean;
   /** True while the card fades out because it no longer matches the active filter. */
   leaving?: boolean;
+  /** Opens the order's detail sheet (items, timeline, Call). */
+  onOpen?: (order: Order) => void;
+  /** The board cannot reach the server: actions wait, with the reason shown. */
+  offline?: boolean;
+  /** The board's clock (ms, moved once a minute), so "Late" and "ago" update without a timer per card. */
+  now?: number;
 }
 
 /**
@@ -32,8 +42,12 @@ function OrderCard({
   pending,
   error,
   onChangeStatus,
+  onVerify,
   fresh = false,
   leaving = false,
+  onOpen,
+  offline = false,
+  now,
 }: StaffOrderCardProps) {
   const meta = statusMeta(order.status);
   const finished = isTerminal(order.status);
@@ -41,6 +55,9 @@ function OrderCard({
   // Capture "fresh" at mount so later re-renders (polls, the clock) don't restart the flash.
   const [entering, setEntering] = useState(fresh);
   const nextStatus = meta.next;
+  const verifying = onVerify !== undefined && order.status === 'READY';
+  const Head = onOpen ? 'button' : 'div';
+  const late = now !== undefined && isLate(order, now);
 
   function handleAnimationEnd(event: AnimationEvent<HTMLElement>) {
     if (event.target === event.currentTarget && event.animationName === 'ring-flash')
@@ -72,16 +89,41 @@ function OrderCard({
       <div
         className={cn('flex min-w-0 flex-1 flex-col', entering && !leaving && 'animate-fade-up')}
       >
+        {/* The ticket's head opens the detail sheet: one big target, the action buttons below stay separate. */}
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-number font-extrabold leading-none tabular-nums tracking-tight">
-              #{order.orderNumber}
-            </p>
-            <p className="mt-1.5 text-caption text-muted">
+          <Head
+            {...(onOpen
+              ? {
+                  type: 'button' as const,
+                  onClick: () => onOpen(order),
+                  'aria-label': `Open order ${pickupHeadline(order)}`,
+                }
+              : {})}
+            className={cn(
+              'min-w-0 text-left',
+              onOpen &&
+                'min-h-11 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+            )}
+          >
+            <span className="block text-number font-extrabold leading-none tabular-nums tracking-tight wrap-anywhere">
+              {pickupHeadline(order)}
+            </span>
+            <span className="mt-1.5 block text-caption text-muted">
+              {orderNumberRef(order) && `${orderNumberRef(order)} · `}
               <TimeText iso={order.createdAt} withDay />
-            </p>
+              {!finished &&
+                now !== undefined &&
+                ` · ${formatAgo(Date.parse(order.createdAt), now)}`}
+            </span>
+          </Head>
+          <div className="flex flex-col items-end gap-1.5">
+            <StatusBadge status={order.status} size="md" />
+            {late && (
+              <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-2xs font-bold uppercase tracking-wide text-brand-700">
+                Late
+              </span>
+            )}
           </div>
-          <StatusBadge status={order.status} size="md" />
         </div>
 
         <p className="mt-4 flex items-start gap-1.5 text-sm font-semibold text-ink">
@@ -90,9 +132,6 @@ function OrderCard({
               phone or the rest of the line. */}
           <span className="min-w-0 wrap-anywhere">
             <bdi>{order.customerName}</bdi>
-            {order.customerPhone && (
-              <span className="font-normal tabular-nums text-muted"> · {order.customerPhone}</span>
-            )}
           </span>
         </p>
 
@@ -142,9 +181,10 @@ function OrderCard({
                 size="lg"
                 fullWidth
                 loading={pending}
-                onClick={() => onChangeStatus(order, nextStatus)}
+                disabled={offline}
+                onClick={() => (verifying ? onVerify(order) : onChangeStatus(order, nextStatus))}
               >
-                {meta.actionLabel}
+                {verifying ? 'Hand over' : meta.actionLabel}
               </Button>
 
               {meta.canCancel &&
@@ -154,6 +194,7 @@ function OrderCard({
                       variant="danger"
                       fullWidth
                       loading={pending}
+                      disabled={offline}
                       onClick={() => onChangeStatus(order, 'CANCELLED')}
                     >
                       Yes, cancel order
@@ -171,11 +212,16 @@ function OrderCard({
                     variant="ghost-danger"
                     fullWidth
                     onClick={() => setConfirmingCancel(true)}
-                    disabled={pending}
+                    disabled={pending || offline}
                   >
                     Cancel order
                   </Button>
                 ))}
+              {offline && (
+                <p className="text-center text-caption font-semibold text-muted">
+                  Offline: reconnect to update this order.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -200,7 +246,11 @@ export const StaffOrderCard = memo(
     a.error === b.error &&
     a.fresh === b.fresh &&
     a.leaving === b.leaving &&
-    a.onChangeStatus === b.onChangeStatus,
+    a.offline === b.offline &&
+    a.now === b.now &&
+    a.onOpen === b.onOpen &&
+    a.onChangeStatus === b.onChangeStatus &&
+    a.onVerify === b.onVerify,
 );
 
 export function StaffOrderCardSkeleton() {

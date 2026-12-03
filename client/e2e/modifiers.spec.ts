@@ -50,7 +50,7 @@ test('a manager adds "Extra cheese +₹20" and gives it to an item', async ({ pa
     return route.fulfill({ json: { groupIds: ['g1'] } });
   });
 
-  await page.goto('/manage/cafe/menu');
+  await page.goto('/staff/cafe/manage/menu');
   await page.getByRole('button', { name: 'Add choice' }).click();
   const sheet = page.getByRole('dialog', { name: 'New choice' });
   await sheet.getByLabel('Name').fill('Add-ons');
@@ -150,9 +150,12 @@ test('the kitchen ticket names the options at full size', async ({ page }) => {
     paymentStatus: 'PAID',
     total: toast.price + 20,
     customerName: 'Anishka',
-    customerPhone: null,
+    hasPhone: false,
     note: null,
     estimatedReadyAt: now,
+    holdExpiresAt: null,
+    payment: null,
+    pickup: null,
     createdAt: now,
     updatedAt: now,
     store: { id: store.id, name: store.name, slug: store.slug },

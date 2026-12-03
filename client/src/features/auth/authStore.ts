@@ -6,10 +6,12 @@ import { safeJSONStorage } from '../../lib/safeStorage';
 import { mayHaveSession } from '../../lib/supabase';
 import { ApiError, loadSupabase } from '../../services/api';
 import { fetchMe, register as registerRequest, signIn, signOut } from '../../services/auth';
+import { forgetDevicePush } from '../notifications/notificationRules';
 import type { RegisterInput } from '../../services/auth';
 import { clearActivity, isIdleExpired, markActive, readLastActive } from './sessionActivity';
 import { clearSessionDraft } from '../../lib/sessionDraft';
 import { useCheckoutDraftStore } from '../checkout/checkoutDraftStore';
+import { clearSavedFeatures } from '../stores/savedFeatures';
 
 /** The sign-up form's draft (pages/Register.tsx): typed before any account exists. */
 export const REGISTER_DRAFT_KEY = 'fp_register';
@@ -107,7 +109,7 @@ export const useAuthStore = create<AuthState>()(
       addMembership(membership) {
         const user = get().user;
         if (!user) return;
-        const others = (user.memberships ?? []).filter((m) => m.storeId !== membership.storeId);
+        const others = user.memberships.filter((m) => m.storeId !== membership.storeId);
         grantsVersion += 1;
         set({ user: { ...user, memberships: [...others, membership] } });
       },
@@ -115,7 +117,7 @@ export const useAuthStore = create<AuthState>()(
       addOwnedBrand(brand) {
         const user = get().user;
         if (!user) return;
-        const others = (user.ownedBrands ?? []).filter((b) => b.id !== brand.id);
+        const others = user.ownedBrands.filter((b) => b.id !== brand.id);
         grantsVersion += 1;
         set({ user: { ...user, ownedBrands: [...others, brand] } });
       },
@@ -233,12 +235,18 @@ document.addEventListener('visibilitychange', () => {
 export const selectUser = (state: AuthState) => state.user;
 
 /**
- * What one person typed on this device never reaches the next: every user-typed draft is dropped when a session ends
+ * What one person typed on this device never reaches the next: every user-typed draft (and the device's push
+ * subscription, the saved café features) is dropped when a session ends
  * (log out, a 401, the idle expiry, a sign-out in another tab) and when one starts. Lives here because this module is
  * always loaded; lib/storageKeys.test.ts fails for a new storage key nobody classified.
  */
 useAuthStore.subscribe((state, previous) => {
   if (Boolean(previous.user) === Boolean(state.user)) return;
+  // Every way a session ends passes here (log out, a 401, the idle expiry, a sign-out seen by supabase-js): a shared
+  // phone must not keep showing the previous person's order pushes (P6.3).
+  if (previous.user) void forgetDevicePush();
   useCheckoutDraftStore.getState().reset();
   clearSessionDraft(REGISTER_DRAFT_KEY);
+  // The café features were evaluated for the previous person (their role at each store).
+  clearSavedFeatures();
 });

@@ -32,6 +32,7 @@ export const store: Store = {
   openLabel: null,
   prepTimeMinMinutes: 10,
   prepTimeMaxMinutes: 15,
+  etaMinutes: { low: 10, high: 15 },
   cancellationPolicy: STANDARD_POLICY,
 };
 
@@ -140,6 +141,12 @@ export async function mockApi(page: Page): Promise<void> {
           lowStockThreshold: 5,
           staffOrderListLimit: 100,
           lastOrderMinutesBeforeClose: 0,
+          etaBaseMinutes: 15,
+          etaExtraItemMinutes: 1,
+          etaParallelOrders: 2,
+          etaQueueMinutes: 3,
+          etaBufferMinutes: 3,
+          etaMaxMinutes: 90,
           staffCanEditStock: true,
         },
       },
@@ -150,9 +157,20 @@ export async function mockApi(page: Page): Promise<void> {
       '/api/stores/s1/modifier-groups': { groups: [], itemGroupIds: {} },
       // The manage screen reads its own store and hours at any status (GET /manage, /manage/hours).
       '/api/stores/s1/manage': { store: managed(store), brand: store.brand, missing: [] },
+      // The flags for this store and caller (P6.4): the site-wide ones, unless a spec says otherwise.
+      '/api/stores/s1/features': { features: config.features },
       '/api/stores/s1/hours': hoursAnswer,
       '/api/stores/s1/manage/hours': hoursAnswer,
     };
+    // The checkout page asks for the wait before Pay turns on (P6.1); the cart is the seeded 2 x Cold Coffee.
+    if (path === '/api/checkout/quote' && route.request().method() === 'POST')
+      return json({
+        quote: {
+          total: 240,
+          etaMinutes: { low: 12, high: 15 },
+          cancellationPolicy: STANDARD_POLICY,
+        },
+      });
     if (!(path in reads)) return json(apiError('NOT_FOUND', `No route matches ${path}.`), 404);
     // Every default answer is a read: a write reaching it means a spec forgot to mock its own route, and a 200 here
     // would let the spec pass on a request nobody answered.
@@ -249,8 +267,13 @@ export function isOrderInput(body: unknown): boolean {
   );
 }
 
-const isStatusInput = (body: unknown): body is { status: OrderStatus } =>
-  isRecord(body) && typeof body.status === 'string';
+// The board's commands (P6.4) and the status each one moves an order to.
+const COMMAND_STATUS: Record<string, OrderStatus> = {
+  start: 'PREPARING',
+  ready: 'READY',
+  cancel: 'CANCELLED',
+  collect: 'COLLECTED',
+};
 
 /**
  * Signs the page in as `role` without a backend: the persisted auth store, a supabase-js session that is not near
@@ -286,9 +309,12 @@ export async function signIn(
     paymentStatus: 'PAID',
     total: 240,
     customerName: user.name,
-    customerPhone: null,
+    hasPhone: false,
     note: 'Less sugar, please',
     estimatedReadyAt: now,
+    holdExpiresAt: null,
+    payment: null,
+    pickup: null,
     createdAt: now,
     updatedAt: now,
     store: { id: store.id, name: store.name, slug: store.slug },
@@ -319,13 +345,9 @@ export async function signIn(
             status: 400,
             json: apiError('VALIDATION_ERROR', 'The order body is not what the client sends.'),
           });
-    if (method === 'PATCH' && /\/status$/.test(path))
-      return isStatusInput(body)
-        ? route.fulfill({ json: { order: { ...order, status: body.status } } })
-        : route.fulfill({
-            status: 400,
-            json: apiError('VALIDATION_ERROR', 'A status change sends { status }.'),
-          });
+    const command = COMMAND_STATUS[path.split('/').pop() ?? ''];
+    if (method === 'POST' && command)
+      return route.fulfill({ json: { order: { ...order, status: command } } });
     return route.fulfill({
       status: 405,
       json: apiError('METHOD_NOT_ALLOWED', `${method} ${path} is not mocked.`),

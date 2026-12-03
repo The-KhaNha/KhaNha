@@ -317,39 +317,15 @@ Now documented in: [PAYMENTS](../docs/PAYMENTS.md#cancellation-policies), [SCHEM
 
 ### PR 05 — Holds in SQL: checkout, abandon, expiry (P5.2)
 
-- [ ] Merged (the user merges)
+- [x] Merged
 
-`/before-write`: schema-guard, expected EXTEND (`orders`, `site_settings`), three new functions.
+`create_checkout` (the order `PENDING_PAYMENT`, its stock held for `hold_ttl_seconds`, the policy version checked
+and its snapshot stored), `place_order` as a wrapper on it, `abandon_checkout`, and `expire_holds` every minute from
+pg_cron through `run_order_deadlines`, locking the batch's items in id order; `purge_cron_history` nightly; the site
+setting `hold_ttl_seconds` (#220).
 
-Migration `<ts>_checkout_holds.sql`:
-
-- `orders.hold_expires_at`, `cancellation_policy_id`, `policy_snapshot`; `site_settings.hold_ttl_seconds`; an index
-  on `hold_expires_at where status = 'PENDING_PAYMENT'`;
-- `create_checkout(…)`: `place_order`'s body, moved, with three changes: the order is `PENDING_PAYMENT` with
-  `hold_expires_at = now() + p_hold_seconds`; it takes `p_policy_version` and raises `POLICY_CHANGED` when the
-  store's active version differs, else stores the snapshot; it has no `p_payment_status`. It emits
-  `order.checkout_started`. Stock, pricing, modifiers, the open and pause checks and the idempotency lock are
-  `place_order`'s, unchanged;
-- `place_order` becomes a thin wrapper (call `create_checkout`, then mark the order `PLACED` and paid, emit
-  `order.placed`), so there is one body and the old route still works until PR 09;
-- `abandon_checkout(p_order_id, p_reason, p_actor, p_request_id, p_release_key boolean default false)`: under the
-  order's lock, a `PENDING_PAYMENT` order becomes `ABANDONED`, its stock goes back and each line's
-  `reserved_quantity` becomes 0, and when `p_release_key` is true its `idempotency_key` is set to null, except that
-  with `p_release_key` it refuses (returns false, changes nothing) when a payment is attached to the order (PR 06's
-  migration adds that check); a repeat is a no-op with no event;
-- `expire_holds(p_now, p_limit)`: abandons orders whose hold has passed, `for update skip locked`, a bounded batch;
-- `run_order_deadlines()` calling it, scheduled every minute as `order-deadlines`, and
-  `purge_cron_history()` (keeps two days of `cron.job_run_details`), scheduled nightly;
-- stock that comes back (an abandon or an expired hold here, a cancel or a rejection in PR 14) is added in full,
-  even past `menuItem.stockMax`: the cap checks what a person types in `adjust_stock`, not stock returning, so a
-  release is never refused or trimmed for it (`docs/SCHEMA.md`; `orders-status.test.ts` pins it for today's cancel).
-
-Tests (`test/api/checkout-holds.test.ts`, at the RPC): two checkouts for the last unit under `Promise.all`, one
-wins; an expired hold returns its stock exactly once, with an injected clock, and past the stock cap; abandon twice; a hold released while
-a second checkout waits lets it through; `POLICY_CHANGED`; the old route still places an order.
-
-Docs: `docs/SCHEMA.md`, `docs/JOBS.md` (the schedule, the cleanup), `docs/CONFIGURATION.md`, `docs/PAYMENTS.md`.
-Intent: `--server minor`.
+Now documented in: [PAYMENTS](../docs/PAYMENTS.md#holds), [SCHEMA](../docs/SCHEMA.md), [JOBS](../docs/JOBS.md),
+[CONFIGURATION](../docs/CONFIGURATION.md).
 
 ### PR 06 — The checkout API (P5.3)
 
@@ -444,7 +420,11 @@ p_acceptance_enabled boolean, p_promised_minutes integer default null, p_actor, 
   while the hold lasts.
 
 `p_promised_minutes` is null throughout P5 (P6.1 passes the ETA); `p_acceptance_enabled` is false until PR 14
-turns the flag's reading on.
+turns the flag's reading on. **P6 went first (2 December 2026):** P6 PR 1 already computes the cart's ETA in
+`createOrder` (`cartEta()` in `order.service.ts`) and passes its `high` to `place_order` as `p_promised_minutes`, which
+sets `estimated_ready_at`; `confirmPaidOrder()` passes the same `cartEta()` high, not null. P6 PR 2 gives the
+pickup token in `place_order` (`business_date`, `next_pickup_token`): `confirm_payment` must do the same for an order
+that reaches `PLACED` or `AWAITING_ACCEPTANCE`, and give none to one that ends `REJECTED`.
 
 Tests (`test/api/confirm-payment.test.ts`, at the RPC): confirm twice and concurrently, one event and one journal;
 the amount mismatch; a late payment with stock left, and with the last unit gone (refund row for the full amount,
@@ -540,6 +520,11 @@ balances.
 
 Docs: `docs/PAYMENTS.md`, `docs/JOBS.md`, `docs/API.md` (the DTO). Intent: `--server minor`.
 
+**P6 went first (3 December 2026):** notifications exist (P6 PR 3, `20261203044412_notifications.sql`,
+`domain/notifications.ts`). Here: `insert into public.event_subscriptions (event_type, queue_name) values ('refund.processed', 'q_notifications')` and a
+customer template for `refund.processed` ("₹200 refunded", pushed) in `domain/notifications.ts`, with its case in
+`notifications.test.ts`.
+
 ### PR 12 — Client: checkout v2 (P5.3)
 
 - [ ] Merged
@@ -604,6 +589,14 @@ refunds in full and returns the stock; a repeat of either is 200 with no event; 
 
 Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`. Intent: `--server minor`.
 
+**P6 went first (3 December 2026):** the store's "new order" notification (`order.new` in
+`domain/notifications.ts`) is raised by `order.placed`, the only event a new order has today. It stays there
+(`while: ['PLACED']`): with `acceptance_flow` off a paid order goes straight to `PLACED` and emits only `order.placed`.
+Here a second store template on `order.awaiting_acceptance` ("Accept order A-017 (5:00 left)",
+`while: ['AWAITING_ACCEPTANCE']`) covers the flow when it is on, the customer gains "Waiting for the café to confirm" on
+the same event, and `order.rejected` gets "Couldn't be made; refund on its way"; each with its case in
+`notifications.test.ts`, with `acceptance_flow` off and on.
+
 ### PR 15 — Client: acceptance on the board and the order page (P5.5)
 
 - [ ] Merged
@@ -614,6 +607,13 @@ primary action and **Reject** opening a reason picker (reusing `ConfirmSheet`, e
 with its count. The order page shows "Waiting for {store} to confirm (2:31 left)… you get a full refund
 automatically if they can't", and a rejected order shows the reason and the refund's state. The acceptance
 settings appear in `/manage` → Settings.
+
+**P6 went first (3 December 2026):** the board is in lanes (P6 PR 4: New, Preparing, Ready, and Done behind a toggle,
+from `staffBoardRules.ts`), with an order detail sheet (`OrderDetailSheet`) whose actions are the commands
+`POST …/orders/:orderId/start`, `/ready`, `/cancel` and `/collect`. This PR adds the **To accept** lane first (with
+its countdown), `accept` and `reject` as commands of the same shape (one SQL function each, a repeat 200 with no
+event), both actions in the sheet, and the refund's state there; the sheet's timeline (`OrderTimelineEntryDto`)
+gains `paid`, `accepted` and `rejected`.
 
 Tests: the card's states; the countdown stops at zero and the next poll moves the card; `e2e/acceptance.spec.ts`
 (mocked): accept, and reject with a reason. Visual gate; `docs/COMPONENTS.md`. Intent: `--client minor`.
@@ -647,6 +647,10 @@ keeps a fee posts nothing to the ledger; a store's cancel is always 100%; anothe
 
 Docs: `docs/API.md`, `docs/PAYMENTS.md` (the fee's postings), `docs/PERMISSIONS.md`. Intent: `--server minor`.
 
+**P6 went first (3 December 2026):** the customer's "cancelled" notification already skips a cancel the
+customer made themselves (`notByRecipient` in `domain/notifications.ts`); this PR's route makes that case real, so
+`notifications.test.ts` can cancel through it instead of rewriting the event's actor.
+
 ### PR 17 — Client: the policy editor, and cancel on the order page (P5.8)
 
 - [ ] Merged
@@ -676,6 +680,19 @@ Migration `<ts>_order_deadlines.sql`:
 - `detect_sla_breaches(p_now, p_limit)` (flags `PLACED` and `PREPARING` orders past `sla_deadline`, emits
   `order.sla_breached`) and `expire_pickup_windows(p_now, p_limit)` (`READY` past its deadline → `EXPIRED`, settled,
   `order.expired`), both added to `run_order_deadlines()`.
+
+**P6 went first (2 December 2026):** `collect_order(p_order_id, p_method, p_code_ok, p_from_statuses, …)` already
+exists (P6 PR 2, `20261202150451_pickup.sql`): it checks and counts the pickup code under the order's lock, then
+calls `update_order_status`. This PR re-creates it from that body, adding `ready_at`/settlement, and keeps its
+return values (`COLLECTED`, `REPEATED`, `WRONG_CODE`, `LOCKED`) and `pickup.test.ts` green. `verifyPickup`
+(`pickup.service.ts`) finds an `EXPIRED` order for 24 hours by `updated_at`, which a wrong code also moves: measure it
+from the expiry time this PR records instead.
+
+Notifications (P6 PR 3 built the rest): templates for `order.sla_breached` ("Running late. Cancel for a full
+refund?") and `order.expired` ("Not collected; the café has been paid"), and the pickup reminder: on `order.ready`
+the notify handler queues a delayed `pickup.reminder` for ten minutes before `pickup_deadline` (a
+`queue_send_delayed(p_queue, p_message, p_delay_seconds)` wrapper beside `queue_send`), which notifies only if the
+order is still `READY`. Its cases go in `notifications.test.ts`.
 
 Server: a customer's cancel after a breach is allowed and 100% whatever the policy says; the order DTO gains
 `promisedReadyAt`, `slaBreachedAt`, `readyAt`, `pickupDeadline`. `estimatedReadyAt` stays and equals the promise.

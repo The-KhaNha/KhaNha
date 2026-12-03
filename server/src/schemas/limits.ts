@@ -24,6 +24,8 @@ export const LIMITS = {
     priceMin: 1,
     priceMax: 100000,
     stockMax: 100000,
+    // Minutes an item adds to the store's base wait (P6.1), as menu_items.prep_offset_minutes' CHECK.
+    prepOffsetMax: 60,
   },
   // A store's profile (P3.1), with the matching CHECK constraints on public.stores (name, address). The slug bounds
   // are for a new branch only; existing slugs keep the wider stores.slug check.
@@ -36,6 +38,8 @@ export const LIMITS = {
     descriptionMax: 300,
     areaMax: 60,
     addressMax: 200,
+    // What staff tell customers when they pause (P6 follow-up), as stores.pause_reason's CHECK.
+    pauseReasonMax: 120,
   },
 } as const;
 

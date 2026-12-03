@@ -472,6 +472,9 @@ window.addEventListener('storage', (e) => {
 
 /* Derived selectors — count and total are never stored. */
 export const selectStoreName = (state: CartState) => state.storeName;
+/** Where "browse the menu" goes: the menu of the store the cart holds items from, else the store list. */
+export const selectMenuHref = (state: CartState) =>
+  state.lines.length > 0 && state.storeSlug ? `/s/${state.storeSlug}/menu` : '/';
 export const selectLimits = (state: CartState) => state.limits;
 export const selectLines = (state: CartState) => state.lines;
 export const selectCount = (state: CartState) =>

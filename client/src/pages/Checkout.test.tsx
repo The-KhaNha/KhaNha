@@ -2,7 +2,7 @@ import { STANDARD_POLICY } from '../test/fixtures';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CreateOrderInput, MenuItem, MenuResponse } from '../types/api';
+import type { CheckoutQuote, CreateOrderInput, MenuItem, MenuResponse } from '../types/api';
 
 vi.mock('../lib/supabase', () => ({
   getSupabase: () => Promise.reject(new Error('not in this test')),
@@ -12,7 +12,13 @@ vi.mock('../lib/supabase', () => ({
 const fetchMenu = vi.hoisted(() => vi.fn<() => Promise<MenuResponse>>(() => new Promise(() => {})));
 vi.mock('../services/stores', () => ({ fetchStoreMenu: fetchMenu }));
 const createOrder = vi.hoisted(() => vi.fn<(input: CreateOrderInput) => Promise<unknown>>());
-vi.mock('../services/orders', () => ({ createOrder }));
+const quoteCheckout = vi.hoisted(() => vi.fn<() => Promise<CheckoutQuote>>());
+vi.mock('../services/orders', () => ({ createOrder, quoteCheckout }));
+const QUOTE: CheckoutQuote = {
+  total: 180,
+  etaMinutes: { low: 12, high: 15 },
+  cancellationPolicy: STANDARD_POLICY,
+};
 
 const { ApiError } = await import('../services/api');
 const { useCartStore } = await import('../features/cart/cartStore');
@@ -26,7 +32,17 @@ const renderCheckout = () =>
     </MemoryRouter>,
   );
 
-beforeEach(() => useCartStore.setState({ storeId: 's1', storeSlug: 'cafe', storeName: 'Cafe' }));
+/** Rendered and past the quote, so Pay is on (it waits for the wait to be known). */
+const renderReady = async () => {
+  renderCheckout();
+  await screen.findByText(/Ready in ~/);
+};
+
+beforeEach(() => {
+  quoteCheckout.mockReset();
+  quoteCheckout.mockResolvedValue(QUOTE);
+  useCartStore.setState({ storeId: 's1', storeSlug: 'cafe', storeName: 'Cafe' });
+});
 
 describe('CheckoutPage when the key already placed a different order', () => {
   beforeEach(() => {
@@ -69,7 +85,7 @@ describe('CheckoutPage when the key already placed a different order', () => {
         { orderId: 'o-1016', orderNumber: 1016 },
       ),
     );
-    renderCheckout();
+    await renderReady();
     fireEvent.click(screen.getByRole('button', { name: /Pay/ }));
 
     expect(await screen.findByText('Your earlier order went through.')).toBeInTheDocument();
@@ -120,7 +136,7 @@ describe('CheckoutPage when the server rejects one field', () => {
         field: 'customerPhone',
       }),
     );
-    renderCheckout();
+    await renderReady();
     fireEvent.click(screen.getByRole('button', { name: /Pay/ }));
 
     const phone = await screen.findByRole('textbox', { name: /Phone/ });
@@ -136,7 +152,7 @@ describe('CheckoutPage when the server rejects one field', () => {
         field: 'customerPhone',
       }),
     );
-    renderCheckout();
+    await renderReady();
     fireEvent.click(screen.getByRole('button', { name: /Pay/ }));
 
     const phone = await screen.findByRole('textbox', { name: /Phone/ });
@@ -183,6 +199,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         openLabel: null,
         prepTimeMinMinutes: 5,
         prepTimeMaxMinutes: 10,
+        etaMinutes: { low: 5, high: 10 },
         cancellationPolicy: STANDARD_POLICY,
       },
       popular: [],
@@ -224,7 +241,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     fetchMenu.mockResolvedValueOnce(menuAt(90)).mockResolvedValue(menuAt(100));
     const message = 'The price of Espresso just changed to ₹100. Please review your order.';
     createOrder.mockRejectedValueOnce(new ApiError(409, 'PRICE_CHANGED', message));
-    renderCheckout();
+    await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
     fireEvent.click(await screen.findByRole('button', { name: /Pay ₹180/ }));
 
@@ -242,7 +259,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     createOrder.mockRejectedValueOnce(
       new ApiError(409, 'PRICE_CHANGED', 'The price of Espresso just changed to ₹100.'),
     );
-    renderCheckout();
+    await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
     fireEvent.click(await screen.findByRole('button', { name: /Pay ₹180/ }));
 
@@ -264,7 +281,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     tryAgain.focus();
     fireEvent.click(tryAgain);
     expect(errorCard).toHaveFocus();
-    expect(await screen.findByRole('button', { name: /Pay ₹200/ })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Pay ₹200/ })).toBeEnabled());
     expect(
       screen.queryByText(/can't take payment until the new price loads/),
     ).not.toBeInTheDocument();
@@ -281,7 +298,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     createOrder.mockRejectedValueOnce(
       new ApiError(409, 'PRICE_CHANGED', 'The price of Espresso just changed to ₹100.'),
     );
-    renderCheckout();
+    await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
     fireEvent.click(await screen.findByRole('button', { name: /Pay ₹180/ }));
 
@@ -296,7 +313,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     expect(createOrder).toHaveBeenCalledTimes(1);
 
     landMenu(menuAt(100));
-    expect(await screen.findByRole('button', { name: /Pay ₹200/ })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Pay ₹200/ })).toBeEnabled());
     expect(screen.getByRole('button', { name: /Pay ₹200/ })).not.toHaveAttribute('aria-busy');
     expect(screen.queryByText(/can't take payment/)).not.toBeInTheDocument();
     expect(useCartStore.getState().lines[0]?.unitPrice).toBe(100);
@@ -317,7 +334,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     const originalScroll = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = scrollIntoView;
     try {
-      renderCheckout();
+      await renderReady();
       await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
       fireEvent.click(await screen.findByRole('button', { name: /Pay ₹180/ }));
       expect(await screen.findByText(stillOffNotice)).toBeInTheDocument();
@@ -338,7 +355,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
       expect(createOrder).toHaveBeenCalledTimes(1);
 
       fireEvent.click(retryAgain);
-      expect(await screen.findByRole('button', { name: /Pay ₹200/ })).toBeEnabled();
+      await waitFor(() => expect(screen.getByRole('button', { name: /Pay ₹200/ })).toBeEnabled());
       expect(screen.queryByText(stillOffNotice)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Try Again' })).not.toBeInTheDocument();
       expect(useCartStore.getState().lines[0]?.unitPrice).toBe(100);
@@ -354,7 +371,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     createOrder.mockRejectedValueOnce(
       new ApiError(500, 'INTERNAL_ERROR', 'Something went wrong on our side.'),
     );
-    renderCheckout();
+    await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: /Pay ₹180/ }));
 
@@ -372,7 +389,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
   it("sends the cart's store with the order", async () => {
     fetchMenu.mockResolvedValue(menuAt(90));
     createOrder.mockReturnValueOnce(new Promise(() => {}));
-    renderCheckout();
+    await renderReady();
     fireEvent.click(screen.getByRole('button', { name: /Pay ₹180/ }));
     await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
     expect(createOrder.mock.calls[0]![0]).toMatchObject({ storeId: 's1' });
@@ -384,7 +401,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
       ...open,
       store: { ...open.store, openState: 'PAUSED', isOpen: false, openLabel: 'Back in 15 minutes' },
     });
-    renderCheckout();
+    await renderReady();
     expect(await screen.findByText('Back in 15 minutes')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeDisabled();
   });
@@ -393,7 +410,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     fetchMenu.mockResolvedValue(menuAt(90));
     const message = 'Cafe opens tomorrow at 9:00 AM.';
     createOrder.mockRejectedValueOnce(new ApiError(400, 'STORE_CLOSED', message));
-    renderCheckout();
+    await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: /Pay ₹180/ }));
     expect(await screen.findByText(message)).toBeInTheDocument();
@@ -469,7 +486,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         },
       ),
     );
-    renderCheckout();
+    await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
     fireEvent.click(await screen.findByRole('button', { name: /Pay ₹230/ }));
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(2));
@@ -483,6 +500,97 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
 
     fireEvent.click(screen.getByRole('button', { name: 'Fix cart' }));
     expect(useCartStore.getState().lines.map((l) => l.lineKey)).toEqual(['i1:reg']);
-    expect(screen.getByRole('button', { name: /Pay ₹90/ })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Pay ₹90/ })).toBeEnabled());
+  });
+});
+
+describe('CheckoutPage wait quote', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    useCheckoutDraftStore.getState().reset();
+    useCartStore.setState({
+      lines: [
+        {
+          lineKey: 'i1',
+          menuItemId: 'i1',
+          options: [],
+          name: 'Espresso',
+          unitPrice: 90,
+          imageUrl: null,
+          quantity: 2,
+          maxQuantity: null,
+        },
+      ],
+    });
+  });
+
+  it('shows a skeleton and keeps Pay off until the quote is in, then shows the wait', async () => {
+    let answer: (q: CheckoutQuote) => void = () => {};
+    quoteCheckout.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    renderCheckout();
+    expect(screen.queryByText(/Ready in ~/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeDisabled();
+    answer(QUOTE);
+    expect(await screen.findByText('Ready in ~12–15 min')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeEnabled();
+    expect(quoteCheckout).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads the menu when the quote refuses a line's options, so the line is flagged without a Pay", async () => {
+    fetchMenu.mockClear();
+    quoteCheckout.mockRejectedValueOnce(
+      new ApiError(
+        400,
+        'MODIFIER_INVALID',
+        "The Extras chosen can't be ordered. Please choose again.",
+        {
+          menuItemId: 'i1',
+        },
+      ),
+    );
+    renderCheckout();
+    expect(await screen.findByText("We couldn't check the wait.")).toBeInTheDocument();
+    // The first load, then the reload the refusal asked for: retrying the same options would only be refused again.
+    await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(2));
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
+  it('lets Pay go ahead when the API has no quote route (404, mid-deploy)', async () => {
+    quoteCheckout.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'No route matches.'));
+    renderCheckout();
+    expect(await screen.findByText("We couldn't check the wait.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeEnabled();
+  });
+
+  it('offers a retry when the quote fails, and Pay stays off until it succeeds', async () => {
+    quoteCheckout.mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'Offline.'));
+    renderCheckout();
+    expect(await screen.findByText("We couldn't check the wait.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(await screen.findByText('Ready in ~12–15 min')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeEnabled();
+  });
+
+  it('offers a menu retry when the quote says PRICE_CHANGED and the reload fails, with no Pay error', async () => {
+    fetchMenu.mockReset();
+    fetchMenu.mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', 'Offline.'));
+    quoteCheckout.mockRejectedValueOnce(
+      new ApiError(409, 'PRICE_CHANGED', 'The price of Espresso just changed to ₹100.'),
+    );
+    renderCheckout();
+    expect(await screen.findByText("We couldn't load the new prices.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Updating price/ })).toBeDisabled();
+    const calls = fetchMenu.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    await waitFor(() => expect(fetchMenu.mock.calls.length).toBeGreaterThan(calls));
+  });
+
+  it('asks again when the cart changes', async () => {
+    renderCheckout();
+    await screen.findByText(/Ready in ~/);
+    useCartStore.setState((s) => ({ lines: s.lines.map((l) => ({ ...l, quantity: 3 })) }));
+    await waitFor(() => expect(quoteCheckout).toHaveBeenCalledTimes(2));
+    expect(quoteCheckout.mock.calls.length).toBe(2);
   });
 });
