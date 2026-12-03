@@ -181,7 +181,7 @@ function AppShell() {
             <Route
               path="/admin"
               element={
-                <RequireRole role="ADMIN">
+                <RequireRole role="ADMIN" fallback={<NotFoundPage />}>
                   <AdminPage />
                 </RequireRole>
               }

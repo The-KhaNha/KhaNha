@@ -26,9 +26,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 80
     permissions:
+      contents: read
       checks: read
+    outputs:
+      needed: ${{ steps.needed.outputs.needed }}
     steps:
+      # Decided here, before the deploy job asks for the staging approval: a push that changes nothing staging runs
+      # (docs, tests, plans, other CI) skips the rest. Against the commit staging serves now, so a push after a failed
+      # deploy still carries the earlier change; a manual run always deploys.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Does staging need this push?
+        id: needed
+        env:
+          STAGING_URL: ${{ vars.STAGING_URL || 'https://staging.khanha.in' }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo needed=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          deployed=$(curl -fsS --max-time 10 "$STAGING_URL/api/health" | jq -r '.commit // empty' || true)
+          scripts/ci/deploy-needed.sh "$deployed" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          grep -q '^needed=false' "$GITHUB_OUTPUT" &&
+            echo "Nothing that reaches staging changed since ${deployed:0:7}: no deploy." >> "$GITHUB_STEP_SUMMARY" || true
       - name: Wait for ci-ok on this push
+        if: steps.needed.outputs.needed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
@@ -45,10 +68,11 @@ jobs:
 
   deploy:
     needs: ci
+    if: needs.ci.outputs.needed == 'true'
     runs-on: ubuntu-24.04-arm
     # A build, migrations, then up to two host waits (the deploy and the undo, about 26 minutes each).
     timeout-minutes: 90
-    # No reviewer: every green dev push deploys. The role behind it reaches staging only (bootstrap).
+    # No reviewer: every green dev push that changes what staging runs deploys. The role behind it reaches staging only (bootstrap).
     environment: staging
     # One staging deploy at a time, and a running one is never cancelled (P8 plan; review on #149).
     concurrency:
