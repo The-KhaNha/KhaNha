@@ -8,6 +8,7 @@ import { ErrorState } from '../components/ErrorState';
 import { DrawnCheck } from '../components/icons/DrawnCheck';
 import { Skeleton } from '../components/Skeleton';
 import { paysAtCounter } from '../features/orders/orderStatus';
+import { orderNumberRef, pickupHeadline } from '../features/orders/pickupRules';
 import { useOrder } from '../features/orders/useOrder';
 import { formatPrice, formatTime } from '../lib/format';
 
@@ -109,10 +110,13 @@ export function OrderSuccessPage() {
       {order ? (
         <div className="@container mt-2 flex w-full flex-col items-center">
           <p className="w-full text-order-number font-extrabold tabular-nums tracking-tight wrap-anywhere animate-fade-up [animation-delay:80ms]">
-            #{order.orderNumber}
+            {pickupHeadline(order)}
           </p>
           <div className="flex flex-col items-center animate-fade-up [animation-delay:160ms]">
             <p className="mt-2 text-lead font-semibold text-ink">{order.store.name}</p>
+            {orderNumberRef(order) && (
+              <p className="mt-0.5 text-caption text-muted">{orderNumberRef(order)}</p>
+            )}
             <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-success-50 px-3.5 py-1.5 text-sm font-bold text-success-700">
               {paysAtCounter(order) ? (
                 <Wallet className="h-4 w-4 text-success-500" strokeWidth={2.5} aria-hidden />

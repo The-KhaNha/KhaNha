@@ -588,3 +588,30 @@ test('the staff board on a phone at 200% text: a ticket can still be opened', as
     );
   await expect.poll(reachable).toBeGreaterThan(0);
 });
+
+/** Whether a control can be tapped on the first screen: its bottom edge is on screen and not under the nav or a bar. */
+const onFirstScreen = (page: Page, role: 'button' | 'link', name: RegExp) =>
+  page
+    .getByRole(role, { name })
+    .first()
+    .evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
+      return hit !== null && el.contains(hit);
+    });
+
+// A page's one next step is in reach on a 360×640 phone without scrolling. Under the full pitch, View Menu sat under
+// the bottom nav; under three cards and the nav, Place order sat below the fold.
+test('the next step is on the first screen of a 640px phone', async ({ page }) => {
+  await page.goto(`/s/${store.slug}`);
+  await expect(page.getByRole('link', { name: /^View Menu/ })).toBeVisible();
+  // Polled: the page's entrance (fade-up) moves it for a moment.
+  await expect.poll(() => onFirstScreen(page, 'link', /^View Menu/)).toBe(true);
+
+  await signIn(page, 'CUSTOMER');
+  await seedCart(page);
+  await page.goto('/checkout');
+  await expect(page.getByRole('button', { name: /^Place order/ })).toBeVisible();
+  // Polled: the page's entrance (fade-up) moves it for a moment.
+  await expect.poll(() => onFirstScreen(page, 'button', /^Place order/)).toBe(true);
+});

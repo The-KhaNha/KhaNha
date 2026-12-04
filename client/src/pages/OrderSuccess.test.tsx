@@ -86,6 +86,15 @@ describe('OrderSuccessPage', () => {
     expect(screen.getByText('#1042')).toBeInTheDocument();
   });
 
+  // The counter calls the pickup token (the staff board and the order page lead with it); a big order number here
+  // gave the customer a second number nobody at the counter would call.
+  it('leads with the pickup token, the order number only as a quiet reference', () => {
+    renderAt({ ...placed, pickup: { token: '482', code: null, qrPayload: null } }, null);
+    expect(screen.getByText('482')).toBeInTheDocument();
+    expect(screen.queryByText('#1042')).not.toBeInTheDocument();
+    expect(screen.getByText(/Order #1042/)).toBeInTheDocument();
+  });
+
   // A typed, stale or someone else's id is a 404: claiming "Order placed!" for it, with a retry that can only 404
   // again, told the visitor an order existed that never did.
   it('says the order was not found on a 404, with no celebration and no retry', () => {

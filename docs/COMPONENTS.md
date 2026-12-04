@@ -471,7 +471,7 @@ has no detector or the camera is refused, `scanning` stays false and nothing is 
 | `useStoreMenu(ref)` → `{ menu, isLoading, error, retry }`       | loads `GET /api/stores/:ref/menu` (persisted, key `menu:<ref>`); hands its limits and stock to the cart only when the cart is empty or this store's                                                   |
 | `groupByArea(stores)`                                           | the list's groups by `area`, server order, stores without an area last                                                                                                                                |
 | `useStoreDisplay(ref)` → `{ display, isLoading, error, retry }` | loads `GET /api/stores/:ref/display` (public, not persisted: a stale token misleads), polls at the staff board's interval (`polling.staffBoardMs`; the API's ready and collect moves clear its cache) |
-| `HomeHero()`                                                    | the paprika pitch above `/` and every store page                                                                                                                                                      |
+| `HomeHero({ variant? })`                                        | the paprika pitch: `full` above the store list on `/` (the list starts below it), `compact` (the line alone, at title size) under the card on a store page                                            |
 
 ### features/manage
 
