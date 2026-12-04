@@ -61,7 +61,7 @@ describe('Input browser autofill', () => {
   it("turns the browser's saved entries off for a search box and a field with its own suggestions", () => {
     render(
       <>
-        <Input label="Search" type="search" />
+        <Input label="Search" type="search" autoComplete={undefined} />
         <Input label="Category" list="cats" />
         <Input label="Name" />
         <Input label="Email" type="email" autoComplete="email" />
