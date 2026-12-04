@@ -1,10 +1,12 @@
-// Local only: pickup (P6.2). A placed order gets its store's next token for the business day; its owner sees the
-// 6-digit code once it is ready, staff never do; a code (typed or scanned) opens only this store's collectable orders,
+// Local only: pickup (P6.2). A placed order gets a random three-digit token for its store's business day; where the
+// store checks codes (pickup_qr, on here for store a only) its owner sees the 6-digit code once it is ready, staff never do; a code (typed or scanned) opens only this store's collectable orders,
 // every miss answers alike; collecting with a code counts wrong ones and locks after five, leaving the manual way;
 // and the counter screen shows READY tokens only, cleared by the API's moves.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OrderStatus } from '../../src/types/enums';
+import type { Json } from '../../src/types/database';
+import { invalidate } from '../../src/utils/cache';
 import { pickupCode } from '../../src/utils/pickupCode';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -30,6 +32,8 @@ let staffB: TestUser;
 let customer: TestUser;
 let other: TestUser;
 const users: TestUser[] = [];
+// The seeded pickup_qr row as it was, put back after: it is shared with every other suite.
+let pickupFlag: { enabled: boolean; rules: NonNullable<Json> } | null = null;
 
 type Order = {
   id: string;
@@ -145,20 +149,46 @@ beforeAll(async () => {
   customer = await createTestUser();
   other = await createTestUser();
   users.push(staffA, staffB, customer, other);
+  const { data: flag } = await supabaseAdmin
+    .from('feature_flags')
+    .select('enabled, rules')
+    .eq('key', 'pickup_qr')
+    .single()
+    .throwOnError();
+  pickupFlag = flag;
+  await supabaseAdmin
+    .from('feature_flags')
+    .update({ enabled: true, rules: { storeIds: [store.a] } })
+    .eq('key', 'pickup_qr')
+    .throwOnError();
+  invalidate('feature_flags');
 }, 60_000);
 
 afterAll(async () => {
+  if (pickupFlag) {
+    await supabaseAdmin
+      .from('feature_flags')
+      .update({ enabled: pickupFlag.enabled, rules: pickupFlag.rules })
+      .eq('key', 'pickup_qr')
+      .throwOnError();
+    invalidate('feature_flags');
+  }
   await deleteTestStores(Object.values(store), [brandId], users);
 });
 
 describe('tokens', () => {
-  it("gives each placed order its store's next token, counted per store", async () => {
+  it('gives each placed order a random three-digit token, distinct at its store that day', async () => {
     const first = await place('a');
     const second = await place('a');
     const atB = await place('b');
-    expect(first.pickup).toEqual({ token: 'A-001', code: null, qrPayload: null });
-    expect(second.pickup?.token).toBe('A-002');
-    expect(atB.pickup?.token).toBe('B-001');
+    expect(first.pickup).toEqual({
+      token: expect.stringMatching(/^\d{3}$/),
+      code: null,
+      qrPayload: null,
+    });
+    expect(second.pickup?.token).toMatch(/^\d{3}$/);
+    expect(second.pickup?.token).not.toBe(first.pickup?.token);
+    expect(atB.pickup?.token).toMatch(/^\d{3}$/);
     const [row] = localSql<{ business_date: string; expected: string }>(
       `select business_date::text, public.business_date(created_at, 'Asia/Kolkata')::text as expected
          from public.orders where id = '${first.id}'`,
@@ -166,21 +196,16 @@ describe('tokens', () => {
     expect(row?.business_date).toBe(row?.expected);
   });
 
-  it('gives fifty placements at once fifty distinct tokens with no gaps', async () => {
-    const day = '2001-01-01';
-    const tokens = await Promise.all(
-      Array.from({ length: 50 }, async () => {
-        const { data } = await supabaseAdmin
-          .rpc('next_pickup_token', { p_store_id: store.b, p_business_date: day })
-          .throwOnError();
-        return data;
-      }),
-    );
-    const expected = Array.from({ length: 50 }, (_, i) => `B-${String(i + 1).padStart(3, '0')}`);
-    expect([...tokens].sort()).toEqual(expected);
+  // Through place_order: a random draw is distinct only against orders already written, which the counter's lock
+  // guarantees by holding each placement until its order row exists.
+  it('gives thirty placements at once thirty distinct tokens', async () => {
+    const orders = await Promise.all(Array.from({ length: 30 }, () => place('b')));
+    const tokens = orders.map((o) => o.pickup?.token);
+    expect(new Set(tokens).size).toBe(30);
+    for (const token of tokens) expect(token).toMatch(/^\d{3}$/);
   });
 
-  it('rolls the business day over at 04:00 store-local and keeps counting past 999', () => {
+  it('rolls the business day over at 04:00 store-local and moves to four digits after 900 orders', () => {
     const [days] = localSql<{ before: string; after: string }>(
       `select public.business_date('2026-12-02 22:29:00+00', 'Asia/Kolkata')::text as before,
               public.business_date('2026-12-02 22:31:00+00', 'Asia/Kolkata')::text as after`,
@@ -189,16 +214,33 @@ describe('tokens', () => {
     expect(days).toEqual({ before: '2026-12-02', after: '2026-12-03' });
     localExec(
       `insert into public.store_token_counters (store_id, business_date, last_value)
-       values ('${store.b}', '2001-01-02', 999)`,
+       values ('${store.b}', '2001-01-02', 899), ('${store.b}', '2001-01-03', 900)`,
     );
-    const [next] = localSql<{ token: string }>(
-      `select public.next_pickup_token('${store.b}', '2001-01-02') as token`,
+    const [last3, first4] = localSql<{ token: string }>(
+      `select public.next_pickup_token('${store.b}', '2001-01-02') as token
+       union all select public.next_pickup_token('${store.b}', '2001-01-03')`,
     );
-    expect(next?.token).toBe('B-1000');
+    expect(last3?.token).toMatch(/^\d{3}$/);
+    expect(first4?.token).toMatch(/^\d{4}$/);
   });
 });
 
 describe('the code', () => {
+  it('is never given where the store does not check codes: the customer says the token', async () => {
+    const order = await place('b');
+    await move(order.id, 'PREPARING', 'b');
+    await move(order.id, 'READY', 'b');
+    const res = await api().get(`/api/orders/${order.id}`).set(auth(customer));
+    expect(res.body.order.pickup).toEqual({
+      token: order.pickup?.token,
+      code: null,
+      qrPayload: null,
+    });
+    const list = await api().get('/api/orders').set(auth(customer));
+    const listed = (list.body.orders as Order[]).find((o) => o.id === order.id);
+    expect(listed?.pickup).toEqual({ token: order.pickup?.token, code: null, qrPayload: null });
+  });
+
   it("is the owner's once the order is ready, never staff's, and only in the owner's payloads", async () => {
     const order = await place('a');
     expect((await own(order.id)).pickup?.code).toBeNull();
@@ -501,8 +543,7 @@ describe('the counter screen', () => {
     const res = await display(slug('a'));
     expect(Object.keys(res.body.display).sort()).toEqual(['ready', 'storeName']);
     expect(JSON.stringify(res.body)).not.toContain(order.id);
-    for (const token of res.body.display.ready as string[])
-      expect(token).toMatch(/^[A-Z]{1,3}-\d{3,}$/);
+    for (const token of res.body.display.ready as string[]) expect(token).toMatch(/^\d{3,5}$/);
   });
 
   it('is 404 for a store not trading or unknown', async () => {

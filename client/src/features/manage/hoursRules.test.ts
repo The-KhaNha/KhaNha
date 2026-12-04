@@ -4,14 +4,15 @@ import {
   PRESETS,
   addInterval,
   canAddInterval,
-  copyDayToAll,
+  copyDayTo,
   editInterval,
   exceptionBody,
   localToday,
   presetDraft,
   removeInterval,
   sameWeek,
-  timeInputClass,
+  timeLabel,
+  timeOptions,
   weekFromHours,
   weekIsComplete,
   weekToHours,
@@ -119,16 +120,44 @@ describe('editInterval', () => {
   });
 });
 
-describe('copyDayToAll', () => {
-  it('gives every day its own copy of the chosen day', () => {
-    const week = copyDayToAll(twoSlots(), 1);
-    for (const { day } of DAYS) expect(week[day]).toEqual(twoSlots()[1]);
+describe('copyDayTo', () => {
+  it('gives each chosen day its own copy and leaves the others alone', () => {
+    const source = twoSlots();
+    const week = copyDayTo(source, 1, [2, 3]);
+    expect(week[2]).toEqual(source[1]);
+    expect(week[3]).toEqual(source[1]);
     expect(week[2]![0]).not.toBe(week[3]![0]);
-    expect(week[2]![0]).not.toBe(twoSlots()[1]![0]);
+    expect(week[2]![0]).not.toBe(source[1]![0]);
+    expect(week[4]).toEqual(source[4]);
+    expect(week[1]).toEqual(source[1]);
   });
 
-  it('copying an empty or missing day empties the week', () => {
-    expect(weekToHours(copyDayToAll({}, 1))).toEqual([]);
+  it('copying an empty or missing day closes the chosen days', () => {
+    expect(weekToHours(copyDayTo({}, 1, [2, 3]))).toEqual([]);
+  });
+
+  it('an empty list of days changes nothing', () => {
+    expect(copyDayTo(twoSlots(), 1, [])).toEqual(twoSlots());
+  });
+});
+
+describe('timeLabel and timeOptions', () => {
+  it('reads a 24-hour time the café way', () => {
+    expect(timeLabel('00:00')).toBe('12:00 AM');
+    expect(timeLabel('09:15')).toBe('9:15 AM');
+    expect(timeLabel('12:30')).toBe('12:30 PM');
+    expect(timeLabel('23:59')).toBe('11:59 PM');
+  });
+
+  it('steps by 15 minutes, keeps 23:59 and an off-step saved time, in order, once', () => {
+    const values = timeOptions('09:07').map((o) => o.value);
+    expect(values).toHaveLength(98);
+    expect(values.slice(0, 3)).toEqual(['00:00', '00:15', '00:30']);
+    expect(values).toContain('09:07');
+    expect(values.at(-1)).toBe('23:59');
+    expect(values).toEqual([...values].sort());
+    expect(timeOptions('09:00')).toHaveLength(97);
+    expect(timeOptions('')).toHaveLength(97);
   });
 });
 
@@ -220,11 +249,5 @@ describe('presets and exceptions', () => {
 
   it('localToday is the device date as YYYY-MM-DD', () => {
     expect(localToday(new Date(2026, 10, 3, 12))).toBe('2026-11-03');
-  });
-
-  it('the time input look is a tall, focus-ringed field', () => {
-    expect(timeInputClass).toContain('h-11');
-    expect(timeInputClass).toContain('focus:border-brand-500');
-    expect(timeInputClass).toContain('focus:ring-4 focus:ring-brand-500/20');
   });
 });

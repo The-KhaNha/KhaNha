@@ -1,6 +1,6 @@
 import type { Order } from '../../types/api';
 
-/** What an order is called at the counter: its pickup token (A-017), or `#number` for an order placed before tokens. */
+/** What an order is called at the counter: its pickup token (482; A-017 before December 2026), or `#number` for an order placed before tokens. */
 export function pickupHeadline(order: Pick<Order, 'orderNumber' | 'pickup'>): string {
   return order.pickup?.token ?? `#${order.orderNumber}`;
 }

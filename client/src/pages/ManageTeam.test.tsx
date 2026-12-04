@@ -43,6 +43,8 @@ describe('ManageTeamTab', () => {
   it('offers a manager no Manager role and no remove or revoke on other managers', async () => {
     render(<ManageTeamTab store={store} user={manager} />);
     await screen.findByText('Sam Staff');
+    fireEvent.click(screen.getByRole('button', { name: 'Role Staff' }));
+    expect(screen.getByRole('option', { name: 'Staff' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Manager' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Remove Me Manager' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove Other Manager' })).toBeNull();
@@ -56,7 +58,8 @@ describe('ManageTeamTab', () => {
     render(<ManageTeamTab store={store} user={owner} />);
     await screen.findByText('Sam Staff');
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@x.test' } });
-    fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'MANAGER' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Role Staff' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Manager' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create invite link' }));
     expect(svc.createInvite).toHaveBeenCalledWith('s1', { email: 'new@x.test', role: 'MANAGER' });
     expect(

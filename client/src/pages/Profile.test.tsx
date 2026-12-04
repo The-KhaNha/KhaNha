@@ -50,6 +50,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  sessionStorage.clear();
   logout.mockReset();
   hydrate.mockClear();
   leaveStore.mockReset();
@@ -65,6 +66,15 @@ describe('the profile page', () => {
       '/login?next=%2Fprofile',
     );
     expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
+  });
+
+  it('hides Order history in the staff section: it is a customer page', () => {
+    // After the sign-in: a session starting forgets the shell's memory (forgetShellMemory).
+    useAuthStore.setState({ user: user() });
+    sessionStorage.setItem('fp_section', 'staff');
+    renderPage();
+    expect(screen.queryByRole('link', { name: /Order history/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Notifications/ })).toBeInTheDocument();
   });
 
   it('shows the name, email and a missing phone as such', () => {

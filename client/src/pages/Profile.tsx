@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   ChevronRight,
@@ -23,7 +23,7 @@ import { worksAStore } from '../features/auth/roles';
 import { APP_COMMIT, APP_VERSION } from '../lib/appVersion';
 import { cn } from '../lib/cn';
 import { initialOf } from '../lib/format';
-import { hrefFor } from '../lib/hosts';
+import { currentSection, hrefFor } from '../lib/hosts';
 import { runtimeEnv } from '../lib/runtimeEnv';
 import { APP_TITLE } from '../config/app';
 import { PushSwitch } from '../features/notifications/PushSwitch';
@@ -32,6 +32,9 @@ export function ProfilePage() {
   const user = useAuthStore(selectUser);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // Order history is a customer page: from staff or admin it would leave the host.
+  const customer = currentSection(pathname, window.location, runtimeEnv.hosts) === 'customer';
   // Lives here, not in YourStores: a refusal's re-read can leave no stores, and the message must outlive the list.
   const [leaveError, setLeaveError] = useState<string | null>(null);
 
@@ -102,16 +105,18 @@ export function ProfilePage() {
       )}
 
       <Card padding="none" className="overflow-hidden">
-        <ProfileRow
-          to="/orders"
-          icon={<ReceiptText className="h-5 w-5" aria-hidden />}
-          label="Order history"
-        />
+        {customer && (
+          <ProfileRow
+            to="/orders"
+            icon={<ReceiptText className="h-5 w-5" aria-hidden />}
+            label="Order history"
+          />
+        )}
         <ProfileRow
           to="/notifications"
           icon={<Bell className="h-5 w-5" aria-hidden />}
           label="Notifications"
-          className="border-t border-line/70"
+          className={customer ? 'border-t border-line/70' : undefined}
         />
         <PushSwitch />
         {worksAStore(user) && (

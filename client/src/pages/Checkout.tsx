@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Check, CircleAlert, LockKeyhole, ShoppingBag } from 'lucide-react';
+import { Check, CircleAlert, ShoppingBag } from 'lucide-react';
 import { Button, ButtonLink } from '../components/Button';
 import { Card } from '../components/Card';
 import { EmptyState } from '../components/EmptyState';
@@ -48,10 +48,10 @@ import { optionsLabel } from '../features/menu/modifierRules';
 /** The API's field names for the pickup inputs, which carry the same names, mapped to this form's error keys. */
 const FORM_FIELD = { customerName: 'name', customerPhone: 'phone', note: 'note' } as const;
 
-/** How long the green "Paid" state shows before the success screen takes over. */
+/** How long the green "Order placed" state shows before the success screen takes over. */
 const PAID_HOLD_MS = 500;
 
-/** What was just paid for: shown during the "Paid" hold after the cart has already been emptied. */
+/** What was just ordered: shown during the "Order placed" hold after the cart has already been emptied. */
 interface Receipt {
   lines: CartLine[];
   total: number;
@@ -386,7 +386,7 @@ export function CheckoutPage() {
             title="Your order didn't go through."
             message={
               repriceError
-                ? `${error.message} We can't take payment until the new price loads.`
+                ? `${error.message} We can't place your order until the new price loads.`
                 : error.message
             }
             unreachable={(repriceError ?? error).isUnreachable}
@@ -416,7 +416,7 @@ export function CheckoutPage() {
               <ErrorState
                 compact
                 title="We couldn't load the new prices."
-                message="We can't take payment until they load."
+                message="We can't place your order until they load."
                 unreachable={repriceError.isUnreachable}
                 code={repriceError.code}
                 onRetry={reloadMenu}
@@ -451,17 +451,17 @@ export function CheckoutPage() {
             paid ? (
               <Check className="h-5 w-5 animate-check-pop" strokeWidth={3} aria-hidden />
             ) : (
-              <LockKeyhole className="h-5 w-5" aria-hidden />
+              <ShoppingBag className="h-5 w-5" aria-hidden />
             )
           }
         >
           {paid
-            ? 'Paid'
+            ? 'Order placed'
             : submitting
-              ? 'Processing payment…'
+              ? 'Placing order…'
               : repricing
                 ? 'Updating price…'
-                : `Pay ${formatPrice(shownTotal)}`}
+                : `Place order · ${formatPrice(shownTotal)}`}
         </Button>
         {blocked ? (
           <p
@@ -471,12 +471,13 @@ export function CheckoutPage() {
             <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
             <span>
               {describeProblems(flagged, limits)} Fix {flagged.length === 1 ? 'it' : 'them'} above
-              to pay.
+              to place your order.
             </span>
           </p>
         ) : (
           <p className="mt-3 text-center text-xs text-muted">
-            Payment is simulated in this preview build.
+            {/* createOrder takes no money: the customer pays at the counter (docs/PAYMENTS.md). */}
+            You pay at the counter when you collect.
           </p>
         )}
       </Card>

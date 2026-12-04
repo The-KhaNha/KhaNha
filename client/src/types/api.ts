@@ -286,7 +286,7 @@ export interface Order {
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
   /**
-   * The order's pickup (P6.2), from placement; null for an order placed before tokens. `token` (A-017) is public.
+   * The order's pickup (P6.2), from placement; null for an order placed before tokens. `token` (482) is public.
    * `code` and `qrPayload` are the owner's alone, only while READY or EXPIRED and where codes are on.
    */
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;

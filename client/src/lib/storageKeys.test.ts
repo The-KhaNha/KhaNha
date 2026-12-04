@@ -50,9 +50,21 @@ const STORAGE_KEYS: Record<
     scope: 'device',
     why: "the opaque id of this device's push subscription, kept to delete it when push is turned off",
   },
+  fp_board_sound: {
+    scope: 'device',
+    why: 'a flag: the staff board sound switch is on for this device; no personal data, kept through sign-out',
+  },
   fp_store_features: {
     scope: 'user-data',
     why: "the last good per-caller café feature flags (localStorage), the staff board's fallback; cleared on sign-in and sign-out",
+  },
+  fp_section: {
+    scope: 'device',
+    why: 'sessionStorage: the last section (customer, staff, admin) this tab showed, so a shared page keeps its chrome; cleared on sign-in and sign-out',
+  },
+  fp_last_store: {
+    scope: 'device',
+    why: 'sessionStorage: the slug of the store this tab last opened in the staff shell, for the Orders tab; still cleared on sign-in and sign-out (forgetShellMemory)',
   },
   fp_register: {
     scope: 'user-typed',

@@ -71,6 +71,20 @@ describe('VerifyPickup', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  // The customer pays at the counter: the match says how much to take before Hand over.
+  it('shows how much to collect on a match with no online payment, and nothing for one paid online', async () => {
+    verifyPickup.mockResolvedValue([card]);
+    const { user } = setup();
+    await typeAndCheck(user, '123456');
+    expect(await screen.findByText(/Collect/)).toHaveTextContent('Collect ₹240');
+
+    verifyPickup.mockResolvedValue([{ ...card, payment: { state: 'PAID', provider: 'fake' } }]);
+    await user.click(screen.getByRole('button', { name: 'Try another code' }));
+    await typeAndCheck(user, '654321');
+    expect(await screen.findByRole('button', { name: 'Hand over' })).toBeInTheDocument();
+    expect(screen.queryByText(/Collect ₹/)).not.toBeInTheDocument();
+  });
+
   it('says so on a miss and lets them try again', async () => {
     verifyPickup.mockRejectedValue(new ApiError(400, 'PICKUP_CODE_INVALID', 'Wrong code.'));
     const { user } = setup();

@@ -5,6 +5,7 @@ import { Card } from '../components/Card';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
+import { Select } from '../components/Select';
 import { Input } from '../components/Input';
 import { InviteLink } from '../components/InviteLink';
 import { Skeleton } from '../components/Skeleton';
@@ -93,17 +94,19 @@ export function ManageTeamTab({
             onChange={(e) => setEmail(e.target.value)}
             error={formError ?? undefined}
           />
-          <label className="block text-sm font-semibold">
-            Role
-            <select
+          <div>
+            <span className="block text-sm font-semibold">Role</span>
+            <Select
+              label="Role"
+              className="mt-1.5"
               value={role}
-              onChange={(e) => setRole(e.target.value as StoreRole)}
-              className="mt-1.5 min-h-11 w-full rounded-xl border bg-surface px-3 text-body"
-            >
-              <option value="STAFF">Staff</option>
-              {mayManageManagers && <option value="MANAGER">Manager</option>}
-            </select>
-          </label>
+              onChange={(next) => setRole(next as StoreRole)}
+              options={[
+                { value: 'STAFF', label: 'Staff' },
+                ...(mayManageManagers ? [{ value: 'MANAGER', label: 'Manager' }] : []),
+              ]}
+            />
+          </div>
           <Button type="submit" fullWidth loading={busy && !pending}>
             Create invite link
           </Button>

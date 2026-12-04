@@ -509,13 +509,20 @@ stateDiagram-v2
   OK --> [*]: removed, cleared, or ordered
 ```
 
-`lineProblem()` computes these states from `quantity` and `maxQuantity`. A flagged line gets a paprika ring and a label, and it blocks the Pay button with a sentence that names the item.
+`lineProblem()` computes these states from `quantity` and `maxQuantity`. A flagged line gets a paprika ring and a label, and it blocks the Place order button with a sentence that names the item.
 
 ---
 
 ## 6. Checkout and placing an order
 
 Code: [client/src/pages/Checkout.tsx](../client/src/pages/Checkout.tsx), [server/src/schemas/order.schema.ts](../server/src/schemas/order.schema.ts), [server/src/services/order.service.ts](../server/src/services/order.service.ts), `place_order` in [the migration](../server/supabase/migrations/20260925120000_init.sql).
+
+**Paying at the counter.** No money changes hands in the app yet: `simulatePayment` marks every order `PAID` so the
+lifecycle runs, and the customer pays when they collect. The client says so for every open order with no online
+payment (`order.payment === null`, `paysAtCounter` in `features/orders/orderStatus.ts`): the checkout button reads
+"Place order · ₹N", the success and order pages say "to pay at pickup", the staff card labels its total "To collect"
+and the hand-over check shows "Collect ₹N". An online checkout (P5) attaches a payment, so its orders drop out of the
+rule on their own.
 
 ### 6.1 End to end
 
@@ -535,9 +542,9 @@ sequenceDiagram
   API-->>CO: menu
   CO->>Cart: syncAvailability
   alt some line is flagged
-    CO->>U: Pay blocked, error names the item, Fix cart / Back to cart
+    CO->>U: Place order blocked, error names the item, Fix cart / Back to cart
   end
-  U->>CO: Pay (name, optional phone, optional note)
+  U->>CO: Place order (name, optional phone, optional note)
   CO->>CO: validate name, phone, note
   CO->>API: POST /api/orders { items: [{menuItemId, quantity, expectedUnitPrice}], customerName, customerPhone, note, idempotencyKey }
   API->>API: requireAuth (3.4)
@@ -582,7 +589,7 @@ sequenceDiagram
     Svc->>DB: select order + order_items by line_number (store name and photos are order-time snapshots, no joins)
     Svc-->>API: order row
     API-->>CO: 201 { order } (order number, PAID, PLACED, estimatedReadyAt = created + the cart's promised wait, domain/eta.ts)
-    CO->>CO: flushSync: show green Paid state + receipt
+    CO->>CO: flushSync: show green Order placed state + receipt
     CO->>Cart: clear()
     CO->>CO: wait 500 ms
     CO->>U: navigate /orders/:id/success (order passed in router state)
@@ -623,14 +630,14 @@ flowchart TD
   Err["POST /api/orders fails"] --> Kind{"error.code"}
   Kind -->|"INSUFFICIENT_STOCK, ITEM_UNAVAILABLE, ITEM_NOT_FOUND"| Record["cartStore.setAvailability(details.menuItemId, details.available)"]
   Record --> Flag["That line now has a problem:<br/>ringed in paprika, labelled Only N left / Sold out"]
-  Flag --> Banner["Banner names the item, Pay is blocked"]
+  Flag --> Banner["Banner names the item, Place order is blocked"]
   Banner --> Fix{"Customer taps"}
   Fix -->|"Fix cart"| Trim["fix(): trim to what is left, or remove when sold out"]
-  Trim --> Retry["Pay again"]
+  Trim --> Retry["Place order again"]
   Fix -->|"Back to cart"| CartPage["Cart page, same flags"]
-  Kind -->|"PRICE_CHANGED"| Reprice["Show the message, reload the menu,<br/>cartStore.syncPrices(items): the cart shows the new price.<br/>Pay is off until the load lands; if it fails, the same error card gets a Try Again that reloads the menu"]
+  Kind -->|"PRICE_CHANGED"| Reprice["Show the message, reload the menu,<br/>cartStore.syncPrices(items): the cart shows the new price.<br/>Place order is off until the load lands; if it fails, the same error card gets a Try Again that reloads the menu"]
   Reprice --> Retry
-  Kind -->|"STORE_CLOSED, VALIDATION_ERROR, UNREACHABLE, INTERNAL"| Plain["Show the message, cart unchanged, Pay can be retried"]
+  Kind -->|"STORE_CLOSED, VALIDATION_ERROR, UNREACHABLE, INTERNAL"| Plain["Show the message, cart unchanged, Place order can be retried"]
   Kind -->|"401"| Session["Session cleared → redirected to sign in, cart kept"]
 ```
 
