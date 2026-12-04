@@ -46,7 +46,10 @@ export function TopBar({
       )}
     >
       {/* min-h, not h: at large text the title takes a second line instead of ending in "…". */}
-      <div className={cn('mx-auto flex min-h-14 items-center gap-1 px-4 py-1', widthClass)}>
+      {/* Wraps at large text: back, title, language switch and profile no longer share one row, so the controls on the right drop under the title instead of widening the page. */}
+      <div
+        className={cn('mx-auto flex min-h-14 flex-wrap items-center gap-1 px-4 py-1', widthClass)}
+      >
         {backTo && (
           <button
             type="button"
@@ -61,7 +64,7 @@ export function TopBar({
             <ChevronLeft className="h-6 w-6" aria-hidden />
           </button>
         )}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-32">
           {title ? (
             <h1 className="line-clamp-2 text-lead leading-tight font-bold wrap-break-word">
               {t(title)}
@@ -76,7 +79,7 @@ export function TopBar({
             </Link>
           )}
         </div>
-        {right && <div className="flex items-center gap-2">{right}</div>}
+        {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>
     </header>
   );

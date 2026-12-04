@@ -106,7 +106,7 @@ limit, muted "Max 10 per order" for the cap (`limitCaption`). Props: `maxQuantit
 to hide the back arrow), `tone?: TopBarTone = 'default'` (`'brand'` paints it paprika for Home), `right?: ReactNode`,
 `widthClass?: string = 'max-w-md md:max-w-lg'` (must match the page column; `App` passes it). The back arrow is a button: it goes back in history when this tab has some (`history.state.idx > 0`), else to `backTo`. The bar is `min-h-14`
 and the title `line-clamp-2`: at large text a long title takes a second line instead of ending in "…". Exports
-`type TopBarTone = 'default' | 'brand'`. Rendered by `App.tsx` from the route's shell config, not by pages. The title and the Back label go through `t()` (English outside the staff routes).
+`type TopBarTone = 'default' | 'brand'`. Rendered by `App.tsx` from the route's shell config, not by pages. The title and the Back label go through `t()` (English outside the staff routes). The row wraps (`flex-wrap`, title `basis-32`, controls `ml-auto`): at 200% text back, title, the language switch and Profile no longer fit one line, and the controls drop under the title instead of widening the page.
 
 **`BottomNav({ section })`** (`BottomNav.tsx`). Fixed bottom nav; the section picks the tabs. Customer: Home (`/`), Orders (`/orders`), Profile (`/profile`). Staff: Home (`/staff`), Orders (the board of the store in the URL, else the last one opened in this tab (`fp_last_store`), else `/staff`) and Manage (only when `shellTabs` allows it for that store). Admin: renders nothing. Rendered by `App.tsx`. On a short screen (`short:`, max-height 500px, min-width 460px, landscape: a phone on its side; an upright phone with its keyboard open keeps the stack) each tab puts its
 label beside the icon in a 48px row instead of a 64px stack. The labels go through `t()`.
@@ -144,8 +144,9 @@ which is what still renders offline. `App.tsx` has two app-scope boundaries side
 (`ClientErrorSampling`, `silent`: it has no UI, so its crash renders nothing above the working shell), one around the
 router and shell, so neither crash blanks the page or takes the other down.
 
-**`LangSwitch({ className? })`** (`LangSwitch.tsx`). The staff language choice, English | हिन्दी: two `aria-pressed`
-buttons (44px tall) in a group named "Language / भाषा", each language in its own script, the Hindi one `lang="hi"`. It
+**`LangSwitch({ className? })`** (`LangSwitch.tsx`). The staff language choice, EN | हि: two `aria-pressed`
+buttons (at least 44px each way) in a group named "Language / भाषा", each named in full in its own script ("English",
+"हिन्दी") with the short visible text that starts that name (WCAG 2.5.3), the Hindi one `lang="hi"`. It
 writes the choice to this device (`fp_lang`, through `useLang`). Shown in `StaffHeader` (the board has no top bar) and in
 the top bar's right slot (`App.tsx`) on `/staff*` pages; nowhere else, since no other page is translated.
 

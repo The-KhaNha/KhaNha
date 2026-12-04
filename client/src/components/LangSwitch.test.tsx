@@ -16,6 +16,16 @@ describe('LangSwitch', () => {
     expect(screen.getByRole('button', { name: 'हिन्दी' })).toHaveAttribute('lang', 'hi');
   });
 
+  // A phone at 200% text has no room for "English | हिन्दी": the visible text is short, the name stays whole, and the
+  // visible text is part of the name (WCAG 2.5.3: someone who says what they see is understood).
+  it('shows short labels and keeps each full name as the accessible name', () => {
+    render(<LangSwitch />);
+    expect(screen.getByRole('button', { name: 'English' })).toHaveTextContent(/^EN$/);
+    expect(screen.getByRole('button', { name: 'हिन्दी' })).toHaveTextContent(/^हि$/);
+    expect('English'.toLowerCase()).toContain('EN'.toLowerCase());
+    expect('हिन्दी').toContain('हि');
+  });
+
   it('presses the language in force and nothing else', () => {
     render(<LangSwitch />);
     expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
@@ -34,11 +44,12 @@ describe('LangSwitch', () => {
     expect(useLang.getState().lang).toBe('en');
   });
 
-  it('keeps every tap target at least 44px tall and every control a plain button', () => {
+  it('keeps every tap target at least 44px tall and wide, and every control a plain button', () => {
     render(<LangSwitch />);
     for (const button of screen.getAllByRole('button')) {
       expect(button).toHaveAttribute('type', 'button');
       expect(button.className).toContain('min-h-11');
+      expect(button.className).toContain('min-w-11');
     }
   });
 });
