@@ -2,6 +2,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { ExceptionList } from '../features/manage/ExceptionList';
+import { OpenBranch } from '../features/manage/OpenBranch';
+import { WeekGrid } from '../features/manage/WeekGrid';
+import { weekFromHours } from '../features/manage/hoursRules';
 import { OrderDetailSheet } from '../features/orders/OrderDetailSheet';
 import { PauseControl } from '../features/orders/PauseControl';
 import { StaffBoard } from '../features/orders/StaffBoard';
@@ -10,12 +14,30 @@ import { StaffHeader } from '../features/orders/StaffHeader';
 import { OrderTimeline } from '../features/orders/OrderTimeline';
 import { STAFF_FILTERS } from '../features/orders/orderStatus';
 import { LangContext, loadCatalog } from '../lib/i18n';
+import { ManageSettingsTab } from '../pages/ManageSettings';
 import { makeOrder } from '../test/orderFixture';
 
 /*
  * Whole screens of the staff section rendered in Hindi with the real catalog: the other tests prove English, the
  * coverage test proves every text has an entry, this proves the screens actually show them.
  */
+
+const settings = vi.hoisted(() => ({
+  maxQuantityPerItem: 10,
+  lowStockThreshold: 5,
+  staffOrderListLimit: 100,
+  lastOrderMinutesBeforeClose: 0,
+  etaBaseMinutes: 15,
+  etaExtraItemMinutes: 1,
+  etaParallelOrders: 2,
+  etaQueueMinutes: 3,
+  etaBufferMinutes: 3,
+  etaMaxMinutes: 90,
+}));
+vi.mock('../services/manage', () => ({
+  fetchStoreSettings: vi.fn().mockResolvedValue(settings),
+  updateStoreSettings: vi.fn(),
+}));
 
 vi.mock('../services/orders', () => ({
   fetchStoreOrder: vi.fn().mockResolvedValue({ timeline: [] }),
@@ -200,5 +222,72 @@ describe('the order sheet and the pause control in Hindi', () => {
     expect(screen.getByLabelText(/ग्राहकों के लिए संदेश/)).toHaveValue(
       'Taking orders in person only for now',
     );
+  });
+});
+
+describe('the opening hours in Hindi', () => {
+  const week = weekFromHours([{ dayOfWeek: 1, opensAt: '09:00', closesAt: '17:00' }]);
+
+  it('names each day, the closed days and the time pickers in Hindi', () => {
+    inHindi(<WeekGrid week={week} onChange={() => {}} />);
+    expect(screen.getByRole('listitem', { name: 'सोमवार' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^सोमवार खुलने का समय/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^सोमवार बंद होने का समय/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'समय स्लॉट जोड़ें, सोमवार' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'यह समय दूसरे दिनों में कॉपी करें, सोमवार' }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('listitem', { name: 'मंगलवार' })).getByText('बंद'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'सोमवार का स्लॉट 1 हटाएँ' })).toBeInTheDocument();
+  });
+
+  it("words the special days in Hindi but prefills the customers' label in English", () => {
+    inHindi(
+      <ExceptionList
+        busy={false}
+        onAdd={async () => null}
+        onRemove={() => {}}
+        exceptions={[
+          {
+            id: 'e1',
+            startsOn: '2026-12-25',
+            endsOn: '2026-12-25',
+            kind: 'CLOSED',
+            opensAt: null,
+            closesAt: null,
+            label: 'Christmas',
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'विशेष दिन' })).toBeInTheDocument();
+    expect(screen.getByText(/2026-12-25 · बंद/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Christmas हटाएँ' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'बंद रहेगा …' }));
+    expect(screen.getByLabelText('लेबल')).toHaveValue('Closed for ');
+    expect(screen.getByRole('button', { name: 'विशेष दिन जोड़ें' })).toBeInTheDocument();
+  });
+});
+
+describe('the store forms in Hindi', () => {
+  it('shows the settings form, its hints and a validation message in Hindi', async () => {
+    inHindi(<ManageSettingsTab storeId="s1" />);
+    const field = await screen.findByLabelText(/कम स्टॉक की चेतावनी/);
+    expect(screen.getByText('इंतज़ार का समय')).toBeInTheDocument();
+    expect(screen.getByText(/पर ~.*दिखता है|आइटम के ऑर्डर पर/)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'abc' } });
+    expect(await screen.findByText('पूरी संख्या लिखें।')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'सहेजें' })).toBeDisabled();
+  });
+
+  it('shows the new-branch form and its length message in Hindi', () => {
+    inHindi(<OpenBranch brandId="b1" onOpened={() => {}} onCancel={() => {}} />);
+    expect(screen.getByRole('form', { name: 'ब्रांच खोलें' })).toBeInTheDocument();
+    expect(screen.getByLabelText('ब्रांच का नाम')).toBeInTheDocument();
+    expect(screen.getByLabelText(/वेब पता/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ब्रांच खोलें' }));
+    expect(screen.getByText(/कम से कम \d+ अक्षर लिखें/)).toBeInTheDocument();
   });
 });

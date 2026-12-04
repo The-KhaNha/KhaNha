@@ -79,6 +79,11 @@ describe('rawEnglish: English that no t() or tr() covers', () => {
     expect(flagged(`<p>{cond && 'READY_NOW'}</p>`)).toEqual([]);
   });
 
+  it('does not read a lowercase id handed to a helper as copy, but still reads a lowercase word in a branch', () => {
+    expect(flagged(`<p>{field('name', t('Name'), max)}</p>`)).toEqual([]);
+    expect(flagged(`<p>{n === 1 ? 'item' : 'items'}</p>`)).toEqual(['item', 'items']);
+  });
+
   it('flags copy properties of an object and wants them marked with tr()', () => {
     expect(flagged(`const a = { label: 'Board', actionLabel: 'Mark Ready' };`)).toEqual([
       'Board',

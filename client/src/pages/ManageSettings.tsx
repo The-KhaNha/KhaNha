@@ -19,14 +19,16 @@ import { ApiError } from '../services/api';
 import { updateStoreSettings } from '../services/manage';
 import type { StoreSettings } from '../types/api';
 import { formatPrepRange } from '../lib/format';
+import { useT } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
 
 /** `/manage/:storeSlug/settings`: the store's four limits and its wait time. Not persisted: it is the manager's own data. */
 export function ManageSettingsTab({ storeId }: { storeId: string }) {
+  const t = useT();
   const { data, isLoading, error, reload, mutate } = useStoreSettings(storeId);
   if (isLoading)
     return (
-      <Card as="section" padding="lg" className="mt-4" aria-busy aria-label="Loading settings">
+      <Card as="section" padding="lg" className="mt-4" aria-busy aria-label={t('Loading settings')}>
         <Skeleton className="h-11 w-full rounded-control" />
       </Card>
     );
@@ -35,7 +37,7 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
       <ErrorState
         compact
         unreachable={error?.isUnreachable}
-        title="Settings didn't load"
+        title={t("Settings didn't load")}
         message={error?.message}
         onRetry={reload}
       />
@@ -52,12 +54,13 @@ function SettingsForm({
   settings: StoreSettings;
   onSaved: (s: StoreSettings) => void;
 }) {
+  const t = useT();
   const [draft, setDraft] = useState(() => toStoreDraft(settings));
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const valid = EDITED_SETTING_KEYS.every((k) => validateDraftField(k, draft) === null);
+  const valid = EDITED_SETTING_KEYS.every((k) => validateDraftField(k, draft, t) === null);
   const changes = valid ? changedStoreSettings(settings, draft) : {};
   const dirty = Object.keys(changes).length > 0;
   // Unsaved edits are judged on the raw draft, not `changes`: an emptied input makes the draft invalid and `changes`
@@ -71,14 +74,14 @@ function SettingsForm({
   const field = (key: EditedSettingKey, { label, hint }: { label: string; hint: string }) => (
     <Input
       key={key}
-      label={label}
-      hint={hint}
+      label={t(label)}
+      hint={t(hint)}
       hintPlacement="below"
       inputMode="numeric"
       value={draft[key]}
       // Locked while saving, so "Saved" never stands beside a value the request did not carry.
       disabled={saving}
-      error={validateDraftField(key, draft) ?? undefined}
+      error={validateDraftField(key, draft, t) ?? undefined}
       onChange={(e) => {
         setSaved(false);
         setSaveError(null);
@@ -97,7 +100,7 @@ function SettingsForm({
       setSaved(true);
     } catch (err) {
       // A 400 carries the API's own bounds ("must be between 1 and 50"): shown as it is.
-      setSaveError(err instanceof ApiError ? err.message : 'Something went wrong.');
+      setSaveError(err instanceof ApiError ? err.message : t('Something went wrong.'));
     } finally {
       setSaving(false);
     }
@@ -108,9 +111,9 @@ function SettingsForm({
       <form onSubmit={submit} noValidate className="space-y-5">
         {STORE_SETTING_KEYS.map((key) => field(key, STORE_SETTING_FIELDS[key]))}
         <fieldset className="space-y-5 border-t border-line/70 pt-4">
-          <legend className="text-sm font-extrabold text-ink">Wait time</legend>
+          <legend className="text-sm font-extrabold text-ink">{t('Wait time')}</legend>
           <p className="text-caption text-muted">
-            What customers are told: "Ready in ~…" comes from these.
+            {t('What customers are told: “Ready in ~…” comes from these.')}
           </p>
           {ETA_KEYS.map((key) => field(key, ETA_FIELDS[key]))}
           {example && (
@@ -118,7 +121,9 @@ function SettingsForm({
               role="status"
               className="rounded-control bg-brand-50 px-3 py-2 text-sm font-semibold"
             >
-              With 4 orders ahead, a 2-item order shows {formatPrepRange(example.low, example.high)}
+              {t('With 4 orders ahead, a 2-item order shows {range}', {
+                range: formatPrepRange(example.low, example.high),
+              })}
             </p>
           )}
         </fieldset>
@@ -129,10 +134,10 @@ function SettingsForm({
         )}
         <div className="flex items-center justify-between gap-3 border-t border-line/70 pt-4">
           <p role="status" className="text-caption font-semibold text-success-700">
-            {saved ? 'Saved' : ''}
+            {saved ? t('Saved') : ''}
           </p>
           <Button type="submit" loading={saving} disabled={!valid || !dirty}>
-            Save
+            {t('Save')}
           </Button>
         </div>
       </form>

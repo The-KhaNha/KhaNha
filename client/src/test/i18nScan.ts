@@ -68,6 +68,8 @@ const COMPARISONS = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.ExclamationEqualsToken,
 ]);
 
+/** A lowercase identifier (`name`, `addressLine`): what a helper is called with, not what a person reads. */
+const IDENTIFIER = /^[a-z][A-Za-z0-9]*$/;
 const WORD = /[A-Za-z]{3,}/;
 const SHORT_WORD = /[A-Za-z]{2,}/;
 const ID_LIKE = /^[A-Z0-9_]+$/;
@@ -166,8 +168,11 @@ export function rawEnglish(source: string): RawEnglish[] {
   };
 
   const flagCopy = (root: ts.Node, word: RegExp) => {
-    for (const { node, text } of literalsIn(root))
-      if (word.test(text) && !ID_LIKE.test(text)) add(node.getStart(sf), text.trim());
+    for (const { node, text } of literalsIn(root)) {
+      const handedToHelper = ts.isCallExpression(node.parent) && IDENTIFIER.test(text);
+      if (word.test(text) && !ID_LIKE.test(text) && !handedToHelper)
+        add(node.getStart(sf), text.trim());
+    }
   };
 
   const walk = (node: ts.Node): void => {

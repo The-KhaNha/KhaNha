@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConfig } from '../config/useConfig';
+import { tr } from '../../lib/i18n';
 import { useResource } from '../../lib/useResource';
 import { ApiError } from '../../services/api';
 import { completeUpload, fetchUpload, sendPhoto, startUpload } from '../../services/media';
@@ -42,7 +43,7 @@ function measure(file: File): Promise<{ width: number; height: number }> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error("That file isn't a photo we can read. Try a JPEG or PNG."));
+      reject(new Error(tr("That file isn't a photo we can read. Try a JPEG or PNG.")));
     };
     img.src = url;
   });
@@ -63,7 +64,7 @@ async function asJpeg(file: File, signal: AbortSignal): Promise<Blob> {
     resizeHeight: size.height,
     resizeQuality: 'high',
   }).catch(() => {
-    throw new Error("That file isn't a photo we can read. Try a JPEG or PNG.");
+    throw new Error(tr("That file isn't a photo we can read. Try a JPEG or PNG."));
   });
   // Cancelled while decoding: release the pixels now rather than encode a photo nobody wants.
   if (signal.aborted) {
@@ -76,7 +77,7 @@ async function asJpeg(file: File, signal: AbortSignal): Promise<Blob> {
   const context = canvas.getContext('2d');
   if (!context) {
     bitmap.close();
-    throw new Error("We couldn't prepare that photo. Please try again.");
+    throw new Error(tr("We couldn't prepare that photo. Please try again."));
   }
   context.fillStyle = 'white';
   context.fillRect(0, 0, canvas.width, canvas.height);
@@ -84,7 +85,7 @@ async function asJpeg(file: File, signal: AbortSignal): Promise<Blob> {
   bitmap.close();
   return new Promise((resolve, reject) =>
     canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("We couldn't prepare that photo."))),
+      (blob) => (blob ? resolve(blob) : reject(new Error(tr("We couldn't prepare that photo.")))),
       'image/jpeg',
       JPEG_QUALITY,
     ),
@@ -94,12 +95,12 @@ async function asJpeg(file: File, signal: AbortSignal): Promise<Blob> {
 const message = (err: unknown) =>
   err instanceof ApiError || err instanceof Error
     ? err.message
-    : 'Something went wrong. Please try again.';
+    : tr('Something went wrong. Please try again.');
 
 const processingError = (upload: MediaUpload) =>
   upload.failure
     ? `That photo can't be used: ${upload.failure}.`
-    : 'That photo could not be processed.';
+    : tr('That photo could not be processed.');
 
 /**
  * A photo for one of the store's items (P3.3): prepare, start the upload, send it as the server says and complete it;
@@ -155,7 +156,7 @@ export function usePhotoUpload(storeId: string) {
       return { status: 'ready', preview: current.url, uploadId: current.id, error: null };
     if (current.status !== 'UPLOADED') return failed(processingError(current));
     if ((updatedAt ?? 0) > waiting.deadline)
-      return failed('The photo is taking a while to process. Try again in a moment.');
+      return failed(tr('The photo is taking a while to process. Try again in a moment.'));
     return state;
   })();
 
