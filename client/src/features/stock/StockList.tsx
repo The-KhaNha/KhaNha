@@ -8,6 +8,7 @@ import { Input } from '../../components/Input';
 import { Skeleton } from '../../components/Skeleton';
 import { cn } from '../../lib/cn';
 import { formatDayTime } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import type { StockChange } from '../../services/stock';
 import type { ManagedMenuItem } from '../../types/api';
 import { describeMovement, stockLevel, type StockLevel } from './stockRules';
@@ -29,13 +30,14 @@ const LEVEL_TEXT: Record<StockLevel, string> = {
  * last changes on demand. Used at `/manage/:storeSlug/stock` and as the staff board's Stock view.
  */
 export function StockList({ store }: StockListProps) {
+  const t = useT();
   const stock = useStock(store);
   const [setting, setSetting] = useState<string | null>(null);
   const [historyOf, setHistoryOf] = useState<string | null>(null);
 
   if (stock.isLoading)
     return (
-      <div className="space-y-3 pt-4" aria-busy aria-label="Loading the stock">
+      <div className="space-y-3 pt-4" aria-busy aria-label={t('Loading the stock')}>
         <Skeleton className="h-20" />
         <Skeleton className="h-20" />
         <Skeleton className="h-20" />
@@ -46,7 +48,7 @@ export function StockList({ store }: StockListProps) {
       <ErrorState
         compact
         className="mt-4"
-        title="Stock didn't load"
+        title={t("Stock didn't load")}
         message={stock.error?.message}
         onRetry={stock.retry}
         unreachable={stock.error?.isUnreachable}
@@ -60,7 +62,7 @@ export function StockList({ store }: StockListProps) {
         <ErrorState
           compact
           className="mb-3"
-          title="Showing the last stock we loaded"
+          title={t('Showing the last stock we loaded')}
           message={stock.error.message}
           onRetry={stock.retry}
           unreachable={stock.error.isUnreachable}
@@ -74,8 +76,8 @@ export function StockList({ store }: StockListProps) {
       {items.length === 0 ? (
         <EmptyState
           icon={PackageOpen}
-          title="No items yet"
-          description="Items added to the menu appear here."
+          title={t('No items yet')}
+          description={t('Items added to the menu appear here.')}
         />
       ) : (
         <ul className="divide-y divide-line/70">
@@ -125,6 +127,7 @@ function StockRow({
   onSetting,
   onHistory,
 }: StockRowProps) {
+  const t = useT();
   const count = item.stockQuantity;
   return (
     <li className="py-3">
@@ -133,42 +136,54 @@ function StockRow({
           <p className="truncate font-semibold">{item.name}</p>
           <p className="truncate text-caption text-muted">
             {item.category}
-            {level === 'low' && <span className="font-semibold text-gold-700"> · Running low</span>}
-            {level === 'out' && <span className="font-semibold text-brand-700"> · Sold out</span>}
+            {level === 'low' && (
+              <span className="font-semibold text-gold-700"> · {t('Running low')}</span>
+            )}
+            {level === 'out' && (
+              <span className="font-semibold text-brand-700"> · {t('Sold out')}</span>
+            )}
           </p>
         </div>
         <p
           className={cn('shrink-0 text-lg font-extrabold tabular-nums', LEVEL_TEXT[level])}
-          aria-label={count === null ? `${item.name}: not counted` : `${item.name}: ${count} left`}
+          aria-label={
+            count === null
+              ? t('{name}: not counted', { name: item.name })
+              : t('{name}: {n} left', { name: item.name, n: count })
+          }
         >
-          {count === null ? <span className="text-sm font-semibold">Not counted</span> : count}
+          {count === null ? (
+            <span className="text-sm font-semibold">{t('Not counted')}</span>
+          ) : (
+            count
+          )}
         </p>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-1">
         <IconButton
-          label={`One less ${item.name}`}
+          label={t('One less {name}', { name: item.name })}
           icon={<Minus className="h-4 w-4" />}
           disabled={busy || count === null || count === 0}
           onClick={() => count !== null && onChange({ adjust: -1 }, count - 1)}
         />
         <IconButton
-          label={`One more ${item.name}`}
+          label={t('One more {name}', { name: item.name })}
           icon={<Plus className="h-4 w-4" />}
           disabled={busy || count === null}
           onClick={() => count !== null && onChange({ adjust: 1 }, count + 1)}
         />
         <Button variant="secondary" disabled={busy} onClick={() => onSetting(!setting)}>
-          Set
+          {t('Set')}
         </Button>
         <Button
           variant="ghost"
           disabled={busy || count === 0}
           onClick={() => onChange({ set: 0 }, 0)}
         >
-          Mark sold out
+          {t('Mark sold out')}
         </Button>
         <IconButton
-          label={`History of ${item.name}`}
+          label={t('History of {name}', { name: item.name })}
           aria-expanded={historyOpen}
           icon={<History className="h-4 w-4" />}
           className="ml-auto"
@@ -205,6 +220,7 @@ function SetForm({
   onSubmit: (value: number | null) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [raw, setRaw] = useState(item.stockQuantity === null ? '' : String(item.stockQuantity));
   const [touched, setTouched] = useState(false);
   const valid = /^\d+$/.test(raw.trim());
@@ -218,24 +234,24 @@ function SetForm({
   return (
     <form onSubmit={submit} noValidate className="mt-2 rounded-control bg-surface-2 p-3">
       <Input
-        label={`New count for ${item.name}`}
+        label={t('New count for {name}', { name: item.name })}
         inputMode="numeric"
         autoFocus
         value={raw}
-        error={touched && !valid ? 'Enter a whole number.' : undefined}
+        error={touched && !valid ? t('Enter a whole number.') : undefined}
         onChange={(e) => setRaw(e.target.value)}
       />
       <div className="mt-3 flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>
-          Save
+          {t('Save')}
         </Button>
         {item.stockQuantity !== null && (
           <Button variant="ghost" disabled={busy} onClick={() => onSubmit(null)}>
-            Stop counting
+            {t('Stop counting')}
           </Button>
         )}
         <Button variant="ghost" onClick={onCancel}>
-          Cancel
+          {t('Cancel')}
         </Button>
       </div>
     </form>
@@ -243,6 +259,7 @@ function SetForm({
 }
 
 function StockHistory({ storeId, itemId }: { storeId: string; itemId: string }) {
+  const t = useT();
   const { data, isLoading, error, reload } = useStockMovements(storeId, itemId);
   if (isLoading) return <Skeleton className="mt-2 h-16" />;
   if (!data)
@@ -250,21 +267,21 @@ function StockHistory({ storeId, itemId }: { storeId: string; itemId: string }) 
       <ErrorState
         compact
         className="mt-2"
-        title="History didn't load"
+        title={t("History didn't load")}
         message={error?.message}
         onRetry={reload}
         unreachable={error?.isUnreachable}
       />
     );
   if (data.length === 0)
-    return <p className="mt-2 text-caption text-muted">No changes by hand yet.</p>;
+    return <p className="mt-2 text-caption text-muted">{t('No changes by hand yet.')}</p>;
   return (
     <ol className="mt-2 space-y-1 rounded-control bg-surface-2 p-3 text-caption">
       {data.map((m) => (
         <li key={m.id} className="flex flex-wrap justify-between gap-x-3">
-          <span className="font-semibold tabular-nums">{describeMovement(m)}</span>
+          <span className="font-semibold tabular-nums">{describeMovement(m, t)}</span>
           <span className="text-muted">
-            {m.actor?.name ?? 'Someone'} · {formatDayTime(m.createdAt)}
+            {m.actor?.name ?? t('Someone')} · {formatDayTime(m.createdAt, undefined, t)}
           </span>
         </li>
       ))}

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '../../components/Button';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
+import { useT } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { useResource } from '../../lib/useResource';
@@ -58,6 +59,7 @@ export function PushSheet({
   onRetryBranches,
   onClose,
 }: PushSheetProps) {
+  const t = useT();
   const targets = (branches ?? []).filter((b) => b.status === 'DRAFT' || b.status === 'ACTIVE');
   // null until the person changes the choice: every branch is chosen, including ones that arrive after the sheet opens.
   const [picked, setPicked] = useState<string[] | null>(null);
@@ -105,7 +107,7 @@ export function PushSheet({
       );
   const preview = targets
     .filter((b) => storeIds.includes(b.id))
-    .flatMap((b) => pushPreview(item, b.name, copyIn(b.id), fields, sameNameIn(b.id)));
+    .flatMap((b) => pushPreview(item, b.name, copyIn(b.id), fields, sameNameIn(b.id), t));
 
   async function confirm() {
     setBusy(true);
@@ -114,7 +116,9 @@ export function PushSheet({
       setDone(await pushTemplate(brandId, { itemIds: [item.id], storeIds, fields }));
       menus.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+      setError(
+        err instanceof ApiError ? err.message : t('Something went wrong. Please try again.'),
+      );
     } finally {
       setBusy(false);
     }
@@ -136,51 +140,55 @@ export function PushSheet({
         className="relative max-h-[90dvh] w-full animate-sheet-up overflow-y-auto rounded-t-card bg-surface p-5 pb-safe shadow-float outline-none md:max-w-[480px] md:animate-scale-in md:rounded-card"
       >
         <h2 id="push-title" className="text-title font-extrabold leading-tight">
-          Push “{item.name}” to branches
+          {t('Push “{item}” to branches', { item: item.name })}
         </h2>
         {branches === null ? (
           branchesError ? (
             <ErrorState
               compact
               className="mt-3"
-              title="Couldn't load the branches"
+              title={t("Couldn't load the branches")}
               message={branchesError.message}
               onRetry={onRetryBranches}
               unreachable={branchesError.isUnreachable}
             />
           ) : (
-            <div className="mt-4" aria-busy aria-label="Loading the branches">
+            <div className="mt-4" aria-busy aria-label={t('Loading the branches')}>
               <Skeleton className="h-24" />
             </div>
           )
         ) : targets.length === 0 ? (
-          <p className="mt-3 text-body text-muted">This brand has no branch to push to yet.</p>
+          <p className="mt-3 text-body text-muted">
+            {t('This brand has no branch to push to yet.')}
+          </p>
         ) : (
           <>
             <fieldset className="mt-4">
-              <legend className="text-caption font-semibold text-muted">Branches</legend>
+              <legend className="text-caption font-semibold text-muted">{t('Branches')}</legend>
               {targets.map((b) => (
                 <Check
                   key={b.id}
-                  label={b.status === 'DRAFT' ? `${b.name} (draft)` : b.name}
+                  label={b.status === 'DRAFT' ? t('{name} (draft)', { name: b.name }) : b.name}
                   checked={storeIds.includes(b.id)}
                   onChange={(on) => setStoreIds((ids) => toggle(ids, b.id, on))}
                 />
               ))}
             </fieldset>
             <fieldset className="mt-3">
-              <legend className="text-caption font-semibold text-muted">What to overwrite</legend>
+              <legend className="text-caption font-semibold text-muted">
+                {t('What to overwrite')}
+              </legend>
               {PUSH_FIELDS.map(({ key, label }) => (
                 <Check
                   key={key}
-                  label={label}
+                  label={t(label)}
                   checked={fields.includes(key)}
                   onChange={(on) => setFields((f) => toggle(f, key, on))}
                 />
               ))}
             </fieldset>
             <section
-              aria-label="What will change"
+              aria-label={t('What will change')}
               className="mt-3 rounded-control bg-surface-2 p-3 text-sm"
             >
               {menus.isLoading ? (
@@ -190,15 +198,19 @@ export function PushSheet({
                   compact
                   title={
                     unloaded.length > 0
-                      ? `Couldn't load ${unloaded.map((b) => b.name).join(', ')}: untick it or retry`
-                      : "Couldn't load the branches' menus"
+                      ? t("Couldn't load {names}: untick it or retry", {
+                          names: unloaded.map((b) => b.name).join(', '),
+                        })
+                      : t("Couldn't load the branches' menus")
                   }
                   message={menus.error?.message}
                   onRetry={menus.reload}
                   unreachable={menus.error?.isUnreachable}
                 />
               ) : preview.length === 0 ? (
-                <p className="text-muted">Nothing to change: the chosen branches already match.</p>
+                <p className="text-muted">
+                  {t('Nothing to change: the chosen branches already match.')}
+                </p>
               ) : (
                 <ul className="space-y-1">
                   {preview.map((line) => (
@@ -208,7 +220,7 @@ export function PushSheet({
               )}
             </section>
             <p className="mt-2 text-caption text-muted">
-              Stock, on/off and the order of each branch's menu stay as they are.
+              {t("Stock, on/off and the order of each branch's menu stay as they are.")}
             </p>
           </>
         )}
@@ -219,7 +231,7 @@ export function PushSheet({
         )}
         {done !== null && (
           <p role="status" className="mt-3 text-sm font-semibold text-success-700">
-            {done === 1 ? '1 branch updated.' : `${done} branches updated.`}
+            {done === 1 ? t('1 branch updated.') : t('{n} branches updated.', { n: done })}
           </p>
         )}
         <div className="mt-4 space-y-2 pb-2">
@@ -236,10 +248,10 @@ export function PushSheet({
             }
             onClick={() => void confirm()}
           >
-            Push
+            {t('Push')}
           </Button>
           <Button size="lg" fullWidth variant="secondary" onClick={onClose}>
-            {done !== null ? 'Done' : 'Cancel'}
+            {done !== null ? t('Done') : t('Cancel')}
           </Button>
         </div>
       </div>

@@ -6,6 +6,7 @@ import { VALIDATION } from '../config/fallbacks';
 import { IconButton } from '../../components/IconButton';
 import { Input, Textarea } from '../../components/Input';
 import { cn } from '../../lib/cn';
+import { tr, useT } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { ApiError } from '../../services/api';
@@ -34,10 +35,10 @@ interface ItemEditorProps {
 const { nameMax, descriptionMax, categoryMax, prepOffsetMax } = VALIDATION.menuItem;
 
 const DIETS: { value: Diet | null; label: string }[] = [
-  { value: null, label: 'Not marked' },
-  { value: 'VEG', label: 'Veg' },
-  { value: 'EGG', label: 'Egg' },
-  { value: 'NON_VEG', label: 'Non-veg' },
+  { value: null, label: tr('Not marked') },
+  { value: 'VEG', label: tr('Veg') },
+  { value: 'EGG', label: tr('Egg') },
+  { value: 'NON_VEG', label: tr('Non-veg') },
 ];
 
 /** Whole rupees only, as the API wants; null for anything else so the form says so before the round-trip. */
@@ -62,6 +63,7 @@ export function ItemEditor({
   modifierGroups = [],
   groupIds = [],
 }: ItemEditorProps) {
+  const t = useT();
   const dialogRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   useFocusTrap(dialogRef, true);
@@ -128,10 +130,12 @@ export function ItemEditor({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const price = parsePrice(form.price);
-    if (price === null) return setFieldErrors({ price: 'Enter the price in whole rupees.' });
+    if (price === null) return setFieldErrors({ price: t('Enter the price in whole rupees.') });
     const prepOffsetMinutes = parseOffset(form.prepOffset);
     if (prepOffsetMinutes === null)
-      return setFieldErrors({ prepOffset: `Enter a whole number from 0 to ${prepOffsetMax}.` });
+      return setFieldErrors({
+        prepOffset: t('Enter a whole number from 0 to {max}.', { max: prepOffsetMax }),
+      });
     setBusy(true);
     setFieldErrors({});
     setFormError(null);
@@ -160,7 +164,7 @@ export function ItemEditor({
       if (err instanceof ApiError && field) setFieldErrors({ [field]: err.message });
       else
         setFormError(
-          err instanceof ApiError ? err.message : 'Something went wrong. Please try again.',
+          err instanceof ApiError ? err.message : t('Something went wrong. Please try again.'),
         );
       setBusy(false);
     }
@@ -178,18 +182,18 @@ export function ItemEditor({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={item ? 'Edit item' : 'Add item'}
+        aria-label={item ? t('Edit item') : t('Add item')}
         tabIndex={-1}
         className="relative max-h-[92dvh] w-full animate-sheet-up overflow-y-auto rounded-t-card bg-surface p-5 pb-safe shadow-float outline-none md:max-h-none md:h-full md:max-w-[420px] md:rounded-none"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-title font-extrabold">{item ? 'Edit item' : 'Add item'}</h2>
-          <IconButton label="Close" icon={<X className="h-5 w-5" />} onClick={onClose} />
+          <h2 className="text-title font-extrabold">{item ? t('Edit item') : t('Add item')}</h2>
+          <IconButton label={t('Close')} icon={<X className="h-5 w-5" />} onClick={onClose} />
         </div>
         <form onSubmit={submit} className="mt-3 space-y-3" noValidate>
           <PhotoField field={field} srcSet={item?.imageSrcSet} disabled={busy} />
           <Input
-            label="Name"
+            label={t('Name')}
             value={form.name}
             maxLength={nameMax}
             error={fieldErrors.name}
@@ -197,23 +201,23 @@ export function ItemEditor({
             data-autofocus
           />
           <Textarea
-            label="Description"
-            hint="Optional"
+            label={t('Description')}
+            hint={t('Optional')}
             value={form.description}
             maxLength={descriptionMax}
             error={fieldErrors.description}
             onChange={(e) => set('description', e.target.value)}
           />
           <Input
-            label="Price (₹)"
+            label={t('Price (₹)')}
             inputMode="numeric"
             value={form.price}
             error={fieldErrors.price}
             onChange={(e) => set('price', e.target.value)}
           />
           <Input
-            label="Category"
-            hint="Pick one or type a new one"
+            label={t('Category')}
+            hint={t('Pick one or type a new one')}
             list={listId}
             value={form.category}
             maxLength={categoryMax}
@@ -221,8 +225,8 @@ export function ItemEditor({
             onChange={(e) => set('category', e.target.value)}
           />
           <Input
-            label="Takes longer by (min)"
-            hint="Added to the wait for orders with this item"
+            label={t('Takes longer by (min)')}
+            hint={t('Added to the wait for orders with this item')}
             hintPlacement="below"
             inputMode="numeric"
             value={form.prepOffset}
@@ -235,7 +239,7 @@ export function ItemEditor({
             ))}
           </datalist>
           <fieldset>
-            <legend className="mb-1.5 text-sm font-semibold text-ink">Diet</legend>
+            <legend className="mb-1.5 text-sm font-semibold text-ink">{t('Diet')}</legend>
             <div className="flex flex-wrap gap-2">
               {DIETS.map(({ value, label }) => (
                 <button
@@ -250,14 +254,14 @@ export function ItemEditor({
                       : 'border-line bg-surface text-muted',
                   )}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
           </fieldset>
           {modifierGroups.length > 0 && (
             <fieldset>
-              <legend className="mb-1.5 text-sm font-semibold text-ink">Choices</legend>
+              <legend className="mb-1.5 text-sm font-semibold text-ink">{t('Choices')}</legend>
               {modifierGroups.map((g) => (
                 <label
                   key={g.id}
@@ -286,7 +290,7 @@ export function ItemEditor({
               onChange={(e) => set('isPopular', e.target.checked)}
               className="h-5 w-5 accent-brand-600"
             />
-            Show as popular
+            {t('Show as popular')}
           </label>
           {formError && (
             <p role="alert" className="text-caption font-medium text-brand-700">
@@ -294,7 +298,7 @@ export function ItemEditor({
             </p>
           )}
           <Button type="submit" size="lg" fullWidth loading={busy} disabled={field.uploading}>
-            {item ? 'Save changes' : 'Add item'}
+            {item ? t('Save changes') : t('Add item')}
           </Button>
         </form>
       </div>

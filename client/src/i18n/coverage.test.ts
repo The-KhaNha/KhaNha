@@ -64,29 +64,39 @@ const AREAS = [
   /^\/src\/features\/orders\/(OrderDetailSheet|OrderTimeline|PauseControl|Staff[A-Za-z]*|VerifyPickup|orderStatus|staffBoardRules|useOrders|useOrderAlert|useQrScanner)\.tsx?$/,
   /^\/src\/features\/auth\/RequireMembership\.tsx$/,
   /^\/src\/features\/notifications\/PushAsk\.tsx$/,
+  /^\/src\/features\/stock\/[^/]+$/,
 ];
 
 /** Translated: scanned for English that no t() or tr() covers. */
 const DONE: string[] = [
   '/src/components/ConfirmSheet.tsx',
   '/src/components/ErrorState.tsx',
+  '/src/components/InviteLink.tsx',
   '/src/components/Select.tsx',
   '/src/components/StatusBadge.tsx',
   '/src/components/TimeText.tsx',
   '/src/features/auth/RequireMembership.tsx',
   '/src/features/manage/CopyDaysSheet.tsx',
   '/src/features/manage/ExceptionList.tsx',
+  '/src/features/manage/GoLive.tsx',
+  '/src/features/manage/ItemEditor.tsx',
+  '/src/features/manage/ModifierGroupEditor.tsx',
   '/src/features/manage/OpenBranch.tsx',
   '/src/features/manage/PhotoField.tsx',
+  '/src/features/manage/PushSheet.tsx',
   '/src/features/manage/StaffShellNav.tsx',
   '/src/features/manage/TimeSelect.tsx',
   '/src/features/manage/WeekGrid.tsx',
   '/src/features/manage/etaRules.ts',
   '/src/features/manage/hoursRules.ts',
   '/src/features/manage/manageRules.ts',
+  '/src/features/manage/menuRules.ts',
+  '/src/features/manage/pushRules.ts',
   '/src/features/manage/storeProfileRules.ts',
   '/src/features/manage/storeSettingsRules.ts',
   '/src/features/manage/useManage.ts',
+  '/src/features/manage/useManageMenu.ts',
+  '/src/features/manage/useModifierGroups.ts',
   '/src/features/manage/usePhotoField.ts',
   '/src/features/manage/usePhotoUpload.ts',
   '/src/features/manage/useStoreEntries.ts',
@@ -105,29 +115,23 @@ const DONE: string[] = [
   '/src/features/orders/useOrderAlert.ts',
   '/src/features/orders/useOrders.ts',
   '/src/features/orders/useQrScanner.ts',
+  '/src/features/stock/StockList.tsx',
+  '/src/features/stock/stockRules.ts',
+  '/src/features/stock/useStock.ts',
   '/src/lib/format.ts',
   '/src/pages/Manage.tsx',
   '/src/pages/ManageHours.tsx',
+  '/src/pages/ManageMenu.tsx',
   '/src/pages/ManageProfile.tsx',
   '/src/pages/ManageSettings.tsx',
+  '/src/pages/ManageStock.tsx',
   '/src/pages/ManageStore.tsx',
+  '/src/pages/ManageTeam.tsx',
   '/src/pages/StaffDashboard.tsx',
 ];
 
 /** Not translated yet. Progress tracker for the staff-Hindi work: it empties as each area lands, and goes with it. */
-const PENDING: string[] = [
-  '/src/features/manage/GoLive.tsx',
-  '/src/features/manage/ItemEditor.tsx',
-  '/src/features/manage/ModifierGroupEditor.tsx',
-  '/src/features/manage/PushSheet.tsx',
-  '/src/features/manage/menuRules.ts',
-  '/src/features/manage/pushRules.ts',
-  '/src/features/manage/useManageMenu.ts',
-  '/src/features/manage/useModifierGroups.ts',
-  '/src/pages/ManageMenu.tsx',
-  '/src/pages/ManageStock.tsx',
-  '/src/pages/ManageTeam.tsx',
-];
+const PENDING: string[] = [];
 
 /** English that stays in a translated file on purpose: `file|text` → why. */
 const ALLOWED_ENGLISH: Record<string, string> = {

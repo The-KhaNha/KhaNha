@@ -15,6 +15,7 @@ import { validateEmail } from '../features/auth/validation';
 import { useTeam } from '../features/manage/useManage';
 import { useAuthStore } from '../features/auth/authStore';
 import { absoluteHref } from '../lib/hosts';
+import { useT } from '../lib/i18n';
 import { runtimeEnv } from '../lib/runtimeEnv';
 import { ApiError } from '../services/api';
 import { createInvite, removeMember, revokeInvite } from '../services/manage';
@@ -30,6 +31,7 @@ export function ManageTeamTab({
   store: Pick<StoreSummary, 'id' | 'brand'>;
   user: User;
 }) {
+  const t = useT();
   const { data, isLoading, error, reload } = useTeam(store.id);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<StoreRole>('STAFF');
@@ -43,7 +45,7 @@ export function ManageTeamTab({
 
   async function invite(event: FormEvent) {
     event.preventDefault();
-    const problem = validateEmail(email);
+    const problem = validateEmail(email, t);
     if (problem) return setFormError(problem);
     setBusy(true);
     setFormError(null);
@@ -56,7 +58,7 @@ export function ManageTeamTab({
       setEmail('');
       reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : 'Something went wrong.');
+      setFormError(err instanceof ApiError ? err.message : t('Something went wrong.'));
     } finally {
       setBusy(false);
     }
@@ -74,7 +76,7 @@ export function ManageTeamTab({
       if (pending.self) void useAuthStore.getState().hydrate();
     } catch (err) {
       setPending(null);
-      setActionError(err instanceof ApiError ? err.message : 'Something went wrong.');
+      setActionError(err instanceof ApiError ? err.message : t('Something went wrong.'));
     } finally {
       setBusy(false);
     }
@@ -83,10 +85,10 @@ export function ManageTeamTab({
   return (
     <div className="space-y-4 pt-4">
       <Card as="section" padding="lg">
-        <h2 className="text-lg font-extrabold">Invite someone</h2>
+        <h2 className="text-lg font-extrabold">{t('Invite someone')}</h2>
         <form onSubmit={invite} noValidate className="mt-3 space-y-4">
           <Input
-            label="Email"
+            label={t('Email')}
             type="email"
             autoComplete="off"
             inputMode="email"
@@ -95,20 +97,20 @@ export function ManageTeamTab({
             error={formError ?? undefined}
           />
           <div>
-            <span className="block text-sm font-semibold">Role</span>
+            <span className="block text-sm font-semibold">{t('Role')}</span>
             <Select
-              label="Role"
+              label={t('Role')}
               className="mt-1.5"
               value={role}
               onChange={(next) => setRole(next as StoreRole)}
               options={[
-                { value: 'STAFF', label: 'Staff' },
-                ...(mayManageManagers ? [{ value: 'MANAGER', label: 'Manager' }] : []),
+                { value: 'STAFF', label: t('Staff') },
+                ...(mayManageManagers ? [{ value: 'MANAGER', label: t('Manager') }] : []),
               ]}
             />
           </div>
           <Button type="submit" fullWidth loading={busy && !pending}>
-            Create invite link
+            {t('Create invite link')}
           </Button>
         </form>
         {link && (
@@ -128,27 +130,27 @@ export function ManageTeamTab({
       )}
 
       {isLoading ? (
-        <Card as="section" padding="lg" aria-busy aria-label="Loading the team">
+        <Card as="section" padding="lg" aria-busy aria-label={t('Loading the team')}>
           <Skeleton className="h-11 w-full rounded-control" />
         </Card>
       ) : error || !data ? (
         <ErrorState
           compact
           unreachable={error?.isUnreachable}
-          title="The team didn't load"
+          title={t("The team didn't load")}
           message={error?.message}
           onRetry={reload}
         />
       ) : (
         <>
           <Card as="section" padding="lg">
-            <h2 className="text-lg font-extrabold">Team</h2>
+            <h2 className="text-lg font-extrabold">{t('Team')}</h2>
             {data.members.length === 0 ? (
               <EmptyState
                 icon={UsersRound}
                 tone="neutral"
-                title="No one yet"
-                description="Invite someone above."
+                title={t('No one yet')}
+                description={t('Invite someone above.')}
               />
             ) : (
               <ul className="mt-2 divide-y divide-line/70">
@@ -157,13 +159,13 @@ export function ManageTeamTab({
                     <div className="min-w-0">
                       <p className="wrap-anywhere font-semibold">{m.name}</p>
                       <p className="wrap-anywhere text-caption text-muted">
-                        {m.email} · {m.role === 'MANAGER' ? 'Manager' : 'Staff'}
+                        {m.email} · {m.role === 'MANAGER' ? t('Manager') : t('Staff')}
                       </p>
                     </div>
                     {canRemoveMember(user, store, m) && (
                       <Button
                         variant="ghost-danger"
-                        aria-label={`Remove ${m.name}`}
+                        aria-label={t('Remove {name}', { name: m.name })}
                         onClick={() =>
                           setPending({
                             kind: 'remove',
@@ -173,7 +175,7 @@ export function ManageTeamTab({
                           })
                         }
                       >
-                        Remove
+                        {t('Remove')}
                       </Button>
                     )}
                   </li>
@@ -183,24 +185,24 @@ export function ManageTeamTab({
           </Card>
           {data.invites.length > 0 && (
             <Card as="section" padding="lg">
-              <h2 className="text-lg font-extrabold">Open invites</h2>
+              <h2 className="text-lg font-extrabold">{t('Open invites')}</h2>
               <ul className="mt-2 divide-y divide-line/70">
                 {data.invites.map((i) => (
                   <li key={i.id} className="flex items-center justify-between gap-3 py-2">
                     <div className="min-w-0">
                       <p className="wrap-anywhere font-semibold">{i.email}</p>
                       <p className="text-caption text-muted">
-                        {i.role === 'MANAGER' ? 'Manager' : 'Staff'} · expires{' '}
+                        {i.role === 'MANAGER' ? t('Manager') : t('Staff')} · {t('expires')}{' '}
                         <TimeText iso={i.expiresAt} withDay />
                       </p>
                     </div>
                     {(i.role === 'STAFF' || mayManageManagers) && (
                       <Button
                         variant="ghost-danger"
-                        aria-label={`Revoke invite for ${i.email}`}
+                        aria-label={t('Revoke invite for {email}', { email: i.email })}
                         onClick={() => setPending({ kind: 'revoke', id: i.id, label: i.email })}
                       >
-                        Revoke
+                        {t('Revoke')}
                       </Button>
                     )}
                   </li>
@@ -213,13 +215,13 @@ export function ManageTeamTab({
 
       {pending && (
         <ConfirmSheet
-          title={pending.kind === 'remove' ? 'Remove from the team?' : 'Revoke this invite?'}
+          title={pending.kind === 'remove' ? t('Remove from the team?') : t('Revoke this invite?')}
           text={
             pending.kind === 'remove'
-              ? `${pending.label} loses access to this store at once.`
-              : `The link sent to ${pending.label} stops working.`
+              ? t('{name} loses access to this store at once.', { name: pending.label })
+              : t('The link sent to {email} stops working.', { email: pending.label })
           }
-          confirmLabel={pending.kind === 'remove' ? 'Remove' : 'Revoke'}
+          confirmLabel={pending.kind === 'remove' ? t('Remove') : t('Revoke')}
           busy={busy}
           onConfirm={confirm}
           onCancel={() => setPending(null)}

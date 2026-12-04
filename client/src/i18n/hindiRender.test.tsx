@@ -156,7 +156,7 @@ describe('the staff board in Hindi', () => {
       />,
     );
     const group = screen.getByRole('group', { name: 'ऑर्डर फ़िल्टर करें' });
-    for (const label of ['सभी', 'नए', 'बन रहा है', 'तैयार', 'पूरे हुए'])
+    for (const label of ['सभी', 'नए', 'बन रहा है', 'तैयार', 'हो गया'])
       expect(within(group).getByRole('button', { name: new RegExp(`^${label}`) })).toBeVisible();
     expect(within(group).getByRole('button', { name: /^नए\s*2$/ })).toBeInTheDocument();
   });

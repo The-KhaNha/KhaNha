@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useT } from '../../lib/i18n';
 import { dropPersisted, useResource } from '../../lib/useResource';
 import { ApiError } from '../../services/api';
 import {
@@ -15,6 +16,7 @@ import { useConfig } from '../config/useConfig';
  * public menu so customers refetch it (CLAUDE.md §8).
  */
 export function useStock(store: { id: string; slug: string }) {
+  const t = useT();
   const { polling } = useConfig();
   const { data, isLoading, error, reload, mutate } = useResource(() => fetchStock(store.id), {
     key: `stock:${store.id}`,
@@ -61,10 +63,10 @@ export function useStock(store: { id: string; slug: string }) {
       // count: never say "try again" for it, show what the reload finds (/break, P3 close).
       setWriteError(
         err instanceof ApiError && err.isUnreachable
-          ? "No connection: we couldn't confirm the change, so the count is being checked again."
+          ? t("No connection: we couldn't confirm the change, so the count is being checked again.")
           : err instanceof ApiError
             ? err.message
-            : 'Something went wrong. Please try again.',
+            : t('Something went wrong. Please try again.'),
       );
       reload();
     } finally {
