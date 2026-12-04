@@ -81,7 +81,7 @@ function FieldError({ id, error }: { id: string; error?: string }) {
 export type InputProps = InputHTMLAttributes<HTMLInputElement> & FieldProps;
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { label, hint, hintPlacement, error, className, id: idProp, ...rest },
+  { label, hint, hintPlacement, error, className, id: idProp, autoComplete, ...rest },
   ref,
 ) {
   const autoId = useId();
@@ -96,6 +96,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, hint, error)}
         className={cn(fieldClass, 'h-12', error ? 'border-brand-600' : 'border-hint')}
+        // A search box or a field with its own suggestions (a datalist) never shows the browser's saved entries: they
+        // come from any site's field of the same name ("Date fields mapped as java.sql…"). A caller may still opt in.
+        autoComplete={autoComplete ?? (rest.type === 'search' || rest.list ? 'off' : undefined)}
         {...rest}
       />
       <FieldError id={errorId} error={error} />

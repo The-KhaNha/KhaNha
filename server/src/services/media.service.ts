@@ -212,6 +212,22 @@ export async function processedVariants(
   return data.variants as MediaVariant[];
 }
 
+/**
+ * The photo columns for `imageUploadId`: a processed upload of this store shows its largest variant (and offers all of
+ * them as a srcset); null removes the photo; undefined changes nothing.
+ */
+export async function photoRow(
+  storeId: string,
+  imageUploadId: string | null | undefined,
+): Promise<{ image_url?: string | null; image_variants?: MediaVariant[] | null }> {
+  if (imageUploadId === undefined) return {};
+  if (imageUploadId === null) return { image_url: null, image_variants: null };
+  const variants = await processedVariants(storeId, imageUploadId);
+  // processedVariants never answers an empty list; the last is the widest.
+  const largest = variants[variants.length - 1] as MediaVariant;
+  return { image_url: mediaStore().publicPath(largest.key), image_variants: variants };
+}
+
 /** Uploads the sweep reads at a time. */
 export const SWEEP_BATCH = 50;
 

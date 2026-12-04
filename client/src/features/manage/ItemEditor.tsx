@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ImagePlus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { VALIDATION } from '../config/fallbacks';
-import { FoodPhoto } from '../../components/FoodPhoto';
 import { IconButton } from '../../components/IconButton';
 import { Input, Textarea } from '../../components/Input';
 import { cn } from '../../lib/cn';
@@ -12,7 +11,8 @@ import { useBackToClose } from '../../lib/useBackToClose';
 import { ApiError } from '../../services/api';
 import type { MenuItemInput } from '../../services/manageMenu';
 import type { Diet, ManagedMenuItem, ModifierGroup } from '../../types/api';
-import { usePhotoUpload, type PhotoUploadStatus } from './usePhotoUpload';
+import { PhotoField } from './PhotoField';
+import { usePhotoField } from './usePhotoField';
 import { useLeaveWarning } from '../../lib/useLeaveWarning';
 
 interface ItemEditorProps {
@@ -47,14 +47,6 @@ const parsePrice = (text: string): number | null =>
 /** The extra minutes: a whole number 0-prepOffsetMax, or null so the form says so before the round-trip. */
 const parseOffset = (text: string): number | null =>
   /^\d+$/.test(text.trim()) && Number(text) <= prepOffsetMax ? Number(text) : null;
-
-const PHOTO_STEPS: Partial<Record<PhotoUploadStatus, string>> = {
-  preparing: 'Preparing the photo…',
-  sending: 'Sending the photo…',
-  processing: 'Making it ready for the menu…',
-  ready: 'New photo ready. Save to use it.',
-};
-const PHOTO_BUSY: PhotoUploadStatus[] = ['preparing', 'sending', 'processing'];
 
 /**
  * The item form: a bottom sheet on phones, a side panel from `md` (the ItemDetailSheet pattern). Field errors come
@@ -94,21 +86,12 @@ export function ItemEditor({
     setSyncedKey(groupKey);
     if (!groupsTouched) setChosenGroups(groupIds);
   }
-  const photo = usePhotoUpload(storeId);
-  const photoBusy = PHOTO_BUSY.includes(photo.status);
-  // The item's photo was taken off (saved as imageUploadId: null).
-  const [photoRemoved, setPhotoRemoved] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
-  // What a save would keep: the new photo once it is going up or ready; otherwise the item's own, unless removed. A
-  // failed upload shows what stays (its error says why).
-  const newPhoto = photoBusy || photo.status === 'ready';
-  const shownPhoto = newPhoto ? photo.preview : photoRemoved ? null : (item?.imageUrl ?? null);
+  const field = usePhotoField(storeId, item?.imageUrl ?? null);
   // What was there when the editor opened: anything else is an edit a reload would lose.
   const [opened] = useState(form);
   useLeaveWarning(
     groupsTouched ||
-      newPhoto ||
-      photoRemoved ||
+      field.dirty ||
       (Object.keys(form) as (keyof typeof form)[]).some((key) => form[key] !== opened[key]),
   );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -166,11 +149,7 @@ export function ItemEditor({
           diet: form.diet,
           isPopular: form.isPopular,
           prepOffsetMinutes,
-          ...(photo.uploadId
-            ? { imageUploadId: photo.uploadId }
-            : photoRemoved
-              ? { imageUploadId: null }
-              : {}),
+          ...(field.imageUploadId === undefined ? {} : { imageUploadId: field.imageUploadId }),
         },
         orderedGroups,
       );
@@ -208,82 +187,7 @@ export function ItemEditor({
           <IconButton label="Close" icon={<X className="h-5 w-5" />} onClick={onClose} />
         </div>
         <form onSubmit={submit} className="mt-3 space-y-3" noValidate>
-          <fieldset>
-            <legend className="mb-1.5 text-sm font-semibold text-ink">Photo</legend>
-            <div className="flex items-start gap-3">
-              <FoodPhoto
-                src={shownPhoto}
-                srcSet={newPhoto ? null : item?.imageSrcSet}
-                alt=""
-                className="h-24 w-24 shrink-0 rounded-control"
-                sizes="96px"
-              />
-              <div className="min-w-0 flex-1 space-y-2">
-                <p aria-live="polite" className="text-caption text-muted">
-                  {photo.status === 'failed' ? null : PHOTO_STEPS[photo.status]}
-                </p>
-                {photo.error && (
-                  <p role="alert" className="text-caption font-medium text-brand-700">
-                    {photo.error}
-                  </p>
-                )}
-                <input
-                  ref={fileInput}
-                  type="file"
-                  accept="image/*"
-                  className="sr-only"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  onChange={(e) => {
-                    const chosen = e.target.files?.[0];
-                    e.target.value = '';
-                    if (!chosen) return;
-                    void photo.upload(chosen);
-                  }}
-                />
-                <div className="flex flex-wrap gap-2">
-                  {photoBusy ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={photo.cancel}
-                    >
-                      Cancel upload
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => fileInput.current?.click()}
-                    >
-                      <ImagePlus className="h-4 w-4" aria-hidden />
-                      {shownPhoto ? 'Change photo' : 'Add photo'}
-                    </Button>
-                  )}
-                  {photo.status === 'failed' && (
-                    <Button type="button" variant="tint" disabled={busy} onClick={photo.retry}>
-                      Try again
-                    </Button>
-                  )}
-                  {!photoBusy && shownPhoto && (
-                    <Button
-                      type="button"
-                      variant="ghost-danger"
-                      disabled={busy}
-                      onClick={() => {
-                        photo.cancel();
-                        setPhotoRemoved(Boolean(item?.imageUrl));
-                      }}
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </fieldset>
+          <PhotoField field={field} srcSet={item?.imageSrcSet} disabled={busy} />
           <Input
             label="Name"
             value={form.name}
@@ -389,7 +293,7 @@ export function ItemEditor({
               {formError}
             </p>
           )}
-          <Button type="submit" size="lg" fullWidth loading={busy} disabled={photoBusy}>
+          <Button type="submit" size="lg" fullWidth loading={busy} disabled={field.uploading}>
             {item ? 'Save changes' : 'Add item'}
           </Button>
         </form>

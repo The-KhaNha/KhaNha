@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, UserRound } from 'lucide-react';
+import { Banknote, Camera, UserRound } from 'lucide-react';
 import type { CollectInput, Order } from '../../types/api';
 import { Button } from '../../components/Button';
+import { Price } from '../../components/Price';
 import { Input } from '../../components/Input';
 import { ApiError } from '../../services/api';
 import { collectOrder, verifyPickup } from '../../services/orders';
@@ -10,6 +11,7 @@ import { cn } from '../../lib/cn';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { orderLineOptions } from '../menu/modifierRules';
+import { paysAtCounter } from './orderStatus';
 import { cleanCodeInput, codeFromScan, isCompleteCode, pickupHeadline } from './pickupRules';
 import { useQrScanner } from './useQrScanner';
 
@@ -189,6 +191,12 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
                 </li>
               ))}
             </ul>
+            {paysAtCounter(target) && (
+              <p className="mt-3 flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-lead font-extrabold text-brand-700">
+                <Banknote className="h-5 w-5 shrink-0" aria-hidden />
+                Collect <Price value={target.total} />
+              </p>
+            )}
             {manual && (
               <p className="mt-3 text-caption text-muted">
                 {manualOnly ?? 'Only confirm once you have checked their name and token.'}

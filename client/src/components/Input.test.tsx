@@ -55,3 +55,22 @@ describe('Input hint', () => {
     expect(screen.getByLabelText('Phone')).toHaveClass('border-brand-600');
   });
 });
+
+describe('Input browser autofill', () => {
+  // Chrome offered "Date fields mapped as java.sql…", saved on another site, in the menu search and the category field.
+  it("turns the browser's saved entries off for a search box and a field with its own suggestions", () => {
+    render(
+      <>
+        <Input label="Search" type="search" autoComplete={undefined} />
+        <Input label="Category" list="cats" />
+        <Input label="Name" />
+        <Input label="Email" type="email" autoComplete="email" />
+      </>,
+    );
+    expect(screen.getByLabelText('Search')).toHaveAttribute('autocomplete', 'off');
+    expect(screen.getByLabelText('Category')).toHaveAttribute('autocomplete', 'off');
+    // Everything else keeps what the page asks for: sign-in and checkout rely on autofill.
+    expect(screen.getByLabelText('Name')).not.toHaveAttribute('autocomplete');
+    expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'email');
+  });
+});

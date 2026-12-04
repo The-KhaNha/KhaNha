@@ -2,6 +2,11 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.9.0 — 2026-12-04
+
+- Customers pay at the counter, and the app now says so: checkout reads Place order instead of Pay, the success and order pages say to pay at pickup instead of Paid, and staff see To collect on the card and Collect ₹N when they check a pickup code. The duplicate-order message no longer says Pay again.
+- Staff and admin hosts get their own chrome (no cart, Profile button, staff tabs with Orders and Manage), /staff home as store tiles, a history-aware back arrow, store photos, a custom dropdown and hours editor, the board's sound switch remembered per device, and random three-digit pickup tokens with the QR check switched off.
+
 ## 0.8.1 — 2026-12-03
 
 - No code change: a redeploy of 0.8.0, so the production host reloads its app secret (the Web Push keys and the pickup-code secret added after 0.8.0 shipped).

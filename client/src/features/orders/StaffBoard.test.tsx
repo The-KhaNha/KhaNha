@@ -277,6 +277,7 @@ describe('useOrderAlert', () => {
   }
   afterEach(() => {
     vi.unstubAllGlobals();
+    localStorage.clear();
     tones.mockClear();
     closed.mockClear();
   });
@@ -288,6 +289,26 @@ describe('useOrderAlert', () => {
     expect(closed).not.toHaveBeenCalled();
     unmount();
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers the switch on this device and starts the audio on the first tap after a reload', () => {
+    vi.stubGlobal('AudioContext', FakeAudio);
+    const first = renderHook(() => useOrderAlert([order(1)]));
+    act(() => first.result.current.toggle(true));
+    first.unmount();
+    const { result, rerender } = renderHook(({ orders }) => useOrderAlert(orders), {
+      initialProps: { orders: [order(1)] as Order[] | null },
+    });
+    expect(result.current.on).toBe(true);
+    rerender({ orders: [order(1), order(2)] }); // no gesture yet: no sound
+    expect(tones).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(new Event('pointerdown'));
+    });
+    rerender({ orders: [order(1), order(2), order(3)] });
+    expect(tones).toHaveBeenCalledTimes(2);
+    act(() => result.current.toggle(false));
+    expect(localStorage.getItem('fp_board_sound')).toBeNull();
   });
 
   it('plays only for a new PLACED order, once, and never before the switch is on or for the first load', () => {

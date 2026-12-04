@@ -189,6 +189,18 @@ describe('the nightly sweep', () => {
     for (const key of upload.keys) expect(await exists(key)).toBe(true);
   });
 
+  it("a store's photo keeps its variants and its row", async () => {
+    const upload = await processedUpload();
+    const res = await api()
+      .patch(`/api/stores/${storeId}/profile`)
+      .set(auth())
+      .send({ imageUploadId: upload.id });
+    expect(res.status).toBe(200);
+    await sweepMedia(at(25), { log });
+    expect(await rowExists(upload.id)).toBe(true);
+    for (const key of upload.keys) expect(await exists(key)).toBe(true);
+  });
+
   it('a variant an old order still shows survives, after the item lost its photo', async () => {
     const upload = await processedUpload();
     const item = (await createItem({ imageUploadId: upload.id })).body.item;

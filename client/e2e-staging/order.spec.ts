@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 // One real order on staging after its deploy (playwright.staging.config.ts): sign in as the seeded customer, open the
-// first store, add its first available item, pay, and land on the order. It reaches the real API, database and
+// first store, add its first available item, place the order (paid at the counter), and land on it. It reaches the real API, database and
 // worker, which the image and public smokes (scripts/ci/image-smoke.sh, deploy-smoke.sh) do not.
 const email = process.env.SMOKE_EMAIL;
 const password = process.env.SMOKE_PASSWORD;
@@ -37,7 +37,7 @@ test('a customer places an order on a phone', async ({ page }) => {
   await expect(page).toHaveURL(/\/checkout/);
   const phone = page.getByLabel('Phone', { exact: true });
   if ((await phone.inputValue()) === '') await phone.fill('98765 43210');
-  await page.getByRole('button', { name: /^Pay ₹/ }).click();
+  await page.getByRole('button', { name: /^Place order · ₹/ }).click();
 
   await expect(page).toHaveURL(/\/orders\/[^/]+/, { timeout: 30_000 });
 });

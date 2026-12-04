@@ -34,8 +34,9 @@ export const createOrder: BodyHandler<CreateOrderInput> = async (req, res) => {
 
 export const listOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
   const orders = await orderService.listOrders(currentUser(req), req.query.status);
-  // The caller's own orders: a ready one carries its pickup code.
-  res.json({ orders: orders.map((order) => toOrderDto(order, true)) });
+  // The caller's own orders: a ready one carries its pickup code where its store checks codes.
+  const checked = await pickupService.pickupCodeStores(orders.map((o) => o.store_id));
+  res.json({ orders: orders.map((order) => toOrderDto(order, checked.has(order.store_id))) });
 };
 
 /** GET /api/stores/:storeId/orders, after requireStore('orders.view'). */
@@ -50,7 +51,8 @@ export const getOrder: RequestHandler<OrderParams> = async (req, res) => {
     currentUser(req),
     req.params.id,
   );
-  res.json({ order: toOrderDetailDto(order, timeline, forOwner) });
+  const showCode = forOwner && (await pickupService.pickupCodeStores([order.store_id])).size > 0;
+  res.json({ order: toOrderDetailDto(order, timeline, forOwner, showCode) });
 };
 
 /** GET /api/stores/:storeId/orders/:orderId, after requireStore('orders.view'): the detail sheet (P6.4). */

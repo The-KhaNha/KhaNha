@@ -4,6 +4,26 @@ import { newPlacedOrders } from './staffBoardRules';
 
 type AudioContextCtor = typeof AudioContext;
 
+// A device preference (no personal data), kept through sign-out. Storage may be blocked: the switch then just starts off.
+const SOUND_KEY = 'fp_board_sound';
+
+function savedOn(): boolean {
+  try {
+    return localStorage.getItem(SOUND_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveOn(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(SOUND_KEY, '1');
+    else localStorage.removeItem(SOUND_KEY);
+  } catch {
+    // Nothing to do: the choice is only a convenience.
+  }
+}
+
 function audioContextCtor(): AudioContextCtor | undefined {
   if (typeof window === 'undefined') return undefined;
   return (
@@ -28,12 +48,13 @@ function playChime(ctx: AudioContext): void {
 }
 
 /**
- * The board's sound switch: a chime and a buzz when an order is PLACED that the previous poll did not hold. Off until
- * the tap that turns it on, which also creates the AudioContext (a browser lets sound start only from a tap). The
- * switch lives in memory: it is off again after a reload, so nothing new is stored on the device.
+ * The board's sound switch: a chime and a buzz when an order is PLACED that the previous poll did not hold. The choice is
+ * remembered on this device (`fp_board_sound`). A browser lets sound start only from a gesture: the tap that turns the
+ * switch on creates the AudioContext, and when the saved choice is on after a reload the first tap or key press anywhere
+ * does (until then the switch shows on but the chime is silent).
  */
 export function useOrderAlert(orders: Order[] | null) {
-  const [on, setOn] = useState(false);
+  const [on, setOn] = useState(() => audioContextCtor() !== undefined && savedOn());
   const ctx = useRef<AudioContext | null>(null);
   // The ids the previous poll held; null until the first load, whose orders are never "new".
   const known = useRef<ReadonlySet<string> | null>(null);
@@ -68,14 +89,32 @@ export function useOrderAlert(orders: Order[] | null) {
     [],
   );
 
-  const toggle = useCallback((next: boolean) => {
-    if (next) {
-      const Ctor = audioContextCtor();
-      if (Ctor && !ctx.current) ctx.current = new Ctor();
-      void ctx.current?.resume();
-    }
-    setOn(next);
+  const start = useCallback(() => {
+    const Ctor = audioContextCtor();
+    if (Ctor && !ctx.current) ctx.current = new Ctor();
+    void ctx.current?.resume();
   }, []);
+
+  // Restored on after a reload: no gesture yet, so the first one anywhere starts the audio.
+  useEffect(() => {
+    if (!on || ctx.current) return;
+    const events = ['pointerdown', 'keydown'] as const;
+    const go = () => {
+      events.forEach((e) => window.removeEventListener(e, go));
+      start();
+    };
+    events.forEach((e) => window.addEventListener(e, go));
+    return () => events.forEach((e) => window.removeEventListener(e, go));
+  }, [on, start]);
+
+  const toggle = useCallback(
+    (next: boolean) => {
+      if (next) start();
+      saveOn(next);
+      setOn(next);
+    },
+    [start],
+  );
 
   return { on, toggle, supported: audioContextCtor() !== undefined };
 }

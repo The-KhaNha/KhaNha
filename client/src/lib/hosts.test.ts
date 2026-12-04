@@ -1,6 +1,13 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
-import { homeOnHost, hostRedirect, hrefFor, sectionOfPath } from './hosts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  absoluteHref,
+  currentSection,
+  homeOnHost,
+  hostRedirect,
+  hrefFor,
+  sectionOfPath,
+} from './hosts';
 
 const hosts = { customer: 'khanha.in', staff: 'staff.khanha.in', admin: 'admin.khanha.in' };
 const at = (host: string, pathname: string, search = '', hash = '') => ({
@@ -26,6 +33,7 @@ describe('sectionOfPath', () => {
     ['/login', null],
     ['/register', null],
     ['/profile', null],
+    ['/notifications', null],
   ])('%s is %s', (path, section) => {
     expect(sectionOfPath(path)).toBe(section);
   });
@@ -102,11 +110,59 @@ describe('hrefFor', () => {
   });
 });
 
+describe('absoluteHref', () => {
+  it('puts an invite link on the host that serves it, whichever host built it', () => {
+    expect(absoluteHref('/join/owner', at('admin.khanha.in', '/admin'), hosts)).toBe(
+      'https://staff.khanha.in/join/owner',
+    );
+    expect(absoluteHref('/join', at('staff.khanha.in', '/staff/cafe/manage/team'), hosts)).toBe(
+      'https://staff.khanha.in/join',
+    );
+  });
+
+  it('stays on this origin while the hosts are unset', () => {
+    expect(absoluteHref('/join/owner', { host: 'localhost:5173', protocol: 'http:' }, {})).toBe(
+      'http://localhost:5173/join/owner',
+    );
+  });
+});
+
 describe('homeOnHost', () => {
   it("keeps a sign-in on this host's section", () => {
     expect(homeOnHost('/admin', 'khanha.in', hosts)).toBe('/');
     expect(homeOnHost('/staff/x', 'staff.khanha.in', hosts)).toBe('/staff/x');
     expect(homeOnHost('/', 'staff.khanha.in', hosts)).toBe('/staff');
     expect(homeOnHost('/admin', 'localhost', {})).toBe('/admin');
+  });
+});
+
+describe('currentSection', () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
+  afterEach(() => store.clear());
+
+  it("is the host's section in host mode, even on a shared path", () => {
+    expect(currentSection('/profile', { host: 'staff.khanha.in' }, hosts)).toBe('staff');
+    expect(currentSection('/profile', { host: 'admin.khanha.in' }, hosts)).toBe('admin');
+    expect(currentSection('/profile', { host: 'khanha.in' }, hosts)).toBe('customer');
+  });
+
+  it("is the path's section in path mode", () => {
+    expect(currentSection('/staff/cafe', { host: 'localhost' }, {})).toBe('staff');
+    expect(currentSection('/admin', { host: 'localhost' }, {})).toBe('admin');
+    expect(currentSection('/orders', { host: 'localhost' }, {})).toBe('customer');
+  });
+
+  it('gives a shared path the last section visited in this tab, customer by default', () => {
+    expect(currentSection('/profile', { host: 'localhost' }, {})).toBe('customer');
+    currentSection('/staff', { host: 'localhost' }, {});
+    expect(currentSection('/profile', { host: 'localhost' }, {})).toBe('staff');
+    expect(currentSection('/notifications', { host: 'localhost' }, {})).toBe('staff');
+    currentSection('/', { host: 'localhost' }, {});
+    expect(currentSection('/profile', { host: 'localhost' }, {})).toBe('customer');
   });
 });

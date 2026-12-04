@@ -2,7 +2,11 @@ import { matchPath } from 'react-router-dom';
 import type { TopBarTone } from './components/TopBar';
 import { APP_TITLE } from './config/app';
 
-/** Which chrome (top bar, bottom nav, cart) each route gets, and its title. Read by App's shell. */
+/**
+ * Which chrome (top bar, bottom nav, cart) each route gets, and its title. Read by App's shell. The section (customer,
+ * staff, admin: lib/hosts.ts `currentSection`) then decides what the nav holds and whether the cart shows: `bottomNav`
+ * here means "this page has the section's tabs" (the admin section has none).
+ */
 interface ShellConfig {
   /** The page's name: the tab title and what a screen reader hears on arrival. Required, so no route ships untitled. */
   title: string;
@@ -115,7 +119,7 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       title: 'Manage store',
       topBar: { title: 'Manage', backTo: '/profile' },
       cartButton: false,
-      bottomNav: false,
+      bottomNav: true,
     },
   },
   { pattern: '/login', config: { ...fullScreen, title: 'Sign in' } },
@@ -132,7 +136,7 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       title: 'Your stores',
       topBar: { title: 'Your stores', backTo: '/profile' },
       cartButton: false,
-      bottomNav: false,
+      bottomNav: true,
     },
   },
   { pattern: '/staff/:storeSlug', config: { ...fullScreen, title: 'Staff board' } },

@@ -4,6 +4,7 @@ import {
   STAFF_FILTERS,
   STATUS_META,
   amountLabel,
+  paysAtCounter,
   isActive,
   isLate,
   isTerminal,
@@ -130,10 +131,14 @@ describe('matchesFilter', () => {
 
 function order(
   overrides: Partial<Order> = {},
-): Pick<Order, 'status' | 'paymentStatus' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'> {
+): Pick<
+  Order,
+  'status' | 'paymentStatus' | 'payment' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'
+> {
   return {
     status: 'PLACED',
     paymentStatus: 'PAID',
+    payment: null,
     estimatedReadyAt: '2026-09-26T10:15:00.000Z',
     updatedAt: '2026-09-26T10:05:00.000Z',
     createdAt: '2026-09-26T10:00:00.000Z',
@@ -141,17 +146,47 @@ function order(
   };
 }
 
+const online = { payment: { state: 'PAID', provider: 'fake' } } as const;
+
 describe('amountLabel', () => {
-  it('"Total paid" when paid and not cancelled', () => {
-    expect(amountLabel(order({ status: 'READY', paymentStatus: 'PAID' }))).toBe('Total paid');
+  it('"Total paid" when paid online and not cancelled', () => {
+    expect(amountLabel(order({ status: 'READY', paymentStatus: 'PAID', ...online }))).toBe(
+      'Total paid',
+    );
   });
 
   it('"Total" when cancelled, even if paid', () => {
-    expect(amountLabel(order({ status: 'CANCELLED', paymentStatus: 'PAID' }))).toBe('Total');
+    expect(amountLabel(order({ status: 'CANCELLED', paymentStatus: 'PAID', ...online }))).toBe(
+      'Total',
+    );
   });
 
   it('"Total" when not paid', () => {
-    expect(amountLabel(order({ status: 'PLACED', paymentStatus: 'PENDING' }))).toBe('Total');
+    expect(amountLabel(order({ status: 'PLACED', paymentStatus: 'PENDING', ...online }))).toBe(
+      'Total',
+    );
+  });
+
+  // Production takes no money online: the server marks every order PAID, and the customer pays at the counter.
+  it('"To pay at pickup" for an open order with no online payment, whatever paymentStatus says', () => {
+    for (const status of ['PLACED', 'PREPARING', 'READY'] as const)
+      expect(amountLabel(order({ status, paymentStatus: 'PAID', payment: null }))).toBe(
+        'To pay at pickup',
+      );
+  });
+
+  it('"Total" for a counter order once collected or cancelled, never "Total paid"', () => {
+    for (const status of ['COLLECTED', 'CANCELLED'] as const)
+      expect(amountLabel(order({ status, paymentStatus: 'PAID', payment: null }))).toBe('Total');
+  });
+});
+
+describe('paysAtCounter', () => {
+  it('is true only for an open, listed order with no online payment', () => {
+    expect(paysAtCounter({ status: 'READY', payment: null })).toBe(true);
+    expect(paysAtCounter({ status: 'READY', ...online })).toBe(false);
+    expect(paysAtCounter({ status: 'COLLECTED', payment: null })).toBe(false);
+    expect(paysAtCounter({ status: 'PENDING_PAYMENT', payment: null })).toBe(false);
   });
 });
 

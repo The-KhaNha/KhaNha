@@ -16,6 +16,8 @@ export interface StoreProfileInput {
   area?: string | null;
   addressLine?: string | null;
   contactPhone?: string | null;
+  /** A processed upload of this store; null removes the photo, absent keeps it. */
+  imageUploadId?: string | null;
 }
 
 export const fetchMyBrands = async () =>

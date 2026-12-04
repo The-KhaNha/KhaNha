@@ -282,3 +282,9 @@ test('deploy-staging keeps its rules', () => {
   assert.ok(!grantsIdToken(browser), 'the browser smoke mints no cloud token');
   assert.doesNotMatch(browser, /secrets\.SUPABASE_/, 'the browser smoke holds no Supabase secret');
 });
+
+test("ci's Chromium install skips apt (the runner image has its libraries)", () => {
+  const text = readFileSync(new URL('ci.yml', dir), 'utf8');
+  assert.match(text, /^ {6}- run: pnpm exec playwright install chromium$/m);
+  assert.doesNotMatch(text, /playwright install --with-deps/);
+});

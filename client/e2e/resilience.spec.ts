@@ -103,10 +103,10 @@ test('a failed sign-in chunk: Reload, then Pay goes through', async ({ page, bro
   await page.goto('/checkout');
   // The checkout's quote (P6.1) is the first signed-in call, so it meets the broken chunk before Pay can be tapped.
   await expect(page.getByText(/Reload the page to continue/)).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Pay / })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Place order · / })).toBeDisabled();
   broken = false;
   await page.getByRole('button', { name: 'Reload' }).click();
-  await page.getByRole('button', { name: /^Pay / }).click();
+  await page.getByRole('button', { name: /^Place order · / }).click();
   await expect(page.getByText('Reached.')).toBeVisible();
   expect(posted).toBe(1);
 });

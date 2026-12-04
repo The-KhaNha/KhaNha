@@ -67,6 +67,19 @@ function renderAt(
 }
 
 describe('OrderSuccessPage', () => {
+  // No money is taken online: an order with no online payment is paid at the counter, never "Paid" here.
+  it('says the total is to pay at pickup for an order with no online payment', () => {
+    renderAt(placed, null);
+    expect(screen.getByText(/to pay at pickup/)).toBeInTheDocument();
+    expect(screen.queryByText(/\bPaid\b/)).not.toBeInTheDocument();
+  });
+
+  it('says Paid for an order paid online', () => {
+    renderAt({ ...placed, payment: { state: 'PAID', provider: 'fake' } }, null);
+    expect(screen.getByText(/\bPaid\b/)).toBeInTheDocument();
+    expect(screen.queryByText(/to pay at pickup/)).not.toBeInTheDocument();
+  });
+
   it('celebrates a loaded order', () => {
     renderAt(placed, null);
     expect(screen.getByRole('heading', { name: 'Order placed!' })).toBeInTheDocument();

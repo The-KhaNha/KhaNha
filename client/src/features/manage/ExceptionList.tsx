@@ -6,7 +6,8 @@ import { Input } from '../../components/Input';
 import type { NewException } from '../../services/stores';
 import type { ScheduleException } from '../../types/api';
 import { useLeaveWarning } from '../../lib/useLeaveWarning';
-import { PRESETS, localToday, presetDraft, timeInputClass } from './hoursRules';
+import { TimeSelect } from './TimeSelect';
+import { PRESETS, localToday, presetDraft } from './hoursRules';
 
 const range = (e: ScheduleException) =>
   e.startsOn === e.endsOn ? e.startsOn : `${e.startsOn} to ${e.endsOn}`;
@@ -125,26 +126,20 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
           </div>
           {draft.kind === 'SPECIAL_HOURS' && (
             <div className="flex items-center gap-2">
-              <input
-                type="time"
-                aria-label="Special hours open"
-                className={timeInputClass}
+              <TimeSelect
+                label="Special hours open"
                 value={draft.opensAt ?? ''}
                 disabled={busy}
-                required
-                onChange={(e) => patch({ opensAt: e.target.value })}
+                onChange={(opensAt) => patch({ opensAt })}
               />
               <span className="text-muted" aria-hidden>
                 to
               </span>
-              <input
-                type="time"
-                aria-label="Special hours close"
-                className={timeInputClass}
+              <TimeSelect
+                label="Special hours close"
                 value={draft.closesAt ?? ''}
                 disabled={busy}
-                required
-                onChange={(e) => patch({ closesAt: e.target.value })}
+                onChange={(closesAt) => patch({ closesAt })}
               />
             </div>
           )}

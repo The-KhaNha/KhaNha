@@ -13,6 +13,8 @@ import { ApiError } from '../../services/api';
 import { createBrand, createOwnerInvite, revokeOwnerInvite } from '../../services/admin';
 import type { AdminBrand } from '../../types/api';
 import { validateEmail } from '../auth/validation';
+import { absoluteHref } from '../../lib/hosts';
+import { runtimeEnv } from '../../lib/runtimeEnv';
 import { useNow } from '../../lib/useNow';
 import { useAdminBrands } from './useAdminBrands';
 
@@ -20,8 +22,9 @@ type Link = { email: string; url: string };
 type Pending = { brandId: string; inviteId: string; email: string } | null;
 
 const message = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong.');
-// The owner link is built here, the same way ManageTeam builds the team link.
-const ownerLink = (token: string) => `${window.location.origin}/join/owner#${token}`;
+// On the staff host, where /join/owner lives, though this page is on admin. (absoluteHref); ManageTeam does the same.
+const ownerLink = (token: string) =>
+  `${absoluteHref('/join/owner', window.location, runtimeEnv.hosts)}#${token}`;
 
 /** The Restaurants section of `/admin`: make a restaurant, share its owner's invite link, see who owns what. */
 export function Restaurants() {

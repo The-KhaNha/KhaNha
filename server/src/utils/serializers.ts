@@ -345,8 +345,9 @@ function toOrderItemDto(item: OrderItemRow): OrderItemDto {
 }
 
 /**
- * `forOwner`: the caller placed this order, so a READY (or EXPIRED) order carries its pickup code (P6.2). Off by
- * default: a staff payload never carries the code, which proves the order is the customer's.
+ * `forOwner`: the caller placed this order at a store that checks pickup codes (`pickup_qr`), so a READY (or EXPIRED)
+ * order carries its pickup code (P6.2). Off by default: a staff payload never carries the code, which proves the order
+ * is the customer's.
  */
 export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto {
   return {
@@ -395,6 +396,8 @@ export function toOrderDetailDto(
   order: OrderWithDetails,
   timeline: OrderTimeline,
   forOwner: boolean,
+  /** The owner at a store that checks pickup codes: the pickup code rides along (toOrderDto). */
+  showCode = forOwner,
 ): OrderDetailDto {
   const by = (actor: Json): string => {
     const id = actorUserId(actor);
@@ -403,7 +406,7 @@ export function toOrderDetailDto(
     return forOwner ? 'store' : (timeline.memberNames.get(id) ?? 'staff');
   };
   return {
-    ...toOrderDto(order, forOwner),
+    ...toOrderDto(order, showCode),
     timeline: timeline.events.map((event) => ({
       type: event.type.slice('order.'.length) as OrderTimelineEntryDto['type'],
       at: toIso(event.occurred_at),

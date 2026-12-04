@@ -2,6 +2,13 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.7.0 — 2026-12-04
+
+- Customers pay at the counter, and the app now says so: checkout reads Place order instead of Pay, the success and order pages say to pay at pickup instead of Paid, and staff see To collect on the card and Collect ₹N when they check a pickup code. The duplicate-order message no longer says Pay again.
+- Invite links open on the right host: an owner link made on the admin site now points at the staff site, where the owner signs in, instead of opening on the admin site and redirecting.
+- Staff and admin hosts get their own chrome (no cart, Profile button, staff tabs with Orders and Manage), /staff home as store tiles, a history-aware back arrow, store photos, a custom dropdown and hours editor, the board's sound switch remembered per device, and random three-digit pickup tokens with the QR check switched off.
+- Smaller staff board cards (status beside the token, action and Cancel on one row); no browser autofill in search and category fields; a pointer cursor on every button.
+
 ## 0.6.1 — 2026-12-03
 
 - The admin host no longer loads a blank page for an account that is not an admin: it shows Page not found instead of bouncing between /admin and /.

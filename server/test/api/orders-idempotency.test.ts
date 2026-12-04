@@ -138,7 +138,7 @@ describe('idempotencyKey', () => {
     expect(changed.status).toBe(409);
     expect(changed.body.error).toEqual({
       code: 'IDEMPOTENCY_KEY_REUSED',
-      message: `Your earlier order #${first.body.order.orderNumber} already went through. Pay again to order what is in your cart now.`,
+      message: `Your earlier order #${first.body.order.orderNumber} already went through. Place the order again to get what is in your cart now.`,
       details: { orderId: first.body.order.id, orderNumber: first.body.order.orderNumber },
     });
     expect(await stockOf(item.id)).toBe((before ?? 0) - 1);

@@ -1,33 +1,57 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { ChevronRight, Plus, Store as StoreIcon } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Plus, ReceiptText, Settings, Store as StoreIcon } from 'lucide-react';
 import { Button, ButtonLink } from '../components/Button';
 import { Card } from '../components/Card';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
+import { cn } from '../lib/cn';
 import { Skeleton } from '../components/Skeleton';
 import { OpenBranch } from '../features/manage/OpenBranch';
-import { shellTabs, storeHref, type PickerEntry } from '../features/manage/manageRules';
+import {
+  manageHome,
+  shellTabs,
+  storeHref,
+  type PickerEntry,
+  type ShellTab,
+} from '../features/manage/manageRules';
 import { useStoreEntries } from '../features/manage/useStoreEntries';
 import type { User } from '../types/api';
 
-/** Where a row opens: its first tab (the board, or Manage for a template or an admin with no role there). */
-const entryHref = (user: User, e: PickerEntry) =>
-  storeHref(e.slug, shellTabs(user, e)[0] ?? 'board');
+const TILES: Record<ShellTab, { label: string; icon: typeof Settings }> = {
+  board: { label: 'Orders', icon: ReceiptText },
+  manage: { label: 'Manage', icon: Settings },
+};
 
+/** A store as a card: its name and role, then one big tile per page the account has there (board, Manage). */
 function EntryLink({ entry, user }: { entry: PickerEntry; user: User }) {
+  const tabs = shellTabs(user, entry);
   return (
-    <Card padding="none">
-      <Link
-        to={entryHref(user, entry)}
-        className="flex min-h-14 items-center justify-between gap-3 rounded-card px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-      >
-        <span className="min-w-0">
-          <span className="block truncate font-semibold">{entry.name}</span>
-          {entry.note && <span className="block text-caption text-muted">{entry.note}</span>}
-        </span>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
-      </Link>
+    <Card padding="md">
+      <h3 className="truncate font-semibold">{entry.name}</h3>
+      {entry.note && <p className="text-caption text-muted">{entry.note}</p>}
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        {tabs.map((tab) => {
+          const { label, icon: Icon } = TILES[tab];
+          return (
+            <Link
+              key={tab}
+              to={storeHref(entry.slug, tab, tab === 'manage' ? manageHome(entry.isTemplate) : '')}
+              aria-label={`${label}, ${entry.name}`}
+              className={cn(
+                'flex min-h-24 flex-col items-center justify-center gap-2 rounded-card bg-surface-2 font-semibold transition-[background-color,scale] hover:bg-line/60 active:scale-[0.98]',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                tabs.length === 1 && 'col-span-2',
+              )}
+            >
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-brand-50 text-brand-600">
+                <Icon className="h-5 w-5" aria-hidden />
+              </span>
+              {label}
+            </Link>
+          );
+        })}
+      </div>
     </Card>
   );
 }
@@ -35,11 +59,11 @@ function EntryLink({ entry, user }: { entry: PickerEntry; user: User }) {
 /**
  * `/staff`: one list of every store the account works at, by brand. An owner sees each brand's template first, its
  * branches at every status, and "Open a branch"; a manager or staff member their stores; an admin the public ones.
- * One store and nothing to open: straight to it.
+ * Each store is a card of big tiles, even when there is only one: the Home tab shows this page.
  */
 export function StaffStoresPage() {
   const { user, entries: rows, owner, admin, brands, stores } = useStoreEntries();
-  const { isLoading, error, retry, updatedAt } = stores;
+  const { isLoading, error, retry } = stores;
   const navigate = useNavigate();
   const [opening, setOpening] = useState<string | null>(null);
   const own = new Set(
@@ -47,10 +71,6 @@ export function StaffStoresPage() {
   );
   const others = rows.filter((r) => !own.has(r.id));
   const otherGroups = [...new Set(others.map((r) => r.group))];
-
-  // An admin's list is the public one: only a fresh answer may decide (a saved list must not decide who manages what).
-  if (!owner && rows.length === 1 && (!admin || updatedAt !== null))
-    return <Navigate to={entryHref(user!, rows[0]!)} replace />;
 
   if (
     !user ||

@@ -19,7 +19,8 @@ interface Place {
 
 const SECTION_HOME: Record<Section, string> = { customer: '/', staff: '/staff', admin: '/admin' };
 // Signing in, registering and the profile (with its sign-out) work on every host.
-const SHARED = ['/login', '/register', '/profile'];
+// Notifications too: staff and admin reach them from their profile, and the customer host must not claim them.
+const SHARED = ['/login', '/register', '/profile', '/notifications'];
 
 const under = (pathname: string, prefix: string) =>
   pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -38,6 +39,58 @@ export function sectionOfPath(path: string): Section | null {
 
 const configured = (hosts: Hosts): hosts is Required<Hosts> =>
   Boolean(hosts.customer && hosts.staff && hosts.admin);
+
+/** A section's home path: where a link meant for "home" goes without leaving the section's host. */
+export const sectionHome = (section: Section): string => SECTION_HOME[section];
+
+const SECTION_KEY = 'fp_section';
+/** The store this tab last opened in the staff shell (the staff Orders tab, components/BottomNav). */
+export const LAST_STORE_KEY = 'fp_last_store';
+
+/** Remembers the store this tab opened, for the staff Orders tab. The board hides the nav, so it calls this itself. */
+export function rememberStore(slug: string): void {
+  try {
+    sessionStorage.setItem(LAST_STORE_KEY, slug);
+  } catch {
+    // Storage blocked: the Orders tab falls back to the first store with a board.
+  }
+}
+
+/** Drops what this tab remembers of the shell when a session starts or ends: which stores a person works at is theirs. */
+export function forgetShellMemory(): void {
+  try {
+    sessionStorage.removeItem(SECTION_KEY);
+    sessionStorage.removeItem(LAST_STORE_KEY);
+  } catch {
+    // Storage blocked: nothing was kept.
+  }
+}
+
+/**
+ * The section whose chrome this page wears: the host's when the three hosts are set, else the path's. A shared path
+ * (the profile) takes the last section visited in this tab (sessionStorage), `customer` when there is none, so a staff
+ * member on the profile keeps the staff tabs instead of the customer ones.
+ */
+export function currentSection(
+  pathname: string,
+  place: Pick<Place, 'host'>,
+  hosts: Hosts,
+): Section {
+  const own = sectionOfHost(place.host, hosts) ?? sectionOfPath(pathname);
+  try {
+    if (own) {
+      // Only staff and admin are remembered: customer is the default, and nothing stays behind after a sign-out.
+      if (own === 'customer') sessionStorage.removeItem(SECTION_KEY);
+      else sessionStorage.setItem(SECTION_KEY, own);
+      return own;
+    }
+    const last = sessionStorage.getItem(SECTION_KEY);
+    return last === 'staff' || last === 'admin' ? last : 'customer';
+  } catch {
+    // Storage blocked: the shared path falls back to the customer chrome, never an error.
+    return own ?? 'customer';
+  }
+}
 
 /** Null for a host that is none of the three (CloudFront's own name before go-live): no routing by host there. */
 function sectionOfHost(host: string, hosts: Hosts): Section | null {
@@ -72,6 +125,14 @@ export function hrefFor(path: string, place: Pick<Place, 'host' | 'protocol'>, h
   const wanted = sectionOfPath(path);
   if (here === null || !configured(hosts) || wanted === null || wanted === here) return path;
   return `${place.protocol}//${hosts[wanted]}${path}`;
+}
+
+/**
+ * `hrefFor` as an absolute URL, for a link that leaves the app (an invite shared in a chat): on the host that serves
+ * the path, whichever host built it. An owner link made on `admin.` otherwise opened there and had to redirect.
+ */
+export function absoluteHref(path: string, place: Pick<Place, 'host' | 'protocol'>, hosts: Hosts) {
+  return new URL(hrefFor(path, place, hosts), `${place.protocol}//${place.host}`).href;
 }
 
 /** After sign-in: `target` when this host serves it, else this host's own home (a sign-in here is for here). */

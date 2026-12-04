@@ -81,7 +81,7 @@ describe('ItemEditor photo', () => {
 
     setPhoto({ status: 'processing', preview: 'blob:preview' });
     again();
-    expect(screen.getByText('Making it ready for the menu…')).toBeInTheDocument();
+    expect(screen.getByText('Making it ready…')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
 
     setPhoto({ status: 'ready', preview: '/media/new-900.webp', uploadId: 'u1' });

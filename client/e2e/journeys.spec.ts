@@ -56,7 +56,7 @@ test('a customer pays and lands on the order, with an empty cart and the body th
     page.waitForRequest(
       (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/orders',
     ),
-    page.getByRole('button', { name: /^Pay ₹240/ }).click(),
+    page.getByRole('button', { name: /^Place order · ₹240/ }).click(),
   ]);
 
   expect(request.postDataJSON()).toMatchObject({
