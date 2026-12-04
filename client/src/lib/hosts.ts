@@ -127,6 +127,14 @@ export function hrefFor(path: string, place: Pick<Place, 'host' | 'protocol'>, h
   return `${place.protocol}//${hosts[wanted]}${path}`;
 }
 
+/**
+ * `hrefFor` as an absolute URL, for a link that leaves the app (an invite shared in a chat): on the host that serves
+ * the path, whichever host built it. An owner link made on `admin.` otherwise opened there and had to redirect.
+ */
+export function absoluteHref(path: string, place: Pick<Place, 'host' | 'protocol'>, hosts: Hosts) {
+  return new URL(hrefFor(path, place, hosts), `${place.protocol}//${place.host}`).href;
+}
+
 /** After sign-in: `target` when this host serves it, else this host's own home (a sign-in here is for here). */
 export function homeOnHost(target: string, host: string, hosts: Hosts): string {
   const here = sectionOfHost(host, hosts);

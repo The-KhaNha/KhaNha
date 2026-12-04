@@ -138,7 +138,7 @@ in [API.md](API.md#get-storesstoreidmembers).
   token. Every refusal is 404 ([API.md](API.md#post-meinvitesaccept)); the role comes from the invite, never from the
   request.
 - The invite table is reachable only through the API ([SCHEMA.md](SCHEMA.md#store_invites)).
-- The shared link is `/join#<token>`. The token is in the URL fragment, which the browser never sends, so nginx, a CDN
+- The shared link is `/join#<token>`, on the staff host in production (`absoluteHref`, `lib/hosts.ts`). The token is in the URL fragment, which the browser never sends, so nginx, a CDN
   and `Referer` never see it. `Join.tsx` reads it, removes it from the address bar with `history.replaceState` before
   anything else, and keeps it in memory only (a reload means opening the link again). Any failure says only that the
   link is no longer valid.
@@ -165,7 +165,7 @@ to either.
   `brands_audit`, the accepter as actor). Every refusal is the same 404: an unknown token, another account's email, an
   expired, revoked or used invite, a brand that has an owner by now (D4: an invite never replaces an owner) and a
   platform `ADMIN` account (D6: an admin never becomes an owner through an invite, so ADMIN keeps no staff powers).
-- The link is `/join/owner#<token>`, which the admin builds from the token. Like `/join`, the token is in the fragment
+- The link is `/join/owner#<token>`, which the admin builds from the token on the staff host (`absoluteHref`), though `/admin` is on `admin.`. Like `/join`, the token is in the fragment
   and `Join.tsx` clears it from the address bar before anything else.
 - Known limitation: sign-up does not verify the email, so whoever holds the link and registers with that address
   becomes the owner (the same as team invites, with bigger stakes). Share the link only with the person invited. A wrong

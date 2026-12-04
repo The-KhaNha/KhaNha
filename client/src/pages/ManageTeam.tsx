@@ -14,6 +14,8 @@ import { canManageManagers, canRemoveMember } from '../features/manage/manageRul
 import { validateEmail } from '../features/auth/validation';
 import { useTeam } from '../features/manage/useManage';
 import { useAuthStore } from '../features/auth/authStore';
+import { absoluteHref } from '../lib/hosts';
+import { runtimeEnv } from '../lib/runtimeEnv';
 import { ApiError } from '../services/api';
 import { createInvite, removeMember, revokeInvite } from '../services/manage';
 import type { StoreRole, StoreSummary, User } from '../types/api';
@@ -47,7 +49,10 @@ export function ManageTeamTab({
     setFormError(null);
     try {
       const { token } = await createInvite(store.id, { email: email.trim(), role });
-      setLink({ email: email.trim(), url: `${window.location.origin}/join#${token}` });
+      setLink({
+        email: email.trim(),
+        url: `${absoluteHref('/join', window.location, runtimeEnv.hosts)}#${token}`,
+      });
       setEmail('');
       reload();
     } catch (err) {

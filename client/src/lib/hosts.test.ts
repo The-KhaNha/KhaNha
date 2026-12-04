@@ -1,6 +1,13 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { currentSection, homeOnHost, hostRedirect, hrefFor, sectionOfPath } from './hosts';
+import {
+  absoluteHref,
+  currentSection,
+  homeOnHost,
+  hostRedirect,
+  hrefFor,
+  sectionOfPath,
+} from './hosts';
 
 const hosts = { customer: 'khanha.in', staff: 'staff.khanha.in', admin: 'admin.khanha.in' };
 const at = (host: string, pathname: string, search = '', hash = '') => ({
@@ -100,6 +107,23 @@ describe('hrefFor', () => {
     expect(hrefFor('/staff', at('staff.khanha.in', '/'), hosts)).toBe('/staff');
     expect(hrefFor('/staff', at('khanha.in', '/'), hosts)).toBe('https://staff.khanha.in/staff');
     expect(hrefFor('/admin', at('khanha.in', '/'), {})).toBe('/admin');
+  });
+});
+
+describe('absoluteHref', () => {
+  it('puts an invite link on the host that serves it, whichever host built it', () => {
+    expect(absoluteHref('/join/owner', at('admin.khanha.in', '/admin'), hosts)).toBe(
+      'https://staff.khanha.in/join/owner',
+    );
+    expect(absoluteHref('/join', at('staff.khanha.in', '/staff/cafe/manage/team'), hosts)).toBe(
+      'https://staff.khanha.in/join',
+    );
+  });
+
+  it('stays on this origin while the hosts are unset', () => {
+    expect(absoluteHref('/join/owner', { host: 'localhost:5173', protocol: 'http:' }, {})).toBe(
+      'http://localhost:5173/join/owner',
+    );
   });
 });
 

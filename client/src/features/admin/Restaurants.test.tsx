@@ -9,6 +9,22 @@ const svc = vi.hoisted(() => ({
   revokeOwnerInvite: vi.fn(),
 }));
 vi.mock('../../services/admin', () => svc);
+// The three production hosts, empty (one origin) unless a test sets them.
+const env = vi.hoisted(() => ({
+  hosts: {} as { customer?: string; staff?: string; admin?: string },
+}));
+vi.mock('../../lib/runtimeEnv', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/runtimeEnv')>();
+  return {
+    ...actual,
+    runtimeEnv: {
+      ...actual.runtimeEnv,
+      get hosts() {
+        return env.hosts;
+      },
+    },
+  };
+});
 const { Restaurants } = await import('./Restaurants');
 const { ApiError } = await import('../../services/api');
 
@@ -31,6 +47,7 @@ function fill(name: string, email: string) {
 }
 
 beforeEach(() => {
+  env.hosts = {};
   vi.resetAllMocks();
   svc.fetchAdminBrands.mockResolvedValue([]);
 });
@@ -84,6 +101,21 @@ describe('Restaurants', () => {
     await waitFor(() => expect(svc.fetchAdminBrands).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByText(url('tok123'))).toBeNull();
+  });
+
+  // /admin is on admin., /join/owner on staff.: a link built from this page's origin opened on admin. and had to
+  // redirect before the owner could sign in.
+  it('builds the owner link on the staff host when this page is on the admin host', async () => {
+    env.hosts = { customer: 'shop.test', staff: 'staff.shop.test', admin: window.location.host };
+    svc.createBrand.mockResolvedValue(brand({}));
+    svc.createOwnerInvite.mockResolvedValue({ invite, token: 'tok789' });
+    render(<Restaurants />);
+    await screen.findByText('No restaurants yet');
+    fill('Chai Point', 'o@x.test');
+    fireEvent.click(screen.getByRole('button', { name: 'Create and get link' }));
+    expect(
+      await screen.findByText(`${window.location.protocol}//staff.shop.test/join/owner#tok789`),
+    ).toBeInTheDocument();
   });
 
   it('keeps the brand when the invite fails and never creates a second one', async () => {
