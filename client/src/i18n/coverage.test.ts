@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { placeholders, rawEnglish, translationCalls } from '../test/i18nScan';
+import hi from './hi';
+
+/*
+ * The staff section is shown in Hindi (lib/i18n.ts). Two failures would go unseen by every other test, because English
+ * stays the default: a string with no Hindi, and a new English string nobody wrapped. This file is what stops both.
+ */
+
+const sources = import.meta.glob(
+  ['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}', '!/src/test/**'],
+  {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  },
+) as Record<string, string>;
+
+/** The Hindi of a text that is the same word in both scripts' common use, or Latin on purpose: key → why. */
+const LATIN_OK: Record<string, string> = {};
+
+describe('the Hindi catalog covers every translated text', () => {
+  const keys = new Set<string>();
+  const problems: string[] = [];
+  for (const [file, text] of Object.entries(sources)) {
+    const found = translationCalls(text);
+    for (const key of found.keys) keys.add(key);
+    problems.push(...found.problems.map((p) => `${file} ${p}`));
+  }
+
+  it('builds no text at run time: a catalog cannot hold what is not written down', () => {
+    expect(problems, 'use {placeholders}: t("Updated {ago}", { ago })').toEqual([]);
+  });
+
+  it('has Hindi for every t() and tr() text in the source', () => {
+    const missing = [...keys].filter((key) => !Object.hasOwn(hi, key));
+    expect(missing, 'add each to i18n/hi.ts').toEqual([]);
+  });
+
+  it('keeps no Hindi entry whose English text left the source', () => {
+    const unused = Object.keys(hi).filter((key) => !keys.has(key));
+    expect(unused, 'a reworded English text orphans its Hindi: update the key').toEqual([]);
+  });
+
+  it('keeps the {placeholders} of each text in its Hindi', () => {
+    const wrong = Object.entries(hi).filter(
+      ([key, text]) => placeholders(key).join() !== placeholders(text).join(),
+    );
+    expect(wrong.map(([key]) => key)).toEqual([]);
+  });
+
+  it('writes Hindi in Devanagari, never an empty or copied English text', () => {
+    const bad = Object.entries(hi)
+      .filter(([key, text]) => !Object.hasOwn(LATIN_OK, key) && !/[ऀ-ॿ]/.test(text))
+      .map(([key]) => key);
+    expect(bad, 'translate it, or list it in LATIN_OK with the reason').toEqual([]);
+  });
+});
+
+/** Where staff text lives. A new file here must be classified below, or this test names it. */
+const AREAS = [
+  /^\/src\/features\/manage\/[^/]+$/,
+  /^\/src\/pages\/(Manage[A-Za-z]*|StaffDashboard)\.tsx$/,
+  /^\/src\/features\/orders\/(OrderDetailSheet|OrderTimeline|PauseControl|Staff[A-Za-z]*|VerifyPickup|orderStatus|staffBoardRules|useOrders|useOrderAlert|useQrScanner)\.tsx?$/,
+  /^\/src\/features\/auth\/RequireMembership\.tsx$/,
+  /^\/src\/features\/notifications\/PushAsk\.tsx$/,
+];
+
+/** Translated: scanned for English that no t() or tr() covers. */
+const DONE: string[] = [];
+
+/** Not translated yet. Progress tracker for the staff-Hindi work: it empties as each area lands, and goes with it. */
+const PENDING: string[] = [
+  '/src/features/auth/RequireMembership.tsx',
+  '/src/features/manage/CopyDaysSheet.tsx',
+  '/src/features/manage/ExceptionList.tsx',
+  '/src/features/manage/GoLive.tsx',
+  '/src/features/manage/ItemEditor.tsx',
+  '/src/features/manage/ModifierGroupEditor.tsx',
+  '/src/features/manage/OpenBranch.tsx',
+  '/src/features/manage/PhotoField.tsx',
+  '/src/features/manage/PushSheet.tsx',
+  '/src/features/manage/StaffShellNav.tsx',
+  '/src/features/manage/TimeSelect.tsx',
+  '/src/features/manage/WeekGrid.tsx',
+  '/src/features/manage/etaRules.ts',
+  '/src/features/manage/hoursRules.ts',
+  '/src/features/manage/manageRules.ts',
+  '/src/features/manage/menuRules.ts',
+  '/src/features/manage/pushRules.ts',
+  '/src/features/manage/storeProfileRules.ts',
+  '/src/features/manage/storeSettingsRules.ts',
+  '/src/features/manage/useManage.ts',
+  '/src/features/manage/useManageMenu.ts',
+  '/src/features/manage/useModifierGroups.ts',
+  '/src/features/manage/usePhotoField.ts',
+  '/src/features/manage/usePhotoUpload.ts',
+  '/src/features/manage/useStoreEntries.ts',
+  '/src/features/notifications/PushAsk.tsx',
+  '/src/features/orders/OrderDetailSheet.tsx',
+  '/src/features/orders/OrderTimeline.tsx',
+  '/src/features/orders/PauseControl.tsx',
+  '/src/features/orders/StaffBoard.tsx',
+  '/src/features/orders/StaffFilters.tsx',
+  '/src/features/orders/StaffHeader.tsx',
+  '/src/features/orders/StaffOrderCard.tsx',
+  '/src/features/orders/VerifyPickup.tsx',
+  '/src/features/orders/orderStatus.ts',
+  '/src/features/orders/staffBoardRules.ts',
+  '/src/features/orders/useOrderAlert.ts',
+  '/src/features/orders/useOrders.ts',
+  '/src/features/orders/useQrScanner.ts',
+  '/src/pages/Manage.tsx',
+  '/src/pages/ManageHours.tsx',
+  '/src/pages/ManageMenu.tsx',
+  '/src/pages/ManageProfile.tsx',
+  '/src/pages/ManageSettings.tsx',
+  '/src/pages/ManageStock.tsx',
+  '/src/pages/ManageStore.tsx',
+  '/src/pages/ManageTeam.tsx',
+  '/src/pages/StaffDashboard.tsx',
+];
+
+/** English that stays in a translated file on purpose: `file|text` → why. */
+const ALLOWED_ENGLISH: Record<string, string> = {};
+
+describe('no English text is left bare in a translated staff file', () => {
+  it('classifies every file of the staff areas, and names none that is gone', () => {
+    const inAreas = Object.keys(sources).filter((file) => AREAS.some((area) => area.test(file)));
+    const known = new Set([...DONE, ...PENDING]);
+    expect(
+      inAreas.filter((file) => !known.has(file)),
+      'a new staff file: add it to DONE once it is translated, or to PENDING',
+    ).toEqual([]);
+    expect(
+      [...known].filter((file) => !(file in sources)),
+      'a renamed or deleted file: update the list',
+    ).toEqual([]);
+    expect(DONE.filter((file) => PENDING.includes(file))).toEqual([]);
+  });
+
+  it.each(DONE)('%s wraps every user-visible English text in t() or tr()', (file) => {
+    const bare = rawEnglish(sources[file] ?? '')
+      .filter((found) => !Object.hasOwn(ALLOWED_ENGLISH, `${file}|${found.text}`))
+      .map((found) => `${file}:${found.line} ${JSON.stringify(found.text)}`);
+    expect(bare, 'wrap it in t() or tr() and add its Hindi, or allow it with a reason').toEqual([]);
+  });
+});
