@@ -93,8 +93,19 @@ export function Select({
     const away = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
+    // Placement is fixed at open time, so the page moving under the list (scroll outside it, resize) closes it.
+    const scrolled = (event: Event) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const resized = () => setOpen(false);
     document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
+    window.addEventListener('scroll', scrolled, true);
+    window.addEventListener('resize', resized);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      window.removeEventListener('scroll', scrolled, true);
+      window.removeEventListener('resize', resized);
+    };
   }, [open]);
 
   // Keeps the active option in view while arrowing through a long list.

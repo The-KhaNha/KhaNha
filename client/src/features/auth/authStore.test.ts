@@ -302,4 +302,19 @@ describe('authStore.hydrate: a flaky connection is not a sign-out', () => {
     expect(useAuthStore.getState().user).toEqual(me);
     expect(forgetDevicePush).not.toHaveBeenCalled();
   });
+
+  it('still signs out an idle session when the refresh cannot reach the server', async () => {
+    useAuthStore.setState({ user: me, token: 'tok' });
+    markActive(Date.now() - SESSION_IDLE_TTL_MS - 1000);
+    session.current = null;
+    session.error = Object.assign(new Error('fetch failed'), { name: 'AuthRetryableFetchError' });
+    try {
+      await useAuthStore.getState().hydrate();
+    } finally {
+      session.error = null;
+      localStorage.clear();
+    }
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().token).toBeNull();
+  });
 });

@@ -70,6 +70,8 @@ describe('BottomNav by section', () => {
     at('/staff/a/manage/team', 'staff');
     expect(screen.getByRole('link', { name: 'Manage' })).toHaveClass('text-brand-600');
     expect(screen.getByRole('link', { name: 'Orders' })).not.toHaveClass('text-brand-600');
+    expect(screen.getByRole('link', { name: 'Manage' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Orders' })).not.toHaveAttribute('aria-current');
   });
 
   it('staff: a STAFF member has no Manage tab', () => {

@@ -179,6 +179,8 @@ describe('the staff board per store', () => {
       </MemoryRouter>,
     );
     expect(ordersFor).toHaveBeenLastCalledWith({ audience: 'staff', storeId: 'id-bistro' });
+    // The staff Orders tab (hidden on the board) opens this store next.
+    expect(sessionStorage.getItem('fp_last_store')).toBe('bistro');
     expect(screen.getByRole('button', { name: 'Pause orders' })).toBeDisabled();
   });
 });

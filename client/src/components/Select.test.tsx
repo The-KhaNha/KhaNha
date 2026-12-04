@@ -107,6 +107,18 @@ describe('Select', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('closes when the page scrolls or resizes, but not when the list itself scrolls', () => {
+    render(<Harness />);
+    fireEvent.click(trigger());
+    fireEvent.scroll(list());
+    expect(list()).toBeInTheDocument();
+    fireEvent.scroll(document);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.click(trigger());
+    fireEvent(window, new Event('resize'));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
   it('shows the placeholder when the value matches no option', () => {
     render(
       <Select label="Food" value="" options={options} onChange={() => {}} placeholder="Pick one" />,

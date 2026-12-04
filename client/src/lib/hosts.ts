@@ -47,6 +47,15 @@ const SECTION_KEY = 'fp_section';
 /** The store this tab last opened in the staff shell (the staff Orders tab, components/BottomNav). */
 export const LAST_STORE_KEY = 'fp_last_store';
 
+/** Remembers the store this tab opened, for the staff Orders tab. The board hides the nav, so it calls this itself. */
+export function rememberStore(slug: string): void {
+  try {
+    sessionStorage.setItem(LAST_STORE_KEY, slug);
+  } catch {
+    // Storage blocked: the Orders tab falls back to the first store with a board.
+  }
+}
+
 /** Drops what this tab remembers of the shell when a session starts or ends: which stores a person works at is theirs. */
 export function forgetShellMemory(): void {
   try {

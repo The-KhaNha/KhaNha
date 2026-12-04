@@ -59,10 +59,11 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
     if (!dirty || saving || photo.uploading) return;
     setSaving(true);
     try {
-      const saved = toProfileDraft(await updateStoreProfile(store.id, changes));
+      const updated = await updateStoreProfile(store.id, changes);
+      const saved = toProfileDraft(updated);
       setBefore(saved);
       setDraft(saved);
-      photo.reset();
+      photo.reset(updated.imageUrl);
       setSaved(true);
       onSaved();
     } catch (err) {
@@ -120,7 +121,7 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
         )}
         <div className="flex items-center justify-between gap-3 border-t border-line/70 pt-4">
           <p role="status" className="text-caption font-semibold text-success-700">
-            {saved ? 'Saved' : ''}
+            {saved && !photo.dirty ? 'Saved' : ''}
           </p>
           <Button type="submit" loading={saving} disabled={!dirty || photo.uploading}>
             Save

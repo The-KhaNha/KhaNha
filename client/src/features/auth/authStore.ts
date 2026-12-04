@@ -159,8 +159,13 @@ export const useAuthStore = create<AuthState>()(
           }
           const { data, error } = await supabase.auth.getSession();
           // A refresh that could not reach the server says nothing about the session: signing out here would also drop the
-          // device push subscription (forgetDevicePush). Keep the persisted session like a server that is down.
-          if (!data.session && error?.name === 'AuthRetryableFetchError') return;
+          // device push subscription (forgetDevicePush). Keep the persisted session like a server that is down, unless the week of disuse has already passed.
+          if (
+            !data.session &&
+            error?.name === 'AuthRetryableFetchError' &&
+            !isIdleExpired(readLastActive())
+          )
+            return;
           if (!data.session) {
             set({ user: null, token: null });
             return;

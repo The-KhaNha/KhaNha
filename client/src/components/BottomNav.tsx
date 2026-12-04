@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
-import { matchPath, NavLink, useLocation } from 'react-router-dom';
+import { Link, matchPath, useLocation } from 'react-router-dom';
 import { House, ReceiptText, Settings, UserRound, type LucideIcon } from 'lucide-react';
 import { shellTabs, storeHref, manageHome } from '../features/manage/manageRules';
 import { useStoreEntries } from '../features/manage/useStoreEntries';
 import { cn } from '../lib/cn';
-import { LAST_STORE_KEY, type Section } from '../lib/hosts';
+import { LAST_STORE_KEY, rememberStore, type Section } from '../lib/hosts';
 
 interface NavItem {
   to: string;
@@ -40,11 +40,7 @@ function useStaffItems(): NavItem[] {
   const { user, entries } = useStoreEntries();
   const slug = matchPath('/staff/:slug/*', pathname)?.params.slug ?? null;
   useEffect(() => {
-    try {
-      if (slug) sessionStorage.setItem(LAST_STORE_KEY, slug);
-    } catch {
-      // Storage blocked: the Orders tab just falls back to the stores list.
-    }
+    if (slug) rememberStore(slug);
   }, [slug]);
   const last = readLastStore();
   const store =
@@ -98,38 +94,29 @@ function Tabs({ items }: { items: NavItem[] }) {
         className="mx-auto grid h-16 max-w-md md:max-w-lg short:h-12 short:min-h-[44px]"
       >
         {items.map(({ to, label, icon: Icon, end, activeUnder }) => {
-          const under = activeUnder ? matchPath(activeUnder, pathname) !== null : false;
+          const own = matchPath({ path: to, end: !!end }, pathname) !== null;
+          const active = own || (activeUnder ? matchPath(activeUnder, pathname) !== null : false);
           return (
-            <NavLink
+            <Link
               key={label}
               to={to}
-              end={end}
-              className={({ isActive: own }) =>
-                cn(
-                  'relative flex flex-col items-center justify-center gap-1 text-2xs font-semibold transition-colors short:flex-row short:gap-1.5',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
-                  own || under ? 'text-brand-600' : 'text-muted hover:text-ink',
-                )
-              }
-            >
-              {({ isActive: own }) => (
-                <>
-                  <span
-                    className={cn(
-                      'grid h-8 w-12 place-items-center rounded-full transition-colors duration-200',
-                      (own || under) && 'bg-brand-50',
-                    )}
-                  >
-                    <Icon
-                      className="h-[22px] w-[22px]"
-                      strokeWidth={own || under ? 2.4 : 2}
-                      aria-hidden
-                    />
-                  </span>
-                  {label}
-                </>
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                'relative flex flex-col items-center justify-center gap-1 text-2xs font-semibold transition-colors short:flex-row short:gap-1.5',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
+                active ? 'text-brand-600' : 'text-muted hover:text-ink',
               )}
-            </NavLink>
+            >
+              <span
+                className={cn(
+                  'grid h-8 w-12 place-items-center rounded-full transition-colors duration-200',
+                  active && 'bg-brand-50',
+                )}
+              >
+                <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.4 : 2} aria-hidden />
+              </span>
+              {label}
+            </Link>
           );
         })}
       </div>
