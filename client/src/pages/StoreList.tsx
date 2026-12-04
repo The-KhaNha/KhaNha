@@ -8,8 +8,8 @@ import { groupByArea } from '../features/stores/storeRules';
 import { useStores } from '../features/stores/useStores';
 
 /**
- * `/`: the stores, grouped by area, over the paprika field. With one active store there is nothing to choose, so the
- * visitor goes straight to its page.
+ * `/`: the pitch, then the stores grouped by area below it (not overlapping it: an area heading on the paprika could
+ * not be read). With one active store there is nothing to choose, so the visitor goes straight to its page.
  */
 export function StoreListPage() {
   const { stores, isLoading, error, retry, updatedAt } = useStores();
@@ -22,7 +22,7 @@ export function StoreListPage() {
   return (
     <div className="pb-6">
       <HomeHero />
-      <div className="relative -mt-14">
+      <div className="mt-5">
         {isLoading ? (
           <div className="space-y-3" aria-busy aria-label="Loading stores">
             {[0, 1, 2].map((i) => (

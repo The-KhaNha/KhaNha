@@ -24,7 +24,7 @@ export function HomePage() {
   return (
     // No page-level fade: the store card's cover is the page's largest paint, and a fading ancestor delays it.
     <div className="pb-6">
-      <HomeHero />
+      <HomeHero variant="compact" />
 
       <div className="relative -mt-14">
         {isLoading ? (
