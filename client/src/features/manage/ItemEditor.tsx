@@ -6,7 +6,7 @@ import { VALIDATION } from '../config/fallbacks';
 import { IconButton } from '../../components/IconButton';
 import { Input, Textarea } from '../../components/Input';
 import { cn } from '../../lib/cn';
-import { tr, useT } from '../../lib/i18n';
+import { tr, useLangAttr, useT } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { ApiError } from '../../services/api';
@@ -64,6 +64,7 @@ export function ItemEditor({
   groupIds = [],
 }: ItemEditorProps) {
   const t = useT();
+  const lang = useLangAttr();
   const dialogRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   useFocusTrap(dialogRef, true);
@@ -171,7 +172,7 @@ export function ItemEditor({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:justify-end">
+    <div lang={lang} className="fixed inset-0 z-50 flex items-end justify-center md:justify-end">
       {/* Pointer-only: Escape and the close button are the keyboard ways out. */}
       <div
         aria-hidden="true"

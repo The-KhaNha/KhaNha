@@ -490,6 +490,16 @@ const hi: Record<string, string> = {
   'Only the owner can invite a manager.': 'मैनेजर को सिर्फ़ मालिक आमंत्रित कर सकता है।',
   'That account no longer exists. Please sign in again.':
     'वह खाता अब मौजूद नहीं है। कृपया फिर से साइन इन करें।',
+  // The app shell around the staff pages
+  Primary: 'मुख्य',
+  Home: 'होम',
+  Back: 'वापस',
+  'Manage store': 'स्टोर मैनेज करें',
+  'Staff board': 'स्टाफ बोर्ड',
+  // The app shell around the staff pages
+  '{app} home': '{app} होम',
+  // Order history
+  customer: 'ग्राहक',
 };
 
 export default hi;

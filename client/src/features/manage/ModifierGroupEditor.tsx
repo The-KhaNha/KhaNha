@@ -4,7 +4,7 @@ import { Plus, Trash2, X } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
 import { Input } from '../../components/Input';
-import { useT } from '../../lib/i18n';
+import { useLangAttr, useT } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { ApiError } from '../../services/api';
@@ -58,6 +58,7 @@ export function ModifierGroupEditor({
   onClose,
 }: ModifierGroupEditorProps) {
   const t = useT();
+  const lang = useLangAttr();
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
   useBackToClose(true, onClose);
@@ -148,7 +149,7 @@ export function ModifierGroupEditor({
 
   const title = group ? t('Edit choice') : t('New choice');
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:justify-end">
+    <div lang={lang} className="fixed inset-0 z-50 flex items-end justify-center md:justify-end">
       {/* Pointer-only: Escape and the close button are the keyboard ways out. */}
       <div
         aria-hidden="true"

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '../../components/Button';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
-import { useT } from '../../lib/i18n';
+import { useLangAttr, useT } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { useResource } from '../../lib/useResource';
@@ -60,6 +60,7 @@ export function PushSheet({
   onClose,
 }: PushSheetProps) {
   const t = useT();
+  const lang = useLangAttr();
   const targets = (branches ?? []).filter((b) => b.status === 'DRAFT' || b.status === 'ACTIVE');
   // null until the person changes the choice: every branch is chosen, including ones that arrive after the sheet opens.
   const [picked, setPicked] = useState<string[] | null>(null);
@@ -125,7 +126,10 @@ export function PushSheet({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6">
+    <div
+      lang={lang}
+      className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6"
+    >
       <div
         aria-hidden="true"
         onClick={onClose}

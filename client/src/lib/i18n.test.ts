@@ -1,7 +1,17 @@
 import { createElement, type ReactNode } from 'react';
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LangContext, interpolate, loadCatalog, tr, translate, useT, type Lang } from './i18n';
+import {
+  LangContext,
+  interpolate,
+  loadCatalog,
+  tr,
+  translate,
+  useEffectiveLang,
+  useLang,
+  useT,
+  type Lang,
+} from './i18n';
 
 vi.mock('../i18n/hi', () => ({
   default: { Save: 'सहेजें', 'Hello {name}': 'नमस्ते {name}' },
@@ -138,5 +148,23 @@ describe('useLang (the saved choice, key fp_lang)', () => {
     expect(store.getState().lang).toBe('en');
     expect(() => store.getState().setLang('hi')).not.toThrow();
     expect(store.getState().lang).toBe('hi');
+  });
+});
+
+describe('useEffectiveLang (what the shell shows around the staff pages)', () => {
+  afterEach(() => useLang.setState({ lang: 'en' }));
+
+  it('is English where it is not enabled, whatever this device saved', async () => {
+    await loadCatalog('hi');
+    useLang.setState({ lang: 'hi' });
+    expect(renderHook(() => useEffectiveLang(false).lang).result.current).toBe('en');
+  });
+
+  it('follows the saved choice where it is enabled, once the catalog is here', async () => {
+    await loadCatalog('hi');
+    useLang.setState({ lang: 'hi' });
+    expect(renderHook(() => useEffectiveLang(true).lang).result.current).toBe('hi');
+    useLang.setState({ lang: 'en' });
+    expect(renderHook(() => useEffectiveLang(true).lang).result.current).toBe('en');
   });
 });

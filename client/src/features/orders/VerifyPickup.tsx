@@ -8,7 +8,7 @@ import { Input } from '../../components/Input';
 import { ApiError } from '../../services/api';
 import { collectOrder, verifyPickup } from '../../services/orders';
 import { cn } from '../../lib/cn';
-import { tr, useT } from '../../lib/i18n';
+import { tr, useLangAttr, useT } from '../../lib/i18n';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { orderLineOptions } from '../menu/modifierRules';
@@ -41,6 +41,7 @@ const LOCKED = tr('Too many wrong codes for this order. Check the name and token
  */
 export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPickupProps) {
   const t = useT();
+  const lang = useLangAttr();
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
   useBackToClose(true, onClose);
@@ -152,7 +153,10 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
   const target = manual ? (chosen ?? order) : chosen;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6">
+    <div
+      lang={lang}
+      className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6"
+    >
       <button
         type="button"
         aria-label={t('Close')}

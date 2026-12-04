@@ -6,10 +6,12 @@ import { ExceptionList } from '../features/manage/ExceptionList';
 import { OpenBranch } from '../features/manage/OpenBranch';
 import { WeekGrid } from '../features/manage/WeekGrid';
 import { weekFromHours } from '../features/manage/hoursRules';
+import { ConfirmSheet } from '../components/ConfirmSheet';
 import { ErrorState } from '../components/ErrorState';
 import { fieldErrorsOf } from '../features/manage/storeProfileRules';
 import { OrderDetailSheet } from '../features/orders/OrderDetailSheet';
 import { PauseControl } from '../features/orders/PauseControl';
+import { VerifyPickup } from '../features/orders/VerifyPickup';
 import { StaffBoard } from '../features/orders/StaffBoard';
 import { StaffFilters } from '../features/orders/StaffFilters';
 import { StaffHeader } from '../features/orders/StaffHeader';
@@ -56,6 +58,11 @@ vi.stubGlobal(
     disconnect() {}
   },
 );
+
+// The camera is not under test here.
+vi.mock('../features/orders/useQrScanner', () => ({
+  useQrScanner: () => ({ videoRef: { current: null }, scanning: false }),
+}));
 
 beforeAll(async () => {
   expect(await loadCatalog('hi')).toBe(true);
@@ -186,6 +193,7 @@ describe('the staff board in Hindi', () => {
         entries={[
           { type: 'placed', at: '2026-12-02T10:00:00.000Z', by: 'system' },
           { type: 'ready', at: '2026-12-02T10:10:00.000Z', by: 'Asha' },
+          { type: 'collected', at: '2026-12-02T10:12:00.000Z', by: 'customer' },
         ]}
       />,
     );
@@ -193,6 +201,8 @@ describe('the staff board in Hindi', () => {
     expect(screen.getByText('पिकअप के लिए तैयार')).toBeInTheDocument();
     // The member's name is data, not translated.
     expect(screen.getByText(/Asha/)).toBeInTheDocument();
+    // The server's fixed word for the customer is translated, unlike a person's name.
+    expect(screen.getByText(/ग्राहक/)).toBeInTheDocument();
   });
 });
 
@@ -327,5 +337,39 @@ describe('what the server says, in Hindi where it is a fixed sentence', () => {
     expect(fieldErrorsOf(other, result.current).fields.maxQuantityPerItem).toBe(
       'maxQuantityPerItem must be at most 50',
     );
+  });
+});
+
+// A dialog is drawn into document.body, outside the page's lang="hi" wrapper: it must carry the language itself, for
+// screen readers and for the CSS that keeps Hindi type tight (index.css `:lang(hi)`).
+describe('dialogs drawn outside the page', () => {
+  it.each([
+    [
+      'a confirmation sheet',
+      <ConfirmSheet
+        key="c"
+        title="x"
+        text="y"
+        confirmLabel="z"
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    ],
+    [
+      'the pickup check',
+      <VerifyPickup
+        key="v"
+        storeId="s1"
+        order={makeOrder({ status: 'READY' })}
+        onClose={() => {}}
+        onCollected={() => {}}
+      />,
+    ],
+  ])('%s is marked lang="hi" in Hindi and not in English', (_name, dialog) => {
+    const { unmount } = inHindi(dialog);
+    expect(screen.getByRole('dialog').closest('[lang="hi"]')).not.toBeNull();
+    unmount();
+    render(<MemoryRouter>{dialog}</MemoryRouter>);
+    expect(screen.getByRole('dialog').closest('[lang]')).toBeNull();
   });
 });

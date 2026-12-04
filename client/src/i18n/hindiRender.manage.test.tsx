@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { GoLive } from '../features/manage/GoLive';
 import { ItemEditor } from '../features/manage/ItemEditor';
+import { PushSheet } from '../features/manage/PushSheet';
 import { ModifierGroupEditor } from '../features/manage/ModifierGroupEditor';
 import { StockList } from '../features/stock/StockList';
 import { LangContext, loadCatalog } from '../lib/i18n';
@@ -170,5 +171,48 @@ describe('go-live, stock and the team in Hindi', () => {
       screen.getByText('Sam Staff की इस स्टोर तक पहुँच तुरंत खत्म हो जाएगी।'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'रहने दें' })).toBeInTheDocument();
+  });
+});
+
+describe('the editors drawn outside the page', () => {
+  it.each([
+    [
+      'the item form',
+      <ItemEditor
+        key="i"
+        storeId="s1"
+        item={null}
+        categories={[]}
+        onSave={async () => {}}
+        onClose={() => {}}
+      />,
+    ],
+    [
+      'the choice form',
+      <ModifierGroupEditor key="m" group={null} onSave={async () => {}} onClose={() => {}} />,
+    ],
+    [
+      'the push sheet',
+      <PushSheet
+        key="p"
+        brandId="b1"
+        item={
+          {
+            id: 'i1',
+            name: 'Tea',
+            category: 'Drinks',
+            price: 10,
+            description: '',
+            imageUrl: null,
+            diet: null,
+          } as unknown as Parameters<typeof PushSheet>[0]['item']
+        }
+        branches={[]}
+        onClose={() => {}}
+      />,
+    ],
+  ])('%s is marked lang="hi" in Hindi', (_name, dialog) => {
+    inHindi(dialog);
+    expect(screen.getByRole('dialog').closest('[lang="hi"]')).not.toBeNull();
   });
 });

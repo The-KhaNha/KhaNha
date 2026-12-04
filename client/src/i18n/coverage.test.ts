@@ -69,12 +69,14 @@ const AREAS = [
 
 /** Translated: scanned for English that no t() or tr() covers. */
 const DONE: string[] = [
+  '/src/components/BottomNav.tsx',
   '/src/components/ConfirmSheet.tsx',
   '/src/components/ErrorState.tsx',
   '/src/components/InviteLink.tsx',
   '/src/components/Select.tsx',
   '/src/components/StatusBadge.tsx',
   '/src/components/TimeText.tsx',
+  '/src/components/TopBar.tsx',
   '/src/features/auth/RequireMembership.tsx',
   '/src/features/manage/CopyDaysSheet.tsx',
   '/src/features/manage/ExceptionList.tsx',

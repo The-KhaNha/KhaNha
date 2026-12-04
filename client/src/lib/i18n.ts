@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { logger } from './logger';
@@ -86,8 +86,44 @@ export function translate(lang: Lang, key: string, vars?: Vars): string {
 /** The language in force below this point. Default English: only LangGate (the staff routes) provides another. */
 export const LangContext = createContext<Lang>('en');
 
+/**
+ * `lang` for an element drawn outside the page's own wrapper (a dialog portalled into document.body): context crosses a
+ * portal, the DOM does not, so a screen reader and the `:lang(hi)` type rule only know it from the attribute itself.
+ */
+export function useLangAttr(): 'hi' | undefined {
+  return useContext(LangContext) === 'hi' ? 'hi' : undefined;
+}
+
 /** `t` for the language in force; its identity changes only with the language, so memoised cards stay memoised. */
 export function useT(): Translate {
   const lang = useContext(LangContext);
   return useCallback<Translate>((key, vars) => translate(lang, key, vars), [lang]);
+}
+
+/**
+ * The language to show now, and whether the page must wait for it. It is the saved choice once its catalog is here,
+ * and English before that and when the catalog cannot load (the next switch or visit tries again). Not enabled (a
+ * customer page) is English and fetches nothing. `pending` is true only on a first visit with a catalog still to
+ * fetch: a page already showing never waits, so a switch cannot unmount it.
+ */
+export function useEffectiveLang(enabled = true): { lang: Lang; pending: boolean } {
+  const saved = useLang((s) => s.lang);
+  const wanted: Lang = enabled ? saved : 'en';
+  const ready = isCatalogLoaded(wanted);
+  const [bootedReady] = useState(ready);
+  // Counts finished loads, success or not: either way there is something to show, and a success must re-render.
+  const [loads, setLoads] = useState(0);
+
+  useEffect(() => {
+    if (ready) return;
+    let live = true;
+    void loadCatalog(wanted).then(() => {
+      if (live) setLoads((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [wanted, ready]);
+
+  return { lang: ready ? wanted : 'en', pending: !bootedReady && loads === 0 && !ready };
 }

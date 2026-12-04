@@ -41,6 +41,7 @@ vi.mock('./lib/supabase', () => ({
 
 const { default: App } = await import('./App');
 const { useAuthStore } = await import('./features/auth/authStore');
+const { useLang } = await import('./lib/i18n');
 const { getShellConfig } = await import('./appShell');
 
 function go(path: string) {
@@ -176,6 +177,44 @@ describe('shell by route', () => {
       }
     } finally {
       useAuthStore.setState({ token: null, user: null });
+    }
+  });
+
+  // The top bar, the tabs, the tab title and its announcement belong to the staff section too, not just the page.
+  it('puts the staff chrome in Hindi, and a customer page on the same device stays English', async () => {
+    window.scrollTo = vi.fn() as typeof window.scrollTo;
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u1',
+        email: 'a@example.com',
+        name: 'Asha',
+        phone: null,
+        role: 'ADMIN',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [],
+        ownedBrands: [],
+      },
+    });
+    useLang.setState({ lang: 'hi' });
+    try {
+      go('/staff');
+      const view = render(<App />);
+      expect(await screen.findByRole('link', { name: 'होम' })).toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'मुख्य' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'आपके स्टोर' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'वापस' })).toBeInTheDocument();
+      expect(document.title).toBe('आपके स्टोर · Food Pickup');
+      view.unmount();
+
+      go('/orders');
+      render(<App />);
+      expect(await screen.findByRole('link', { name: 'Home' })).toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+      expect(document.title).toBe('Your orders · Food Pickup');
+    } finally {
+      useAuthStore.setState({ token: null, user: null });
+      useLang.setState({ lang: 'en' });
     }
   });
 
