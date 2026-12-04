@@ -439,20 +439,11 @@ export function CheckoutPage() {
             ) : null}
           </div>
         )}
-        <p className="mt-4 text-caption text-muted">
-          {/* createOrder takes no money: the customer pays at the counter (docs/PAYMENTS.md). */}
-          You pay at the counter when you collect.
-        </p>
-      </Card>
-
-      {/* Pinned to the bottom of the screen (checkout has no bottom nav), so Place order is in reach from the first
-          field on a 640px phone instead of under three cards. Static on a phone on its side, where it would cover half
-          the form. */}
-      <div className="sticky bottom-0 z-20 -mx-4 mt-4 border-t border-line bg-bg px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 short:static short:border-t-0">
         <Button
           type="submit"
           size="lg"
           fullWidth
+          className="mt-5"
           variant={paid ? 'success' : 'primary'}
           loading={submitting || (repricing && !menuError)}
           disabled={payDisabled}
@@ -472,10 +463,10 @@ export function CheckoutPage() {
                 ? 'Updating price…'
                 : `Place order · ${formatPrice(shownTotal)}`}
         </Button>
-        {blocked && (
+        {blocked ? (
           <p
             role="status"
-            className="mt-2 flex items-start justify-center gap-1.5 text-center text-caption font-semibold text-brand-700"
+            className="mt-3 flex items-start justify-center gap-1.5 text-center text-caption font-semibold text-brand-700"
           >
             <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
             <span>
@@ -483,8 +474,13 @@ export function CheckoutPage() {
               to place your order.
             </span>
           </p>
+        ) : (
+          <p className="mt-3 text-center text-xs text-muted">
+            {/* createOrder takes no money: the customer pays at the counter (docs/PAYMENTS.md). */}
+            You pay at the counter when you collect.
+          </p>
         )}
-      </div>
+      </Card>
     </form>
   );
 }

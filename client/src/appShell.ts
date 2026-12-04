@@ -72,8 +72,6 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       title: 'Checkout',
       topBar: { title: 'Checkout', backTo: '/cart' },
       cartButton: false,
-      // A focused step: its own Place order bar is pinned where the tabs would be (Checkout).
-      bottomNav: false,
     },
   },
   {
@@ -110,7 +108,7 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
       topBar: { title: 'Admin', backTo: '/profile' },
       cartButton: false,
       // The operator's page: the customer tabs do not apply to it, and the form gets the height.
-      bottomNav: true,
+      bottomNav: false,
     },
   },
   // The management area: the owner's and managers' pages, with no customer tabs or cart.
