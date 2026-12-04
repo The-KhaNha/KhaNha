@@ -272,9 +272,10 @@ on by default) branches `release/<date>` off `dev`, runs `pnpm run release` (hig
 `package.json` only, as `pnpm-lock.yaml` does not record them; CHANGELOGs; intents deleted; `major` before 1.0.0 refused without
 `--allow-major`), commits and opens the PR into `main`. The user merging it is the production approval. On the merge,
 `tag-and-backmerge` tags `client-vX` / `server-vY` and opens the back-merge PR into `dev` (`no-release`). The
-release PR is squashed into `main`, which never held the intents, so the back-merge keeps the used ones on `dev`: its
-`version-intent` check fails until the back-merge branch merges `dev` and deletes them (as #230 did), and `pnpm run release` refuses any
-intent already in a CHANGELOG (`releasedIntents`, `scripts/version/lib.mjs`). Staging's
+release PR merges into `main` with a merge commit, the only method the `Force push` ruleset allows there (ADR-011): a
+squash left `main` without the release branch's history, so the back-merge kept the used intents on `dev` (#230, #238).
+If one slips through anyway, the back-merge's `version-intent` check fails and `pnpm run release` refuses any intent
+already in a CHANGELOG (`releasedIntents`, `scripts/version/lib.mjs`). Staging's
 images are `dev-<sha7>`, built by `deploy-staging.yml` for the head of `dev`.
 `package.json` keeps the last released version. The tags start `deploy-production.yml`, which deploys
 only after the user approves it in the `production` Environment (`docs/DEPLOYMENT.md` "Production releases").
