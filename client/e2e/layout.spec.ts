@@ -588,3 +588,21 @@ test('the staff board on a phone at 200% text: a ticket can still be opened', as
     );
   await expect.poll(reachable).toBeGreaterThan(0);
 });
+
+// A store page's View Menu is in reach on a 360×640 phone without scrolling: under the full pitch it sat under the
+// bottom nav. The hit test at its bottom edge fails while the nav (or anything else) covers it, or it is below the fold.
+test("a store page's View Menu is on the first screen of a 640px phone", async ({ page }) => {
+  await page.goto(`/s/${store.slug}`);
+  const viewMenu = page.getByRole('link', { name: /^View Menu/ });
+  await expect(viewMenu).toBeVisible();
+  // Polled: the page's entrance (fade-up) moves it for a moment.
+  await expect
+    .poll(() =>
+      viewMenu.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
+        return hit !== null && el.contains(hit);
+      }),
+    )
+    .toBe(true);
+});

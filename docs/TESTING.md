@@ -289,7 +289,12 @@ without it outside CI and fails without it when `CI` is set.
 `.github/workflows/ci.yml` runs on every pull request into `main` (production), `dev` (staging) or a `feat/**` branch
 (development: a phase feature branch, CLAUDE.md §21), and on every push to `main`, `dev` and the phase branches
 (`feat/P<n>`). The push run on a phase branch catches two PRs that were each green alone but break together once both
-are merged; a push to a work branch gets no run of its own, since its PR run covers it. Every job that needs pnpm sets it up
+are merged; a push to a work branch gets no run of its own, since its PR run covers it. A push whose exact tree a PR
+run already passed skips every job and reports `ci-ok` green straight away: when a PR's `ci-ok` passes, the run uploads
+an artifact named `ci-ok-tree-<tree>` (kept 7 days), and on a push the `changes` job looks for one matching the pushed
+commit's tree (`scripts/ci/tree-tested.sh`). That is the usual case when the base did not move between the PR's
+last run and its merge. When the base did move, no marker matches and the push runs as before; any lookup error also
+runs it all (`scripts/ci/tree-tested.test.mjs`). Every job that needs pnpm sets it up
 through the local `.github/actions/setup-pnpm` action: Node from `.node-version`, `corepack enable` on that Node (the
 runner's default Node carries an older corepack that cannot run pnpm 12), then the pnpm store cache keyed on the
 job's `pnpm-lock.yaml`. Its aggregate
