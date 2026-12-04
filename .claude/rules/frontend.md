@@ -126,6 +126,15 @@ Mandates:
   committed; `MEDIA_STORAGE=local` is a development-only fallback, refused in production.
 
 
+## 9b. Staff text in Hindi (STRICTLY ENFORCED)
+
+The staff section (`/staff`, `/staff/:slug`, `/staff/:slug/manage/*`) is shown in English or Hindi. Every user-visible
+English text in a staff file goes through `t()` (`const t = useT()`), or `tr()` where a pure rules file returns it, and its
+Hindi goes into `client/src/i18n/hi.ts` in the same change; `i18n/coverage.test.ts` fails otherwise. A new staff file is
+listed in its `DONE` once translated. A key is a string literal (placeholders as `{name}`), never built at run time.
+Names, notes and what staff type for customers stay as entered. How it works, and what is left in English on purpose:
+`docs/FRONTEND_STRUCTURE.md` "Language"; the decision: `docs/adr/012-staff-section-in-hindi.md`.
+
 ## 12. Naming
 
 | Thing                | Convention                                             |

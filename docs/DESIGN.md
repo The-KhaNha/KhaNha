@@ -76,6 +76,8 @@ on purpose, all rem:
 
 Weights: 400 body, 500–600 labels and controls, 700 headings, 800 display and prices.
 
+**Hindi.** The staff section can be shown in Hindi ([FRONTEND_STRUCTURE.md](FRONTEND_STRUCTURE.md#language-the-staff-section)). Plus Jakarta Sans has no Devanagari, so those letters come from the system's font (Noto Sans Devanagari on Android); no webfont is loaded. Devanagari has no capitals and letter-spacing pulls its joined letters apart, so `index.css` sets `letter-spacing: normal` under `lang="hi"` (outside every layer, so it outranks `tracking-*` and `eyebrow`; typed fields keep theirs). Hindi texts are often longer than their English: a row that fits only in English wraps or truncates, so check a narrow layout in both.
+
 ## Shape and depth
 
 | Token                                | Value        | Use                                          |
