@@ -40,6 +40,7 @@ vi.mock('./lib/supabase', () => ({
 }));
 
 const { default: App } = await import('./App');
+const { useAuthStore } = await import('./features/auth/authStore');
 const { getShellConfig } = await import('./appShell');
 
 function go(path: string) {
@@ -142,6 +143,40 @@ describe('shell by route', () => {
     // The staff pages carry the staff tabs (BottomNav picks them by section).
     for (const path of ['/staff', '/staff/a/manage/hours'])
       expect(getShellConfig(path).bottomNav, path).toBe(true);
+  });
+
+  // Staff pick their language in the bar; a customer or an admin has nothing to pick.
+  it('offers the language switch on the staff pages and nowhere else', () => {
+    window.scrollTo = vi.fn() as typeof window.scrollTo;
+    // Signed in: the staff routes send an anonymous visitor to the sign-in page, which has no bar.
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u1',
+        email: 'a@example.com',
+        name: 'Asha',
+        phone: null,
+        role: 'ADMIN',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [],
+        ownedBrands: [],
+      },
+    });
+    try {
+      for (const [path, offered] of [
+        ['/staff', true],
+        ['/staff/a/manage/hours', true],
+        ['/', false],
+        ['/admin', false],
+      ] as const) {
+        go(path);
+        const view = render(<App />);
+        expect(!!screen.queryByRole('group', { name: 'Language / भाषा' }), path).toBe(offered);
+        view.unmount();
+      }
+    } finally {
+      useAuthStore.setState({ token: null, user: null });
+    }
   });
 
   it('has no shell for the retired /menu and /manage paths, and the cart goes back to the store list', () => {

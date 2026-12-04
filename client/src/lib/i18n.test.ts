@@ -78,6 +78,15 @@ describe('loadCatalog', () => {
     expect(await fresh.loadCatalog('en')).toBe(true);
   });
 
+  it('says whether a language can be shown now without waiting, so a page can skip its placeholder', async () => {
+    vi.resetModules();
+    const fresh = await import('./i18n');
+    expect(fresh.isCatalogLoaded('en')).toBe(true);
+    expect(fresh.isCatalogLoaded('hi')).toBe(false);
+    await fresh.loadCatalog('hi');
+    expect(fresh.isCatalogLoaded('hi')).toBe(true);
+  });
+
   it('answers false, never throws, when the chunk cannot load; Hindi then renders as English', async () => {
     vi.resetModules();
     vi.doMock('../i18n/hi', () => {

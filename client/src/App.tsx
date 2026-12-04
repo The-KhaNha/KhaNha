@@ -3,6 +3,8 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react
 import { UserRound } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { CartButton } from './components/CartButton';
+import { LangGate } from './components/LangGate';
+import { LangSwitch } from './components/LangSwitch';
 import { PageBoundary } from './components/PageBoundary';
 import { TopBar } from './components/TopBar';
 import { useAuthStore } from './features/auth/authStore';
@@ -163,7 +165,9 @@ function AppShell() {
               path="/staff"
               element={
                 <RequireMembership>
-                  <StaffStoresPage />
+                  <LangGate>
+                    <StaffStoresPage />
+                  </LangGate>
                 </RequireMembership>
               }
             />
@@ -171,7 +175,9 @@ function AppShell() {
               path="/staff/:storeSlug"
               element={
                 <RequireMembership>
-                  <StaffDashboardPage />
+                  <LangGate>
+                    <StaffDashboardPage />
+                  </LangGate>
                 </RequireMembership>
               }
             />
@@ -179,7 +185,9 @@ function AppShell() {
               path="/staff/:storeSlug/manage/*"
               element={
                 <RequireAuth>
-                  <ManageStorePage />
+                  <LangGate>
+                    <ManageStorePage />
+                  </LangGate>
                 </RequireAuth>
               }
             />
@@ -215,13 +223,17 @@ function AppShell() {
       <CartButton tone={config.topBar?.tone} />
     ) : undefined
   ) : pathname === '/profile' ? undefined : (
-    <Link
-      to="/profile"
-      aria-label="Profile"
-      className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-    >
-      <UserRound className="h-6 w-6" aria-hidden />
-    </Link>
+    <>
+      {/* Only where a page is translated (the staff pages): elsewhere a switch would change nothing. */}
+      {pathname.startsWith('/staff') && <LangSwitch />}
+      <Link
+        to="/profile"
+        aria-label="Profile"
+        className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      >
+        <UserRound className="h-6 w-6" aria-hidden />
+      </Link>
+    </>
   );
 
   return (

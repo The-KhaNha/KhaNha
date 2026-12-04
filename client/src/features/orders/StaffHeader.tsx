@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { LogOut, UserRound, Volume2, VolumeOff } from 'lucide-react';
 import { Button, ButtonLink } from '../../components/Button';
+import { LangSwitch } from '../../components/LangSwitch';
 import { Switch } from '../../components/Switch';
 import { Wordmark } from '../../components/Wordmark';
 import { formatAgo, formatTime } from '../../lib/format';
@@ -74,6 +75,8 @@ export function StaffHeader({
               <Switch checked={sound.on} label="Sound for new orders" onChange={sound.onChange} />
             </span>
           )}
+          {/* The board has no top bar: the language choice lives here. */}
+          <LangSwitch />
           {/* The board is full-screen with no bottom nav: this is staff's way to their profile and settings. */}
           <ButtonLink
             to="/profile"

@@ -75,6 +75,9 @@ export async function loadCatalog(lang: Lang): Promise<boolean> {
   }
 }
 
+/** True when `lang` can be shown right now, with nothing left to fetch: LangGate skips its placeholder then. */
+export const isCatalogLoaded = (lang: Lang): boolean => lang === 'en' || hindi !== null;
+
 export function translate(lang: Lang, key: string, vars?: Vars): string {
   const found = lang === 'hi' && hindi && Object.hasOwn(hindi, key) ? hindi[key] : undefined;
   return interpolate(found ?? key, vars);
