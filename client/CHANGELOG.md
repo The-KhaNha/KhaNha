@@ -2,6 +2,10 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.7.1 — 2026-12-04
+
+- A store page shows the pitch's line alone, so View Menu is above the fold on a small phone; the store list starts below the pitch, so its first area heading can be read.
+
 ## 0.7.0 — 2026-12-04
 
 - Customers pay at the counter, and the app now says so: checkout reads Place order instead of Pay, the success and order pages say to pay at pickup instead of Paid, and staff see To collect on the card and Collect ₹N when they check a pickup code. The duplicate-order message no longer says Pay again.
