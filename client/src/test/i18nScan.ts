@@ -25,6 +25,8 @@ const COPY_ATTRS = new Set([
   'heading',
   'hint',
   'note',
+  'text',
+  'error',
 ]);
 const COPY_PROPS = new Set([
   'label',
@@ -38,6 +40,8 @@ const COPY_PROPS = new Set([
   'note',
   'retryLabel',
   'confirmLabel',
+  'text',
+  'error',
 ]);
 /** `map.get('x')`, `list.includes('x')`: the string is a key, not copy. */
 const LOOKUP_METHODS = new Set([
@@ -70,6 +74,10 @@ const COMPARISONS = new Set<ts.SyntaxKind>([
 
 /** A lowercase identifier (`name`, `addressLine`): what a helper is called with, not what a person reads. */
 const IDENTIFIER = /^[a-z][A-Za-z0-9]*$/;
+/** A setter named for what it holds: `setError('…')`, `setFormError('…')`, `setNotice('…')`. */
+const MESSAGE_SETTER = /^set\w*(Error|Message|Notice)$/;
+/** Text kept where a value is made: a capitalised word, or several lower-case words ("not counted"). */
+const WORDS_AS_VALUE = /^(?:[A-Z][a-z]{2,}|[a-z]+(?: [a-z]+)+$)/;
 const WORD = /[A-Za-z]{3,}/;
 const SHORT_WORD = /[A-Za-z]{2,}/;
 const ID_LIKE = /^[A-Z0-9_]+$/;
@@ -167,9 +175,9 @@ export function rawEnglish(source: string): RawEnglish[] {
     return out;
   };
 
-  const flagCopy = (root: ts.Node, word: RegExp) => {
+  const flagCopy = (root: ts.Node, word: RegExp, keepIds = false) => {
     for (const { node, text } of literalsIn(root)) {
-      const handedToHelper = ts.isCallExpression(node.parent) && IDENTIFIER.test(text);
+      const handedToHelper = !keepIds && ts.isCallExpression(node.parent) && IDENTIFIER.test(text);
       if (word.test(text) && !ID_LIKE.test(text) && !handedToHelper)
         add(node.getStart(sf), text.trim());
     }
@@ -203,8 +211,19 @@ export function rawEnglish(source: string): RawEnglish[] {
           ? node.name.text
           : '';
       if (COPY_PROPS.has(name)) flagCopy(node.initializer, SHORT_WORD);
+    } else if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      MESSAGE_SETTER.test(node.expression.text)
+    ) {
+      for (const arg of node.arguments) flagCopy(arg, SHORT_WORD, true);
     } else if (isLiteral(node)) {
-      if (!ts.isJsxAttribute(node.parent) && !isLookup(node) && SENTENCE.test(node.text))
+      const own = !ts.isJsxAttribute(node.parent) && !isLookup(node);
+      if (
+        own &&
+        (SENTENCE.test(node.text) ||
+          (inValuePosition(node) && WORDS_AS_VALUE.test(node.text) && !ID_LIKE.test(node.text)))
+      )
         add(node.getStart(sf), node.text);
     } else if (ts.isTemplateExpression(node)) {
       const text = node.head.text + node.templateSpans.map((s) => s.literal.text).join('');
@@ -219,5 +238,16 @@ export function rawEnglish(source: string): RawEnglish[] {
 
 const isCustomerProp = (node: ts.PropertyAssignment) =>
   ts.isIdentifier(node.name) && CUSTOMER_PROPS.has(node.name.text);
+
+/** Where a text is made rather than compared or looked up: returned, chosen in a branch, kept in a constant. */
+const inValuePosition = (node: ts.Node): boolean => {
+  const parent = node.parent;
+  return (
+    ts.isReturnStatement(parent) ||
+    (ts.isConditionalExpression(parent) && parent.condition !== node) ||
+    (ts.isVariableDeclaration(parent) && parent.initializer === node) ||
+    (ts.isArrowFunction(parent) && parent.body === node)
+  );
+};
 
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim();

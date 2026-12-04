@@ -107,6 +107,42 @@ describe('rawEnglish: English that no t() or tr() covers', () => {
     expect(flagged(`t('Enter a whole number'); tr('Could not save');`)).toEqual([]);
   });
 
+  // Review of the whole branch: a probe of inputs the first version did not cover. `text` (ConfirmSheet) and `error`
+  // (Input) are exactly the props these screens use for sentences.
+  it('flags the copy props text and error', () => {
+    expect(flagged(`<ConfirmSheet text="It disappears from the store list." />`)).toEqual([
+      'It disappears from the store list.',
+    ]);
+    expect(flagged(`<Input error="Enter a whole number." />`)).toEqual(['Enter a whole number.']);
+    expect(flagged(`const a = { text: 'Sold out', error: 'Invalid' };`)).toEqual([
+      'Sold out',
+      'Invalid',
+    ]);
+  });
+
+  it('flags a message handed to a setter named for errors, messages and notices', () => {
+    expect(flagged(`setError('Invalid');`)).toEqual(['Invalid']);
+    expect(flagged(`setFormError('Not allowed here');`)).toEqual(['Not allowed here']);
+    expect(flagged(`setNotice('saved');`)).toEqual(['saved']);
+    expect(flagged(`setError(t('Invalid')); setError(err.message); setError(null);`)).toEqual([]);
+  });
+
+  it('flags a word that is returned, chosen in a branch or kept in a constant outside JSX', () => {
+    expect(flagged(`const LABEL = 'Paused';`)).toEqual(['Paused']);
+    expect(flagged(`const f = (x) => (x ? 'Closed' : 'Open');`)).toEqual(['Closed', 'Open']);
+    expect(flagged(`function f() { return 'not counted'; }`)).toEqual(['not counted']);
+    expect(flagged(`const f = () => 'Offline';`)).toEqual(['Offline']);
+  });
+
+  it('leaves ids, codes and class lists alone there', () => {
+    expect(
+      flagged(
+        `const s = x ? 'READY' : 'orders'; const c = 'flex items-center'; function g() { return 'PLACED'; }`,
+      ),
+    ).toEqual([]);
+    expect(flagged(`const k = x ? tr('Closed') : t('Open');`)).toEqual([]);
+  });
+
   it('reports the line it found it on', () => {
     expect(rawEnglish(`const a = 1;\n\n<p>Save</p>;`)).toEqual([{ line: 3, text: 'Save' }]);
   });

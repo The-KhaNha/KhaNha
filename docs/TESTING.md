@@ -49,14 +49,15 @@ English is the default, so nothing else notices a staff text with no Hindi or a 
   no Hindi entry has lost its English; no key is built at run time; every file of the staff areas is listed in `DONE`; and
   no listed file holds user-visible English outside `t()`/`tr()` (JSX text, copy props, capitalised sentences). English that
   stays on purpose goes in `ALLOWED_ENGLISH` with its reason. A new staff file fails until it is translated and listed.
-- `i18nScan.test.ts`: the scanner's own cases (what it flags and what it leaves).
+- `i18nScan.test.ts`: the scanner's own cases (what it flags and what it leaves): JSX text, copy props (`label`, `title`, `text`, `error`, …), messages handed to `setError`-style setters, capitalised sentences, and words returned, chosen in a branch or kept in a constant; never ids, comparisons, class lists, loggers or translated text.
 - `hindiRender.test.tsx` and `hindiRender.manage.test.tsx`: the board, the order sheet, the pause control, the pickup
   check, hours, special days, settings, the new-branch form, the menu editors, go-live, stock and the team, rendered in
   Hindi with the real catalog, with data left as entered; and every dialog drawn outside the page carries `lang="hi"`.
 - `serverMessages.test.ts`: each fixed server sentence in `i18n/serverMessages.ts` is still the wording in `server/src`.
 - `hindiType.test.ts`: `index.css` removes letter-spacing under `lang="hi"`, outside every layer.
 - The shell: `App.test.tsx` ("puts the staff chrome in Hindi") and the `LangGate` / `LangSwitch` suites (a switch keeps a
-  page's typed text and focus; a failed chunk shows English; a customer page stays English).
+  page's typed text and focus; a failed chunk shows English, is fetched once for the shell and the page together, and is
+  retried by tapping the saved language, after which both recover; a customer page stays English).
 
 ## The test-target guard (server)
 

@@ -73,6 +73,7 @@ const DONE: string[] = [
   '/src/components/ConfirmSheet.tsx',
   '/src/components/ErrorState.tsx',
   '/src/components/InviteLink.tsx',
+  '/src/components/PageBoundary.tsx',
   '/src/components/Select.tsx',
   '/src/components/StatusBadge.tsx',
   '/src/components/TimeText.tsx',
@@ -129,6 +130,7 @@ const DONE: string[] = [
   '/src/pages/ManageStock.tsx',
   '/src/pages/ManageStore.tsx',
   '/src/pages/ManageTeam.tsx',
+  '/src/pages/NotFound.tsx',
   '/src/pages/StaffDashboard.tsx',
 ];
 

@@ -8,6 +8,8 @@ import { WeekGrid } from '../features/manage/WeekGrid';
 import { weekFromHours } from '../features/manage/hoursRules';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { ErrorState } from '../components/ErrorState';
+import { PageBoundary } from '../components/PageBoundary';
+import { NotFoundPage } from '../pages/NotFound';
 import { fieldErrorsOf } from '../features/manage/storeProfileRules';
 import { OrderDetailSheet } from '../features/orders/OrderDetailSheet';
 import { PauseControl } from '../features/orders/PauseControl';
@@ -371,5 +373,42 @@ describe('dialogs drawn outside the page', () => {
     unmount();
     render(<MemoryRouter>{dialog}</MemoryRouter>);
     expect(screen.getByRole('dialog').closest('[lang]')).toBeNull();
+  });
+});
+
+// Review of the whole branch: these staff-reachable screens were still English in Hindi mode, among them the bar a
+// flaky connection puts up when the order sheet's chunk does not arrive.
+describe('failure and not-found screens in Hindi', () => {
+  const Broken = (): never => {
+    throw new TypeError('Importing a module script failed.');
+  };
+
+  it('words the chunk-failed bar over the board, and the page-level block, in Hindi', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bar = inHindi(
+      <PageBoundary scope="sheet" onDismiss={() => {}}>
+        <Broken />
+      </PageBoundary>,
+    );
+    expect(screen.getByText('यह लोड नहीं हुआ। अपना कनेक्शन जाँचें।')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'फिर कोशिश करें' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'बंद करें' })).toBeInTheDocument();
+    bar.unmount();
+
+    inHindi(
+      <PageBoundary>
+        <Broken />
+      </PageBoundary>,
+    );
+    expect(screen.getByRole('heading', { name: 'यह पेज लोड नहीं हुआ' })).toBeInTheDocument();
+    expect(
+      screen.getByText('हम सर्वर तक नहीं पहुँच सके। अपना कनेक्शन जाँचकर फिर कोशिश करें।'),
+    ).toBeInTheDocument();
+  });
+
+  it('words the not-found page in Hindi', () => {
+    inHindi(<NotFoundPage />);
+    expect(screen.getByRole('heading', { name: 'पेज नहीं मिला' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'होम पर जाएँ' })).toBeInTheDocument();
   });
 });

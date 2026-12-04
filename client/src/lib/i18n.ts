@@ -35,14 +35,21 @@ export const LANG_KEY = 'fp_lang';
 
 interface LangState {
   lang: Lang;
+  /** Choosing a language, the saved one again included: that tap is also the retry after a failed load. */
   setLang: (lang: Lang) => void;
+  /** How many times a language was chosen this session. Not saved. */
+  asked: number;
+  /** How many catalog loads have finished, in success or failure. Not saved: everyone who shows the language reads it. */
+  settled: number;
 }
 
 export const useLang = create<LangState>()(
   persist(
     (set) => ({
       lang: 'en',
-      setLang: (lang) => set({ lang }),
+      setLang: (lang) => set((s) => ({ lang, asked: s.asked + 1 })),
+      asked: 0,
+      settled: 0,
     }),
     {
       name: LANG_KEY,
@@ -59,20 +66,29 @@ export const useLang = create<LangState>()(
 type Catalog = Readonly<Record<string, string>>;
 
 let hindi: Catalog | null = null;
+/** The fetch in flight, shared: the shell and a page ask for the same chunk at once, and a failure is one failure. */
+let loading: Promise<boolean> | null = null;
 
 /**
  * Loads the Hindi chunk (its own file, fetched only for Hindi). True when `lang` can be shown; false, never a throw,
  * when the chunk cannot be fetched: the caller shows English and the saved choice stays for the next visit.
  */
-export async function loadCatalog(lang: Lang): Promise<boolean> {
-  if (lang === 'en' || hindi) return true;
-  try {
-    hindi = (await import('../i18n/hi')).default;
-    return true;
-  } catch {
-    logger.warn('Language catalog failed to load', { lang });
-    return false;
-  }
+export function loadCatalog(lang: Lang): Promise<boolean> {
+  if (lang === 'en' || hindi) return Promise.resolve(true);
+  loading ??= (async () => {
+    try {
+      hindi = (await import('../i18n/hi')).default;
+      return true;
+    } catch {
+      logger.warn('Language catalog failed to load', { lang });
+      return false;
+    } finally {
+      loading = null;
+      // Every screen that shows the language re-renders together, whatever mounted when.
+      useLang.setState((s) => ({ settled: s.settled + 1 }));
+    }
+  })();
+  return loading;
 }
 
 /** True when `lang` can be shown right now, with nothing left to fetch: LangGate skips its placeholder then. */
@@ -108,22 +124,21 @@ export function useT(): Translate {
  */
 export function useEffectiveLang(enabled = true): { lang: Lang; pending: boolean } {
   const saved = useLang((s) => s.lang);
+  const asked = useLang((s) => s.asked);
+  const settled = useLang((s) => s.settled);
   const wanted: Lang = enabled ? saved : 'en';
   const ready = isCatalogLoaded(wanted);
   const [bootedReady] = useState(ready);
-  // Counts finished loads, success or not: either way there is something to show, and a success must re-render.
-  const [loads, setLoads] = useState(0);
+  // What had already finished when this screen mounted: a load that finishes after it is the one it waits for.
+  const [settledAtMount] = useState(settled);
 
+  // Fetches when it is not here, and again after each choice (`asked`): tapping the saved language retries a failed load.
   useEffect(() => {
-    if (ready) return;
-    let live = true;
-    void loadCatalog(wanted).then(() => {
-      if (live) setLoads((n) => n + 1);
-    });
-    return () => {
-      live = false;
-    };
-  }, [wanted, ready]);
+    if (!ready) void loadCatalog(wanted);
+  }, [wanted, ready, asked]);
 
-  return { lang: ready ? wanted : 'en', pending: !bootedReady && loads === 0 && !ready };
+  return {
+    lang: ready ? wanted : 'en',
+    pending: !bootedReady && !ready && settled === settledAtMount,
+  };
 }

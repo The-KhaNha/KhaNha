@@ -500,6 +500,18 @@ const hi: Record<string, string> = {
   '{app} home': '{app} होम',
   // Order history
   customer: 'ग्राहक',
+  // Failure and not-found screens
+  "This didn't load. Check your connection.": 'यह लोड नहीं हुआ। अपना कनेक्शन जाँचें।',
+  "This page didn't load": 'यह पेज लोड नहीं हुआ',
+  'Something went wrong': 'कुछ गड़बड़ हो गई',
+  "We couldn't reach the server. Check your connection and try again.":
+    'हम सर्वर तक नहीं पहुँच सके। अपना कनेक्शन जाँचकर फिर कोशिश करें।',
+  'Please reload the page and try again.': 'कृपया पेज फिर से लोड करें और दोबारा कोशिश करें।',
+  'Page not found': 'पेज नहीं मिला',
+  'Not found': 'नहीं मिला',
+  "The page you're looking for doesn't exist or has moved.":
+    'आप जो पेज ढूँढ रहे हैं, वह मौजूद नहीं है या हट गया है।',
+  'Go Home': 'होम पर जाएँ',
 };
 
 export default hi;

@@ -235,7 +235,7 @@ function AppShell() {
       {pathname.startsWith('/staff') && <LangSwitch />}
       <Link
         to="/profile"
-        aria-label="Profile"
+        aria-label={translate(lang, 'Profile')}
         className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <UserRound className="h-6 w-6" aria-hidden />

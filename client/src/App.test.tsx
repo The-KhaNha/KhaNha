@@ -204,8 +204,17 @@ describe('shell by route', () => {
       expect(screen.getByRole('navigation', { name: 'मुख्य' })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'आपके स्टोर' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'वापस' })).toBeInTheDocument();
+      // The top bar's own Profile link, not only the board header's and the tabs'.
+      expect(screen.getByRole('link', { name: 'प्रोफ़ाइल' })).toBeInTheDocument();
       expect(document.title).toBe('आपके स्टोर · Food Pickup');
       view.unmount();
+
+      // A staff path that matches no page: the bar and the page both say so in Hindi.
+      go('/staff/nope/nothing');
+      const missing = render(<App />);
+      expect(await screen.findByRole('heading', { name: 'नहीं मिला' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'पेज नहीं मिला' })).toBeInTheDocument();
+      missing.unmount();
 
       go('/orders');
       render(<App />);

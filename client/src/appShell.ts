@@ -145,8 +145,8 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
 
 const NOT_FOUND_SHELL: ShellConfig = {
   ...column,
-  title: 'Page not found',
-  topBar: { title: 'Not found', backTo: '/' },
+  title: tr('Page not found'),
+  topBar: { title: tr('Not found'), backTo: '/' },
   cartButton: false,
 };
 
