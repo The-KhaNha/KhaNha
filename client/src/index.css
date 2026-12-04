@@ -445,6 +445,12 @@
   textarea {
     font: inherit;
   }
+  /* Tailwind v4 leaves buttons on the default arrow: everything tappable shows the hand. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary {
+    cursor: pointer;
+  }
   img {
     display: block;
   }
