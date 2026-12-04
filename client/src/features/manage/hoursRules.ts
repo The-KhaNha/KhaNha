@@ -56,8 +56,11 @@ export const editInterval = (week: Week, day: number, index: number, patch: Part
   [day]: (week[day] ?? []).map((i, n) => (n === index ? { ...i, ...patch } : i)),
 });
 
-export const copyDayToAll = (week: Week, day: number): Week =>
-  Object.fromEntries(DAYS.map((d) => [d.day, (week[day] ?? []).map((i) => ({ ...i }))]));
+/** Gives each of `days` its own copy of `from`'s intervals; the other days are left as they are. */
+export const copyDayTo = (week: Week, from: number, days: number[]): Week => ({
+  ...week,
+  ...Object.fromEntries(days.map((d) => [d, (week[from] ?? []).map((i) => ({ ...i }))])),
+});
 
 export const sameWeek = (a: Week, b: Week) =>
   JSON.stringify(weekToHours(a)) === JSON.stringify(weekToHours(b));
@@ -97,7 +100,23 @@ export const exceptionBody = (draft: NewException): NewException => ({
   ...(draft.kind === 'SPECIAL_HOURS' ? { opensAt: draft.opensAt, closesAt: draft.closesAt } : {}),
 });
 
-/** The `<input type="time">` look, shared by the week grid and the special-day form. */
-export const timeInputClass =
-  'h-11 min-w-0 flex-1 rounded-xl border border-hint bg-surface px-3 text-body text-ink outline-none ' +
-  'focus:border-brand-500 focus:ring-4 focus:ring-brand-500/20';
+/** "9:00 AM" for "09:00": the form the café reads the time in. */
+export const timeLabel = (time: string): string => {
+  const [h = 0, m = 0] = time.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+};
+
+const QUARTER_HOURS = Array.from(
+  { length: 96 },
+  (_, n) =>
+    `${String(Math.floor(n / 4)).padStart(2, '0')}:${String((n % 4) * 15).padStart(2, '0')}`,
+);
+
+/**
+ * The time pickers' options: every 15 minutes, plus 23:59 (what "add a slot" ends a day with) and a saved time off
+ * that step, so an existing value is always selectable and never silently rewritten.
+ */
+export const timeOptions = (current: string): { value: string; label: string }[] =>
+  [...new Set([...QUARTER_HOURS, '23:59', ...(current ? [current] : [])])]
+    .sort()
+    .map((value) => ({ value, label: timeLabel(value) }));

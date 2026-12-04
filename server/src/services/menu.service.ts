@@ -1,5 +1,4 @@
-import { mediaStore } from '../integrations/media';
-import { processedVariants, type MediaVariant } from './media.service';
+import { photoRow } from './media.service';
 import type {
   BulkAvailabilityInput,
   CreateMenuItemInput,
@@ -157,22 +156,6 @@ function toRow(input: UpdateMenuItemInput): TablesUpdate<'menu_items'> {
     is_available: input.isAvailable,
     prep_offset_minutes: input.prepOffsetMinutes,
   };
-}
-
-/**
- * The photo columns for `imageUploadId`: a processed upload of this store shows its largest variant (and offers all of
- * them as a srcset); null removes the photo; undefined changes nothing.
- */
-async function photoRow(
-  storeId: string,
-  imageUploadId: string | null | undefined,
-): Promise<Pick<TablesUpdate<'menu_items'>, 'image_url' | 'image_variants'>> {
-  if (imageUploadId === undefined) return {};
-  if (imageUploadId === null) return { image_url: null, image_variants: null };
-  const variants = await processedVariants(storeId, imageUploadId);
-  // processedVariants never answers an empty list; the last is the widest.
-  const largest = variants[variants.length - 1] as MediaVariant;
-  return { image_url: mediaStore().publicPath(largest.key), image_variants: variants };
 }
 
 /**

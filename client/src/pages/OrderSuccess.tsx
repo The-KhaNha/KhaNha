@@ -148,7 +148,8 @@ export function OrderSuccessPage() {
       )}
 
       <div className="mt-10 flex w-full max-w-xs flex-col items-stretch gap-3 animate-fade-up [animation-delay:240ms]">
-        <ButtonLink to={id ? `/orders/${id}` : '/orders'} size="lg" fullWidth>
+        {/* Replaces this page: the order page's Back goes back in history, and must not replay the confirmation. */}
+        <ButtonLink to={id ? `/orders/${id}` : '/orders'} replace size="lg" fullWidth>
           Track Order
         </ButtonLink>
         <HomeLink />

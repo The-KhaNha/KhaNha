@@ -86,7 +86,8 @@ test('supabase-js loads early for a signed-in visit and never for an anonymous o
   const anonymous = await requested('/');
   expect(anonymous.filter((u) => u.includes('supabaseClient'))).toEqual([]);
 
-  const staff = await requested('/staff', 'STAFF');
+  // The board itself: /staff is the stores home now, with no redirect into the board's chunk.
+  const staff = await requested(`/staff/${store.slug}`, 'STAFF');
   const auth = staff.findIndex((u) => u.includes('supabaseClient'));
   const page = staff.findIndex((u) => u.includes('StaffDashboard'));
   expect(auth, 'supabase-js requested').toBeGreaterThan(-1);

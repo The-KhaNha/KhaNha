@@ -51,6 +51,18 @@ describe('ManageProfileTab', () => {
     expect(api.updateStoreProfile).toHaveBeenCalledWith('s1', { contactPhone: '9876543210' });
   });
 
+  it('Remove sends imageUploadId null with the save, and nothing about the photo otherwise', async () => {
+    api.updateStoreProfile.mockResolvedValue({ ...store, imageUrl: null });
+    render(
+      <ManageProfileTab store={{ ...store, imageUrl: '/media/a-900.webp' }} onSaved={onSaved} />,
+    );
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.updateStoreProfile).toHaveBeenCalledWith('s1', { imageUploadId: null });
+  });
+
   it("shows the API's field error on its field", async () => {
     api.updateStoreProfile.mockRejectedValue(
       new ApiError(400, 'VALIDATION_ERROR', 'Enter a valid phone number.', {

@@ -252,6 +252,55 @@ describe('PATCH /api/stores/:storeId/profile', () => {
     expect(await changes()).toHaveLength(before + 1);
   });
 
+  describe('imageUploadId', () => {
+    const uploadFor = async (storeId: string) => {
+      const id = randomUUID();
+      await supabaseAdmin
+        .from('media_uploads')
+        .insert({
+          id,
+          store_id: storeId,
+          original_key: `stores/${storeId}/uploads/${id}.jpg`,
+          content_type: 'image/jpeg',
+          byte_size: 10,
+          status: 'PROCESSED',
+          variants: [
+            { width: 400, height: 300, key: `stores/${storeId}/${id}-400.webp` },
+            { width: 900, height: 675, key: `stores/${storeId}/${id}-900.webp` },
+          ],
+          processed_at: new Date().toISOString(),
+        })
+        .throwOnError();
+      return id;
+    };
+
+    it('sets the photo, a new upload replaces it, absent keeps it and null removes it', async () => {
+      const first = await uploadFor(branchId);
+      const set = await profile(branchManager, { imageUploadId: first });
+      expect(set.status).toBe(200);
+      expect(set.body.store.imageUrl).toBe(`/media/stores/${branchId}/${first}-900.webp`);
+      const second = await uploadFor(branchId);
+      expect(
+        (await profile(branchManager, { imageUploadId: second })).body.store.imageUrl,
+      ).toContain(second);
+      const kept = await profile(branchManager, { tagline: 'Kept photo' });
+      expect(kept.body.store.imageUrl).toContain(second);
+      const removed = await profile(branchManager, { imageUploadId: null });
+      expect(removed.status).toBe(200);
+      expect(removed.body.store.imageUrl).toBeNull();
+    });
+
+    it("another store's upload, a bad id and a non-manager are refused", async () => {
+      const foreign = await uploadFor(templateId);
+      const res = await profile(branchManager, { imageUploadId: foreign });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatchObject({ code: 'UPLOAD_INVALID' });
+      expect((await profile(branchManager, { imageUploadId: 'nope' })).status).toBe(400);
+      expectError(await profile(branchStaff, { imageUploadId: null }), 403, 'FORBIDDEN');
+      expectError(await profile(customer, { imageUploadId: null }), 404, 'NOT_FOUND');
+    });
+  });
+
   it('a blank place field clears it', async () => {
     const res = await profile(owner, { contactPhone: '' });
     expect(res.body.store.contactPhone).toBeNull();

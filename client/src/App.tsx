@@ -1,5 +1,6 @@
 import { lazy, useEffect, useMemo, useRef } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { UserRound } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { CartButton } from './components/CartButton';
 import { PageBoundary } from './components/PageBoundary';
@@ -13,7 +14,7 @@ import { selectCount, useCartStore } from './features/cart/cartStore';
 import { OutdatedBanner } from './features/version/OutdatedBanner';
 import { documentTitle, getShellConfig } from './appShell';
 import { cn } from './lib/cn';
-import { hostRedirect } from './lib/hosts';
+import { currentSection, hostRedirect, sectionHome, sectionOfPath } from './lib/hosts';
 import { runtimeEnv } from './lib/runtimeEnv';
 import { setSamplePercent } from './lib/errorReporter';
 import { useConfig } from './features/config/useConfig';
@@ -75,8 +76,12 @@ function HostGate() {
 function AppShell() {
   const { pathname } = useLocation();
   const config = getShellConfig(pathname);
+  const section = currentSection(pathname, window.location, runtimeEnv.hosts);
+  const customer = section === 'customer';
   const cartCount = useCartStore(selectCount);
-  const showCartBar = config.cartBar && cartCount > 0;
+  const showCartBar = customer && config.cartBar && cartCount > 0;
+  // Admin has one page: no tabs, and no room kept for them.
+  const showNav = config.bottomNav && section !== 'admin';
   const widthClass = WIDTH_CLASS[config.width ?? 'default'];
   const pageRef = useRef<HTMLDivElement>(null);
   const firstPage = useRef(true);
@@ -197,15 +202,31 @@ function AppShell() {
 
   if (config.layout === 'full') return routes;
 
+  // Staff and admin never see the cart; their right slot is the profile. A back target on a customer path ("/") would
+  // jump to the customer host, so it becomes the section's own home.
+  const backTo = config.topBar?.backTo;
+  const topBar = config.topBar && {
+    ...config.topBar,
+    backTo:
+      !customer && backTo && sectionOfPath(backTo) === 'customer' ? sectionHome(section) : backTo,
+  };
+  const right = customer ? (
+    config.cartButton ? (
+      <CartButton tone={config.topBar?.tone} />
+    ) : undefined
+  ) : pathname === '/profile' ? undefined : (
+    <Link
+      to="/profile"
+      aria-label="Profile"
+      className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      <UserRound className="h-6 w-6" aria-hidden />
+    </Link>
+  );
+
   return (
     <div className="flex min-h-dvh flex-col">
-      {config.topBar && (
-        <TopBar
-          {...config.topBar}
-          widthClass={widthClass}
-          right={config.cartButton ? <CartButton tone={config.topBar.tone} /> : undefined}
-        />
-      )}
+      {topBar && <TopBar {...topBar} widthClass={widthClass} right={right} />}
       <main
         className={cn(
           'mx-auto w-full flex-1 px-4',
@@ -213,7 +234,7 @@ function AppShell() {
           // The cart bar hides on a short screen (CartBar), so only the bottom nav needs clearing there.
           showCartBar
             ? 'pb-[calc(10rem+env(safe-area-inset-bottom))] short:pb-[calc(6rem+env(safe-area-inset-bottom))]'
-            : config.bottomNav
+            : showNav
               ? 'pb-[calc(6rem+env(safe-area-inset-bottom))]'
               : 'pb-8',
         )}
@@ -221,7 +242,7 @@ function AppShell() {
         {routes}
       </main>
       {showCartBar && <CartBar widthClass={widthClass} />}
-      {config.bottomNav && <BottomNav />}
+      {showNav && <BottomNav section={section} />}
     </div>
   );
 }

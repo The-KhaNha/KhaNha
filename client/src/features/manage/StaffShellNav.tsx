@@ -1,4 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
+import { Select, type SelectOption } from '../../components/Select';
 import { Skeleton } from '../../components/Skeleton';
 import { cn } from '../../lib/cn';
 import { manageHome, shellTabs, storeHref, type PickerEntry, type ShellTab } from './manageRules';
@@ -12,25 +13,12 @@ const hrefOf = (entry: PickerEntry, tab: ShellTab) =>
   storeHref(entry.slug, tab, tab === 'manage' ? manageHome(entry.isTemplate) : '');
 
 /** The selector's options: stores under their brand's name, a store known only by a membership loose at the top. */
-function Options({ entries }: { entries: PickerEntry[] }) {
-  const groups = [...new Set(entries.flatMap((e) => (e.group ? [e.group] : [])))];
-  const option = (e: PickerEntry) => (
-    <option key={e.id} value={e.slug}>
-      {e.name}
-      {e.note && !e.isTemplate ? ` (${e.note})` : ''}
-    </option>
-  );
-  return (
-    <>
-      {entries.filter((e) => !e.group).map(option)}
-      {groups.map((g) => (
-        <optgroup key={g} label={g}>
-          {entries.filter((e) => e.group === g).map(option)}
-        </optgroup>
-      ))}
-    </>
-  );
-}
+const optionsOf = (entries: PickerEntry[]): SelectOption[] =>
+  entries.map((e) => ({
+    value: e.slug,
+    label: `${e.name}${e.note && !e.isTemplate ? ` (${e.note})` : ''}`,
+    group: e.group ?? undefined,
+  }));
 
 /**
  * The staff shell's header row on the board and on Manage: the restaurant selector (hidden with a single store) and
@@ -73,14 +61,13 @@ export function StaffShellNav({
   return (
     <div className={ROW}>
       {entries.length > 1 && (
-        <select
-          aria-label="Restaurant"
+        <Select
+          label="Restaurant"
           value={slug}
-          onChange={(e) => choose(e.target.value)}
-          className="min-h-11 min-w-0 max-w-full rounded-card border border-line bg-surface px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-        >
-          <Options entries={entries} />
-        </select>
+          options={optionsOf(entries)}
+          onChange={choose}
+          className="w-50 max-w-full"
+        />
       )}
       {tabs.length > 1 && (
         <nav aria-label="Staff" className="flex gap-1">
