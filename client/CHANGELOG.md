@@ -2,6 +2,10 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.6.1 — 2026-12-03
+
+- The admin host no longer loads a blank page for an account that is not an admin: it shows Page not found instead of bouncing between /admin and /.
+
 ## 0.6.0 — 2026-12-03
 
 - Checkout API: POST /api/checkout holds stock and starts a payment with the provider; POST /api/orders/:id/abandon; orders carry holdExpiresAt and payment
