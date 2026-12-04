@@ -29,14 +29,27 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      # tree-tested.sh lists artifacts.
+      actions: read
     outputs:
+      # A push whose exact tree a PR run already passed skips every job below (scripts/ci/tree-tested.sh).
+      tested: ${{ steps.tested.outputs.tested }}
+      tree: ${{ steps.tree.outputs.tree }}
       client: ${{ steps.filter.outputs.client }}
       server: ${{ steps.filter.outputs.server }}
       images: ${{ steps.filter.outputs.images }}
       infra: ${{ steps.filter.outputs.infra }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - id: tested
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/tree-tested.sh | tee -a "$GITHUB_OUTPUT"
       - id: filter
+        if: steps.tested.outputs.tested != 'true'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
@@ -212,6 +225,8 @@ jobs:
           node scripts/version/check.mjs "${args[@]}"
 
   repo:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -249,6 +264,8 @@ jobs:
   # Trivy checks the Dockerfiles' configuration (secrets are gitleaks' job, in `repo`). Not CodeQL, which needed a paid
   # plan while the repository was private and is not set up yet (ADR-011).
   static-analysis:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     env:
       SEMGREP_VERSION: 1.183.0
@@ -382,3 +399,16 @@ jobs:
               *) echo "a job ended $r"; exit 1 ;;
             esac
           done
+      # Marks this tree as passed, after the check above and only on a PR: the push that merges it with an unchanged
+      # base has the same tree and skips its jobs (scripts/ci/tree-tested.sh).
+      - name: Mark the tree as tested
+        if: github.event_name == 'pull_request'
+        env:
+          TREE: ${{ needs.changes.outputs.tree }}
+        run: echo "$TREE" > tree.txt
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-ok-tree-${{ needs.changes.outputs.tree }}
+          path: tree.txt
+          retention-days: 7
