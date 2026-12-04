@@ -1,4 +1,5 @@
 import { Button } from './Button';
+import { useT } from '../lib/i18n';
 import { Sheet } from './Sheet';
 
 interface ConfirmSheetProps {
@@ -20,6 +21,7 @@ export function ConfirmSheet({
   onCancel,
   busy,
 }: ConfirmSheetProps) {
+  const t = useT();
   // While the action is out, Keep would only look like it stopped it: the server carries it out regardless.
   const cancel = busy ? undefined : onCancel;
 
@@ -40,7 +42,7 @@ export function ConfirmSheet({
           aria-disabled={busy || undefined}
           onClick={cancel}
         >
-          Keep
+          {t('Keep')}
         </Button>
         <Button size="lg" fullWidth variant="danger" loading={busy} onClick={onConfirm}>
           {confirmLabel}

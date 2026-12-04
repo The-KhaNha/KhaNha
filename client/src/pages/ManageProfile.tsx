@@ -14,6 +14,7 @@ import {
 } from '../features/manage/storeProfileRules';
 import { updateStoreProfile } from '../services/manageStores';
 import type { ManagedStore } from '../types/api';
+import { useT } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
 
 const { nameMax, taglineMax, descriptionMax, areaMax, addressMax } = VALIDATION.store;
@@ -23,6 +24,7 @@ const { nameMax, taglineMax, descriptionMax, areaMax, addressMax } = VALIDATION.
  * on the template, what new branches copy.
  */
 export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSaved: () => void }) {
+  const t = useT();
   // `before` is the store as last loaded or saved: what the draft is compared with (CodeRabbit #88).
   const [before, setBefore] = useState(() => toProfileDraft(store));
   const [draft, setDraft] = useState(before);
@@ -67,7 +69,7 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
       setSaved(true);
       onSaved();
     } catch (err) {
-      const { fields, form } = fieldErrorsOf(err);
+      const { fields, form } = fieldErrorsOf(err, t);
       setErrors(fields);
       setFormError(form);
     } finally {
@@ -89,13 +91,13 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
 
   return (
     <Card as="section" padding="lg" className="mt-4">
-      <form onSubmit={submit} noValidate className="space-y-4" aria-label="Store profile">
+      <form onSubmit={submit} noValidate className="space-y-4" aria-label={t('Store profile')}>
         <PhotoField field={photo} variant="cover" disabled={saving} />
-        {field('name', 'Name', nameMax)}
-        {field('tagline', 'Tagline', taglineMax, 'Optional')}
+        {field('name', t('Name'), nameMax)}
+        {field('tagline', t('Tagline'), taglineMax, t('Optional'))}
         <Textarea
-          label="Description"
-          hint="Optional"
+          label={t('Description')}
+          hint={t('Optional')}
           value={draft.description}
           maxLength={descriptionMax}
           disabled={saving}
@@ -104,14 +106,14 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
         />
         {!store.isTemplate && (
           <>
-            {field('area', 'Area', areaMax, 'Optional')}
+            {field('area', t('Area'), areaMax, t('Optional'))}
             {field(
               'addressLine',
-              'Address',
+              t('Address'),
               addressMax,
-              store.status === 'ACTIVE' ? undefined : 'Needed to publish',
+              store.status === 'ACTIVE' ? undefined : t('Needed to publish'),
             )}
-            {field('contactPhone', 'Phone', undefined, 'Optional')}
+            {field('contactPhone', t('Phone'), undefined, t('Optional'))}
           </>
         )}
         {formError && (
@@ -121,10 +123,10 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
         )}
         <div className="flex items-center justify-between gap-3 border-t border-line/70 pt-4">
           <p role="status" className="text-caption font-semibold text-success-700">
-            {saved && !photo.dirty ? 'Saved' : ''}
+            {saved && !photo.dirty ? t('Saved') : ''}
           </p>
           <Button type="submit" loading={saving} disabled={!dirty || photo.uploading}>
-            Save
+            {t('Save')}
           </Button>
         </div>
       </form>

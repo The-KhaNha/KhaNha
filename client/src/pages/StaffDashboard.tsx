@@ -40,6 +40,7 @@ import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { ErrorState } from '../components/ErrorState';
 import { PushAsk } from '../features/notifications/PushAsk';
 import { rememberStore } from '../lib/hosts';
+import { useT } from '../lib/i18n';
 
 // The ticket in full opens on a tap, like the check at the counter below: not part of the board's first paint.
 const OrderDetailSheet = lazy(() =>
@@ -72,6 +73,7 @@ const COMMAND_FOR: Partial<Record<OrderStatus, OrderCommand>> = {
 
 /** The kitchen board: owns polling, filtering and status changes; the header, filters and grid are presentational. */
 export function StaffDashboardPage() {
+  const t = useT();
   const { storeSlug = '' } = useParams();
   // The board hides the staff tabs, so it records the store for their Orders tab itself.
   useEffect(() => {
@@ -198,7 +200,7 @@ export function StaffDashboardPage() {
           : await collectOrder(storeId, order.id, { method: 'MANUAL' }),
       );
     } catch (err) {
-      const message = err instanceof ApiError ? err.message : 'Something went wrong.';
+      const message = err instanceof ApiError ? t(err.message) : t('Something went wrong.');
       const unreachable = err instanceof ApiError && err.isUnreachable;
       setActionErrors((prev) => ({
         ...prev,
@@ -243,7 +245,7 @@ export function StaffDashboardPage() {
   if (!membership && !branch && brands.error)
     return (
       <ErrorState
-        title="Unable to load your stores."
+        title={t('Unable to load your stores.')}
         message={brands.error.message}
         onRetry={brands.reload}
         unreachable={brands.error.isUnreachable}
@@ -288,7 +290,7 @@ export function StaffDashboardPage() {
           enabled={storeFeatures.notifications_push === true}
         />
         {maySeeStock && (
-          <div role="group" aria-label="View" className="flex gap-1 pt-2">
+          <div role="group" aria-label={t('View')} className="flex gap-1 pt-2">
             {(['orders', 'stock'] as const).map((v) => (
               <button
                 key={v}
@@ -297,7 +299,7 @@ export function StaffDashboardPage() {
                 onClick={() => setView(v)}
                 className={buttonClasses({ variant: view === v ? 'primary' : 'ghost' })}
               >
-                {v === 'orders' ? 'Orders' : 'Stock'}
+                {v === 'orders' ? t('Orders') : t('Stock')}
               </button>
             ))}
           </div>
@@ -314,18 +316,18 @@ export function StaffDashboardPage() {
             role="status"
             className="mb-4 inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700"
           >
-            <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Using saved café settings
-            — reconnecting
+            <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden />{' '}
+            {t('Using saved café settings — reconnecting')}
           </p>
         )}
         {waitingForSettings && storeId ? (
           settings.failed ? (
             <div className="mx-auto max-w-md space-y-4">
               <ErrorState
-                title="Can't load this café's settings — retrying"
+                title={t("Can't load this café's settings — retrying")}
                 message={settings.failed.message}
                 onRetry={settings.retry}
-                retryLabel="Retry"
+                retryLabel={t('Retry')}
                 unreachable={settings.failed.isUnreachable}
                 code={settings.failed.code}
               />
@@ -335,7 +337,7 @@ export function StaffDashboardPage() {
             <div
               className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
               aria-busy
-              aria-label="Loading café settings"
+              aria-label={t('Loading café settings')}
             >
               {Array.from({ length: 3 }, (_, i) => (
                 <StaffOrderCardSkeleton key={i} />
@@ -373,7 +375,7 @@ export function StaffDashboardPage() {
       {opened && storeId && (
         // A failed chunk here must not replace the live board: the bar shows over it and the tickets stay.
         <PageBoundary scope="sheet" onDismiss={() => setOpenId(null)}>
-          <Suspense fallback={<SheetLoading label="Opening the order…" />}>
+          <Suspense fallback={<SheetLoading label={t('Opening the order…')} />}>
             <OrderDetailSheet
               storeId={storeId}
               order={opened}
@@ -389,7 +391,7 @@ export function StaffDashboardPage() {
       )}
       {verifying && storeId && (
         <PageBoundary scope="sheet" onDismiss={() => setVerifying(null)}>
-          <Suspense fallback={<SheetLoading label="Opening the pickup check…" />}>
+          <Suspense fallback={<SheetLoading label={t('Opening the pickup check…')} />}>
             <VerifyPickup
               storeId={storeId}
               order={verifying}

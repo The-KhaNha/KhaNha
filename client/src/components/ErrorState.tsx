@@ -4,6 +4,7 @@ import { Button } from './Button';
 import { cardClasses } from './Card';
 import { useVersionStore } from '../features/version/versionStore';
 import { cn } from '../lib/cn';
+import { useT } from '../lib/i18n';
 import { reloadPage } from '../lib/reloadPage';
 
 interface ErrorStateProps {
@@ -28,9 +29,9 @@ interface ErrorStateProps {
 /** Friendly failure block. Paprika tint + icon carries the meaning; no red text on cream. */
 export function ErrorState({
   title,
-  message = 'Something went wrong.',
+  message,
   onRetry,
-  retryLabel = 'Try Again',
+  retryLabel,
   retrying = false,
   unreachable = false,
   compact = false,
@@ -39,6 +40,7 @@ export function ErrorState({
   code,
   className,
 }: ErrorStateProps) {
+  const t = useT();
   // This build is too old (426): retrying would only fail again, so the one useful action is loading the new build.
   const outdated = useVersionStore((s) => s.outdated);
   // This error is the sign-in code failing to load (CLIENT_RELOAD_REQUIRED): only a page reload can load it again. Other
@@ -67,7 +69,9 @@ export function ErrorState({
       <Heading className={cn('mt-5 font-extrabold', compact ? 'text-lg' : 'text-xl')}>
         {title}
       </Heading>
-      <p className="mt-2 max-w-xs text-body leading-relaxed text-muted">{message}</p>
+      <p className="mt-2 max-w-xs text-body leading-relaxed text-muted">
+        {message ? t(message) : t('Something went wrong.')}
+      </p>
       {actions && (
         <div className="mt-6 flex w-full max-w-xs flex-col items-stretch gap-2">{actions}</div>
       )}
@@ -79,7 +83,7 @@ export function ErrorState({
           loading={!mustReload && retrying}
           iconLeft={<RefreshCw className="h-4 w-4" aria-hidden />}
         >
-          {outdated ? 'Refresh' : reloadRequired ? 'Reload' : retryLabel}
+          {outdated ? t('Refresh') : reloadRequired ? t('Reload') : (retryLabel ?? t('Try Again'))}
         </Button>
       )}
     </div>

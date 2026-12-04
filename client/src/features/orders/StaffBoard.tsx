@@ -9,6 +9,7 @@ import { Input } from '../../components/Input';
 import { ErrorState } from '../../components/ErrorState';
 import type { ApiError } from '../../services/api';
 import type { StaffFilter } from './orderStatus';
+import { useT, type Translate } from '../../lib/i18n';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { LANES, LANES_MEDIA, laneOrders } from './staffBoardRules';
 import { StaffOrderCard, StaffOrderCardSkeleton } from './StaffOrderCard';
@@ -65,6 +66,7 @@ export function StaffBoard({
   now,
   connectionAction,
 }: StaffBoardProps) {
+  const t = useT();
   const wide = useMediaQuery(LANES_MEDIA);
   const [showDone, setShowDone] = useState(false);
   const lanes = useMemo(() => laneOrders(orders ?? [], search), [orders, search]);
@@ -75,7 +77,7 @@ export function StaffBoard({
       <div
         className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
         aria-busy
-        aria-label="Loading orders"
+        aria-label={t('Loading orders')}
       >
         {Array.from({ length: 6 }, (_, i) => (
           <StaffOrderCardSkeleton key={i} />
@@ -88,7 +90,7 @@ export function StaffBoard({
     return (
       <div className="mx-auto max-w-md">
         <ErrorState
-          title="Unable to load orders."
+          title={t('Unable to load orders.')}
           message={error.message}
           onRetry={onRetry}
           unreachable={error.isUnreachable}
@@ -107,7 +109,8 @@ export function StaffBoard({
         role="status"
         className="inline-flex items-center gap-2 rounded-full bg-gold-50 px-4 py-2 text-caption font-semibold text-gold-700 animate-fade-in"
       >
-        <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> Connection lost — retrying…
+        <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden />{' '}
+        {t('Connection lost — retrying…')}
       </p>
       {connectionAction}
     </div>
@@ -124,12 +127,12 @@ export function StaffBoard({
           <EmptyState
             icon={Inbox}
             tone="neutral"
-            title={searching ? 'No order matches.' : 'No orders right now.'}
-            description={emptyDescription(search.trim(), filter)}
+            title={searching ? t('No order matches.') : t('No orders right now.')}
+            description={emptyDescription(search.trim(), filter, t)}
             action={
               showingAll ? undefined : (
                 <Button variant="secondary" onClick={onShowAll}>
-                  Show all orders
+                  {t('Show all orders')}
                 </Button>
               )
             }
@@ -191,16 +194,16 @@ export function StaffBoard({
           {LANES.filter((lane) => showDone || lane.key !== 'COLLECTED').map((lane) => {
             const list = lanes[lane.key as keyof typeof lanes];
             return (
-              <section key={lane.key} aria-label={lane.label} className="min-w-0">
+              <section key={lane.key} aria-label={t(lane.label)} className="min-w-0">
                 <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-ink">
-                  {lane.label}
+                  {t(lane.label)}
                   <span className="rounded-full bg-surface-2 px-2 py-0.5 text-2xs font-bold tabular-nums text-muted">
                     {list.length}
                   </span>
                 </h2>
                 {list.length === 0 ? (
                   <p className="rounded-card border border-dashed border-line px-3 py-6 text-center text-caption text-muted">
-                    Nothing here
+                    {t('Nothing here')}
                   </p>
                 ) : (
                   <div className="grid gap-4">{cards(list)}</div>
@@ -217,12 +220,14 @@ export function StaffBoard({
 }
 
 /** The empty board's explanation: what was searched for, or which filter is empty. */
-function emptyDescription(query: string, filter: StaffFilter): string {
+function emptyDescription(query: string, filter: StaffFilter, t: Translate): string {
   const showingAll = filter.statuses === null;
   if (query !== '')
-    return `Nothing for “${query}” in ${showingAll ? 'any lane' : `“${filter.label}”`}.`;
-  if (showingAll) return 'New orders will appear here automatically as customers place them.';
-  return `Nothing in “${filter.label}” at the moment.`;
+    return showingAll
+      ? t('Nothing for “{query}” in any lane.', { query })
+      : t('Nothing for “{query}” in “{filter}”.', { query, filter: t(filter.label) });
+  if (showingAll) return t('New orders will appear here automatically as customers place them.');
+  return t('Nothing in “{filter}” at the moment.', { filter: t(filter.label) });
 }
 
 interface BoardSearchProps {
@@ -234,14 +239,15 @@ interface BoardSearchProps {
 
 /** The lanes layout's toolbar: find a ticket by token or name, and show or hide the Done lane. */
 function BoardSearch({ value, onChange, done }: BoardSearchProps) {
+  const t = useT();
   return (
     <div className="mb-4 flex flex-wrap items-end gap-3">
       <Input
-        label="Search orders"
+        label={t('Search orders')}
         type="search"
         inputMode="search"
         autoComplete="off"
-        placeholder="Token or name, e.g. 482"
+        placeholder={t('Token or name, e.g. 482')}
         value={value}
         onChange={(e) => onChange?.(e.target.value)}
         className="min-w-0 flex-1 basis-56"
@@ -254,7 +260,7 @@ function BoardSearch({ value, onChange, done }: BoardSearchProps) {
           onClick={done.onToggle}
           iconLeft={<CircleCheck className="h-4 w-4" aria-hidden />}
         >
-          {done.shown ? 'Hide done' : `Show done (${done.count})`}
+          {done.shown ? t('Hide done') : t('Show done ({count})', { count: done.count })}
         </Button>
       )}
     </div>

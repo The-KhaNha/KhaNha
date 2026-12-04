@@ -5,12 +5,13 @@ import { IconButton } from '../../components/IconButton';
 import { Input } from '../../components/Input';
 import type { NewException } from '../../services/stores';
 import type { ScheduleException } from '../../types/api';
+import { useT, type Translate } from '../../lib/i18n';
 import { useLeaveWarning } from '../../lib/useLeaveWarning';
 import { TimeSelect } from './TimeSelect';
 import { PRESETS, localToday, presetDraft } from './hoursRules';
 
-const range = (e: ScheduleException) =>
-  e.startsOn === e.endsOn ? e.startsOn : `${e.startsOn} to ${e.endsOn}`;
+const range = (e: ScheduleException, t: Translate) =>
+  e.startsOn === e.endsOn ? e.startsOn : t('{from} to {to}', { from: e.startsOn, to: e.endsOn });
 
 interface ExceptionListProps {
   exceptions: ScheduleException[];
@@ -22,6 +23,7 @@ interface ExceptionListProps {
 
 /** The special days: closures and one-off hours, each added from a preset and removable. */
 export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionListProps) {
+  const t = useT();
   const [draft, setDraft] = useState<NewException | null>(null);
   const [error, setError] = useState<string | null>(null);
   // An open draft is unsaved typing: a reload asks first.
@@ -38,10 +40,10 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
   return (
     <section aria-labelledby="special-days" className="mt-8">
       <h2 id="special-days" className="text-lg font-extrabold">
-        Special days
+        {t('Special days')}
       </h2>
       {exceptions.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">No special days coming up.</p>
+        <p className="mt-2 text-sm text-muted">{t('No special days coming up.')}</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {exceptions.map((e) => (
@@ -52,12 +54,14 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{e.label}</p>
                 <p className="text-sm text-muted">
-                  {range(e)} ·{' '}
-                  {e.kind === 'CLOSED' ? 'Closed' : `Open ${e.opensAt} to ${e.closesAt}`}
+                  {range(e, t)} ·{' '}
+                  {e.kind === 'CLOSED'
+                    ? t('Closed')
+                    : t('Open {from} to {to}', { from: e.opensAt ?? '', to: e.closesAt ?? '' })}
                 </p>
               </div>
               <IconButton
-                label={`Remove ${e.label}`}
+                label={t('Remove {name}', { name: e.label })}
                 icon={<Trash2 className="h-4 w-4" aria-hidden />}
                 disabled={busy}
                 onClick={() => onRemove(e.id)}
@@ -78,7 +82,7 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
               setDraft(presetDraft(id, localToday()));
             }}
           >
-            {label}
+            {t(label)}
           </Button>
         ))}
       </div>
@@ -92,7 +96,7 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
           }}
         >
           <Input
-            label="Label"
+            label={t('Label')}
             value={draft.label}
             disabled={busy}
             minLength={2}
@@ -102,7 +106,7 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
           />
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="From"
+              label={t('From')}
               type="date"
               value={draft.startsOn}
               disabled={busy}
@@ -115,7 +119,7 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
               }
             />
             <Input
-              label="To"
+              label={t('To')}
               type="date"
               value={draft.endsOn}
               disabled={busy}
@@ -127,16 +131,16 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
           {draft.kind === 'SPECIAL_HOURS' && (
             <div className="flex items-center gap-2">
               <TimeSelect
-                label="Special hours open"
+                label={t('Special hours open')}
                 value={draft.opensAt ?? ''}
                 disabled={busy}
                 onChange={(opensAt) => patch({ opensAt })}
               />
               <span className="text-muted" aria-hidden>
-                to
+                {t('to')}
               </span>
               <TimeSelect
-                label="Special hours close"
+                label={t('Special hours close')}
                 value={draft.closesAt ?? ''}
                 disabled={busy}
                 onChange={(closesAt) => patch({ closesAt })}
@@ -150,10 +154,10 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
           )}
           <div className="flex gap-2">
             <Button type="submit" loading={busy}>
-              Add special day
+              {t('Add special day')}
             </Button>
             <Button variant="ghost" onClick={() => setDraft(null)}>
-              Cancel
+              {t('Cancel')}
             </Button>
           </div>
         </form>

@@ -5,6 +5,7 @@ import { Skeleton } from '../components/Skeleton';
 import { Switch } from '../components/Switch';
 import { useStoreSettings } from '../features/manage/useManage';
 import { StockList } from '../features/stock/StockList';
+import { useT } from '../lib/i18n';
 import { ApiError } from '../services/api';
 import { updateStoreSettings } from '../services/manage';
 
@@ -20,12 +21,13 @@ export function ManageStockTab({ store }: { store: { id: string; slug: string } 
 
 /** Flips at once and rolls back when the server refuses. Never shown before the settings load (a guess could mislead). */
 function StaffStockSwitch({ storeId }: { storeId: string }) {
+  const t = useT();
   const { data, isLoading, error: loadError, mutate, reload } = useStoreSettings(storeId);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (isLoading)
     return (
-      <div className="mt-4" aria-busy aria-label="Loading the staff setting">
+      <div className="mt-4" aria-busy aria-label={t('Loading the staff setting')}>
         <Skeleton className="h-20" />
       </div>
     );
@@ -34,7 +36,7 @@ function StaffStockSwitch({ storeId }: { storeId: string }) {
       <ErrorState
         compact
         className="mt-4"
-        title="The staff setting didn't load"
+        title={t("The staff setting didn't load")}
         message={loadError?.message}
         onRetry={reload}
         unreachable={loadError?.isUnreachable}
@@ -50,7 +52,9 @@ function StaffStockSwitch({ storeId }: { storeId: string }) {
       mutate(() => saved);
     } catch (err) {
       mutate((s) => ({ ...s, staffCanEditStock: !next }));
-      setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+      setError(
+        err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
+      );
       reload();
     } finally {
       setSaving(false);
@@ -61,14 +65,14 @@ function StaffStockSwitch({ storeId }: { storeId: string }) {
     <Card as="section" padding="md" className="mt-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-semibold">Staff can change stock</p>
+          <p className="font-semibold">{t('Staff can change stock')}</p>
           <p className="text-caption text-muted">
-            Off: only managers and the owner can. Staff see it after they reload the board.
+            {t('Off: only managers and the owner can. Staff see it after they reload the board.')}
           </p>
         </div>
         <Switch
           checked={data.staffCanEditStock}
-          label="Staff can change stock"
+          label={t('Staff can change stock')}
           disabled={saving}
           onChange={(next) => void flip(next)}
         />

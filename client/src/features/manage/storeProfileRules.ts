@@ -1,17 +1,21 @@
+import { interpolate, type Translate } from '../../lib/i18n';
 import { ApiError } from '../../services/api';
 import type { StoreProfileInput } from '../../services/manageStores';
 import type { ManagedStore } from '../../types/api';
 
 /** The API's refusal as field errors (`details.field`), or one message for the form. */
-export function fieldErrorsOf(err: unknown): {
+export function fieldErrorsOf(
+  err: unknown,
+  t: Translate = interpolate,
+): {
   fields: Record<string, string>;
   form: string | null;
 } {
   if (err instanceof ApiError && err.details?.field)
-    return { fields: { [err.details.field]: err.message }, form: null };
+    return { fields: { [err.details.field]: t(err.message) }, form: null };
   return {
     fields: {},
-    form: err instanceof ApiError ? err.message : 'Something went wrong. Please try again.',
+    form: err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
   };
 }
 

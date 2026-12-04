@@ -1,3 +1,4 @@
+import { interpolate, type Translate } from '../../lib/i18n';
 import type { Order } from '../../types/api';
 
 /** What an order is called at the counter: its pickup token (482; A-017 before December 2026), or `#number` for an order placed before tokens. */
@@ -11,8 +12,11 @@ export function orderTitle(order: Pick<Order, 'orderNumber' | 'pickup'>): string
 }
 
 /** The order number as a quiet support reference ("Order #17"); null when it already is the headline. */
-export function orderNumberRef(order: Pick<Order, 'orderNumber' | 'pickup'>): string | null {
-  return order.pickup ? `Order #${order.orderNumber}` : null;
+export function orderNumberRef(
+  order: Pick<Order, 'orderNumber' | 'pickup'>,
+  t: Translate = interpolate,
+): string | null {
+  return order.pickup ? t('Order #{number}', { number: order.orderNumber }) : null;
 }
 
 /** Six digits in pairs (the code 123456 reads 12-34-56): easier to read out and to copy at a counter. */

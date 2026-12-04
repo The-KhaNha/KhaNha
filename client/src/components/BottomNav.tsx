@@ -4,6 +4,7 @@ import { House, ReceiptText, Settings, UserRound, type LucideIcon } from 'lucide
 import { shellTabs, storeHref, manageHome } from '../features/manage/manageRules';
 import { useStoreEntries } from '../features/manage/useStoreEntries';
 import { cn } from '../lib/cn';
+import { tr, useT } from '../lib/i18n';
 import { LAST_STORE_KEY, rememberStore, type Section } from '../lib/hosts';
 
 interface NavItem {
@@ -16,9 +17,9 @@ interface NavItem {
 }
 
 const customerItems: NavItem[] = [
-  { to: '/', label: 'Home', icon: House, end: true },
-  { to: '/orders', label: 'Orders', icon: ReceiptText },
-  { to: '/profile', label: 'Profile', icon: UserRound },
+  { to: '/', label: tr('Home'), icon: House, end: true },
+  { to: '/orders', label: tr('Orders'), icon: ReceiptText },
+  { to: '/profile', label: tr('Profile'), icon: UserRound },
 ];
 
 const readLastStore = (): string | null => {
@@ -49,18 +50,18 @@ function useStaffItems(): NavItem[] {
     (user ? entries.find((e) => shellTabs(user, e).includes('board')) : undefined) ??
     (entries.length === 1 ? entries[0] : undefined);
   const tabs = user && store ? shellTabs(user, store) : [];
-  const items: NavItem[] = [{ to: '/staff', label: 'Home', icon: House, end: true }];
+  const items: NavItem[] = [{ to: '/staff', label: tr('Home'), icon: House, end: true }];
   if (store && tabs.includes('board'))
     items.push({
       to: storeHref(store.slug, 'board'),
-      label: 'Orders',
+      label: tr('Orders'),
       icon: ReceiptText,
       end: true,
     });
   if (store && tabs.includes('manage'))
     items.push({
       to: storeHref(store.slug, 'manage', manageHome(store.isTemplate)),
-      label: 'Manage',
+      label: tr('Manage'),
       icon: Settings,
       activeUnder: '/staff/:slug/manage/*',
     });
@@ -83,10 +84,11 @@ function StaffNav() {
 }
 
 function Tabs({ items }: { items: NavItem[] }) {
+  const t = useT();
   const { pathname } = useLocation();
   return (
     <nav
-      aria-label="Primary"
+      aria-label={t('Primary')}
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line/70 bg-surface/92 backdrop-blur-md pb-safe"
     >
       <div
@@ -115,7 +117,7 @@ function Tabs({ items }: { items: NavItem[] }) {
               >
                 <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.4 : 2} aria-hidden />
               </span>
-              {label}
+              {t(label)}
             </Link>
           );
         })}

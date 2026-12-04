@@ -27,6 +27,7 @@ import { canEditMenu } from '../features/manage/manageRules';
 import { canMove, categoryNames, filterItems } from '../features/manage/menuRules';
 import { useManageMenu } from '../features/manage/useManageMenu';
 import { cn } from '../lib/cn';
+import { useT } from '../lib/i18n';
 import type { ManagedMenuItem, ModifierGroup, StoreSummary } from '../types/api';
 
 interface ManageMenuTabProps {
@@ -37,6 +38,7 @@ interface ManageMenuTabProps {
 
 /** `/manage/:storeSlug/menu`: search, switch, reorder and edit the store's items. */
 export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
+  const t = useT();
   const user = useAuthStore((s) => s.user);
   const allowed = !!user && canEditMenu(user, store);
   const menu = useManageMenu(store, allowed, onChanged);
@@ -60,15 +62,17 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
       <EmptyState
         icon={Lock}
         tone="neutral"
-        title="Only the store's manager or owner can edit the menu"
-        description="You can open this store's management as an admin, but the menu is theirs to change."
+        title={t("Only the store's manager or owner can edit the menu")}
+        description={t(
+          "You can open this store's management as an admin, but the menu is theirs to change.",
+        )}
       />
     );
   if (menu.error && !menu.items)
     return (
       <ErrorState
         compact
-        title="Unable to load the menu."
+        title={t('Unable to load the menu.')}
         message={menu.error.message}
         onRetry={menu.retry}
         unreachable={menu.error.isUnreachable}
@@ -76,7 +80,7 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
     );
   if (!menu.items || menu.isLoading)
     return (
-      <div className="space-y-3 pt-4" aria-busy aria-label="Loading the menu">
+      <div className="space-y-3 pt-4" aria-busy aria-label={t('Loading the menu')}>
         <Skeleton className="h-16" />
         <Skeleton className="h-16" />
         <Skeleton className="h-16" />
@@ -94,9 +98,9 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
         <ErrorState
           compact
           className="mb-3"
-          title="Showing the saved menu"
-          message="We couldn't refresh it just now."
-          retryLabel="Retry"
+          title={t('Showing the saved menu')}
+          message={t("We couldn't refresh it just now.")}
+          retryLabel={t('Retry')}
           onRetry={menu.retry}
           unreachable={menu.error.isUnreachable}
         />
@@ -104,18 +108,18 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
       <div className="flex items-end gap-2">
         <Input
           className="min-w-0 flex-1"
-          label="Search"
+          label={t('Search')}
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <Button onClick={() => setEditing(null)}>
           <Plus className="h-4 w-4" aria-hidden />
-          Add item
+          {t('Add item')}
         </Button>
       </div>
       {categories.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Category">
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={t('Category')}>
           {[null, ...categories].map((c) => (
             <button
               key={c ?? 'all'}
@@ -129,7 +133,7 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
                   : 'border-line text-muted',
               )}
             >
-              {c ?? 'All'}
+              {c ?? t('All')}
             </button>
           ))}
         </div>
@@ -142,7 +146,7 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
           disabled={listLocked}
           onClick={() => menu.soldOutCategory(category)}
         >
-          Sold out: this category
+          {t('Sold out: this category')}
         </Button>
       )}
       {menu.writeError && (
@@ -154,11 +158,11 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
       {menu.items.length === 0 ? (
         <EmptyState
           icon={UtensilsCrossed}
-          title="No items yet"
-          description="Add the first item and customers see it on the menu."
+          title={t('No items yet')}
+          description={t('Add the first item and customers see it on the menu.')}
         />
       ) : shown.length === 0 ? (
-        <EmptyState icon={SearchX} tone="neutral" title="No item matches" />
+        <EmptyState icon={SearchX} tone="neutral" title={t('No item matches')} />
       ) : (
         <ul className="mt-3 divide-y divide-line/70">
           {shown.map((item) => (
@@ -173,7 +177,7 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
                 <span className="block truncate text-caption text-muted">
                   {item.category} · <Price value={item.price} />
                   {item.isEnabled && !item.isAvailable && (
-                    <span className="font-semibold text-brand-700"> · Sold out</span>
+                    <span className="font-semibold text-brand-700"> · {t('Sold out')}</span>
                   )}
                 </span>
               </button>
@@ -181,13 +185,13 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
               {!filtering && (
                 <>
                   <IconButton
-                    label={`Move ${item.name} up`}
+                    label={t('Move {name} up', { name: item.name })}
                     icon={<ArrowUp className="h-4 w-4" />}
                     disabled={listLocked || !canMove(menu.items!, item.id, -1)}
                     onClick={() => menu.move(item.id, -1)}
                   />
                   <IconButton
-                    label={`Move ${item.name} down`}
+                    label={t('Move {name} down', { name: item.name })}
                     icon={<ArrowDown className="h-4 w-4" />}
                     disabled={listLocked || !canMove(menu.items!, item.id, 1)}
                     onClick={() => menu.move(item.id, 1)}
@@ -196,14 +200,14 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
               )}
               {store.isTemplate && (
                 <IconButton
-                  label={`Push ${item.name} to branches`}
+                  label={t('Push {name} to branches', { name: item.name })}
                   icon={<Send className="h-4 w-4" />}
                   onClick={() => setPushing(item)}
                 />
               )}
               <Switch
                 checked={item.isEnabled}
-                label={`${item.name} on the menu`}
+                label={t('{name} on the menu', { name: item.name })}
                 disabled={!!menu.listBusy || menu.pendingIds.has(item.id)}
                 onChange={() => menu.toggle(item)}
               />
@@ -216,24 +220,24 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 id="choices-heading" className="font-bold">
-              Choices
+              {t('Choices')}
             </h2>
             <p className="text-caption text-muted">
-              Size, milk, add-ons: offered on the items you pick.
+              {t('Size, milk, add-ons: offered on the items you pick.')}
             </p>
           </div>
           <Button variant="secondary" onClick={() => setEditingGroup(null)}>
             <Plus className="h-4 w-4" aria-hidden />
-            Add choice
+            {t('Add choice')}
           </Button>
         </div>
         {modifiers.error && modifiers.groups && (
           <ErrorState
             compact
             className="mt-3"
-            title="Showing the saved choices"
+            title={t('Showing the saved choices')}
             message={modifiers.error.message}
-            retryLabel="Retry"
+            retryLabel={t('Retry')}
             onRetry={modifiers.retry}
             unreachable={modifiers.error.isUnreachable}
           />
@@ -242,7 +246,7 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
           <ErrorState
             compact
             className="mt-3"
-            title="Unable to load the choices."
+            title={t('Unable to load the choices.')}
             message={modifiers.error.message}
             onRetry={modifiers.retry}
             unreachable={modifiers.error.isUnreachable}

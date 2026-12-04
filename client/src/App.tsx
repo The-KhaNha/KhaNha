@@ -3,6 +3,8 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react
 import { UserRound } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { CartButton } from './components/CartButton';
+import { LangGate } from './components/LangGate';
+import { LangSwitch } from './components/LangSwitch';
 import { PageBoundary } from './components/PageBoundary';
 import { TopBar } from './components/TopBar';
 import { useAuthStore } from './features/auth/authStore';
@@ -14,6 +16,7 @@ import { selectCount, useCartStore } from './features/cart/cartStore';
 import { OutdatedBanner } from './features/version/OutdatedBanner';
 import { documentTitle, getShellConfig } from './appShell';
 import { cn } from './lib/cn';
+import { LangContext, translate, useEffectiveLang } from './lib/i18n';
 import { currentSection, hostRedirect, sectionHome, sectionOfPath } from './lib/hosts';
 import { runtimeEnv } from './lib/runtimeEnv';
 import { setSamplePercent } from './lib/errorReporter';
@@ -75,6 +78,8 @@ function HostGate() {
 
 function AppShell() {
   const { pathname } = useLocation();
+  // The staff pages are the translated ones: their top bar, tabs and tab title follow the saved language with them.
+  const { lang } = useEffectiveLang(pathname.startsWith('/staff'));
   const config = getShellConfig(pathname);
   const section = currentSection(pathname, window.location, runtimeEnv.hosts);
   const customer = section === 'customer';
@@ -90,7 +95,6 @@ function AppShell() {
   // focus moves to the new page too, so the next Tab reaches its first control instead of carrying on from where the
   // old page's link was. The live region below says the page's name, which a title change alone never announces.
   useEffect(() => {
-    document.title = documentTitle(config.title);
     window.scrollTo(0, 0);
     if (firstPage.current) {
       firstPage.current = false;
@@ -99,6 +103,11 @@ function AppShell() {
     pageRef.current?.focus({ preventScroll: true });
   }, [pathname, config.title]);
 
+  // On its own so that a language switch changes the title without scrolling the page or moving focus (the effect above).
+  useEffect(() => {
+    document.title = documentTitle(translate(lang, config.title));
+  }, [config.title, lang]);
+
   // Built once per page, not on every shell render: the shell re-renders when the cart count changes (the cart bar),
   // and a fresh element here would re-render the whole page with it, every food card on a 500-item menu per Add tap
   // (menuRenders.test.tsx). Navigation still reaches <Routes> through the router's context.
@@ -106,7 +115,7 @@ function AppShell() {
     () => (
       <div ref={pageRef} tabIndex={-1} className="focus:outline-none">
         <p aria-live="polite" className="sr-only">
-          {config.title}
+          {translate(lang, config.title)}
         </p>
         <PageBoundary key={pathname}>
           <Routes>
@@ -163,7 +172,9 @@ function AppShell() {
               path="/staff"
               element={
                 <RequireMembership>
-                  <StaffStoresPage />
+                  <LangGate>
+                    <StaffStoresPage />
+                  </LangGate>
                 </RequireMembership>
               }
             />
@@ -171,7 +182,9 @@ function AppShell() {
               path="/staff/:storeSlug"
               element={
                 <RequireMembership>
-                  <StaffDashboardPage />
+                  <LangGate>
+                    <StaffDashboardPage />
+                  </LangGate>
                 </RequireMembership>
               }
             />
@@ -179,7 +192,9 @@ function AppShell() {
               path="/staff/:storeSlug/manage/*"
               element={
                 <RequireAuth>
-                  <ManageStorePage />
+                  <LangGate>
+                    <ManageStorePage />
+                  </LangGate>
                 </RequireAuth>
               }
             />
@@ -197,7 +212,7 @@ function AppShell() {
         </PageBoundary>
       </div>
     ),
-    [pathname, config.title],
+    [pathname, config.title, lang],
   );
 
   if (config.layout === 'full') return routes;
@@ -215,35 +230,41 @@ function AppShell() {
       <CartButton tone={config.topBar?.tone} />
     ) : undefined
   ) : pathname === '/profile' ? undefined : (
-    <Link
-      to="/profile"
-      aria-label="Profile"
-      className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-    >
-      <UserRound className="h-6 w-6" aria-hidden />
-    </Link>
+    <>
+      {/* Only where a page is translated (the staff pages): elsewhere a switch would change nothing. */}
+      {pathname.startsWith('/staff') && <LangSwitch />}
+      <Link
+        to="/profile"
+        aria-label={translate(lang, 'Profile')}
+        className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      >
+        <UserRound className="h-6 w-6" aria-hidden />
+      </Link>
+    </>
   );
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      {topBar && <TopBar {...topBar} widthClass={widthClass} right={right} />}
-      <main
-        className={cn(
-          'mx-auto w-full flex-1 px-4',
-          widthClass,
-          // The cart bar hides on a short screen (CartBar), so only the bottom nav needs clearing there.
-          showCartBar
-            ? 'pb-[calc(10rem+env(safe-area-inset-bottom))] short:pb-[calc(6rem+env(safe-area-inset-bottom))]'
-            : showNav
-              ? 'pb-[calc(6rem+env(safe-area-inset-bottom))]'
-              : 'pb-8',
-        )}
-      >
-        {routes}
-      </main>
-      {showCartBar && <CartBar widthClass={widthClass} />}
-      {showNav && <BottomNav section={section} />}
-    </div>
+    <LangContext.Provider value={lang}>
+      <div lang={lang === 'hi' ? 'hi' : undefined} className="flex min-h-dvh flex-col">
+        {topBar && <TopBar {...topBar} widthClass={widthClass} right={right} />}
+        <main
+          className={cn(
+            'mx-auto w-full flex-1 px-4',
+            widthClass,
+            // The cart bar hides on a short screen (CartBar), so only the bottom nav needs clearing there.
+            showCartBar
+              ? 'pb-[calc(10rem+env(safe-area-inset-bottom))] short:pb-[calc(6rem+env(safe-area-inset-bottom))]'
+              : showNav
+                ? 'pb-[calc(6rem+env(safe-area-inset-bottom))]'
+                : 'pb-8',
+          )}
+        >
+          {routes}
+        </main>
+        {showCartBar && <CartBar widthClass={widthClass} />}
+        {showNav && <BottomNav section={section} />}
+      </div>
+    </LangContext.Provider>
   );
 }
 
