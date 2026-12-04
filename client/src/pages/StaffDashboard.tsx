@@ -200,7 +200,7 @@ export function StaffDashboardPage() {
           : await collectOrder(storeId, order.id, { method: 'MANUAL' }),
       );
     } catch (err) {
-      const message = err instanceof ApiError ? err.message : t('Something went wrong.');
+      const message = err instanceof ApiError ? t(err.message) : t('Something went wrong.');
       const unreachable = err instanceof ApiError && err.isUnreachable;
       setActionErrors((prev) => ({
         ...prev,

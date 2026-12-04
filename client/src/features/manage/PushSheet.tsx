@@ -117,7 +117,7 @@ export function PushSheet({
       menus.reload();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : t('Something went wrong. Please try again.'),
+        err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
       );
     } finally {
       setBusy(false);

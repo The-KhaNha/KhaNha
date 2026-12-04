@@ -110,7 +110,7 @@ export function PauseControl({
         err instanceof ApiError && err.isUnreachable
           ? t("No connection: we couldn't confirm the change, so the store is being checked again.")
           : err instanceof ApiError
-            ? err.message
+            ? t(err.message)
             : t('Something went wrong.'),
       );
     } finally {

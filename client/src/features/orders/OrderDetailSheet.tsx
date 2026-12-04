@@ -79,7 +79,7 @@ export function OrderDetailSheet({
       asked.current = false;
       setReveal({
         state: 'error',
-        message: err instanceof ApiError ? err.message : t('Something went wrong.'),
+        message: err instanceof ApiError ? t(err.message) : t('Something went wrong.'),
       });
     }
   }

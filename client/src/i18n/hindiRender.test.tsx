@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,8 @@ import { ExceptionList } from '../features/manage/ExceptionList';
 import { OpenBranch } from '../features/manage/OpenBranch';
 import { WeekGrid } from '../features/manage/WeekGrid';
 import { weekFromHours } from '../features/manage/hoursRules';
+import { ErrorState } from '../components/ErrorState';
+import { fieldErrorsOf } from '../features/manage/storeProfileRules';
 import { OrderDetailSheet } from '../features/orders/OrderDetailSheet';
 import { PauseControl } from '../features/orders/PauseControl';
 import { StaffBoard } from '../features/orders/StaffBoard';
@@ -13,7 +15,8 @@ import { StaffFilters } from '../features/orders/StaffFilters';
 import { StaffHeader } from '../features/orders/StaffHeader';
 import { OrderTimeline } from '../features/orders/OrderTimeline';
 import { STAFF_FILTERS } from '../features/orders/orderStatus';
-import { LangContext, loadCatalog } from '../lib/i18n';
+import { LangContext, loadCatalog, useT } from '../lib/i18n';
+import { ApiError } from '../services/api';
 import { ManageSettingsTab } from '../pages/ManageSettings';
 import { makeOrder } from '../test/orderFixture';
 
@@ -289,5 +292,40 @@ describe('the store forms in Hindi', () => {
     expect(screen.getByLabelText(/वेब पता/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'ब्रांच खोलें' }));
     expect(screen.getByText(/कम से कम \d+ अक्षर लिखें/)).toBeInTheDocument();
+  });
+});
+
+describe('what the server says, in Hindi where it is a fixed sentence', () => {
+  it('shows a known server message in Hindi through an error block', () => {
+    inHindi(<ErrorState title="x" message="You do not have permission to do that." compact />);
+    expect(screen.getByText('आपको यह करने की अनुमति नहीं है।')).toBeInTheDocument();
+  });
+
+  it('leaves a message the server built from the order itself as the server wrote it', () => {
+    inHindi(<ErrorState title="x" message="Only 3 Tea left: you cannot remove more than that." />);
+    expect(
+      screen.getByText('Only 3 Tea left: you cannot remove more than that.'),
+    ).toBeInTheDocument();
+  });
+
+  it('turns a field error from a refused save into Hindi, and keeps an unknown one as it came', () => {
+    const { result } = renderHook(() => useT(), {
+      wrapper: ({ children }) => <LangContext.Provider value="hi">{children}</LangContext.Provider>,
+    });
+    const known = new ApiError(
+      409,
+      'SLUG_TAKEN',
+      'Another store already uses that web address. Choose another.',
+      { field: 'slug' },
+    );
+    expect(fieldErrorsOf(known, result.current).fields.slug).toBe(
+      'किसी और स्टोर का वेब पता यही है। कोई दूसरा चुनें।',
+    );
+    const other = new ApiError(400, 'VALIDATION_ERROR', 'maxQuantityPerItem must be at most 50', {
+      field: 'maxQuantityPerItem',
+    });
+    expect(fieldErrorsOf(other, result.current).fields.maxQuantityPerItem).toBe(
+      'maxQuantityPerItem must be at most 50',
+    );
   });
 });

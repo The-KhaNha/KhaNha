@@ -12,10 +12,10 @@ export function fieldErrorsOf(
   form: string | null;
 } {
   if (err instanceof ApiError && err.details?.field)
-    return { fields: { [err.details.field]: err.message }, form: null };
+    return { fields: { [err.details.field]: t(err.message) }, form: null };
   return {
     fields: {},
-    form: err instanceof ApiError ? err.message : t('Something went wrong. Please try again.'),
+    form: err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
   };
 }
 

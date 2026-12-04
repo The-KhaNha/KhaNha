@@ -453,6 +453,43 @@ const hi: Record<string, string> = {
     '{branch} को अपने “{item}” के बगल में नई कॉपी मिलेगी',
   'Photo at {branch}: replaced': '{branch} में फ़ोटो: बदली जाएगी',
   '{field} at {branch}: {from} → {to}': '{branch} में {field}: {from} → {to}',
+  // What the server says
+  'That code does not match an order ready here.': 'यह कोड यहाँ तैयार किसी ऑर्डर से मेल नहीं खाता।',
+  'Too many wrong codes for this order. Check the name and token to hand it over.':
+    'इस ऑर्डर के लिए बहुत ज़्यादा गलत कोड डाले गए। इसे सौंपने के लिए नाम और टोकन जाँचें।',
+  'Pickup codes are not set up here. Check the name and token to hand it over.':
+    'यहाँ पिकअप कोड सेट नहीं हैं। इसे सौंपने के लिए नाम और टोकन जाँचें।',
+  'Please sign in to continue.': 'आगे बढ़ने के लिए कृपया साइन इन करें।',
+  'You do not have permission to do that.': 'आपको यह करने की अनुमति नहीं है।',
+  'We could not find what you were looking for.': 'आप जो ढूँढ रहे थे, वह हमें नहीं मिला।',
+  'The request body is too large.': 'अनुरोध बहुत बड़ा है।',
+  'Too many requests. Please wait a minute and try again.':
+    'बहुत ज़्यादा अनुरोध। कृपया एक मिनट रुककर फिर कोशिश करें।',
+  'Another store already uses that web address. Choose another.':
+    'किसी और स्टोर का वेब पता यही है। कोई दूसरा चुनें।',
+  'Add an address, weekly hours and at least one available item before publishing.':
+    'प्रकाशित करने से पहले पता, साप्ताहिक समय और कम से कम एक उपलब्ध आइटम जोड़ें।',
+  'That person is already on the team or has an open invite.':
+    'वह व्यक्ति पहले से टीम में है या उसका आमंत्रण खुला है।',
+  'Store not found.': 'स्टोर नहीं मिला।',
+  'Order not found.': 'ऑर्डर नहीं मिला।',
+  'Item not found.': 'आइटम नहीं मिला।',
+  'Invite not found.': 'आमंत्रण नहीं मिला।',
+  'Upload not found.': 'अपलोड नहीं मिला।',
+  'Group not found.': 'विकल्प नहीं मिला।',
+  'Member not found.': 'सदस्य नहीं मिला।',
+  'Exception not found.': 'विशेष दिन नहीं मिला।',
+  'The pause must end in the future.': 'रोक का अंत भविष्य में होना चाहिए।',
+  'A published store needs an address.': 'प्रकाशित स्टोर के लिए पता ज़रूरी है।',
+  'Opening times on a day cannot overlap.': 'एक दिन के खुलने के समय आपस में टकरा नहीं सकते।',
+  'That stock change is not valid.': 'यह स्टॉक बदलाव मान्य नहीं है।',
+  'Please enter a valid email address.': 'कृपया सही ईमेल पता लिखें।',
+  'You cannot do that at this store.': 'आप इस स्टोर पर यह नहीं कर सकते।',
+  'Only the owner can revoke a manager invite.': 'मैनेजर का आमंत्रण सिर्फ़ मालिक वापस ले सकता है।',
+  'Only the owner can remove a manager.': 'मैनेजर को सिर्फ़ मालिक हटा सकता है।',
+  'Only the owner can invite a manager.': 'मैनेजर को सिर्फ़ मालिक आमंत्रित कर सकता है।',
+  'That account no longer exists. Please sign in again.':
+    'वह खाता अब मौजूद नहीं है। कृपया फिर से साइन इन करें।',
 };
 
 export default hi;

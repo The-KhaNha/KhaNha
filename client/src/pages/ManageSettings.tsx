@@ -100,7 +100,7 @@ function SettingsForm({
       setSaved(true);
     } catch (err) {
       // A 400 carries the API's own bounds ("must be between 1 and 50"): shown as it is.
-      setSaveError(err instanceof ApiError ? err.message : t('Something went wrong.'));
+      setSaveError(err instanceof ApiError ? t(err.message) : t('Something went wrong.'));
     } finally {
       setSaving(false);
     }

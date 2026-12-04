@@ -58,7 +58,7 @@ export function ManageTeamTab({
       setEmail('');
       reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : t('Something went wrong.'));
+      setFormError(err instanceof ApiError ? t(err.message) : t('Something went wrong.'));
     } finally {
       setBusy(false);
     }
@@ -76,7 +76,7 @@ export function ManageTeamTab({
       if (pending.self) void useAuthStore.getState().hydrate();
     } catch (err) {
       setPending(null);
-      setActionError(err instanceof ApiError ? err.message : t('Something went wrong.'));
+      setActionError(err instanceof ApiError ? t(err.message) : t('Something went wrong.'));
     } finally {
       setBusy(false);
     }

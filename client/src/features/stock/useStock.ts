@@ -65,7 +65,7 @@ export function useStock(store: { id: string; slug: string }) {
         err instanceof ApiError && err.isUnreachable
           ? t("No connection: we couldn't confirm the change, so the count is being checked again.")
           : err instanceof ApiError
-            ? err.message
+            ? t(err.message)
             : t('Something went wrong. Please try again.'),
       );
       reload();

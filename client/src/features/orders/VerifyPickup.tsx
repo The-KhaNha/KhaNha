@@ -106,7 +106,7 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
         err instanceof ApiError && err.code === 'PICKUP_CODE_INVALID'
           ? t('No order matches that code. Check it and try again.')
           : err instanceof ApiError
-            ? err.message
+            ? t(err.message)
             : t('Something went wrong.'),
       );
     } finally {
@@ -133,7 +133,7 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
         setTyped('');
         setError(t('That code is not right for this order. Try again.'));
       } else {
-        setError(err instanceof ApiError ? err.message : t('Something went wrong.'));
+        setError(err instanceof ApiError ? t(err.message) : t('Something went wrong.'));
       }
     } finally {
       setBusy(false);

@@ -29,7 +29,7 @@ import { interpolate, useT, type Translate } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
 
 const messageOf = (err: unknown, t: Translate = interpolate) =>
-  err instanceof ApiError ? err.message : t('Something went wrong. Please try again.');
+  err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.');
 
 interface ManageHoursPageProps {
   store: Pick<StoreSummary, 'id' | 'brand'>;

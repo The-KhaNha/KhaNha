@@ -130,9 +130,6 @@ const DONE: string[] = [
   '/src/pages/StaffDashboard.tsx',
 ];
 
-/** Not translated yet. Progress tracker for the staff-Hindi work: it empties as each area lands, and goes with it. */
-const PENDING: string[] = [];
-
 /** English that stays in a translated file on purpose: `file|text` → why. */
 const ALLOWED_ENGLISH: Record<string, string> = {
   '/src/features/manage/hoursRules.ts|Closed for':
@@ -154,16 +151,14 @@ const ALLOWED_ENGLISH: Record<string, string> = {
 describe('no English text is left bare in a translated staff file', () => {
   it('classifies every file of the staff areas, and names none that is gone', () => {
     const inAreas = Object.keys(sources).filter((file) => AREAS.some((area) => area.test(file)));
-    const known = new Set([...DONE, ...PENDING]);
     expect(
-      inAreas.filter((file) => !known.has(file)),
-      'a new staff file: add it to DONE once it is translated, or to PENDING',
+      inAreas.filter((file) => !DONE.includes(file)),
+      'a new staff file: translate it and add it to DONE',
     ).toEqual([]);
     expect(
-      [...known].filter((file) => !(file in sources)),
+      DONE.filter((file) => !(file in sources)),
       'a renamed or deleted file: update the list',
     ).toEqual([]);
-    expect(DONE.filter((file) => PENDING.includes(file))).toEqual([]);
   });
 
   it.each(DONE)('%s wraps every user-visible English text in t() or tr()', (file) => {

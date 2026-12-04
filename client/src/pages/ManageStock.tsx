@@ -53,7 +53,7 @@ function StaffStockSwitch({ storeId }: { storeId: string }) {
     } catch (err) {
       mutate((s) => ({ ...s, staffCanEditStock: !next }));
       setError(
-        err instanceof ApiError ? err.message : t('Something went wrong. Please try again.'),
+        err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
       );
       reload();
     } finally {

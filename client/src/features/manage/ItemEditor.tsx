@@ -161,10 +161,10 @@ export function ItemEditor({
     } catch (err) {
       if (!mounted.current) return;
       const field = err instanceof ApiError ? err.details?.field : undefined;
-      if (err instanceof ApiError && field) setFieldErrors({ [field]: err.message });
+      if (err instanceof ApiError && field) setFieldErrors({ [field]: t(err.message) });
       else
         setFormError(
-          err instanceof ApiError ? err.message : t('Something went wrong. Please try again.'),
+          err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
         );
       setBusy(false);
     }

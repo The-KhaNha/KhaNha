@@ -70,7 +70,7 @@ export function ErrorState({
         {title}
       </Heading>
       <p className="mt-2 max-w-xs text-body leading-relaxed text-muted">
-        {message ?? t('Something went wrong.')}
+        {message ? t(message) : t('Something went wrong.')}
       </p>
       {actions && (
         <div className="mt-6 flex w-full max-w-xs flex-col items-stretch gap-2">{actions}</div>
