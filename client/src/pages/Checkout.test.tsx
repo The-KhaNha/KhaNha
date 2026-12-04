@@ -81,12 +81,12 @@ describe('CheckoutPage when the key already placed a different order', () => {
       new ApiError(
         409,
         'IDEMPOTENCY_KEY_REUSED',
-        'Your earlier order #1016 already went through. Pay again to order what is in your cart now.',
+        'Your earlier order #1016 already went through. Place the order again to get what is in your cart now.',
         { orderId: 'o-1016', orderNumber: 1016 },
       ),
     );
     await renderReady();
-    fireEvent.click(screen.getByRole('button', { name: /Pay/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
 
     expect(await screen.findByText('Your earlier order went through.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View order #1016' })).toHaveAttribute(
@@ -94,11 +94,11 @@ describe('CheckoutPage when the key already placed a different order', () => {
       '/orders/o-1016',
     );
     // Never shown as paid, and nothing the customer chose is lost.
-    expect(screen.queryByText('Paid')).not.toBeInTheDocument();
+    expect(screen.queryByText('Order placed')).not.toBeInTheDocument();
     expect(useCartStore.getState().lines).toHaveLength(2);
 
     createOrder.mockReturnValueOnce(new Promise(() => {}));
-    fireEvent.click(screen.getByRole('button', { name: /Pay/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
     await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(2));
     const [first, second] = createOrder.mock.calls.map(([input]) => input.idempotencyKey);
     expect(first).toBeTruthy();
@@ -137,7 +137,7 @@ describe('CheckoutPage when the server rejects one field', () => {
       }),
     );
     await renderReady();
-    fireEvent.click(screen.getByRole('button', { name: /Pay/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
 
     const phone = await screen.findByRole('textbox', { name: /Phone/ });
     await waitFor(() => expect(phone).toHaveFocus());
@@ -153,7 +153,7 @@ describe('CheckoutPage when the server rejects one field', () => {
       }),
     );
     await renderReady();
-    fireEvent.click(screen.getByRole('button', { name: /Pay/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
 
     const phone = await screen.findByRole('textbox', { name: /Phone/ });
     await waitFor(() => expect(phone).toHaveFocus());
@@ -243,11 +243,11 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     createOrder.mockRejectedValueOnce(new ApiError(409, 'PRICE_CHANGED', message));
     await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
-    fireEvent.click(await screen.findByRole('button', { name: /Pay ₹180/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Place order · ₹180/ }));
 
     expect(await screen.findByText(message)).toBeInTheDocument();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('button', { name: /Pay ₹200/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Place order · ₹200/ })).toBeInTheDocument();
     expect(useCartStore.getState().lines[0]?.unitPrice).toBe(100);
   });
 
@@ -261,13 +261,13 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     );
     await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
-    fireEvent.click(await screen.findByRole('button', { name: /Pay ₹180/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Place order · ₹180/ }));
 
     expect(
-      await screen.findByText(/can't take payment until the new price loads/),
+      await screen.findByText(/can't place your order until the new price loads/),
     ).toBeInTheDocument();
     // The stale amount is not on offer, and pressing Pay again does nothing.
-    expect(screen.queryByRole('button', { name: /Pay ₹/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Place order · ₹/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Updating price…' })).toBeDisabled();
     expect(createOrder).toHaveBeenCalledTimes(1);
 
@@ -281,9 +281,11 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     tryAgain.focus();
     fireEvent.click(tryAgain);
     expect(errorCard).toHaveFocus();
-    await waitFor(() => expect(screen.getByRole('button', { name: /Pay ₹200/ })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Place order · ₹200/ })).toBeEnabled(),
+    );
     expect(
-      screen.queryByText(/can't take payment until the new price loads/),
+      screen.queryByText(/can't place your order until the new price loads/),
     ).not.toBeInTheDocument();
     expect(useCartStore.getState().lines[0]?.unitPrice).toBe(100);
   });
@@ -300,27 +302,31 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     );
     await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
-    fireEvent.click(await screen.findByRole('button', { name: /Pay ₹180/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Place order · ₹180/ }));
 
     const updating = await screen.findByRole('button', { name: 'Updating price…' });
     expect(updating).toBeDisabled();
     // The reload is a network call: Pay shows it is loading, not just greyed out.
     expect(updating).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByText('The price of Espresso just changed to ₹100.')).toBeInTheDocument();
-    expect(screen.queryByText(/can't take payment/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/can't place your order/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try Again' })).not.toBeInTheDocument();
     submitForm();
     expect(createOrder).toHaveBeenCalledTimes(1);
 
     landMenu(menuAt(100));
-    await waitFor(() => expect(screen.getByRole('button', { name: /Pay ₹200/ })).toBeEnabled());
-    expect(screen.getByRole('button', { name: /Pay ₹200/ })).not.toHaveAttribute('aria-busy');
-    expect(screen.queryByText(/can't take payment/)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Place order · ₹200/ })).toBeEnabled(),
+    );
+    expect(screen.getByRole('button', { name: /Place order · ₹200/ })).not.toHaveAttribute(
+      'aria-busy',
+    );
+    expect(screen.queryByText(/can't place your order/)).not.toBeInTheDocument();
     expect(useCartStore.getState().lines[0]?.unitPrice).toBe(100);
   });
 
   it('brings the card and its retry back when Try Again fails too, and still takes the new price once it lands', async () => {
-    const stillOffNotice = /can't take payment until the new price loads/;
+    const stillOffNotice = /can't place your order until the new price loads/;
     fetchMenu
       .mockResolvedValueOnce(menuAt(90))
       .mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'Offline.'))
@@ -336,7 +342,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     try {
       await renderReady();
       await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
-      fireEvent.click(await screen.findByRole('button', { name: /Pay ₹180/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /Place order · ₹180/ }));
       expect(await screen.findByText(stillOffNotice)).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
@@ -346,7 +352,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
       // The second failure brings the card back into view: the customer may have scrolled away while it retried.
       expect(scrollIntoView).toHaveBeenCalled();
       expect(screen.getByText(stillOffNotice)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Pay ₹/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Place order · ₹/ })).not.toBeInTheDocument();
       const updating = screen.getByRole('button', { name: 'Updating price…' });
       expect(updating).toBeDisabled();
       // Failed, not loading: no spinner while the retry waits for the customer.
@@ -355,7 +361,9 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
       expect(createOrder).toHaveBeenCalledTimes(1);
 
       fireEvent.click(retryAgain);
-      await waitFor(() => expect(screen.getByRole('button', { name: /Pay ₹200/ })).toBeEnabled());
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /Place order · ₹200/ })).toBeEnabled(),
+      );
       expect(screen.queryByText(stillOffNotice)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Try Again' })).not.toBeInTheDocument();
       expect(useCartStore.getState().lines[0]?.unitPrice).toBe(100);
@@ -373,16 +381,16 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     );
     await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: /Pay ₹180/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Place order · ₹180/ }));
 
     expect(await screen.findByText('Something went wrong on our side.')).toBeInTheDocument();
     expect(screen.getByText("Your order didn't go through.")).toBeInTheDocument();
-    expect(screen.queryByText(/can't take payment/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/can't place your order/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try Again' })).not.toBeInTheDocument();
     expect(fetchMenu).toHaveBeenCalledTimes(1);
 
     createOrder.mockReturnValueOnce(new Promise(() => {}));
-    fireEvent.click(screen.getByRole('button', { name: /Pay ₹180/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Place order · ₹180/ }));
     await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(2));
   });
 
@@ -390,7 +398,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     fetchMenu.mockResolvedValue(menuAt(90));
     createOrder.mockReturnValueOnce(new Promise(() => {}));
     await renderReady();
-    fireEvent.click(screen.getByRole('button', { name: /Pay ₹180/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Place order · ₹180/ }));
     await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
     expect(createOrder.mock.calls[0]![0]).toMatchObject({ storeId: 's1' });
   });
@@ -403,7 +411,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     });
     await renderReady();
     expect(await screen.findByText('Back in 15 minutes')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Place order · ₹180/ })).toBeDisabled();
   });
 
   it('keeps the cart and shows the reason when the store closed meanwhile', async () => {
@@ -412,7 +420,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     createOrder.mockRejectedValueOnce(new ApiError(400, 'STORE_CLOSED', message));
     await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: /Pay ₹180/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Place order · ₹180/ }));
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(useCartStore.getState().lines).toHaveLength(1);
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(2));
@@ -488,19 +496,21 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     );
     await renderReady();
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(1));
-    fireEvent.click(await screen.findByRole('button', { name: /Pay ₹230/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Place order · ₹230/ }));
     await waitFor(() => expect(fetchMenu).toHaveBeenCalledTimes(2));
 
     // The line with the Shot is the one flagged, not the other Espresso, and Pay is off: no second refused order.
     await waitFor(() => expect(document.querySelectorAll('[data-flagged]')).toHaveLength(1));
     expect(document.querySelector('[data-flagged]')).toHaveTextContent('Shot');
-    expect(screen.getByRole('button', { name: /Pay ₹/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Place order · ₹/ })).toBeDisabled();
     submitForm();
     expect(createOrder).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Fix cart' }));
     expect(useCartStore.getState().lines.map((l) => l.lineKey)).toEqual(['i1:reg']);
-    await waitFor(() => expect(screen.getByRole('button', { name: /Pay ₹90/ })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Place order · ₹90/ })).toBeEnabled(),
+    );
   });
 });
 
@@ -529,10 +539,10 @@ describe('CheckoutPage wait quote', () => {
     quoteCheckout.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     renderCheckout();
     expect(screen.queryByText(/Ready in ~/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Place order · ₹180/ })).toBeDisabled();
     answer(QUOTE);
     expect(await screen.findByText('Ready in ~12–15 min')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Place order · ₹180/ })).toBeEnabled();
     expect(quoteCheckout).toHaveBeenCalledTimes(1);
   });
 
@@ -559,17 +569,17 @@ describe('CheckoutPage wait quote', () => {
     quoteCheckout.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'No route matches.'));
     renderCheckout();
     expect(await screen.findByText("We couldn't check the wait.")).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Place order · ₹180/ })).toBeEnabled();
   });
 
   it('offers a retry when the quote fails, and Pay stays off until it succeeds', async () => {
     quoteCheckout.mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'Offline.'));
     renderCheckout();
     expect(await screen.findByText("We couldn't check the wait.")).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Place order · ₹180/ })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
     expect(await screen.findByText('Ready in ~12–15 min')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pay ₹180/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Place order · ₹180/ })).toBeEnabled();
   });
 
   it('offers a menu retry when the quote says PRICE_CHANGED and the reload fails, with no Pay error', async () => {
@@ -592,5 +602,36 @@ describe('CheckoutPage wait quote', () => {
     useCartStore.setState((s) => ({ lines: s.lines.map((l) => ({ ...l, quantity: 3 })) }));
     await waitFor(() => expect(quoteCheckout).toHaveBeenCalledTimes(2));
     expect(quoteCheckout.mock.calls.length).toBe(2);
+  });
+});
+
+// No money is taken online (docs/ARCHITECTURE.md "Paying at the counter"): saying "Pay" or "Paid" told customers
+// they had already paid, and staff at the counter then had to argue the point.
+describe('CheckoutPage payment wording', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    useCheckoutDraftStore.getState().reset();
+    useCartStore.setState({
+      lines: [
+        {
+          lineKey: 'i1',
+          menuItemId: 'i1',
+          options: [],
+          name: 'Espresso',
+          unitPrice: 90,
+          imageUrl: null,
+          quantity: 2,
+          maxQuantity: null,
+        },
+      ],
+    });
+  });
+
+  it('places the order and says the customer pays at the counter, never that it is paid or simulated', async () => {
+    await renderReady();
+    expect(screen.getByRole('button', { name: 'Place order · ₹180' })).toBeEnabled();
+    expect(screen.getByText('You pay at the counter when you collect.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Pay\b/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/simulated/i)).not.toBeInTheDocument();
   });
 });

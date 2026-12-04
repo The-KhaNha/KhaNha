@@ -10,7 +10,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { TimeText } from '../../components/TimeText';
 import { cn } from '../../lib/cn';
 import { formatAgo } from '../../lib/format';
-import { isLate, isTerminal, statusMeta } from './orderStatus';
+import { isLate, isTerminal, paysAtCounter, statusMeta } from './orderStatus';
 import { orderNumberRef, pickupHeadline } from './pickupRules';
 
 interface StaffOrderCardProps {
@@ -161,7 +161,9 @@ function OrderCard({
 
         <div className="mt-auto">
           <div className="mt-4 flex items-baseline justify-between border-t border-line/70 pt-4">
-            <span className="text-sm font-semibold text-muted">Total</span>
+            <span className="text-sm font-semibold text-muted">
+              {paysAtCounter(order) ? 'To collect' : 'Total'}
+            </span>
             <Price value={order.total} className="text-lg font-extrabold" />
           </div>
 

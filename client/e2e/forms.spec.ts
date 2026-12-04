@@ -21,7 +21,7 @@ const FORMS: {
   {
     path: '/checkout',
     role: 'CUSTOMER',
-    submit: /^Pay /,
+    submit: /^Place order · /,
     sends: '**/api/orders',
     field: { label: 'Phone', name: 'customerPhone', bad: '12', good: '98765 43210' },
     fill: {},
@@ -132,7 +132,7 @@ test('a stale persisted cart: Pay sends the price it shows, and a refusal shows 
   });
   await page.goto('/checkout');
   await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
-  await page.getByRole('button', { name: /^Pay ₹200/ }).click();
+  await page.getByRole('button', { name: /^Place order · ₹200/ }).click();
 
   await expect(page.getByText('The price of Cold Coffee just changed to ₹120.')).toBeVisible();
   expect(bodies).toEqual([
@@ -140,7 +140,7 @@ test('a stale persisted cart: Pay sends the price it shows, and a refusal shows 
       items: [{ menuItemId: 'i1', quantity: 2, expectedUnitPrice: 100 }],
     }),
   ]);
-  await expect(page.getByRole('button', { name: /^Pay ₹240/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Place order · ₹240/ })).toBeEnabled();
 });
 
 // Pay waits for the wait quote (P6.1). When the quote cannot be had the page says so and offers a retry in place, and
@@ -171,8 +171,8 @@ test('checkout: a failed wait quote offers a retry, and Pay turns on when it rec
   });
   await page.goto('/checkout');
   await expect(page.getByText("We couldn't check the wait.")).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Pay / })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Place order · / })).toBeDisabled();
   await page.getByRole('button', { name: 'Try Again' }).click();
   await expect(page.getByText('Ready in ~12–15 min')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Pay / })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Place order · / })).toBeEnabled();
 });

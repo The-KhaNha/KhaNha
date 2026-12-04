@@ -270,9 +270,25 @@ export function matchesFilter(status: OrderStatus, filter: StaffFilter): boolean
   return filter.statuses === null || filter.statuses.includes(status);
 }
 
-/** "Total paid" only when the money actually landed and stayed: paid, and neither cancelled nor rejected. */
-export function amountLabel(order: Pick<Order, 'status' | 'paymentStatus'>): string {
-  return order.paymentStatus === 'PAID' &&
+/**
+ * The customer pays at the counter: the order has no online payment (none is taken yet, docs/PAYMENTS.md) and is
+ * still open. An online checkout attaches a payment, so its orders never answer true.
+ */
+export function paysAtCounter(order: Pick<Order, 'status' | 'payment'>): boolean {
+  return (
+    order.payment === null && isActive(order.status) && !HIDDEN_STATUSES.includes(order.status)
+  );
+}
+
+/**
+ * "To pay at pickup" while a counter payment is due; "Total paid" only when an online payment landed and stayed
+ * (paid, neither cancelled nor rejected); else "Total". A collected counter order is "Total": the app never records
+ * whether the counter took the money.
+ */
+export function amountLabel(order: Pick<Order, 'status' | 'paymentStatus' | 'payment'>): string {
+  if (paysAtCounter(order)) return 'To pay at pickup';
+  return order.payment !== null &&
+    order.paymentStatus === 'PAID' &&
     order.status !== 'CANCELLED' &&
     order.status !== 'REJECTED'
     ? 'Total paid'

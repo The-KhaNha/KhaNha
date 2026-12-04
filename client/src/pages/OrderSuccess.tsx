@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { Check, Clock } from 'lucide-react';
+import { Check, Clock, Wallet } from 'lucide-react';
 import type { Order } from '../types/api';
 import { documentTitle } from '../appShell';
 import { ButtonLink } from '../components/Button';
 import { ErrorState } from '../components/ErrorState';
 import { DrawnCheck } from '../components/icons/DrawnCheck';
 import { Skeleton } from '../components/Skeleton';
+import { paysAtCounter } from '../features/orders/orderStatus';
 import { useOrder } from '../features/orders/useOrder';
 import { formatPrice, formatTime } from '../lib/format';
 
@@ -113,9 +114,17 @@ export function OrderSuccessPage() {
           <div className="flex flex-col items-center animate-fade-up [animation-delay:160ms]">
             <p className="mt-2 text-lead font-semibold text-ink">{order.store.name}</p>
             <span className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-success-50 px-3.5 py-1.5 text-sm font-bold text-success-700">
-              <Check className="h-4 w-4 text-success-500" strokeWidth={3} aria-hidden />
+              {paysAtCounter(order) ? (
+                <Wallet className="h-4 w-4 text-success-500" strokeWidth={2.5} aria-hidden />
+              ) : (
+                <Check className="h-4 w-4 text-success-500" strokeWidth={3} aria-hidden />
+              )}
               {formatPrice(order.total)}{' '}
-              {order.paymentStatus === 'PAID' ? 'Paid' : 'Payment pending'}
+              {paysAtCounter(order)
+                ? 'to pay at pickup'
+                : order.paymentStatus === 'PAID'
+                  ? 'Paid'
+                  : 'Payment pending'}
             </span>
             <p className="mt-5 inline-flex items-center gap-2 text-body font-semibold">
               <Clock className="h-4 w-4 text-brand-600" strokeWidth={2.5} aria-hidden /> Ready
