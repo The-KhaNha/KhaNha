@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { tr } from '../../lib/i18n';
 import { logger } from '../../lib/logger';
 import { ApiError } from '../../services/api';
 import { registerPush, unregisterPush } from '../../services/notifications';
@@ -79,7 +80,7 @@ export function usePush(pushFlag?: boolean) {
       await created?.unsubscribe().catch(() => {});
       logger.warn('Push subscribe failed', { error: err instanceof Error ? err.name : 'Unknown' });
       setError(
-        err instanceof ApiError ? err.message : "Couldn't turn notifications on. Try again.",
+        err instanceof ApiError ? err.message : tr("Couldn't turn notifications on. Try again."),
       );
     } finally {
       setBusy(false);
@@ -106,7 +107,7 @@ export function usePush(pushFlag?: boolean) {
         error: err instanceof Error ? err.name : 'Unknown',
       });
       setError(
-        err instanceof ApiError ? err.message : "Couldn't turn notifications off. Try again.",
+        err instanceof ApiError ? err.message : tr("Couldn't turn notifications off. Try again."),
       );
     } finally {
       setBusy(false);

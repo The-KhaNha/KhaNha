@@ -1,5 +1,6 @@
 import { EdgeFades } from '../../components/EdgeFades';
 import { cn } from '../../lib/cn';
+import { useT } from '../../lib/i18n';
 import { useOverflowEdges } from '../../lib/useOverflowEdges';
 import { STAFF_FILTERS, type StaffFilterKey } from './orderStatus';
 
@@ -11,6 +12,7 @@ interface StaffFiltersProps {
 
 /** Status filters for the board. They narrow one list rather than switch panels, so: toggle buttons, not tabs. */
 export function StaffFilters({ value, counts, onChange }: StaffFiltersProps) {
+  const t = useT();
   const { ref, edges, onScroll } = useOverflowEdges<HTMLDivElement>();
   return (
     <div className="relative">
@@ -18,7 +20,7 @@ export function StaffFilters({ value, counts, onChange }: StaffFiltersProps) {
         ref={ref}
         onScroll={onScroll}
         role="group"
-        aria-label="Filter orders"
+        aria-label={t('Filter orders')}
         className="no-scrollbar -mb-px flex gap-1 overflow-x-auto"
       >
         {STAFF_FILTERS.map((f) => {
@@ -37,7 +39,7 @@ export function StaffFilters({ value, counts, onChange }: StaffFiltersProps) {
                 active ? 'text-ink' : 'text-muted hover:text-ink',
               )}
             >
-              {f.label}
+              {t(f.label)}
               <span
                 key={count}
                 className={cn(

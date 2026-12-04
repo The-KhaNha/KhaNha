@@ -9,6 +9,7 @@ import { Price } from '../../components/Price';
 import { Sheet } from '../../components/Sheet';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusBadge } from '../../components/StatusBadge';
+import { useT } from '../../lib/i18n';
 import { ApiError } from '../../services/api';
 import { revealCustomerPhone } from '../../services/orders';
 import { orderLineOptions } from '../menu/modifierRules';
@@ -51,6 +52,7 @@ export function OrderDetailSheet({
   onVerify,
   onClose,
 }: OrderDetailSheetProps) {
+  const t = useT();
   const meta = statusMeta(order.status);
   const { detail, isLoading, error: timelineError, retry } = useStoreOrder(storeId, order.id);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -77,7 +79,7 @@ export function OrderDetailSheet({
       asked.current = false;
       setReveal({
         state: 'error',
-        message: err instanceof ApiError ? err.message : 'Something went wrong.',
+        message: err instanceof ApiError ? err.message : t('Something went wrong.'),
       });
     }
   }
@@ -99,12 +101,12 @@ export function OrderDetailSheet({
           >
             {pickupHeadline(order)}
           </h2>
-          <p className="mt-1.5 text-caption text-muted">{orderNumberRef(order)}</p>
+          <p className="mt-1.5 text-caption text-muted">{orderNumberRef(order, t)}</p>
         </div>
         <div className="flex items-center gap-1">
           <StatusBadge status={order.status} size="md" />
           <IconButton
-            label="Close"
+            label={t('Close')}
             data-autofocus
             icon={<X className="h-5 w-5" aria-hidden />}
             onClick={onClose}
@@ -120,7 +122,7 @@ export function OrderDetailSheet({
           </span>
         </p>
         {!order.hasPhone || (reveal.state === 'done' && !reveal.phone) ? (
-          <p className="text-caption text-muted">No number left</p>
+          <p className="text-caption text-muted">{t('No number left')}</p>
         ) : reveal.state === 'done' && reveal.phone ? (
           <a
             href={`tel:${reveal.phone.replace(/[^\d+]/g, '')}`}
@@ -137,7 +139,7 @@ export function OrderDetailSheet({
             onClick={() => void call()}
             iconLeft={<Phone className="h-4 w-4" aria-hidden />}
           >
-            Call
+            {t('Call')}
           </Button>
         )}
       </div>
@@ -164,19 +166,19 @@ export function OrderDetailSheet({
         <div className="mt-3 flex items-start gap-2 rounded-2xl bg-gold-50 px-3.5 py-2.5 text-sm text-gold-700">
           <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p className="min-w-0 wrap-anywhere">
-            <span className="font-bold">Note:</span> <bdi>{order.note}</bdi>
+            <span className="font-bold">{t('Note:')}</span> <bdi>{order.note}</bdi>
           </p>
         </div>
       )}
       <div className="mt-3 flex items-baseline justify-between border-t border-line/70 pt-3">
-        <span className="text-sm font-semibold text-muted">Total</span>
+        <span className="text-sm font-semibold text-muted">{t('Total')}</span>
         <Price value={order.total} className="text-lg font-extrabold" />
       </div>
 
-      <h3 className="eyebrow mt-5 text-muted">History</h3>
+      <h3 className="eyebrow mt-5 text-muted">{t('History')}</h3>
       <div className="mt-3">
         {isLoading ? (
-          <div aria-busy aria-label="Loading history" className="space-y-2.5">
+          <div aria-busy aria-label={t('Loading history')} className="space-y-2.5">
             <Skeleton className="h-5 w-full" />
             <Skeleton className="h-5 w-4/5" />
           </div>
@@ -186,7 +188,7 @@ export function OrderDetailSheet({
             {(timelineError || !detail) && (
               <ErrorState
                 compact
-                title="History didn't load"
+                title={t("History didn't load")}
                 message={timelineError?.message}
                 unreachable={timelineError?.isUnreachable}
                 onRetry={retry}
@@ -220,7 +222,7 @@ export function OrderDetailSheet({
               } else onChangeStatus(order, next);
             }}
           >
-            {verifying ? 'Hand over' : meta.actionLabel}
+            {verifying ? t('Hand over') : t(meta.actionLabel)}
           </Button>
           {meta.canCancel && (
             <Button
@@ -229,21 +231,24 @@ export function OrderDetailSheet({
               disabled={pending || offline}
               onClick={() => setConfirmingCancel(true)}
             >
-              Cancel order
+              {t('Cancel order')}
             </Button>
           )}
           {offline && (
             <p className="text-center text-caption font-semibold text-muted">
-              Offline: reconnect to update this order.
+              {t('Offline: reconnect to update this order.')}
             </p>
           )}
         </div>
       )}
       {confirmingCancel && (
         <ConfirmSheet
-          title="Cancel this order?"
-          text={`${pickupHeadline(order)} for ${order.customerName} will be cancelled.`}
-          confirmLabel="Yes, cancel order"
+          title={t('Cancel this order?')}
+          text={t('{token} for {name} will be cancelled.', {
+            token: pickupHeadline(order),
+            name: order.customerName,
+          })}
+          confirmLabel={t('Yes, cancel order')}
           busy={pending}
           onCancel={() => setConfirmingCancel(false)}
           onConfirm={() => {

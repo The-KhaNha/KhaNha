@@ -3,16 +3,17 @@ import { Pause, Play } from 'lucide-react';
 import type { Store } from '../../types/api';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
+import { tr, useT } from '../../lib/i18n';
 import { useNow } from '../../lib/useNow';
 import { ApiError } from '../../services/api';
 import { pauseStore, resumeStore } from '../../services/stores';
 import { VALIDATION } from '../config/fallbacks';
 
 const PRESETS: { label: string; minutes?: number }[] = [
-  { label: '15 min', minutes: 15 },
-  { label: '30 min', minutes: 30 },
-  { label: '60 min', minutes: 60 },
-  { label: 'Until I resume' },
+  { label: tr('15 min'), minutes: 15 },
+  { label: tr('30 min'), minutes: 30 },
+  { label: tr('60 min'), minutes: 60 },
+  { label: tr('Until I resume') },
 ];
 
 // The server's bound, through the parity-tested copy (server/test/unit/limits-parity.safe.test.ts).
@@ -49,6 +50,7 @@ export function PauseControl({
   onRetry,
   outage,
 }: PauseControlProps) {
+  const t = useT();
   const now = useNow(15_000);
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,10 +108,10 @@ export function PauseControl({
       if (err instanceof ApiError && err.isUnreachable) onRetry?.();
       setError(
         err instanceof ApiError && err.isUnreachable
-          ? "No connection: we couldn't confirm the change, so the store is being checked again."
+          ? t("No connection: we couldn't confirm the change, so the store is being checked again.")
           : err instanceof ApiError
             ? err.message
-            : 'Something went wrong.',
+            : t('Something went wrong.'),
       );
     } finally {
       setPending(false);
@@ -141,7 +143,7 @@ export function PauseControl({
     <div
       ref={box}
       role="group"
-      aria-label="Pause new orders"
+      aria-label={t('Pause new orders')}
       tabIndex={-1}
       className="flex min-h-11 flex-wrap items-center gap-2 py-1 outline-none"
     >
@@ -149,8 +151,8 @@ export function PauseControl({
         <>
           <p role="status" className="text-body font-semibold text-gold-700">
             {minutesLeft === null
-              ? 'Orders paused until you resume'
-              : `Orders paused · ${minutesLeft} min left`}
+              ? t('Orders paused until you resume')
+              : t('Orders paused · {n} min left', { n: minutesLeft })}
           </p>
           <Button
             variant="primary"
@@ -158,21 +160,21 @@ export function PauseControl({
             onClick={() => void resume()}
             iconLeft={<Play className="h-4 w-4" aria-hidden />}
           >
-            Resume
+            {t('Resume')}
           </Button>
         </>
       ) : choosing ? (
         <div
           role="group"
-          aria-label="Pause new orders for"
+          aria-label={t('Pause new orders for')}
           className="flex w-full flex-wrap items-center gap-2"
         >
           <Input
-            label="Message for customers"
+            label={t('Message for customers')}
             hint={`${reason.length}/${PAUSE_REASON_MAX}`}
             value={reason}
             maxLength={PAUSE_REASON_MAX}
-            placeholder="Optional"
+            placeholder={t('Optional')}
             onChange={(e) => setReason(e.target.value)}
             className="w-full"
           />
@@ -183,20 +185,20 @@ export function PauseControl({
               disabled={pending}
               onClick={() => void pause(p.minutes, Date.now())}
             >
-              {p.label}
+              {t(p.label)}
             </Button>
           ))}
           <Button variant="ghost" onClick={() => choose(false)}>
-            Cancel
+            {t('Cancel')}
           </Button>
         </div>
       ) : unavailable && loadFailed ? (
         <>
           <p role="alert" className="text-xs font-semibold text-cancel-700">
-            Couldn't load the store, so pausing is unavailable.
+            {t("Couldn't load the store, so pausing is unavailable.")}
           </p>
           <Button variant="ghost" onClick={onRetry}>
-            Retry
+            {t('Retry')}
           </Button>
         </>
       ) : (
@@ -206,7 +208,7 @@ export function PauseControl({
           onClick={() => choose(true)}
           iconLeft={<Pause className="h-4 w-4" aria-hidden />}
         >
-          {outage ? 'Pause online orders' : 'Pause orders'}
+          {outage ? t('Pause online orders') : t('Pause orders')}
         </Button>
       )}
       {error && (

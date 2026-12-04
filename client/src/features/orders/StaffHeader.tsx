@@ -5,6 +5,7 @@ import { LangSwitch } from '../../components/LangSwitch';
 import { Switch } from '../../components/Switch';
 import { Wordmark } from '../../components/Wordmark';
 import { formatAgo, formatTime } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { useNow } from '../../lib/useNow';
 
 interface StaffHeaderProps {
@@ -33,6 +34,7 @@ export function StaffHeader({
   pause,
   children,
 }: StaffHeaderProps) {
+  const t = useT();
   // The clock lives here, not in the page: a tick re-renders the header, never the board of cards below it.
   const now = useNow(1000);
   return (
@@ -45,10 +47,10 @@ export function StaffHeader({
         <h1 className="hidden min-w-0 truncate text-body font-bold sm:block">
           {storeName ? (
             <>
-              {storeName} <span className="text-muted">· Staff</span>
+              {storeName} <span className="text-muted">· {t('Staff')}</span>
             </>
           ) : (
-            'Staff'
+            t('Staff')
           )}
         </h1>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2 text-right">
@@ -59,10 +61,10 @@ export function StaffHeader({
             <p className="text-body font-bold tabular-nums">{formatTime(now)}</p>
             <p className="whitespace-nowrap text-2xs text-muted">
               {updatedAt
-                ? `Updated ${formatAgo(updatedAt, now.getTime())}`
+                ? t('Updated {ago}', { ago: formatAgo(updatedAt, now.getTime(), t) })
                 : offline
-                  ? 'Offline'
-                  : 'Connecting…'}
+                  ? t('Offline')
+                  : t('Connecting…')}
             </p>
           </div>
           {sound && (
@@ -72,7 +74,11 @@ export function StaffHeader({
               ) : (
                 <VolumeOff className="h-4 w-4" aria-hidden />
               )}
-              <Switch checked={sound.on} label="Sound for new orders" onChange={sound.onChange} />
+              <Switch
+                checked={sound.on}
+                label={t('Sound for new orders')}
+                onChange={sound.onChange}
+              />
             </span>
           )}
           {/* The board has no top bar: the language choice lives here. */}
@@ -81,18 +87,18 @@ export function StaffHeader({
           <ButtonLink
             to="/profile"
             variant="secondary"
-            aria-label="Profile"
+            aria-label={t('Profile')}
             iconLeft={<UserRound className="h-4 w-4" aria-hidden />}
           >
-            <span className="hidden sm:inline">Profile</span>
+            <span className="hidden sm:inline">{t('Profile')}</span>
           </ButtonLink>
           <Button
             variant="secondary"
             onClick={onLogout}
-            aria-label="Log out"
+            aria-label={t('Log out')}
             iconLeft={<LogOut className="h-4 w-4" aria-hidden />}
           >
-            <span className="hidden sm:inline">Log out</span>
+            <span className="hidden sm:inline">{t('Log out')}</span>
           </Button>
         </div>
       </div>

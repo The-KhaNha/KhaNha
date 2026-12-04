@@ -67,11 +67,35 @@ const AREAS = [
 ];
 
 /** Translated: scanned for English that no t() or tr() covers. */
-const DONE: string[] = [];
+const DONE: string[] = [
+  '/src/components/ConfirmSheet.tsx',
+  '/src/components/ErrorState.tsx',
+  '/src/components/StatusBadge.tsx',
+  '/src/components/TimeText.tsx',
+  '/src/features/auth/RequireMembership.tsx',
+  '/src/features/manage/StaffShellNav.tsx',
+  '/src/features/notifications/PushAsk.tsx',
+  '/src/features/notifications/usePush.ts',
+  '/src/features/orders/OrderDetailSheet.tsx',
+  '/src/features/orders/OrderTimeline.tsx',
+  '/src/features/orders/PauseControl.tsx',
+  '/src/features/orders/StaffBoard.tsx',
+  '/src/features/orders/StaffFilters.tsx',
+  '/src/features/orders/StaffHeader.tsx',
+  '/src/features/orders/StaffOrderCard.tsx',
+  '/src/features/orders/VerifyPickup.tsx',
+  '/src/features/orders/orderStatus.ts',
+  '/src/features/orders/staffBoardRules.ts',
+  '/src/features/orders/useOrderAlert.ts',
+  '/src/features/orders/useOrders.ts',
+  '/src/features/orders/useQrScanner.ts',
+  '/src/lib/format.ts',
+  '/src/pages/Manage.tsx',
+  '/src/pages/StaffDashboard.tsx',
+];
 
 /** Not translated yet. Progress tracker for the staff-Hindi work: it empties as each area lands, and goes with it. */
 const PENDING: string[] = [
-  '/src/features/auth/RequireMembership.tsx',
   '/src/features/manage/CopyDaysSheet.tsx',
   '/src/features/manage/ExceptionList.tsx',
   '/src/features/manage/GoLive.tsx',
@@ -80,7 +104,6 @@ const PENDING: string[] = [
   '/src/features/manage/OpenBranch.tsx',
   '/src/features/manage/PhotoField.tsx',
   '/src/features/manage/PushSheet.tsx',
-  '/src/features/manage/StaffShellNav.tsx',
   '/src/features/manage/TimeSelect.tsx',
   '/src/features/manage/WeekGrid.tsx',
   '/src/features/manage/etaRules.ts',
@@ -96,21 +119,6 @@ const PENDING: string[] = [
   '/src/features/manage/usePhotoField.ts',
   '/src/features/manage/usePhotoUpload.ts',
   '/src/features/manage/useStoreEntries.ts',
-  '/src/features/notifications/PushAsk.tsx',
-  '/src/features/orders/OrderDetailSheet.tsx',
-  '/src/features/orders/OrderTimeline.tsx',
-  '/src/features/orders/PauseControl.tsx',
-  '/src/features/orders/StaffBoard.tsx',
-  '/src/features/orders/StaffFilters.tsx',
-  '/src/features/orders/StaffHeader.tsx',
-  '/src/features/orders/StaffOrderCard.tsx',
-  '/src/features/orders/VerifyPickup.tsx',
-  '/src/features/orders/orderStatus.ts',
-  '/src/features/orders/staffBoardRules.ts',
-  '/src/features/orders/useOrderAlert.ts',
-  '/src/features/orders/useOrders.ts',
-  '/src/features/orders/useQrScanner.ts',
-  '/src/pages/Manage.tsx',
   '/src/pages/ManageHours.tsx',
   '/src/pages/ManageMenu.tsx',
   '/src/pages/ManageProfile.tsx',
@@ -118,11 +126,19 @@ const PENDING: string[] = [
   '/src/pages/ManageStock.tsx',
   '/src/pages/ManageStore.tsx',
   '/src/pages/ManageTeam.tsx',
-  '/src/pages/StaffDashboard.tsx',
 ];
 
 /** English that stays in a translated file on purpose: `file|text` → why. */
-const ALLOWED_ENGLISH: Record<string, string> = {};
+const ALLOWED_ENGLISH: Record<string, string> = {
+  '/src/features/orders/PauseControl.tsx|Taking orders in person only for now':
+    "the message customers see during an outage, sent as typed: it must stay in the customers' language",
+  '/src/pages/StaffDashboard.tsx|orders':
+    "a view id (it picks the tab), never shown: the label is t('Orders')",
+  '/src/pages/StaffDashboard.tsx|stock':
+    "a view id (it picks the tab), never shown: the label is t('Stock')",
+  '/src/pages/StaffDashboard.tsx|No board command for ':
+    'a developer error that is caught and never shown (the catch shows "Something went wrong.")',
+};
 
 describe('no English text is left bare in a translated staff file', () => {
   it('classifies every file of the staff areas, and names none that is gone', () => {

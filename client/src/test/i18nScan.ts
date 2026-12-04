@@ -59,6 +59,8 @@ const LOOKUP_METHODS = new Set([
   'closest',
   'querySelector',
 ]);
+/** Properties that carry what the customer reads, inside data the staff section shares (orderStatus.ts). */
+const CUSTOMER_PROPS = new Set(['customerTitle', 'customerCopy']);
 const COMPARISONS = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.EqualsEqualsEqualsToken,
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
@@ -187,6 +189,8 @@ export function rawEnglish(source: string): RawEnglish[] {
     } else if (ts.isJsxExpression(node) && node.expression) {
       if (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))
         flagCopy(node.expression, SHORT_WORD);
+    } else if (ts.isPropertyAssignment(node) && isCustomerProp(node)) {
+      return;
     } else if (ts.isPropertyAssignment(node)) {
       const name = ts.isIdentifier(node.name)
         ? node.name.text
@@ -207,5 +211,8 @@ export function rawEnglish(source: string): RawEnglish[] {
   walk(sf);
   return [...found.values()];
 }
+
+const isCustomerProp = (node: ts.PropertyAssignment) =>
+  ts.isIdentifier(node.name) && CUSTOMER_PROPS.has(node.name.text);
 
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
