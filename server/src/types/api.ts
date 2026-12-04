@@ -343,7 +343,7 @@ export interface OrderDto {
   payment: { state: PaymentState; provider: string } | null;
   /**
    * The order's pickup (P6.2), from the moment it is placed; null for an order not placed yet or placed before tokens.
-   * `token` (A-017) is public: called out and shown on the counter screen. `code` and `qrPayload` prove the order
+   * `token` (482) is public: called out and shown on the counter screen. `code` and `qrPayload` prove the order
    * is yours: only its owner gets them, only while it is READY or EXPIRED, and only where codes are on.
    */
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;

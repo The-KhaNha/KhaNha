@@ -53,7 +53,7 @@ export function OrderHero({ order, entrance = false, onReorder, reordering }: Or
           <p className="relative mt-1 text-body font-semibold text-white">
             {order.pickup?.code
               ? 'Show the code below, or tell them this number.'
-              : 'Tell the staff your order number.'}
+              : 'Tell the staff this number.'}
           </p>
         </section>
       </div>

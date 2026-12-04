@@ -57,7 +57,7 @@ menus). Bounds are the check constraints, `STORE_SETTING_BOUNDS` and `updateStor
 | `etaBufferMinutes`            | `eta_buffer_minutes`              | 3       | 0–30    | `domain/eta.ts` (added to make the promise)                                                               |
 | `etaMaxMinutes`               | `eta_max_minutes`                 | 90      | 10–240  | `domain/eta.ts` (the cap); never below `etaBaseMinutes` (`stores_eta_max_not_below_base`; 400 on the API) |
 
-`stores.token_prefix` (P6.2) is the letters before a store's pickup tokens: default `A`, one to three capitals (`check (token_prefix ~ '^[A-Z]{1,3}$')`). It has no settings field yet; it is set in the database ([SCHEMA.md](SCHEMA.md#stores)).
+`stores.token_prefix` (P6.2) was the letters before a store's pickup tokens (`A-017`). Since 4 December 2026 tokens are random three-digit numbers and the column is unused ([SCHEMA.md](SCHEMA.md#stores)).
 
 The six `eta*` settings (P6 PR 1) feed `estimateFor` and `storeEta` in `server/src/services/eta.service.ts`: the wait on the store card and menu (`StoreDto.etaMinutes`), the checkout quote and the `estimatedReadyAt` an order is promised ([API.md](API.md#post-checkoutquote)). The settings screen previews them with `client/src/features/manage/etaRules.ts`.
 

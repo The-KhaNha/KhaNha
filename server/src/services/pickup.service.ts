@@ -1,10 +1,21 @@
 import { cached, invalidate, PUBLIC_READ_TTL_MS } from '../utils/cache';
 import { sourcesOf } from '../domain/orderMachine';
+import { isEnabled } from './flags.service';
 import type { RequestContext } from '../types/auth';
 import { pickupCodeInvalid, pickupCodesOff, pickupLocked } from '../utils/errors';
 import { codeMatches, parseQrPayload, pickupCodesOn } from '../utils/pickupCode';
 import { selectOrders, type OrderWithDetails } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
+
+/**
+ * The stores among `storeIds` that check the pickup code before handing over (flag `pickup_qr`, per store). Only their
+ * customers are given the 6-digit code and QR; elsewhere the customer says the token and staff collect with one tap.
+ */
+export async function pickupCodeStores(storeIds: string[]): Promise<Set<string>> {
+  const unique = [...new Set(storeIds)];
+  const on = await Promise.all(unique.map((storeId) => isEnabled('pickup_qr', { storeId })));
+  return new Set(unique.filter((_, i) => on[i]));
+}
 
 /** A pickup code opens a ready order, or one that expired (a late collection) within the last day. */
 const EXPIRED_LOOKBACK_HOURS = 24;

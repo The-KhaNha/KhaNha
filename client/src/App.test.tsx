@@ -138,8 +138,10 @@ describe('shell by route', () => {
   it('the customer tabs show on customer screens and never on the operator ones', () => {
     for (const path of ['/', '/s/cafe', '/s/cafe/menu', '/orders', '/orders/o1', '/profile'])
       expect(getShellConfig(path).bottomNav, path).toBe(true);
-    for (const path of ['/admin', '/staff', '/staff/a/manage/hours'])
-      expect(getShellConfig(path).bottomNav, path).toBe(false);
+    expect(getShellConfig('/admin').bottomNav).toBe(false);
+    // The staff pages carry the staff tabs (BottomNav picks them by section).
+    for (const path of ['/staff', '/staff/a/manage/hours'])
+      expect(getShellConfig(path).bottomNav, path).toBe(true);
   });
 
   it('has no shell for the retired /menu and /manage paths, and the cart goes back to the store list', () => {

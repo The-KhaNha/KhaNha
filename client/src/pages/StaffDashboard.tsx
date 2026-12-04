@@ -39,6 +39,7 @@ import { manageHome, ownedBranch, storeHref } from '../features/manage/manageRul
 import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { ErrorState } from '../components/ErrorState';
 import { PushAsk } from '../features/notifications/PushAsk';
+import { rememberStore } from '../lib/hosts';
 
 // The ticket in full opens on a tap, like the check at the counter below: not part of the board's first paint.
 const OrderDetailSheet = lazy(() =>
@@ -72,6 +73,10 @@ const COMMAND_FOR: Partial<Record<OrderStatus, OrderCommand>> = {
 /** The kitchen board: owns polling, filtering and status changes; the header, filters and grid are presentational. */
 export function StaffDashboardPage() {
   const { storeSlug = '' } = useParams();
+  // The board hides the staff tabs, so it records the store for their Orders tab itself.
+  useEffect(() => {
+    if (storeSlug) rememberStore(storeSlug);
+  }, [storeSlug]);
   const membership = useAuthStore((s) =>
     s.user?.memberships.find((m) => m.storeSlug === storeSlug),
   );

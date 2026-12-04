@@ -7,6 +7,7 @@ import { mayHaveSession } from '../../lib/supabase';
 import { ApiError, loadSupabase } from '../../services/api';
 import { fetchMe, register as registerRequest, signIn, signOut } from '../../services/auth';
 import { forgetDevicePush } from '../notifications/notificationRules';
+import { forgetShellMemory } from '../../lib/hosts';
 import type { RegisterInput } from '../../services/auth';
 import { clearActivity, isIdleExpired, markActive, readLastActive } from './sessionActivity';
 import { clearSessionDraft } from '../../lib/sessionDraft';
@@ -156,7 +157,15 @@ export const useAuthStore = create<AuthState>()(
             if (err instanceof ApiError && err.code === 'CLIENT_RELOAD_REQUIRED') return;
             throw err;
           }
-          const { data } = await supabase.auth.getSession();
+          const { data, error } = await supabase.auth.getSession();
+          // A refresh that could not reach the server says nothing about the session: signing out here would also drop the
+          // device push subscription (forgetDevicePush). Keep the persisted session like a server that is down, unless the week of disuse has already passed.
+          if (
+            !data.session &&
+            error?.name === 'AuthRetryableFetchError' &&
+            !isIdleExpired(readLastActive())
+          )
+            return;
           if (!data.session) {
             set({ user: null, token: null });
             return;
@@ -249,4 +258,6 @@ useAuthStore.subscribe((state, previous) => {
   clearSessionDraft(REGISTER_DRAFT_KEY);
   // The café features were evaluated for the previous person (their role at each store).
   clearSavedFeatures();
+  // The staff shell's memory names the stores the previous person works at.
+  forgetShellMemory();
 });

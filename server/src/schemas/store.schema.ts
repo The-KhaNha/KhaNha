@@ -67,6 +67,8 @@ export const updateStoreProfileSchema = z
       .nullable()
       .transform((value) => value ?? null)
       .optional(),
+    // A processed upload of this store (POST …/media/uploads); null removes the photo, absent keeps it.
+    imageUploadId: z.uuid('imageUploadId must be an upload id.').nullable().optional(),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {
     message: 'Send at least one field to change.',

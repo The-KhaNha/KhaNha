@@ -19,12 +19,15 @@ const me: User = {
   ownedBrands: [],
 };
 // No session unless a case gives one; fetchMe answers `me` unless a case says otherwise.
-const session = vi.hoisted(() => ({ current: null as { access_token: string } | null }));
+const session = vi.hoisted(() => ({
+  current: null as { access_token: string } | null,
+  error: null as Error | null,
+}));
 const fetchMe = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/supabase', () => ({
   getSupabase: async () => ({
     auth: {
-      getSession: async () => ({ data: { session: session.current } }),
+      getSession: async () => ({ data: { session: session.current }, error: session.error }),
       onAuthStateChange: () => {},
     },
   }),
@@ -278,5 +281,40 @@ describe('authStore.hydrate: sign-out while the profile read is out', () => {
       session.current = null;
       localStorage.clear();
     }
+  });
+});
+
+describe('authStore.hydrate: a flaky connection is not a sign-out', () => {
+  // supabase-js answers getSession with no session and an AuthRetryableFetchError when the refresh of an expired
+  // access token could not reach the server; the refresh token is still good. Treating that as signed out dropped the
+  // device's push subscription on every cold start without a connection.
+  it('keeps the persisted session and the push subscription when the refresh cannot reach the server', async () => {
+    forgetDevicePush.mockClear();
+    useAuthStore.setState({ user: me, token: 'tok' });
+    forgetDevicePush.mockClear();
+    session.current = null;
+    session.error = Object.assign(new Error('fetch failed'), { name: 'AuthRetryableFetchError' });
+    try {
+      await useAuthStore.getState().hydrate();
+    } finally {
+      session.error = null;
+    }
+    expect(useAuthStore.getState().user).toEqual(me);
+    expect(forgetDevicePush).not.toHaveBeenCalled();
+  });
+
+  it('still signs out an idle session when the refresh cannot reach the server', async () => {
+    useAuthStore.setState({ user: me, token: 'tok' });
+    markActive(Date.now() - SESSION_IDLE_TTL_MS - 1000);
+    session.current = null;
+    session.error = Object.assign(new Error('fetch failed'), { name: 'AuthRetryableFetchError' });
+    try {
+      await useAuthStore.getState().hydrate();
+    } finally {
+      session.error = null;
+      localStorage.clear();
+    }
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().token).toBeNull();
   });
 });

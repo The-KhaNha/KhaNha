@@ -206,12 +206,14 @@ describe('/staff selector', () => {
     renderAt('/staff');
     const links = screen.getAllByRole('link');
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
-      '/staff/t/manage',
+      '/staff/t/manage/menu',
       '/staff/a',
+      '/staff/a/manage/hours',
       '/staff/d',
+      '/staff/d/manage/hours',
     ]);
-    expect(links[0]).toHaveTextContent('Brand template');
-    expect(links[2]).toHaveTextContent('Draft: not public yet');
+    expect(screen.getByText('Brand template')).toBeInTheDocument();
+    expect(screen.getByText('Draft: not public yet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open a branch' }));
     expect(screen.getByRole('form', { name: 'Open a branch' })).toBeInTheDocument();
   });
@@ -223,12 +225,26 @@ describe('/staff selector', () => {
     expect(screen.getByText('Server down')).toBeInTheDocument();
   });
 
-  it('goes straight to the board of the one store a person works at', () => {
+  it('shows the one store a person works at as a card of tiles, with no redirect (Home must show the home)', () => {
     state.user = user({
       memberships: [{ storeId: 'a', storeSlug: 'a', storeName: 'A', role: 'MANAGER' }],
     });
     renderAt('/staff');
-    expect(screen.getByText('Board page')).toBeInTheDocument();
+    expect(screen.queryByText('Board page')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Orders, A' })).toHaveAttribute('href', '/staff/a');
+    expect(screen.getByRole('link', { name: 'Manage, A' })).toHaveAttribute(
+      'href',
+      '/staff/a/manage/hours',
+    );
+  });
+
+  it('gives a STAFF member the Orders tile alone', () => {
+    state.user = user({
+      memberships: [{ storeId: 'a', storeSlug: 'a', storeName: 'A', role: 'STAFF' }],
+    });
+    renderAt('/staff');
+    expect(screen.getByRole('link', { name: 'Orders, A' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Manage/ })).not.toBeInTheDocument();
   });
 
   it('lists a manager and a staff memberships together, each with its role', () => {
@@ -240,9 +256,13 @@ describe('/staff selector', () => {
     });
     renderAt('/staff');
     const links = screen.getAllByRole('link');
-    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/staff/a', '/staff/b']);
-    expect(links[0]).toHaveTextContent('Manager');
-    expect(links[1]).toHaveTextContent('Staff');
+    expect(links.map((l) => l.getAttribute('href'))).toEqual([
+      '/staff/a',
+      '/staff/a/manage/hours',
+      '/staff/b',
+    ]);
+    expect(screen.getByText('Manager')).toBeInTheDocument();
+    expect(screen.getByText('Staff')).toBeInTheDocument();
   });
 
   it("groups an admin's public stores under their brand", () => {
@@ -340,10 +360,11 @@ describe('/staff/:storeSlug/manage shell', () => {
     ];
     state.stores = [];
     renderAt('/staff');
-    expect(screen.getByRole('link', { name: /Brand template/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Manage, Brew' })).toHaveAttribute(
       'href',
-      '/staff/t/manage',
+      '/staff/t/manage/menu',
     );
+    expect(screen.getByText('Brand template')).toBeInTheDocument();
     expect(screen.getByText(/No branches yet/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open a branch' })).toBeInTheDocument();
   });
@@ -440,7 +461,7 @@ describe('StaffShellNav', () => {
       'aria-current',
       'page',
     );
-    expect(screen.queryByRole('combobox', { name: 'Restaurant' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Restaurant/ })).toBeNull();
   });
 
   it('the owner sees both on a branch and Manage alone on the brand template', () => {
@@ -457,7 +478,7 @@ describe('StaffShellNav', () => {
     first.unmount();
     at('t');
     expect(screen.queryByRole('link', { name: 'Board' })).toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Restaurant' })).toHaveValue('t');
+    expect(screen.getByRole('button', { name: 'Restaurant Brew' })).toBeInTheDocument();
   });
 
   it('an admin with no role at the store is offered no Board', () => {
@@ -471,12 +492,17 @@ describe('StaffShellNav', () => {
     state.user = owner();
     state.brands = [{ ...brand, template: null, stores: [managedStore('a'), managedStore('b')] }];
     at('a');
-    const select = screen.getByRole('combobox', { name: 'Restaurant' });
-    expect(select).toHaveValue('a');
+    const select = screen.getByRole('button', { name: 'Restaurant Store a' });
+    fireEvent.click(select);
+    expect(screen.getByRole('listbox', { name: 'Restaurant' })).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'Brew' })).getAllByRole('option')).toHaveLength(
       2,
     );
-    fireEvent.change(select, { target: { value: 'b' } });
+    expect(screen.getByRole('option', { name: 'Store a' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Store b' }));
     expect(screen.queryByText('Manage page of a store')).toBeNull();
   });
 });

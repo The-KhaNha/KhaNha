@@ -16,6 +16,7 @@ import { STORE_SLUG_PATTERN } from '../schemas/store.schema';
 import { computeOpenState, getSchedules, toOpenFields } from './schedule.service';
 import { toManagedStoreDto, toStoreSummaryDto, type StoreWithBrand } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
+import { photoRow } from './media.service';
 import { invalidateMenus } from './menu.service';
 
 // Named: brands.template_store_id is a second foreign key between the two tables (P3 PR 01). The policies are
@@ -122,7 +123,10 @@ const PROFILE_COLUMN = {
   area: 'area',
   addressLine: 'address_line',
   contactPhone: 'contact_phone',
-} as const satisfies Record<keyof UpdateStoreProfileInput, keyof Tables<'stores'>>;
+} as const satisfies Record<
+  Exclude<keyof UpdateStoreProfileInput, 'imageUploadId'>,
+  keyof Tables<'stores'>
+>;
 
 /** Edits a store's profile; never its slug or status. stores_changed emits store.changed when a value changed. */
 export async function updateStoreProfile(
@@ -136,9 +140,12 @@ export async function updateStoreProfile(
     throw validationError('A published store needs an address.', 'addressLine');
   const update: TablesUpdate<'stores'> = {};
   for (const [field, column] of Object.entries(PROFILE_COLUMN)) {
-    const value = input[field as keyof UpdateStoreProfileInput];
+    const value = input[field as keyof typeof PROFILE_COLUMN];
     if (value !== undefined) Object.assign(update, { [column]: value });
   }
+  // shortcut: stores keep image_url only (no srcset column), so the widest variant is served; add image_variants if a store photo gets heavy.
+  const photo = await photoRow(storeId, input.imageUploadId);
+  if (photo.image_url !== undefined) update.image_url = photo.image_url;
   let query = supabaseAdmin.from('stores').update(update).eq('id', storeId);
   // Clearing the address only matches a store that is not ACTIVE at write time, so a publish that lands after the
   // check above cannot leave a public store without one.

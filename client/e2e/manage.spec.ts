@@ -290,7 +290,7 @@ test('the owner opens a branch, gives it an address and publishes it', async ({ 
   });
 
   await page.goto('/staff');
-  await expect(page.getByRole('link', { name: /Brand template/ })).toBeVisible();
+  await expect(page.getByText('Brand template')).toBeVisible();
   await noHorizontalOverflow(page);
   await page.getByRole('button', { name: 'Open a branch' }).click();
   await page.getByLabel('Branch name').fill('North Gate');

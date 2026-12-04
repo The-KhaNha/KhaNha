@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Input, Textarea } from '../components/Input';
+import { PhotoField } from '../features/manage/PhotoField';
+import { usePhotoField } from '../features/manage/usePhotoField';
 import { VALIDATION } from '../features/config/fallbacks';
 import {
   fieldErrorsOf,
@@ -36,9 +38,14 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const changes = profileChanges(before, draft);
+  const photo = usePhotoField(store.id, store.imageUrl);
+  const changes = {
+    ...profileChanges(before, draft),
+    ...(photo.imageUploadId === undefined ? {} : { imageUploadId: photo.imageUploadId }),
+  };
   const dirty = Object.keys(changes).length > 0;
-  useLeaveWarning(dirty);
+  // A photo still uploading is not a change yet, but leaving loses it all the same.
+  useLeaveWarning(dirty || photo.dirty);
 
   const set = (key: keyof ProfileDraft) => (e: { target: { value: string } }) => {
     setDraft((d) => ({ ...d, [key]: e.target.value }));
@@ -49,12 +56,14 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!dirty || saving) return;
+    if (!dirty || saving || photo.uploading) return;
     setSaving(true);
     try {
-      const saved = toProfileDraft(await updateStoreProfile(store.id, changes));
+      const updated = await updateStoreProfile(store.id, changes);
+      const saved = toProfileDraft(updated);
       setBefore(saved);
       setDraft(saved);
+      photo.reset(updated.imageUrl);
       setSaved(true);
       onSaved();
     } catch (err) {
@@ -81,6 +90,7 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
   return (
     <Card as="section" padding="lg" className="mt-4">
       <form onSubmit={submit} noValidate className="space-y-4" aria-label="Store profile">
+        <PhotoField field={photo} variant="cover" disabled={saving} />
         {field('name', 'Name', nameMax)}
         {field('tagline', 'Tagline', taglineMax, 'Optional')}
         <Textarea
@@ -111,9 +121,9 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
         )}
         <div className="flex items-center justify-between gap-3 border-t border-line/70 pt-4">
           <p role="status" className="text-caption font-semibold text-success-700">
-            {saved ? 'Saved' : ''}
+            {saved && !photo.dirty ? 'Saved' : ''}
           </p>
-          <Button type="submit" loading={saving} disabled={!dirty}>
+          <Button type="submit" loading={saving} disabled={!dirty || photo.uploading}>
             Save
           </Button>
         </div>

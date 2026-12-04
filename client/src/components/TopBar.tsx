@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { Wordmark } from './Wordmark';
@@ -10,7 +10,7 @@ export type TopBarTone = 'default' | 'brand';
 interface TopBarProps {
   /** Page title; omit to show the wordmark. */
   title?: string;
-  /** Where the back arrow goes; omit to hide it. */
+  /** Where the back arrow goes when the tab has no history to go back in; omit to hide the arrow. */
   backTo?: string;
   /** 'brand' paints the bar paprika so the Home hero field runs from the top of the viewport. */
   tone?: TopBarTone;
@@ -27,6 +27,13 @@ export function TopBar({
   widthClass = 'max-w-md md:max-w-lg',
 }: TopBarProps) {
   const brand = tone === 'brand';
+  const navigate = useNavigate();
+  // History when this tab has some (the page the person came from, a deep link included), else the route's parent.
+  const goBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) navigate(-1);
+    else if (backTo) navigate(backTo);
+  };
   return (
     <header
       className={cn(
@@ -39,8 +46,9 @@ export function TopBar({
       {/* min-h, not h: at large text the title takes a second line instead of ending in "…". */}
       <div className={cn('mx-auto flex min-h-14 items-center gap-1 px-4 py-1', widthClass)}>
         {backTo && (
-          <Link
-            to={backTo}
+          <button
+            type="button"
+            onClick={goBack}
             aria-label="Back"
             className={cn(
               '-ml-2 grid h-11 w-11 place-items-center rounded-full transition-[background-color,translate,scale] duration-150 active:scale-95',
@@ -49,7 +57,7 @@ export function TopBar({
             )}
           >
             <ChevronLeft className="h-6 w-6" aria-hidden />
-          </Link>
+          </button>
         )}
         <div className="min-w-0 flex-1">
           {title ? (

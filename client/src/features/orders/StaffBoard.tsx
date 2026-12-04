@@ -241,7 +241,7 @@ function BoardSearch({ value, onChange, done }: BoardSearchProps) {
         type="search"
         inputMode="search"
         autoComplete="off"
-        placeholder="Token or name, e.g. A-017"
+        placeholder="Token or name, e.g. 482"
         value={value}
         onChange={(e) => onChange?.(e.target.value)}
         className="min-w-0 flex-1 basis-56"

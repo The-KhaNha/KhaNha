@@ -30,6 +30,11 @@ const week = (hours: StoreScheduleResponse['hours'] = [], exceptions = []) =>
   ({ timezone: 'Asia/Kolkata', hours, exceptions }) as StoreScheduleResponse;
 const monday = { dayOfWeek: 1, opensAt: '09:00', closesAt: '17:00' };
 const onChanged = vi.fn();
+// A time picker is a button named "<label> <time>": open it, press the option.
+const pick = (label: string, time: string) => {
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label} `) }));
+  fireEvent.click(screen.getByRole('option', { name: time }));
+};
 const show = () => render(<ManageHoursPage store={store} onChanged={onChanged} />);
 
 beforeEach(() => {
@@ -62,14 +67,15 @@ describe('ManageHoursPage', () => {
     show();
     expect(await screen.findByText('Server down')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
-    expect(await screen.findByLabelText('Monday opens')).toHaveValue('09:00');
+    expect(await screen.findByRole('button', { name: 'Monday opens 9:00 AM' })).toBeInTheDocument();
   });
 
   it('edits and saves the whole week, then reloads the hours, the store and the list', async () => {
     api.saveStoreHours.mockResolvedValue(week());
     show();
-    fireEvent.change(await screen.findByLabelText('Monday closes'), { target: { value: '18:00' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add hours, Tuesday' }));
+    await screen.findByRole('button', { name: 'Monday closes 5:00 PM' });
+    pick('Monday closes', '6:00 PM');
+    fireEvent.click(screen.getByRole('button', { name: 'Add time slot, Tuesday' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save hours' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(api.saveStoreHours).toHaveBeenCalledWith('s1', [
@@ -87,18 +93,27 @@ describe('ManageHoursPage', () => {
       new ApiError(400, 'VALIDATION_ERROR', 'Monday 09:00-17:00 overlaps Monday 16:00-20:00.'),
     );
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add hours, Monday' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add time slot, Monday' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save hours' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('overlaps');
-    expect(screen.getAllByLabelText('Monday opens')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Monday opens / })).toHaveLength(2);
   });
 
-  it('removes an interval and copies a day to all days', async () => {
+  it('copies a day to the days ticked in the sheet, then removes an interval', async () => {
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy to all days, Monday' }));
-    expect(screen.getAllByLabelText(/ opens$/)).toHaveLength(7);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Sunday interval 1' }));
-    expect(screen.getAllByLabelText(/ opens$/)).toHaveLength(6);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Copy this time to other days, Monday' }),
+    );
+    const sheet = within(screen.getByRole('dialog'));
+    expect(sheet.getAllByRole('checkbox')).toHaveLength(6);
+    for (const box of sheet.getAllByRole('checkbox')) expect(box).toBeChecked();
+    fireEvent.click(sheet.getByRole('checkbox', { name: 'Sunday' }));
+    fireEvent.click(sheet.getByRole('button', { name: 'Copy' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^\w+ opens / })).toHaveLength(6);
+    expect(screen.queryByRole('button', { name: 'Remove Sunday interval 1' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Saturday interval 1' }));
+    expect(screen.getAllByRole('button', { name: /^\w+ opens / })).toHaveLength(5);
   });
 
   it('adds a special day from a preset and removes one', async () => {
@@ -112,7 +127,8 @@ describe('ManageHoursPage', () => {
       new ApiError(500, 'INTERNAL', 'Could not remove.'),
     );
     show();
-    fireEvent.change(await screen.findByLabelText('Monday closes'), { target: { value: '18:00' } });
+    await screen.findByRole('button', { name: 'Monday closes 5:00 PM' });
+    pick('Monday closes', '6:00 PM');
     fireEvent.click(await screen.findByRole('button', { name: 'Closed for …' }));
     fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Closed for Diwali' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add special day' }));
@@ -121,7 +137,7 @@ describe('ManageHoursPage', () => {
     expect(body).toMatchObject({ kind: 'CLOSED', label: 'Closed for Diwali' });
     expect(body.opensAt).toBeUndefined();
     await waitFor(() => expect(api.fetchStoreHours).toHaveBeenCalledTimes(2));
-    expect(screen.getByLabelText('Monday closes')).toHaveValue('18:00');
+    expect(screen.getByRole('button', { name: 'Monday closes 6:00 PM' })).toBeInTheDocument();
 
     const row = screen.getByText('Holiday').closest('li')!;
     fireEvent.click(within(row).getByRole('button', { name: 'Remove Holiday' }));
