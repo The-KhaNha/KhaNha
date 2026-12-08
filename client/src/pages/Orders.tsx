@@ -4,7 +4,7 @@ import type { Order } from '../types/api';
 import { ButtonLink } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
-import { OrderCard, OrderCardSkeleton } from '../components/OrderCard';
+import { MemoOrderCard, OrderCardSkeleton } from '../components/OrderCard';
 import { Skeleton } from '../components/Skeleton';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { selectMenuHref, useCartStore } from '../features/cart/cartStore';
@@ -105,7 +105,7 @@ function OrderGroup({ title, orders, onReorder, reorderingId, className }: Order
       <h2 className="eyebrow mb-3 text-muted">{title}</h2>
       <div className="space-y-3">
         {orders.map((order) => (
-          <OrderCard
+          <MemoOrderCard
             key={order.id}
             order={order}
             onReorder={(o) => void onReorder(o)}

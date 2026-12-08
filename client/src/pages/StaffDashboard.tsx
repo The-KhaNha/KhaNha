@@ -288,7 +288,7 @@ export function StaffDashboardPage() {
           enabled={storeFeatures.notifications_push === true}
         />
         {maySeeStock && (
-          <div role="group" aria-label="View" className="flex gap-1 pt-2">
+          <div role="group" aria-label="View" className="flex flex-wrap gap-1 pt-2">
             {(['orders', 'stock'] as const).map((v) => (
               <button
                 key={v}

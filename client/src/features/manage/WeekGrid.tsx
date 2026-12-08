@@ -73,6 +73,7 @@ export function WeekGrid({ week, onChange, disabled = false }: WeekGridProps) {
               </div>
               <div className="mt-2 flex flex-wrap gap-2 md:mt-0">
                 <Button
+                  wrap
                   variant="tint"
                   iconLeft={<Plus className="h-4 w-4" aria-hidden />}
                   disabled={

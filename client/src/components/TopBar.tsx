@@ -43,8 +43,15 @@ export function TopBar({
           : 'border-b border-line/60 bg-bg/90 text-ink backdrop-blur-md',
       )}
     >
-      {/* min-h, not h: at large text the title takes a second line instead of ending in "…". */}
-      <div className={cn('mx-auto flex min-h-14 items-center gap-1 px-4 py-1', widthClass)}>
+      {/* min-h, not h: at large text the title takes a second line instead of ending in "…". flex-wrap with the title
+          slot's basis at its longest word (basis-[min-content]): when that word cannot fit beside the right slot, the
+          slot drops below rather than the word breaking mid-way ("Mana/ge" at 200% text on a 360px screen; the
+          2026-12-04 audit). min-w-0, not a min-content floor: alone on its row, a word wider than the row still breaks
+          instead of widening the page. A wider basis drops the slot needlessly, and a taller bar hides the Menu's
+          category bar, which sticks at a fixed top-14. The wordmark has no words, so its floor is 6rem. */}
+      <div
+        className={cn('mx-auto flex min-h-14 flex-wrap items-center gap-1 px-4 py-1', widthClass)}
+      >
         {backTo && (
           <button
             type="button"
@@ -59,7 +66,7 @@ export function TopBar({
             <ChevronLeft className="h-6 w-6" aria-hidden />
           </button>
         )}
-        <div className="min-w-0 flex-1">
+        <div className={title ? 'min-w-0 grow basis-[min-content]' : 'min-w-24 flex-1'}>
           {title ? (
             <h1 className="line-clamp-2 text-lead leading-tight font-bold wrap-break-word">
               {title}

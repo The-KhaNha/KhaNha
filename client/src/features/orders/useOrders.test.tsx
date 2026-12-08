@@ -67,3 +67,63 @@ describe('the staff board poll', () => {
     expect(fetchOrders).not.toHaveBeenCalled();
   });
 });
+
+describe('the customer history poll', () => {
+  afterEach(() => {
+    delete (document as { hidden?: boolean }).hidden;
+    delete (document as { visibilityState?: string }).visibilityState;
+    fetchOrders.mockReset();
+    fetchOrders.mockImplementation(async () => []);
+    vi.useRealTimers();
+  });
+
+  // Re-rendering a long, finished history on every poll froze a cheap phone ~400 ms each time (the 2026-12-04
+  // audit, D1); with nothing left to change there is nothing to poll for.
+  it('stops polling once every order is finished', async () => {
+    vi.useFakeTimers();
+    fetchOrders.mockImplementation(async () => [{ status: 'COLLECTED' }, { status: 'CANCELLED' }]);
+    renderHook(() => useOrders());
+    await advance(0);
+    expect(fetchOrders).toHaveBeenCalledTimes(1);
+    await advance(15000); // three poll intervals
+    expect(fetchOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps polling while an order is still on its way', async () => {
+    vi.useFakeTimers();
+    fetchOrders.mockImplementation(async () => [{ status: 'COLLECTED' }, { status: 'PREPARING' }]);
+    renderHook(() => useOrders());
+    await advance(0);
+    await advance(5000);
+    expect(fetchOrders).toHaveBeenCalledTimes(2);
+  });
+
+  // The history the customer is watching: its last order is collected, and the next answer ends the polling.
+  it('stops once the answer shows the last order on its way is finished', async () => {
+    vi.useFakeTimers();
+    fetchOrders
+      .mockImplementationOnce(async () => [{ status: 'PREPARING' }])
+      .mockImplementation(async () => [{ status: 'COLLECTED' }]);
+    renderHook(() => useOrders());
+    await advance(0);
+    await advance(5000);
+    expect(fetchOrders).toHaveBeenCalledTimes(2);
+    await advance(15000);
+    expect(fetchOrders).toHaveBeenCalledTimes(2);
+  });
+
+  // Stopping the timer must not stop the tab-return refresh: an order placed on another device shows up on return.
+  it('still fetches at once when the tab is visible again, with every order finished', async () => {
+    vi.useFakeTimers();
+    fetchOrders.mockImplementation(async () => [{ status: 'COLLECTED' }]);
+    renderHook(() => useOrders());
+    await advance(0);
+    expect(fetchOrders).toHaveBeenCalledTimes(1);
+
+    act(() => setTabVisible(false));
+    await advance(15000);
+    act(() => setTabVisible(true));
+    await advance(0);
+    expect(fetchOrders).toHaveBeenCalledTimes(2);
+  });
+});

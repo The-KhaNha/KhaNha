@@ -70,7 +70,7 @@ export function StaffShellNav({
         />
       )}
       {tabs.length > 1 && (
-        <nav aria-label="Staff" className="flex gap-1">
+        <nav aria-label="Staff" className="flex flex-wrap gap-1">
           {tabs.map((tab) => (
             <Link
               key={tab}

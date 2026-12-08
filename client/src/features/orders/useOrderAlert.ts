@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Order } from '../../types/api';
 import { newPlacedOrders } from './staffBoardRules';
+import { buzz } from '../../lib/buzz';
 
 type AudioContextCtor = typeof AudioContext;
 
@@ -77,7 +78,7 @@ export function useOrderAlert(orders: Order[] | null) {
     known.current = new Set(orders.map((o) => o.id));
     if (fresh.length === 0 || !onRef.current) return;
     if (ctx.current) playChime(ctx.current);
-    navigator.vibrate?.([200, 100, 200]);
+    buzz([200, 100, 200]);
   }, [orders]);
 
   // Release the audio device when the board unmounts; a reopened board makes a fresh context on its next tap.

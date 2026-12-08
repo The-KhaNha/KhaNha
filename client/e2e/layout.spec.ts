@@ -222,6 +222,10 @@ const LAYOUT_ROUTES: {
   { path: '/staff/cafe/manage/hours', role: 'CUSTOMER', account: manager },
   // The menu editor of a manager: each row's name, move buttons and switch, and the Choices heading's Add choice.
   { path: '/staff/cafe/manage/menu', role: 'CUSTOMER', account: manager },
+  // The store profile (its Change photo button) and the team page of a manager: both ran past 360px at 200% text
+  // (the 2026-12-04 audit, E1).
+  { path: '/staff/cafe/manage/profile', role: 'CUSTOMER', account: manager },
+  { path: '/staff/cafe/manage/team', role: 'CUSTOMER', account: manager },
 ];
 
 /**
@@ -312,6 +316,105 @@ for (const { path, role, status, account, setup } of LAYOUT_ROUTES) {
     await fitsScreen(page, 'at 200% text');
   });
 }
+
+// A slow phone often never gets the web font: the fallback sets text wider, and at 200% text the board's tabs, Pause
+// orders and the hours editor's Add time slot ran past 360px only then (the 2026-12-04 audit, E1). The loop above
+// measures with the web font; these measure without it.
+for (const path of [
+  '/staff/cafe',
+  '/staff/cafe/manage/profile',
+  '/staff/cafe/manage/hours',
+  '/staff/cafe/manage/menu',
+  '/staff/cafe/manage/stock',
+]) {
+  test(`${path} (manager) without the web font: it fits 360px at 200% text`, async ({ page }) => {
+    await signIn(page, 'CUSTOMER', undefined, manager);
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+    await page.goto(path);
+    await expect(page.locator('main, #root > *').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await fitsScreen(page, 'at 200% text without the web font');
+  });
+}
+
+// "Manage" broke mid-word ("Mana / ge") at 200% text, squeezed between Back and the right slot (2026-12-04, E1b).
+test('the manage header keeps its one-word title on one line at 200% text', async ({ page }) => {
+  await signIn(page, 'CUSTOMER', undefined, manager);
+  await page.goto('/staff/cafe/manage/menu');
+  const title = page.locator('header h1').first();
+  await expect(title).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  const lines = await title.evaluate((el) => {
+    const lineHeight = parseFloat(getComputedStyle(el).lineHeight);
+    return Math.round(el.getBoundingClientRect().height / lineHeight);
+  });
+  expect(lines, 'lines the header title takes').toBe(1);
+});
+
+// The top bar drops its right slot below the title only when a word of the title cannot fit beside it. "Menu" fits at
+// 200% text on 360px; a floor wider than the word dropped the cart button anyway, and the taller bar (201px) covered
+// the category bar that sticks at a fixed top-14 (3.5rem, 112px at 200%).
+test('the menu header stays one row at 200% text, clear of the category bar', async ({ page }) => {
+  await page.goto('/s/cafe/menu');
+  await expect(page.getByRole('heading', { name: store.name })).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const overlap = await page.evaluate(() => {
+    const bar = document.querySelector('[aria-label="Menu categories"]')?.closest('.sticky');
+    const header = document.querySelector('header');
+    if (!bar || !header) return null;
+    return header.getBoundingClientRect().bottom - parseFloat(getComputedStyle(bar).top);
+  });
+  expect(overlap, 'px of the category bar under the top bar').not.toBeNull();
+  expect(overlap ?? 0, 'px of the category bar under the top bar').toBeLessThanOrEqual(1);
+});
+
+// "Order Again" (a finished order's card) ran 21px past a 360px screen at 200% text without the web font (2026-12-08).
+test('/orders with a finished order without the web font: it fits 360px at 200% text', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER', 'COLLECTED');
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await page.goto('/orders');
+  await expect(page.getByRole('button', { name: 'Order Again' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await fitsScreen(page, 'at 200% text without the web font');
+});
+
+// A title word wider than the whole row (a longer translation, or text past 200%) once pushed the page sideways: the
+// title slot's floor was the longest word (code review, 2026-12-09). Alone on its row, the word now breaks instead.
+test('a title word wider than the row breaks rather than widening the page (320px, 250% text)', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER');
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await page.goto('/notifications');
+  await expect(page.locator('header h1').first()).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '250%';
+  });
+  const edge = await page
+    .locator('header h1')
+    .first()
+    .evaluate((el) => Math.round(el.getBoundingClientRect().right));
+  expect(edge, 'right edge of the title').toBeLessThanOrEqual(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
 
 // A phone on its side with its largest text: the sticky top bar, the category chips, the cart bar and the bottom nav
 // once covered all 360px of height at 640×360 and 200% text, leaving no item that could be tapped at any scroll.

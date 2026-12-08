@@ -20,6 +20,7 @@ import { PushAsk } from '../features/notifications/PushAsk';
 import { asksForPushOnOrder } from '../features/notifications/notificationRules';
 import { useOrder } from '../features/orders/useOrder';
 import { APP_TITLE } from '../config/app';
+import { buzz } from '../lib/buzz';
 
 export function OrderPage() {
   const { id } = useParams<{ id: string }>();
@@ -40,7 +41,7 @@ export function OrderPage() {
     const previous = previousStatus.current;
     previousStatus.current = status;
     if (previous !== null && previous !== 'READY' && status === 'READY') {
-      navigator.vibrate?.([40, 60, 40]);
+      buzz([40, 60, 40]);
     }
   }, [status]);
 

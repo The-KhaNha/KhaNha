@@ -80,6 +80,7 @@ export function PhotoField({
               <Button
                 type="button"
                 variant="secondary"
+                wrap
                 disabled={disabled}
                 onClick={() => fileInput.current?.click()}
               >

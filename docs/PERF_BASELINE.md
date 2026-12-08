@@ -336,6 +336,46 @@ no-cache` and `Vary: Authorization, Origin`; normal `GET` 304 revalidation on `/
   (orders and `/stores/:slug` both at 4 s), all three 0 hidden, resume 1 / 1 / 2 fetches. Repeat visit: first card at
   1016 ms before `/menu` finished at 1145 ms, no skeleton (489 items: 1220 vs 2830 ms). Menu p95 4 ms (489 items), 304
   with 0 bytes on every endpoint. Menu insert trigger costs ~3 ms per insert (local).
+- **2026-12-09 (fix/audit-client-fixes @ f055502, uncommitted)** · client-only run: the customer `/orders` list stops polling once
+  every order is finished (`useOrders.ts`), `MemoOrderCard` in the history, the checkout success hold removed, `lib/buzz.ts`,
+  Button `wrap`, TopBar `flex-wrap`. Chromium headless, Linux/WSL2 (Intel i9-14900HX, Node v24.21.0), preview of a
+  `--mode development` build, 360×640, DPR 1, Slow 4G, 4× CPU, cold cache, median of 3. Every number below has an A/B against
+  a build of HEAD (`f055502`, same machine, same run).
+  - **Bundle:** initial JS 131,938 B gzip (128.9 KiB; entry 104,168 + `Button` 22,641 + `jsx-runtime` 3,437 + `useResource` 1,171 +
+    `runtimeEnv` 521) against 131,601 B for HEAD: this change adds +337 B (+0.26%). Against the 2026-11-15 row (99,753 B) it is
+    +32.3%, all of it from work merged since (P3 to P8); still within 170 KiB. `Login`, `Register`, `Checkout`, `OrderSuccess`,
+    `StaffDashboard`, `Admin`, `ManageStore`, `supabaseClient` (56,046 B) all lazy and outside `index.html`. No dependency change.
+  - **Web Vitals now / HEAD (LCP ms, runs):** `/` 1424 (1428/1424/1420) / 1416, CLS 0.0529 both; `/s/campus-cafe/menu` 1864
+    (1856/1864/1892) / 1872, INP 128 / 120, CLS 0.0022 both; `/cart` (3 lines, 5 quantity steps) 2664 / 2656, INP 48 both;
+    `/orders/:id` (a COLLECTED order) 2016 / 2012, CLS 0; `/orders` (8 orders) 2788 / 2764, CLS 0; `/staff` (secondary) 1644 / 1664.
+    The 11-15 row read `/` 1224, `/menu` 1756, `/cart` 2216, `/orders/:id` 1164: LCP is ~200 ms higher on every route in both
+    builds, which matches the +32 KB gzip entry at 1.6 Mbps (+160 ms) plus parse at 4×. First long task on every route 144-166 ms
+    (11-15: 50-86 ms), in HEAD too. Signed-in routes: entry JS ends ~1094 ms, `supabaseClient` 1239-1724 ms, then the order
+    fetch starts at ~1751 ms (entry, chunk, API; unchanged since 2026-09-29).
+  - **History polling, 200 orders served by a route override (no writes), 4× CPU:** all finished, 70 s window: HEAD 8 polls (6.9
+    req/min), each followed by a 50-91 ms long task; now 1 request, 0 polls, 0 long tasks; hidden tab 0 requests, one fetch on
+    return. One active order whose `updatedAt` moves on every poll, 48 s window: HEAD script time 450 ms and 6 long tasks of 54-105
+    ms; now 40 ms script and none over 50 ms (8 polls, none over 50 ms in a 70 s window). The active order turning COLLECTED on
+    its third poll stops polling (3 requests, then none). The audit's ~400 ms per poll was not reproduced: this host measures a
+    production build (50-105 ms), which is likely why. Initial mount of the 200 cards is one 163-280 ms long task, same in both.
+  - **Polling (real data):** `/orders/:id` (PLACED) 15 req/min, 4.39 KB/min (300 B per 304); `/orders` (5 active) 7 req/min,
+    2.05 KB/min; staff board `/staff/campus-cafe` 30 req/min, 8.79 KB/min (orders and store at 4 s); all three 0 requests in 20 s
+    hidden; resume 1 / 1 / 2 fetches; a COLLECTED order 0 requests in 20 s.
+  - **Interaction (menu scroll, 5 adds, sheet; cart 5 steps; 4× CPU, 3 runs):** no long task after load, INP 32-40 ms.
+  - **Bytes:** `/` 12 req 175 KB; `/menu` 19 req 308 KB (`/api/stores/campus-cafe/menu` 1,842 B); `/cart` 14 req 306 KB; `/orders/:id`
+    13 req 210 KB; `/orders` 17 req 427 KB (its order thumbnails are 900px WebP files in 40 px boxes, 23-63 KB each where the 400px
+    variants are 8-19 KB: `OrderCard` passes `FoodPhoto` no `srcSet` because the order DTO has no `imageSrcSet`; not from this
+    change); `/staff` 15 req 214 KB.
+  - **API (p50/p95, 20 reqs):** health 1/2 ms, config 1/1 (313 B), stores 1/1 (3,342 B), `stores/:slug/menu` 2/2 (3,556 B),
+    `stores/:slug` 2/3, auth/me 9/11 (213 B), orders customer (8) 10/13 (7,891 B), order 12/16 (1,368 B), staff store orders
+    13/14 (32,720 B). `config`, `stores`, `stores/:slug`, menu, orders, one order, staff store orders: `Cache-Control: no-cache`,
+    `Vary: Authorization, Origin, Accept-Encoding`, 304 with 0 B.
+  - **Caching:** repeat visit to the menu: first card at 585 ms, `/api/menu` ends at 671 ms (304, 300 B), no skeleton (cold: skeleton,
+    card 1515 ms, API 1415 ms). `persist: true` only on `useConfig`, `useStores` (twice), `useStoreMenu`. An aborted Checkout chunk
+    lands on the "This page didn't load / Try Again" state. `nginx/default.conf.template`: assets immutable 1 year, images 1 week,
+    `index.html` no-cache.
+  - **Photos:** all 12 full JPEGs ≤ 81,101 B (≤ 81,920), 12 `-400.jpg` thumbnails 11-24 KB, unchanged. On `/` and `/menu` every
+    `currentSrc` is a thumbnail or a `-400` variant, every box has a height, below-fold cards are lazy.
 
 ## CI numbers
 
