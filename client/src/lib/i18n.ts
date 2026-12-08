@@ -122,6 +122,13 @@ export function useT(): Translate {
  * customer page) is English and fetches nothing. `pending` is true only on a first visit with a catalog still to
  * fetch: a page already showing never waits, so a switch cannot unmount it.
  */
+/**
+ * The longest a first visit waits for the Hindi chunk before showing the page in English (it turns Hindi if the chunk
+ * lands later). A presentation constant: a chunk that neither arrives nor fails must not hold the board, and the
+ * switch inside it, behind a placeholder.
+ */
+export const CATALOG_WAIT_MS = 4000;
+
 export function useEffectiveLang(enabled = true): { lang: Lang; pending: boolean } {
   const saved = useLang((s) => s.lang);
   const asked = useLang((s) => s.asked);
@@ -131,6 +138,17 @@ export function useEffectiveLang(enabled = true): { lang: Lang; pending: boolean
   const [bootedReady] = useState(ready);
   // What had already finished when this screen mounted: a load that finishes after it is the one it waits for.
   const [settledAtMount] = useState(settled);
+  // Once this screen has shown its page (or stopped waiting), it never goes back to the placeholder: a later switch
+  // before the chunk lands would otherwise unmount a half-filled form.
+  const [shown, setShown] = useState(bootedReady);
+  const pending = !shown && !ready && settled === settledAtMount;
+  if (!pending && !shown) setShown(true);
+
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => setShown(true), CATALOG_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [pending]);
 
   // Fetches when it is not here, and again after each choice (`asked`): tapping the saved language retries a failed load.
   useEffect(() => {
@@ -139,6 +157,6 @@ export function useEffectiveLang(enabled = true): { lang: Lang; pending: boolean
 
   return {
     lang: ready ? wanted : 'en',
-    pending: !bootedReady && !ready && settled === settledAtMount,
+    pending,
   };
 }
