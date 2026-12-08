@@ -215,7 +215,16 @@ function AppShell() {
     [pathname, config.title, lang],
   );
 
-  if (config.layout === 'full') return routes;
+  // A full-screen page has no shell around it, but a failure that replaces its own gate (the board's chunk failed) still
+  // reads the language from here.
+  if (config.layout === 'full')
+    return (
+      <LangContext.Provider value={lang}>
+        <div lang={lang === 'hi' ? 'hi' : undefined} className="contents">
+          {routes}
+        </div>
+      </LangContext.Provider>
+    );
 
   // Staff and admin never see the cart; their right slot is the profile. A back target on a customer path ("/") would
   // jump to the customer host, so it becomes the section's own home.

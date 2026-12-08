@@ -181,6 +181,44 @@ describe('shell by route', () => {
   });
 
   // The top bar, the tabs, the tab title and its announcement belong to the staff section too, not just the page.
+  // CodeRabbit on #260: the full-screen board returned before the shell's provider, so a failure bar that replaces the
+  // board's own gate (its chunk failed) read the default English.
+  it('provides the language on the full-screen board too, and not on a full-screen customer page', async () => {
+    window.scrollTo = vi.fn() as typeof window.scrollTo;
+    const { loadCatalog } = await import('./lib/i18n');
+    await loadCatalog('hi');
+    useLang.setState({ lang: 'hi' });
+    // A member of the store, so the route renders instead of redirecting to sign-in.
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u1',
+        email: 's@example.com',
+        name: 'Sam',
+        phone: null,
+        role: 'CUSTOMER',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [
+          { storeId: 's1', storeSlug: 'campus-cafe', storeName: 'Campus Cafe', role: 'STAFF' },
+        ],
+        ownedBrands: [],
+      },
+    });
+    try {
+      go('/staff/campus-cafe');
+      const board = render(<App />);
+      // Right after render the board's chunk is still loading: only the shell's wrapper can carry the language.
+      expect(board.container.querySelector('[lang="hi"]')).not.toBeNull();
+      board.unmount();
+      go('/login');
+      const login = render(<App />);
+      expect(login.container.querySelector('[lang="hi"]')).toBeNull();
+    } finally {
+      useLang.setState({ lang: 'en' });
+      useAuthStore.setState({ token: null, user: null });
+    }
+  });
+
   it('puts the staff chrome in Hindi, and a customer page on the same device stays English', async () => {
     window.scrollTo = vi.fn() as typeof window.scrollTo;
     useAuthStore.setState({
