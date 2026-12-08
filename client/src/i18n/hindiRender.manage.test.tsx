@@ -167,9 +167,7 @@ describe('go-live, stock and the team in Hindi', () => {
     expect(screen.getByText('यह ईमेल पता सही नहीं लगता।')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sam Staff हटाएँ' }));
     expect(screen.getByText('टीम से हटाएँ?')).toBeInTheDocument();
-    expect(
-      screen.getByText('Sam Staff की इस स्टोर तक पहुँच तुरंत खत्म हो जाएगी।'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Sam Staff की इस स्टोर तक पहुँच तुरंत खत्म हो जाएगी।')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'रहने दें' })).toBeInTheDocument();
   });
 });

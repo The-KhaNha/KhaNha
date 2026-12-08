@@ -134,9 +134,7 @@ describe('the staff board in Hindi', () => {
   it('words the empty board, and the empty search, in Hindi', () => {
     const { unmount } = inHindi(board([]));
     expect(screen.getByText('अभी कोई ऑर्डर नहीं है।')).toBeInTheDocument();
-    expect(
-      screen.getByText('ग्राहकों के ऑर्डर देते ही नए ऑर्डर यहाँ अपने-आप दिखेंगे।'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('ग्राहकों के ऑर्डर देते ही नए ऑर्डर यहाँ अपने-आप दिखेंगे।')).toBeInTheDocument();
     unmount();
     inHindi(
       <StaffBoard
@@ -252,9 +250,7 @@ describe('the opening hours in Hindi', () => {
     expect(
       screen.getByRole('button', { name: 'यह समय दूसरे दिनों में कॉपी करें, सोमवार' }),
     ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('listitem', { name: 'मंगलवार' })).getByText('बंद'),
-    ).toBeVisible();
+    expect(within(screen.getByRole('listitem', { name: 'मंगलवार' })).getByText('बंद')).toBeVisible();
     expect(screen.getByRole('button', { name: 'सोमवार का स्लॉट 1 हटाएँ' })).toBeInTheDocument();
   });
 
