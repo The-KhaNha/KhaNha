@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { useT } from '../../lib/i18n';
 import { dropPersisted, useResource } from '../../lib/useResource';
 import { ApiError } from '../../services/api';
 import {
@@ -23,6 +24,7 @@ export function useManageMenu(
   enabled = true,
   onChanged?: () => void,
 ) {
+  const t = useT();
   const { data, isLoading, error, reload, mutate } = useResource(
     () => fetchManagedMenu(store.id),
     // Not persisted: a manager's own list, and a stale copy must never be what they edit.
@@ -45,7 +47,7 @@ export function useManageMenu(
     } catch (err) {
       rollback?.();
       setWriteError(
-        err instanceof ApiError ? err.message : 'Something went wrong. Please try again.',
+        err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
       );
     }
     refresh();

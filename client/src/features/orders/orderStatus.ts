@@ -11,6 +11,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
+import { tr } from '../../lib/i18n';
 import type { Order, OrderStatus, OrderTimelineEntry } from '../../types/api';
 
 /** The happy path, in order. CANCELLED sits outside the flow. */
@@ -63,7 +64,7 @@ export interface StatusMeta {
  */
 export const STATUS_META: Record<OrderStatus, StatusMeta> = {
   PLACED: {
-    label: 'Placed',
+    label: tr('Placed'),
     customerTitle: 'Order received',
     customerCopy: "We've got your order. The kitchen will pick it up shortly.",
     icon: ReceiptText,
@@ -73,11 +74,11 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
     railClass: 'bg-brand-500',
     pulseColor: 'var(--color-brand-500)',
     next: 'PREPARING',
-    actionLabel: 'Start Preparing',
+    actionLabel: tr('Start Preparing'),
     canCancel: true,
   },
   PREPARING: {
-    label: 'Preparing',
+    label: tr('Preparing'),
     customerTitle: 'Being prepared',
     customerCopy: 'Your order is being made fresh right now.',
     icon: ChefHat,
@@ -87,11 +88,11 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
     railClass: 'bg-gold-500',
     pulseColor: 'var(--color-gold-500)',
     next: 'READY',
-    actionLabel: 'Mark Ready',
+    actionLabel: tr('Mark Ready'),
     canCancel: true,
   },
   READY: {
-    label: 'Ready',
+    label: tr('Ready'),
     customerTitle: 'Ready for pickup',
     customerCopy: 'Head to the pickup counter and tell the staff your order number.',
     icon: PackageCheck,
@@ -101,11 +102,11 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
     railClass: 'bg-success-500',
     pulseColor: 'var(--color-success-500)',
     next: 'COLLECTED',
-    actionLabel: 'Mark Collected',
+    actionLabel: tr('Mark Collected'),
     canCancel: false,
   },
   COLLECTED: {
-    label: 'Collected',
+    label: tr('Collected'),
     customerTitle: 'Collected',
     customerCopy: 'Collected. Enjoy your order!',
     icon: CircleCheck,
@@ -119,7 +120,7 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
     canCancel: false,
   },
   CANCELLED: {
-    label: 'Cancelled',
+    label: tr('Cancelled'),
     customerTitle: 'Cancelled',
     customerCopy: "This order was cancelled. You weren't charged for anything else.",
     icon: CircleX,
@@ -134,7 +135,7 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
   },
   // The payment lifecycle's states (P5). No staff action yet: the PRs that write them add their moves.
   PENDING_PAYMENT: {
-    label: 'Awaiting payment',
+    label: tr('Awaiting payment'),
     customerTitle: 'Waiting for your payment',
     customerCopy: 'Finish paying in your UPI app. Your items are held for a few minutes.',
     icon: Wallet,
@@ -148,7 +149,7 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
     canCancel: false,
   },
   AWAITING_ACCEPTANCE: {
-    label: 'Awaiting café',
+    label: tr('Awaiting café'),
     customerTitle: 'Waiting for the café',
     customerCopy: "You've paid. The café is confirming it can make your order.",
     icon: Hourglass,
@@ -162,7 +163,7 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
     canCancel: false,
   },
   REJECTED: {
-    label: 'Rejected',
+    label: tr('Rejected'),
     customerTitle: "The café couldn't take this order",
     customerCopy: "You'll get a full refund to the account you paid from.",
     icon: CircleX,
@@ -176,7 +177,7 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
     canCancel: false,
   },
   EXPIRED: {
-    label: 'Not collected',
+    label: tr('Not collected'),
     customerTitle: 'Pickup time is over',
     customerCopy: "This order wasn't collected in time. Ask at the counter if you're still nearby.",
     icon: TimerOff,
@@ -190,7 +191,7 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
     canCancel: false,
   },
   ABANDONED: {
-    label: 'Not paid',
+    label: tr('Not paid'),
     customerTitle: "Payment didn't go through",
     customerCopy:
       "We didn't get your payment, so the order wasn't placed. If money left your account, it comes back automatically.",
@@ -211,7 +212,7 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
  * old tab degrades to "Updating…" instead of crashing on an undefined lookup.
  */
 export const FALLBACK_STATUS_META: StatusMeta = {
-  label: 'Updating…',
+  label: tr('Updating…'),
   customerTitle: 'Updating…',
   customerCopy: 'Refresh the page to see the latest status of your order.',
   icon: LoaderCircle,
@@ -256,12 +257,16 @@ export interface StaffFilter {
 }
 
 export const STAFF_FILTERS: readonly StaffFilter[] = [
-  { key: 'ALL', label: 'All', statuses: null },
-  { key: 'NEW', label: 'New', statuses: ['PLACED', 'AWAITING_ACCEPTANCE'] },
-  { key: 'PREPARING', label: 'Preparing', statuses: ['PREPARING'] },
-  { key: 'READY', label: 'Ready', statuses: ['READY'] },
+  { key: 'ALL', label: tr('All'), statuses: null },
+  { key: 'NEW', label: tr('New'), statuses: ['PLACED', 'AWAITING_ACCEPTANCE'] },
+  { key: 'PREPARING', label: tr('Preparing'), statuses: ['PREPARING'] },
+  { key: 'READY', label: tr('Ready'), statuses: ['READY'] },
   // Finished orders: collected, cancelled, rejected and not collected together, so the tab is "Done".
-  { key: 'COLLECTED', label: 'Done', statuses: ['COLLECTED', 'CANCELLED', 'REJECTED', 'EXPIRED'] },
+  {
+    key: 'COLLECTED',
+    label: tr('Done'),
+    statuses: ['COLLECTED', 'CANCELLED', 'REJECTED', 'EXPIRED'],
+  },
 ];
 
 /** A hidden status matches no tab, "All" included. */
@@ -286,13 +291,13 @@ export function paysAtCounter(order: Pick<Order, 'status' | 'payment'>): boolean
  * whether the counter took the money.
  */
 export function amountLabel(order: Pick<Order, 'status' | 'paymentStatus' | 'payment'>): string {
-  if (paysAtCounter(order)) return 'To pay at pickup';
+  if (paysAtCounter(order)) return tr('To pay at pickup');
   return order.payment !== null &&
     order.paymentStatus === 'PAID' &&
     order.status !== 'CANCELLED' &&
     order.status !== 'REJECTED'
-    ? 'Total paid'
-    : 'Total';
+    ? tr('Total paid')
+    : tr('Total');
 }
 
 interface TimelineLabel {
@@ -306,13 +311,13 @@ export function timelineLabel(
 ): TimelineLabel {
   switch (order.status) {
     case 'READY':
-      return { label: 'Ready since', iso: order.updatedAt };
+      return { label: tr('Ready since'), iso: order.updatedAt };
     case 'COLLECTED':
-      return { label: 'Collected', iso: order.updatedAt };
+      return { label: tr('Collected'), iso: order.updatedAt };
     case 'CANCELLED':
-      return { label: 'Placed', iso: order.createdAt };
+      return { label: tr('Placed'), iso: order.createdAt };
     default:
-      return { label: 'Ready by about', iso: order.estimatedReadyAt };
+      return { label: tr('Ready by about'), iso: order.estimatedReadyAt };
   }
 }
 
@@ -329,11 +334,11 @@ export function isLate(
 
 /** The timeline's words, for the customer's page and the board's sheet; `by` is added where it is known. */
 export const TIMELINE_LABEL: Record<OrderTimelineEntry['type'], string> = {
-  placed: 'Placed',
-  preparing: 'Being prepared',
-  ready: 'Ready for pickup',
-  collected: 'Collected',
-  cancelled: 'Cancelled',
+  placed: tr('Placed'),
+  preparing: tr('Being prepared'),
+  ready: tr('Ready for pickup'),
+  collected: tr('Collected'),
+  cancelled: tr('Cancelled'),
 };
 
 /**

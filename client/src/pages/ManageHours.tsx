@@ -25,10 +25,11 @@ import {
   saveStoreHours,
 } from '../services/stores';
 import type { StoreSummary } from '../types/api';
+import { interpolate, useT, type Translate } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
 
-const messageOf = (err: unknown) =>
-  err instanceof ApiError ? err.message : 'Something went wrong. Please try again.';
+const messageOf = (err: unknown, t: Translate = interpolate) =>
+  err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.');
 
 interface ManageHoursPageProps {
   store: Pick<StoreSummary, 'id' | 'brand'>;
@@ -38,6 +39,7 @@ interface ManageHoursPageProps {
 
 /** `/manage/:storeSlug/hours`: the weekly hours and special days of a store its manager or owner may edit. */
 export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
+  const t = useT();
   const user = useAuthStore((s) => s.user);
   const allowed = !!user && canEditHours(user, store);
   // Not persisted: only an editor reads it, and a stale week must never be what someone edits.
@@ -65,15 +67,17 @@ export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
       <EmptyState
         icon={Lock}
         tone="neutral"
-        title="Only the store's manager or owner can edit hours"
-        description="You can open this store's management as an admin, but the opening hours are theirs to change."
+        title={t("Only the store's manager or owner can edit hours")}
+        description={t(
+          "You can open this store's management as an admin, but the opening hours are theirs to change.",
+        )}
       />
     );
   if (error && !data)
     return (
       <ErrorState
         compact
-        title="Unable to load the hours."
+        title={t('Unable to load the hours.')}
         message={error.message}
         onRetry={reload}
         unreachable={error.isUnreachable}
@@ -81,7 +85,7 @@ export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
     );
   if (!data || !week || isLoading)
     return (
-      <div className="space-y-3 pt-4" aria-busy aria-label="Loading the hours">
+      <div className="space-y-3 pt-4" aria-busy aria-label={t('Loading the hours')}>
         <Skeleton className="h-24" />
         <Skeleton className="h-24" />
       </div>
@@ -100,7 +104,7 @@ export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
       reloadAll();
       return null;
     } catch (err) {
-      return messageOf(err);
+      return messageOf(err, t);
     } finally {
       setBusy(false);
     }
@@ -113,20 +117,24 @@ export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
         <ErrorState
           compact
           className="mb-3"
-          title="Showing the saved hours"
-          message="We couldn't refresh them just now."
-          retryLabel="Retry"
+          title={t('Showing the saved hours')}
+          message={t("We couldn't refresh them just now.")}
+          retryLabel={t('Retry')}
           onRetry={reload}
           unreachable={error.isUnreachable}
         />
       )}
-      <p className="text-sm text-muted">Times are in the store's time zone ({data.timezone}).</p>
+      <p className="text-sm text-muted">
+        {t("Times are in the store's time zone ({zone}).", { zone: data.timezone })}
+      </p>
       {data.hours.length === 0 && !dirty && (
         <EmptyState
           className="py-8"
           icon={CalendarClock}
-          title="No opening hours yet"
-          description="Without weekly hours the store is open whenever it is switched on. Add the days it trades."
+          title={t('No opening hours yet')}
+          description={t(
+            'Without weekly hours the store is open whenever it is switched on. Add the days it trades.',
+          )}
         />
       )}
       <div className="mt-3">
@@ -146,11 +154,11 @@ export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
           setWeekError(await mutate(() => saveStoreHours(store.id, weekToHours(week))))
         }
       >
-        Save hours
+        {t('Save hours')}
       </Button>
       {dirty && weekToHours(week).length === 0 && (
         <p className="mt-2 text-caption text-muted">
-          With no weekly hours the store is open whenever it is switched on.
+          {t('With no weekly hours the store is open whenever it is switched on.')}
         </p>
       )}
 

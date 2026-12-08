@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import type { OrderStatus } from '../types/api';
 import { isActive, statusMeta } from '../features/orders/orderStatus';
 import { cn } from '../lib/cn';
+import { useT } from '../lib/i18n';
 
 interface StatusBadgeProps {
   status: OrderStatus;
@@ -14,6 +15,7 @@ interface StatusBadgeProps {
  * stock Tailwind loop: the design allows two looping animations, docs/DESIGN.md "Motion").
  */
 export function StatusBadge({ status, size = 'sm', className }: StatusBadgeProps) {
+  const t = useT();
   const meta = statusMeta(status);
   return (
     <span
@@ -33,7 +35,7 @@ export function StatusBadge({ status, size = 'sm', className }: StatusBadgeProps
           isActive(status) ? ({ '--pulse-color': meta.pulseColor } as CSSProperties) : undefined
         }
       />
-      {meta.label}
+      {t(meta.label)}
     </span>
   );
 }

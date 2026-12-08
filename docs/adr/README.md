@@ -28,6 +28,7 @@ and later phases link to the ADRs they depend on.
 | [009] | Rate limiting per user in the API, in the database and at the edge | Accepted, amended | [P1.6][p1.6], [P9.3][p9.3]   |
 | [010] | Live updates through polling plus Web Push                         | Accepted          | [P6.3][p6.3], [P10.3][p10.3] |
 | [011] | Supabase Free and GitHub Free                                      | Accepted, amended | all (constraints)            |
+| [012] | The staff section in Hindi                                         | Proposed          | staff board, Manage          |
 
 [p0.3]: ../../plans/ROADMAP.md#p03-semantic-versioning-with-change-intents
 [p0.6]: ../../plans/ROADMAP.md#p06-docker-images-and-local-compose
@@ -59,3 +60,4 @@ and later phases link to the ADRs they depend on.
 [009]: 009-rate-limiting-token-buckets.md
 [010]: 010-polling-plus-web-push.md
 [011]: 011-free-tiers.md
+[012]: 012-staff-section-in-hindi.md

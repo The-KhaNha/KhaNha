@@ -8,6 +8,7 @@ import { Input } from '../../components/Input';
 import { ApiError } from '../../services/api';
 import { collectOrder, verifyPickup } from '../../services/orders';
 import { cn } from '../../lib/cn';
+import { tr, useLangAttr, useT } from '../../lib/i18n';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { orderLineOptions } from '../menu/modifierRules';
@@ -30,8 +31,8 @@ interface Shown {
   method: 'QR' | 'CODE';
 }
 
-const CODES_OFF = 'Codes are not checked here. Check the name and token instead.';
-const LOCKED = 'Too many wrong codes for this order. Check the name and token instead.';
+const CODES_OFF = tr('Codes are not checked here. Check the name and token instead.');
+const LOCKED = tr('Too many wrong codes for this order. Check the name and token instead.');
 
 /**
  * The check at the counter (flag `pickup_qr`): the camera where the browser can read a QR, and always a six-digit
@@ -39,6 +40,8 @@ const LOCKED = 'Too many wrong codes for this order. Check the name and token in
  * the name and token by eye (recorded MANUAL). Mount it only while it is open (the ReplaceCartSheet pattern).
  */
 export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPickupProps) {
+  const t = useT();
+  const lang = useLangAttr();
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
   useBackToClose(true, onClose);
@@ -102,10 +105,10 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
         lastScan.current = null;
       setError(
         err instanceof ApiError && err.code === 'PICKUP_CODE_INVALID'
-          ? 'No order matches that code. Check it and try again.'
+          ? t('No order matches that code. Check it and try again.')
           : err instanceof ApiError
-            ? err.message
-            : 'Something went wrong.',
+            ? t(err.message)
+            : t('Something went wrong.'),
       );
     } finally {
       setBusy(false);
@@ -129,9 +132,9 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
         setMatches(null);
         setChosen(null);
         setTyped('');
-        setError('That code is not right for this order. Try again.');
+        setError(t('That code is not right for this order. Try again.'));
       } else {
-        setError(err instanceof ApiError ? err.message : 'Something went wrong.');
+        setError(err instanceof ApiError ? t(err.message) : t('Something went wrong.'));
       }
     } finally {
       setBusy(false);
@@ -150,10 +153,13 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
   const target = manual ? (chosen ?? order) : chosen;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6">
+    <div
+      lang={lang}
+      className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6"
+    >
       <button
         type="button"
-        aria-label="Close"
+        aria-label={t('Close')}
         onClick={onClose}
         tabIndex={-1}
         className="absolute inset-0 animate-fade-in bg-overlay/45 backdrop-blur-[2px]"
@@ -167,7 +173,7 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
         className="relative max-h-dvh w-full animate-sheet-up overflow-y-auto rounded-t-card bg-surface p-5 pb-safe shadow-float outline-none md:max-w-[440px] md:animate-scale-in md:rounded-card"
       >
         <h2 id="verify-pickup-title" className="text-title font-extrabold leading-tight">
-          {manual ? 'Check at the counter' : 'Check the pickup code'}
+          {manual ? t('Check at the counter') : t('Check the pickup code')}
         </h2>
 
         {target ? (
@@ -194,19 +200,21 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
             {paysAtCounter(target) && (
               <p className="mt-3 flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-lead font-extrabold text-brand-700">
                 <Banknote className="h-5 w-5 shrink-0" aria-hidden />
-                Collect <Price value={target.total} />
+                {t('Collect')} <Price value={target.total} />
               </p>
             )}
             {manual && (
               <p className="mt-3 text-caption text-muted">
-                {manualOnly ?? 'Only confirm once you have checked their name and token.'}
+                {manualOnly
+                  ? t(manualOnly)
+                  : t('Only confirm once you have checked their name and token.')}
               </p>
             )}
           </div>
         ) : matches && matches.length > 1 ? (
           <div className="mt-4">
             <p className="text-body text-muted">
-              More than one order has this code. Pick the number the customer shows.
+              {t('More than one order has this code. Pick the number the customer shows.')}
             </p>
             <ul className="mt-3 space-y-2">
               {matches.map((match) => (
@@ -237,15 +245,15 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
                 ref={videoRef}
                 muted
                 playsInline
-                aria-label="Camera: point it at the customer's QR code"
+                aria-label={t("Camera: point it at the customer's QR code")}
                 className="aspect-video w-full object-cover"
               />
               <p className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-overlay/60 py-1.5 text-caption font-semibold text-white">
-                <Camera className="h-4 w-4" aria-hidden /> Scanning for the QR
+                <Camera className="h-4 w-4" aria-hidden /> {t('Scanning for the QR')}
               </p>
             </div>
             <Input
-              label="Or type the 6-digit code"
+              label={t('Or type the 6-digit code')}
               value={typed}
               onChange={(event) => setTyped(cleanCodeInput(event.target.value))}
               inputMode="numeric"
@@ -264,7 +272,7 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
               loading={busy}
               disabled={!isCompleteCode(typed)}
             >
-              Check code
+              {t('Check code')}
             </Button>
           </form>
         )}
@@ -290,21 +298,21 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
                 )
               }
             >
-              {manual ? 'Checked the name and token' : 'Hand over'}
+              {manual ? t('Checked the name and token') : t('Hand over')}
             </Button>
           )}
           {(target || matches) && !manualOnly && (
             <Button variant="ghost" fullWidth onClick={backToCode} disabled={busy}>
-              Try another code
+              {t('Try another code')}
             </Button>
           )}
           {!manual && !manualOnly && (
             <Button variant="ghost" fullWidth onClick={() => setManual(true)} disabled={busy}>
-              Can&rsquo;t check the code
+              {t('Can’t check the code')}
             </Button>
           )}
           <Button variant="ghost" fullWidth onClick={onClose}>
-            Close
+            {t('Close')}
           </Button>
         </div>
       </div>

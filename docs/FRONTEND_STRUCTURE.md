@@ -46,6 +46,7 @@ client/
     ├── vite-env.d.ts       typed import.meta.env
     ├── config/fallbacks.json  the server config's defaults and field bounds (the one client copy, parity-tested)
     ├── config/app.ts       APP_TITLE, the product name, named once
+    ├── i18n/               the staff section's Hindi: hi.ts (the catalog, its own lazy chunk), serverMessages.ts (the server's fixed sentences, never imported), and the guards (coverage, hindiRender, hindiType and serverMessages tests); see "Language"
     ├── components/         shared presentational atoms (catalog: COMPONENTS.md)
     ├── features/
     │   ├── admin/          settingsRules, useSiteSettings, useAdminBrands, Restaurants, SecondFactor (the /admin dashboard)
@@ -59,7 +60,7 @@ client/
     │   ├── stores/         useStores, useStoreByRef, useStoreMenu, useStoreDisplay, storeRules, savedFeatures, HomeHero
     │   ├── version/        versionStore (the 426 "outdated" flag), OutdatedBanner
     │   └── orders/         orderStatus, useOrder, useOrders, pickupRules, PickupCard, VerifyPickup, useQrScanner, OrderHero, StaffHeader, PauseControl, StaffFilters, StaffBoard (lanes), StaffOrderCard, OrderDetailSheet (lazy), OrderTimeline, useOrderAlert
-    ├── lib/                framework-free helpers and generic hooks (supabase, logger, useResource, format, uuid, sessionDraft, safeStorage, ...)
+    ├── lib/                framework-free helpers and generic hooks (supabase, logger, useResource, format, uuid, sessionDraft, safeStorage, i18n, ...)
     ├── pages/              one component per route
     ├── services/           the only modules that call the API
     ├── types/api.ts        the API contract types (mirror of server/src/types/api.ts)
@@ -169,6 +170,7 @@ menu's cart sync, a sign-in) threw; with it the store carries on in memory and o
 | `useAuthStore`          | `client/src/features/auth/authStore.ts`              | `fp_auth`                                 | `user`, `token`                           | the profile and a mirror of the Supabase access token; `login`, `register`, `logout`, `hydrate`, `clearSession`                                                                                                                                                                                                                                                    |
 | `useCartStore`          | `client/src/features/cart/cartStore.ts`              | `fp_cart` (version 3)                     | `lines`                                   | cart lines; `add`, `increment`, `decrement`, `remove`, `clear`, `fix`, `setAvailability`, `syncAvailability`; another tab's write to `fp_cart` (the `storage` event) rehydrates it, so a cart paid in one tab is empty in the others                                                                                                                               |
 | `useCheckoutDraftStore` | `client/src/features/checkout/checkoutDraftStore.ts` | `fp_checkout` (sessionStorage, version 1) | `name`, `phone`, `note`, `idempotencyKey` | the checkout form as typed (a refresh or Back keeps it; `null` = never touched, so the profile fills it) and one idempotency key per attempt (`ensureKey`); `reset` after the order is placed; `dropKey` after a 409 `IDEMPOTENCY_KEY_REUSED`; reset on every sign-in and sign-out by `authStore.ts` (always loaded), so typed data never reaches the next account |
+| `useLang`               | `client/src/lib/i18n.ts`                             | `fp_lang`                                 | `lang`                                    | the staff section's language on this device, `'en'` or `'hi'`; anything unreadable reads as English; set by `LangSwitch`, read by `LangGate` and the shell. `asked` and `settled` are session counters, never saved |
 | `useVersionStore`       | `client/src/features/version/versionStore.ts`        | –                                         | nothing                                   | `outdated` (set by `services/api.ts` on a 426 `CLIENT_OUTDATED`), `markOutdated`; `OutdatedBanner` in `App.tsx` shows "New version available" with Refresh on every screen while it is set.                                                                                                                                                                        |
 
 - supabase-js keeps the real session in localStorage under its own key (`sb-<project-ref>-auth-token`) and refreshes
@@ -267,6 +269,36 @@ Details of each export: [COMPONENTS.md](COMPONENTS.md#feature-rules-and-hooks).
 - Types for API shapes come from `types/api.ts` only.
 - Logging goes through `lib/logger.ts`; `console.*` elsewhere fails lint (see [LOGGING.md](LOGGING.md)).
 
+## Language (the staff section)
+
+`/staff`, `/staff/:storeSlug` and `/staff/:storeSlug/manage/*` can be shown in Hindi; every other page is English. The
+decision and its alternatives are [ADR-012](adr/012-staff-section-in-hindi.md).
+
+- **Writing a text.** English text is the key: `const t = useT(); t('Mark Ready')`; a value goes in a placeholder,
+  `t('Updated {ago}', { ago })`, filled in one pass so a store called "{n}" lands as typed. A text a pure rules file
+  returns is marked `tr('…')` (it returns its argument) and the component shows `t(text)`. A rules function whose message
+  carries a value (`validateEtaSetting`, `describeMovement`, `formatAgo`) takes an optional last `t` (default
+  `interpolate`), so English callers and tests are unchanged. A key is a string literal or a `tr()`-marked value, never
+  built at run time (the coverage test says so). Add its Hindi to `i18n/hi.ts` in the same change.
+- **Where it applies.** `LangGate` wraps each staff route (a placeholder on a first visit with Hindi saved, never a flash of
+  English; a switch keeps the page mounted). `App.tsx` provides the same language around the top bar, the tabs and the tab
+  title on `/staff*` paths (`useEffectiveLang`). Outside them `useT()` is English: `StatusBadge`, `ErrorState`, `TimeText`,
+  `Select`, `ConfirmSheet`, `TopBar` and `BottomNav` call it and read as English on every customer page. A dialog drawn
+  into `document.body` is outside the page's `lang="hi"` wrapper, so it sets `lang={useLangAttr()}` on its root
+  (`Sheet`, `VerifyPickup`, `ItemEditor`, `ModifierGroupEditor`, `PushSheet`).
+- **The chunk.** `i18n/hi.ts` is fetched by `loadCatalog('hi')` the first time Hindi is shown; English never loads it. A
+  failed fetch shows English and keeps the saved choice. Tapping a language again, the saved one included, tries again (`useLang.asked`); one fetch is shared, and every screen that shows the language re-renders when it finishes (`useLang.settled`), so the shell and a page recover together.
+- **Left as entered or as the server wrote it.** Names (stores, brands, items, choices, people), notes, what staff type for
+  customers (the outage message, a special day's label), the customer's own copy in `orderStatus.ts` (`customerTitle`,
+  `customerCopy`), prices, times and dates (`en-IN`, Latin digits). A server message that is one of the fixed sentences in
+  `i18n/serverMessages.ts` reads in Hindi through `t(err.message)`; any other, such as one built from an order or a count,
+  reads as the server wrote it.
+- **Choosing.** `LangSwitch` (the board's header; the top bar on the store list and Manage) writes `fp_lang`
+  (`useLang`).
+- **Type.** `index.css` removes letter-spacing under `lang="hi"` ([DESIGN.md](DESIGN.md#type)); there is no Devanagari
+  webfont, the system's is used.
+- **Guards.** [TESTING.md](TESTING.md#the-hindi-guards-client).
+
 ## Caching
 
 Public, non-user data survives across visits and paints instantly; user data never does. The policy is
@@ -340,4 +372,4 @@ The reporter sends through `services/clientErrors.ts`; its limits and privacy ru
 
 Client unit tests live next to the code as `src/**/<name>.test.ts(x)`, for example `lib/format.test.ts`,
 `lib/photo.test.ts` and `lib/useResource.test.ts`. The e2e suite is `e2e/*.spec.ts` (core path in `smoke.spec.ts`; `pnpm run e2e:webkit`,
-after `pnpm run e2e:install` once). See [TESTING.md](TESTING.md).
+after `pnpm run e2e:install` once). See [TESTING.md](TESTING.md). `src/i18n/` holds the Hindi guards, which run with the rest.

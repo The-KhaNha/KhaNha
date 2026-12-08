@@ -1,25 +1,28 @@
 import { formatPrice } from '../../lib/format';
+import { interpolate, tr, type Translate } from '../../lib/i18n';
 import type { PushField } from '../../services/manageStores';
 import type { ManagedMenuItem } from '../../types/api';
 
 export const PUSH_FIELDS: { key: PushField; label: string }[] = [
-  { key: 'price', label: 'Price' },
-  { key: 'name', label: 'Name' },
-  { key: 'description', label: 'Description' },
-  { key: 'category', label: 'Category' },
-  { key: 'diet', label: 'Veg / non-veg' },
-  { key: 'photo', label: 'Photo' },
+  { key: 'price', label: tr('Price') },
+  { key: 'name', label: tr('Name') },
+  { key: 'description', label: tr('Description') },
+  { key: 'category', label: tr('Category') },
+  { key: 'diet', label: tr('Veg / non-veg') },
+  { key: 'photo', label: tr('Photo') },
 ];
 
-const DIET: Record<string, string> = { VEG: 'Veg', NON_VEG: 'Non-veg', EGG: 'Egg' };
-const shown = (field: Exclude<PushField, 'photo'>, item: ManagedMenuItem): string => {
+const DIET: Record<string, string> = { VEG: tr('Veg'), NON_VEG: tr('Non-veg'), EGG: tr('Egg') };
+const shown = (field: Exclude<PushField, 'photo'>, item: ManagedMenuItem, t: Translate): string => {
   switch (field) {
     case 'price':
       return formatPrice(item.price);
-    case 'diet':
-      return item.diet ? DIET[item.diet]! : 'not marked';
+    case 'diet': {
+      const diet = item.diet ? DIET[item.diet] : undefined;
+      return diet ? t(diet) : t('not marked');
+    }
     default:
-      return item[field] || '(blank)';
+      return item[field] || t('(blank)');
   }
 };
 
@@ -37,18 +40,31 @@ export function pushPreview(
   copy: ManagedMenuItem | undefined,
   fields: PushField[],
   ownSameName = false,
+  t: Translate = interpolate,
 ): string[] {
   if (!copy)
     return [
       ownSameName
-        ? `${branchName} gets a new copy beside its own “${template.name}”`
-        : `${branchName} gets a new copy`,
+        ? t('{branch} gets a new copy beside its own “{item}”', {
+            branch: branchName,
+            item: template.name,
+          })
+        : t('{branch} gets a new copy', { branch: branchName }),
     ];
   return PUSH_FIELDS.filter(({ key }) => fields.includes(key)).flatMap(({ key, label }) => {
     if (key === 'photo')
-      return copy.imageUrl === template.imageUrl ? [] : [`Photo at ${branchName}: replaced`];
+      return copy.imageUrl === template.imageUrl
+        ? []
+        : [t('Photo at {branch}: replaced', { branch: branchName })];
     // The raw values decide; `shown` only describes a difference ("(blank)" is a label, not a value).
     if (raw(key, copy) === raw(key, template)) return [];
-    return [`${label} at ${branchName}: ${shown(key, copy)} → ${shown(key, template)}`];
+    return [
+      t('{field} at {branch}: {from} → {to}', {
+        field: t(label),
+        branch: branchName,
+        from: shown(key, copy, t),
+        to: shown(key, template, t),
+      }),
+    ];
   });
 }

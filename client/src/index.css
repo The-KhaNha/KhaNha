@@ -557,3 +557,10 @@
     animation: none !important;
   }
 }
+
+/* Hindi text keeps its type tight. Devanagari has no capitals, and letter-spacing pulls its joined letters apart (the
+   eyebrow and the badges space their Latin text on purpose). Outside every layer, so it outranks the tracking utilities;
+   typed fields keep their own spacing (the pickup code). Tested in i18n/hindiType.test.ts. */
+:lang(hi) *:not(input, textarea) {
+  letter-spacing: normal;
+}

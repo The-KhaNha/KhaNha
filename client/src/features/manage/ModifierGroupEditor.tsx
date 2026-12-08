@@ -4,6 +4,7 @@ import { Plus, Trash2, X } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
 import { Input } from '../../components/Input';
+import { useLangAttr, useT } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { ApiError } from '../../services/api';
@@ -56,6 +57,8 @@ export function ModifierGroupEditor({
   onArchive,
   onClose,
 }: ModifierGroupEditorProps) {
+  const t = useT();
+  const lang = useLangAttr();
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
   useBackToClose(true, onClose);
@@ -108,10 +111,10 @@ export function ModifierGroupEditor({
     } catch (err) {
       if (!mounted.current) return;
       const field = err instanceof ApiError ? err.details?.field : undefined;
-      if (err instanceof ApiError && field) setFieldErrors({ [field]: err.message });
+      if (err instanceof ApiError && field) setFieldErrors({ [field]: t(err.message) });
       else
         setFormError(
-          err instanceof ApiError ? err.message : 'Something went wrong. Please try again.',
+          err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
         );
       setBusy(null);
     }
@@ -121,11 +124,13 @@ export function ModifierGroupEditor({
     event.preventDefault();
     const min = parseCount(minSelect);
     const max = parseCount(maxSelect);
-    if (min === null) return setFieldErrors({ minSelect: 'Enter a whole number.' });
-    if (max === null || max < 1) return setFieldErrors({ maxSelect: 'Enter a number from 1.' });
+    if (min === null) return setFieldErrors({ minSelect: t('Enter a whole number.') });
+    if (max === null || max < 1) return setFieldErrors({ maxSelect: t('Enter a number from 1.') });
     const deltas = options.map((o) => parseDelta(o.priceDelta));
     if (deltas.some((d) => d === null))
-      return setFieldErrors({ options: 'Each price change is whole rupees, like 20 or -10.' });
+      return setFieldErrors({
+        options: t('Each price change is whole rupees, like 20 or -10.'),
+      });
     void run('save', () =>
       onSave({
         name: name.trim(),
@@ -142,9 +147,9 @@ export function ModifierGroupEditor({
     );
   };
 
-  const title = group ? 'Edit choice' : 'New choice';
+  const title = group ? t('Edit choice') : t('New choice');
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:justify-end">
+    <div lang={lang} className="fixed inset-0 z-50 flex items-end justify-center md:justify-end">
       {/* Pointer-only: Escape and the close button are the keyboard ways out. */}
       <div
         aria-hidden="true"
@@ -161,12 +166,12 @@ export function ModifierGroupEditor({
       >
         <div className="flex items-center justify-between">
           <h2 className="text-title font-extrabold">{title}</h2>
-          <IconButton label="Close" icon={<X className="h-5 w-5" />} onClick={onClose} />
+          <IconButton label={t('Close')} icon={<X className="h-5 w-5" />} onClick={onClose} />
         </div>
         <form onSubmit={submit} className="mt-3 space-y-3" noValidate>
           <Input
-            label="Name"
-            hint="Size, Milk, Add-ons"
+            label={t('Name')}
+            hint={t('Size, Milk, Add-ons')}
             value={name}
             onChange={(e) => setName(e.target.value)}
             error={fieldErrors.name}
@@ -174,14 +179,14 @@ export function ModifierGroupEditor({
           />
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="Choose at least"
+              label={t('Choose at least')}
               inputMode="numeric"
               value={minSelect}
               onChange={(e) => setMinSelect(e.target.value)}
               error={fieldErrors.minSelect}
             />
             <Input
-              label="Choose at most"
+              label={t('Choose at most')}
               inputMode="numeric"
               value={maxSelect}
               onChange={(e) => setMaxSelect(e.target.value)}
@@ -189,28 +194,28 @@ export function ModifierGroupEditor({
             />
           </div>
           {/* Under both fields: as an inline hint it wraps at phone width and drops one input below the other. */}
-          <p className="-mt-1 text-caption text-muted">0 makes the choice optional.</p>
+          <p className="-mt-1 text-caption text-muted">{t('0 makes the choice optional.')}</p>
           <fieldset aria-describedby={fieldErrors.options ? 'options-error' : undefined}>
-            <legend className="mb-1.5 text-sm font-semibold text-ink">Options</legend>
+            <legend className="mb-1.5 text-sm font-semibold text-ink">{t('Options')}</legend>
             <ul className="space-y-3">
               {options.map((o, i) => (
                 <li key={o.key} className="rounded-xl border border-line p-3">
                   <div className="flex items-end gap-2">
                     <Input
                       className="min-w-0 flex-1"
-                      label={`Option ${i + 1}`}
+                      label={t('Option {n}', { n: i + 1 })}
                       value={o.name}
                       onChange={(e) => setOption(o.key, { name: e.target.value })}
                     />
                     <Input
                       className="w-24 shrink-0"
-                      label="₹ change"
+                      label={t('₹ change')}
                       inputMode="numeric"
                       value={o.priceDelta}
                       onChange={(e) => setOption(o.key, { priceDelta: e.target.value })}
                     />
                     <IconButton
-                      label={`Remove option ${i + 1}`}
+                      label={t('Remove option {n}', { n: i + 1 })}
                       icon={<Trash2 className="h-4 w-4" />}
                       disabled={options.length === 1}
                       onClick={() => setOptions((rows) => rows.filter((r) => r.key !== o.key))}
@@ -224,7 +229,7 @@ export function ModifierGroupEditor({
                         onChange={(e) => setOption(o.key, { isDefault: e.target.checked })}
                         className="h-5 w-5 accent-brand-600"
                       />
-                      Default
+                      {t('Default')}
                     </label>
                     <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
                       <input
@@ -233,7 +238,7 @@ export function ModifierGroupEditor({
                         onChange={(e) => setOption(o.key, { isAvailable: e.target.checked })}
                         className="h-5 w-5 accent-brand-600"
                       />
-                      Available
+                      {t('Available')}
                     </label>
                   </div>
                 </li>
@@ -255,7 +260,7 @@ export function ModifierGroupEditor({
               onClick={() => setOptions((rows) => [...rows, blankOption()])}
             >
               <Plus className="h-4 w-4" aria-hidden />
-              Add option
+              {t('Add option')}
             </Button>
           </fieldset>
           {formError && (
@@ -270,7 +275,7 @@ export function ModifierGroupEditor({
             loading={busy === 'save'}
             disabled={busy !== null}
           >
-            {group ? 'Save changes' : 'Add choice'}
+            {group ? t('Save changes') : t('Add choice')}
           </Button>
           {onArchive && (
             <Button
@@ -281,7 +286,7 @@ export function ModifierGroupEditor({
               disabled={busy !== null}
               onClick={() => void run('archive', onArchive)}
             >
-              Remove this choice
+              {t('Remove this choice')}
             </Button>
           )}
         </form>

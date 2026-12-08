@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Share2 } from 'lucide-react';
+import { useT } from '../lib/i18n';
 import { Button } from './Button';
 
 /**
@@ -15,6 +16,7 @@ export function InviteLink({
   url: string;
   onDone: () => void;
 }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   // A link made from a row far down a list appears away from the tap: bring it into view (no animation).
@@ -34,7 +36,7 @@ export function InviteLink({
   return (
     <div ref={panel} role="status" className="mt-4 space-y-2 rounded-card bg-surface-2 p-3">
       <p className="wrap-anywhere text-sm font-semibold">
-        Link for {email}. It is shown only once.
+        {t('Link for {email}. It is shown only once.', { email })}
       </p>
       <p className="break-all text-caption text-muted">{url}</p>
       <div className="flex gap-2">
@@ -44,18 +46,18 @@ export function InviteLink({
           ) : (
             <Copy className="h-4 w-4" aria-hidden />
           )}
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? t('Copied') : t('Copy')}
         </Button>
         {typeof navigator.share === 'function' && (
           <Button
             variant="secondary"
             onClick={() => navigator.share({ url }).catch(() => undefined)}
           >
-            <Share2 className="h-4 w-4" aria-hidden /> Share
+            <Share2 className="h-4 w-4" aria-hidden /> {t('Share')}
           </Button>
         )}
         <Button variant="ghost" onClick={onDone}>
-          Done
+          {t('Done')}
         </Button>
       </div>
     </div>
