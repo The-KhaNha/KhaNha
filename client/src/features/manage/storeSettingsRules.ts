@@ -1,3 +1,4 @@
+import { interpolate, tr, type Translate } from '../../lib/i18n';
 import type { StoreSettings } from '../../types/api';
 import { ETA_KEYS, validateEtaSetting, type EtaSettingKey } from './etaRules';
 
@@ -10,20 +11,20 @@ export type StoreSettingKey = Exclude<keyof StoreSettings, 'staffCanEditStock' |
  */
 export const STORE_SETTING_FIELDS: Record<StoreSettingKey, { label: string; hint: string }> = {
   maxQuantityPerItem: {
-    label: 'Most of one item per order',
-    hint: 'A customer cannot add more than this',
+    label: tr('Most of one item per order'),
+    hint: tr('A customer cannot add more than this'),
   },
   lowStockThreshold: {
-    label: 'Low-stock warning at',
-    hint: 'Customers see "Only a few left" at or below this',
+    label: tr('Low-stock warning at'),
+    hint: tr('Customers see "Only a few left" at or below this'),
   },
   staffOrderListLimit: {
-    label: 'Orders on the staff board',
-    hint: 'How many of the newest orders the board lists',
+    label: tr('Orders on the staff board'),
+    hint: tr('How many of the newest orders the board lists'),
   },
   lastOrderMinutesBeforeClose: {
-    label: 'Stop orders before closing (minutes)',
-    hint: '0 takes orders until the store closes',
+    label: tr('Stop orders before closing (minutes)'),
+    hint: tr('0 takes orders until the store closes'),
   },
 };
 
@@ -39,8 +40,8 @@ export const toStoreDraft = (s: StoreSettings): StoreSettingsDraft =>
   Object.fromEntries(EDITED_SETTING_KEYS.map((k) => [k, String(s[k])])) as StoreSettingsDraft;
 
 /** The four limits: only a shape check, the range is the server's to judge. */
-export const validateStoreSetting = (raw: string): string | null =>
-  /^\d+$/.test(raw.trim()) ? null : 'Enter a whole number.';
+export const validateStoreSetting = (raw: string, t: Translate = interpolate): string | null =>
+  /^\d+$/.test(raw.trim()) ? null : t('Enter a whole number.');
 
 const isEtaKey = (key: EditedSettingKey): key is EtaSettingKey =>
   (ETA_KEYS as string[]).includes(key);
@@ -49,10 +50,11 @@ const isEtaKey = (key: EditedSettingKey): key is EtaSettingKey =>
 export const validateDraftField = (
   key: EditedSettingKey,
   draft: StoreSettingsDraft,
+  t: Translate = interpolate,
 ): string | null =>
   isEtaKey(key)
-    ? validateEtaSetting(key, draft[key], draft.etaBaseMinutes)
-    : validateStoreSetting(draft[key]);
+    ? validateEtaSetting(key, draft[key], draft.etaBaseMinutes, t)
+    : validateStoreSetting(draft[key], t);
 
 export function changedStoreSettings(
   saved: StoreSettings,

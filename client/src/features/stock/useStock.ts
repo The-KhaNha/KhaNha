@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import { errorText } from '../../lib/errorText';
+import { tr } from '../../lib/i18n';
 import { dropPersisted, useResource } from '../../lib/useResource';
 import { ApiError } from '../../services/api';
 import {
@@ -61,10 +63,10 @@ export function useStock(store: { id: string; slug: string }) {
       // count: never say "try again" for it, show what the reload finds (/break, P3 close).
       setWriteError(
         err instanceof ApiError && err.isUnreachable
-          ? "No connection: we couldn't confirm the change, so the count is being checked again."
-          : err instanceof ApiError
-            ? err.message
-            : 'Something went wrong. Please try again.',
+          ? tr(
+              "No connection: we couldn't confirm the change, so the count is being checked again.",
+            )
+          : errorText(err),
       );
       reload();
     } finally {

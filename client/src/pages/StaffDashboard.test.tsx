@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent } from '@testing-library/react';
+import { LangContext, loadCatalog } from '../lib/i18n';
 import { ApiError } from '../services/api';
 
 // jsdom has none; the filter row's edge fades use it.
@@ -28,9 +29,13 @@ const updatedAt = vi.hoisted(() => Date.now());
 vi.mock('../features/orders/StaffBoard', () => ({
   StaffBoard: ({
     onVerify,
+    onChangeStatus,
+    actionErrors,
     connectionAction,
   }: {
     onVerify?: (o: unknown) => void;
+    onChangeStatus: (o: never, status: 'PREPARING') => void;
+    actionErrors: Record<string, string>;
     connectionAction?: React.ReactNode;
   }) => {
     boardRenders.count += 1;
@@ -41,6 +46,10 @@ vi.mock('../features/orders/StaffBoard', () => ({
             Hand over
           </button>
         )}
+        <button type="button" onClick={() => onChangeStatus({ id: 'o1' } as never, 'PREPARING')}>
+          Start
+        </button>
+        <p data-testid="action-errors">{JSON.stringify(actionErrors)}</p>
         {connectionAction}
       </>
     );
@@ -85,6 +94,11 @@ vi.mock('../features/stores/useStores', () => ({
   }),
   useStoreByRef: () => ({ store: undefined, mutate: () => {} }),
   useStoreFeatures: () => settingsRead.current,
+}));
+const command = vi.hoisted(() => vi.fn());
+vi.mock('../services/orders', async (original) => ({
+  ...(await original<typeof import('../services/orders')>()),
+  commandOrder: command,
 }));
 const pause = vi.hoisted(() => vi.fn());
 vi.mock('../services/stores', async (original) => ({
@@ -428,5 +442,29 @@ describe('the pickup check', () => {
     );
     act(() => screen.getByRole('button', { name: 'Hand over' }).click());
     expect(await screen.findByRole('status')).toHaveTextContent('Opening the pickup check');
+  });
+});
+
+describe('a failed status change', () => {
+  // CodeRabbit on #260: the board kept the sentence in the language it failed in, so a switch left it behind.
+  it("keeps the server's sentence as written, whichever language it failed in, for the card to translate", async () => {
+    expect(await loadCatalog('hi')).toBe(true);
+    command.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Order not found.'));
+    signInAt('cafe');
+    render(
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <LangContext.Provider value="hi">
+          <Routes>
+            <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+          </Routes>
+        </LangContext.Provider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await vi.waitFor(() =>
+      expect(JSON.parse(screen.getByTestId('action-errors').textContent ?? '{}')).toEqual({
+        o1: 'Order not found.',
+      }),
+    );
   });
 });

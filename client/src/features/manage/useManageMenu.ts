@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
+import { errorText } from '../../lib/errorText';
 import { dropPersisted, useResource } from '../../lib/useResource';
-import { ApiError } from '../../services/api';
 import {
   archiveMenuItem,
   createMenuItem,
@@ -37,16 +37,14 @@ export function useManageMenu(
     onChanged?.();
   }, [store.id, store.slug, reload, onChanged]);
 
-  /** Runs a write; on failure `rollback` restores what was shown, the message is kept and the list reloads. */
+  /** Runs a write; on failure `rollback` restores what was shown, the message is kept (untranslated, see `errorText`) and the list reloads. */
   const attempt = async (write: () => Promise<unknown>, rollback?: () => void) => {
     setWriteError(null);
     try {
       await write();
     } catch (err) {
       rollback?.();
-      setWriteError(
-        err instanceof ApiError ? err.message : 'Something went wrong. Please try again.',
-      );
+      setWriteError(errorText(err));
     }
     refresh();
   };

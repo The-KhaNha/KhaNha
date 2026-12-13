@@ -391,7 +391,10 @@ Run by the user, once.
    password; local Supabase has it off already (`enable_signup = false`). The `handle_new_user` trigger bounds the
    profile either way ([SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)), but the setting is what keeps
    unchecked accounts out.
-7. Recommended in the dashboard (Authentication → Sessions): set the same idle-session limit as local
+7. Required in the dashboard (Authentication → URL Configuration): Site URL `https://khanha.in`, and
+   `https://<host>/**` as a redirect URL for `khanha.in`, `staff.khanha.in` and `admin.khanha.in`. The app passes no
+   `redirectTo`, so every link Supabase emails (confirmation, password reset) goes to the Site URL.
+8. Recommended in the dashboard (Authentication → Sessions): set the same idle-session limit as local
    (see [Hosted session timeout](#hosted-session-timeout) below).
 
 ```mermaid
@@ -497,7 +500,7 @@ with today's steps.
 3. Run deploy-production with the new tag and approve it. Its migrate step pushes every migration, in order (pgmq and
    pg_cron then show under the project's Integrations), before the host deploy.
 4. **(user)** `pnpm run seed --production` for the first store, `pnpm run migrate:media --production`, and the
-   accounts ([Production first-time setup](#production-first-time-setup), steps 4–7).
+   accounts ([Production first-time setup](#production-first-time-setup), steps 4–8).
 
 ### Keeping the free project awake
 

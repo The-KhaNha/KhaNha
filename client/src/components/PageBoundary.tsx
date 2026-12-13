@@ -1,6 +1,7 @@
 import { Component, Suspense, type ReactNode } from 'react';
 import { logger } from '../lib/logger';
 import { CHUNK_FAILURE, reportError } from '../lib/errorReporter';
+import { useT } from '../lib/i18n';
 import { reloadPage } from '../lib/reloadPage';
 import { clearPersistedCache } from '../lib/useResource';
 import { Button } from './Button';
@@ -15,6 +16,52 @@ interface PageBoundaryProps {
   onDismiss?: () => void;
   /** Renders nothing on failure (still logged and reported): for a boundary around a component that renders nothing. */
   silent?: boolean;
+}
+
+/** What a failed boundary shows. A function, not part of the class, so it can read the language (a staff screen on a flaky connection is where this appears). */
+function Failure({
+  scope,
+  chunk,
+  onDismiss,
+}: {
+  scope: PageBoundaryProps['scope'];
+  chunk: boolean;
+  onDismiss: PageBoundaryProps['onDismiss'];
+}) {
+  const t = useT();
+  if (scope === 'sheet')
+    return (
+      <div
+        role="alert"
+        className="fixed inset-x-0 bottom-0 z-50 flex flex-wrap items-center justify-center gap-3 border-t border-line bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+      >
+        <p className="text-sm font-semibold">
+          {chunk ? t("This didn't load. Check your connection.") : t('Something went wrong.')}
+        </p>
+        <Button variant="secondary" onClick={reloadPage}>
+          {chunk ? t('Try Again') : t('Reload')}
+        </Button>
+        {onDismiss && (
+          <Button variant="ghost" onClick={onDismiss}>
+            {t('Close')}
+          </Button>
+        )}
+      </div>
+    );
+  return (
+    <ErrorState
+      unreachable={chunk}
+      className={scope === 'app' ? 'mx-auto mt-8 max-w-md' : 'mt-8'}
+      title={chunk ? t("This page didn't load") : t('Something went wrong')}
+      message={
+        chunk
+          ? t("We couldn't reach the server. Check your connection and try again.")
+          : t('Please reload the page and try again.')
+      }
+      retryLabel={chunk ? t('Try Again') : t('Reload')}
+      onRetry={reloadPage}
+    />
+  );
 }
 
 /**
@@ -50,39 +97,11 @@ export class PageBoundary extends Component<
   render() {
     if (this.state.failed) {
       if (this.props.silent) return null;
-      if (this.props.scope === 'sheet')
-        return (
-          <div
-            role="alert"
-            className="fixed inset-x-0 bottom-0 z-50 flex flex-wrap items-center justify-center gap-3 border-t border-line bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
-          >
-            <p className="text-sm font-semibold">
-              {this.state.chunk
-                ? "This didn't load. Check your connection."
-                : 'Something went wrong.'}
-            </p>
-            <Button variant="secondary" onClick={reloadPage}>
-              {this.state.chunk ? 'Try Again' : 'Reload'}
-            </Button>
-            {this.props.onDismiss && (
-              <Button variant="ghost" onClick={this.props.onDismiss}>
-                Close
-              </Button>
-            )}
-          </div>
-        );
       return (
-        <ErrorState
-          unreachable={this.state.chunk}
-          className={this.props.scope === 'app' ? 'mx-auto mt-8 max-w-md' : 'mt-8'}
-          title={this.state.chunk ? "This page didn't load" : 'Something went wrong'}
-          message={
-            this.state.chunk
-              ? "We couldn't reach the server. Check your connection and try again."
-              : 'Please reload the page and try again.'
-          }
-          retryLabel={this.state.chunk ? 'Try Again' : 'Reload'}
-          onRetry={reloadPage}
+        <Failure
+          scope={this.props.scope}
+          chunk={this.state.chunk}
+          onDismiss={this.props.onDismiss}
         />
       );
     }

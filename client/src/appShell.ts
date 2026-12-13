@@ -1,3 +1,4 @@
+import { tr } from './lib/i18n';
 import { matchPath } from 'react-router-dom';
 import type { TopBarTone } from './components/TopBar';
 import { APP_TITLE } from './config/app';
@@ -116,8 +117,8 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     pattern: '/staff/:storeSlug/manage/*',
     config: {
       ...column,
-      title: 'Manage store',
-      topBar: { title: 'Manage', backTo: '/profile' },
+      title: tr('Manage store'),
+      topBar: { title: tr('Manage'), backTo: '/profile' },
       cartButton: false,
       bottomNav: true,
     },
@@ -133,19 +134,19 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     pattern: '/staff',
     config: {
       ...column,
-      title: 'Your stores',
-      topBar: { title: 'Your stores', backTo: '/profile' },
+      title: tr('Your stores'),
+      topBar: { title: tr('Your stores'), backTo: '/profile' },
       cartButton: false,
       bottomNav: true,
     },
   },
-  { pattern: '/staff/:storeSlug', config: { ...fullScreen, title: 'Staff board' } },
+  { pattern: '/staff/:storeSlug', config: { ...fullScreen, title: tr('Staff board') } },
 ];
 
 const NOT_FOUND_SHELL: ShellConfig = {
   ...column,
-  title: 'Page not found',
-  topBar: { title: 'Not found', backTo: '/' },
+  title: tr('Page not found'),
+  topBar: { title: tr('Not found'), backTo: '/' },
   cartButton: false,
 };
 

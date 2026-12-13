@@ -40,6 +40,43 @@ The full gate for a touched package is `pnpm run typecheck && pnpm run lint && p
   must be stubbed goes through a module the test mocks (`lib/reloadPage.ts` for `location.reload()`). A file that
   never touches the DOM starts with `// @vitest-environment node`.
 
+## The Hindi guards (client)
+
+English is the default, so nothing else notices a staff text with no Hindi or a new English text nobody wrapped. These do
+(`client/src/i18n/`, `client/src/test/i18nScan.ts` reads the source with the TypeScript parser):
+
+- `coverage.test.ts`: every `t()`/`tr()` text written as a string literal in `src/` has Hindi in `hi.ts`, in Devanagari,
+  with the same `{placeholders}`; no Hindi entry has lost its English; a `t()`/`tr()` given a built string (a template or
+  a concatenation) is refused; every file of the staff areas it can see is listed in `DONE`; no listed file holds
+  user-visible English outside `t()`/`tr()` (JSX text and copy props of two letters or more, capitalised sentences); and no
+  listed file hands a message setter (`setError`, `setFieldErrors`, …) a `t()` result, because a translated sentence kept
+  in state keeps its language through a switch (keep the message untranslated and draw it with `t()`). English that stays
+  on purpose goes in `ALLOWED_ENGLISH` with its reason. Two limits, both in the scanner: a `t(x)` whose argument is an
+  identifier, a property or a call (how a text marked with `tr()` is shown) is accepted without checking where `x` came
+  from, so a key built into such a value is not caught and shows as written, in English; and `AREAS` matches the staff
+  files in `features/orders` by name (the folder also holds customer files), so a new staff file there is listed in
+  `AREAS` and `DONE` by hand, while a new file in `features/manage`, `features/stock` or a `Manage*` page is caught.
+- `i18nScan.test.ts`: the scanner's own cases (what it flags and what it leaves): JSX text and copy props down to two
+  letters ("No", "OK"), copy props (`label`, `title`, `text`, `error`, …), messages handed to `setError`-style setters,
+  capitalised sentences, and words returned, chosen in a branch or kept in a constant; never ids, comparisons, class lists,
+  loggers or translated text; the whole string literals of a file; and a message setter given a `t()` result.
+- `hindiRender.test.tsx` and `hindiRender.manage.test.tsx`: the board, the order sheet, the pause control, the pickup
+  check, hours, special days, settings, the new-branch form, the menu editors, go-live, stock and the team, rendered in
+  Hindi with the real catalog, with data left as entered; and every dialog drawn outside the page carries `lang="hi"`.
+- `errorsFollowLanguage.test.tsx` and `errorsFollowLanguage.manage.test.tsx`: an error already on screen (go-live, pause,
+  the order sheet, the pickup check, stock, the item form, the profile, a new branch, hours, settings, the team, the menu
+  and the stock switch) reads in Hindi after a switch and in English after the switch back, a message with a number keeps
+  the number, and a server sentence with no Hindi stays as written. `StaffDashboard.test.tsx` holds that the board keeps a
+  failed action's sentence untranslated. `hindiOrder.test.tsx`: a sentence with a value is one key, so Hindi reorders it
+  ("₹240 वसूलें").
+- `serverMessages.test.ts`: each fixed server sentence in `i18n/serverMessages.ts` is, whole, a string literal in the
+  server's own non-test source (a sentence the server extended no longer matches).
+- `hindiType.test.ts`: `index.css` removes letter-spacing under `lang="hi"`, outside every layer.
+- The shell: `App.test.tsx` ("puts the staff chrome in Hindi") and the `LangGate` / `LangSwitch` suites (a switch keeps a
+  page's typed text and focus; a failed chunk shows English, is fetched once for the shell and the page together, and is
+  retried by tapping the saved language, after which both recover; a second failure offers a page reload that keeps the
+  saved choice (`LangGate.reload.test.tsx`); a customer page stays English).
+
 ## The test-target guard (server)
 
 `server/test/setup/guard.ts` runs before any test file imports the app. It calls `resolveTestTarget()` from

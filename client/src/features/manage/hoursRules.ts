@@ -1,15 +1,16 @@
+import { tr } from '../../lib/i18n';
 import type { NewException } from '../../services/stores';
 import type { StoreHours } from '../../types/api';
 
 /** Monday first, as the ISO weekday numbers the API uses. */
 export const DAYS = [
-  { day: 1, name: 'Monday' },
-  { day: 2, name: 'Tuesday' },
-  { day: 3, name: 'Wednesday' },
-  { day: 4, name: 'Thursday' },
-  { day: 5, name: 'Friday' },
-  { day: 6, name: 'Saturday' },
-  { day: 7, name: 'Sunday' },
+  { day: 1, name: tr('Monday') },
+  { day: 2, name: tr('Tuesday') },
+  { day: 3, name: tr('Wednesday') },
+  { day: 4, name: tr('Thursday') },
+  { day: 5, name: tr('Friday') },
+  { day: 6, name: tr('Saturday') },
+  { day: 7, name: tr('Sunday') },
 ] as const;
 
 export interface Interval {
@@ -71,8 +72,8 @@ export const weekIsComplete = (week: Week) =>
 
 export type ExceptionPreset = 'closed' | 'late';
 export const PRESETS: { id: ExceptionPreset; label: string }[] = [
-  { id: 'closed', label: 'Closed for …' },
-  { id: 'late', label: 'Late hours' },
+  { id: 'closed', label: tr('Closed for …') },
+  { id: 'late', label: tr('Late hours') },
 ];
 
 /** The first guess for a preset; the manager edits it before adding. */

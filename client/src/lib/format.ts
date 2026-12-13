@@ -1,3 +1,5 @@
+import { interpolate, type Translate } from './i18n';
+
 const priceFormatter = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
@@ -37,14 +39,18 @@ function isSameDay(a: Date, b: Date): boolean {
 }
 
 /** "Today, 7:42 PM" · "Yesterday, 7:42 PM" · "19 Sep, 7:42 PM" · "19 Sep 2025, 7:42 PM" */
-export function formatDayTime(input: string | Date, now: Date = new Date()): string {
+export function formatDayTime(
+  input: string | Date,
+  now: Date = new Date(),
+  t: Translate = interpolate,
+): string {
   const date = typeof input === 'string' ? new Date(input) : input;
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
 
   let day: string;
-  if (isSameDay(date, now)) day = 'Today';
-  else if (isSameDay(date, yesterday)) day = 'Yesterday';
+  if (isSameDay(date, now)) day = t('Today');
+  else if (isSameDay(date, yesterday)) day = t('Yesterday');
   else if (date.getFullYear() === now.getFullYear()) day = dayFormatter.format(date);
   else day = dayYearFormatter.format(date);
 
@@ -58,12 +64,16 @@ export function formatPrepRange(minMinutes: number, maxMinutes: number): string 
 }
 
 /** "Just now" · "12s ago" · "3 min ago" */
-export function formatAgo(timestamp: number, now: number = Date.now()): string {
+export function formatAgo(
+  timestamp: number,
+  now: number = Date.now(),
+  t: Translate = interpolate,
+): string {
   const seconds = Math.max(0, Math.round((now - timestamp) / 1000));
-  if (seconds < 5) return 'Just now';
-  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 5) return t('Just now');
+  if (seconds < 60) return t('{n}s ago', { n: seconds });
   const minutes = Math.round(seconds / 60);
-  return `${minutes} min ago`;
+  return t('{n} min ago', { n: minutes });
 }
 
 /** First letter of a name for avatars. */

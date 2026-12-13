@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useBackToClose } from '../lib/useBackToClose';
 import { cn } from '../lib/cn';
+import { useLangAttr } from '../lib/i18n';
 
 // Open sheets by rank: one Escape closes only the top one (a confirm over the detail sheet), as Back does. The rank is
 // taken at first render, where a parent comes before the sheet it opens (effects run the other way round).
@@ -40,6 +41,7 @@ export function Sheet({
 }: SheetProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, true);
+  const lang = useLangAttr();
   useBackToClose(true, onClose);
   const dismiss = locked ? undefined : onClose;
   const [rank] = useState(() => ++lastRank);
@@ -70,7 +72,10 @@ export function Sheet({
   }, [dismiss, rank]);
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6">
+    <div
+      lang={lang}
+      className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6"
+    >
       {/* Pointer-only: Escape and the sheet's own buttons are the keyboard and screen-reader ways out. */}
       <div
         aria-hidden="true"

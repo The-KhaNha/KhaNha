@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { useT } from '../lib/i18n';
 
 export interface SelectOption {
   value: string;
@@ -37,10 +38,11 @@ export function Select({
   value,
   options,
   onChange,
-  placeholder = 'Select',
+  placeholder,
   disabled = false,
   className,
 }: SelectProps) {
+  const t = useT();
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -182,7 +184,7 @@ export function Select({
         )}
       >
         <span id={`${id}-value`} className={cn('min-w-0 truncate', !selected && 'text-hint')}>
-          {selected?.label ?? placeholder}
+          {selected?.label ?? placeholder ?? t('Select')}
         </span>
         <ChevronDown
           className={cn('h-4 w-4 shrink-0 text-muted transition-transform', open && 'rotate-180')}

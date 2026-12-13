@@ -54,6 +54,10 @@ const STORAGE_KEYS: Record<
     scope: 'device',
     why: 'a flag: the staff board sound switch is on for this device; no personal data, kept through sign-out',
   },
+  fp_lang: {
+    scope: 'device',
+    why: 'the staff language choice (en or hi) for this device; no personal data, kept through sign-out',
+  },
   fp_store_features: {
     scope: 'user-data',
     why: "the last good per-caller café feature flags (localStorage), the staff board's fallback; cleared on sign-in and sign-out",

@@ -21,6 +21,7 @@ import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { useManagedStore, useMyBrands } from '../features/manage/useManage';
 import { useStoreByRef, useStores } from '../features/stores/useStores';
 import { cn } from '../lib/cn';
+import { useT } from '../lib/i18n';
 import { dropPersisted } from '../lib/useResource';
 import { ManageSettingsTab } from './ManageSettings';
 import { ManageTeamTab } from './ManageTeam';
@@ -30,20 +31,26 @@ import { ManageMenuTab } from './ManageMenu';
 import { ManageProfileTab } from './ManageProfile';
 import { ManageStockTab } from './ManageStock';
 
-const ComingNext = () => (
-  <EmptyState
-    icon={Hourglass}
-    tone="neutral"
-    title="Coming next"
-    description="This part of the store's management is on its way."
-  />
-);
+const ComingNext = () => {
+  const t = useT();
+  return (
+    <EmptyState
+      icon={Hourglass}
+      tone="neutral"
+      title={t('Coming next')}
+      description={t("This part of the store's management is on its way.")}
+    />
+  );
+};
 
-const Loading = () => (
-  <div className="pt-4" aria-busy aria-label="Loading the store">
-    <Skeleton className="h-24" />
-  </div>
-);
+const Loading = () => {
+  const t = useT();
+  return (
+    <div className="pt-4" aria-busy aria-label={t('Loading the store')}>
+      <Skeleton className="h-24" />
+    </div>
+  );
+};
 
 /**
  * `/staff/:storeSlug/manage/*`: the tabs, for a store the account manages. The owner's and a manager's own stores are read
@@ -51,6 +58,7 @@ const Loading = () => (
  * gets the not-found page.
  */
 export function ManageStorePage() {
+  const t = useT();
   const { storeSlug = '' } = useParams();
   const user = useAuthStore((s) => s.user);
   const owner = !!user && user.ownedBrands.length > 0;
@@ -68,7 +76,7 @@ export function ManageStorePage() {
       return (
         <ErrorState
           compact
-          title="Unable to load your stores."
+          title={t('Unable to load your stores.')}
           message={brands.error.message}
           onRetry={brands.reload}
           unreachable={brands.error.isUnreachable}
@@ -92,7 +100,7 @@ export function ManageStorePage() {
     return (
       <ErrorState
         compact
-        title="Unable to load the store."
+        title={t('Unable to load the store.')}
         message={source.error?.message}
         onRetry={source.reload}
         unreachable={source.error?.isUnreachable}
@@ -115,7 +123,7 @@ export function ManageStorePage() {
     (!view.isTemplate || TEMPLATE_TABS.includes(path)) &&
     ((path !== 'settings' && path !== 'team') || canEditSettings(user, view)) &&
     ((path !== 'stock' && path !== 'profile') || canEditMenu(user, view));
-  const tabs = MANAGE_TABS.filter((t) => allowed(t.path));
+  const tabs = MANAGE_TABS.filter((tab) => allowed(tab.path));
   const elements: Record<string, ReactNode> = {
     menu: <ManageMenuTab store={view} onChanged={refresh} />,
     stock: <ManageStockTab store={view} />,
@@ -132,26 +140,26 @@ export function ManageStorePage() {
         <ErrorState
           compact
           className="mb-3"
-          title="Showing the saved store"
-          message="We couldn't refresh it just now."
-          retryLabel="Retry"
+          title={t('Showing the saved store')}
+          message={t("We couldn't refresh it just now.")}
+          retryLabel={t('Retry')}
           onRetry={source.reload}
           unreachable={source.error.isUnreachable}
         />
       )}
       <h1 className="text-xl font-extrabold">
-        {view.isTemplate ? `${view.brand.name}: brand template` : view.name}
+        {view.isTemplate ? t('{brand}: brand template', { brand: view.brand.name }) : view.name}
       </h1>
       {view.isTemplate && (
         <p className="text-caption text-muted">
-          New branches start as a copy of this menu, profile and settings.
+          {t('New branches start as a copy of this menu, profile and settings.')}
         </p>
       )}
       {managed.data && !view.isTemplate && canPublish(user, view.brand.id) && (
         <GoLive store={managed.data.store} missing={managed.data.missing} onChanged={refresh} />
       )}
       {/* Wraps at large text sizes: the tabs no longer fit one row of a phone at 200%. */}
-      <nav aria-label="Manage" className="mt-3 flex flex-wrap gap-1 border-b border-line/70">
+      <nav aria-label={t('Manage')} className="mt-3 flex flex-wrap gap-1 border-b border-line/70">
         {tabs.map(({ path, label }) => (
           <NavLink
             key={path}
@@ -164,7 +172,7 @@ export function ManageStorePage() {
               )
             }
           >
-            {label}
+            {t(label)}
           </NavLink>
         ))}
       </nav>
