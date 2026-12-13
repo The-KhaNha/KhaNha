@@ -520,6 +520,22 @@ branch on `dev`: the same flow and approval, images tagged with `dev`'s package 
 migrates too, since its code needs its schema; a migration is immutable once merged into `dev`, so the release that
 later carries it finds it applied. Any other commit not on `main` is refused. The launch checklist (P9.5) sets `PRODUCTION_DARK` to `false` for good.
 
+### Rehearsing the way back
+
+On staging, which runs the same host scripts and undo as production (the user, 14 December 2026: P8's "The way back"
+is rehearsed there, not on production). Actions → deploy-staging → Run workflow on `dev`, with `rehearse`:
+
+- `api-fails`: the candidate's server image is this commit's with an entrypoint that exits at once, under its own tag
+  (`rehearse-<run id>-api-fails`). The host never becomes ready and returns to the recorded release by itself; the run
+  fails and "Put the last release back" runs the undo.
+- `smoke-fails`: the real candidate, with a public smoke that waits for a commit no build reports; it runs out of time
+  and the undo follows.
+
+Either run ends red by design. Its last step, "The rehearsal's result", checks that `/khanha/staging/release` still
+names the release from before the run, and the summary says so. A rehearsal never records a release, a push never
+rehearses (`scripts/ci/workflows.test.mjs`), and it needs a recorded release to go back to. Afterwards
+`https://staging.khanha.in/api/health` reports the recorded release's commit again.
+
 ### Alarms and the dashboard
 
 `infra/terraform/modules/observability` (P8 PR 08), inside CloudWatch's free allowances (10 alarms, 10 custom

@@ -13,6 +13,14 @@ on:
   push:
     branches: [dev]
   workflow_dispatch:
+    inputs:
+      # The way back, rehearsed on the real host (P8 "Closing P8"; docs/DEPLOYMENT.md "Rehearsing the way back").
+      # Either ends red, with staging back on its release and nothing recorded.
+      rehearse:
+        description: 'none, or a deploy meant to fail: api-fails (a server image that exits at boot), smoke-fails (a smoke that cannot pass)'
+        type: choice
+        options: [none, api-fails, smoke-fails]
+        default: none
 
 permissions:
   contents: read
@@ -91,6 +99,8 @@ jobs:
       RELEASE_PARAMETER: /khanha/staging/release
       DEPLOY_ENV: staging
       DEPLOY_DOCUMENT: khanha-staging-deploy
+      # Empty on a push; only a manual run rehearses.
+      REHEARSE: ${{ inputs.rehearse || 'none' }}
     steps:
       # The head of dev now, inside the lock: not necessarily the commit that started this run.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,7 +144,10 @@ jobs:
           fi
           echo "previous=$current" >> "$GITHUB_OUTPUT"
           echo "Staging runs: ${current:-nothing yet}. The head of dev: $TAG." >> "$GITHUB_STEP_SUMMARY"
-          if [ "$current" = "$TAG $TAG" ]; then
+          if [ "$REHEARSE" != none ]; then
+            # A rehearsal needs a release to go back to, and runs even when staging already runs this commit.
+            [ -n "$current" ] || { echo "::error::Staging has no recorded release to go back to: nothing to rehearse."; exit 1; }
+          elif [ "$current" = "$TAG $TAG" ]; then
             echo "deployed=true" >> "$GITHUB_OUTPUT"
             echo "Already deployed; nothing to do." >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -197,6 +210,22 @@ jobs:
           docker tag "$REGISTRY/khanha/staging/server:$TAG" fp-api:ci
           docker tag "$REGISTRY/khanha/staging/web:$TAG" fp-web:ci
           scripts/ci/image-smoke.sh "$COMMIT"
+      # api-fails: the candidate's server image is this commit's with an entrypoint that exits at once (the worker's
+      # command becomes its ignored arguments), under a tag of its own, so the host can never become ready.
+      - name: The candidate's server tag
+        id: candidate
+        if: steps.go.outputs.deploy == 'true'
+        env:
+          TAG: ${{ steps.what.outputs.tag }}
+        run: |
+          server=$TAG
+          if [ "$REHEARSE" = api-fails ]; then
+            server="rehearse-$GITHUB_RUN_ID-api-fails"
+            printf 'FROM %s\nENTRYPOINT ["node", "-e", "process.exit(1)"]\n' "$REGISTRY/khanha/staging/server:$TAG" |
+              docker build -t "$REGISTRY/khanha/staging/server:$server" -
+            docker push "$REGISTRY/khanha/staging/server:$server"
+          fi
+          echo "server=$server" >> "$GITHUB_OUTPUT"
       # As deploy-production.yml: the CLI pinned by the server lockfile, no install scripts in a job holding credentials.
       - uses: ./.github/actions/setup-pnpm
         if: steps.go.outputs.deploy == 'true'
@@ -219,17 +248,21 @@ jobs:
         if: steps.go.outputs.deploy == 'true'
         env:
           TAG: ${{ steps.what.outputs.tag }}
-        run: scripts/ci/deploy-host.sh "$TAG" "$TAG"
+          SERVER_TAG: ${{ steps.candidate.outputs.server }}
+        run: scripts/ci/deploy-host.sh "$TAG" "$SERVER_TAG"
       - name: Smoke the public address
         if: steps.go.outputs.deploy == 'true'
         env:
           PUBLIC_URL: ${{ vars.STAGING_URL || 'https://staging.khanha.in' }}
           COMMIT: ${{ steps.what.outputs.commit }}
           SUPABASE_URL: ${{ steps.what.outputs.supabase_url }}
-        run: scripts/ci/deploy-smoke.sh "$PUBLIC_URL" "$COMMIT" "$SUPABASE_URL"
+        run: |
+          # smoke-fails: a commit no build reports, so the smoke runs out of time and the undo follows.
+          [ "$REHEARSE" = smoke-fails ] && COMMIT=0000000000000000000000000000000000000000
+          scripts/ci/deploy-smoke.sh "$PUBLIC_URL" "$COMMIT" "$SUPABASE_URL"
       # Last, so the parameter always names the last release that passed (a replaced host comes up on it).
       - name: Record the release
-        if: steps.go.outputs.deploy == 'true'
+        if: steps.go.outputs.deploy == 'true' && env.REHEARSE == 'none'
         env:
           TAG: ${{ steps.what.outputs.tag }}
         run: |
@@ -253,6 +286,15 @@ jobs:
           fi
           scripts/ci/deploy-host.sh
           echo "The deploy failed; staging is back on $PREVIOUS." >> "$GITHUB_STEP_SUMMARY"
+      # The rehearsal's evidence: the run is red by design; what must hold is that nothing was recorded.
+      - name: The rehearsal's result
+        if: always() && env.REHEARSE != 'none' && steps.go.outputs.deploy == 'true'
+        env:
+          PREVIOUS: ${{ steps.released.outputs.previous }}
+        run: |
+          now=$(aws ssm get-parameter --name "$RELEASE_PARAMETER" --query Parameter.Value --output text)
+          [ "$now" = "$PREVIOUS" ] || { echo "::error::The release parameter changed to $now (was $PREVIOUS)."; exit 1; }
+          echo "Rehearsal $REHEARSE: the release parameter still names $PREVIOUS." >> "$GITHUB_STEP_SUMMARY"
 
   # One real order in a phone-sized browser against what was just deployed (P8 plan, item 3). After the deploy, not
   # inside it: a failure here marks the run red for a person to look at, but does not take staging back, since the
