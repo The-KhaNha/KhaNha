@@ -150,7 +150,7 @@ fixed public address before the first release.
 - [ADR-002][adr-002] (queues and cron on the free tier)
 - [ADR-007][adr-007] (hosting, its roles and secrets, sized to the AWS budget)
 - [P8 plan][p8-plan] (how the hosting is built)
-- [P0 plan][p0] (the user steps that no longer apply)
+- [Roadmap P0][p0] (its plan, now deleted, listed the user steps that no longer apply)
 - [P1 PR 15][p1-15] (the server-side idle check: per-session `session_activity`, enforced in `requireAuth`)
 - [Supabase pricing](https://supabase.com/pricing), [project pausing](https://supabase.com/docs/guides/platform/free-project-pausing),
   [session limits](https://supabase.com/docs/guides/auth/sessions),
@@ -160,5 +160,5 @@ fixed public address before the first release.
 [adr-005]: 005-modular-monolith-three-processes.md
 [adr-007]: 007-pilot-on-ec2-compose.md
 [p8-plan]: ../../plans/P8_INFRASTRUCTURE.md
-[p0]: ../../plans/P0_FOUNDATIONS.md
-[p1-15]: ../../plans/P1_PLATFORM_CORE.md#pr-15--server-side-idle-sign-out-adr-011-follow-up
+[p0]: ../../plans/ROADMAP.md#p0--foundations-and-guardrails
+[p1-15]: ../PERMISSIONS.md#session-lifetime

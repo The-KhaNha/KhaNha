@@ -329,7 +329,7 @@ Now documented in: [PAYMENTS](../docs/PAYMENTS.md#holds), [SCHEMA](../docs/SCHEM
 
 ### PR 06 — The checkout API (P5.3)
 
-- [ ] Merged (the user merges)
+- [x] Merged (#224)
 
 `/before-write`: reuse-scout, expected EXTEND (`createOrder`'s pre-checks, `createOrderSchema`); schema-guard,
 expected NEW TABLE (`payments`). Skills: `/new-endpoint`, `agent-skills:api-and-interface-design`.

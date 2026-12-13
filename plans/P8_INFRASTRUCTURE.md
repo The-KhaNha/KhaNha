@@ -197,7 +197,8 @@ $4.10 and leaves the total near $15; AWS also lists `t4g.small` as free for 750 
 | 08  | Logs, metrics, alarms                           | P8.7       | 07                 | 16 / 600             | $0 to $1                   |
 
 Why this order: PRs 00–03 and 06 cost nothing by the hour and can be done any time after
-[P1.8](P1_8_PNPM.md). **PR 04 is the day the bill starts**, so it waits for the user's word (D11). From there the
+[P1.8](ROADMAP.md#p18-tooling-pnpm-after-the-phase-merges). **PR 04 is the day the bill starts**, so it waits for
+the user's word (D11). From there the
 host comes before the edge, because CloudFront needs its origin; the deploy workflow comes when there is somewhere
 to deploy to; and observability lands on a running, dark production, where its alarms can be seen firing once.
 
