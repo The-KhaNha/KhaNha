@@ -92,6 +92,19 @@ Other variables read outside `env.ts`:
 | `SUPABASE_DB_PASSWORD`                                    | Supabase CLI in `db-push.sh`                              | the hosted database password, instead of the interactive prompt                                                                                                                           |
 | `TEST_TARGET`, `ALLOW_STAGING_TESTS`, `TEST_STAGING_HOST` | `server/test/setup/target.ts`, `server/vitest.config.mts` | which project a test run may touch; on `TEST_TARGET=staging`, `TEST_STAGING_HOST` must be set and match `SUPABASE_URL`'s host (see [TESTING.md](TESTING.md#the-test-target-guard-server)) |
 
+### TRUST_PROXY_HOPS on AWS
+
+Staging and production set **2** (`infra/terraform/envs/*/main.tf`): a request passes CloudFront, which appends the
+client's address to `X-Forwarded-For`, then the web container's nginx, which appends CloudFront's. Express trusts
+those two hops from the right, so `req.ip`, the rate limits' `ip:` key, is the client's own address; 1 would give
+CloudFront's (one key shared by everyone) and 3 whatever the client forged.
+
+Measured on 14 December 2026, on both: a request carrying a forged `X-Forwarded-For: 1.2.3.4` reached nginx as
+`"1.2.3.4, <the client's real address>"` from a CloudFront peer (the `web` log group), and on staging the flood
+limiter's `RateLimit: remaining=` kept counting down one key through plain and forged requests alike. Re-measure
+after any change in front of the API (a load balancer, a second proxy): send a forged header to
+`/api/config?xff-probe=1` and read that line in `/khanha/<env>/web`.
+
 ### Web Push keys
 
 Push needs one VAPID key pair per environment (P6.3). Generate it once, on your machine:
@@ -662,11 +675,14 @@ user step in the dashboard; [plan](../plans/P8_INFRASTRUCTURE.md#user-steps-cann
 Every location also sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy:
 strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self)`, `Strict-Transport-Security: max-age=86400`
 (one day, so a wrong TLS setup is recoverable; raise it to a year once TLS has fronted staging for a while; browsers
-ignore it over plain http) and, in P0, **`Content-Security-Policy-Report-Only`**: `default-src 'self';
+ignore it over plain http) and an enforcing **`Content-Security-Policy`**: `default-src 'self';
 script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;
 img-src 'self' data: blob:; connect-src 'self' ${SUPABASE_URL} ${MEDIA_UPLOAD_ORIGIN}; frame-ancestors 'none'; base-uri 'self'`. The snippet is
-included in each location because an `add_header` inside a location drops every inherited one. Moving the CSP to
-enforcing is a user decision, once staging shows no reports. The image build pre-compresses the built JS, CSS, HTML, SVG and JSON at gzip level 9 (`gzip_static on` serves the
+included in each location because an `add_header` inside a location drops every inherited one. The policy was Report-Only
+until P8 closed; it became enforcing after a sweep of every public page on all three hosts of staging and production found
+no violation and the hosted `connect-src` matched the Supabase project and the bucket's regional endpoint (14 December 2026).
+The staging browser smoke (`client/e2e-staging/order.spec.ts`) fails on any violation, and `scripts/ci/image-smoke.sh` on a
+Report-Only header. A new host the client loads from goes into the template in the same PR (`scripts/ci/csp-sources.test.mjs`). The image build pre-compresses the built JS, CSS, HTML, SVG and JSON at gzip level 9 (`gzip_static on` serves the
 `.gz` twins); everything else, such as the API's JSON, is compressed on the fly at level 6.
 `/manifest.webmanifest` is served as `application/manifest+json` (nginx's MIME table would say octet-stream;
 the `images` CI job checks it). Request bodies are capped at 100 kB (`client_max_body_size`, the API's own limit) with the API's JSON 413 envelope,

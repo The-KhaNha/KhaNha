@@ -1,6 +1,5 @@
 // The web image's CSP (client/nginx/security.conf.template) must allow what the client's own code loads. It is
-// Report-Only today, so a missing source shows as a console report nobody reads; once enforcing, the same gap breaks
-// the feature. The photo upload's preview is a blob: image (usePhotoUpload.ts), which img-src once left out.
+// enforcing, so a missing source breaks the feature. The photo upload's preview is a blob: image (usePhotoUpload.ts), which img-src once left out.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';

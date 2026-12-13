@@ -919,5 +919,5 @@ reconciles with nothing unexplained. With the fake first, and again with the pro
 - **Stock no longer returns on a cancel from `PREPARING`.** A deliberate change from V0, written into
   `docs/API.md` by PR 16.
 - **PR 13 rewrites many tests.** `placePaidOrder()` arrives in PR 09 so the move is spread over two PRs.
-- **CSP is still Report-Only.** A redirect checkout needs no new `connect-src`; an SDK does. Turning the policy
-  on stays on P8's dark-period checklist, and the pay flow joins it.
+- **The CSP is enforcing** (since P8 closed). A redirect checkout needs no new `connect-src`; an SDK does, and its
+  hosts go into `client/nginx/security.conf.template` in the same PR, or the pay flow breaks.
