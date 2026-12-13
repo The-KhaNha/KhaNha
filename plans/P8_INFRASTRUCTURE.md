@@ -621,7 +621,7 @@ run the user approved, and these have been done on it while it is dark, since th
       (including P3's upload flow, if it has landed), a small PR makes it enforcing. `img-src` allows `blob:` since
       PR 08b's branch (the upload preview; `scripts/ci/csp-sources.test.mjs`); the week is watched on the AWS staging.
 - [ ] **The first month's bill** is where the [budget](#the-budget) said it would be.
-- [ ] `infra/README.md` lets someone rebuild production from an empty account.
+- [x] `infra/README.md` lets someone rebuild production from an empty account.
 
 Launch itself is P9.
 
