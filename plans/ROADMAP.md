@@ -5,9 +5,11 @@ platform dashboards, background jobs and production hosting on AWS. This file is
 product roadmap (`Roadmap.pdf`, 33 items), plus two added on 2026-11-01 and one on 2026-11-18. It covers the target design (HLD), the detailed design of each feature
 (LLD) and the build order as small, verifiable steps.
 
-> **Status: proposal.** Nothing described as _target_ exists yet. [`docs/`](../docs/) describes the app as it is today,
-> and when the two disagree the code wins (CLAUDE.md). When a phase ships, its owning docs (CLAUDE.md §6) become the
-> source of truth for it, and this file keeps only the checklist and the links.
+> **Status: partly built** (14 December 2026). [Where each phase stands](#where-each-phase-stands) says which phases
+> are done; anything described as _target_ in a phase that is not done does not exist yet. [`docs/`](../docs/)
+> describes the app as it is today, and when the two disagree the code wins (CLAUDE.md). When a phase ships, its
+> owning docs (CLAUDE.md §6) become the source of truth for it, its plan file is deleted, and this file keeps the
+> done mark, what the phase left for a later one, and the links.
 >
 > **Companion:** [PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md) is the payment research record: provider rankings, fee
 > models, the model A vs B requirements and trade-offs, the fallback ladder and the switching options.
@@ -21,7 +23,7 @@ deliver it.
 - [How to use this roadmap](#how-to-use-this-roadmap)
 - [Where we start](#where-we-start)
 - [Traceability](#traceability)
-- [Phases and milestones](#phases-and-milestones)
+- [Phases and milestones](#phases-and-milestones) ([where each phase stands](#where-each-phase-stands))
 - [Design principles](#design-principles)
 - [Target architecture (HLD)](#target-architecture-hld)
 - [P0 — Foundations and guardrails](#p0--foundations-and-guardrails)
@@ -221,6 +223,25 @@ flowchart LR
 | M9 Scale             | The Kubernetes decision gate has been evaluated and acted on; recommender v2 if the data supports it; Sentry, Prometheus and Grafana (low priority) once their triggers fire                            | P10           | L–XL |
 | M10 Dine-in          | Walk-in QR orders at every store; dine-in at a pilot store: a host-approved shared tab, orders named per person, bills split and paid in the app or at the counter                                      | P11           | XL   |
 | M11 Discovery        | Search, a "near you" ranking whose location never leaves the device, and a "My restaurants" list on the home page                                                                                       | P12           | M    |
+
+### Where each phase stands
+
+As of 14 December 2026, checked against `dev`. A phase that is done has no plan file any more: its section below
+carries the done mark and what it left for a later phase.
+
+| Phase | State                                                                                                        | Plan                                                           |
+| ----- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| P0    | **Done**                                                                                                     | deleted                                                        |
+| P1    | **Done** (P1.8 included)                                                                                     | deleted                                                        |
+| P2    | **Done**                                                                                                     | deleted                                                        |
+| P3    | Built, except PR 12b (the bundled photos move to the media bucket)                                           | [P3_CATALOG_AND_MEDIA.md](P3_CATALOG_AND_MEDIA.md)             |
+| P4    | Open: no step is ticked; ADR-003 is Proposed                                                                 | [P4_PAYMENT_SELECTION.md](P4_PAYMENT_SELECTION.md)             |
+| P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
+| P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)               |
+| P7    | The onboarding slice of P7.4 and admin MFA are built (#184); the rest is planned and starts after P5's PR 21 | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
+| P8    | Every PR merged; five closing checks are open (the way back, an alarm, the proxy hops, the CSP, the bill)    | [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md)                   |
+| P14   | The staff section is in Hindi (#260, ADR-012); the customer app is not started                               | none yet                                                       |
+| P9–13 | Not started                                                                                                  | none yet                                                       |
 
 ## Design principles
 
@@ -696,35 +717,45 @@ Each of these is written up in P0.8 as an ADR in `docs/adr/` (context, options, 
 | 008 | Semantic versioning per package from committed change-intent files, applied by a bump script inside a release PR into `main` (`dev` receives the bump by back-merge)                                                                                                                                                                                                                                                                                                 | Bumping in every PR: version-line merge conflicts between parallel branches                                                                                                                                       |
 | 009 | Rate limiting: in-process token buckets (switchable to Redis) plus DB-enforced business limits, with WAF rules at the edge                                                                                                                                                                                                                                                                                                                                           | IP-only limits: campus Wi-Fi puts thousands of students behind a handful of NAT IPs                                                                                                                               |
 | 010 | Live updates: keep polling with ETags, and add Web Push for the moments that matter. SSE only if load tests show polling cost                                                                                                                                                                                                                                                                                                                                        | WebSockets now: a new stateful component for a need polling already meets                                                                                                                                         |
-| 012 | Dine-in is post-pay (written in P11.2). A store offers pickup and, optionally, dine-in. Dine-in orders join a table tab and go to the kitchen unpaid; the tab is paid through bills (one per payer, over order lines) in the app or at the counter. A payment belongs to an order or to a bill, and dine-in money is never held in escrow                                                                                                                            | Prepaying each dine-in round: a payment per round of food, and no single bill to split by person                                                                                                                  |
+| 012 | The staff section (`/staff` and its Manage tabs) is in Hindi as well as English, through a small in-house `t()` helper with the English text as the key and a lazily loaded Hindi catalog; written ahead of P14, which covers the customer app                                                                                                                                                                                                                       | Extracting every string into message files first (P14.1–P14.2): the staff screens were needed in Hindi before the customer app's copy had settled                                                                 |
+| 013 | Dine-in is post-pay (written in P11.2). A store offers pickup and, optionally, dine-in. Dine-in orders join a table tab and go to the kitchen unpaid; the tab is paid through bills (one per payer, over order lines) in the app or at the counter. A payment belongs to an order or to a bill, and dine-in money is never held in escrow                                                                                                                            | Prepaying each dine-in round: a payment per round of food, and no single bill to split by person                                                                                                                  |
 
 ## P0 — Foundations and guardrails
 
 **Goal:** every later change is gated, versioned, configurable and containerised. **Items:** R3 (start), R6, R8, R9
 (lint, build, perf), R16. **Depends on:** nothing. **Size:** L. **Build order:** P0.1 → P0.8 (docs only, in parallel
 with the rest; ADR-002 and ADR-007 are accepted before P0.6 commits to pgmq and compose) → P0.2 → P0.3 → P0.7 → P0.6
-→ P0.5 → P0.4 (the largest and least blocking step comes last). The PR-level plan is
-[P0_FOUNDATIONS.md](P0_FOUNDATIONS.md).
+→ P0.5 → P0.4 (the largest and least blocking step comes last).
+
+> **Done.** Sixteen pull requests, all in `dev` and released. Its plan file is deleted; the owning docs describe
+> what was built (`docs/TESTING.md` "Continuous integration", `docs/CONFIGURATION.md`, `docs/DEPLOYMENT.md`
+> "Containers", `.changes/README.md`, `docs/adr/`). Two things differ from the text below: the root `package.json`
+> has one devDependency, `prettier`; and rulesets and CodeQL follow
+> [ADR-011](../docs/adr/011-free-tiers.md), not P0.2's list.
+>
+> **Left for later:** the checkout copy is still a constant until [P5.3](#p53-checkout-v2)
+> ([A1](#a1-hardcoded-values-inventory)); the Content-Security-Policy is Report-Only until P8's closing check; and
+> ADR-003 stays Proposed until [P4.7](#p47-decision-and-adr-003).
 
 ### P0.1 Toolchain pinning
 
 Node stays on **24**; there is no upgrade plan. Not every developer uses fnm, so the pin must hold for nvm, fnm, Volta
 and a plain install from nodejs.org.
 
-- [ ] Add `.nvmrc` and `.node-version`, both containing `24` (nvm reads the first, fnm and nodenv read both; CI reads
+- [x] Add `.nvmrc` and `.node-version`, both containing `24` (nvm reads the first, fnm and nodenv read both; CI reads
       one through `actions/setup-node`'s `node-version-file`). Volta reads neither, so the real enforcement is the next
       bullet.
-- [ ] Add `"engines": { "node": "24.x" }` to `client/package.json` and `server/package.json`, and `engine-strict=true`
+- [x] Add `"engines": { "node": "24.x" }` to `client/package.json` and `server/package.json`, and `engine-strict=true`
       in `client/.npmrc` and `server/.npmrc`, so `npm ci` and `npm install` refuse another major (`EBADENGINE`). Bump
       `@types/node` to `^24`.
-- [ ] Add a root `package.json` (`"private": true`) for repository-level scripts: `change`, `release`, `release:dry`
+- [x] Add a root `package.json` (`"private": true`) for repository-level scripts: `change`, `release`, `release:dry`
       and `change:check` from P0.3, `check:bundle`, `check:migrations` and `check:durations` from P0.2 and P0.4, and
       `format` / `format:check` for `scripts/**`, `.github/**` and `plans/**`, with `prettier` as its only
       devDependency. It is not a workspace root; each package keeps its own lockfile.
-- [ ] Line endings are **LF everywhere**: `.gitattributes` gains `* text=auto eol=lf`, an explicit `eol=lf` for
+- [x] Line endings are **LF everywhere**: `.gitattributes` gains `* text=auto eol=lf`, an explicit `eol=lf` for
       `*.sh`, `*.template` and `Dockerfile*`, and `binary` for images and fonts; run `git add --renormalize .` once
       (a shell script with CRLF fails silently inside an Alpine container).
-- [ ] README prerequisites: "Node 24 with any installer (nvm, fnm, Volta or nodejs.org); `npm ci` refuses other
+- [x] README prerequisites: "Node 24 with any installer (nvm, fnm, Volta or nodejs.org); `npm ci` refuses other
       majors". Fix the current line that says "Node 20+ … built and tested with Node 26".
 
 **Done when** a fresh clone on Node 24 installs and passes the gate, a Node 22 shell fails `npm ci` with
@@ -858,14 +889,14 @@ a temp file and a script applies the bump.
 
 **Steps**
 
-- [ ] Add `.changes/README.md` (the format and the level rules), the three scripts with their `node --test` files,
+- [x] Add `.changes/README.md` (the format and the level rules), the three scripts with their `node --test` files,
       the root `package.json` scripts (`change`, `release`, `release:dry`, `change:check`), and the seeded
       `client/CHANGELOG.md` and `server/CHANGELOG.md`.
-- [ ] Add the CLAUDE.md "Versioning and branches" section, the `/post-change` step and the reminder in
+- [x] Add the CLAUDE.md "Versioning and branches" section, the `/post-change` step and the reminder in
       `major-change-gate.js`, with its `--self-test` extended for the new check. Point every `origin/main` in
       `.claude/**` at "the PR's base branch" (`origin/dev` for features, `origin/main` for hotfixes).
-- [ ] Add the `version-intent` CI job and `.github/workflows/release.yml` (`prepare` and `tag-and-backmerge`).
-- [ ] Record the first intent for P0 itself.
+- [x] Add the `version-intent` CI job and `.github/workflows/release.yml` (`prepare` and `tag-and-backmerge`).
+- [x] Record the first intent for P0 itself.
 
 **Done when** two branches that both record intents merge without conflict, `npm run release:dry` shows one combined
 bump per package, `release.yml` with `dry_run` prints the same plan, and a PR into `dev` that touches `server/src`
@@ -921,25 +952,25 @@ without an intent fails `version-intent`.
   (schema-guard: prefer a column to a new table). `store_settings` arrives in P2.3. `min_client_version` is P0.7's
   column.
 
-**Steps** (four PRs; the plan is in [P0_FOUNDATIONS.md](P0_FOUNDATIONS.md))
+**Steps** (four PRs)
 
-- [ ] Migration: add `max_lines_per_order` (30, 1–100), `order_poll_ms` (4000), `orders_poll_ms` (8000) and
+- [x] Migration: add `max_lines_per_order` (30, 1–100), `order_poll_ms` (4000), `orders_poll_ms` (8000) and
       `staff_board_poll_ms` (4000), the last three bounded to 2000–60000. Then `db:types`, the serializer, and
       `SiteSettingsDto` plus the admin form fields (the form renders from the `settingsRules.ts` registry).
-- [ ] Add `GET /api/config` (route, controller, service) and env `SESSION_IDLE_DAYS`. Add the `useConfig()` hook and
+- [x] Add `GET /api/config` (route, controller, service) and env `SESSION_IDLE_DAYS`. Add the `useConfig()` hook and
       `client/src/config/fallbacks.json`, plus a server test comparing the served defaults with that file and a unit
       test comparing the client's validation constants with the server's `schemas/limits.ts`. The three client poll
       constants go.
-- [ ] Add `MenuResponse.rules`; enforce `max_lines_per_order` in `createOrder` with zod's sanity bound at 100.
-- [ ] Move the seed data into a typed `server/scripts/seed-data.ts` fixture; seeding behaviour does not change. Read
+- [x] Add `MenuResponse.rules`; enforce `max_lines_per_order` in `createOrder` with zod's sanity bound at 100.
+- [x] Move the seed data into a typed `server/scripts/seed-data.ts` fixture; seeding behaviour does not change. Read
       `PUBLIC_READ_TTL_MS` and `TRUST_PROXY_HOPS` from env. Read ports from env: `vite.config.ts` proxies to
       `VITE_API_PROXY_TARGET` (default `http://localhost:8000`) and listens on `VITE_DEV_PORT`, and `start.sh` reads
       `PORT` and `SUPABASE_URL` from `server/.env`. The defaults live in the `.env.example` files only. Name
       `APP_TITLE` once in `client/src/config/app.ts`.
-- [ ] CI guard: `scripts/ci/check-durations.mjs` fails on duration-looking literals (`\b\d+_000\b`) in
+- [x] CI guard: `scripts/ci/check-durations.mjs` fails on duration-looking literals (`\b\d+_000\b`) in
       `server/src/services/**`, `server/src/domain/**` and `client/src/features/**/*Rules.ts`. No ESLint
       `no-magic-numbers` rule: the grep catches the class of mistake that matters, and the rule is noisy.
-- [ ] Write `docs/CONFIGURATION.md` (the registry: key, tier, type, default, bounds, reader, editor) and add its row
+- [x] Write `docs/CONFIGURATION.md` (the registry: key, tier, type, default, bounds, reader, editor) and add its row
       to CLAUDE.md §6.
 
 **Done when** every A1 row marked P0.4 is resolved, the parity tests and the duration guard run in CI, and changing a
@@ -951,7 +982,7 @@ R6. The logging base is already good (`docs/LOGGING.md`). This step makes upstre
 across processes. Client-side crash reporting moves to [P1.6](#p16-rate-limiting-and-abuse-protection-v1), because
 an unauthenticated write endpoint needs the rate limiter that lands there.
 
-- [ ] **Error classes** in `server/src/utils/errors.ts`:
+- [x] **Error classes** in `server/src/utils/errors.ts`:
   - `AppError`: expected, 4xx (existing).
   - `IntegrationError`: `provider`, `operation`, `retryable`, `cause`. It maps to 503 `UPSTREAM_UNAVAILABLE` with
     `Retry-After`, or 502 `PAYMENT_UNAVAILABLE` for the gateway (P5). Its first throwers are the Supabase transport
@@ -962,17 +993,17 @@ an unauthenticated write endpoint needs the rate limiter that lands there.
 
   The `errorHandler` maps them, and still logs each failure once.
 
-- [ ] **Log shape.** `err` carries the cause chain (pino's `errWithCause` serializer). Every error line carries
+- [x] **Log shape.** `err` carries the cause chain (pino's `errWithCause` serializer). Every error line carries
       `route`, `code`, `status` and `userId` (ids only; `storeId` from P2). The worker (P1.2) logs `jobId`,
       `eventId`, `eventType`, `queue` and `attempt` the same way. Nothing personal goes into message strings
       (existing rule).
-- [ ] **Redaction.** Add the provider-agnostic keys now: `signature`, `checksum`, `secret`, `apiKey`, `api_key`,
+- [x] **Redaction.** Add the provider-agnostic keys now: `signature`, `checksum`, `secret`, `apiKey`, `api_key`,
       `key_secret`, `webhookSecret`, `webhook_secret`, `vpa`, `pickupCode`, `pickup_code`, `customerPhone`,
       `customer_phone` and outgoing `authorization` headers, to `REDACT_PATHS`, with cases in `logging.safe.test.ts`.
       Provider-specific header names (`x-verify` and the like) are added with the adapter once P4 picks the provider.
-- [ ] Drop `INVALID_CREDENTIALS` from the server's `ErrorCode`: it is only ever synthesised on the client
+- [x] Drop `INVALID_CREDENTIALS` from the server's `ErrorCode`: it is only ever synthesised on the client
       (`docs/API.md` records this).
-- [ ] Update `docs/LOGGING.md` with the error classes and the job log fields.
+- [x] Update `docs/LOGGING.md` with the error classes and the job log fields.
 
 **Done when**
 
@@ -1058,11 +1089,11 @@ CMD ["node", "dist/src/server.js"]
 
 **Steps**
 
-- [ ] Add both Dockerfiles, their `.dockerignore`s, the nginx template and entry script, and runtime env in
+- [x] Add both Dockerfiles, their `.dockerignore`s, the nginx template and entry script, and runtime env in
       `lib/supabase.ts` and `lib/logger.ts` (with a unit test for the precedence).
-- [ ] Add `compose.yaml` and the `images` job in `ci.yml` (build both images without pushing, `hadolint`, a smoke
+- [x] Add `compose.yaml` and the `images` job in `ci.yml` (build both images without pushing, `hadolint`, a smoke
       run of each, size assertions). No Trivy step: the registry scan in P8.2 covers the images that ship.
-- [ ] Update `docs/DEPLOYMENT.md`: replace "Future: Docker + nginx" with a "Containers" section, and add a README
+- [x] Update `docs/DEPLOYMENT.md`: replace "Future: Docker + nginx" with a "Containers" section, and add a README
       line.
 
 **Done when**
@@ -1074,19 +1105,19 @@ CMD ["node", "dist/src/server.js"]
 
 ### P0.7 Health, readiness and client version
 
-- [ ] **Health and version.** `GET /api/health` returns `{ ok: true, version, commit }` (additive). The version is
+- [x] **Health and version.** `GET /api/health` returns `{ ok: true, version, commit }` (additive). The version is
       read from `package.json` at start, and the commit comes from the `GIT_COMMIT` build argument.
-- [ ] **Readiness.** `GET /api/ready` checks one cheap database round trip with a 1 s timeout. It answers 200
+- [x] **Readiness.** `GET /api/ready` checks one cheap database round trip with a 1 s timeout. It answers 200
       `{ ready: true }`, or 503 `{ ready: false }` when the database cannot be reached, without going through the
       error handler. The load balancer checks this endpoint; liveness stays `/health`, so a database blip never
       restarts containers.
-- [ ] **Keep-alive.** `server.keepAliveTimeout` is 65 s and `headersTimeout` one second more (both env, with
+- [x] **Keep-alive.** `server.keepAliveTimeout` is 65 s and `headersTimeout` one second more (both env, with
       defaults). They must exceed the ALB's 60 s idle timeout, or the load balancer reuses closed sockets and returns
       sporadic 502s.
-- [ ] **Client version.** Vite `define` injects `__APP_VERSION__` and `__APP_COMMIT__` (also defined in the Vitest
+- [x] **Client version.** Vite `define` injects `__APP_VERSION__` and `__APP_COMMIT__` (also defined in the Vitest
       config). `services/api.ts` sends `X-Client-Version` on every request (same origin through the Vite proxy and
       nginx, so no preflight), and Profile shows the version.
-- [ ] **Client-version gate.** Migration: `site_settings.min_client_version` (`'0.0.0'`, semver check). Middleware
+- [x] **Client-version gate.** Migration: `site_settings.min_client_version` (`'0.0.0'`, semver check). Middleware
       reads `X-Client-Version` (validated against `^\d+\.\d+\.\d+(-[\w.]+)?$`; a missing or malformed header counts as
       the legacy `0.1.0`), compares the numeric triple with the cached settings and answers 426 `CLIENT_OUTDATED`:
       "A new version of Food Pickup is available. Refresh the page to continue." Exemption is by mount order:
@@ -1094,16 +1125,16 @@ CMD ["node", "dist/src/server.js"]
       (and no `OPTIONS` case: `cors()` answers preflights before the router). The server logs a 426 at `debug`,
       because a stale tab will keep asking. From here on, any release the old client cannot survive ships with a
       `min_client_version` bump.
-- [ ] **The client handles 426 centrally.** `request()` sets an "outdated" flag next to its 401 handling; `App.tsx`
+- [x] **The client handles 426 centrally.** `request()` sets an "outdated" flag next to its 401 handling; `App.tsx`
       shows a top banner with a Refresh button; `useResource` stops polling once it has seen a 426 (otherwise a stale
       staff board would keep polling every 4 s with data on screen, because `ErrorState` only renders without data).
       The deployed V0 client, which lacks this, still shows the envelope's message in `ErrorState`, which is the
       intended fallback for the very first gated release.
-- [ ] **Defensive rendering.** A `statusMeta(status)` accessor returns `STATUS_META[status] ?? FALLBACK_STATUS_META`
+- [x] **Defensive rendering.** A `statusMeta(status)` accessor returns `STATUS_META[status] ?? FALLBACK_STATUS_META`
       (its parameter typed as `string`, because the `Record<OrderStatus, …>` type would make the fallback dead code),
       and the same for every enum-keyed map, so an unknown future value renders as a neutral "Updating…" instead of
       crashing.
-- [ ] **Access lines** carry `clientVersion` (pino-http `customProps`).
+- [x] **Access lines** carry `clientVersion` (pino-http `customProps`).
 
 **Done when**
 
@@ -1116,11 +1147,12 @@ CMD ["node", "dist/src/server.js"]
 Docs only, so it runs in parallel with P0.2–P0.3. ADR-002 (pgmq and pg_cron) and ADR-007 (compose on EC2) must be
 accepted before P0.6 commits to compose.
 
-- [ ] Add `docs/adr/0000-template.md` (context, options, decision, consequences, status), and write ADR-001 to ADR-010
+- [x] Add `docs/adr/0000-template.md` (context, options, decision, consequences, status), and write ADR-001 to ADR-010
       from [Architecture decisions](#architecture-decisions) with status `Proposed`.
-- [ ] Add a CLAUDE.md §6 row: "a decision worth recording → `docs/adr/NNN-title.md`" (with
+- [x] Add a CLAUDE.md §6 row: "a decision worth recording → `docs/adr/NNN-title.md`" (with
       `agent-skills:documentation-and-adrs`).
-- [ ] The user reviews them: each ADR moves to `Accepted`, or is amended.
+- [ ] The user reviews them: each ADR moves to `Accepted`, or is amended. (Open for ADR-003 only, which waits for
+      P4.)
 
 **Done when** all ten ADRs are accepted or amended, and every later phase links to the ADRs it depends on.
 
@@ -1129,9 +1161,17 @@ accepted before P0.6 commits to compose.
 **Goal:** give every later feature the shared machinery it needs: background jobs, audit, idempotency, snapshots,
 rate limits and flags. **Items:** R23, R27, R28 (engine), R33 (v1). **Depends on:** P0. **Size:** L.
 
-> **How it is built:** [P1_PLATFORM_CORE.md](P1_PLATFORM_CORE.md), PR by PR on the `feat/P1` branch. It also adds
-> the server-side idle sign-out ADR-011 left for P1, and moves every amount to paise (ADR-004 as amended). Each
-> subsection below notes where the build differs from what it describes.
+> **Done** (10 November 2026; `feat/P1` merged into `dev` as #40, and P1.8 after it). Seventeen pull requests on the
+> `feat/P1` branch, then three from the closing `/break` run (#36, #37, #38). Its plan file is deleted. P1 also added
+> the server-side idle sign-out ADR-011 left for it, and moved every amount to paise (ADR-004 as amended). Each
+> subsection below opens with an **As built** note where the build differs from its text; the checkboxes under it
+> are the original build list, not a to-do list.
+>
+> **Left for later:** a queue, an audit trigger and a rate-limit bucket each arrive with the feature that needs
+> them; the 13-month `audit_log` purge ([P9.5](#p95-launch-checklist-and-runbooks)); a Redis-backed limiter, and with
+> it the fail-open and fail-closed modes, when a third API instance exists (ADR-009); `GET /api/me/config` with the
+> first client-visible flag targeted by role or user; the flags page ([P7.4](#p74-platform-admin-dashboard)); the
+> `event_handled` table and `WORKER_CONCURRENCY_<QUEUE>` when a handler or a queue measures the need.
 
 ### P1.1 Error details and codes
 
@@ -1160,7 +1200,7 @@ limits and pickups.
 
 ### P1.2 Background jobs: outbox, queues and scheduler
 
-> **As built** ([P1 plan](P1_PLATFORM_CORE.md#where-p1-builds-less-than-the-roadmap)): one queue, `q_notifications`, created with its first consumer; no `event_handled`
+> **As built:** one queue, `q_notifications`, created with its first consumer; no `event_handled`
 > table; handled messages are deleted (`queue_delete`, not `queue_archive`); the queue wrappers are `queue_read`,
 > `queue_delete`, `queue_retry`, `queue_dead_letter` and `queue_metrics`; a per-handler `concurrency` field instead of
 > `WORKER_CONCURRENCY_<QUEUE>`; job durations on the log lines and queue depth in the worker's `/health` instead of
@@ -1309,7 +1349,7 @@ interface JobHandler<T> {
 
 ### P1.3 Audit log
 
-> **As built** ([P1 plan](P1_PLATFORM_CORE.md#where-p1-builds-less-than-the-roadmap)): no store-scoped `GET /api/stores/:storeId/audit` until memberships exist (P2.2); triggers
+> **As built:** no store-scoped `GET /api/stores/:storeId/audit` until memberships exist (P2.2); triggers
 > on the tables that exist (`site_settings`, `orders.status`, `profiles.role`, `menu_items`, then `feature_flags`);
 > stock changes are not audited by trigger (P3.5); the 13-month retention job waits for P9.5.
 
@@ -1370,8 +1410,9 @@ create index audit_log_actor_idx on public.audit_log (actor_id, id desc);
 ### P1.4 Idempotency keys
 
 > **As built** (decision D4): not built in P1. `POST /api/orders` is already idempotent through
-> `orders.idempotency_key`; the table, the middleware and the `Idempotency-Key` header come with `POST /api/checkout`,
-> their first consumer, in P5.3. `IDEMPOTENCY_KEY_REUSED` stays 409, as shipped.
+> `orders.idempotency_key`, and `POST /api/checkout` (P5.3) requires the same body field, `idempotencyKey`. The
+> table, the middleware and the `Idempotency-Key` header wait for a write that the body field cannot cover.
+> `IDEMPOTENCY_KEY_REUSED` stays 409, as shipped.
 
 On a flaky 3G connection, a tap that timed out may still have succeeded. Every write that creates something or moves
 money must be safe to retry.
@@ -1411,7 +1452,7 @@ and the second returns the first's response.
 
 ### P1.5 Order snapshots v2
 
-> **As built** ([P1 plan](P1_PLATFORM_CORE.md#where-p1-builds-less-than-the-roadmap)): the photo and the store name are snapshotted; `store_slug`, `currency`, `subtotal`,
+> **As built:** the photo and the store name are snapshotted; `store_slug`, `currency`, `subtotal`,
 > `discount_total`, `base_unit_price`, `deal_id` and `catalog_item_id` wait until something gives them a value (P2.1,
 > P3.6, P5), and `menu_items.archived_at` waits for the first delete path (P3.4). Amounts move to paise in P1 (ADR-004).
 
@@ -1442,7 +1483,7 @@ order's API response byte-for-byte the same (tested).
 
 ### P1.6 Rate limiting and abuse protection v1
 
-> **As built** ([P1 plan](P1_PLATFORM_CORE.md#where-p1-builds-less-than-the-roadmap), ADR-009 as amended): the `express-rate-limit` limiter shipped in P0 stays (fixed windows,
+> **As built** (ADR-009 as amended): the `express-rate-limit` limiter shipped in P0 stays (fixed windows,
 > in memory) until a third API instance needs Redis, so there is no fail-open or fail-closed mode yet; the limits stay
 > deployment env and only the client error sample rate is a site setting; the 429 carries
 > `details: { kind: 'rateLimit', retryAfterSeconds }` and logs `warn` once per key per window (P1 PR 01); the buckets
@@ -1492,7 +1533,7 @@ The edge layer (WAF) is [P9.3](#p93-edge-protection-and-security-review).
 
 ### P1.7 Feature flags
 
-> **As built** ([P1 plan](P1_PLATFORM_CORE.md#where-p1-builds-less-than-the-roadmap)): flags are flipped through `PATCH /api/admin/flags/:key` (ADMIN), so the audit row names who
+> **As built:** flags are flipped through `PATCH /api/admin/flags/:key` (ADMIN), so the audit row names who
 > flipped one; `GET /api/me/config` waits for the first client-visible flag targeted by role or user.
 
 ```sql
@@ -1526,7 +1567,7 @@ it.
 
 ### P1.8 Tooling: pnpm (after the phase merges)
 
-> **Done** (#43 and #44; [as built](P1_8_PNPM.md#as-built)): two PRs into `dev`, pinned to pnpm
+> **Done** (#43 and #44; its plan file is deleted): two PRs into `dev`, pinned to pnpm
 > 12.17.0. Three places differ from this section: the version is named (pnpm 12, the newest at least 7 days old); the settings
 > (`engineStrict`, the release age, `overrides`, `allowBuilds`) live in a settings-only `pnpm-workspace.yaml` per root,
 > not in `.npmrc`, which pnpm 12 reads only for registry and auth; and commands are `pnpm run <script>`, not the bare
@@ -1571,11 +1612,26 @@ green, both images build and pass `/healthz`, `pnpm release:dry` prints the same
 settings, served by one app. **Items:** R1, R3 (store settings), R26, R31, and the role split R11 depends on.
 **Depends on:** P1. **Size:** L. **Flag:** none (the plan drops `multi_store_ui`).
 
-> **Done** (#75, merged into `dev` on 12 November 2026; [the plan](P2_MULTI_STORE.md) lists every PR).
->
-> **How it is built:** [P2_MULTI_STORE.md](P2_MULTI_STORE.md), PR by PR on the `feat/P2` branch. This section
+> **Done** (#75, merged into `dev` on 12 November 2026). Its plan file is deleted. This section
 > follows [ADR-001](../docs/adr/001-brands-own-stores.md) as amended (per-store memberships, the owner on the brand,
-> brand templates) and the plan's model; the plan's differences table says where P2 builds less than this text.
+> brand templates). Where its text and `docs/` disagree, `docs/` describe what was built: the single-store API was
+> removed inside the phase (no `default_store_id`, no `multi_store_ui` flag); a store with no weekly hours follows
+> its manual switch alone; the resume after a timed pause is derived, with no sweep; SQL functions are tested in
+> Vitest against local Supabase, not pgTAP.
+>
+> **Left for later:**
+>
+> | Not built in P2                                                                | Picked up by                                                            |
+> | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+> | `stores.latitude` and `longitude`                                              | [P12.2](#p122-near-you)                                                 |
+> | `stores.fssai_license_no`                                                      | [P9.4](#p94-compliance-checklist)                                       |
+> | `rating` on the store payload and the store card                               | [P7.5](#p75-feedback-and-ratings)                                       |
+> | An invite sent by email or to a phone number (today the inviter shares a link) | after the pilot, with the second notification channel (P6.3 sends none) |
+> | Changing or removing a brand's owner                                           | [P7.4](#p74-platform-admin-dashboard), the Users section                |
+> | `stores.acceptance_mode`                                                       | [P5.5](#p55-restaurant-acceptance-for-limited-items)                    |
+> | A customer's `GET /api/orders?storeId=`                                        | the first screen that filters a customer's history by store             |
+> | A pg_cron sweep that emits `store.resumed` when a timed pause ends             | the first consumer of that event                                        |
+> | `date-fns-tz` (the schedule uses `Intl.DateTimeFormat` only)                   | a failing property test                                                 |
 
 ### Design (HLD)
 
@@ -1910,7 +1966,7 @@ Until PR 16, the old calls keep working:
 - [x] Migrate each `profiles.role = 'STAFF'` user to `CUSTOMER`, since the membership now holds their access. The
       enum value stays, unused.
 - [x] Remove `requireStaff`.
-- [ ] Record a server minor bump with a CHANGELOG note. It is not a major, because no deployed client calls the
+- [x] Record a server minor bump with a CHANGELOG note. It is not a major, because no deployed client calls the
       removed routes.
 
 **Tests for P2**
@@ -3381,6 +3437,16 @@ JOBS (notification and ETA jobs), PERMISSIONS (phone reveal), DEPLOYMENT (VAPID 
 **Items:** R7, R10, R11.2 (analytics), R14, R22, R28.2, R28.7, R30. **Depends on:** P5 for money figures. P7.5 and
 P7.6 can start right after P2. **Size:** L. **Flags:** `reviews`, `usuals`, `recommendations`.
 
+> **How it is built:** [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md), PR by PR straight into
+> `dev`. Decided on 14 December 2026 (the user): P7 starts once P5's PRs 07–21 are in `dev`, so its money figures
+> are real; the customer features come first (usuals, ratings), then analytics, the recommender, costs, the
+> restaurant dashboard and the admin console; review comments are public, as written below; the recommender is the
+> full v1, with content-based matching while a store has little history. This section predates
+> [ADR-001](../docs/adr/001-brands-own-stores.md) as amended: there is no `catalog_items` table, so costs, ratings
+> and recommendations key on `menu_items`. The full list is the plan's
+> [Where P7 differs from the roadmap](P7_INSIGHTS_AND_ENGAGEMENT.md#where-p7-differs-from-the-roadmap). Where the
+> plan and this section disagree, the plan is newer.
+
 ### P7.1 Analytics pipeline
 
 R28.2. Rollup tables are rebuilt per store per day, so they are idempotent and self-healing, and no late or replayed
@@ -3505,8 +3571,9 @@ expenditure.
 R14: onboard restaurants, view app analytics and usage load, and change site settings such as wait times. It grows
 today's `/admin` settings page into a console, lazy per section.
 
-The first slice, "an admin creates a restaurant and invites its owner" plus admin MFA, is planned in
-[P7_4A_ONBOARDING.md](P7_4A_ONBOARDING.md) (phase branch `feat/P7`).
+The first slice, "an admin creates a restaurant and invites its owner" plus admin MFA, is built (#184, 23 November
+2026). The rest is planned in [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md), which says where it
+builds something different from the table below.
 
 | Section        | Does                                                                                                                                                                                                                                                                                                                          |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4322,7 +4389,7 @@ store).
 
 Everything up to P10 assumes one shape: the customer pays first, the money is held, and the store is paid on pickup
 (P5). Dine-in breaks that assumption, which makes it an architectural change rather than a feature
-([ADR-012](#architecture-decisions)):
+([ADR-013](#architecture-decisions)):
 
 |            | Pickup (today, and walk-in QR)                   | Dine-in                                                                   |
 | ---------- | ------------------------------------------------ | ------------------------------------------------------------------------- |
@@ -4446,7 +4513,7 @@ create index orders_tab_id_idx on public.orders (tab_id) where tab_id is not nul
   printouts stop working at once.
 - **Idle tabs.** A pg_cron sweep flags tabs with no activity for `tab_idle_minutes` to staff. It never closes them: an
   unpaid tab is a staff decision.
-- **ADR-012** records the post-pay model, written at the start of this step.
+- **ADR-013** records the post-pay model, written at the start of this step.
 
 ### P11.3 Dine-in orders and the tab page
 
@@ -4566,7 +4633,7 @@ alter table public.payments add column bill_id uuid references public.bills (id)
 - counter settlements and voids audited with their actor.
 
 **Docs:** ARCHITECTURE (service modes, the dine-in flow and its money), API, SCHEMA, PERMISSIONS, COMPONENTS (tab page,
-tables lane), FRONTEND_STRUCTURE, PAYMENTS (bills), JOBS (the idle-tab sweep), and `docs/adr/012-dine-in-post-pay.md`.
+tables lane), FRONTEND_STRUCTURE, PAYMENTS (bills), JOBS (the idle-tab sweep), and `docs/adr/013-dine-in-post-pay.md`.
 
 **Not planned:** POS software integration (the counter settle is the whole interface), an equal split by head, tips,
 and ordering without an account.
@@ -4716,21 +4783,21 @@ Rules:
 
 **Docs updated per phase** (CLAUDE.md §6 owners), plus the new docs this roadmap creates:
 
-| Phase | Existing docs updated                                                                                                                                                                                                                     | New docs                                                                                          |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| P0    | DEPLOYMENT (containers, env; replaces "Future: Docker + nginx"), TESTING (CI; replaces "Staging later"), LOGGING (error classes), API (health, ready, config, 426, 503), SCHEMA (`site_settings`), README (Node 24, branches, containers) | `docs/CONFIGURATION.md`, `docs/adr/`, `.changes/README.md`, CHANGELOGs, `plans/P0_FOUNDATIONS.md` |
-| P1    | ARCHITECTURE (outbox), SCHEMA, API (errors, idempotency, rate limits, client errors), LOGGING (job logs, client error reports)                                                                                                            | `docs/JOBS.md`                                                                                    |
-| P2    | ARCHITECTURE, API, SCHEMA, PERMISSIONS, FRONTEND_STRUCTURE, BACKEND_STRUCTURE, COMPONENTS, README                                                                                                                                         | –                                                                                                 |
-| P3    | SCHEMA, API, COMPONENTS, FRONTEND_STRUCTURE, DEPLOYMENT (media)                                                                                                                                                                           | –                                                                                                 |
-| P4    | keep [PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md) current (a root planning doc like this one: the research record, rankings, model A/B trade-offs, ladder, switching options)                                                                 | `docs/adr/003-payment-aggregator.md` (the decision, citing PAYMENT_OPTIONS.md)                    |
-| P5    | ARCHITECTURE (lifecycle v2, money flow), API, SCHEMA, PERMISSIONS, JOBS                                                                                                                                                                   | `docs/PAYMENTS.md` (gateway, webhooks, ledger postings, refunds, payouts, reconciliation)         |
-| P6    | ARCHITECTURE, API, SCHEMA, COMPONENTS, JOBS, DEPLOYMENT                                                                                                                                                                                   | –                                                                                                 |
-| P7    | SCHEMA, API, COMPONENTS, PERMISSIONS, JOBS                                                                                                                                                                                                | `docs/ANALYTICS.md` (metric definitions)                                                          |
-| P8    | DEPLOYMENT (AWS, CD, secrets)                                                                                                                                                                                                             | `infra/README.md`                                                                                 |
-| P9    | TESTING, PERF_BASELINE                                                                                                                                                                                                                    | `docs/RUNBOOKS.md`, `docs/LOAD_BASELINE.md`                                                       |
-| P11   | ARCHITECTURE (service modes, the dine-in flow, post-pay money), API, SCHEMA, PERMISSIONS, COMPONENTS, FRONTEND_STRUCTURE, PAYMENTS (bills), JOBS (idle tabs)                                                                              | `docs/adr/012-dine-in-post-pay.md`                                                                |
-| P12   | API, SCHEMA, COMPONENTS, FRONTEND_STRUCTURE, CONFIGURATION, PERMISSIONS                                                                                                                                                                   | –                                                                                                 |
-| P14   | FRONTEND_STRUCTURE (the `i18n/` folder, the chunks, the storage key), COMPONENTS (`t`, the switcher, `messageFor`), TESTING (the parity test, the Hindi smoke), PERF_BASELINE                                                             | `docs/I18N.md` (adding a string or a language, the glossary and tone, the Devanagari rules)       |
+| Phase | Existing docs updated                                                                                                                                                                                                                     | New docs                                                                                    |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| P0    | DEPLOYMENT (containers, env; replaces "Future: Docker + nginx"), TESTING (CI; replaces "Staging later"), LOGGING (error classes), API (health, ready, config, 426, 503), SCHEMA (`site_settings`), README (Node 24, branches, containers) | `docs/CONFIGURATION.md`, `docs/adr/`, `.changes/README.md`, CHANGELOGs                      |
+| P1    | ARCHITECTURE (outbox), SCHEMA, API (errors, idempotency, rate limits, client errors), LOGGING (job logs, client error reports)                                                                                                            | `docs/JOBS.md`                                                                              |
+| P2    | ARCHITECTURE, API, SCHEMA, PERMISSIONS, FRONTEND_STRUCTURE, BACKEND_STRUCTURE, COMPONENTS, README                                                                                                                                         | –                                                                                           |
+| P3    | SCHEMA, API, COMPONENTS, FRONTEND_STRUCTURE, DEPLOYMENT (media)                                                                                                                                                                           | –                                                                                           |
+| P4    | keep [PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md) current (a root planning doc like this one: the research record, rankings, model A/B trade-offs, ladder, switching options)                                                                 | `docs/adr/003-payment-aggregator.md` (the decision, citing PAYMENT_OPTIONS.md)              |
+| P5    | ARCHITECTURE (lifecycle v2, money flow), API, SCHEMA, PERMISSIONS, JOBS                                                                                                                                                                   | `docs/PAYMENTS.md` (gateway, webhooks, ledger postings, refunds, payouts, reconciliation)   |
+| P6    | ARCHITECTURE, API, SCHEMA, COMPONENTS, JOBS, DEPLOYMENT                                                                                                                                                                                   | –                                                                                           |
+| P7    | SCHEMA, API, COMPONENTS, PERMISSIONS, JOBS                                                                                                                                                                                                | `docs/ANALYTICS.md` (metric definitions)                                                    |
+| P8    | DEPLOYMENT (AWS, CD, secrets)                                                                                                                                                                                                             | `infra/README.md`                                                                           |
+| P9    | TESTING, PERF_BASELINE                                                                                                                                                                                                                    | `docs/RUNBOOKS.md`, `docs/LOAD_BASELINE.md`                                                 |
+| P11   | ARCHITECTURE (service modes, the dine-in flow, post-pay money), API, SCHEMA, PERMISSIONS, COMPONENTS, FRONTEND_STRUCTURE, PAYMENTS (bills), JOBS (idle tabs)                                                                              | `docs/adr/013-dine-in-post-pay.md`                                                          |
+| P12   | API, SCHEMA, COMPONENTS, FRONTEND_STRUCTURE, CONFIGURATION, PERMISSIONS                                                                                                                                                                   | –                                                                                           |
+| P14   | FRONTEND_STRUCTURE (the `i18n/` folder, the chunks, the storage key), COMPONENTS (`t`, the switcher, `messageFor`), TESTING (the parity test, the Hindi smoke), PERF_BASELINE                                                             | `docs/I18N.md` (adding a string or a language, the glossary and tone, the Devanagari rules) |
 
 **CLAUDE.md rules to change**, in the change that needs them, since "the code is the truth: fix the doc in the same
 change":

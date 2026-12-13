@@ -12,12 +12,14 @@ which files, tests, docs and checks, and where P3 deliberately builds something 
 > Written as a proposal (11 November 2026). The roadmap's P3.1
 > ("a brand catalog with per-store listings and price overrides") was rejected in
 > [ADR-001](../docs/adr/001-brands-own-stores.md) as amended: a store is a **copy** of its brand's template and then
-> changes freely. This plan follows the ADR; [P2's PR 00](P2_MULTI_STORE.md#pr-00--the-roadmap-says-what-adr-001-decided)
-> rewrites the roadmap's P3.1 from [the model below](#the-model-p3-builds).
+> changes freely. This plan follows the ADR; P2's PR 00 (merged;
+> [P2](ROADMAP.md#p2--multi-store-and-multi-branch) is done and its plan file deleted) rewrote the roadmap's P3.1
+> from [the model below](#the-model-p3-builds).
 
 ## How the team works P3
 
-The P2 rules stand ([P2 plan](P2_MULTI_STORE.md#how-the-team-works-p2), CLAUDE.md §13–§21), with `feat/P3` as the
+The P2 rules stand (CLAUDE.md §13–§21 and `.claude/rules/workflow.md` §21, which now hold them), with `feat/P3` as
+the
 phase branch (cut from `dev` once `feat/P2` is merged, and covered by the `ci-ok required` ruleset's `feat/P[0-9]` pattern),
 work branches `feat/p3-<NN>-<slug>`, PR titles `P3 PR <NN> — <title>`. Changes from P2 (the user, 12 November 2026):
 the size limit is **70 changed files or 5000 changed lines** (`.claude/rules/workflow.md` "PR size"); the agent merges
