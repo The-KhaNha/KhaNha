@@ -337,7 +337,11 @@ Roughly: a docs-only PR costs 4–5 billed minutes a push, a client change about
 The budgets live in `client/perf-budget.json` (CLAUDE.md §2b): `initialJsGzipKb` for the bundle, and `lcpMs`, `inpMs`,
 `cls` for the web vitals, which the smoke reads and `scripts/ci/perf-budget.test.mjs` holds `client/lighthouserc.json` to. `scripts/ci/check-bundle.mjs`
 reads `client/dist/.vite/manifest.json`, sums the entry chunk and its static imports at gzip level 9, prints a table
-(lazy chunks listed for information) and exits 1 when over.
+(lazy chunks listed for information) and exits 1 when over, or when a page listed in `perf-budget.json`
+`lazyPages` is not its own lazy chunk (Order and Profile once sat eager and carried the push and team code into every
+first load). `client/e2e/prefetch.spec.ts` holds the other side: the Orders list requests the order page's module before the tap
+needs it, and `client/src/pageChunks.test.tsx` that a loaded lazy page renders without suspending (React 19's 300 ms
+fallback floor).
 
 `server-tests` runs the whole server suite, destructive tests included, against a throwaway local stack. Expect 8–10
 minutes for the workflow: the Supabase image pulls take 2–4 minutes and the tests 1–3. `db:start:ci`'s `-x` list names

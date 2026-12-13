@@ -235,6 +235,9 @@ const LAYOUT_ROUTES: {
  */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(async () => {
+    // Two frames: a measurement right after a resize can read the old width (WebKit under load once reported the
+    // root at 360px on a 320px screen while a lazy page swapped its loading state for content).
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await document.fonts.ready;
     await Promise.all(
       document
@@ -248,7 +251,14 @@ async function settle(page: Page): Promise<void> {
 /** Everything fits the current screen: nothing past the edge, no sideways scroll, no label or word cut off. */
 async function fitsScreen(page: Page, when: string): Promise<void> {
   await settle(page);
-  expect(await overflowingPastScreen(page), `elements past the right edge ${when}`).toEqual([]);
+  // Polled: a real overflow stays and fails; a layout caught mid-swap (a lazy page's loading state) passes once it
+  // settles, instead of failing one run in many under a loaded machine.
+  await expect
+    .poll(() => overflowingPastScreen(page), {
+      message: `elements past the right edge ${when}`,
+      timeout: 3000,
+    })
+    .toEqual([]);
   expect(await labelsWiderThanControl(page), `labels past their button ${when}`).toEqual([]);
   expect(await textCutOff(page), `text cut off ${when}`).toEqual([]);
   // An ellipsis is meant, but not on a label squeezed to nothing: at 200% text every store name once measured 0px.

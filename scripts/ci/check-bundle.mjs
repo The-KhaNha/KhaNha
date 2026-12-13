@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Fails when the initial JS (the entry chunk plus everything it imports statically) is over the gzip budget in
-// client/perf-budget.json. Lazy chunks are listed for information only: they load after first paint.
+// client/perf-budget.json, or when a page that budget lists in `lazyPages` is no longer its own lazy chunk. Lazy chunks
+// are listed for information only: they load after first paint.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -25,6 +26,15 @@ export function lazyChunks(manifest, initial) {
   );
 }
 
+/**
+ * The pages from `pages` (manifest keys, e.g. `src/pages/Order.tsx`) that are not lazy: missing from the manifest
+ * (folded into the chunk that imports them statically) or inside the initial graph.
+ */
+export function eagerPages(manifest, initial, pages) {
+  const initialSet = new Set(initial);
+  return pages.filter((page) => !manifest[page] || initialSet.has(page));
+}
+
 export function gzipKb(buffer) {
   return gzipSync(buffer, { level: 9 }).length / 1024;
 }
@@ -33,7 +43,9 @@ function main() {
   const clientDir = resolve(process.argv[2] ?? 'client');
   const distDir = join(clientDir, 'dist');
   const manifest = JSON.parse(readFileSync(join(distDir, '.vite', 'manifest.json'), 'utf8'));
-  const { initialJsGzipKb } = JSON.parse(readFileSync(join(clientDir, 'perf-budget.json'), 'utf8'));
+  const { initialJsGzipKb, lazyPages = [] } = JSON.parse(
+    readFileSync(join(clientDir, 'perf-budget.json'), 'utf8'),
+  );
 
   const size = (key) => gzipKb(readFileSync(join(distDir, manifest[key].file)));
   const initial = initialChunks(manifest).map((key) => ({
@@ -52,10 +64,16 @@ function main() {
   console.table(lazy.map(({ file, kb }) => ({ file, 'KB gzip': kb.toFixed(1) })));
   console.log(`Initial total ${total.toFixed(1)} KB, budget ${initialJsGzipKb} KB`);
 
+  const eager = eagerPages(manifest, initialChunks(manifest), lazyPages);
+  if (eager.length > 0) {
+    console.error(
+      `Meant to be lazy (perf-budget.json lazyPages) but in the initial JS: ${eager.join(', ')}`,
+    );
+  }
   if (total > initialJsGzipKb) {
     console.error(`Over budget by ${(total - initialJsGzipKb).toFixed(1)} KB`);
-    process.exit(1);
   }
+  if (eager.length > 0 || total > initialJsGzipKb) process.exit(1);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

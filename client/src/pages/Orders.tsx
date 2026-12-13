@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { ReceiptText } from 'lucide-react';
 import type { Order } from '../types/api';
 import { ButtonLink } from '../components/Button';
@@ -10,6 +10,7 @@ import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { selectMenuHref, useCartStore } from '../features/cart/cartStore';
 import { useReorder } from '../features/cart/useReorder';
 import { isActive } from '../features/orders/orderStatus';
+import { orderPage } from '../pageChunks';
 import { useOrders } from '../features/orders/useOrders';
 
 function newestFirst(a: Order, b: Order): number {
@@ -20,6 +21,8 @@ export function OrdersPage() {
   const { orders, isLoading, error, retry } = useOrders();
   const { reorder, reorderingId, replace } = useReorder();
   const menuHref = useCartStore(selectMenuHref);
+  // The next tap here is usually into an order: its page is a lazy chunk, so start it now (pageChunks.ts).
+  useEffect(() => void orderPage.prefetch(), []);
 
   const { active, past } = useMemo(() => {
     const sorted = [...(orders ?? [])].sort(newestFirst);

@@ -42,6 +42,7 @@ client/
     ├── main.tsx            installs browser error reporting, applies the preloaded webfont, prefetches landing data, starts supabase-js when signed in, createRoot
     ├── App.tsx             routes, route guards, the shell, app error boundary and reporting sample from useConfig
     ├── appShell.ts         SHELL_BY_ROUTE + getShellConfig: which chrome and title each route gets
+    ├── pageChunks.ts       lazyPage: a lazy page a screen can start early, rendering without suspending once loaded (the order page, from the Orders list)
     ├── index.css           Tailwind import, design tokens (@theme), keyframes, utilities, reduced-motion rules
     ├── vite-env.d.ts       typed import.meta.env
     ├── config/fallbacks.json  the server config's defaults and field bounds (the one client copy, parity-tested)
@@ -85,7 +86,7 @@ renders the shell straight away.
 | `/cart`                      | `CartPage`              | none                                         | "Your cart", back to `/menu`       | yes        | no          | no       | column       | eager  |
 | `/checkout`                  | `CheckoutPage`          | `RequireAuth`                                | "Checkout", back to `/cart`        | yes        | no          | no       | column       | lazy   |
 | `/orders`                    | `OrdersPage`            | `RequireAuth`                                | "Your orders", back to `/`         | yes        | yes         | no       | column       | eager  |
-| `/orders/:id`                | `OrderPage`             | `RequireAuth`                                | "Order details", back to `/orders` | yes        | yes         | no       | column       | eager  |
+| `/orders/:id`                | `OrderPage`             | `RequireAuth`                                | "Order details", back to `/orders` | yes        | yes         | no       | column       | lazy   |
 | `/orders/:id/success`        | `OrderSuccessPage`      | `RequireAuth`                                | none                               | no         | no          | no       | full         | lazy   |
 | `/profile`                   | `ProfilePage`           | none                                         | "Profile", back to `/`             | yes        | yes         | no       | column       | eager  |
 | `/login`                     | `LoginPage`             | none                                         | none                               | no         | no          | no       | full         | lazy   |
@@ -321,8 +322,14 @@ first request does not wait for it after the page's own lazy chunk (e2e "supabas
 ### Lazy routes
 
 The screens a customer does not need to browse the menu and fill a cart are code-split in `App.tsx`: `CheckoutPage`,
-`OrderSuccessPage`, `LoginPage`, `RegisterPage`, `AdminPage` and `StaffDashboardPage` are `lazy()` imports (see the
-[route table](#routes)). `PageBoundary` in page scope wraps the whole `<Routes>` list and owns its loading skeleton;
+`OrderSuccessPage`, `OrderPage`, `LoginPage`, `RegisterPage`, `AdminPage`, `StaffDashboardPage` and the
+other staff and admin screens are `lazy()` imports (see the [route table](#routes)). `client/perf-budget.json`
+`lazyPages` lists them, and `scripts/ci/check-bundle.mjs` fails a build in which one is back in the initial JS. `OrderPage` goes through
+`lazyPage` (`pageChunks.ts`): the Orders list starts its download on mount, and once loaded it renders without
+suspending. A plain `lazy()` page shows its fallback on every first render, even with its chunk in memory, and React 19
+holds a fallback at least 300 ms: the tap into an order took 560 ms instead of 282 (`pageChunks.test.tsx`,
+`e2e/prefetch.spec.ts`). `ProfilePage` stays eager: its tab is on every screen, so a lazy one cost ~300 ms per first
+tap. `PageBoundary` in page scope wraps the whole `<Routes>` list and owns its loading skeleton;
 an outer app scope wraps the router and shell without adding another skeleton. The boundary distinguishes a failed
 chunk download from a render bug, so a lost connection and a crash get different fallback copy and reports (props
 and fallback behavior: [COMPONENTS.md](COMPONENTS.md#layout-and-navigation)).

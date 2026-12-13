@@ -2,5 +2,19 @@
   "initialJsGzipKb": 170,
   "lcpMs": 3000,
   "inpMs": 300,
-  "cls": 0.15
+  "cls": 0.15,
+  "lazyPages": [
+    "src/pages/Admin.tsx",
+    "src/pages/Checkout.tsx",
+    "src/pages/Display.tsx",
+    "src/pages/Join.tsx",
+    "src/pages/Login.tsx",
+    "src/pages/Manage.tsx",
+    "src/pages/ManageStore.tsx",
+    "src/pages/Notifications.tsx",
+    "src/pages/Order.tsx",
+    "src/pages/OrderSuccess.tsx",
+    "src/pages/Register.tsx",
+    "src/pages/StaffDashboard.tsx"
+  ]
 }
