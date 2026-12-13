@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { placeholders, rawEnglish, translationCalls } from './i18nScan';
+import {
+  keptTranslated,
+  placeholders,
+  rawEnglish,
+  stringLiterals,
+  translationCalls,
+} from './i18nScan';
 
 describe('translationCalls', () => {
   it('reads the literal key of t(), tr() and a call split over lines', () => {
@@ -39,10 +45,44 @@ describe('translationCalls', () => {
   });
 });
 
+describe('keptTranslated', () => {
+  // CodeRabbit on #260: errors stored already translated kept the language they were made in.
+  it('flags a message setter handed a translated sentence, however it is nested', () => {
+    expect(keptTranslated(`setError(t('Saved'));`)).toEqual([1]);
+    expect(keptTranslated(`\nsetFormError(ok ? t('A') : null);`)).toEqual([2]);
+    expect(keptTranslated(`setFieldErrors({ price: t('Enter a number.', { n }) });`)).toEqual([1]);
+    expect(keptTranslated(`setErrors((e) => ({ ...e, name: t('Short') }));`)).toEqual([1]);
+  });
+
+  it('leaves a setter that keeps the message untranslated, and setters that are not for messages', () => {
+    expect(
+      keptTranslated(`setError(tr('Saved')); setError(errorText(err)); setError(null);`),
+    ).toEqual([]);
+    expect(keptTranslated(`setFieldErrors({ [field]: err.message });`)).toEqual([]);
+    expect(keptTranslated(`setLabel(t('Saved')); setBusy(t('x') === 'x');`)).toEqual([]);
+  });
+});
+
 describe('placeholders', () => {
   it('lists the {names} of a text, sorted and once each', () => {
     expect(placeholders('{b} of {a}, {b}')).toEqual(['a', 'b']);
     expect(placeholders('plain')).toEqual([]);
+  });
+});
+
+describe('stringLiterals', () => {
+  it('lists whole decoded literals, in any quote style', () => {
+    const found = stringLiterals(`a('One.'); b("Two's"); c(\`Three\`); d('Can\\'t');`);
+    expect([...found]).toEqual(['One.', "Two's", 'Three', "Can't"]);
+  });
+
+  // CodeRabbit on #260: a message the server extended still "contained" the shorter sentence it was held to.
+  it('does not find a sentence inside a longer literal, or one built with a value', () => {
+    const found = stringLiterals(
+      "bad('That stock change is not valid. Refresh stock and retry.'); n(`Only ${n} left`);",
+    );
+    expect(found.has('That stock change is not valid.')).toBe(false);
+    expect(found.has('That stock change is not valid. Refresh stock and retry.')).toBe(true);
   });
 });
 
@@ -52,6 +92,24 @@ describe('rawEnglish: English that no t() or tr() covers', () => {
   it('flags JSX text, however short the element, and the English around an expression', () => {
     expect(flagged(`<p>Save</p>`)).toEqual(['Save']);
     expect(flagged(`<p>Updated {ago}</p>`)).toEqual(['Updated']);
+  });
+
+  // CodeRabbit on #260: the first version wanted three letters, so a two-letter label slipped through both guards.
+  it('flags a two-letter label in JSX text and in a copy attribute', () => {
+    expect(flagged(`<Button>No</Button>`)).toEqual(['No']);
+    expect(flagged(`<Input label="Go" />`)).toEqual(['Go']);
+    expect(flagged(`<Button>OK</Button>`)).toEqual(['OK']);
+    expect(flagged(`<Button confirmLabel="OK" hint={x ? 'No' : 'Go'} />`)).toEqual([
+      'OK',
+      'No',
+      'Go',
+    ]);
+  });
+
+  it('still leaves one letter, symbols and numbers alone', () => {
+    expect(flagged(`<p>×</p>`)).toEqual([]);
+    expect(flagged(`<p>₹ 5 / 6 · a</p>`)).toEqual([]);
+    expect(flagged(`<Input label="x" />`)).toEqual([]);
   });
 
   it('leaves whitespace, expressions and translated text alone', () => {

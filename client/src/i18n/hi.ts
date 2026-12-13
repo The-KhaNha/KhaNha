@@ -123,7 +123,7 @@ const hi: Record<string, string> = {
   // Pickup check
   'Check the pickup code': 'पिकअप कोड जाँचें',
   'Check at the counter': 'काउंटर पर जाँचें',
-  Collect: 'वसूलें',
+  'Collect {amount}': '{amount} वसूलें',
   'Codes are not checked here. Check the name and token instead.':
     'यहाँ कोड की जाँच नहीं होती। इसकी जगह नाम और टोकन जाँचें।',
   'Too many wrong codes for this order. Check the name and token instead.':
@@ -393,7 +393,7 @@ const hi: Record<string, string> = {
   'No one yet': 'अभी कोई नहीं',
   'Invite someone above.': 'ऊपर किसी को आमंत्रित करें।',
   'Open invites': 'खुले आमंत्रण',
-  expires: 'समाप्त होगा',
+  'expires {when}': '{when} को समाप्त होगा',
   Revoke: 'वापस लें',
   'Revoke invite for {email}': '{email} का आमंत्रण वापस लें',
   'Remove from the team?': 'टीम से हटाएँ?',

@@ -70,7 +70,7 @@ export function StockList({ store }: StockListProps) {
       )}
       {stock.writeError && (
         <p role="alert" className="mb-3 text-caption font-medium text-brand-700">
-          {stock.writeError}
+          {t(stock.writeError)}
         </p>
       )}
       {items.length === 0 ? (

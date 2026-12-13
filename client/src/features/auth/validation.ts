@@ -1,6 +1,6 @@
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-import { interpolate, type Translate } from '../../lib/i18n';
+import { tr } from '../../lib/i18n';
 import { VALIDATION } from '../config/fallbacks';
 
 /* The API's own bounds (config/fallbacks.json, parity-tested against server/src/schemas/limits.ts), so the API never
@@ -46,9 +46,10 @@ export function validateName(value: string): string | undefined {
   return undefined;
 }
 
-export function validateEmail(value: string, t: Translate = interpolate): string | undefined {
-  if (!value.trim()) return t('Please enter your email.');
-  if (!EMAIL_RE.test(value.trim())) return t('That email address doesn’t look right.');
+/** English, marked with `tr()`: the staff team form keeps it as is and draws it with `t()`. */
+export function validateEmail(value: string): string | undefined {
+  if (!value.trim()) return tr('Please enter your email.');
+  if (!EMAIL_RE.test(value.trim())) return tr('That email address doesn’t look right.');
   return undefined;
 }
 

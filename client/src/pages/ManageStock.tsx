@@ -5,8 +5,8 @@ import { Skeleton } from '../components/Skeleton';
 import { Switch } from '../components/Switch';
 import { useStoreSettings } from '../features/manage/useManage';
 import { StockList } from '../features/stock/StockList';
+import { errorText } from '../lib/errorText';
 import { useT } from '../lib/i18n';
-import { ApiError } from '../services/api';
 import { updateStoreSettings } from '../services/manage';
 
 /** `/manage/:storeSlug/stock`: the stock list, and whether the store's staff may change it. */
@@ -52,9 +52,7 @@ function StaffStockSwitch({ storeId }: { storeId: string }) {
       mutate(() => saved);
     } catch (err) {
       mutate((s) => ({ ...s, staffCanEditStock: !next }));
-      setError(
-        err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
-      );
+      setError(errorText(err));
       reload();
     } finally {
       setSaving(false);
@@ -79,7 +77,7 @@ function StaffStockSwitch({ storeId }: { storeId: string }) {
       </div>
       {error && (
         <p role="alert" className="mt-2 text-caption font-medium text-brand-700">
-          {error}
+          {t(error)}
         </p>
       )}
     </Card>

@@ -6,6 +6,7 @@ import { VALIDATION } from '../config/fallbacks';
 import { IconButton } from '../../components/IconButton';
 import { Input, Textarea } from '../../components/Input';
 import { cn } from '../../lib/cn';
+import { errorText } from '../../lib/errorText';
 import { tr, useLangAttr, useT } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
@@ -131,11 +132,11 @@ export function ItemEditor({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const price = parsePrice(form.price);
-    if (price === null) return setFieldErrors({ price: t('Enter the price in whole rupees.') });
+    if (price === null) return setFieldErrors({ price: tr('Enter the price in whole rupees.') });
     const prepOffsetMinutes = parseOffset(form.prepOffset);
     if (prepOffsetMinutes === null)
       return setFieldErrors({
-        prepOffset: t('Enter a whole number from 0 to {max}.', { max: prepOffsetMax }),
+        prepOffset: tr('Enter a whole number from 0 to {max}.'),
       });
     setBusy(true);
     setFieldErrors({});
@@ -162,11 +163,8 @@ export function ItemEditor({
     } catch (err) {
       if (!mounted.current) return;
       const field = err instanceof ApiError ? err.details?.field : undefined;
-      if (err instanceof ApiError && field) setFieldErrors({ [field]: t(err.message) });
-      else
-        setFormError(
-          err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
-        );
+      if (err instanceof ApiError && field) setFieldErrors({ [field]: err.message });
+      else setFormError(errorText(err));
       setBusy(false);
     }
   };
@@ -197,7 +195,7 @@ export function ItemEditor({
             label={t('Name')}
             value={form.name}
             maxLength={nameMax}
-            error={fieldErrors.name}
+            error={fieldErrors.name && t(fieldErrors.name)}
             onChange={(e) => set('name', e.target.value)}
             data-autofocus
           />
@@ -206,14 +204,14 @@ export function ItemEditor({
             hint={t('Optional')}
             value={form.description}
             maxLength={descriptionMax}
-            error={fieldErrors.description}
+            error={fieldErrors.description && t(fieldErrors.description)}
             onChange={(e) => set('description', e.target.value)}
           />
           <Input
             label={t('Price (₹)')}
             inputMode="numeric"
             value={form.price}
-            error={fieldErrors.price}
+            error={fieldErrors.price && t(fieldErrors.price)}
             onChange={(e) => set('price', e.target.value)}
           />
           <Input
@@ -222,7 +220,7 @@ export function ItemEditor({
             list={listId}
             value={form.category}
             maxLength={categoryMax}
-            error={fieldErrors.category}
+            error={fieldErrors.category && t(fieldErrors.category)}
             onChange={(e) => set('category', e.target.value)}
           />
           <Input
@@ -231,7 +229,7 @@ export function ItemEditor({
             hintPlacement="below"
             inputMode="numeric"
             value={form.prepOffset}
-            error={fieldErrors.prepOffset}
+            error={fieldErrors.prepOffset && t(fieldErrors.prepOffset, { max: prepOffsetMax })}
             onChange={(e) => set('prepOffset', e.target.value)}
           />
           <datalist id={listId}>
@@ -295,7 +293,7 @@ export function ItemEditor({
           </label>
           {formError && (
             <p role="alert" className="text-caption font-medium text-brand-700">
-              {formError}
+              {t(formError)}
             </p>
           )}
           <Button type="submit" size="lg" fullWidth loading={busy} disabled={field.uploading}>

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '../../components/Button';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
+import { errorText } from '../../lib/errorText';
 import { useLangAttr, useT } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
@@ -117,9 +118,7 @@ export function PushSheet({
       setDone(await pushTemplate(brandId, { itemIds: [item.id], storeIds, fields }));
       menus.reload();
     } catch (err) {
-      setError(
-        err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
-      );
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -230,7 +229,7 @@ export function PushSheet({
         )}
         {error && (
           <p role="alert" className="mt-3 text-sm font-semibold text-brand-700">
-            {error}
+            {t(error)}
           </p>
         )}
         {done !== null && (

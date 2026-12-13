@@ -11,8 +11,7 @@ const css = readFileSync(`${process.cwd()}/src/index.css`, 'utf8');
  * "इतिहा स" under the eyebrow style). One rule keeps every Hindi text tight, so no component has to know.
  */
 describe('Hindi type', () => {
-  const rule =
-    /:lang\(hi\)\s*\*:not\(input,\s*textarea\)\s*\{[^}]*letter-spacing:\s*normal;[^}]*\}/;
+  const rule = /\*:lang\(hi\):not\(input,\s*textarea\)\s*\{[^}]*letter-spacing:\s*normal;[^}]*\}/;
 
   it('resets letter-spacing for everything under lang="hi" except the typed fields', () => {
     expect(css).toMatch(rule);

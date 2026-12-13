@@ -9,8 +9,8 @@ import { Price } from '../../components/Price';
 import { Sheet } from '../../components/Sheet';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusBadge } from '../../components/StatusBadge';
-import { useT } from '../../lib/i18n';
-import { ApiError } from '../../services/api';
+import { errorText } from '../../lib/errorText';
+import { tr, useT } from '../../lib/i18n';
 import { revealCustomerPhone } from '../../services/orders';
 import { orderLineOptions } from '../menu/modifierRules';
 import { OrderTimeline } from './OrderTimeline';
@@ -23,7 +23,7 @@ interface OrderDetailSheetProps {
   /** The board's live copy of the order: it moves when an action here succeeds. */
   order: Order;
   pending: boolean;
-  /** The last action's failure, from the board. */
+  /** The last action's failure, from the board, untranslated: this draws it with `t()`. */
   error?: string;
   offline: boolean;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
@@ -36,6 +36,7 @@ type Reveal =
   | { state: 'idle' }
   | { state: 'loading' }
   | { state: 'done'; phone: string | null }
+  /** The message as it came (`errorText`): translated where it is drawn, so a switch reaches it. */
   | { state: 'error'; message: string };
 
 /**
@@ -79,7 +80,7 @@ export function OrderDetailSheet({
       asked.current = false;
       setReveal({
         state: 'error',
-        message: err instanceof ApiError ? t(err.message) : t('Something went wrong.'),
+        message: errorText(err, tr('Something went wrong.')),
       });
     }
   }
@@ -145,7 +146,7 @@ export function OrderDetailSheet({
       </div>
       {reveal.state === 'error' && (
         <p role="alert" className="mt-2 text-caption font-semibold text-brand-700">
-          {reveal.message}
+          {t(reveal.message)}
         </p>
       )}
 
@@ -204,7 +205,7 @@ export function OrderDetailSheet({
           className="mt-4 flex items-start gap-2 rounded-xl bg-brand-50 px-3 py-2 text-caption font-semibold text-brand-700"
         >
           <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          <span className="min-w-0 wrap-anywhere">{error}</span>
+          <span className="min-w-0 wrap-anywhere">{t(error)}</span>
         </p>
       )}
 

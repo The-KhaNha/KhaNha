@@ -40,7 +40,8 @@ import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { ErrorState } from '../components/ErrorState';
 import { PushAsk } from '../features/notifications/PushAsk';
 import { rememberStore } from '../lib/hosts';
-import { useT } from '../lib/i18n';
+import { errorText } from '../lib/errorText';
+import { tr, useT } from '../lib/i18n';
 
 // The ticket in full opens on a tap, like the check at the counter below: not part of the board's first paint.
 const OrderDetailSheet = lazy(() =>
@@ -200,7 +201,7 @@ export function StaffDashboardPage() {
           : await collectOrder(storeId, order.id, { method: 'MANUAL' }),
       );
     } catch (err) {
-      const message = err instanceof ApiError ? t(err.message) : t('Something went wrong.');
+      const message = errorText(err, tr('Something went wrong.'));
       const unreachable = err instanceof ApiError && err.isUnreachable;
       setActionErrors((prev) => ({
         ...prev,

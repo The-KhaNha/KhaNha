@@ -4,7 +4,8 @@ import { Plus, Trash2, X } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
 import { Input } from '../../components/Input';
-import { useLangAttr, useT } from '../../lib/i18n';
+import { errorText } from '../../lib/errorText';
+import { tr, useLangAttr, useT } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { ApiError } from '../../services/api';
@@ -111,11 +112,8 @@ export function ModifierGroupEditor({
     } catch (err) {
       if (!mounted.current) return;
       const field = err instanceof ApiError ? err.details?.field : undefined;
-      if (err instanceof ApiError && field) setFieldErrors({ [field]: t(err.message) });
-      else
-        setFormError(
-          err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
-        );
+      if (err instanceof ApiError && field) setFieldErrors({ [field]: err.message });
+      else setFormError(errorText(err));
       setBusy(null);
     }
   };
@@ -124,12 +122,12 @@ export function ModifierGroupEditor({
     event.preventDefault();
     const min = parseCount(minSelect);
     const max = parseCount(maxSelect);
-    if (min === null) return setFieldErrors({ minSelect: t('Enter a whole number.') });
-    if (max === null || max < 1) return setFieldErrors({ maxSelect: t('Enter a number from 1.') });
+    if (min === null) return setFieldErrors({ minSelect: tr('Enter a whole number.') });
+    if (max === null || max < 1) return setFieldErrors({ maxSelect: tr('Enter a number from 1.') });
     const deltas = options.map((o) => parseDelta(o.priceDelta));
     if (deltas.some((d) => d === null))
       return setFieldErrors({
-        options: t('Each price change is whole rupees, like 20 or -10.'),
+        options: tr('Each price change is whole rupees, like 20 or -10.'),
       });
     void run('save', () =>
       onSave({
@@ -174,7 +172,7 @@ export function ModifierGroupEditor({
             hint={t('Size, Milk, Add-ons')}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            error={fieldErrors.name}
+            error={fieldErrors.name && t(fieldErrors.name)}
             required
           />
           <div className="grid grid-cols-2 gap-3">
@@ -183,14 +181,14 @@ export function ModifierGroupEditor({
               inputMode="numeric"
               value={minSelect}
               onChange={(e) => setMinSelect(e.target.value)}
-              error={fieldErrors.minSelect}
+              error={fieldErrors.minSelect && t(fieldErrors.minSelect)}
             />
             <Input
               label={t('Choose at most')}
               inputMode="numeric"
               value={maxSelect}
               onChange={(e) => setMaxSelect(e.target.value)}
-              error={fieldErrors.maxSelect}
+              error={fieldErrors.maxSelect && t(fieldErrors.maxSelect)}
             />
           </div>
           {/* Under both fields: as an inline hint it wraps at phone width and drops one input below the other. */}
@@ -250,7 +248,7 @@ export function ModifierGroupEditor({
                 role="alert"
                 className="mt-2 text-caption font-medium text-brand-700"
               >
-                {fieldErrors.options}
+                {t(fieldErrors.options)}
               </p>
             )}
             <Button
@@ -265,7 +263,7 @@ export function ModifierGroupEditor({
           </fieldset>
           {formError && (
             <p role="alert" className="text-caption font-medium text-brand-700">
-              {formError}
+              {t(formError)}
             </p>
           )}
           <Button

@@ -23,7 +23,7 @@ function Probe() {
 }
 
 afterEach(() => {
-  useLang.setState({ lang: 'en' });
+  useLang.setState({ lang: 'en', failures: 0 });
   localStorage.clear();
   vi.restoreAllMocks();
 });
@@ -45,6 +45,8 @@ describe('recovering from a Hindi chunk that would not load', () => {
     expect(await screen.findByText('Save')).toBeInTheDocument();
     expect(screen.getByTestId('shell')).toHaveTextContent('en');
     expect(warn).toHaveBeenCalledTimes(1);
+    // Counted once too: a second failure, not the shell and the page each failing, is what offers the reload.
+    expect(useLang.getState().failures).toBe(1);
   });
 
   it('tries again when the saved language is tapped, and the shell and the page come back together', async () => {
@@ -65,5 +67,7 @@ describe('recovering from a Hindi chunk that would not load', () => {
     fireEvent.click(screen.getByRole('button', { name: 'हिन्दी' }));
     expect(await screen.findByText('सहेजें')).toBeInTheDocument();
     expect(screen.getByTestId('shell')).toHaveTextContent('hi');
+    // A load that worked clears the count, so the reload button goes away.
+    expect(useLang.getState().failures).toBe(0);
   });
 });

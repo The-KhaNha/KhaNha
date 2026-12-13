@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeholders, rawEnglish, translationCalls } from '../test/i18nScan';
+import { keptTranslated, placeholders, rawEnglish, translationCalls } from '../test/i18nScan';
 import hi from './hi';
 
 /*
@@ -170,5 +170,15 @@ describe('no English text is left bare in a translated staff file', () => {
       .filter((found) => !Object.hasOwn(ALLOWED_ENGLISH, `${file}|${found.text}`))
       .map((found) => `${file}:${found.line} ${JSON.stringify(found.text)}`);
     expect(bare, 'wrap it in t() or tr() and add its Hindi, or allow it with a reason').toEqual([]);
+  });
+});
+
+describe('no translated sentence is kept in state', () => {
+  // A sentence translated when it was made keeps that language through a switch: keep the message, draw it with t().
+  it.each(DONE)('%s hands no message setter a t() result', (file) => {
+    expect(
+      keptTranslated(sources[file] ?? '').map((line) => `${file}:${line}`),
+      'keep the untranslated message (tr(), err.message, errorText) and draw it with t()',
+    ).toEqual([]);
   });
 });
