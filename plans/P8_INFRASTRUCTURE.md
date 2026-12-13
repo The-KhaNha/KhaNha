@@ -618,9 +618,9 @@ run the user approved, and these have been done on it while it is dark, since th
       but fails the public smoke ends the same way, through the undo step.
 - [ ] **An alarm seen firing and recovering**: stop the `api` container from a Session Manager shell, receive the
       email, start it, receive the recovery.
-- [ ] **`TRUST_PROXY_HOPS` measured**: a request from a phone shows that phone's address in the API's rate-limit key,
+- [x] **`TRUST_PROXY_HOPS` measured**: a request from a phone shows that phone's address in the API's rate-limit key,
       and a forged `X-Forwarded-For` does not change it. `docs/DEPLOYMENT.md` records the value and how it was measured.
-- [ ] **CSP.** The web image's policy is Report-Only until it has been watched on a hosted app. After a clean week
+- [x] **CSP.** The web image's policy is Report-Only until it has been watched on a hosted app. After a clean week
       (including P3's upload flow, if it has landed), a small PR makes it enforcing. `img-src` allows `blob:` since
       PR 08b's branch (the upload preview; `scripts/ci/csp-sources.test.mjs`); the week is watched on the AWS staging.
 - [ ] **The first month's bill** is where the [budget](#the-budget) said it would be.

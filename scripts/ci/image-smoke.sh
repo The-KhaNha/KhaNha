@@ -43,7 +43,9 @@ if [ "$code" != 413 ] || ! grep -q '"PAYLOAD_TOO_LARGE"' "$tmp/413.json"; then
 fi
 
 # The CSP lets the browser post uploads to the bucket, and photos still load only from this origin.
-csp=$(curl -fsSI localhost:8080/healthz | grep -i '^content-security-policy')
+# Enforcing, never Report-Only again (a report nobody reads protects nobody).
+csp=$(curl -fsSI localhost:8080/healthz | grep -i '^content-security-policy:')
+[ -n "$csp" ] || { echo "no enforcing Content-Security-Policy header"; exit 1; }
 echo "$csp" | grep -q "connect-src 'self' https://ci.supabase.co https://media.ci.example;" ||
   { echo "CSP connect-src lacks the upload origin: $csp"; exit 1; }
 echo "$csp" | grep -q "img-src 'self' data: blob:;" || { echo "CSP img-src changed: $csp"; exit 1; }
