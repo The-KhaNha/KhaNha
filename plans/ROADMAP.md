@@ -2,7 +2,7 @@
 
 From the single-store V0 to a multi-store, multi-branch pickup platform with real escrowed payments, restaurant and
 platform dashboards, background jobs and production hosting on AWS. This file is the plan for every item in the
-product roadmap (`Roadmap.pdf`, 33 items), plus two added on 2026-11-01 and one on 2026-11-18. It covers the target design (HLD), the detailed design of each feature
+product roadmap (`Roadmap.pdf`, 33 items), plus two added on 2026-11-01, one on 2026-11-18 and five on 2026-12-14. It covers the target design (HLD), the detailed design of each feature
 (LLD) and the build order as small, verifiable steps.
 
 > **Status: partly built** (14 December 2026). [Where each phase stands](#where-each-phase-stands) says which phases
@@ -15,7 +15,7 @@ product roadmap (`Roadmap.pdf`, 33 items), plus two added on 2026-11-01 and one 
 > models, the model A vs B requirements and trade-offs, the fallback ladder and the switching options.
 
 Roadmap items are cited as **R1**–**R33** in the PDF's order, with sub-items such as **R4.1** and **R11.2**; **R34** and
-**R35** were added on 2026-11-01 and **R36** on 2026-11-18; they are not in the PDF. Phases are **P0**–**P14** and steps are numbered like **P5.3**. [Traceability](#traceability) maps every item to the steps that
+**R35** were added on 2026-11-01, **R36** on 2026-11-18 and **R37**–**R41** on 2026-12-14; they are not in the PDF. Phases are **P0**–**P14** and steps are numbered like **P5.3**. [Traceability](#traceability) maps every item to the steps that
 deliver it.
 
 ## Contents
@@ -181,6 +181,11 @@ Every roadmap item, and the steps that deliver it.
 | R34    | Scan a QR in the restaurant to order; dine-in tabs with many orders, paid at the end (app or counter)     | [P11](#p11--in-restaurant-qr-ordering-and-dine-in) (all steps)                                                                                                                                                                                                                                                                               |
 | R35    | Restaurant search, location-based recommendations and a "My restaurants" list                             | [P12](#p12--restaurant-discovery-and-my-restaurants) (all steps), [P7.5](#p75-feedback-and-ratings) (ratings feed the ranking)                                                                                                                                                                                                               |
 | R36    | The client in Hindi as well as English, with a further language a new message file away                   | [P14](#p14--internationalisation-hindi-first) (all steps)                                                                                                                                                                                                                                                                                    |
+| R37    | Menu category optional                                                                                    | [P7-B.1](#p7-b1-optional-menu-category)                                                                                                                                                                                                                                                                                                      |
+| R38    | Phone number required                                                                                     | [P7-B.2](#p7-b2-required-phone-number)                                                                                                                                                                                                                                                                                                       |
+| R39    | WhatsApp integration                                                                                      | [P7-B.3](#p7-b3-whatsapp-notifications)                                                                                                                                                                                                                                                                                                      |
+| R40    | Advertisement and announcement section                                                                    | [P7-B.4](#p7-b4-announcements-and-promotions)                                                                                                                                                                                                                                                                                                |
+| R41    | Take orders until a cutoff, then close and set a pickup time                                              | [P7-B.5](#p7-b5-order-windows-with-a-set-pickup-time)                                                                                                                                                                                                                                                                                        |
 
 ## Phases and milestones
 
@@ -218,7 +223,7 @@ flowchart LR
 | M4 Aggregator chosen | Aggregator chosen on measured fees, integration and escrow fit; ADR-003 accepted; merchant KYC submitted; sandbox spike merged behind the gateway port                                                  | P4            | M    |
 | M5 Real money        | Test mode end to end on staging with the chosen aggregator: holds, acceptance, refunds, escrow, policies, reconciliation; live payments behind a per-store flag                                         | P5 (+ P8.4–5) | XL   |
 | M6 Pickup flow       | ETA engine, tokens + QR verification, notifications and staff dashboard v2 are live                                                                                                                     | P6            | L    |
-| M7 Insights          | Store and platform analytics, COGS, ratings, "Your usuals" and recommendations are live                                                                                                                 | P7            | L    |
+| M7 Insights          | Store and platform analytics, COGS, ratings, "Your usuals" and recommendations are live; so are P7-B's optional category, required phone, WhatsApp updates, announcements and order windows             | P7            | L    |
 | M8 Pilot live        | Production on AWS, load-tested to 1000 concurrent, failure drills done, runbooks and alerts in place; the app runs in Hindi and English; versions go to 1.0.0                                           | P8, P14, P9   | L    |
 | M9 Scale             | The Kubernetes decision gate has been evaluated and acted on; recommender v2 if the data supports it; Sentry, Prometheus and Grafana (low priority) once their triggers fire                            | P10           | L–XL |
 | M10 Dine-in          | Walk-in QR orders at every store; dine-in at a pilot store: a host-approved shared tab, orders named per person, bills split and paid in the app or at the counter                                      | P11           | XL   |
@@ -229,19 +234,20 @@ flowchart LR
 As of 14 December 2026, checked against `dev`. A phase that is done has no plan file any more: its section below
 carries the done mark and what it left for a later phase.
 
-| Phase | State                                                                                                        | Plan                                                           |
-| ----- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| P0    | **Done**                                                                                                     | deleted                                                        |
-| P1    | **Done** (P1.8 included)                                                                                     | deleted                                                        |
-| P2    | **Done**                                                                                                     | deleted                                                        |
-| P3    | Built, except PR 12b (the bundled photos move to the media bucket)                                           | [P3_CATALOG_AND_MEDIA.md](P3_CATALOG_AND_MEDIA.md)             |
-| P4    | Open: no step is ticked; ADR-003 is Proposed                                                                 | [P4_PAYMENT_SELECTION.md](P4_PAYMENT_SELECTION.md)             |
-| P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
-| P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)               |
-| P7    | The onboarding slice of P7.4 and admin MFA are built (#184); the rest is planned and starts after P5's PR 21 | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
-| P8    | Every PR merged; five closing checks are open (the way back, an alarm, the proxy hops, the CSP, the bill)    | [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md)                   |
-| P14   | The staff section is in Hindi (#260, ADR-012); the customer app is not started                               | none yet                                                       |
-| P9–13 | Not started                                                                                                  | none yet                                                       |
+| Phase | State                                                                                                        | Plan                                                                            |
+| ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| P0    | **Done**                                                                                                     | deleted                                                                         |
+| P1    | **Done** (P1.8 included)                                                                                     | deleted                                                                         |
+| P2    | **Done**                                                                                                     | deleted                                                                         |
+| P3    | Built, except PR 12b (the bundled photos move to the media bucket)                                           | [P3_CATALOG_AND_MEDIA.md](P3_CATALOG_AND_MEDIA.md)                              |
+| P4    | Open: no step is ticked; ADR-003 is Proposed                                                                 | [P4_PAYMENT_SELECTION.md](P4_PAYMENT_SELECTION.md)                              |
+| P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                                                |
+| P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)                                |
+| P7    | The onboarding slice of P7.4 and admin MFA are built (#184); the rest is planned and starts after P5's PR 21 | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md)                  |
+| P7-B  | Added 14 December 2026, not started; unlike the rest of P7 it does not wait for P5                           | none yet: [the roadmap section](#p7-b-requested-changes-added-14-december-2026) |
+| P8    | Every PR merged; five closing checks are open (the way back, an alarm, the proxy hops, the CSP, the bill)    | [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md)                                    |
+| P14   | The staff section is in Hindi (#260, ADR-012); the customer app is not started                               | none yet                                                                        |
+| P9–13 | Not started                                                                                                  | none yet                                                                        |
 
 ## Design principles
 
@@ -1559,6 +1565,7 @@ create table public.feature_flags (
   - `acceptance_flow`, `cancellation_by_customer` (P5)
   - `pickup_qr`, `notifications_push` (P6)
   - `reviews`, `usuals`, `recommendations` (P7)
+  - `announcements`, `order_windows`, `notifications_whatsapp` (P7-B)
 - **Admin.** Flags are edited through SQL until the admin console gets its flags page ([P7.4](#p74-platform-admin-dashboard)).
   Every change is audited.
 
@@ -3434,8 +3441,9 @@ JOBS (notification and ETA jobs), PERMISSIONS (phone reveal), DEPLOYMENT (VAPID 
 ## P7 — Insights and engagement
 
 **Goal:** restaurants and the platform see what is happening, and customers find what they want faster.
-**Items:** R7, R10, R11.2 (analytics), R14, R22, R28.2, R28.7, R30. **Depends on:** P5 for money figures. P7.5 and
-P7.6 can start right after P2. **Size:** L. **Flags:** `reviews`, `usuals`, `recommendations`.
+**Items:** R7, R10, R11.2 (analytics), R14, R22, R28.2, R28.7, R30, and R37–R41 in [P7-B](#p7-b-requested-changes-added-14-december-2026).
+**Depends on:** P5 for money figures. P7.5 and P7.6 can start right after P2, and P7-B now. **Size:** L. **Flags:**
+`reviews`, `usuals`, `recommendations`, and P7-B's own.
 
 > **How it is built:** [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md), PR by PR straight into
 > `dev`. Decided on 14 December 2026 (the user): P7 starts once P5's PRs 07–21 are in `dev`, so its money figures
@@ -3714,6 +3722,192 @@ R22 (similarity, popularity, other users' orders) and R28.7 (recommendation upda
 
 **Docs:** SCHEMA, API, COMPONENTS (charts, rating sheet, rails), JOBS (analytics and recommendation jobs), PERMISSIONS
 (costs, analytics, admin MFA), a new `docs/ANALYTICS.md` for metric definitions (with its CLAUDE.md §6 row).
+
+### P7-B Requested changes (added 14 December 2026)
+
+Six changes the user asked for on 14 December 2026, checked against the code that day. Five are not built and are
+planned here as **R37**–**R41**. The sixth, payment integration, is **R2** and stays in
+[P5](#p5--payments-escrow-and-refunds): PRs 01–06 are merged (the gateway port, the fake gateway, lifecycle v2, the
+ledger), no real provider is wired yet, and the phase is paused. Resuming P5 delivers it, so it is not repeated here.
+
+**Depends on:** shipped work only (P2.4 hours, P3 menu management, P6.1 ETA, P6.3 notifications), so P7-B can run
+before P7.1–P7.7 and does not wait for P5. P7-B.3 also needs P7-B.2 and a WhatsApp provider (decision 7). **Size:** M.
+**Flags:** `announcements`, `order_windows`, `notifications_whatsapp`. **Order:** P7-B.1 and P7-B.2 first (small),
+then P7-B.4 and P7-B.5, then P7-B.3. Start P7-B.3's Meta business verification and template approval now: like the DLT
+registration in P4, they take the longest. Client copy is written in English and Hindi (P14).
+
+| Step   | Request                                                      | Today                                                                                                                                |
+| ------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| P7-B.1 | Make the menu category optional                              | `menu_items.category` is `not null`, and `createMenuItemSchema` requires it                                                          |
+| P7-B.2 | Make the phone number required                               | optional at sign-up, checkout and in the profile (`phoneField`); `profiles.phone` may be null                                        |
+| P7-B.3 | WhatsApp integration                                         | not built; P6.3 names it "a later option through the same port"                                                                      |
+| P7-B.4 | Announcements and promotions                                 | not built; P9.5 plans only a site-wide `status_banner` for incidents                                                                 |
+| P7-B.5 | Take orders until a cutoff, then close and set a pickup time | not built; a store only stops taking orders `last_order_minutes_before_close` before closing, and each order gets its own ETA (P6.1) |
+
+#### P7-B.1 Optional menu category
+
+R37: an item can be saved with no category, for a café whose menu is one short list.
+
+- **Today.** `menu_items.category text not null` (the init migration) is required by `createMenuItemSchema`
+  (`server/src/schemas/menuItem.schema.ts`), copied into the order snapshot `order_items.category` (also `not null`),
+  and grouped by `groupByCategory` in `server/src/services/menu.service.ts`.
+- **Migration.** Drop `not null` on `menu_items.category` and `order_items.category`, and check that a category, when
+  present, is not blank, so an empty string and null never become two different "no category" values.
+- **API.** `category` becomes optional on create, and `null` clears it on update. The deployed client reads
+  `MenuItem.category` as a string, so the DTO keeps it one: uncategorised items go out with `category: ""` in a single
+  group placed last, and an additive `uncategorised: true` on that group lets new clients label it. The bulk "Sold out:
+  all juices" switch takes named categories only. Bump `CACHE_PREFIX`, because the persisted menu's shape changes.
+- **UI.** The item editor in `/manage` marks Category optional. The menu shows uncategorised items last, under a
+  heading such as "More items" (copy to confirm). When no item has a category, `CategoryChips` is hidden and the menu is
+  one list. The stock list, the item sheet and reorder all handle a missing category.
+- **Tests.** Create, edit and clear a category; an order of an uncategorised item keeps a null snapshot; a menu with no
+  categories at all; the DTO parity check.
+- **Done when** an item saved with no category appears last on the menu and can be ordered, and an older client still
+  renders the menu.
+
+#### P7-B.2 Required phone number
+
+R38: every customer has a phone number the café can call about an order, and that WhatsApp (P7-B.3) can reach.
+
+- **Today.** `phoneField` in `server/src/schemas/common.ts` is optional. `registerSchema`, checkout's `customerPhone`
+  and the profile all use it, `profiles.phone` is nullable with a format check, and Register, Checkout and Profile
+  show the field as optional.
+- **Rule.** A phone number is required to sign up and to place an order. The profile can change it but never clear it.
+  Older accounts have none, so they are asked once, at checkout, by a sheet that saves the number to the profile.
+  Browsing and sign-in are never blocked.
+- **Schema.** `profiles.phone` keeps allowing null while older accounts lack a number, and the API enforces the rule.
+  A later migration adds `not null` once every active account has one (a count query decides when).
+- **API.**
+  - `registerSchema.phone` becomes required (400 `VALIDATION_ERROR` without it).
+  - Checkout takes the profile's number and refuses with 400 `PHONE_REQUIRED` when there is none.
+  - The deployed client never asks for a number at checkout and cannot survive this, so the release bumps
+    `min_client_version` (`docs/API.md` "Client version gate").
+- **Verification.** The number is checked for shape only. A one-time code comes with the SMS or WhatsApp provider
+  (decision 22).
+- **Privacy.** Phone numbers are never logged (CLAUDE.md §19). Staff see a number only on their own store's orders, as
+  today.
+- **Done when** sign-up without a phone number fails, an older account is asked once at checkout and then orders
+  normally, and an older client gets the refresh banner.
+
+#### P7-B.3 WhatsApp notifications
+
+R39: order updates reach the customer on WhatsApp, which many customers read sooner than a push or an SMS.
+
+- **Today.** Notifications are in-app and Web Push (P6.3: `server/src/services/notification.service.ts`, with the port
+  in `server/src/integrations/push/`). There is no SMS or WhatsApp channel.
+- **Adapter.** A `whatsapp` channel beside push: a port, a fake for tests and local runs, and one provider adapter
+  (the WhatsApp Business Platform, through Meta's Cloud API or a BSP; decision 7). The provider's credentials are
+  server-only deployment secrets (`docs/DEPLOYMENT.md`, `.env.example`), and nothing reaches the client.
+- **Messages.** Pre-approved utility templates only: `order.ready` first, then `order.rejected` and `order.cancelled`,
+  and `refund.processed` once P5 ships. No marketing messages.
+- **Consent.** Customers opt in at checkout or in the profile (`profiles.whatsapp_opt_in_at`; null means off), because
+  WhatsApp's policy requires it. A "STOP" reply, received through the provider's webhook
+  (`POST /api/webhooks/whatsapp`, signature checked), turns it off.
+- **Delivery.** Through the outbox and a worker job (P1.2), one message per (order, event): a repeated transition sends
+  nothing, and a provider failure retries with backoff, then goes to the dead letters.
+- **Cost.** Meta charges per template message. The price and a monthly cap are recorded with decision 7 before the
+  flag is turned on.
+- **Done when** an opted-in customer gets "Order A-017 is ready" on WhatsApp within a minute of READY, an opted-out one
+  gets nothing, a repeated READY sends nothing, and the suite runs on the fake.
+- **Later:** ordering by WhatsApp chat, and phone verification over WhatsApp.
+
+#### P7-B.4 Announcements and promotions
+
+R40: a café posts notices and promotes its own dishes ("New: mango lassi", "Closed Friday for Diwali"), and the platform
+posts site-wide notices.
+
+- **Today.** Nothing. A store has `tagline`, `description` and a pause message (`pause_reason`). P9.5's site-wide
+  `status_banner` setting is for incidents and stays as it is.
+
+```sql
+create table public.announcements (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid references public.stores (id) on delete cascade,           -- null = platform-wide (admins only)
+  title text not null check (char_length(title) between 1 and 60),
+  body text check (char_length(body) <= 200),
+  image_url text,                                                          -- from the media pipeline (P3.3), like menu photos
+  menu_item_id uuid references public.menu_items (id) on delete set null,  -- "Order now" opens this item
+  starts_at timestamptz not null default now(),
+  ends_at timestamptz,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  check (ends_at is null or ends_at > starts_at)
+);
+```
+
+- **Links stay inside the app.** An announcement may open one of the store's own items, never an external URL: no new
+  runtime host, and no outside link on a page customers trust.
+- **Who.** A store's OWNER and MANAGER post for their store (a new `announcements.manage` capability in
+  `server/src/domain/permissions.ts`), and ADMIN posts platform-wide ones. Writes are audited. At most
+  `max_active_announcements` (3) are live per store, so the menu never opens on a wall of promotions; one more is
+  refused with 409 `ANNOUNCEMENT_LIMIT_REACHED`.
+- **API.** `GET/POST/PATCH/DELETE /api/stores/:storeId/announcements[/:id]` (`announcements.manage`) and
+  `/api/admin/announcements[/:id]`. Customers read the active ones in an additive `announcements` field on the public
+  menu and store-list responses, so a slow connection makes no extra request. The read cache is invalidated on every
+  announcement write, and its TTL ends at the next start or end time, so an expired promotion is never served from
+  cache.
+- **UI.** One card above the menu's categories (the store's) and above the store list (the platform's). Customers swipe
+  through more than one; it never auto-plays. A dismissed card stays hidden on that device (by id). Its height is
+  reserved so nothing shifts, and its photo is lazy and sized like menu photos (CLAUDE.md §2b). The editor is at
+  `/manage/:storeSlug/announcements`, and platform ones are in the admin console (P7.4).
+- **Done when** a manager schedules a promotion that appears at its start time, opens its item, and disappears at its
+  end time (from the cache too), and a STAFF member cannot post one.
+- **Not in scope:** paid placement and third-party ad networks (decision 23).
+
+#### P7-B.5 Order windows with a set pickup time
+
+R41: a café takes orders until a cutoff, then stops taking orders, and everyone collects at one set time ("Order by
+11:00 for pickup 12:30–13:00"). It suits lunch pre-orders and cafés that cook in one batch.
+
+- **Today.** A store takes orders while it is open, until `last_order_minutes_before_close` before closing
+  (`server/src/domain/schedule.ts`, `openState`), and each order gets its own ETA (P6.1).
+- **Schema.** Windows repeat weekly like the hours (P2.4), and dated one-offs change a single day:
+
+```sql
+create table public.order_windows (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores (id) on delete cascade,
+  weekday smallint check (weekday between 0 and 6),  -- weekly; null when on_date is set
+  on_date date,                                      -- a one-off, or a change to one day
+  opens_at time not null,                            -- store-local, like the hours
+  cutoff_at time not null,
+  pickup_from time not null,
+  pickup_until time not null,
+  max_orders integer check (max_orders > 0),         -- an optional cap per window
+  check ((weekday is null) <> (on_date is null)),
+  check (opens_at < cutoff_at and cutoff_at <= pickup_from and pickup_from < pickup_until)
+);
+-- stores.ordering_mode text not null default 'ASAP' check (ordering_mode in ('ASAP', 'WINDOWS'))
+-- orders.pickup_from, orders.pickup_until timestamptz: the promise, copied when the order is placed
+```
+
+- **Placing.** `place_order` finds the store's open window inside its transaction. After the cutoff it refuses with
+  400 `ORDER_WINDOW_CLOSED`, so the database clock decides an order placed at 10:59:59, never app code; a full window
+  refuses with 409 `ORDER_WINDOW_FULL`. It copies the window's pickup times onto the order. Stock and holds work as
+  today.
+- **Open state.** `openState` gains the window: "Order by 11:00 · pickup 12:30", then "Orders closed · pickup from
+  12:30", then the next window. `OpenPill` shows it, and checkout and the order page show the pickup time instead of
+  the ETA.
+- **Staff.** At each cutoff a scheduled job (P1.2) emits `order_window.closed`, and the board shows that window's prep
+  list (totals per item across its orders, such as "Veg thali × 34") above the usual tickets. Whether window orders
+  skip acceptance is decision 24.
+- **Pickup.** Window orders go READY together, and customers are told through P6.3 (and P7-B.3 once it is on). When
+  P5.9 lands, its SLA and pickup window run from `pickup_from` and `pickup_until` instead of from the ETA.
+- **API.** `GET/PUT /api/stores/:storeId/order-windows` and the `orderingMode` store setting (`hours.edit`); the
+  open window and its pickup time are added to the public store and menu responses.
+- **Manage.** Windows are edited beside the hours, at `/manage/:storeSlug/hours`; "today only" changes, such as a later
+  cutoff, are dated one-offs. ASAP stores see no change.
+- **Done when** an order placed a second before the cutoff succeeds and one placed a second after fails (a concurrent
+  test at the boundary), the order shows the set pickup time, the board shows the batch totals at the cutoff, and an
+  ASAP store behaves exactly as before.
+
+**Tests for P7-B:** each step's own, plus the lifecycle walk (CLAUDE.md §14) for P7-B.2 and P7-B.5, checking each
+change's `domain_events` row.
+
+**Docs:** SCHEMA, API (new fields, endpoints and error codes; the `min_client_version` bump), COMPONENTS (the
+announcement card, the phone sheet, the window pill), PERMISSIONS (`announcements.manage`), JOBS (the cutoff job and
+WhatsApp delivery), CONFIGURATION (the new settings), DEPLOYMENT and `.env.example` (the WhatsApp provider's secrets).
 
 ## P8 — Infrastructure and delivery
 
@@ -4792,7 +4986,7 @@ Rules:
 | P4    | keep [PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md) current (a root planning doc like this one: the research record, rankings, model A/B trade-offs, ladder, switching options)                                                                 | `docs/adr/003-payment-aggregator.md` (the decision, citing PAYMENT_OPTIONS.md)              |
 | P5    | ARCHITECTURE (lifecycle v2, money flow), API, SCHEMA, PERMISSIONS, JOBS                                                                                                                                                                   | `docs/PAYMENTS.md` (gateway, webhooks, ledger postings, refunds, payouts, reconciliation)   |
 | P6    | ARCHITECTURE, API, SCHEMA, COMPONENTS, JOBS, DEPLOYMENT                                                                                                                                                                                   | –                                                                                           |
-| P7    | SCHEMA, API, COMPONENTS, PERMISSIONS, JOBS                                                                                                                                                                                                | `docs/ANALYTICS.md` (metric definitions)                                                    |
+| P7    | SCHEMA, API, COMPONENTS, PERMISSIONS, JOBS; for P7-B also CONFIGURATION, DEPLOYMENT and `.env.example`                                                                                                                                    | `docs/ANALYTICS.md` (metric definitions)                                                    |
 | P8    | DEPLOYMENT (AWS, CD, secrets)                                                                                                                                                                                                             | `infra/README.md`                                                                           |
 | P9    | TESTING, PERF_BASELINE                                                                                                                                                                                                                    | `docs/RUNBOOKS.md`, `docs/LOAD_BASELINE.md`                                                 |
 | P11   | ARCHITECTURE (service modes, the dine-in flow, post-pay money), API, SCHEMA, PERMISSIONS, COMPONENTS, FRONTEND_STRUCTURE, PAYMENTS (bills), JOBS (idle tabs)                                                                              | `docs/adr/013-dine-in-post-pay.md`                                                          |
@@ -4866,7 +5060,7 @@ The ones marked ★ block a phase.
 | 4   | Refund speed: normal, or instant at extra cost                                                                     | P5.7            | normal; instant for restaurant-fault refunds, if the cost is acceptable                                                                                                                     |
 | 5   | How a cancellation fee is split between the vendor and the platform                                                | P5.8            | the vendor keeps the fee minus commission                                                                                                                                                   |
 | 6   | Can a customer still collect after the pickup window closes (EXPIRED → COLLECTED)?                                 | P5.9            | yes, until the surplus is used or discarded                                                                                                                                                 |
-| 7   | SMS / WhatsApp provider                                                                                            | P6.3            | an Indian SMS provider with DLT support; WhatsApp later                                                                                                                                     |
+| 7   | SMS / WhatsApp provider                                                                                            | P6.3, P7-B.3    | an Indian SMS provider with DLT support; for WhatsApp, Meta's Cloud API or a BSP, chosen on per-message price and template tooling, with a monthly cap                                      |
 | 8   | Error tracking: self-reported (P1.6) or Sentry (a new runtime host, about 25 KB)                                   | P1.6            | decided 2026-10-24: self-reported in P1; Sentry later, low priority ([P10.4](#p104-observability-v2-sentry-prometheus-and-grafana-low-priority))                                            |
 | 9   | CAPTCHA on registration (a new runtime host)                                                                       | P9.3            | Turnstile on register only                                                                                                                                                                  |
 | 10  | Browser-to-S3 presigned uploads (a new CSP host) or proxied uploads                                                | P3.3            | presigned                                                                                                                                                                                   |
@@ -4881,6 +5075,9 @@ The ones marked ★ block a phase.
 | 19  | Which screens are in Hindi for the pilot                                                                           | P14.2, P14.5    | the customer app and the staff board, then `/manage`; `/admin` stays in English                                                                                                             |
 | 20  | Who reviews the Hindi copy before the switcher ships (P14.4 waits for it)                                          | P14.4           | a fluent Hindi reader the user names; nothing ships on a machine draft alone                                                                                                                |
 | 21  | Devanagari font: the device's own, or a web font                                                                   | P14.4           | the device's own (no bytes); a web font only if the visual gate fails on the target phones                                                                                                  |
+| 22  | Required phone: for staff and admin accounts too? Checked for shape only, or verified by a one-time code?          | P7-B.2          | required for everyone who signs up; shape only until an SMS or WhatsApp provider lands (decision 7), then a one-time code                                                                   |
+| 23  | "Advertisement": the stores' own promotions only, or paid placement the platform sells                             | P7-B.4          | stores' own promotions and platform notices only; no paid placement or ad network in the pilot (an ad network is a new runtime host)                                                        |
+| 24  | Order windows: may a store take ASAP orders and window orders at once? Do window orders need staff acceptance?     | P7-B.5          | one mode per store at a time; window orders skip acceptance (the café planned for them) but still respect stock                                                                             |
 
 ## Appendices
 
@@ -4940,31 +5137,33 @@ are proposals, and the bounds become check constraints. The full registry, with 
 | `recs_weights` (affinity, popularity, co-occurrence, novelty)                           | 0.4 / 0.3 / 0.2 / 0.1 | sum 1                 | P7.7        |
 | `rum_sample_percent`                                                                    | 10                    | 0–100                 | P8.7        |
 | `status_banner`                                                                         | empty                 | ≤ 140 chars           | P9.5        |
+| `max_active_announcements`                                                              | 3                     | 1–10                  | P7-B.4      |
 | `max_favourite_stores`                                                                  | 50                    | 1–200                 | P12.3       |
 | `discovery_radius_km`                                                                   | 5                     | 1–50                  | P12.2       |
 | `store_rank_weights` (distance, rating, popularity)                                     | 0.5 / 0.3 / 0.2       | sum 1                 | P12.2       |
 
 **Store settings**
 
-| Key                                                                                          | Default             | Bounds                    | Step |
-| -------------------------------------------------------------------------------------------- | ------------------- | ------------------------- | ---- |
-| `max_quantity_per_item`                                                                      | 10                  | 1–50                      | P2.3 |
-| `low_stock_threshold`                                                                        | 5                   | 0–50                      | P2.3 |
-| `staff_order_list_limit` (exists as a site setting; moves per store)                         | 100                 | 1–500                     | P2.3 |
-| `last_order_minutes_before_close`                                                            | 15                  | 0–120                     | P2.3 |
-| `staff_can_edit_stock`                                                                       | true                | –                         | P3.5 |
-| `surplus_shelf_minutes` / `create_surplus_on_no_show` / `max_active_deals`                   | 120 / true / 5      | 15–480 / – / 0–20         | P3.6 |
-| `acceptance_mode` / `acceptance_timeout_seconds`                                             | LIMITED_ITEMS / 300 | – / 60–900                | P5.5 |
-| `restore_stock_on_prep_cancel`                                                               | false               | –                         | P5.2 |
-| `commission_bps`                                                                             | site default        | 0–3000                    | P5.6 |
-| `sla_buffer_minutes` / `auto_cancel_after_breach_minutes`                                    | 10 / null           | 0–60 / null or 5–120      | P5.9 |
-| `pickup_window_minutes`                                                                      | 30                  | 10–240                    | P5.9 |
-| `base_prep_minutes` / `extra_item_minutes` / `per_order_queue_minutes` / `parallel_capacity` | 12 / 1 / 3 / 2      | 1–90 / 0–10 / 0–30 / 1–20 | P6.1 |
-| `eta_buffer_minutes` / `eta_min_minutes` / `eta_max_minutes`                                 | 3 / 5 / 90          | 0–30 / 1–60 / 10–240      | P6.1 |
-| `rush_sensitivity` / `max_rush_factor` / `eta_min_samples` / `eta_max_correction_minutes`    | 0.5 / 1.5 / 30 / 10 | 0–2 / 1–3 / 5–500 / 0–30  | P6.1 |
-| `token_prefix` / `business_day_start`                                                        | `A` / 04:00         | 1–2 letters / 00:00–08:00 | P6.2 |
-| `pickup_counter_label`                                                                       | "Pickup counter"    | ≤ 40 chars                | P6.2 |
-| `tab_max_unpaid_rupees` / `tab_idle_minutes`                                                 | 3000 / 120          | 500–20000 / 30–360        | P11  |
+| Key                                                                                          | Default             | Bounds                    | Step   |
+| -------------------------------------------------------------------------------------------- | ------------------- | ------------------------- | ------ |
+| `max_quantity_per_item`                                                                      | 10                  | 1–50                      | P2.3   |
+| `low_stock_threshold`                                                                        | 5                   | 0–50                      | P2.3   |
+| `staff_order_list_limit` (exists as a site setting; moves per store)                         | 100                 | 1–500                     | P2.3   |
+| `last_order_minutes_before_close`                                                            | 15                  | 0–120                     | P2.3   |
+| `staff_can_edit_stock`                                                                       | true                | –                         | P3.5   |
+| `ordering_mode`                                                                              | `ASAP`              | `ASAP`, `WINDOWS`         | P7-B.5 |
+| `surplus_shelf_minutes` / `create_surplus_on_no_show` / `max_active_deals`                   | 120 / true / 5      | 15–480 / – / 0–20         | P3.6   |
+| `acceptance_mode` / `acceptance_timeout_seconds`                                             | LIMITED_ITEMS / 300 | – / 60–900                | P5.5   |
+| `restore_stock_on_prep_cancel`                                                               | false               | –                         | P5.2   |
+| `commission_bps`                                                                             | site default        | 0–3000                    | P5.6   |
+| `sla_buffer_minutes` / `auto_cancel_after_breach_minutes`                                    | 10 / null           | 0–60 / null or 5–120      | P5.9   |
+| `pickup_window_minutes`                                                                      | 30                  | 10–240                    | P5.9   |
+| `base_prep_minutes` / `extra_item_minutes` / `per_order_queue_minutes` / `parallel_capacity` | 12 / 1 / 3 / 2      | 1–90 / 0–10 / 0–30 / 1–20 | P6.1   |
+| `eta_buffer_minutes` / `eta_min_minutes` / `eta_max_minutes`                                 | 3 / 5 / 90          | 0–30 / 1–60 / 10–240      | P6.1   |
+| `rush_sensitivity` / `max_rush_factor` / `eta_min_samples` / `eta_max_correction_minutes`    | 0.5 / 1.5 / 30 / 10 | 0–2 / 1–3 / 5–500 / 0–30  | P6.1   |
+| `token_prefix` / `business_day_start`                                                        | `A` / 04:00         | 1–2 letters / 00:00–08:00 | P6.2   |
+| `pickup_counter_label`                                                                       | "Pickup counter"    | ≤ 40 chars                | P6.2   |
+| `tab_max_unpaid_rupees` / `tab_idle_minutes`                                                 | 3000 / 120          | 500–20000 / 30–360        | P11    |
 
 **Environment** (additions; every one goes into `utils/env.ts` and `.env.example`):
 
@@ -4983,37 +5182,41 @@ are proposals, and the bounds become check constraints. The full registry, with 
 Each one is added to `ErrorCode`, with a factory and a row in API.md's table, in the step that first raises it. Every
 message is safe to show.
 
-| Status | Code                                     | When                                                                    | Step |
-| ------ | ---------------------------------------- | ----------------------------------------------------------------------- | ---- |
-| 426    | `CLIENT_OUTDATED`                        | the client is older than `min_client_version`                           | P0.7 |
-| 503    | `UPSTREAM_UNAVAILABLE`                   | a non-payment dependency failed (storage, provider)                     | P0.5 |
-| 429    | `RATE_LIMITED`                           | a bucket is exhausted (the client already knows this code from sign-in) | P1.6 |
-| 409    | `IDEMPOTENCY_KEY_REUSED`                 | the same key was sent with a different body (shipped in P0, as 409)     | P1.4 |
-| 409    | `REQUEST_IN_PROGRESS`                    | the same key is still being processed                                   | P1.4 |
-| 409    | `STORE_PAUSED`                           | the store paused new orders                                             | P2.5 |
-| 403    | `ACCOUNT_BLOCKED`                        | a platform admin blocked the account                                    | P7.4 |
-| 400    | `MODIFIER_REQUIRED` / `MODIFIER_INVALID` | a required choice is missing, or an option does not belong to the item  | P3.2 |
-| 400    | `DEAL_UNAVAILABLE`                       | the deal ended or sold out                                              | P3.6 |
-| 400    | `UPLOAD_INVALID`                         | wrong type, too large, or an unreadable image                           | P3.3 |
-| 409    | `CHECKOUT_LIMIT_REACHED`                 | too many unpaid checkouts open                                          | P5.2 |
-| 409    | `CHECKOUT_EXPIRED`                       | the stock hold expired before payment                                   | P5.3 |
-| 409    | `POLICY_CHANGED`                         | the cancellation policy changed since the quote                         | P5.3 |
-| 502    | `PAYMENT_UNAVAILABLE`                    | the aggregator cannot be reached                                        | P5.3 |
-| 400    | `PAYMENT_VERIFICATION_FAILED`            | a bad payment signature or checksum                                     | P5.4 |
-| 409    | `PAYMENT_NOT_COMPLETED`                  | the confirm call arrived before the payment completed                   | P5.4 |
-| 409    | `ORDER_NOT_CANCELLABLE`                  | the policy or the state does not allow cancelling                       | P5.8 |
-| 409    | `ORDER_NOT_ACCEPTABLE`                   | acceptance timed out, or the order already moved on                     | P5.5 |
-| 400    | `PICKUP_CODE_INVALID`                    | wrong code or QR                                                        | P6.2 |
-| 409    | `PICKUP_NOT_READY`                       | a pickup was verified for an order that is not `READY`                  | P6.2 |
-| 409    | `REVIEW_NOT_ALLOWED` / `REVIEW_EXISTS`   | not eligible, or already reviewed                                       | P7.5 |
-| 409    | `MEMBERSHIP_EXISTS`                      | invited twice                                                           | P2.2 |
-| 409    | `DINE_IN_UNAVAILABLE`                    | the store has no dine-in, or the table is inactive                      | P11  |
-| 409    | `TAB_ALREADY_OPEN`                       | the table already has an open tab; join it instead                      | P11  |
-| 400    | `TAB_JOIN_CODE_INVALID`                  | wrong join code (rate-limited; locks after 5 tries)                     | P11  |
-| 409    | `TAB_CLOSED`                             | the tab is settled or void                                              | P11  |
-| 409    | `TAB_LIMIT_REACHED`                      | the order would take the tab past its unpaid cap                        | P11  |
-| 409    | `LINES_ALREADY_BILLED`                   | a selected line is already on another bill                              | P11  |
-| 409    | `FAVOURITES_LIMIT_REACHED`               | "My restaurants" is full                                                | P12  |
+| Status | Code                                     | When                                                                    | Step   |
+| ------ | ---------------------------------------- | ----------------------------------------------------------------------- | ------ |
+| 426    | `CLIENT_OUTDATED`                        | the client is older than `min_client_version`                           | P0.7   |
+| 503    | `UPSTREAM_UNAVAILABLE`                   | a non-payment dependency failed (storage, provider)                     | P0.5   |
+| 429    | `RATE_LIMITED`                           | a bucket is exhausted (the client already knows this code from sign-in) | P1.6   |
+| 409    | `IDEMPOTENCY_KEY_REUSED`                 | the same key was sent with a different body (shipped in P0, as 409)     | P1.4   |
+| 409    | `REQUEST_IN_PROGRESS`                    | the same key is still being processed                                   | P1.4   |
+| 409    | `STORE_PAUSED`                           | the store paused new orders                                             | P2.5   |
+| 403    | `ACCOUNT_BLOCKED`                        | a platform admin blocked the account                                    | P7.4   |
+| 400    | `MODIFIER_REQUIRED` / `MODIFIER_INVALID` | a required choice is missing, or an option does not belong to the item  | P3.2   |
+| 400    | `DEAL_UNAVAILABLE`                       | the deal ended or sold out                                              | P3.6   |
+| 400    | `UPLOAD_INVALID`                         | wrong type, too large, or an unreadable image                           | P3.3   |
+| 409    | `CHECKOUT_LIMIT_REACHED`                 | too many unpaid checkouts open                                          | P5.2   |
+| 409    | `CHECKOUT_EXPIRED`                       | the stock hold expired before payment                                   | P5.3   |
+| 409    | `POLICY_CHANGED`                         | the cancellation policy changed since the quote                         | P5.3   |
+| 502    | `PAYMENT_UNAVAILABLE`                    | the aggregator cannot be reached                                        | P5.3   |
+| 400    | `PAYMENT_VERIFICATION_FAILED`            | a bad payment signature or checksum                                     | P5.4   |
+| 409    | `PAYMENT_NOT_COMPLETED`                  | the confirm call arrived before the payment completed                   | P5.4   |
+| 409    | `ORDER_NOT_CANCELLABLE`                  | the policy or the state does not allow cancelling                       | P5.8   |
+| 409    | `ORDER_NOT_ACCEPTABLE`                   | acceptance timed out, or the order already moved on                     | P5.5   |
+| 400    | `PICKUP_CODE_INVALID`                    | wrong code or QR                                                        | P6.2   |
+| 409    | `PICKUP_NOT_READY`                       | a pickup was verified for an order that is not `READY`                  | P6.2   |
+| 409    | `REVIEW_NOT_ALLOWED` / `REVIEW_EXISTS`   | not eligible, or already reviewed                                       | P7.5   |
+| 409    | `MEMBERSHIP_EXISTS`                      | invited twice                                                           | P2.2   |
+| 409    | `DINE_IN_UNAVAILABLE`                    | the store has no dine-in, or the table is inactive                      | P11    |
+| 409    | `TAB_ALREADY_OPEN`                       | the table already has an open tab; join it instead                      | P11    |
+| 400    | `TAB_JOIN_CODE_INVALID`                  | wrong join code (rate-limited; locks after 5 tries)                     | P11    |
+| 409    | `TAB_CLOSED`                             | the tab is settled or void                                              | P11    |
+| 409    | `TAB_LIMIT_REACHED`                      | the order would take the tab past its unpaid cap                        | P11    |
+| 409    | `LINES_ALREADY_BILLED`                   | a selected line is already on another bill                              | P11    |
+| 409    | `FAVOURITES_LIMIT_REACHED`               | "My restaurants" is full                                                | P12    |
+| 400    | `PHONE_REQUIRED`                         | checkout by an account with no phone number                             | P7-B.2 |
+| 409    | `ANNOUNCEMENT_LIMIT_REACHED`             | the store already has `max_active_announcements` live                   | P7-B.4 |
+| 400    | `ORDER_WINDOW_CLOSED`                    | an order after the window's cutoff, or with no window open              | P7-B.5 |
+| 409    | `ORDER_WINDOW_FULL`                      | the window has reached its `max_orders`                                 | P7-B.5 |
 
 ### A4 Endpoint inventory
 
@@ -5040,6 +5243,9 @@ Everything new or changed, with the step that adds it. Legacy endpoints stay unt
 | Audit           | `GET /api/stores/:storeId/audit`                                                                                                                                                                                                                                                                                                     | P1.3             |
 | Dine-in         | `GET /api/tables/:qrSecret`, `POST /api/tables/:qrSecret/tabs`, `GET /api/tabs/:tabId`, `POST /api/tabs/:tabId/{join,orders,bill-request,bills}`, `DELETE /api/tabs/:tabId/members/:userId`, `POST /api/bills/:billId/payment/confirm`, `GET /api/stores/:storeId/tabs`, `POST .../tabs/:tabId/{settle,void}`, tables CRUD           | P11              |
 | Discovery       | `GET /api/me/favourite-stores`, `PUT/DELETE /api/me/favourite-stores/:storeId`; later `GET /api/stores?q=`                                                                                                                                                                                                                           | P12              |
+| Announcements   | `GET/POST/PATCH/DELETE /api/stores/:storeId/announcements[/:id]`, `/api/admin/announcements[/:id]`; active ones added to the public menu and store-list responses                                                                                                                                                                    | P7-B.4           |
+| Order windows   | `GET/PUT /api/stores/:storeId/order-windows`; the open window added to the public store and menu responses                                                                                                                                                                                                                           | P7-B.5           |
+| WhatsApp        | `POST /api/webhooks/whatsapp` (opt-out replies, delivery status); the opt-in on the existing profile update                                                                                                                                                                                                                          | P7-B.3           |
 
 ### A5 Domain events
 
@@ -5073,6 +5279,7 @@ Emitted with `emit_event` in the same transaction as the change (P1.2). The cons
 | `order.served`                                            | `serve_order`                                 | analytics, the rating prompt                                  |
 | `bill.paid` / `tab.settled`                               | the bill payment functions                    | payouts (bills paid in the app), notifications, analytics     |
 | `tab.voided`                                              | `void_tab`                                    | notifications (host), analytics                               |
+| `order_window.closed`                                     | the window cutoff job (P7-B.5)                | notifications (staff: the prep list), analytics               |
 
 ### A6 Glossary
 
