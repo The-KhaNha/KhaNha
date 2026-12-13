@@ -9,6 +9,13 @@ and the section is collapsed to a sentence or two plus links to the docs that no
 while building goes into the owning doc in the same change, never into an "As built" note in the plan. The plans for
 P3 and P8 are collapsed when those phases close.
 
+A plan file is deleted once its phase is fully done: every box ticked and checked against `dev`, nothing built in
+part. In the same change the roadmap's section for the phase gets its **Done** mark and a "Left for later" list of
+what the plan handed to a later phase, the row in the roadmap's "Where each phase stands" table is updated, and every
+link to the file in a doc is pointed at the roadmap or the owning doc. Migrations are immutable, so a migration
+comment may still name a deleted or renamed plan file, and a code comment may until its file is next changed; git
+history has the plan.
+
 | You changed                                                                                         | Update                                                                                                                            |
 | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | an endpoint, request/response shape, error code or server rule                                      | `docs/API.md` (+ `ErrorCode` in `server/src/utils/errors.ts`, DTOs on both sides)                                                 |

@@ -2,9 +2,7 @@
 
 ## Status
 
-Proposed
-
-<!-- Proposed → Accepted (by the user), or Superseded by ADR-NNN. -->
+Accepted (2026-12-14), by the user, after the external review of the staging build.
 
 ## Date
 
