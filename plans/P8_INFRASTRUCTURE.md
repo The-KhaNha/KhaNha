@@ -609,7 +609,9 @@ P8 is closed when production is deployed and healthy, **dark** (no announcement,
 run the user approved, and these have been done on it while it is dark, since there is no AWS staging yet to do them on
 (it is built after PRs 02, 04, 05 and 07):
 
-- [ ] **A rehearsal deploy** of a `dev` commit, start to finish, with the smoke green.
+- [x] **A rehearsal deploy** of a `dev` commit, start to finish, with the smoke green. Ticked on evidence (the user,
+      14 December 2026): 15 production deploys through the same pipeline, every one green with its smoke, from the
+      first (`client-v0.2.3`, 22 November) on; no separate `dev`-commit rehearsal was run.
 - [ ] **The way back**: a rehearsal of a commit whose API cannot start; the host returns to the previous tags, the run
       fails, and afterwards the release parameter still names the previous release. A second rehearsal whose API starts
       but fails the public smoke ends the same way, through the undo step.
@@ -621,7 +623,7 @@ run the user approved, and these have been done on it while it is dark, since th
       (including P3's upload flow, if it has landed), a small PR makes it enforcing. `img-src` allows `blob:` since
       PR 08b's branch (the upload preview; `scripts/ci/csp-sources.test.mjs`); the week is watched on the AWS staging.
 - [ ] **The first month's bill** is where the [budget](#the-budget) said it would be.
-- [ ] `infra/README.md` lets someone rebuild production from an empty account.
+- [x] `infra/README.md` lets someone rebuild production from an empty account.
 
 Launch itself is P9.
 

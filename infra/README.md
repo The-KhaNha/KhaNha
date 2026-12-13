@@ -67,7 +67,7 @@ user before starting", keeps this check open).
 cd infra/terraform/bootstrap
 cp terraform.tfvars.example terraform.tfvars   # untracked; put the alert address in it
 terraform init
-terraform plan                                  # 15 additions: bucket and its settings, OIDC, 3 roles, budget
+terraform plan                                  # the state bucket and its settings, OIDC, the five roles, the alarm topics, the budget
 terraform apply
 terraform output                                # the values for step 2
 ```
@@ -134,6 +134,13 @@ gh secret set SUPABASE_ACCESS_TOKEN --env production   # an access token that ca
 gh secret set SUPABASE_DB_PASSWORD --env production    # the production database password
 ```
 
+Releases are opened and tagged by a GitHub App (release.yml), because a tag pushed with the workflow's own
+`GITHUB_TOKEN` starts no workflow, so `deploy-production.yml` would never run. Create an App with **Contents** and
+**Pull requests** read and write, install it on this repository only, and set two repository secrets:
+`RELEASE_APP_ID` (its client id) and `RELEASE_APP_PRIVATE_KEY` (a private key it generates). Without them, release.yml
+prints the compare link to open the release PR by hand, and each release is deployed by Actions → deploy-production →
+Run workflow with its tag.
+
 ## 3. Plan and apply (every change)
 
 1. A pull request that touches `infra/terraform/**` runs `infra.yml`'s **plan**; the plan is in the run's summary.
@@ -186,8 +193,9 @@ it does nothing.
 - **Its settings** are Parameter Store's `/khanha/production/*`, one variable each, written by `modules/secrets` from
   `envs/production/main.tf`. A changed setting reaches the containers on the next deploy of a new release, or on a
   reload (the secret's paragraph below). Production's
-  `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are empty, so not created, until the production Supabase project
-  exists; then a one-line PR sets them in `envs/production/variables.tf`.
+  `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are the defaults in `envs/production/variables.tf`, and the project's
+  ref is `PRODUCTION_REF` in `server/scripts/db-push.sh` (the deploy migrates and smokes that project): a new Supabase
+  project changes all three in one PR ([DEPLOYMENT.md "Production first-time setup"](../docs/DEPLOYMENT.md#production-first-time-setup)).
 
 ## The edge and the domain
 
@@ -243,8 +251,10 @@ The app then reaches staging with the next green push to `dev`, or Actions → d
 
 ## Changing a secret
 
-The app's one secret per environment, `khanha/production/app` (and `khanha/staging/app`), is a JSON object of keys, today
-`{"SUPABASE_SECRET_KEY": "sb_secret_..."}`. Set it in the console (Secrets Manager → the secret → Retrieve secret
+The app's one secret per environment, `khanha/production/app` (and `khanha/staging/app`), is a JSON object of keys:
+`SUPABASE_SECRET_KEY` (required), `PICKUP_CODE_SECRET` (at least 32 characters), and `VAPID_PUBLIC_KEY`,
+`VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (all three or none; without them push notifications stay off, silently).
+`render-env.sh` copies every key into the API's environment. Set it in the console (Secrets Manager → the secret → Retrieve secret
 value → Edit), never in Terraform or the repository: Terraform creates only the container. Until it has a value, a
 deploy fails at `render-env.sh`. A changed value reaches the containers on the next deploy **of a new release**:
 `deploy-production.yml` stops when the host already runs the tags it is given, so re-running it for the same tag
@@ -261,3 +271,27 @@ media bucket, deploy the last release and smoke-test it at the new CloudFront ho
 domain from the old distribution, point the registrar at the new zone's name servers, and apply `domain_live = true`
 in the new account ([The edge and the domain](#the-edge-and-the-domain), [P8 plan,
 Risks](../plans/P8_INFRASTRUCTURE.md#risks-and-gotchas)).
+
+## Rebuilding from an empty account
+
+When the old account is gone (not moved: [Moving to another account](#moving-to-another-account) covers that), in
+this order:
+
+1. **Bootstrap** in the new account (section 1). A new account may refuse CloudFront until AWS verifies it; if an
+   apply fails with "account must be verified", open a support case and wait.
+2. **Connect GitHub** to its outputs (section 2), the release App included.
+3. **Apply production once from your machine**, with your admin credentials (the block in section 3, then
+   `terraform apply`), and `domain_live = false` in an untracked `terraform.tfvars`. CI cannot do this first apply:
+   `infra.yml` runs only on a change under `infra/terraform/`, its apply waits on the plan of both roots, and
+   staging's plan fails until production's zone exists. With `domain_live = true` the apply would wait on a
+   certificate the new zone cannot yet validate.
+4. **Point the registrar** at the new zone's four name servers (`terraform output name_servers`), wait for the
+   delegation, remove `domain_live` from `terraform.tfvars` (its default is `true`) and apply again.
+5. **The secret and Supabase**: the secret's keys ([Changing a secret](#changing-a-secret)), and, for a new Supabase
+   project, [DEPLOYMENT.md "Production first-time setup"](../docs/DEPLOYMENT.md#production-first-time-setup) (its
+   URL, key and ref land in one PR, before the first release).
+6. **The first release**: Actions → deploy-production → Run workflow with the latest release tag. There is nothing to
+   roll back to yet ([The first production release](../docs/DEPLOYMENT.md#the-first-production-release)).
+7. **Data**: on a new Supabase project, `pnpm run seed --production` and the accounts (first-time setup, steps 4–8).
+   Photos live in the old account's bucket; with no copy of it, owners upload them again.
+8. **Staging** last ([Staging](#staging)): it reads production's zone.
