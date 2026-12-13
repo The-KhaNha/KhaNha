@@ -15,11 +15,11 @@ import {
 } from '../features/manage/storeSettingsRules';
 import { ETA_FIELDS, ETA_KEYS, etaExample } from '../features/manage/etaRules';
 import { useStoreSettings } from '../features/manage/useManage';
-import { ApiError } from '../services/api';
 import { updateStoreSettings } from '../services/manage';
 import type { StoreSettings } from '../types/api';
 import { formatPrepRange } from '../lib/format';
-import { useT } from '../lib/i18n';
+import { errorText } from '../lib/errorText';
+import { tr, useT } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
 
 /** `/manage/:storeSlug/settings`: the store's four limits and its wait time. Not persisted: it is the manager's own data. */
@@ -99,8 +99,8 @@ function SettingsForm({
       onSaved(await updateStoreSettings(storeId, changes));
       setSaved(true);
     } catch (err) {
-      // A 400 carries the API's own bounds ("must be between 1 and 50"): shown as it is.
-      setSaveError(err instanceof ApiError ? t(err.message) : t('Something went wrong.'));
+      // A 400 carries the API's own bounds ("must be between 1 and 50"): kept as it is, drawn through t().
+      setSaveError(errorText(err, tr('Something went wrong.')));
     } finally {
       setSaving(false);
     }
@@ -129,7 +129,7 @@ function SettingsForm({
         </fieldset>
         {saveError && (
           <p role="alert" className="text-sm font-semibold text-brand-700">
-            {saveError}
+            {t(saveError)}
           </p>
         )}
         <div className="flex items-center justify-between gap-3 border-t border-line/70 pt-4">

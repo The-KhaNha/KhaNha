@@ -9,15 +9,15 @@ import { Select } from '../components/Select';
 import { Input } from '../components/Input';
 import { InviteLink } from '../components/InviteLink';
 import { Skeleton } from '../components/Skeleton';
-import { TimeText } from '../components/TimeText';
 import { canManageManagers, canRemoveMember } from '../features/manage/manageRules';
 import { validateEmail } from '../features/auth/validation';
 import { useTeam } from '../features/manage/useManage';
 import { useAuthStore } from '../features/auth/authStore';
+import { formatDayTime } from '../lib/format';
 import { absoluteHref } from '../lib/hosts';
-import { useT } from '../lib/i18n';
+import { errorText } from '../lib/errorText';
+import { tr, useT } from '../lib/i18n';
 import { runtimeEnv } from '../lib/runtimeEnv';
-import { ApiError } from '../services/api';
 import { createInvite, removeMember, revokeInvite } from '../services/manage';
 import type { StoreRole, StoreSummary, User } from '../types/api';
 
@@ -45,7 +45,7 @@ export function ManageTeamTab({
 
   async function invite(event: FormEvent) {
     event.preventDefault();
-    const problem = validateEmail(email, t);
+    const problem = validateEmail(email);
     if (problem) return setFormError(problem);
     setBusy(true);
     setFormError(null);
@@ -58,7 +58,7 @@ export function ManageTeamTab({
       setEmail('');
       reload();
     } catch (err) {
-      setFormError(err instanceof ApiError ? t(err.message) : t('Something went wrong.'));
+      setFormError(errorText(err, tr('Something went wrong.')));
     } finally {
       setBusy(false);
     }
@@ -76,7 +76,7 @@ export function ManageTeamTab({
       if (pending.self) void useAuthStore.getState().hydrate();
     } catch (err) {
       setPending(null);
-      setActionError(err instanceof ApiError ? t(err.message) : t('Something went wrong.'));
+      setActionError(errorText(err, tr('Something went wrong.')));
     } finally {
       setBusy(false);
     }
@@ -94,7 +94,7 @@ export function ManageTeamTab({
             inputMode="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            error={formError ?? undefined}
+            error={formError ? t(formError) : undefined}
           />
           <div>
             <span className="block text-sm font-semibold">{t('Role')}</span>
@@ -125,7 +125,7 @@ export function ManageTeamTab({
 
       {actionError && (
         <p role="alert" className="text-sm font-semibold text-brand-700">
-          {actionError}
+          {t(actionError)}
         </p>
       )}
 
@@ -192,8 +192,8 @@ export function ManageTeamTab({
                     <div className="min-w-0">
                       <p className="wrap-anywhere font-semibold">{i.email}</p>
                       <p className="text-caption text-muted">
-                        {i.role === 'MANAGER' ? t('Manager') : t('Staff')} · {t('expires')}{' '}
-                        <TimeText iso={i.expiresAt} withDay />
+                        {i.role === 'MANAGER' ? t('Manager') : t('Staff')} ·{' '}
+                        {t('expires {when}', { when: formatDayTime(i.expiresAt, undefined, t) })}
                       </p>
                     </div>
                     {(i.role === 'STAFF' || mayManageManagers) && (

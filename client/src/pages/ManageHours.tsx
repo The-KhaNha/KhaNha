@@ -17,7 +17,6 @@ import {
 } from '../features/manage/hoursRules';
 import { canEditHours } from '../features/manage/manageRules';
 import { useResource } from '../lib/useResource';
-import { ApiError } from '../services/api';
 import { fetchManagedHours } from '../services/manageStores';
 import {
   createScheduleException,
@@ -25,11 +24,9 @@ import {
   saveStoreHours,
 } from '../services/stores';
 import type { StoreSummary } from '../types/api';
-import { interpolate, useT, type Translate } from '../lib/i18n';
+import { errorText } from '../lib/errorText';
+import { useT } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
-
-const messageOf = (err: unknown, t: Translate = interpolate) =>
-  err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.');
 
 interface ManageHoursPageProps {
   store: Pick<StoreSummary, 'id' | 'brand'>;
@@ -97,6 +94,7 @@ export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
     reload();
     onChanged();
   };
+  /** The message of a failed write as it came, for the screen to draw with `t()`; null when it went through. */
   const mutate = async (write: () => Promise<unknown>): Promise<string | null> => {
     setBusy(true);
     try {
@@ -104,7 +102,7 @@ export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
       reloadAll();
       return null;
     } catch (err) {
-      return messageOf(err, t);
+      return errorText(err);
     } finally {
       setBusy(false);
     }
@@ -142,7 +140,7 @@ export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
       </div>
       {weekError && (
         <p role="alert" className="mt-3 text-caption font-medium text-brand-700">
-          {weekError}
+          {t(weekError)}
         </p>
       )}
       <Button
@@ -172,7 +170,7 @@ export function ManageHoursPage({ store, onChanged }: ManageHoursPageProps) {
       />
       {removeError && (
         <p role="alert" className="mt-3 text-caption font-medium text-brand-700">
-          {removeError}
+          {t(removeError)}
         </p>
       )}
     </div>

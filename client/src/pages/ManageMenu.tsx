@@ -151,7 +151,7 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
       )}
       {menu.writeError && (
         <p role="alert" className="mt-3 text-caption font-medium text-brand-700">
-          {menu.writeError}
+          {t(menu.writeError)}
         </p>
       )}
 

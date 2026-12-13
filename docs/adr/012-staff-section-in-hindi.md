@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted (2026-12-14), by the user.
 
 <!-- Proposed → Accepted (by the user), or Superseded by ADR-NNN. -->
 
@@ -38,8 +38,10 @@ Option 2, with the language kept on the device (`fp_lang`, chosen with `LangSwit
   marked `tr()` and shown through `t()`; a rules function with a value takes an optional `t`.
 - Only the staff routes provide a language (`LangGate`, and `App.tsx` around the shell's top bar and tabs), so customer pages
   and shared components on them stay English whatever the device saved.
-- The catalog (`i18n/hi.ts`) is its own chunk, fetched when Hindi is first shown. If it cannot load the screen is English
-  and the choice is kept.
+- The catalog (`i18n/hi.ts`) is its own chunk, fetched when Hindi is first shown. A first visit waits for it at most `CATALOG_WAIT_MS`
+  (4 s), then shows English and turns Hindi when it lands; a page once shown is never put back behind the placeholder.
+  If it cannot load the screen is English and the choice is kept, and tapping the saved language tries again; when a retry fails too, `LangSwitch` offers a page reload (a browser may keep a failed import
+  cached).
 - The server's fixed sentences read in Hindi by their exact English text (`i18n/serverMessages.ts`); anything else is
   shown as the server wrote it. A test holds each of them to the server's source.
 - Two tests keep the work honest, because English is the default and nothing else notices: every `t()`/`tr()` text has
@@ -50,8 +52,14 @@ Option 2, with the language kept on the device (`fp_lang`, chosen with `LangSwit
 
 - A new staff text costs one `t()` call and one Hindi line; forgetting either fails the suite.
 - A Hindi-reading person must review the wording; the glossary in the pull request fixes the terms (ऑर्डर, मेन्यू, स्टोर).
-- Plural-sensitive texts need one entry per form; none exist today.
+- Plural-sensitive texts need one entry per form, chosen in the component, never built from a number: `PushSheet` picks
+  `t('1 branch updated.')` or `t('{n} branches updated.', { n })`, and the catalog holds both. A new such text follows it;
+  a text whose value moves the verb or the word order is one key with a placeholder (`'Collect {amount}'`,
+  `'expires {when}'`), so Hindi can reorder it.
 - A reworded server message loses its Hindi until `serverMessages.ts` and `hi.ts` follow; the parity test fails first.
+- A message kept in state (an error, a refused field) is kept untranslated (`errorText`, `tr()`, the server's text) and
+  translated by `t()` where it is drawn, because a switch keeps the page mounted and a stored translation would keep the
+  language it was made in.
 - The profile, login, join and notifications pages are shared with customers and stay English until a later change gives
   them the same treatment.
 - The language switch can add a row to the staff header on a 390px phone (the header wraps there already).

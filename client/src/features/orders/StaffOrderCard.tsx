@@ -17,6 +17,7 @@ import { orderNumberRef, pickupHeadline } from './pickupRules';
 interface StaffOrderCardProps {
   order: Order;
   pending: boolean;
+  /** The last action's failure as the server wrote it; shown through `t()`. */
   error?: string;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
   /** Set where the pickup code is checked (flag `pickup_qr`): a READY order's hand-over opens the check instead. */
@@ -177,7 +178,7 @@ function OrderCard({
               className="mt-3 flex items-start gap-2 rounded-xl bg-brand-50 px-3 py-2 text-caption font-semibold text-brand-700 animate-fade-in"
             >
               <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span className="min-w-0 wrap-anywhere">{error}</span>
+              <span className="min-w-0 wrap-anywhere">{t(error)}</span>
             </p>
           )}
 

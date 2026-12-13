@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom';
 import { Banknote, Camera, UserRound } from 'lucide-react';
 import type { CollectInput, Order } from '../../types/api';
 import { Button } from '../../components/Button';
-import { Price } from '../../components/Price';
+import { formatPrice } from '../../lib/format';
 import { Input } from '../../components/Input';
 import { ApiError } from '../../services/api';
 import { collectOrder, verifyPickup } from '../../services/orders';
 import { cn } from '../../lib/cn';
+import { errorText } from '../../lib/errorText';
 import { tr, useLangAttr, useT } from '../../lib/i18n';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { useFocusTrap } from '../../lib/useFocusTrap';
@@ -105,10 +106,8 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
         lastScan.current = null;
       setError(
         err instanceof ApiError && err.code === 'PICKUP_CODE_INVALID'
-          ? t('No order matches that code. Check it and try again.')
-          : err instanceof ApiError
-            ? t(err.message)
-            : t('Something went wrong.'),
+          ? tr('No order matches that code. Check it and try again.')
+          : errorText(err, tr('Something went wrong.')),
       );
     } finally {
       setBusy(false);
@@ -132,9 +131,9 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
         setMatches(null);
         setChosen(null);
         setTyped('');
-        setError(t('That code is not right for this order. Try again.'));
+        setError(tr('That code is not right for this order. Try again.'));
       } else {
-        setError(err instanceof ApiError ? t(err.message) : t('Something went wrong.'));
+        setError(errorText(err, tr('Something went wrong.')));
       }
     } finally {
       setBusy(false);
@@ -198,9 +197,10 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
               ))}
             </ul>
             {paysAtCounter(target) && (
-              <p className="mt-3 flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-lead font-extrabold text-brand-700">
+              <p className="mt-3 flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-lead font-extrabold tabular-nums text-brand-700">
                 <Banknote className="h-5 w-5 shrink-0" aria-hidden />
-                {t('Collect')} <Price value={target.total} />
+                {/* One key with the amount in it: Hindi puts it before the verb. */}
+                {t('Collect {amount}', { amount: formatPrice(target.total) })}
               </p>
             )}
             {manual && (
@@ -261,7 +261,7 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
               pattern="[0-9]*"
               maxLength={6}
               data-autofocus
-              error={error ?? undefined}
+              error={error ? t(error) : undefined}
               className="[&_input]:h-16 [&_input]:text-center [&_input]:text-title [&_input]:font-extrabold [&_input]:tracking-widest [&_input]:tabular-nums"
             />
             <Button
@@ -279,7 +279,7 @@ export function VerifyPickup({ storeId, order, onClose, onCollected }: VerifyPic
 
         {target && error && (
           <p role="alert" className="mt-3 text-caption font-semibold text-brand-700">
-            {error}
+            {t(error)}
           </p>
         )}
 

@@ -16,6 +16,7 @@ const range = (e: ScheduleException, t: Translate) =>
 interface ExceptionListProps {
   exceptions: ScheduleException[];
   /** Resolves with the server's message when the add was refused, else null. */
+  /** Resolves with the failure message as it came (untranslated), or null when it was added. */
   onAdd: (draft: NewException) => Promise<string | null>;
   onRemove: (id: string) => void;
   busy: boolean;
@@ -149,7 +150,7 @@ export function ExceptionList({ exceptions, onAdd, onRemove, busy }: ExceptionLi
           )}
           {error && (
             <p role="alert" className="text-caption font-medium text-brand-700">
-              {error}
+              {t(error)}
             </p>
           )}
           <div className="flex gap-2">

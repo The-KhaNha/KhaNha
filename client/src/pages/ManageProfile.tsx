@@ -69,7 +69,7 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
       setSaved(true);
       onSaved();
     } catch (err) {
-      const { fields, form } = fieldErrorsOf(err, t);
+      const { fields, form } = fieldErrorsOf(err);
       setErrors(fields);
       setFormError(form);
     } finally {
@@ -84,7 +84,7 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
       value={draft[key]}
       maxLength={max}
       disabled={saving}
-      error={errors[key]}
+      error={errors[key] && t(errors[key])}
       onChange={set(key)}
     />
   );
@@ -101,7 +101,7 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
           value={draft.description}
           maxLength={descriptionMax}
           disabled={saving}
-          error={errors.description}
+          error={errors.description && t(errors.description)}
           onChange={set('description')}
         />
         {!store.isTemplate && (
@@ -118,7 +118,7 @@ export function ManageProfileTab({ store, onSaved }: { store: ManagedStore; onSa
         )}
         {formError && (
           <p role="alert" className="text-sm font-semibold text-brand-700">
-            {formError}
+            {t(formError)}
           </p>
         )}
         <div className="flex items-center justify-between gap-3 border-t border-line/70 pt-4">

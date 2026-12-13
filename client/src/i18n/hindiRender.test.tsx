@@ -326,15 +326,15 @@ describe('what the server says, in Hindi where it is a fixed sentence', () => {
       'Another store already uses that web address. Choose another.',
       { field: 'slug' },
     );
-    expect(fieldErrorsOf(known, result.current).fields.slug).toBe(
-      'किसी और स्टोर का वेब पता यही है। कोई दूसरा चुनें।',
-    );
+    // The rule keeps the server's words; the screen draws them through t().
+    const { slug } = fieldErrorsOf(known).fields;
+    expect(slug).toBe('Another store already uses that web address. Choose another.');
+    expect(result.current(slug ?? '')).toBe('किसी और स्टोर का वेब पता यही है। कोई दूसरा चुनें।');
     const other = new ApiError(400, 'VALIDATION_ERROR', 'maxQuantityPerItem must be at most 50', {
       field: 'maxQuantityPerItem',
     });
-    expect(fieldErrorsOf(other, result.current).fields.maxQuantityPerItem).toBe(
-      'maxQuantityPerItem must be at most 50',
-    );
+    const unknown = fieldErrorsOf(other).fields.maxQuantityPerItem ?? '';
+    expect(result.current(unknown)).toBe('maxQuantityPerItem must be at most 50');
   });
 });
 

@@ -41,6 +41,11 @@ interface LangState {
   asked: number;
   /** How many catalog loads have finished, in success or failure. Not saved: everyone who shows the language reads it. */
   settled: number;
+  /**
+   * Loads that failed in a row since the last one that worked. Not saved. A second failure is the sign that asking
+   * again will not help (a browser keeps a failed import cached): LangSwitch then offers a page reload.
+   */
+  failures: number;
 }
 
 export const useLang = create<LangState>()(
@@ -50,6 +55,7 @@ export const useLang = create<LangState>()(
       setLang: (lang) => set((s) => ({ lang, asked: s.asked + 1 })),
       asked: 0,
       settled: 0,
+      failures: 0,
     }),
     {
       name: LANG_KEY,
@@ -76,17 +82,21 @@ let loading: Promise<boolean> | null = null;
 export function loadCatalog(lang: Lang): Promise<boolean> {
   if (lang === 'en' || hindi) return Promise.resolve(true);
   loading ??= (async () => {
+    let loaded = false;
     try {
       hindi = (await import('../i18n/hi')).default;
-      return true;
+      loaded = true;
     } catch {
       logger.warn('Language catalog failed to load', { lang });
-      return false;
     } finally {
       loading = null;
       // Every screen that shows the language re-renders together, whatever mounted when.
-      useLang.setState((s) => ({ settled: s.settled + 1 }));
+      useLang.setState((s) => ({
+        settled: s.settled + 1,
+        failures: loaded ? 0 : s.failures + 1,
+      }));
     }
+    return loaded;
   })();
   return loading;
 }

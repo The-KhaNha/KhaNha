@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
-import { useT } from '../../lib/i18n';
+import { errorText } from '../../lib/errorText';
 import { dropPersisted, useResource } from '../../lib/useResource';
-import { ApiError } from '../../services/api';
 import {
   archiveMenuItem,
   createMenuItem,
@@ -24,7 +23,6 @@ export function useManageMenu(
   enabled = true,
   onChanged?: () => void,
 ) {
-  const t = useT();
   const { data, isLoading, error, reload, mutate } = useResource(
     () => fetchManagedMenu(store.id),
     // Not persisted: a manager's own list, and a stale copy must never be what they edit.
@@ -39,16 +37,14 @@ export function useManageMenu(
     onChanged?.();
   }, [store.id, store.slug, reload, onChanged]);
 
-  /** Runs a write; on failure `rollback` restores what was shown, the message is kept and the list reloads. */
+  /** Runs a write; on failure `rollback` restores what was shown, the message is kept (untranslated, see `errorText`) and the list reloads. */
   const attempt = async (write: () => Promise<unknown>, rollback?: () => void) => {
     setWriteError(null);
     try {
       await write();
     } catch (err) {
       rollback?.();
-      setWriteError(
-        err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
-      );
+      setWriteError(errorText(err));
     }
     refresh();
   };

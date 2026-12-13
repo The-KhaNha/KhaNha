@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useLang, useT } from '../lib/i18n';
+import { loadCatalog, useLang, useT } from '../lib/i18n';
 import { LangGate } from './LangGate';
 import { LangSwitch } from './LangSwitch';
 
@@ -74,7 +74,10 @@ describe('LangGate', () => {
     expect(note).toHaveValue('abc');
   });
 
-  it('marks the Hindi page lang="hi", and with the chunk already loaded shows no placeholder on a later mount', () => {
+  it('marks the Hindi page lang="hi", and with the chunk already loaded shows no placeholder on a later mount', async () => {
+    // Loaded here, not by an earlier test: this one must pass alone.
+    chunk.release();
+    await loadCatalog('hi');
     useLang.setState({ lang: 'hi' });
     const { container } = render(
       <LangGate>

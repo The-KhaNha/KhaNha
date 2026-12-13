@@ -280,6 +280,14 @@ decision and its alternatives are [ADR-012](adr/012-staff-section-in-hindi.md).
   carries a value (`validateEtaSetting`, `describeMovement`, `formatAgo`) takes an optional last `t` (default
   `interpolate`), so English callers and tests are unchanged. A key is a string literal or a `tr()`-marked value, never
   built at run time (the coverage test says so). Add its Hindi to `i18n/hi.ts` in the same change.
+  A sentence whose value moves the verb or the word order is one key with a placeholder
+  (`t('Collect {amount}', { amount })`), never two pieces side by side, so Hindi can reorder it. A plural is two keys
+  chosen in the component (`PushSheet`).
+- **Messages kept in state.** An error is kept as it came, untranslated: `errorText(err, fallback?)` (`lib/errorText.ts`)
+  gives the server's sentence or the fallback, a message of the app's own is written `tr('…')`, and the screen draws it
+  with `t(message)`. A message translated when it was made would keep its language through a switch, because `LangGate`
+  keeps the page mounted. A message with a value keeps its key and gets the value at the draw (`t(key, { n })`).
+  `coverage.test.ts` refuses a message setter given a `t()` result.
 - **Where it applies.** `LangGate` wraps each staff route (a placeholder on a first visit with Hindi saved, never a flash of
   English; a switch keeps the page mounted). `App.tsx` provides the same language around the top bar, the tabs and the tab
   title on `/staff*` paths (`useEffectiveLang`). Outside them `useT()` is English: `StatusBadge`, `ErrorState`, `TimeText`,
@@ -287,7 +295,9 @@ decision and its alternatives are [ADR-012](adr/012-staff-section-in-hindi.md).
   into `document.body` is outside the page's `lang="hi"` wrapper, so it sets `lang={useLangAttr()}` on its root
   (`Sheet`, `VerifyPickup`, `ItemEditor`, `ModifierGroupEditor`, `PushSheet`).
 - **The chunk.** `i18n/hi.ts` is fetched by `loadCatalog('hi')` the first time Hindi is shown; English never loads it. A
-  failed fetch shows English and keeps the saved choice. Tapping a language again, the saved one included, tries again (`useLang.asked`); one fetch is shared, and every screen that shows the language re-renders when it finishes (`useLang.settled`), so the shell and a page recover together.
+  failed fetch shows English and keeps the saved choice. Tapping a language again, the saved one included, tries again (`useLang.asked`); one fetch is shared, and every screen that shows the language re-renders when it finishes (`useLang.settled`), so the shell and a page recover together. A second failure in a row (`useLang.failures`; a load that works resets it) adds a reload button to `LangSwitch`: some
+  browsers keep a failed import cached, so asking again cannot help, and the saved choice makes the reloaded page ask for
+  Hindi again.
 - **Left as entered or as the server wrote it.** Names (stores, brands, items, choices, people), notes, what staff type for
   customers (the outage message, a special day's label), the customer's own copy in `orderStatus.ts` (`customerTitle`,
   `customerCopy`), prices, times and dates (`en-IN`, Latin digits). A server message that is one of the fixed sentences in

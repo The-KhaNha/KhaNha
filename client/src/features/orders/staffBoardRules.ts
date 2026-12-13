@@ -27,6 +27,7 @@ export function countByFilter(orders: readonly Order[]): Record<StaffFilterKey, 
 
 /** A failed staff action, shown on its order card until the next action on that card or until it goes stale. */
 export interface StaffActionError {
+  /** As the server wrote it (or a `tr()` key): the card draws it with `t()`, so a switch of language reaches it. */
   message: string;
   /** The request never reached the API: the network, not the order, was the problem. */
   unreachable: boolean;

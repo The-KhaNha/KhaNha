@@ -5,6 +5,7 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { tr, useT } from '../../lib/i18n';
 import { useNow } from '../../lib/useNow';
+import { errorText } from '../../lib/errorText';
 import { ApiError } from '../../services/api';
 import { pauseStore, resumeStore } from '../../services/stores';
 import { VALIDATION } from '../config/fallbacks';
@@ -108,10 +109,10 @@ export function PauseControl({
       if (err instanceof ApiError && err.isUnreachable) onRetry?.();
       setError(
         err instanceof ApiError && err.isUnreachable
-          ? t("No connection: we couldn't confirm the change, so the store is being checked again.")
-          : err instanceof ApiError
-            ? t(err.message)
-            : t('Something went wrong.'),
+          ? tr(
+              "No connection: we couldn't confirm the change, so the store is being checked again.",
+            )
+          : errorText(err, tr('Something went wrong.')),
       );
     } finally {
       setPending(false);
@@ -213,7 +214,7 @@ export function PauseControl({
       )}
       {error && (
         <p role="alert" className="text-xs font-semibold text-cancel-700">
-          {error}
+          {t(error)}
         </p>
       )}
     </div>

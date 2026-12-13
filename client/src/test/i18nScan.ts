@@ -74,13 +74,14 @@ const COMPARISONS = new Set<ts.SyntaxKind>([
 
 /** A lowercase identifier (`name`, `addressLine`): what a helper is called with, not what a person reads. */
 const IDENTIFIER = /^[a-z][A-Za-z0-9]*$/;
-/** A setter named for what it holds: `setError('…')`, `setFormError('…')`, `setNotice('…')`. */
-const MESSAGE_SETTER = /^set\w*(Error|Message|Notice)$/;
+/** A setter named for what it holds: `setError('…')`, `setFieldErrors({…})`, `setNotice('…')`. */
+const MESSAGE_SETTER = /^set\w*(Errors?|Message|Notice)$/;
 /** Text kept where a value is made: a capitalised word, or several lower-case words ("not counted"). */
 const WORDS_AS_VALUE = /^(?:[A-Z][a-z]{2,}|[a-z]+(?: [a-z]+)+$)/;
-const WORD = /[A-Za-z]{3,}/;
-const SHORT_WORD = /[A-Za-z]{2,}/;
-const ID_LIKE = /^[A-Z0-9_]+$/;
+/** Two letters is a label: "No", "Go", "OK". One is a symbol (a unit, a multiplication sign). */
+const WORD = /[A-Za-z]{2,}/;
+/** `READY`, `PLACED_AT`: a status or a constant. Two capitals is a label ("OK"), not an id. */
+const ID_LIKE = /^[A-Z0-9_]{3,}$/;
 /** "Enter a whole number": a capitalised word, then more words. Class lists and identifiers start in lower case. */
 const SENTENCE = /^[A-Z][a-z]+[\s,'’]+[A-Za-z]/;
 
@@ -127,6 +128,48 @@ export function translationCalls(source: string): { keys: string[]; problems: st
   };
   visit(sf);
   return { keys, problems };
+}
+
+/**
+ * Every string literal in a source file, decoded (an escaped quote is the quote), as a whole: a message the source
+ * extends ("… Refresh and retry.") is not the shorter sentence, which a substring search would call found.
+ */
+export function stringLiterals(source: string): Set<string> {
+  const out = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (isLiteral(node)) out.add(node.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(source));
+  return out;
+}
+
+/**
+ * Lines where a message setter is handed a `t(...)` result. The state would then hold a sentence already in the
+ * language of that moment, and keep it through a switch; it should hold the untranslated message (`tr()`, the
+ * server's text, `errorText`) and draw it with `t()`. A `tr()` is fine: it returns its argument.
+ */
+export function keptTranslated(source: string): number[] {
+  const sf = parse(source);
+  const lines: number[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      MESSAGE_SETTER.test(node.expression.text)
+    ) {
+      const translates = (inner: ts.Node): boolean =>
+        (ts.isCallExpression(inner) &&
+          ts.isIdentifier(inner.expression) &&
+          inner.expression.text === 't') ||
+        ts.forEachChild(inner, (child) => translates(child) || undefined) === true;
+      if (node.arguments.some(translates))
+        lines.push(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return lines;
 }
 
 export const placeholders = (text: string): string[] =>
@@ -201,7 +244,7 @@ export function rawEnglish(source: string): RawEnglish[] {
       if (COPY_ATTRS.has(name) && node.initializer) flagCopy(node.initializer, WORD);
     } else if (ts.isJsxExpression(node) && node.expression) {
       if (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))
-        flagCopy(node.expression, SHORT_WORD);
+        flagCopy(node.expression, WORD);
     } else if (ts.isPropertyAssignment(node) && isCustomerProp(node)) {
       return;
     } else if (ts.isPropertyAssignment(node)) {
@@ -210,13 +253,13 @@ export function rawEnglish(source: string): RawEnglish[] {
         : ts.isStringLiteral(node.name)
           ? node.name.text
           : '';
-      if (COPY_PROPS.has(name)) flagCopy(node.initializer, SHORT_WORD);
+      if (COPY_PROPS.has(name)) flagCopy(node.initializer, WORD);
     } else if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
       MESSAGE_SETTER.test(node.expression.text)
     ) {
-      for (const arg of node.arguments) flagCopy(arg, SHORT_WORD, true);
+      for (const arg of node.arguments) flagCopy(arg, WORD, true);
     } else if (isLiteral(node)) {
       const own = !ts.isJsxAttribute(node.parent) && !isLookup(node);
       if (

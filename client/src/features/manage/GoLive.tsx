@@ -4,8 +4,8 @@ import { CircleCheck, CircleDashed } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
+import { errorText } from '../../lib/errorText';
 import { tr, useT } from '../../lib/i18n';
-import { ApiError } from '../../services/api';
 import { storeHref } from './manageRules';
 import { publishStore, unpublishStore } from '../../services/manageStores';
 import type { ManagedStore, PublishMissing } from '../../types/api';
@@ -40,9 +40,7 @@ export function GoLive({ store, missing, onChanged }: GoLiveProps) {
     try {
       await write();
     } catch (err) {
-      setError(
-        err instanceof ApiError ? t(err.message) : t('Something went wrong. Please try again.'),
-      );
+      setError(errorText(err));
     } finally {
       // Closed either way: a refusal's message shows on the card, never behind the dialog's overlay.
       setConfirming(false);
@@ -67,7 +65,7 @@ export function GoLive({ store, missing, onChanged }: GoLiveProps) {
         </Button>
         {error && (
           <p role="alert" className="w-full text-caption font-medium text-brand-700">
-            {error}
+            {t(error)}
           </p>
         )}
         {confirming && (
@@ -116,7 +114,7 @@ export function GoLive({ store, missing, onChanged }: GoLiveProps) {
       </ul>
       {error && (
         <p role="alert" className="mt-2 text-caption font-medium text-brand-700">
-          {error}
+          {t(error)}
         </p>
       )}
       <Button

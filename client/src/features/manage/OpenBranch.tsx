@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Input } from '../../components/Input';
-import { useT } from '../../lib/i18n';
+import { tr, useT } from '../../lib/i18n';
 import { VALIDATION } from '../config/fallbacks';
 import { openBranch } from '../../services/manageStores';
 import type { ManagedStore } from '../../types/api';
@@ -23,10 +23,7 @@ export function OpenBranch({ brandId, onOpened, onCancel }: OpenBranchProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const nameError =
-    draft.name.trim().length < nameMin
-      ? t('Use at least {n} characters.', { n: nameMin })
-      : undefined;
+  const nameTooShort = draft.name.trim().length < nameMin;
 
   const set = (key: keyof typeof draft) => (e: { target: { value: string } }) => {
     setDraft((d) => ({ ...d, [key]: e.target.value }));
@@ -36,7 +33,11 @@ export function OpenBranch({ brandId, onOpened, onCancel }: OpenBranchProps) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (nameError || busy) return setErrors((e) => ({ ...e, name: nameError ?? '' }));
+    if (nameTooShort || busy)
+      return setErrors((e) => ({
+        ...e,
+        name: nameTooShort ? tr('Use at least {n} characters.') : '',
+      }));
     setBusy(true);
     try {
       const trim = (v: string) => v.trim() || undefined;
@@ -49,7 +50,7 @@ export function OpenBranch({ brandId, onOpened, onCancel }: OpenBranchProps) {
         }),
       );
     } catch (err) {
-      const { fields, form } = fieldErrorsOf(err, t);
+      const { fields, form } = fieldErrorsOf(err);
       setErrors(fields);
       setFormError(form);
       setBusy(false);
@@ -64,7 +65,7 @@ export function OpenBranch({ brandId, onOpened, onCancel }: OpenBranchProps) {
           value={draft.name}
           maxLength={nameMax}
           autoFocus
-          error={errors.name || undefined}
+          error={errors.name ? t(errors.name, { n: nameMin }) : undefined}
           onChange={set('name')}
         />
         <Input
@@ -73,7 +74,7 @@ export function OpenBranch({ brandId, onOpened, onCancel }: OpenBranchProps) {
           value={draft.slug}
           maxLength={slugMax}
           autoCapitalize="none"
-          error={errors.slug}
+          error={errors.slug && t(errors.slug)}
           onChange={set('slug')}
         />
         <Input
@@ -81,7 +82,7 @@ export function OpenBranch({ brandId, onOpened, onCancel }: OpenBranchProps) {
           hint={t('Optional')}
           value={draft.area}
           maxLength={areaMax}
-          error={errors.area}
+          error={errors.area && t(errors.area)}
           onChange={set('area')}
         />
         <Input
@@ -89,7 +90,7 @@ export function OpenBranch({ brandId, onOpened, onCancel }: OpenBranchProps) {
           hint={t('Optional')}
           value={draft.addressLine}
           maxLength={addressMax}
-          error={errors.addressLine}
+          error={errors.addressLine && t(errors.addressLine)}
           onChange={set('addressLine')}
         />
         <p className="text-caption text-muted">
@@ -99,7 +100,7 @@ export function OpenBranch({ brandId, onOpened, onCancel }: OpenBranchProps) {
         </p>
         {formError && (
           <p role="alert" className="text-sm font-semibold text-brand-700">
-            {formError}
+            {t(formError)}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
