@@ -1,7 +1,8 @@
 // The pure parts of notifications (P6.3): where a push may go, its Topic, the quiet rules, the templates' copy, and how
 // the web-push adapter reads a push service's answer.
-import webpush, { WebPushError } from 'web-push';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type * as WebPush from 'web-push';
+import { WebPushError } from 'web-push';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   isAllowedPushEndpoint,
   pushTopic,
@@ -9,8 +10,15 @@ import {
   templateById,
   templatesFor,
 } from '../../src/domain/notifications';
-import { webPushSender } from '../../src/integrations/push/webpush';
-import { IntegrationError } from '../../src/utils/errors';
+import type { PushSender } from '../../src/integrations/push/port';
+import type { IntegrationError } from '../../src/utils/errors';
+
+// web-push 4 is ESM only: its exports form a module namespace that cannot be spied on, so the send is mocked instead.
+const send = vi.hoisted(() => vi.fn<typeof WebPush.sendNotification>());
+vi.mock('web-push', async (importOriginal) => ({
+  ...(await importOriginal<typeof WebPush>()),
+  sendNotification: send,
+}));
 
 describe('the push-service allowlist', () => {
   it.each([
@@ -97,10 +105,19 @@ describe('templates', () => {
 });
 
 describe('the web-push adapter', () => {
-  const sender = webPushSender({
-    subject: 'mailto:ops@example.com',
-    publicKey: 'public',
-    privateKey: 'private',
+  let sender: PushSender;
+  // Loaded with the adapter: the reloaded adapter throws its own copy of the class.
+  let ReloadedIntegrationError: typeof IntegrationError;
+  beforeAll(async () => {
+    // The setup file has already loaded the real adapter; load it again under this file's mock of web-push.
+    vi.resetModules();
+    const { webPushSender } = await import('../../src/integrations/push/webpush.js');
+    ({ IntegrationError: ReloadedIntegrationError } = await import('../../src/utils/errors.js'));
+    sender = webPushSender({
+      subject: 'mailto:ops@example.com',
+      publicKey: 'public',
+      privateKey: 'private',
+    });
   });
   const target = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'k', auth: 'a' };
   const message = {
@@ -110,18 +127,14 @@ describe('the web-push adapter', () => {
     path: '/orders',
   };
   const answer = (statusCode: number) =>
-    vi
-      .spyOn(webpush, 'sendNotification')
-      .mockRejectedValue(
-        new WebPushError('Received unexpected response code', statusCode, {}, '', target.endpoint),
-      );
+    send.mockRejectedValue(
+      new WebPushError('Received unexpected response code', statusCode, {}, '', target.endpoint),
+    );
 
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => send.mockReset());
 
   it('sends the message with its Topic, the TTL it is given and a timeout', async () => {
-    const send = vi
-      .spyOn(webpush, 'sendNotification')
-      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+    send.mockResolvedValue({ statusCode: 201, body: '', headers: {} });
     expect(await sender.send(target, message, 123)).toBe('sent');
     const [, payload, options] = send.mock.calls[0] ?? [];
     expect(JSON.parse(String(payload))).toEqual(message);
@@ -152,7 +165,7 @@ describe('the web-push adapter', () => {
     async (status, retryable) => {
       answer(status);
       const err = await sender.send(target, message, 600).catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(IntegrationError);
+      expect(err).toBeInstanceOf(ReloadedIntegrationError);
       expect((err as IntegrationError).retryable).toBe(retryable);
       expect(JSON.stringify(err, Object.getOwnPropertyNames(err))).not.toContain(
         'fcm.googleapis.com',
@@ -161,13 +174,12 @@ describe('the web-push adapter', () => {
   );
 
   it('retries a network failure or a timeout', async () => {
-    vi.spyOn(webpush, 'sendNotification').mockRejectedValue(new Error('Socket timeout'));
+    send.mockRejectedValue(new Error('Socket timeout'));
     const err = await sender.send(target, message, 600).catch((e: unknown) => e);
     expect((err as IntegrationError).retryable).toBe(true);
   });
 
   it('never calls an endpoint off the allowlist, even one already stored', async () => {
-    const send = vi.spyOn(webpush, 'sendNotification');
     const err = await sender
       .send({ ...target, endpoint: 'https://10.0.0.5/x' }, message, 600)
       .catch((e: unknown) => e);
