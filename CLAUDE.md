@@ -145,8 +145,9 @@ Naming conventions: `.claude/rules/frontend.md` §12 and `.claude/rules/backend.
 - **Standing permission: deleting a finished branch.** The main agent may delete its own local branch with
   `git branch -D` once nothing on it would be lost: it is not `main`, `dev` or a `feat/P<n>` branch, it is not checked
   out in any worktree (where it may hold uncommitted work), and merging it into `origin/dev` or `origin/main` would
-  change nothing, which is what a squash-merged PR leaves. `.claude/hooks/block-destructive-git.js` checks all three
-  and denies any other `-D`.
+  change nothing. PRs merge with merge commits (`.claude/rules/workflow.md` §21), so `git branch -d` covers a branch
+  merged since; `-D` is for one squash-merged before that, which `-d` refuses. `.claude/hooks/block-destructive-git.js`
+  checks all three and denies any other `-D`.
 - Never commit unless the user asks. Never create tags, and never merge into `main`: only the user merges there. The
   release commit inside the release PR (made by `release.yml`) is the one automated commit (§21).
 
