@@ -94,6 +94,10 @@ is `warn` "Process metrics failed" (`{ err }`).
   message or stack); `error` "Sign-in module failed to load" (`services/api.ts` `loadSupabase`, `{ name }`, once per
   page life after the retried import fails); `debug` "Resource cache unavailable" (`lib/useResource.ts`, once per key when `localStorage` is full or
   blocked).
+- After "Page chunk failed to load" a page-scope boundary reloads the page once by itself (`lib/reloadPage.ts`,
+  [FRONTEND_STRUCTURE.md](FRONTEND_STRUCTURE.md#network-switches)). The reload clears the console, and the failure is never
+  sent to the server ([Client error reports](#client-error-reports)). `public/boot.js` runs before the app and logs nothing by design: its on-screen Try
+  again is its only output.
 
 ## How to log
 

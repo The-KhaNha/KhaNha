@@ -5,6 +5,7 @@ vi.mock('../services/api', () => ({ ApiError: class ApiError extends Error {} })
 
 const { CACHE_PREFIX, clearPersistedCache, dropOldCacheVersions, useResource } =
   await import('./useResource');
+const { ApiError } = await import('../services/api');
 
 const CACHE = `${CACHE_PREFIX}menu`;
 
@@ -301,6 +302,176 @@ describe('useResource races', () => {
     unmount();
     resolve({ n: 1 });
     await advance(100);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A network switch (Wi-Fi to mobile data) cuts every request in flight at once (Chromium: ERR_NETWORK_CHANGED). A
+// first load cut that fast is tried once more before the error shows, and a failed read comes back by itself when the
+// browser is online again (the 2026-12-14 network-switch analysis).
+describe('useResource after a network switch', () => {
+  // The mocked ApiError above sets no fields, so they are assigned here.
+  const failure = (status: number, code: string) =>
+    Object.assign(new ApiError(status, code, 'down'), { status, code });
+  const cutOff = () => failure(0, 'UNREACHABLE');
+  afterEach(() => {
+    delete (document as { hidden?: boolean }).hidden; // restore jsdom's own getter
+    vi.useRealTimers();
+  });
+
+  it('tries a first load cut off at once a second time, without showing an error', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(cutOff())
+      .mockResolvedValueOnce({ ok: true });
+    const { result } = renderHook(() => useResource(fetcher, { key: 'switch' }));
+    await advance(0);
+    expect(result.current).toMatchObject({ isLoading: true, error: null });
+    await advance(1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ data: { ok: true }, error: null, isLoading: false });
+  });
+
+  // Hiding the page clears the poll's timer, and a first load waiting on its retry has no poll to start it again: the
+  // retry must outlive a trip to Settings to switch on mobile data, or the skeleton stays for good (code review,
+  // 2026-12-14).
+  it('still tries again when the page is hidden and shown during the wait', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(cutOff())
+      .mockResolvedValueOnce({ ok: true });
+    const { result } = renderHook(() => useResource(fetcher, { key: 'switch-hidden' }));
+    await advance(0);
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await advance(500);
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await advance(1000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ data: { ok: true }, error: null, isLoading: false });
+  });
+
+  it('shows the error when the second try is cut off too, and tries no third time', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn<() => Promise<{ ok: boolean }>>().mockRejectedValue(cutOff());
+    const { result } = renderHook(() => useResource(fetcher, { key: 'switch-twice' }));
+    await advance(5000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current.error).not.toBeNull();
+  });
+
+  it('shows a slow failure (a timeout) at once: waiting again would double the wait', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn<() => Promise<{ ok: boolean }>>(
+      () => new Promise((_resolve, reject) => setTimeout(() => reject(cutOff()), 3000)),
+    );
+    const { result } = renderHook(() => useResource(fetcher, { key: 'switch-slow' }));
+    await advance(3000);
+    expect(result.current.error).not.toBeNull();
+    await advance(5000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads again by itself when the browser is back online after a failure', async () => {
+    const fetcher = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ok: true });
+    const { result } = renderHook(() => useResource(fetcher, { key: 'online' }));
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(result.current.data).toEqual({ ok: true }));
+    expect(result.current.error).toBeNull();
+  });
+
+  // Only a connection that was cut, status 0, is worth a second try: a server that answered (even a 503) was reached.
+  it.each([
+    { what: 'an unknown error', error: () => failure(0, 'UNKNOWN') },
+    { what: 'a server error', error: () => failure(500, 'INTERNAL') },
+    { what: 'a 503 the server answered', error: () => failure(503, 'UNREACHABLE') },
+  ])('shows $what at once and does not try a second time', async ({ error }) => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(error())
+      .mockResolvedValueOnce({ ok: true });
+    const { result } = renderHook(() => useResource(fetcher, { key: 'switch-other' }));
+    await advance(0);
+    expect(result.current.error).not.toBeNull();
+    await advance(5000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  // The screen already shows data (a saved copy, a poll): a failure then is the existing error path, not a quiet retry.
+  it('does not try a second time when the load already has data', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(cutOff())
+      .mockResolvedValueOnce({ ok: true });
+    const { result } = renderHook(() =>
+      useResource(fetcher, { key: 'switch-data', initialData: { ok: false } }),
+    );
+    await advance(5000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ data: { ok: false } });
+    expect(result.current.error).not.toBeNull();
+  });
+
+  it('drops a retry that is waiting when the screen goes away', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn<() => Promise<{ ok: boolean }>>().mockRejectedValue(cutOff());
+    const { unmount } = renderHook(() => useResource(fetcher, { key: 'switch-gone' }));
+    await advance(0);
+    unmount();
+    await advance(5000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('plans no retry for a request that failed after the screen went away', async () => {
+    vi.useFakeTimers();
+    let reject!: (error: Error) => void;
+    const fetcher = vi.fn(() => new Promise<{ ok: boolean }>((_resolve, r) => (reject = r)));
+    const { unmount } = renderHook(() => useResource(fetcher, { key: 'switch-late' }));
+    unmount();
+    reject(cutOff());
+    await advance(5000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops listening for the browser coming back online when the screen goes away', async () => {
+    const fetcher = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValue(failure(500, 'INTERNAL'));
+    const { result, unmount } = renderHook(() => useResource(fetcher, { key: 'online-gone' }));
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    unmount();
+    window.dispatchEvent(new Event('online'));
+    await flush();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  // Back online loads again only what failed: a refetch of everything on every reconnect would spend people's data, and
+  // a build the server refuses (426) is refused again.
+  it.each([
+    { when: 'nothing failed', fetcher: () => Promise.resolve({ ok: true }) },
+    {
+      when: 'this build is too old (426)',
+      fetcher: () => Promise.reject(failure(426, 'CLIENT_OUTDATED')),
+    },
+  ])('does not load again when the browser is online and $when', async ({ fetcher: load }) => {
+    const fetcher = vi.fn<() => Promise<{ ok: boolean }>>(load);
+    const { result } = renderHook(() => useResource(fetcher, { key: 'online-skip' }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await flush();
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

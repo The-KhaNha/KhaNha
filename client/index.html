@@ -7,6 +7,9 @@
     <meta name="theme-color" content="#16110E" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
     <title>Food Pickup</title>
+    <!-- public/boot.js: reload once or offer Try again if the app's download fails. Must stay ahead of the module script
+         (scripts/ci/check-bundle.mjs). -->
+    <script defer src="/boot.js"></script>
     <meta
       name="description"
       content="Order ahead from your campus café and pick it up without the queue."
@@ -62,6 +65,27 @@
         margin-top: 16px;
         border-radius: 28px;
         background: #f6ede1;
+      }
+      /* public/boot.js: the app's code did not arrive (or is crawling); the frame says so and offers Try again. */
+      .boot-failed .boot-block {
+        display: none;
+      }
+      /* rem, not px: the button below inherits the page's text size, and the message must scale with it (large text
+         setting), as the app's own rem sizes do. */
+      .boot-fail p {
+        margin: 24px 0 16px;
+        font-size: 1rem;
+        line-height: 1.5;
+      }
+      .boot-fail button {
+        min-height: 44px;
+        padding: 8px 20px;
+        border: 0;
+        border-radius: 14px;
+        background: #d13711;
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
       }
       body {
         margin: 0;

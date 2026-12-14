@@ -138,6 +138,10 @@ Naming conventions: `.claude/rules/frontend.md` §12 and `.claude/rules/backend.
   agents share one working tree; one stash wipes everyone's edits. `.claude/hooks/block-destructive-git.js` denies
   the destructive subset; the rest is policy. Read-only git is fine. If you see a subagent run one of these, tell the
   user immediately.
+- **Standing permission: merging `dev` into a feature branch.** When a feature branch an agent is working on needs
+  updating from `dev` or has conflicts with it, the main agent merges `origin/dev` into that branch (and resolves
+  the conflicts, via `merge-conflict-resolver`) without asking. This is the one exception to the `merge` ban above;
+  it covers only `dev` into the agent's own working branch, never `main`, never another branch, never a rebase.
 - Never commit unless the user asks. Never create tags, and never merge into `main`: only the user merges there. The
   release commit inside the release PR (made by `release.yml`) is the one automated commit (§21).
 

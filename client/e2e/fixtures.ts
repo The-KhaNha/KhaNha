@@ -183,11 +183,21 @@ export async function mockApi(page: Page): Promise<void> {
   });
 }
 
+// Chromium's own network log when the host's network changes under it (WSL's mirrored networking re-syncs eth0 every
+// 20-40 s): the browser cancels requests in flight and logs this line itself. No app code can produce it, and the
+// app's recovery from such a cut is e2e/network-switch.spec.ts's job, so it is not an app error here.
+const HOST_NETWORK_CHANGE = 'Failed to load resource: net::ERR_NETWORK_CHANGED';
+
+/** A page's code as the dev server serves it (`/src/pages/Order.tsx`) and as a build does (`/assets/Order-<hash>.js`). */
+export const pageChunk = (name: string) =>
+  new RegExp(`/(src/pages/${name}\\.tsx|assets/${name}-[\\w-]+\\.js)(\\?.*)?$`);
+
 export function watchConsole(page: Page): string[] {
   const problems: string[] = [];
   page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
   page.on('console', (msg) => {
-    if (msg.type() === 'error') problems.push(`console.error: ${msg.text()}`);
+    if (msg.type() === 'error' && msg.text() !== HOST_NETWORK_CHANGE)
+      problems.push(`console.error: ${msg.text()}`);
   });
   return problems;
 }

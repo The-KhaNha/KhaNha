@@ -11,13 +11,14 @@ client/
 ├── index.html              font preconnect + preload (Plus Jakarta Sans, display=swap), first-paint background,
 │                           description and link-preview tags, manifest and Apple icon, a still boot frame in
 │                           #root (the page's shape until the app's first render), a <noscript> message,
-│                           /runtime-env.js as a classic script before the app
+│                           /boot.js (deferred, in <head>) and /runtime-env.js as classic scripts before the app
 ├── vite.config.ts          dev server :VITE_DEV_PORT (5173, strictPort), proxies /api → VITE_API_PROXY_TARGET
 │                           (http://localhost:8000); refuses to start
 │                           or build without VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY for the mode
 │                           (except mode "container")
 ├── vitest.config.ts        unit tests (jsdom), separate from vite.config.ts
 ├── playwright.config.ts    the WebKit smoke (pnpm run e2e:webkit; e2e:chromium where WebKit cannot launch): 360px, every /api call mocked
+├── playwright.preview.config.ts  the same specs against the built app (pnpm run e2e:preview: vite build + vite preview :4173)
 ├── tsconfig.e2e.json       typechecks e2e/ and the Playwright config with Node types (part of pnpm run typecheck)
 ├── e2e/                    no backend; every /api call mocked (fixtures.ts)
 │   ├── fixtures.ts         shared mocks and helpers (mockApi, signIn, seedCart, watchConsole, …)
@@ -34,6 +35,7 @@ client/
 ├── Dockerfile              the web image (build → nginx-unprivileged); DEPLOYMENT.md "Containers"
 ├── nginx/                  default.conf.template, security.conf.template (headers, CSP), runtime-env.sh
 ├── public/runtime-env.js   window.__RUNTIME_ENV__ = {} for dev; the image serves a generated one instead
+├── public/boot.js          before the app: a failed download of its code reloads once, else Try again (network switches)
 ├── public/manifest.webmanifest, icon.svg, icon-192/512.png, icon-maskable-512.png, apple-touch-icon.png
 │                           installable app icons; rendered from icon.svg by scripts/make-icons.mjs
 ├── public/robots.txt       menu and home crawlable; carts, orders, accounts, staff and admin disallowed
@@ -186,6 +188,9 @@ menu's cart sync, a sign-in) threw; with it the store carries on in memory and o
 - `features/notifications/notificationRules.ts` keeps two device-scoped localStorage keys (not stores): `fp_push_dismissed`
   (the ask card's "not now") and `fp_push_subscription` (the id to `DELETE` when push is turned off; dropped on sign-out by
   `forgetDevicePush`).
+- `lib/reloadPage.ts` and `public/boot.js` share one device-scoped sessionStorage key (not a store), `fp_auto_reload`: the
+  time of the last automatic reload after a failed download, so there is at most one per 30 s
+  ([Network switches](#network-switches)). A time, no personal data, so a sign-out leaves it.
 - Every storage key is classified in `lib/storageKeys.test.ts` (public, device, session or user-typed); a new `fp_`
   key fails the suite until it is, and the user-typed ones are proven cleared on sign-out without their page loaded.
 - The cart's `migrate` fills `maxQuantity: null` for carts saved before stock limits existed.
@@ -317,7 +322,7 @@ Public, non-user data survives across visits and paints instantly; user data nev
 ### `useResource({ persist: true })`
 
 `lib/useResource.ts`'s `persist` option writes the last good response to `localStorage` under
-`fp_cache:v4:<key>` (`CACHE_PREFIX = 'fp_cache:v4:'` + the resource's `key`) after every successful fetch. On the
+`fp_cache:v5:<key>` (`CACHE_PREFIX = 'fp_cache:v5:'` + the resource's `key`) after every successful fetch. On the
 next mount or visit with the same `key`, that cached value renders at once — `isLoading` is only true while there is
 nothing at all to show — while a real fetch runs and replaces it in the background
 (stale-while-revalidate). `useMenu()`, `useStores()` (key `stores`), `useStoreByRef()` (`store:<ref>`), `useStoreMenu()` (`menu:<ref>`, the slug in the URL) and `useConfig()` pass `persist: true`; `useOrder`/`useOrders` never do —
@@ -326,12 +331,35 @@ orders are user-specific and must never survive a sign-out on a shared device.
 If a refresh fails while a saved copy is showing, `MenuPage`, `HomePage` and `StoreListPage` keep the saved copy and add a compact
 `ErrorState` ("Showing your saved menu" + Retry) instead of hiding it; checkout re-checks stock and prices anyway.
 
+### Network switches
+
+A phone that moves between Wi-Fi and mobile data cuts every request in flight at once (Chromium reports
+`ERR_NETWORK_CHANGED`). The app recovers without a dead end at each layer (the 2026-12-14 analysis, guarded by
+`e2e/network-switch.spec.ts`, which runs on the dev server and on the built app):
+
+- **The app's own code.** `public/boot.js` runs before it: deferred, in `<head>` ahead of the module script (the build
+  moves that to the end of `<head>`, and deferred and module scripts run in document order; `scripts/ci/check-bundle.mjs`
+  fails a build where it is not). If the module graph fails to download, it reloads once by itself; if that is not allowed (offline, or it already did within 30 s) or does not help, the boot frame says
+  "Food Pickup didn't load" with Try again, and reloads when the browser is online again. A load still on the boot frame
+  after 20 s gets the same offer while it keeps loading.
+- **A lazy page's chunk.** `PageBoundary` (page scope) reloads once by itself, then shows "This page didn't load"
+  (`lib/reloadPage.ts` `reloadToRecover`, the same once-per-30-s record as `boot.js`, `fp_auto_reload`).
+- **Never while leaving.** WebKit cancels a page's downloads the moment a new navigation starts, which looks exactly like
+  a cut download, and `beforeunload` does not reliably come first. Both recoveries wait `RECOVERY_DELAY_MS` (1.5 s, on
+  the loading frame) before reloading, so a page being left is replaced first; reloading at once dragged the person back
+  (the hosts e2e caught it as a goto "interrupted by another navigation"). A `beforeunload` or `pagehide` also stops the
+  app's automatic reload for 30 s after it, not for the tab's life: a "Leave site?" prompt answered with Stay
+  (`useLeaveWarning`) fires `beforeunload` and nothing after it.
+- **A read.** `useResource` tries a first load that failed fast once more, and reloads a failed resource on `online`.
+- **A write.** Pay keeps its idempotency key after a lost answer, so a retry can only return the order it may have placed
+  (see the `useCheckoutDraftStore` row); other writes show their error and are retried by the person.
+
 A render crash clears every persisted copy (`PageBoundary` calls `clearPersistedCache()`), so one malformed 200 that
 was cached cannot crash every later load: Reload starts clean.
 
-Bump `CACHE_PREFIX` (`fp_cache:v4:` → `fp_cache:v5:`, …) whenever a persisted response's shape changes (`lib/cachePrefix.test.ts` fails until you do: it pins `CACHE_PREFIX` to a hash of the persisted types in `types/api.ts`), so old code
+Bump `CACHE_PREFIX` (`fp_cache:v5:` → `fp_cache:v6:`, …) whenever a persisted response's shape changes (`lib/cachePrefix.test.ts` fails until you do: it pins `CACHE_PREFIX` to a hash of the persisted types in `types/api.ts`), so old code
 never hands new code a shape it no longer expects. v2 (P2 PR 01): a store gained `slug`, `brand`, `area` and
-`address`. v3 (P5 PR 04): a store gained `cancellationPolicy`. v4 (P6 PR 1): a store gained `etaMinutes`. On every page load `dropOldCacheVersions()` removes what an older prefix left behind. Reading or writing the cache never throws: private-mode or a full
+`address`. v3 (P5 PR 04): a store gained `cancellationPolicy`. v4 (P6 PR 1): a store gained `etaMinutes`. v5 (P6 PR 3): the config gained `push`. On every page load `dropOldCacheVersions()` removes what an older prefix left behind. Reading or writing the cache never throws: private-mode or a full
 quota just means no head start, not a crash.
 
 ### Photo variants

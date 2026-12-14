@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../lib/logger';
 import { CACHE_PREFIX } from '../lib/useResource';
@@ -10,14 +10,26 @@ vi.mock('../lib/errorReporter', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/errorReporter')>()),
   reportError,
 }));
+// A page chunk that fails reloads once by itself (lib/reloadPage.ts); these fakes decide whether it may.
+const recovery = vi.hoisted(() => ({
+  RECOVERY_DELAY_MS: 1500,
+  mayAutoReload: vi.fn(() => false),
+  reloadToRecover: vi.fn(() => true),
+  reloadPage: vi.fn(),
+}));
+vi.mock('../lib/reloadPage', () => recovery);
 const preventError = (event: ErrorEvent) => event.preventDefault();
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   window.addEventListener('error', preventError);
   reportError.mockClear();
+  recovery.mayAutoReload.mockReset().mockReturnValue(false);
+  recovery.reloadToRecover.mockReset().mockReturnValue(true);
+  recovery.reloadPage.mockReset();
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
   window.removeEventListener('error', preventError);
 });
 
@@ -169,5 +181,123 @@ describe('PageBoundary', () => {
     );
     expect(container).toBeEmptyDOMElement();
     expect(reportError).toHaveBeenCalledExactlyOnceWith(error, 'render');
+  });
+
+  // A network switch cuts a page's chunk mid-download (Chromium: ERR_NETWORK_CHANGED), and Chromium then keeps the
+  // failed import for the page's life: only a reload loads it (the 2026-12-14 network-switch analysis).
+  // It waits first: WebKit cancels a page's downloads when a new navigation starts, which looks like a cut chunk, and a
+  // reload then dragged the person back to the page they were leaving. A page being left is gone before the wait ends.
+  it('reloads once by itself after a short wait when a page chunk fails, showing the loading frame meanwhile', () => {
+    vi.useFakeTimers();
+    recovery.mayAutoReload.mockReturnValue(true);
+    render(
+      <PageBoundary>
+        <Thrower />
+      </PageBoundary>,
+    );
+    expect(screen.queryByText("This page didn't load")).not.toBeInTheDocument();
+    expect(recovery.reloadToRecover).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(recovery.RECOVERY_DELAY_MS);
+    expect(recovery.reloadToRecover).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('does not reload when the page is gone before the wait ends', () => {
+    vi.useFakeTimers();
+    recovery.mayAutoReload.mockReturnValue(true);
+    const { unmount } = render(
+      <PageBoundary>
+        <Thrower />
+      </PageBoundary>,
+    );
+    unmount();
+    vi.advanceTimersByTime(recovery.RECOVERY_DELAY_MS);
+    expect(recovery.reloadToRecover).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('shows the error when it may not reload by itself, and reloads once the device is back online', () => {
+    render(
+      <PageBoundary>
+        <Thrower />
+      </PageBoundary>,
+    );
+    expect(screen.getByText("This page didn't load")).toBeInTheDocument();
+    expect(recovery.reloadToRecover).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('online'));
+    expect(recovery.reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('never reloads by itself for a sheet (the page under it stays as it was) or a render bug', () => {
+    recovery.mayAutoReload.mockReturnValue(true);
+    const { unmount } = render(
+      <PageBoundary scope="sheet">
+        <Thrower />
+      </PageBoundary>,
+    );
+    unmount();
+    function Crash(): never {
+      throw new Error('boom');
+    }
+    render(
+      <PageBoundary>
+        <Crash />
+      </PageBoundary>,
+    );
+    expect(recovery.reloadToRecover).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('online'));
+    expect(recovery.reloadPage).not.toHaveBeenCalled();
+  });
+
+  // Logged once, in componentDidCatch: the recovery timer re-renders the failure (forceUpdate) and must not log it again.
+  it.each([
+    { when: 'it may not reload by itself', may: false, reloads: true },
+    { when: 'it reloads when the wait ends', may: true, reloads: true },
+    { when: 'the wait ends and the reload is refused', may: true, reloads: false },
+  ])('logs a page chunk failure once, with its scope only, when $when', ({ may, reloads }) => {
+    vi.useFakeTimers();
+    const logError = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    recovery.mayAutoReload.mockReturnValue(may);
+    recovery.reloadToRecover.mockReturnValue(reloads);
+    render(
+      <PageBoundary>
+        <Thrower />
+      </PageBoundary>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(recovery.RECOVERY_DELAY_MS);
+    });
+    expect(logError).toHaveBeenCalledExactlyOnceWith('Page chunk failed to load', {
+      scope: 'page',
+    });
+  });
+
+  // The listener is the page's own wait for the device: a page that is gone must not reload whatever replaced it.
+  it('a failed page that is gone no longer reloads when the device is back online', () => {
+    const { unmount } = render(
+      <PageBoundary>
+        <Thrower />
+      </PageBoundary>,
+    );
+    unmount();
+    window.dispatchEvent(new Event('online'));
+    expect(recovery.reloadPage).not.toHaveBeenCalled();
+  });
+
+  // Every waiting page registers the same listener function for the same event, so one removing its own can remove all.
+  it('one failed page going away does not take the online reload from another that still waits', () => {
+    const first = render(
+      <PageBoundary>
+        <Thrower />
+      </PageBoundary>,
+    );
+    render(
+      <PageBoundary>
+        <Thrower />
+      </PageBoundary>,
+    );
+    first.unmount();
+    window.dispatchEvent(new Event('online'));
+    expect(recovery.reloadPage).toHaveBeenCalledTimes(1);
   });
 });
