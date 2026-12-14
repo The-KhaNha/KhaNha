@@ -56,6 +56,9 @@ describe('checkoutDraftStore', () => {
     );
     expect(ensureKey('changed')).toBe(key);
     expect(useCheckoutDraftStore.getState().keyCart).toBe('changed');
+    // An ITEM_UNAVAILABLE refusal: the key stays for the next Pay, no cart is excused (code review, 2026-12-14).
+    useCheckoutDraftStore.getState().releaseCart();
+    expect(useCheckoutDraftStore.getState()).toMatchObject({ idempotencyKey: key, keyCart: null });
     useCheckoutDraftStore.getState().dropKey();
     expect(useCheckoutDraftStore.getState()).toMatchObject({ idempotencyKey: null, keyCart: null });
   });
