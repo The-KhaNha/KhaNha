@@ -175,6 +175,10 @@ it:
 
 - AWS sends one "Subscription Confirmation" email per region (two in all). Open each link; an unconfirmed
   subscription receives nothing. SNS → Subscriptions shows both as **Confirmed** afterwards.
+- Confirm within **three days**: SNS deletes a subscription left unconfirmed, and the topic then has no subscriber,
+  so every alarm in that region emails nobody without any error (the P8 drill found both topics empty, 14 December
+  2026). Check with `aws sns list-subscriptions-by-topic --region <region> --topic-arn <arn>` in both regions; an
+  empty list means re-apply the bootstrap, which re-creates the subscription, and confirm again.
 - Seeing one fire is a Closing P8 step (DEPLOYMENT.md, "Seen firing").
 
 ## The host
