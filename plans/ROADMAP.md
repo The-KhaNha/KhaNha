@@ -188,6 +188,7 @@ Every roadmap item, and the steps that deliver it.
 | R41    | Pre-orders: chosen items ordered until a cutoff, cooked as one batch, collected at a set time; set up by the manager                                                               | [P7-B.5](#p7-b5-pre-orders-order-windows-with-a-set-pickup-time)                                                                                                                                                                                                                                                                             |
 | R42    | Sign-up easy to find: a "Create an account" button beside "Sign in", and a failed sign-in offers sign-up                                                                           | [P7-B.6](#p7-b6-sign-up-that-is-easy-to-find)                                                                                                                                                                                                                                                                                                |
 | R43    | Order policies: cancellation, refunds, no-shows, food that cannot be made, complaints and the grievance officer, researched and decided                                            | [P7-B.7](#p7-b7-order-policies-cancellation-refunds-no-shows-and-complaints)                                                                                                                                                                                                                                                                 |
+| R44    | Orders placed less than a store-set number of minutes apart (default 5) are prepared same item first, then same category, then FIFO                                                | [P7-B.8](#p7-b8-prep-order-group-orders-that-arrive-close-together)                                                                                                                                                                                                                                                                          |
 
 ## Phases and milestones
 
@@ -3731,15 +3732,15 @@ R22 (similarity, popularity, other users' orders) and R28.7 (recommendation upda
 
 ### P7-B Requested changes (added 14 December 2026)
 
-Eight changes the user asked for on 14 December 2026, checked against the code that day; P7-B.3–P7-B.5 were widened
-and P7-B.6 and P7-B.7 added the same day with the user's clarifications. Seven are not built and are planned here as
-**R37**–**R43**. The eighth, payment integration, is **R2** and stays in
+Nine changes the user asked for on 14 December 2026, checked against the code that day; P7-B.3–P7-B.5 were widened
+and P7-B.6–P7-B.8 added the same day with the user's clarifications. Eight are not built and are planned here as
+**R37**–**R44**. The ninth, payment integration, is **R2** and stays in
 [P5](#p5--payments-escrow-and-refunds): PRs 01–06 are merged (the gateway port, the fake gateway, lifecycle v2, the
 ledger), no real provider is wired yet, and the phase is paused. Resuming P5 delivers it, so it is not repeated here.
 
 **Depends on:** shipped work only (P2.4 hours, P3 menu management, P6.1 ETA, P6.3 notifications), so P7-B can run
 before P7.1–P7.7 and does not wait for P5. P7-B.3 also needs P7-B.2 and a WhatsApp provider (decision 7). **Size:** L.
-**Flags:** `announcements`, `order_windows`, `notifications_whatsapp`, `whatsapp_chat`, `whatsapp_ordering`. **Order:** P7-B.1, P7-B.2 and P7-B.6 first (small), P7-B.7's policy page and settings with them (its refunds wait for P5),
+**Flags:** `announcements`, `order_windows`, `notifications_whatsapp`, `whatsapp_chat`, `whatsapp_ordering`. **Order:** P7-B.1, P7-B.2, P7-B.6 and P7-B.8 first (small), P7-B.7's policy page and settings with them (its refunds wait for P5),
 then P7-B.5 and P7-B.4 (the banner's pre-order slide needs P7-B.5), then P7-B.3 in its three slices. Start P7-B.3's Meta business verification and template approval now: like the DLT
 registration in P4, they take the longest. Client copy is written in English and Hindi (P14).
 
@@ -3752,6 +3753,7 @@ registration in P4, they take the longest. Client copy is written in English and
 | P7-B.5 | Pre-orders: order until a cutoff, cook one batch, collect at a set time | not built; a store only stops taking orders `last_order_minutes_before_close` before closing, and each order gets its own ETA (P6.1) |
 | P7-B.6 | Make "Create an account" easy to find                                   | a small footer link under the login form                                                                                             |
 | P7-B.7 | Decide the cancellation, refund, no-show and complaint policies         | P5.7–P5.9 plan them per store; P5.8 allows a 50% fee, which India's E-Commerce Rules restrict; no complaints or grievance officer    |
+| P7-B.8 | Orders placed close together: same item, then same category, then FIFO  | the board is strictly FIFO (`listStoreOrders`, oldest first)                                                                         |
 
 #### P7-B.1 Optional menu category
 
@@ -4264,6 +4266,49 @@ create table public.complaints (
 - Uber Eats order errors: <https://merchants.ubereats.com/us/en/order-errors/>
 - DoorDash, orders never picked up: <https://help.doordash.com/merchants/s/article/What-if-a-Dasher-or-customer-never-picked-up-the-order?language=en_US>
 - Razorpay refunds: <https://razorpay.com/docs/payments/refunds.md>
+
+#### P7-B.8 Prep order: group orders that arrive close together
+
+R44: orders that arrive close together are lined up so the kitchen can cook alike dishes in one batch.
+
+- **Why.** A dish often costs most in its setup: heating the pan, the wok, the fryer. If a cook has just started one
+  fried rice and a second fried-rice order arrives a minute later, they want to see both together and cook them in
+  one go: one setup instead of two, and close to the time of one order instead of double. The same holds, a little
+  less, for different dishes of one category (two kinds of noodles share the wok and most of the prep). The dishes
+  here are examples only: nothing in the rule names an item or a category.
+- **Today.** The board lists active orders oldest first (`listStoreOrders` in
+  `server/src/services/order.service.ts`, `.order('created_at')`), so two orders of the same dish can sit apart with
+  other tickets between them.
+- **Setting.** A store setting `prep_group_minutes` (default 5, bounds 0–30; 0 turns grouping off, plain FIFO),
+  edited on `/manage/:storeSlug/settings` (`settings.edit`) and audited like the other store settings. Each café
+  picks the gap that fits how long its dishes take.
+- **Rule.** It is a pure function in `server/src/domain/prepOrder.ts`. It applies only to `PLACED` orders, so anything
+  already `PREPARING` or `READY` keeps its place. "Same item" means the same `menu_item_id` and "same category" the
+  same menu category, both read from the order's own lines.
+  1. **Groups.** Walk the queue oldest first. A group starts at its oldest order and takes every order placed within
+     `prep_group_minutes` of that first order; the next order starts a new group. Measuring from the group's first
+     order, not from the previous order, bounds the wait: no order is passed over by one placed more than
+     `prep_group_minutes` after it, so a long rush cannot starve the oldest ticket.
+  2. **Inside a group, same item together.** Orders that share an item sit next to each other (both fried rice).
+  3. **Then same category together.** Orders whose items differ but share a category come next to each other (two
+     different noodles).
+  4. **Then FIFO.** Everything else, and every tie, goes oldest first. Concretely, starting from the oldest order,
+     each next order is the oldest remaining one that shares an item with the order before it; if none does, the
+     oldest that shares a category; if none, the oldest.
+  5. **Groups stay in FIFO order** with each other.
+- **What does not change.** Tokens, the customer's ETA and the SLA still count from placement time; the shift is at
+  most `prep_group_minutes`, inside the ETA's buffer (decision 29). Items with no category (P7-B.1) match on items
+  only. P7-B.5's pre-order batches have their own prep list and are not regrouped.
+- **UI.** The board shows the order the server sends and marks each batch it can cook at once: a run of tickets
+  sharing a dish carries a "cook together" label with the dish and the total quantity (for example "Fried rice × 2"),
+  and a same-category run is marked more lightly. Staff still move each order on its own.
+- **Tests.** Property-based (`fast-check`, like `schedule.safe.test.ts`): the output is a permutation of the input;
+  with the setting at 0, or with every gap ≥ the setting, it is exactly FIFO; no order moves behind one placed more
+  than `prep_group_minutes` after it. Example cases use generated items and categories, not real dish names: same
+  item beats same category beats FIFO, and ties go to the older order.
+- **Done when** three orders placed within the gap (item A, item B, item A) show as A, A, B with "A × 2" marked; two
+  different items of one category placed within the gap sit together; the same orders placed further apart than the
+  gap stay FIFO; and a store with the setting at 0 sees no change.
 
 **Tests for P7-B:** each step's own, plus the lifecycle walk (CLAUDE.md §14) for P7-B.2 and P7-B.5, checking each
 change's `domain_events` row.
@@ -5445,6 +5490,7 @@ The ones marked ★ block a phase.
 | 26  | Ordering inside WhatsApp: Meta's catalogue and cart, or the bot's own list messages                                         | P7-B.3               | Meta's catalogue, synced from the menu (a native cart with photos); list messages only if the catalogue's commerce rules refuse a store                                                                                                               |
 | 27  | "Message the café": an inbox on `/staff`, or a link to the café's own WhatsApp number                                       | P7-B.3               | the inbox on `/staff` (no second phone at the counter, replies stay on the platform number); the link to the café's own number until the inbox ships                                                                                                  |
 | 28  | A lawyer confirms the order policies (P7-B.7's questions): rule 4(8), marketplace or inventory entity, the complaint window | P7-B.7, before P5.11 | ask before live payments; until then the rules stand as written, with no fees                                                                                                                                                                         |
+| 29  | Prep order: should the customer's ETA follow the regrouped queue, or keep counting from placement?                          | P7-B.8               | keep counting from placement; the shift is at most `prep_group_minutes`, inside the ETA's buffer                                                                                                                                                      |
 
 ## Appendices
 
@@ -5519,6 +5565,7 @@ are proposals, and the bounds become check constraints. The full registry, with 
 | `last_order_minutes_before_close`                                                            | 15                  | 0–120                     | P2.3   |
 | `staff_can_edit_stock`                                                                       | true                | –                         | P3.5   |
 | `ordering_mode`                                                                              | `ASAP`              | `ASAP`, `WINDOWS`         | P7-B.5 |
+| `prep_group_minutes`                                                                         | 5                   | 0–30 (0 = plain FIFO)     | P7-B.8 |
 | `surplus_shelf_minutes` / `create_surplus_on_no_show` / `max_active_deals`                   | 120 / true / 5      | 15–480 / – / 0–20         | P3.6   |
 | `acceptance_mode` / `acceptance_timeout_seconds`                                             | LIMITED_ITEMS / 300 | – / 60–900                | P5.5   |
 | `restore_stock_on_prep_cancel`                                                               | false               | –                         | P5.2   |
