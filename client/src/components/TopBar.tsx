@@ -45,8 +45,14 @@ export function TopBar({
           : 'border-b border-line/60 bg-bg/90 text-ink backdrop-blur-md',
       )}
     >
-      {/* min-h, not h: at large text the title takes a second line instead of ending in "…". */}
-      {/* Wraps at large text: back, title, language switch and profile no longer share one row, so the controls on the right drop under the title instead of widening the page. */}
+      {/* min-h, not h: at large text the title takes a second line instead of ending in "…". The row wraps: back,
+          title and the right slot (the staff section's language switch and profile, the customer cart) no longer share
+          one row at large text, so the right slot drops under the title instead of widening the page. The title
+          slot's basis is its longest word (basis-[min-content]): the slot drops only when that word cannot fit beside
+          it, rather than the word breaking mid-way ("Mana/ge" at 200% text on a 360px screen; the 2026-12-04 audit).
+          min-w-0, not a min-content floor: alone on its row, a word wider than the row still breaks instead of
+          widening the page. A wider basis drops the slot needlessly, and a taller bar hides the Menu's category bar,
+          which sticks at a fixed top-14. The wordmark has no words, so its floor is 6rem. */}
       <div
         className={cn('mx-auto flex min-h-14 flex-wrap items-center gap-1 px-4 py-1', widthClass)}
       >
@@ -64,7 +70,7 @@ export function TopBar({
             <ChevronLeft className="h-6 w-6" aria-hidden />
           </button>
         )}
-        <div className="min-w-0 flex-1 basis-32">
+        <div className={title ? 'min-w-0 grow basis-[min-content]' : 'min-w-24 flex-1'}>
           {title ? (
             <h1 className="line-clamp-2 text-lead leading-tight font-bold wrap-break-word">
               {t(title)}

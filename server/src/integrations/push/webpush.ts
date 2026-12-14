@@ -1,4 +1,4 @@
-import webpush, { WebPushError } from 'web-push';
+import { sendNotification, WebPushError } from 'web-push';
 import { isAllowedPushEndpoint, pushTopic } from '../../domain/notifications';
 import { IntegrationError } from '../../utils/errors';
 import type { PushSender } from './port';
@@ -26,7 +26,7 @@ export function webPushSender(vapid: VapidDetails): PushSender {
         });
       }
       try {
-        await webpush.sendNotification(
+        await sendNotification(
           { endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } },
           JSON.stringify(message),
           {

@@ -613,11 +613,16 @@ run the user approved, and these have been done on it while it is dark, since th
 - [x] **A rehearsal deploy** of a `dev` commit, start to finish, with the smoke green. Ticked on evidence (the user,
       14 December 2026): 15 production deploys through the same pipeline, every one green with its smoke, from the
       first (`client-v0.2.3`, 22 November) on; no separate `dev`-commit rehearsal was run.
-- [ ] **The way back**: a rehearsal of a commit whose API cannot start; the host returns to the previous tags, the run
+- [x] **The way back**: a rehearsal of a commit whose API cannot start; the host returns to the previous tags, the run
       fails, and afterwards the release parameter still names the previous release. A second rehearsal whose API starts
-      but fails the public smoke ends the same way, through the undo step.
-- [ ] **An alarm seen firing and recovering**: stop the `api` container from a Session Manager shell, receive the
-      email, start it, receive the recovery.
+      but fails the public smoke ends the same way, through the undo step. Done on staging, the user's choice
+      (deploy-staging `rehearse`, 14 December 2026): `api-fails` run 49155858910 and `smoke-fails` run 49156182511,
+      each red with the undo green and `/khanha/staging/release` still `dev-f11f5fd`.
+- [x] **An alarm seen firing and recovering**: stop the `api` container from a Session Manager shell, receive the
+      email, start it, receive the recovery. Done 14 December 2026 on production: `…-cloudfront-5xx` went to ALARM at
+      01:29 IST (with requests sent, since a dark site has none) and back to OK at 01:52, and the user received the
+      recovery email. The ALARM email reached nobody: both alert subscriptions had expired unconfirmed, and were
+      re-created and confirmed during the drill (docs/DEPLOYMENT.md "Alarms and the dashboard").
 - [x] **`TRUST_PROXY_HOPS` measured**: a request from a phone shows that phone's address in the API's rate-limit key,
       and a forged `X-Forwarded-For` does not change it. `docs/DEPLOYMENT.md` records the value and how it was measured.
 - [x] **CSP.** The web image's policy is Report-Only until it has been watched on a hosted app. After a clean week

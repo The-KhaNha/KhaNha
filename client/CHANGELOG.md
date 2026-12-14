@@ -2,6 +2,12 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.8.0 — 2026-12-13
+
+- Staff board and Manage can be switched to Hindi from the staff header, and the choice is remembered on the device.
+- The web app's Content-Security-Policy is enforcing instead of report-only, after staging and production showed no violation.
+- Staff screens: an error already on screen follows a language switch, two sentences read naturally in Hindi, and a reload is offered when the Hindi chunk cannot load.
+
 ## 0.7.1 — 2026-12-04
 
 - A store page shows the pitch's line alone, so View Menu is above the fold on a small phone; the store list starts below the pitch, so its first area heading can be read.

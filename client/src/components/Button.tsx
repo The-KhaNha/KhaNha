@@ -11,6 +11,11 @@ interface StyleProps {
   variant?: ButtonVariant;
   size?: ButtonSize;
   fullWidth?: boolean;
+  /**
+   * An auto-width button whose label may wrap at large text (it grows taller, never wider than its row). For a label
+   * that can meet a 360px screen's edge at 200% text in a row that cannot give it room (owner pages; 2026-12-04 E1).
+   */
+  wrap?: boolean;
 }
 
 const base =
@@ -39,11 +44,12 @@ const sizes: Record<ButtonSize, string> = {
 
 // An auto-width button sizes to its one-line label. A full-width one cannot grow sideways, so at large text its label
 // wraps and the button grows taller instead of the words running past its edges (the e2e smoke checks both at 200%).
+// `wrap` gives an auto-width button that same behaviour, capped at its row's width.
 const heights: Record<ButtonSize, string> = { md: 'h-11', lg: 'h-14' };
-const fullWidthHeights: Record<ButtonSize, string> = { md: 'min-h-11', lg: 'min-h-14' };
+const growHeights: Record<ButtonSize, string> = { md: 'min-h-11', lg: 'min-h-14' };
 
 export function buttonClasses(
-  { variant = 'primary', size = 'md', fullWidth = false }: StyleProps,
+  { variant = 'primary', size = 'md', fullWidth = false, wrap = false }: StyleProps,
   extra?: string,
 ) {
   return cn(
@@ -51,8 +57,10 @@ export function buttonClasses(
     variants[variant],
     sizes[size],
     fullWidth
-      ? cn('w-full py-2 text-center', fullWidthHeights[size])
-      : cn('whitespace-nowrap', heights[size]),
+      ? cn('w-full py-2 text-center', growHeights[size])
+      : wrap
+        ? cn('max-w-full py-2 text-center', growHeights[size])
+        : cn('whitespace-nowrap', heights[size]),
     extra,
   );
 }
@@ -67,6 +75,7 @@ export function Button({
   variant,
   size,
   fullWidth,
+  wrap,
   loading = false,
   iconLeft,
   iconRight,
@@ -82,7 +91,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={buttonClasses({ variant, size, fullWidth }, className)}
+      className={buttonClasses({ variant, size, fullWidth, wrap }, className)}
       disabled={disabled}
       aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
@@ -116,6 +125,7 @@ export function ButtonLink({
   variant,
   size,
   fullWidth,
+  wrap,
   iconLeft,
   iconRight,
   className,
@@ -123,7 +133,7 @@ export function ButtonLink({
   ...rest
 }: ButtonLinkProps) {
   return (
-    <Link className={buttonClasses({ variant, size, fullWidth }, className)} {...rest}>
+    <Link className={buttonClasses({ variant, size, fullWidth, wrap }, className)} {...rest}>
       {iconLeft}
       {children}
       {iconRight}

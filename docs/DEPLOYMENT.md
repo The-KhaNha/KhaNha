@@ -575,6 +575,14 @@ in ap-south-1 and in us-east-1 (CloudFront's and ACM's metrics live there), so t
 untracked `terraform.tfvars` ([infra/README.md](../infra/README.md#alarms)). No data is not a breach, except for
 the queue age: a worker that stops reporting for ten minutes fires it.
 
+**An alarm drill needs traffic.** A stopped API sends no metrics (no data, no breach), so on a quiet or dark site
+only `…-cloudfront-5xx` can see it, and only through requests. While the API is stopped, request
+`https://khanha.in/api/health` every few seconds (each answers 502); CloudFront's metrics arrive a few minutes late,
+so the email comes about 6 to 10 minutes after the stop. Keep requesting after the restart for the recovery. The
+P8 drill (14 December 2026): the API stopped about 01:18 IST, ALARM at 01:29, OK at 01:52 about a quarter of an hour
+after `docker start`. Its ALARM email reached nobody, because both topics had lost their unconfirmed subscriptions
+([infra/README.md "Alarms"](../infra/README.md#alarms)); the recovery, after re-subscribing, did.
+
 | Alarm                  | Fires when                                                                      | Source                                            | First look                                                            |
 | ---------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------- |
 | `…-cloudfront-5xx`     | more than 5% of CloudFront's responses are 5xx over 5 minutes                   | CloudFront (us-east-1): sees the host or API down | the host status alarm; `docker compose ps` in a Session Manager shell |
