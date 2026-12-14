@@ -48,6 +48,15 @@ export function lineKeyOf(menuItemId: string, optionIds: string[]): string {
   return optionIds.length ? `${menuItemId}:${[...optionIds].sort().join(',')}` : menuItemId;
 }
 
+/**
+ * Nothing serves a bundled /images/ photo since P3 PR 12b (it comes back as the app's HTML): null shows the line's
+ * placeholder. Applied to saved carts (migrate) and to every new line, because a retained menu cache can still hold
+ * such a URL until its refresh lands, and a menu load never rewrites a line's photo.
+ */
+function servedImageUrl(url: string | null): string | null {
+  return url?.startsWith('/images/') ? null : url;
+}
+
 /** How many of an item the cart holds in its other lines (stock and the per-item cap are the item's, not a line's). */
 function otherQuantity(lines: CartLine[], line: Pick<CartLine, 'menuItemId' | 'lineKey'>): number {
   return lines.reduce(
@@ -245,7 +254,7 @@ export const useCartStore = create<CartState>()(
               name: item.name,
               unitPrice: options.reduce((sum, o) => sum + o.priceDelta, item.price),
               options,
-              imageUrl: item.imageUrl,
+              imageUrl: servedImageUrl(item.imageUrl),
               quantity: Math.min(limit, Math.max(1, quantity)),
               maxQuantity,
             };
@@ -432,7 +441,7 @@ export const useCartStore = create<CartState>()(
           lineKey: line.lineKey ?? line.menuItemId,
           options: line.options ?? [],
           maxQuantity: line.maxQuantity ?? null,
-          imageUrl: line.imageUrl?.startsWith('/images/') ? null : line.imageUrl,
+          imageUrl: servedImageUrl(line.imageUrl),
         }));
         if (version >= 2 && saved?.storeId)
           return {

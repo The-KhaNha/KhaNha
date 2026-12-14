@@ -10,10 +10,15 @@ import { mediaStore } from '../src/integrations/media';
 import { makeVariants } from '../src/jobs/media';
 import { env } from '../src/utils/env';
 import { supabaseAdmin } from '../src/utils/supabase';
+import { BRANDS } from './seed-data';
 
 /** Where the seed's photos are, from server/ (the scripts run there). */
 const BUNDLED_DIR = resolve(process.cwd(), 'scripts/seed-photos');
 const BUNDLED = /^\/images\/([\w-]+\.jpg)$/;
+/** The photos seed-data.ts names: one of these that cannot be read is a broken install, not a stray row. */
+const SEED_OWNED = new Set(
+  BRANDS.flatMap((b) => b.stores.flatMap((s) => [s.image_url, ...s.menu.map((i) => i.imageUrl)])),
+);
 
 /** Rows of menu_items, order_items and stores that still point at a bundled photo. */
 export async function bundledPhotoRows(): Promise<number> {
@@ -39,14 +44,22 @@ export async function migrateBundledPhotos(log: Logger): Promise<{ photos: numbe
   }
 }
 
-/** One store's bundled photo to its media copy: the rows moved, or null when its file is missing. */
+/**
+ * One store's bundled photo to its media copy: the rows moved, or null when the file of a row the seed does not own is
+ * missing. A seed photo that cannot be read throws, so the seed fails instead of leaving its rows on /images/.
+ */
 async function moveOne(
   ref: { store_id: string; image_url: string },
   log: Logger,
 ): Promise<number | null> {
   const store = mediaStore();
   const name = BUNDLED.exec(ref.image_url)?.[1];
-  const bytes = name ? await readFile(join(BUNDLED_DIR, name)).catch(() => null) : null;
+  const bytes = name
+    ? await readFile(join(BUNDLED_DIR, name)).catch((err: unknown) => {
+        if (SEED_OWNED.has(ref.image_url)) throw err;
+        return null;
+      })
+    : null;
   if (!bytes) {
     log.warn({ storeId: ref.store_id, imageUrl: ref.image_url }, 'Bundled photo not found');
     return null;
@@ -81,8 +94,8 @@ export function requireMediaStore(): void {
 
 /**
  * The seed's photos to the media store. A row the seed does not own (a test's /images/x.jpg) is only warned about; a
- * failed upload throws, and since production's first-time seed will not run twice, the error names the command that
- * finishes the move.
+ * failed upload or an unreadable seed photo throws, and since production's first-time seed will not run twice, the
+ * error names the command that finishes the move.
  */
 export async function seedPhotos(log: Logger): Promise<void> {
   const { photos, rows } = await migrateBundledPhotos(log).catch((err: unknown) => {

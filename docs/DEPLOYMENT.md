@@ -190,15 +190,22 @@ is only warned about. In a container, run it from `/app`
 (`node dist/scripts/seed.js`), where `scripts/seed-photos` is.
 
 **Release order for 12b.** The client that ships it no longer serves `/images/`, so every environment must be
-migrated before it deploys:
+migrated before it deploys. The cover-aware schema comes first: until `20261213194210_bundled_photo_covers.sql` is
+applied, `bundled_photo_refs`, `move_bundled_photo` and `bundled_photo_row_count` ignore store covers, so
+`migrate:media` leaves them and `--check` reports 0 while a cover still points at `/images/`. A deploy applies its
+migrations and replaces the web image in one run, so the photo move cannot sit between the two there.
 
-1. Staging: its menu items and order lines moved on 14 December 2026 (12a's script); the covers move once this
-   migration reaches it. Run
-   `migrate:media` there again, then `--check`.
-2. Production: the user runs `pnpm run migrate:media --production`, then `pnpm run migrate:media --production --check`
-   until it reports 0 rows, **before** the release that ships this change. Until then production still serves
-   `/images/`; the new client cannot.
-3. Then deploy. A new local or staging database is seeded through the same code and needs no step.
+1. Staging: its menu items and order lines moved on 14 December 2026 (12a's script). The push that brings this
+   migration also deploys the new client, so staging's covers show nothing until the user runs `migrate:media` there
+   again, then `--check`.
+2. Production, all by the user, in this order:
+   1. `pnpm run db:push:production` from the release's commit (the cover-aware schema; the release's other migrations
+      go with it, and they only add).
+   2. `pnpm run migrate:media --production`, then `pnpm run migrate:media --production --check` until it reports 0
+      rows.
+   3. Deploy the release. Its migrate step finds nothing new; the host then takes the new web image. Until
+      then production's old web image keeps serving `/images/`.
+3. A new local or staging database is seeded through the same code and needs no step.
 
 ## Schema changes
 
@@ -316,7 +323,7 @@ flowchart TD
   F2 -->|"yes"| HasStore{"a store already exists?"}
   HasStore -->|"yes"| NoOp["Change nothing, edit the live menu in the dashboard"]
   HasStore -->|"no"| ProdSet["Create store + 11 menu items<br/>no accounts, no wipes"]
-  ProdSet --> ProdPhotos["Move the photos to the media store<br/>(fail if a row still points at /images/)"]
+  ProdSet --> ProdPhotos["Move the photos to the media store<br/>(a failed upload or a missing seed photo stops the seed)"]
   ProdPhotos --> ProdMsg["Print how to add staff:<br/>dashboard Add user, then set profiles.role = STAFF in SQL"]
 
   subgraph Demo["Demo reset (local / staging)"]
@@ -327,7 +334,7 @@ flowchart TD
     D3 --> D4["For each test account (STAFF, ADMIN, CUSTOMER): auth.admin create or update<br/>(confirmed; published passwords on local, SEED_*_PASSWORD on staging),<br/>then set profile name, phone, role"]
     D4 --> D5["Delete every other Auth user (profiles cascade)"]
     D5 --> D6["Reset site_settings to defaults (20 / 100)"]
-    D6 --> D6p["Move the photos to the media store<br/>(fail if a row still points at /images/)"]
+    D6 --> D6p["Move the photos to the media store<br/>(a failed upload or a missing seed photo stops the seed)"]
     D6p --> D7["Print summary + account roles (no emails/passwords, see README.md Test accounts)"]
   end
 ```
@@ -341,7 +348,9 @@ flowchart TD
   production has no store. It creates no accounts and wipes nothing.
 - **Photos, both:** the menus name photos in `server/scripts/seed-photos`. Before it changes anything the seed
   stops if `MEDIA_STORAGE=s3` has no `MEDIA_BUCKET`; at the end it moves the photos to the media store as
-  `migrate:media` does and fails if a row still points at `/images/`
+  `migrate:media` does. A failed upload, or a seed photo whose file cannot be read, stops the seed (the error names
+  `pnpm run migrate:media` to finish); a row the seed does not own (a test's `/images/x.jpg`) is only a warning, and
+  `migrate:media --check` is what finds such a row left on `/images/`
   ([above](#moving-the-bundled-photos-to-media)).
 
 ## Local and staging
@@ -526,7 +535,9 @@ with today's steps.
 3. Run deploy-production with the new tag and approve it. Its migrate step pushes every migration, in order (pgmq and
    pg_cron then show under the project's Integrations), before the host deploy.
 4. **(user)** `pnpm run seed --production` for the first store, `pnpm run migrate:media --production`, and the
-   accounts ([Production first-time setup](#production-first-time-setup), steps 4–8).
+   accounts ([Production first-time setup](#production-first-time-setup), steps 4–8). On a database that already has
+   rows on `/images/`, the migration and the photo move come before this release, not after it
+   ([Release order for 12b](#moving-the-bundled-photos-to-media)).
 
 ### Keeping the free project awake
 

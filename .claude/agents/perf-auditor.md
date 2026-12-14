@@ -125,9 +125,10 @@ Demo logins: customer `anishka@example.com / test1234`, staff `staff@campuscafe.
    Also report the store cover: it is the likely LCP element on `/`.
    - Every photo must offer its 400w variant: a menu item through `MenuItem.imageSrcSet`, a store cover, cart line or order
      item through `photoSrcSet` (`lib/photo.ts`; `lib/photo.test.ts` keeps its widths equal to the server's). In the
-     `document.images` dump, a food card, rail card, cart line or order thumbnail (or a phone-width cover) whose
-     `currentSrc` is the `-900.webp` instead of `-400.webp` means a missing or wrong `srcSet` or `sizes` on its
-     `FoodPhoto` or cover `<img>`: HIGH.
+     `document.images` dump, a food card, rail card, cart line, order thumbnail or phone-width cover whose `currentSrc`
+     is the `-900.webp` while its `box[0]` (the width in device pixels) is 400 or less means a missing or wrong
+     `srcSet` or `sizes` on its `FoodPhoto` or cover `<img>`: HIGH. A 900w pick for a box wider than 400 device pixels
+     is correct (the phone-width cover is about 656 at DPR 2): note it, do not flag it.
 3. **Core Web Vitals** at 360×640. Use `browser_resize` first, then `browser_run_code_unsafe` with the observers, the
    throttling, a cold cache, and a real interaction:
    ```js

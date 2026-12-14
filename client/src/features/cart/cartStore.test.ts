@@ -55,6 +55,15 @@ describe('add', () => {
     expect(lines[0]).toMatchObject({ menuItemId: 'item-1', quantity: 1, maxQuantity: null });
   });
 
+  it('a new line drops a bundled /images/ photo from a saved legacy menu and keeps a media URL (P3 PR 12b)', () => {
+    // A retained menu cache can still name /images/…: nothing serves it, so the line shows its placeholder, also after a reload.
+    const media = '/media/stores/s1/variants/0123456789abcdef-900.webp';
+    useCartStore.getState().add(menuItem({ imageUrl: '/images/cold-coffee.jpg' }), 1, cafe);
+    useCartStore.getState().add(menuItem({ id: 'item-2', imageUrl: media }), 1, cafe);
+    expect(selectLines(useCartStore.getState()).map((l) => l.imageUrl)).toEqual([null, media]);
+    expect(localStorage.getItem('fp_cart')).not.toContain('/images/');
+  });
+
   it('tops up an existing line by the given quantity', () => {
     const item = menuItem();
     useCartStore.getState().add(item, 2, cafe);

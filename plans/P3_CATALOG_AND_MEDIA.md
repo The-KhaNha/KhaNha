@@ -665,9 +665,16 @@ thumbnails, `optimize-images.py`, `client/public/images/` and nginx's `/images/`
 became a parity check of `VARIANT_WIDTHS` against the server's `MEDIA_VARIANTS.widths`. The seed, demo and
 `seed --production` alike, moves its photos to the media store and **fails instead of warning**: `requireMediaStore()`
 stops it before anything is wiped when `MEDIA_STORAGE=s3` has no `MEDIA_BUCKET`, and a failed upload in `seedPhotos()`
-throws with the command that finishes the move (`migrate:media`); a row the seed does not own is only warned about. Release order: staging is migrated (menu items and order lines were done on 14 December
-2026; its covers move when this migration reaches it), and the user runs `migrate:media --production`, then `--check`
-(zero), before the release that ships this client.
+throws with the command that finishes the move (`migrate:media`); a row the seed does not own is only warned about.
+
+Release order: the cover migration comes before the move, in every environment. Until it is applied, 12a's
+`bundled_photo_refs` and `bundled_photo_row_count` ignore stores, so `migrate:media` would move no cover and `--check`
+would still report zero while the covers stay on `/images/`. Staging is migrated (menu items and order lines were done on
+14 December 2026); its covers move when this migration reaches it, by `migrate:media` there again, then `--check`.
+Production's release pipeline applies migrations only together with the client, too late for the move, so the user
+applies the migration to production first (`db:push:production`, which sends every pending file; they only add), then
+runs `migrate:media --production`, then `--check` (zero), and only then releases the client. The pipeline then finds the
+migration already applied and pushes nothing new.
 
 ### PR 13 — Modifiers: schema, pricing, orders (P3.2)
 
