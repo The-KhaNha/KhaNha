@@ -81,7 +81,7 @@ brand's template and from then on is its own entity: it can change anything.
 - [Roles and permissions (target)][roles-and-permissions-target]
 - [P2 plan][p2-plan], [P3 plan][p3-plan]
 
-[p2-plan]: ../../plans/P2_MULTI_STORE.md
+[p2-plan]: ../../plans/ROADMAP.md#p2--multi-store-and-multi-branch
 [p3-plan]: ../../plans/P3_CATALOG_AND_MEDIA.md
 [p2--multi-store-and-multi-branch]: ../../plans/ROADMAP.md#p2--multi-store-and-multi-branch
 [design-hld]: ../../plans/ROADMAP.md#design-hld

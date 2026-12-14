@@ -92,6 +92,19 @@ Other variables read outside `env.ts`:
 | `SUPABASE_DB_PASSWORD`                                    | Supabase CLI in `db-push.sh`                              | the hosted database password, instead of the interactive prompt                                                                                                                           |
 | `TEST_TARGET`, `ALLOW_STAGING_TESTS`, `TEST_STAGING_HOST` | `server/test/setup/target.ts`, `server/vitest.config.mts` | which project a test run may touch; on `TEST_TARGET=staging`, `TEST_STAGING_HOST` must be set and match `SUPABASE_URL`'s host (see [TESTING.md](TESTING.md#the-test-target-guard-server)) |
 
+### TRUST_PROXY_HOPS on AWS
+
+Staging and production set **2** (`infra/terraform/envs/*/main.tf`): a request passes CloudFront, which appends the
+client's address to `X-Forwarded-For`, then the web container's nginx, which appends CloudFront's. Express trusts
+those two hops from the right, so `req.ip`, the rate limits' `ip:` key, is the client's own address; 1 would give
+CloudFront's (one key shared by everyone) and 3 whatever the client forged.
+
+Measured on 14 December 2026, on both: a request carrying a forged `X-Forwarded-For: 1.2.3.4` reached nginx as
+`"1.2.3.4, <the client's real address>"` from a CloudFront peer (the `web` log group), and on staging the flood
+limiter's `RateLimit: remaining=` kept counting down one key through plain and forged requests alike. Re-measure
+after any change in front of the API (a load balancer, a second proxy): send a forged header to
+`/api/config?xff-probe=1` and read that line in `/khanha/<env>/web`.
+
 ### Web Push keys
 
 Push needs one VAPID key pair per environment (P6.3). Generate it once, on your machine:
@@ -391,7 +404,10 @@ Run by the user, once.
    password; local Supabase has it off already (`enable_signup = false`). The `handle_new_user` trigger bounds the
    profile either way ([SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)), but the setting is what keeps
    unchecked accounts out.
-7. Recommended in the dashboard (Authentication → Sessions): set the same idle-session limit as local
+7. Required in the dashboard (Authentication → URL Configuration): Site URL `https://khanha.in`, and
+   `https://<host>/**` as a redirect URL for `khanha.in`, `staff.khanha.in` and `admin.khanha.in`. The app passes no
+   `redirectTo`, so every link Supabase emails (confirmation, password reset) goes to the Site URL.
+8. Recommended in the dashboard (Authentication → Sessions): set the same idle-session limit as local
    (see [Hosted session timeout](#hosted-session-timeout) below).
 
 ```mermaid
@@ -497,7 +513,7 @@ with today's steps.
 3. Run deploy-production with the new tag and approve it. Its migrate step pushes every migration, in order (pgmq and
    pg_cron then show under the project's Integrations), before the host deploy.
 4. **(user)** `pnpm run seed --production` for the first store, `pnpm run migrate:media --production`, and the
-   accounts ([Production first-time setup](#production-first-time-setup), steps 4–7).
+   accounts ([Production first-time setup](#production-first-time-setup), steps 4–8).
 
 ### Keeping the free project awake
 
@@ -519,6 +535,22 @@ While the repository variable `PRODUCTION_DARK` is `true` (before launch), deplo
 branch on `dev`: the same flow and approval, images tagged with `dev`'s package versions and that commit. It
 migrates too, since its code needs its schema; a migration is immutable once merged into `dev`, so the release that
 later carries it finds it applied. Any other commit not on `main` is refused. The launch checklist (P9.5) sets `PRODUCTION_DARK` to `false` for good.
+
+### Rehearsing the way back
+
+On staging, which runs the same host scripts and undo as production (the user, 14 December 2026: P8's "The way back"
+is rehearsed there, not on production). Actions → deploy-staging → Run workflow on `dev`, with `rehearse`:
+
+- `api-fails`: the candidate's server image is this commit's with an entrypoint that exits at once, under its own tag
+  (`rehearse-<run id>-api-fails`). The host never becomes ready and returns to the recorded release by itself; the run
+  fails and "Put the last release back" runs the undo.
+- `smoke-fails`: the real candidate, with a public smoke that waits for a commit no build reports; it runs out of time
+  and the undo follows.
+
+Either run ends red by design. Its last step, "The rehearsal's result", checks that `/khanha/staging/release` still
+names the release from before the run, and the summary says so. A rehearsal never records a release, a push never
+rehearses (`scripts/ci/workflows.test.mjs`), and it needs a recorded release to go back to. Afterwards
+`https://staging.khanha.in/api/health` reports the recorded release's commit again.
 
 ### Alarms and the dashboard
 
@@ -614,16 +646,16 @@ docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) clie
 
 ### Web image runtime environment
 
-| Variable                                    | Required | Purpose                                                                                                                                                                                      |
-| ------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `API_UPSTREAM`                              | yes      | where `/api/` is proxied, e.g. `http://api:8000`; **no trailing slash** (nginx would strip `/api`)                                                                                           |
-| `SUPABASE_URL`                              | yes      | the project the browser signs in to (browser-side URL); also the CSP's `connect-src`                                                                                                         |
-| `SUPABASE_PUBLISHABLE_KEY`                  | yes      | that project's publishable key                                                                                                                                                               |
-| `MEDIA_UPSTREAM`                            | yes      | where `/media/` is proxied with its path kept: the API (local storage) or the bucket server, e.g. `http://media:9000` for the bucket named `media`; on AWS CloudFront answers `/media` first |
-| `MEDIA_UPLOAD_ORIGIN`                       | no       | the bucket origin the browser posts uploads to; added to the CSP's `connect-src` (`img-src` stays `'self' data: blob:`)                                                                      |
-| `LOG_LEVEL`                                 | no       | the browser console level (as `VITE_LOG_LEVEL`)                                                                                                                                              |
-| `REQUEST_TIMEOUT_MS`                        | no       | the client's request timeout (default 15000)                                                                                                                                                 |
-| `CUSTOMER_HOST`, `STAFF_HOST`, `ADMIN_HOST` | no       | the three hosts (as `VITE_CUSTOMER_HOST` …); production's come from Parameter Store, set by Terraform                                                                                        |
+| Variable                                    | Required | Purpose                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_UPSTREAM`                              | yes      | where `/api/` is proxied, e.g. `http://api:8000`; **no trailing slash** (nginx would strip `/api`)                                                                                                                                                                                                                                        |
+| `SUPABASE_URL`                              | yes      | the project the browser signs in to (browser-side URL); also the CSP's `connect-src`                                                                                                                                                                                                                                                      |
+| `SUPABASE_PUBLISHABLE_KEY`                  | yes      | that project's publishable key                                                                                                                                                                                                                                                                                                            |
+| `MEDIA_UPSTREAM`                            | yes      | where `/media/` is proxied with its path kept: the API (local storage) or the bucket server, e.g. `http://media:9000` for the bucket named `media`; on AWS CloudFront answers `/media` first                                                                                                                                              |
+| `MEDIA_UPLOAD_ORIGIN`                       | no       | the bucket origin the browser posts uploads to; added to the CSP's `connect-src` (`img-src` stays `'self' data: blob:`); `build.sh`/`run.sh` pass the API env file's value (else its `MEDIA_S3_ENDPOINT` origin), and a direct `docker compose up` with uploads to RustFS or a bucket needs it exported, or the enforcing CSP blocks them |
+| `LOG_LEVEL`                                 | no       | the browser console level (as `VITE_LOG_LEVEL`)                                                                                                                                                                                                                                                                                           |
+| `REQUEST_TIMEOUT_MS`                        | no       | the client's request timeout (default 15000)                                                                                                                                                                                                                                                                                              |
+| `CUSTOMER_HOST`, `STAFF_HOST`, `ADMIN_HOST` | no       | the three hosts (as `VITE_CUSTOMER_HOST` …); production's come from Parameter Store, set by Terraform                                                                                                                                                                                                                                     |
 
 `runtime-env.sh` refuses to start when a required value is empty or any value contains a quote, backslash or `<`. It
 writes `window.__RUNTIME_ENV__ = {…}` to `/tmp/runtime-env/runtime-env.js` (uid 101 cannot write the html
@@ -662,11 +694,14 @@ user step in the dashboard; [plan](../plans/P8_INFRASTRUCTURE.md#user-steps-cann
 Every location also sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy:
 strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self)`, `Strict-Transport-Security: max-age=86400`
 (one day, so a wrong TLS setup is recoverable; raise it to a year once TLS has fronted staging for a while; browsers
-ignore it over plain http) and, in P0, **`Content-Security-Policy-Report-Only`**: `default-src 'self';
+ignore it over plain http) and an enforcing **`Content-Security-Policy`**: `default-src 'self';
 script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;
 img-src 'self' data: blob:; connect-src 'self' ${SUPABASE_URL} ${MEDIA_UPLOAD_ORIGIN}; frame-ancestors 'none'; base-uri 'self'`. The snippet is
-included in each location because an `add_header` inside a location drops every inherited one. Moving the CSP to
-enforcing is a user decision, once staging shows no reports. The image build pre-compresses the built JS, CSS, HTML, SVG and JSON at gzip level 9 (`gzip_static on` serves the
+included in each location because an `add_header` inside a location drops every inherited one. The policy was Report-Only
+until P8 closed; it became enforcing after a sweep of every public page on all three hosts of staging and production found
+no violation and the hosted `connect-src` matched the Supabase project and the bucket's regional endpoint (14 December 2026).
+The staging browser smoke (`client/e2e-staging/order.spec.ts`) fails on any violation, and `scripts/ci/image-smoke.sh` on a
+Report-Only header. A new host the client loads from goes into the template in the same PR (`scripts/ci/csp-sources.test.mjs`). The image build pre-compresses the built JS, CSS, HTML, SVG and JSON at gzip level 9 (`gzip_static on` serves the
 `.gz` twins); everything else, such as the API's JSON, is compressed on the fly at level 6.
 `/manifest.webmanifest` is served as `application/manifest+json` (nginx's MIME table would say octet-stream;
 the `images` CI job checks it). Request bodies are capped at 100 kB (`client_max_body_size`, the API's own limit) with the API's JSON 413 envelope,

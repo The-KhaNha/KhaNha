@@ -1,18 +1,19 @@
+import { errorText } from '../../lib/errorText';
 import { ApiError } from '../../services/api';
 import type { StoreProfileInput } from '../../services/manageStores';
 import type { ManagedStore } from '../../types/api';
 
-/** The API's refusal as field errors (`details.field`), or one message for the form. */
+/**
+ * The API's refusal as field errors (`details.field`), or one message for the form. Untranslated, as the server wrote
+ * it: the screen draws each with `t()`, so a switch of language reaches an error already on it (`errorText`).
+ */
 export function fieldErrorsOf(err: unknown): {
   fields: Record<string, string>;
   form: string | null;
 } {
   if (err instanceof ApiError && err.details?.field)
     return { fields: { [err.details.field]: err.message }, form: null };
-  return {
-    fields: {},
-    form: err instanceof ApiError ? err.message : 'Something went wrong. Please try again.',
-  };
+  return { fields: {}, form: errorText(err) };
 }
 
 export const toProfileDraft = (s: ManagedStore) => ({

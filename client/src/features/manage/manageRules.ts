@@ -1,3 +1,4 @@
+import { tr } from '../../lib/i18n';
 import type { MyBrand, StoreRole, StoreStatus, StoreSummary, User } from '../../types/api';
 
 /**
@@ -22,12 +23,12 @@ export const canEditHours = (user: User, store: Pick<StoreSummary, 'id' | 'brand
   user.memberships.some((m) => m.storeId === store.id && m.role === 'MANAGER');
 
 export const MANAGE_TABS = [
-  { path: 'menu', label: 'Menu' },
-  { path: 'stock', label: 'Stock' },
-  { path: 'profile', label: 'Profile' },
-  { path: 'hours', label: 'Hours' },
-  { path: 'settings', label: 'Settings' },
-  { path: 'team', label: 'Team' },
+  { path: 'menu', label: tr('Menu') },
+  { path: 'stock', label: tr('Stock') },
+  { path: 'profile', label: tr('Profile') },
+  { path: 'hours', label: tr('Hours') },
+  { path: 'settings', label: tr('Settings') },
+  { path: 'team', label: tr('Team') },
 ] as const;
 
 /**
@@ -102,10 +103,10 @@ export function shellTabs(
 }
 
 const STATUS_NOTE: Record<StoreStatus, string | null> = {
-  DRAFT: 'Draft: not public yet',
+  DRAFT: tr('Draft: not public yet'),
   ACTIVE: null,
-  SUSPENDED: 'Suspended',
-  ARCHIVED: 'Closed',
+  SUSPENDED: tr('Suspended'),
+  ARCHIVED: tr('Closed'),
 };
 
 /**
@@ -131,7 +132,7 @@ export function pickerEntries(
         ...pick(brand.template),
         ...of,
         name: brand.name,
-        note: 'Brand template',
+        note: tr('Brand template'),
         isTemplate: true,
       });
     for (const store of brand.stores)
@@ -142,7 +143,7 @@ export function pickerEntries(
       id: m.storeId,
       slug: m.storeSlug,
       name: m.storeName,
-      note: m.role === 'MANAGER' ? 'Manager' : 'Staff',
+      note: m.role === 'MANAGER' ? tr('Manager') : tr('Staff'),
       group: null,
       brandId: null,
       isTemplate: false,

@@ -197,7 +197,8 @@ $4.10 and leaves the total near $15; AWS also lists `t4g.small` as free for 750 
 | 08  | Logs, metrics, alarms                           | P8.7       | 07                 | 16 / 600             | $0 to $1                   |
 
 Why this order: PRs 00–03 and 06 cost nothing by the hour and can be done any time after
-[P1.8](P1_8_PNPM.md). **PR 04 is the day the bill starts**, so it waits for the user's word (D11). From there the
+[P1.8](ROADMAP.md#p18-tooling-pnpm-after-the-phase-merges). **PR 04 is the day the bill starts**, so it waits for
+the user's word (D11). From there the
 host comes before the edge, because CloudFront needs its origin; the deploy workflow comes when there is somewhere
 to deploy to; and observability lands on a running, dark production, where its alarms can be seen firing once.
 
@@ -609,19 +610,21 @@ P8 is closed when production is deployed and healthy, **dark** (no announcement,
 run the user approved, and these have been done on it while it is dark, since there is no AWS staging yet to do them on
 (it is built after PRs 02, 04, 05 and 07):
 
-- [ ] **A rehearsal deploy** of a `dev` commit, start to finish, with the smoke green.
+- [x] **A rehearsal deploy** of a `dev` commit, start to finish, with the smoke green. Ticked on evidence (the user,
+      14 December 2026): 15 production deploys through the same pipeline, every one green with its smoke, from the
+      first (`client-v0.2.3`, 22 November) on; no separate `dev`-commit rehearsal was run.
 - [ ] **The way back**: a rehearsal of a commit whose API cannot start; the host returns to the previous tags, the run
       fails, and afterwards the release parameter still names the previous release. A second rehearsal whose API starts
       but fails the public smoke ends the same way, through the undo step.
 - [ ] **An alarm seen firing and recovering**: stop the `api` container from a Session Manager shell, receive the
       email, start it, receive the recovery.
-- [ ] **`TRUST_PROXY_HOPS` measured**: a request from a phone shows that phone's address in the API's rate-limit key,
+- [x] **`TRUST_PROXY_HOPS` measured**: a request from a phone shows that phone's address in the API's rate-limit key,
       and a forged `X-Forwarded-For` does not change it. `docs/DEPLOYMENT.md` records the value and how it was measured.
-- [ ] **CSP.** The web image's policy is Report-Only until it has been watched on a hosted app. After a clean week
+- [x] **CSP.** The web image's policy is Report-Only until it has been watched on a hosted app. After a clean week
       (including P3's upload flow, if it has landed), a small PR makes it enforcing. `img-src` allows `blob:` since
       PR 08b's branch (the upload preview; `scripts/ci/csp-sources.test.mjs`); the week is watched on the AWS staging.
 - [ ] **The first month's bill** is where the [budget](#the-budget) said it would be.
-- [ ] `infra/README.md` lets someone rebuild production from an empty account.
+- [x] `infra/README.md` lets someone rebuild production from an empty account.
 
 Launch itself is P9.
 

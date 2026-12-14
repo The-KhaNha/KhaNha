@@ -14,4 +14,14 @@ describe('StaffHeader', () => {
     expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/profile');
     expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument();
   });
+
+  // The board has no top bar, so the header is where staff pick the language.
+  it('carries the language switch', () => {
+    render(
+      <MemoryRouter>
+        <StaffHeader updatedAt={null} offline={false} onLogout={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('group', { name: 'Language / भाषा' })).toBeInTheDocument();
+  });
 });

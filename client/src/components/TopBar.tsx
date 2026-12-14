@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { useT } from '../lib/i18n';
 import { Wordmark } from './Wordmark';
 import { APP_TITLE } from '../config/app';
 
@@ -26,6 +27,7 @@ export function TopBar({
   right,
   widthClass = 'max-w-md md:max-w-lg',
 }: TopBarProps) {
+  const t = useT();
   const brand = tone === 'brand';
   const navigate = useNavigate();
   // History when this tab has some (the page the person came from, a deep link included), else the route's parent.
@@ -44,12 +46,15 @@ export function TopBar({
       )}
     >
       {/* min-h, not h: at large text the title takes a second line instead of ending in "…". */}
-      <div className={cn('mx-auto flex min-h-14 items-center gap-1 px-4 py-1', widthClass)}>
+      {/* Wraps at large text: back, title, language switch and profile no longer share one row, so the controls on the right drop under the title instead of widening the page. */}
+      <div
+        className={cn('mx-auto flex min-h-14 flex-wrap items-center gap-1 px-4 py-1', widthClass)}
+      >
         {backTo && (
           <button
             type="button"
             onClick={goBack}
-            aria-label="Back"
+            aria-label={t('Back')}
             className={cn(
               '-ml-2 grid h-11 w-11 place-items-center rounded-full transition-[background-color,translate,scale] duration-150 active:scale-95',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
@@ -59,22 +64,22 @@ export function TopBar({
             <ChevronLeft className="h-6 w-6" aria-hidden />
           </button>
         )}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-32">
           {title ? (
             <h1 className="line-clamp-2 text-lead leading-tight font-bold wrap-break-word">
-              {title}
+              {t(title)}
             </h1>
           ) : (
             <Link
               to="/"
               className="inline-flex min-h-11 max-w-full items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-              aria-label={`${APP_TITLE} home`}
+              aria-label={t('{app} home', { app: APP_TITLE })}
             >
               <Wordmark tone={brand ? 'inverse' : 'default'} />
             </Link>
           )}
         </div>
-        {right && <div className="flex items-center gap-2">{right}</div>}
+        {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>
     </header>
   );

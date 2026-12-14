@@ -40,6 +40,8 @@ vi.mock('./lib/supabase', () => ({
 }));
 
 const { default: App } = await import('./App');
+const { useAuthStore } = await import('./features/auth/authStore');
+const { useLang } = await import('./lib/i18n');
 const { getShellConfig } = await import('./appShell');
 
 function go(path: string) {
@@ -142,6 +144,125 @@ describe('shell by route', () => {
     // The staff pages carry the staff tabs (BottomNav picks them by section).
     for (const path of ['/staff', '/staff/a/manage/hours'])
       expect(getShellConfig(path).bottomNav, path).toBe(true);
+  });
+
+  // Staff pick their language in the bar; a customer or an admin has nothing to pick.
+  it('offers the language switch on the staff pages and nowhere else', () => {
+    window.scrollTo = vi.fn() as typeof window.scrollTo;
+    // Signed in: the staff routes send an anonymous visitor to the sign-in page, which has no bar.
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u1',
+        email: 'a@example.com',
+        name: 'Asha',
+        phone: null,
+        role: 'ADMIN',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [],
+        ownedBrands: [],
+      },
+    });
+    try {
+      for (const [path, offered] of [
+        ['/staff', true],
+        ['/staff/a/manage/hours', true],
+        ['/', false],
+        ['/admin', false],
+      ] as const) {
+        go(path);
+        const view = render(<App />);
+        expect(!!screen.queryByRole('group', { name: 'Language / भाषा' }), path).toBe(offered);
+        view.unmount();
+      }
+    } finally {
+      useAuthStore.setState({ token: null, user: null });
+    }
+  });
+
+  // The top bar, the tabs, the tab title and its announcement belong to the staff section too, not just the page.
+  // CodeRabbit on #260: the full-screen board returned before the shell's provider, so a failure bar that replaces the
+  // board's own gate (its chunk failed) read the default English.
+  it('provides the language on the full-screen board too, and not on a full-screen customer page', async () => {
+    window.scrollTo = vi.fn() as typeof window.scrollTo;
+    const { loadCatalog } = await import('./lib/i18n');
+    await loadCatalog('hi');
+    useLang.setState({ lang: 'hi' });
+    // A member of the store, so the route renders instead of redirecting to sign-in.
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u1',
+        email: 's@example.com',
+        name: 'Sam',
+        phone: null,
+        role: 'CUSTOMER',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [
+          { storeId: 's1', storeSlug: 'campus-cafe', storeName: 'Campus Cafe', role: 'STAFF' },
+        ],
+        ownedBrands: [],
+      },
+    });
+    try {
+      go('/staff/campus-cafe');
+      const board = render(<App />);
+      // Right after render the board's chunk is still loading: only the shell's wrapper can carry the language.
+      expect(board.container.querySelector('[lang="hi"]')).not.toBeNull();
+      board.unmount();
+      go('/login');
+      const login = render(<App />);
+      expect(login.container.querySelector('[lang="hi"]')).toBeNull();
+    } finally {
+      useLang.setState({ lang: 'en' });
+      useAuthStore.setState({ token: null, user: null });
+    }
+  });
+
+  it('puts the staff chrome in Hindi, and a customer page on the same device stays English', async () => {
+    window.scrollTo = vi.fn() as typeof window.scrollTo;
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u1',
+        email: 'a@example.com',
+        name: 'Asha',
+        phone: null,
+        role: 'ADMIN',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [],
+        ownedBrands: [],
+      },
+    });
+    useLang.setState({ lang: 'hi' });
+    try {
+      go('/staff');
+      const view = render(<App />);
+      expect(await screen.findByRole('link', { name: 'होम' })).toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'मुख्य' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'आपके स्टोर' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'वापस' })).toBeInTheDocument();
+      // The top bar's own Profile link, not only the board header's and the tabs'.
+      expect(screen.getByRole('link', { name: 'प्रोफ़ाइल' })).toBeInTheDocument();
+      expect(document.title).toBe('आपके स्टोर · Food Pickup');
+      view.unmount();
+
+      // A staff path that matches no page: the bar and the page both say so in Hindi.
+      go('/staff/nope/nothing');
+      const missing = render(<App />);
+      expect(await screen.findByRole('heading', { name: 'नहीं मिला' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'पेज नहीं मिला' })).toBeInTheDocument();
+      missing.unmount();
+
+      go('/orders');
+      render(<App />);
+      expect(await screen.findByRole('link', { name: 'Home' })).toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+      expect(document.title).toBe('Your orders · Food Pickup');
+    } finally {
+      useAuthStore.setState({ token: null, user: null });
+      useLang.setState({ lang: 'en' });
+    }
   });
 
   it('has no shell for the retired /menu and /manage paths, and the cart goes back to the store list', () => {

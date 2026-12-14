@@ -6,6 +6,7 @@ import { Card } from '../components/Card';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { cn } from '../lib/cn';
+import { tr, useT } from '../lib/i18n';
 import { Skeleton } from '../components/Skeleton';
 import { OpenBranch } from '../features/manage/OpenBranch';
 import {
@@ -19,17 +20,18 @@ import { useStoreEntries } from '../features/manage/useStoreEntries';
 import type { User } from '../types/api';
 
 const TILES: Record<ShellTab, { label: string; icon: typeof Settings }> = {
-  board: { label: 'Orders', icon: ReceiptText },
-  manage: { label: 'Manage', icon: Settings },
+  board: { label: tr('Orders'), icon: ReceiptText },
+  manage: { label: tr('Manage'), icon: Settings },
 };
 
 /** A store as a card: its name and role, then one big tile per page the account has there (board, Manage). */
 function EntryLink({ entry, user }: { entry: PickerEntry; user: User }) {
+  const t = useT();
   const tabs = shellTabs(user, entry);
   return (
     <Card padding="md">
       <h3 className="truncate font-semibold">{entry.name}</h3>
-      {entry.note && <p className="text-caption text-muted">{entry.note}</p>}
+      {entry.note && <p className="text-caption text-muted">{t(entry.note)}</p>}
       <div className="mt-3 grid grid-cols-2 gap-3">
         {tabs.map((tab) => {
           const { label, icon: Icon } = TILES[tab];
@@ -37,7 +39,7 @@ function EntryLink({ entry, user }: { entry: PickerEntry; user: User }) {
             <Link
               key={tab}
               to={storeHref(entry.slug, tab, tab === 'manage' ? manageHome(entry.isTemplate) : '')}
-              aria-label={`${label}, ${entry.name}`}
+              aria-label={`${t(label)}, ${entry.name}`}
               className={cn(
                 'flex min-h-24 flex-col items-center justify-center gap-2 rounded-card bg-surface-2 font-semibold transition-[background-color,scale] hover:bg-line/60 active:scale-[0.98]',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
@@ -47,7 +49,7 @@ function EntryLink({ entry, user }: { entry: PickerEntry; user: User }) {
               <span className="grid h-10 w-10 place-items-center rounded-full bg-brand-50 text-brand-600">
                 <Icon className="h-5 w-5" aria-hidden />
               </span>
-              {label}
+              {t(label)}
             </Link>
           );
         })}
@@ -62,6 +64,7 @@ function EntryLink({ entry, user }: { entry: PickerEntry; user: User }) {
  * Each store is a card of big tiles, even when there is only one: the Home tab shows this page.
  */
 export function StaffStoresPage() {
+  const t = useT();
   const { user, entries: rows, owner, admin, brands, stores } = useStoreEntries();
   const { isLoading, error, retry } = stores;
   const navigate = useNavigate();
@@ -78,7 +81,7 @@ export function StaffStoresPage() {
     (admin && isLoading && !stores.stores)
   )
     return (
-      <div className="space-y-3 pt-4" aria-busy aria-label="Loading your stores">
+      <div className="space-y-3 pt-4" aria-busy aria-label={t('Loading your stores')}>
         <Skeleton className="h-24" />
         <Skeleton className="h-24" />
       </div>
@@ -93,7 +96,7 @@ export function StaffStoresPage() {
     return (
       <ErrorState
         compact
-        title="Unable to load your stores."
+        title={t('Unable to load your stores.')}
         message={failure.error.message}
         onRetry={failure.retry}
         unreachable={failure.error.isUnreachable}
@@ -103,11 +106,11 @@ export function StaffStoresPage() {
     return (
       <EmptyState
         icon={StoreIcon}
-        title="You are not on a store's team."
-        description="Ask a manager to invite you."
+        title={t("You are not on a store's team.")}
+        description={t('Ask a manager to invite you.')}
         action={
           <ButtonLink to="/" variant="secondary" fullWidth>
-            Browse stores
+            {t('Browse stores')}
           </ButtonLink>
         }
       />
@@ -118,9 +121,9 @@ export function StaffStoresPage() {
       {failure && (
         <ErrorState
           compact
-          title="Showing saved stores"
-          message="We couldn't refresh them just now."
-          retryLabel="Retry"
+          title={t('Showing saved stores')}
+          message={t("We couldn't refresh them just now.")}
+          retryLabel={t('Retry')}
           onRetry={failure.retry}
           unreachable={failure.error.isUnreachable}
         />
@@ -130,7 +133,9 @@ export function StaffStoresPage() {
           <h2 className="mb-2 font-bold">{brand.name}</h2>
           {brand.stores.length === 0 && (
             <p className="mb-3 text-sm text-muted">
-              No branches yet. Set up the menu in the brand template, then open your first branch.
+              {t(
+                'No branches yet. Set up the menu in the brand template, then open your first branch.',
+              )}
             </p>
           )}
           <ul className="space-y-3">
@@ -158,13 +163,13 @@ export function StaffStoresPage() {
               iconLeft={<Plus className="h-4 w-4" aria-hidden />}
               onClick={() => setOpening(brand.id)}
             >
-              Open a branch
+              {t('Open a branch')}
             </Button>
           )}
         </section>
       ))}
       {otherGroups.map((group) => (
-        <section key={group ?? ''} aria-label={group ?? 'Your stores'}>
+        <section key={group ?? ''} aria-label={group ?? t('Your stores')}>
           {group && <h2 className="mb-2 font-bold">{group}</h2>}
           <ul className="space-y-3">
             {others

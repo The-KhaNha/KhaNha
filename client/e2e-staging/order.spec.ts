@@ -14,6 +14,18 @@ test('a customer places an order on a phone', async ({ page }) => {
     );
   }
 
+  // The web image's CSP is enforcing: a violation here is a feature the hosted policy breaks (its Supabase or bucket
+  // host missing), named outright instead of surfacing as a sign-in or upload that silently fails.
+  const violations: string[] = [];
+  await page.exposeFunction('reportCspViolation', (v: string) => violations.push(v));
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      (window as unknown as { reportCspViolation: (v: string) => void }).reportCspViolation(
+        `${e.effectiveDirective} ${e.blockedURI} on ${location.pathname}`,
+      );
+    });
+  });
+
   await page.goto('/login');
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -40,4 +52,5 @@ test('a customer places an order on a phone', async ({ page }) => {
   await page.getByRole('button', { name: /^Place order · ₹/ }).click();
 
   await expect(page).toHaveURL(/\/orders\/[^/]+/, { timeout: 30_000 });
+  expect(violations, 'CSP violations').toEqual([]);
 });

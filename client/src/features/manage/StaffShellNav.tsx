@@ -2,21 +2,22 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Select, type SelectOption } from '../../components/Select';
 import { Skeleton } from '../../components/Skeleton';
 import { cn } from '../../lib/cn';
+import { tr, useT, type Translate } from '../../lib/i18n';
 import { manageHome, shellTabs, storeHref, type PickerEntry, type ShellTab } from './manageRules';
 import { useStoreEntries, type BrandsRead } from './useStoreEntries';
 
 const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-2 py-2';
-const LABEL: Record<ShellTab, string> = { board: 'Board', manage: 'Manage' };
+const LABEL: Record<ShellTab, string> = { board: tr('Board'), manage: tr('Manage') };
 
 /** A shell page of one store: Manage opens on its first tab directly (see manageHome). */
 const hrefOf = (entry: PickerEntry, tab: ShellTab) =>
   storeHref(entry.slug, tab, tab === 'manage' ? manageHome(entry.isTemplate) : '');
 
 /** The selector's options: stores under their brand's name, a store known only by a membership loose at the top. */
-const optionsOf = (entries: PickerEntry[]): SelectOption[] =>
+const optionsOf = (entries: PickerEntry[], t: Translate): SelectOption[] =>
   entries.map((e) => ({
     value: e.slug,
-    label: `${e.name}${e.note && !e.isTemplate ? ` (${e.note})` : ''}`,
+    label: `${e.name}${e.note && !e.isTemplate ? ` (${t(e.note)})` : ''}`,
     group: e.group ?? undefined,
   }));
 
@@ -35,6 +36,7 @@ export function StaffShellNav({
   /** The page's own read of the owner's brands: the nav never asks for them a second time. */
   brands: BrandsRead;
 }) {
+  const t = useT();
   const { user, entries, owner } = useStoreEntries(brands);
   const navigate = useNavigate();
   const entry = entries.find((e) => e.slug === slug);
@@ -62,15 +64,15 @@ export function StaffShellNav({
     <div className={ROW}>
       {entries.length > 1 && (
         <Select
-          label="Restaurant"
+          label={t('Restaurant')}
           value={slug}
-          options={optionsOf(entries)}
+          options={optionsOf(entries, t)}
           onChange={choose}
           className="w-50 max-w-full"
         />
       )}
       {tabs.length > 1 && (
-        <nav aria-label="Staff" className="flex gap-1">
+        <nav aria-label={t('Staff')} className="flex gap-1">
           {tabs.map((tab) => (
             <Link
               key={tab}
@@ -83,7 +85,7 @@ export function StaffShellNav({
                 tab === active ? 'bg-brand-500 text-white' : 'text-muted',
               )}
             >
-              {LABEL[tab]}
+              {t(LABEL[tab])}
             </Link>
           ))}
         </nav>

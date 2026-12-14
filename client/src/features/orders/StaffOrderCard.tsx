@@ -10,12 +10,14 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { TimeText } from '../../components/TimeText';
 import { cn } from '../../lib/cn';
 import { formatAgo } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { isLate, isTerminal, paysAtCounter, statusMeta } from './orderStatus';
 import { orderNumberRef, pickupHeadline } from './pickupRules';
 
 interface StaffOrderCardProps {
   order: Order;
   pending: boolean;
+  /** The last action's failure as the server wrote it; shown through `t()`. */
   error?: string;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
   /** Set where the pickup code is checked (flag `pickup_qr`): a READY order's hand-over opens the check instead. */
@@ -49,6 +51,7 @@ function OrderCard({
   offline = false,
   now,
 }: StaffOrderCardProps) {
+  const t = useT();
   const meta = statusMeta(order.status);
   const finished = isTerminal(order.status);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -98,7 +101,7 @@ function OrderCard({
               ? {
                   type: 'button' as const,
                   onClick: () => onOpen(order),
-                  'aria-label': `Open order ${pickupHeadline(order)}`,
+                  'aria-label': t('Open order {token}', { token: pickupHeadline(order) }),
                 }
               : {})}
             className={cn(
@@ -111,18 +114,18 @@ function OrderCard({
               {pickupHeadline(order)}
             </span>
             <span className="mt-1 block text-caption text-muted">
-              {orderNumberRef(order) && `${orderNumberRef(order)} · `}
+              {orderNumberRef(order, t) && `${orderNumberRef(order, t)} · `}
               <TimeText iso={order.createdAt} withDay />
               {!finished &&
                 now !== undefined &&
-                ` · ${formatAgo(Date.parse(order.createdAt), now)}`}
+                ` · ${formatAgo(Date.parse(order.createdAt), now, t)}`}
             </span>
           </Head>
           <div className="flex shrink-0 flex-col items-end gap-1">
             <StatusBadge status={order.status} />
             {late && (
               <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-2xs font-bold uppercase tracking-wide text-brand-700">
-                Late
+                {t('Late')}
               </span>
             )}
           </div>
@@ -156,7 +159,7 @@ function OrderCard({
           <div className="mt-2 flex items-start gap-2 rounded-xl bg-gold-50 px-3 py-2 text-sm text-gold-700">
             <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <p className="min-w-0 wrap-anywhere">
-              <span className="font-bold">Note:</span> <bdi>{order.note}</bdi>
+              <span className="font-bold">{t('Note:')}</span> <bdi>{order.note}</bdi>
             </p>
           </div>
         )}
@@ -164,7 +167,7 @@ function OrderCard({
         <div className="mt-auto">
           <div className="mt-3 flex items-baseline justify-between border-t border-line/70 pt-3">
             <span className="text-sm font-semibold text-muted">
-              {paysAtCounter(order) ? 'To collect' : 'Total'}
+              {paysAtCounter(order) ? t('To collect') : t('Total')}
             </span>
             <Price value={order.total} className="text-base font-extrabold" />
           </div>
@@ -175,7 +178,7 @@ function OrderCard({
               className="mt-3 flex items-start gap-2 rounded-xl bg-brand-50 px-3 py-2 text-caption font-semibold text-brand-700 animate-fade-in"
             >
               <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span className="min-w-0 wrap-anywhere">{error}</span>
+              <span className="min-w-0 wrap-anywhere">{t(error)}</span>
             </p>
           )}
 
@@ -190,7 +193,7 @@ function OrderCard({
                   disabled={offline}
                   onClick={() => (verifying ? onVerify(order) : onChangeStatus(order, nextStatus))}
                 >
-                  {verifying ? 'Hand over' : meta.actionLabel}
+                  {verifying ? t('Hand over') : t(meta.actionLabel)}
                 </Button>
                 {meta.canCancel && !confirmingCancel && (
                   <Button
@@ -198,7 +201,7 @@ function OrderCard({
                     onClick={() => setConfirmingCancel(true)}
                     disabled={pending || offline}
                   >
-                    Cancel order
+                    {t('Cancel order')}
                   </Button>
                 )}
               </div>
@@ -212,20 +215,20 @@ function OrderCard({
                     disabled={offline}
                     onClick={() => onChangeStatus(order, 'CANCELLED')}
                   >
-                    Yes, cancel order
+                    {t('Yes, cancel order')}
                   </Button>
                   <Button
                     variant="ghost"
                     onClick={() => setConfirmingCancel(false)}
                     disabled={pending}
                   >
-                    Keep
+                    {t('Keep')}
                   </Button>
                 </div>
               )}
               {offline && (
                 <p className="text-center text-caption font-semibold text-muted">
-                  Offline: reconnect to update this order.
+                  {t('Offline: reconnect to update this order.')}
                 </p>
               )}
             </div>

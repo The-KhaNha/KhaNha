@@ -283,6 +283,40 @@ test('deploy-staging keeps its rules', () => {
   assert.doesNotMatch(browser, /secrets\.SUPABASE_/, 'the browser smoke holds no Supabase secret');
 });
 
+// The way-back rehearsal (P8): only a manual run fails on purpose, and a rehearsal never becomes staging's release.
+test('deploy-staging rehearses the way back only on request, and never records it', () => {
+  const text = readFileSync(new URL('deploy-staging.yml', dir), 'utf8');
+  assert.match(text, /^ {8}options: \[none, api-fails, smoke-fails\]$/m);
+  assert.match(text, /^ {8}default: none$/m);
+  assert.match(
+    text,
+    /^ {6}REHEARSE: \$\{\{ inputs\.rehearse \|\| 'none' \}\}$/m,
+    'a push is never a rehearsal',
+  );
+  const step = (name) => text.match(new RegExp(`- name: ${name}\\n((?: {8}.*\\n)+)`))?.[1] ?? '';
+  assert.match(
+    step('Record the release'),
+    /if: .*env\.REHEARSE == 'none'/,
+    'a rehearsal records nothing',
+  );
+  assert.match(
+    step('Put the last release back'),
+    /if: failure\(\)/,
+    'the undo still follows the failure',
+  );
+  assert.match(
+    step("The candidate's server tag"),
+    /rehearse-\$GITHUB_RUN_ID-api-fails/,
+    'a tag of its own',
+  );
+  assert.match(step('Deploy to the host'), /deploy-host\.sh "\$TAG" "\$SERVER_TAG"/);
+  assert.match(
+    step("The rehearsal's result"),
+    /\[ "\$now" = "\$PREVIOUS" \]/,
+    'the parameter is checked',
+  );
+});
+
 test("ci's Chromium install skips apt (the runner image has its libraries)", () => {
   const text = readFileSync(new URL('ci.yml', dir), 'utf8');
   assert.match(text, /^ {6}- run: pnpm exec playwright install chromium$/m);
