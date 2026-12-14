@@ -1,7 +1,7 @@
 import { STANDARD_POLICY } from '../test/fixtures';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutQuote, CreateOrderInput, MenuItem, MenuResponse } from '../types/api';
 
 vi.mock('../lib/supabase', () => ({
@@ -22,7 +22,8 @@ const QUOTE: CheckoutQuote = {
 
 const { ApiError } = await import('../services/api');
 const { useCartStore } = await import('../features/cart/cartStore');
-const { useCheckoutDraftStore } = await import('../features/checkout/checkoutDraftStore');
+const { attemptCart, useCheckoutDraftStore } =
+  await import('../features/checkout/checkoutDraftStore');
 const { CheckoutPage } = await import('./Checkout');
 
 const renderCheckout = () =>
@@ -633,5 +634,218 @@ describe('CheckoutPage payment wording', () => {
     expect(screen.getByText('You pay at the counter when you collect.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Pay\b/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/simulated/i)).not.toBeInTheDocument();
+  });
+});
+
+const ESPRESSO_LINE = {
+  lineKey: 'i1',
+  menuItemId: 'i1',
+  options: [],
+  name: 'Espresso',
+  unitPrice: 90,
+  imageUrl: null,
+  quantity: 2,
+  maxQuantity: null,
+};
+
+describe('CheckoutPage once the order is placed', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    createOrder.mockReset();
+    useCheckoutDraftStore.getState().reset();
+    useCheckoutDraftStore.getState().setField('name', 'Ravi');
+    useCartStore.setState({ lines: [ESPRESSO_LINE] });
+    window.history.replaceState(null, '', '/checkout');
+  });
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  // A reload between emptying the cart and leaving checkout showed "Your cart is empty" with no word of the order
+  // (the 2026-12-04 audit, F1): the address must already be the order's when the cart empties.
+  it('is on the order page by the time the cart empties, so a reload lands on the order', async () => {
+    createOrder.mockResolvedValueOnce({ id: 'o1', orderNumber: 1001 });
+    let pathWhenEmptied: string | null = null;
+    const stop = useCartStore.subscribe((state) => {
+      if (state.lines.length === 0 && pathWhenEmptied === null)
+        pathWhenEmptied = window.location.pathname;
+    });
+    render(
+      <BrowserRouter>
+        <Routes>
+          <Route path="/checkout" element={<CheckoutPage />} />
+          <Route path="/orders/:id/success" element={<p>Order page</p>} />
+        </Routes>
+      </BrowserRouter>,
+    );
+    await screen.findByText(/Ready in ~/);
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+
+    expect(await screen.findByText('Order page')).toBeInTheDocument();
+    stop();
+    expect(pathWhenEmptied).toBe('/orders/o1/success');
+    expect(useCheckoutDraftStore.getState().idempotencyKey).toBeNull();
+  });
+});
+
+describe('CheckoutPage with a Pay whose answer never came', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    // No menu at all (an earlier test's persisted menu would re-sync the line's stock).
+    localStorage.clear();
+    fetchMenu.mockReset();
+    fetchMenu.mockReturnValue(new Promise(() => {}));
+    createOrder.mockReset();
+    useCheckoutDraftStore.getState().reset();
+    useCheckoutDraftStore.getState().setField('name', 'Ravi');
+  });
+
+  // The lost attempt may have taken the last stock, so the refreshed menu shows the line sold out. Pay must still send
+  // the same key: the server answers with the order it placed (the 2026-12-04 audit's sold-out retry gap).
+  it('lets Pay retry the same key even when the line now reads sold out', async () => {
+    useCartStore.setState({ lines: [{ ...ESPRESSO_LINE, maxQuantity: 0 }] });
+    const key = useCheckoutDraftStore
+      .getState()
+      .ensureKey(attemptCart(useCartStore.getState().lines));
+    createOrder.mockReturnValueOnce(new Promise(() => {}));
+    await renderReady();
+
+    const pay = screen.getByRole('button', { name: /Place order/ });
+    expect(pay).toBeEnabled();
+    fireEvent.click(pay);
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    expect(createOrder.mock.calls[0]?.[0].idempotencyKey).toBe(key);
+  });
+
+  it('keeps Pay off for a sold-out line when no earlier Pay is unanswered', async () => {
+    useCartStore.setState({ lines: [{ ...ESPRESSO_LINE, maxQuantity: 0 }] });
+    await renderReady();
+    expect(screen.getByRole('button', { name: /Place order/ })).toBeDisabled();
+  });
+
+  // The duplicate-order path code review found (2026-12-09): the first Pay placed the order but its answer was lost, a
+  // quick second tap was refused by the rate limiter before the server looked at the key, and dropping the key there
+  // let the third Pay place a second order. A refusal before the replay check proves nothing about the key.
+  it('keeps the key through a refusal given before the replay check, so a later Pay can only replay', async () => {
+    useCartStore.setState({ lines: [ESPRESSO_LINE] });
+    createOrder
+      .mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'We could not reach the server.'))
+      .mockRejectedValueOnce(new ApiError(429, 'RATE_LIMITED', 'Too many requests.'))
+      .mockReturnValueOnce(new Promise(() => {}));
+    await renderReady();
+
+    for (const calls of [1, 2]) {
+      fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+      await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(calls));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /Place order/ })).toBeEnabled(),
+      );
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(3));
+    const keys = createOrder.mock.calls.map(([input]) => input.idempotencyKey);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  // Only a refusal the server gives after its replay check (server order.service createOrder) proves the key placed
+  // nothing. Every other answer leaves an order possibly placed under it.
+  it.each([
+    { status: 0, code: 'UNREACHABLE', kept: true },
+    { status: 500, code: 'INTERNAL', kept: true },
+    { status: 503, code: 'UPSTREAM_UNAVAILABLE', kept: true },
+    { status: 400, code: 'VALIDATION_ERROR', kept: true },
+    { status: 401, code: 'UNAUTHORIZED', kept: true },
+    { status: 426, code: 'CLIENT_OUTDATED', kept: true },
+    { status: 429, code: 'RATE_LIMITED', kept: true },
+    { status: 409, code: 'INSUFFICIENT_STOCK', kept: false },
+    // Also given before the replay check (priceLines), so it proves nothing (code review, 2026-12-14).
+    { status: 409, code: 'ITEM_UNAVAILABLE', kept: true },
+    { status: 409, code: 'IDEMPOTENCY_KEY_REUSED', kept: false },
+  ])('a $status $code answer keeps the key: $kept', async ({ status, code, kept }) => {
+    useCartStore.setState({ lines: [ESPRESSO_LINE] });
+    createOrder.mockRejectedValueOnce(new ApiError(status, code, 'Not now.'));
+    await renderReady();
+
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    const sent = createOrder.mock.calls[0]?.[0].idempotencyKey;
+    await waitFor(() =>
+      expect(useCheckoutDraftStore.getState().idempotencyKey).toBe(kept ? sent : null),
+    );
+  });
+
+  // The key outlives an ITEM_UNAVAILABLE refusal, but the stock exemption must not hide the line it names: the customer
+  // sees it flagged and Pay stays off until the cart changes (code review, 2026-12-14).
+  it('flags the line an ITEM_UNAVAILABLE refusal names, and keeps Pay off, while keeping the key', async () => {
+    useCartStore.setState({ lines: [ESPRESSO_LINE] });
+    createOrder.mockRejectedValueOnce(
+      new ApiError(409, 'ITEM_UNAVAILABLE', 'Espresso is not available.', {
+        menuItemId: ESPRESSO_LINE.menuItemId,
+      }),
+    );
+    await renderReady();
+
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    await waitFor(() => expect(screen.getByText('Sold out')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /Place order/ })).toBeDisabled();
+    expect(useCheckoutDraftStore.getState().idempotencyKey).toBe(
+      createOrder.mock.calls[0]?.[0].idempotencyKey,
+    );
+  });
+
+  // The exemption is for the cart the lost Pay sent: an item added since is not excused (code review, 2026-12-09).
+  it('flags a sold-out item added after the unanswered Pay, and keeps Pay off', async () => {
+    useCartStore.setState({ lines: [ESPRESSO_LINE] });
+    useCheckoutDraftStore.getState().ensureKey(attemptCart(useCartStore.getState().lines));
+    useCartStore.setState({
+      lines: [
+        ESPRESSO_LINE,
+        { ...ESPRESSO_LINE, lineKey: 'i2', menuItemId: 'i2', name: 'Cold Coffee', maxQuantity: 0 },
+      ],
+    });
+    await renderReady();
+
+    expect(screen.getByRole('button', { name: /Place order/ })).toBeDisabled();
+    expect(screen.getByText('Sold out')).toBeInTheDocument();
+  });
+
+  // lineProblem reports sold-out before stale options, so a line with both once slipped past the "choose again" block.
+  it('keeps Pay off for a line that is both sold out and has stale options', async () => {
+    useCartStore.setState({ lines: [{ ...ESPRESSO_LINE, maxQuantity: 0, optionsStale: true }] });
+    useCheckoutDraftStore.getState().ensureKey(attemptCart(useCartStore.getState().lines));
+    await renderReady();
+
+    expect(screen.getByRole('button', { name: /Place order/ })).toBeDisabled();
+  });
+
+  // Stock cannot excuse a retry, but a line whose options changed would be refused again whatever key it goes under.
+  it('still flags a line to choose again, and keeps Pay off, while a Pay is unanswered', async () => {
+    useCartStore.setState({
+      lines: [
+        { ...ESPRESSO_LINE, optionsStale: true },
+        { ...ESPRESSO_LINE, lineKey: 'i2', menuItemId: 'i2', name: 'Cold Coffee', maxQuantity: 0 },
+      ],
+    });
+    useCheckoutDraftStore.getState().ensureKey(attemptCart(useCartStore.getState().lines));
+    await renderReady();
+
+    expect(screen.getByRole('button', { name: /Place order/ })).toBeDisabled();
+    expect(screen.getByText('Choose again')).toBeInTheDocument();
+    // The stock problem is the one the retry is allowed past: not flagged.
+    expect(screen.queryByText('Sold out')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('[data-flagged]')).toHaveLength(1);
+  });
+
+  // The retry that gets through leaves a sold-out line in the receipt: no "Sold out" on what was just paid for.
+  it('shows no problem on the lines of an order just placed', async () => {
+    useCartStore.setState({ lines: [{ ...ESPRESSO_LINE, maxQuantity: 0 }] });
+    useCheckoutDraftStore.getState().ensureKey(attemptCart(useCartStore.getState().lines));
+    createOrder.mockResolvedValueOnce({ id: 'o1', orderNumber: 1001 });
+    await renderReady();
+
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    expect(await screen.findByRole('button', { name: 'Order placed' })).toBeInTheDocument();
+    expect(useCartStore.getState().lines).toHaveLength(0);
+    expect(screen.getByText(/Espresso/)).toBeInTheDocument();
+    expect(screen.queryByText('Sold out')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-flagged]')).toBeNull();
   });
 });

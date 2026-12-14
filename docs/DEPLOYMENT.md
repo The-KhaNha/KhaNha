@@ -69,7 +69,7 @@ Read from `server/.env` (copy `server/.env.example`) or the host's environment. 
 | `CLIENT_ORIGIN`                                                                                                                                                                                                         | no              | `http://localhost:5173`                                                      | a URL, or a comma-separated list of URLs                                                                   | the origins CORS allows. **Production: every entry `https`**, or the API and worker refuse to start; production lists its three hosts ([The three hosts](#the-three-hosts))                                                                                                                                                                                                                                                                                    |
 | `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_IP_MAX`, `RATE_LIMIT_WRITE_MAX`, `RATE_LIMIT_REGISTER_MAX`, `RATE_LIMIT_CLIENT_ERRORS_MAX`, `RATE_LIMIT_INVITE_ACCEPT_MAX`, `RATE_LIMIT_UPLOAD_MAX`, `RATE_LIMIT_PICKUP_VERIFY_MAX` | no              | `60000`, `600`, `30`, `10`, `30`, `10`, `20`, `30`                           | integers; window 1000–3600000, limits ≥ 0 (0 = off)                                                        | the API's rate limits per fixed window: per signed-in account (else per address) on all of `/api`, per signed-in user on writes, per address on `POST /auth/register` and on `POST /client-errors`, per signed-in user on `POST /me/invites/accept` and on starting a photo upload and on pickup code checks (`verify-pickup`, `collect`) ([CONFIGURATION.md](CONFIGURATION.md#deployment-settings), [API.md](API.md#headers-and-limits)). Counted per process |
 | `MEDIA_STORAGE`                                                                                                                                                                                                         | no              | `local` when `APP_ENV=local`, else `s3`                                      | `s3` or `local`; `local` refused when `APP_ENV=production` (the API and worker exit; the seed still runs)  | where uploaded photos live (P3.3, ADR-006): S3 behind CloudFront, or a folder for development, served at `/media/*` ([API.md](API.md#photo-uploads))                                                                                                                                                                                                                                                                                                           |
-| `MEDIA_BUCKET`, `AWS_REGION`, `MEDIA_S3_ENDPOINT`, `MEDIA_UPLOAD_ORIGIN`                                                                                                                                                | for `s3`        | –, `ap-south-1`, –, –                                                        | a bucket name, a region, URLs                                                                              | the `s3` store ([Media storage](#media-storage)): its bucket (unset: every media call is a 503 and the API still starts), its region, an S3-compatible server instead of AWS (RustFS; unset on AWS), and the browser's view of that server when it differs from the API's (compose). Credentials: the SDK's default chain (the instance role on AWS; `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for RustFS)                                                 |
+| `MEDIA_BUCKET`, `AWS_REGION`, `MEDIA_S3_ENDPOINT`, `MEDIA_UPLOAD_ORIGIN`                                                                                                                                                | for `s3`        | –, `ap-south-1`, –, –                                                        | a bucket name, a region, URLs                                                                              | the `s3` store ([Media storage](#media-storage)): its bucket (unset: every media call is a 503 and the API still starts, but the seed refuses to run), its region, an S3-compatible server instead of AWS (RustFS; unset on AWS), and the browser's view of that server when it differs from the API's (compose). Credentials: the SDK's default chain (the instance role on AWS; `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for RustFS)                    |
 | `MEDIA_LOCAL_DIR`                                                                                                                                                                                                       | no              | `.media`                                                                     | a path                                                                                                     | the folder `local` photos are written to (gitignored)                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `PAYMENT_PROVIDER`                                                                                                                                                                                                      | no              | `none` when `APP_ENV=production`, else `fake`                                | `none` or `fake`; `fake` refused when `APP_ENV=production` (the API and worker exit; the seed still runs)  | which payment provider new checkouts use (P5.1, [PAYMENTS.md](PAYMENTS.md)). `none`: every checkout is 409 `PAYMENTS_NOT_ENABLED` and the rest of the API is unaffected. `fake`: a provider of our own that marks orders paid with no money, with its payment page at `/api/fake-gateway/*`. Production sets `none` or leaves it unset                                                                                                                         |
 | `PICKUP_CODE_SECRET`                                                                                                                                                                                                    | no              | `local-pickup-code-secret-0123456789abcdef` when `APP_ENV=local`, else unset | a string of at least 32 characters; generate with `openssl rand -hex 32`                                   | derives each order's 6-digit pickup code (P6.2, [CONFIGURATION.md](CONFIGURATION.md#deployment-settings)). Unset outside local, pickup codes are off: no code is shown, `QR` and `CODE` collection is 409 `PICKUP_CODES_OFF` and staff hand over by name and token. Set it on staging and production before turning `pickup_qr` on. **Rotating it changes every code on screen** (a customer holding the old card is refused): rotate outside trading hours    |
@@ -170,28 +170,42 @@ In the web image, each of these values can also be set at start ([runtime enviro
 
 ### Moving the bundled photos to media
 
-The demo menus point at photos bundled in `client/public/images` (`/images/<name>.jpg`). `pnpm run migrate:media`
-(server/, P3.3 PR 12a) moves them to the media store of the environment `server/.env` names: each (store, photo) that
-a menu item or an order line still shows goes through the worker's own variant code (400w and 900w WebP under
-`stores/<store>/variants/`), then `move_bundled_photo` repoints that store's menu items (URL and variants) and its old
-order lines' snapshots (the same photo at a new address, so order history keeps it) in one transaction. It is safe to
-repeat. `--check` changes nothing: it prints how many rows still point at `/images/` and exits non-zero unless none do.
-Production needs `--production`, and the user runs it. The seed runs the same code, so a fresh local database never
-shows `/images/`; where no media store is available (staging until P8 gives it a bucket) the seed warns and leaves the
-photos bundled. Store covers stay bundled until a store can upload its own, and `--check` does not count them. PR 12b
-deletes the bundled photos only once every environment's `--check` reports zero **and** no store cover points at
-`/images/` any more (12b brings the cover upload that moves them).
+The demo menus and store covers name photos at `/images/<name>.jpg`. The files live in `server/scripts/seed-photos`
+(12 JPEGs, 752 KB, copied into the API image); the web image no longer serves `/images/`, so a row still pointing there
+shows nothing. `pnpm run migrate:media` (server/, P3.3 PR 12a and 12b) moves them to the media store of the
+environment `server/.env` names: each (store, photo) that a menu item, an order line or a store cover still shows goes
+through the worker's own variant code (400w and 900w WebP under `stores/<store>/variants/`), then `move_bundled_photo`
+repoints that store's cover (its widest variant's URL only, as an uploaded cover keeps; the client derives the 400w
+file), its menu items (URL and variants) and
+its old order lines' snapshots (the same photo at a new address, so order history keeps it) in one transaction
+([SCHEMA.md](SCHEMA.md#bundled-photos-migratemedia)). It is safe to repeat. `--check` changes nothing: it prints how many
+rows (menu items, order lines and covers) still point at `/images/` and exits non-zero unless none do. Production needs
+`--production`, and the user runs it.
 
-### Compressing photos before a build
+The seed runs the same code, for the demo reset and for `seed --production` alike, so a fresh database never shows
+`/images/`. It needs a media store: with `MEDIA_STORAGE=s3` and no `MEDIA_BUCKET` it stops before it changes anything,
+and a failed upload stops it (not a warning) with an error that names `pnpm run migrate:media` (add `--production`) to
+finish the move, since `seed --production` will not run twice. A row the seed does not own (a test's `/images/x.jpg`)
+is only warned about. In a container, run it from `/app`
+(`node dist/scripts/seed.js`), where `scripts/seed-photos` is.
 
-`python3 client/scripts/optimize-images.py` (needs Pillow: `pip3 install pillow`) re-encodes every `<name>.jpg`
-under `client/public/images/` in place (≤900px wide, progressive, quality 72 or lower, down to 50, until it fits the
-~80 KB photo budget) and writes the `<name>-400.jpg`
-thumbnail `FoodPhoto`'s `srcset` needs (`lib/photo.ts`). Run it once after adding or replacing a photo, before
-committing — `client/src/lib/photo.test.ts` fails on a photo missing its thumbnail or over the budget; `--refit`
-re-encodes the full-size photos that are over it. It skips a photo that already
-has a thumbnail, so running it again never re-compresses (and degrades) an image twice. See
-[FRONTEND_STRUCTURE.md#photo-thumbnails](FRONTEND_STRUCTURE.md#photo-thumbnails).
+**Release order for 12b.** The client that ships it no longer serves `/images/`, so every environment must be
+migrated before it deploys. The cover-aware schema comes first: until `20261213194210_bundled_photo_covers.sql` is
+applied, `bundled_photo_refs`, `move_bundled_photo` and `bundled_photo_row_count` ignore store covers, so
+`migrate:media` leaves them and `--check` reports 0 while a cover still points at `/images/`. A deploy applies its
+migrations and replaces the web image in one run, so the photo move cannot sit between the two there.
+
+1. Staging: its menu items and order lines moved on 14 December 2026 (12a's script). The push that brings this
+   migration also deploys the new client, so staging's covers show nothing until the user runs `migrate:media` there
+   again, then `--check`.
+2. Production, all by the user, in this order:
+   1. `pnpm run db:push:production` from the release's commit (the cover-aware schema; the release's other migrations
+      go with it, and they only add).
+   2. `pnpm run migrate:media --production`, then `pnpm run migrate:media --production --check` until it reports 0
+      rows.
+   3. Deploy the release. Its migrate step finds nothing new; the host then takes the new web image. Until
+      then production's old web image keeps serving `/images/`.
+3. A new local or staging database is seeded through the same code and needs no step.
 
 ## Schema changes
 
@@ -309,7 +323,8 @@ flowchart TD
   F2 -->|"yes"| HasStore{"a store already exists?"}
   HasStore -->|"yes"| NoOp["Change nothing, edit the live menu in the dashboard"]
   HasStore -->|"no"| ProdSet["Create store + 11 menu items<br/>no accounts, no wipes"]
-  ProdSet --> ProdMsg["Print how to add staff:<br/>dashboard Add user, then set profiles.role = STAFF in SQL"]
+  ProdSet --> ProdPhotos["Move the photos to the media store<br/>(a failed upload or a missing seed photo stops the seed)"]
+  ProdPhotos --> ProdMsg["Print how to add staff:<br/>dashboard Add user, then set profiles.role = STAFF in SQL"]
 
   subgraph Demo["Demo reset (local / staging)"]
     D0{"database_environment has a row?"} -->|"no"| ErrEnv["Refuse DEMO_RESET_REFUSED: treated as production"]
@@ -319,7 +334,8 @@ flowchart TD
     D3 --> D4["For each test account (STAFF, ADMIN, CUSTOMER): auth.admin create or update<br/>(confirmed; published passwords on local, SEED_*_PASSWORD on staging),<br/>then set profile name, phone, role"]
     D4 --> D5["Delete every other Auth user (profiles cascade)"]
     D5 --> D6["Reset site_settings to defaults (20 / 100)"]
-    D6 --> D7["Print summary + account roles (no emails/passwords, see README.md Test accounts)"]
+    D6 --> D6p["Move the photos to the media store<br/>(a failed upload or a missing seed photo stops the seed)"]
+    D6p --> D7["Print summary + account roles (no emails/passwords, see README.md Test accounts)"]
   end
 ```
 
@@ -330,6 +346,12 @@ flowchart TD
   other account.
 - **Production setup** (`pnpm run seed --production`, `APP_ENV=production`): creates the store and menu only while
   production has no store. It creates no accounts and wipes nothing.
+- **Photos, both:** the menus name photos in `server/scripts/seed-photos`. Before it changes anything the seed
+  stops if `MEDIA_STORAGE=s3` has no `MEDIA_BUCKET`; at the end it moves the photos to the media store as
+  `migrate:media` does. A failed upload, or a seed photo whose file cannot be read, stops the seed (the error names
+  `pnpm run migrate:media` to finish); a row the seed does not own (a test's `/images/x.jpg`) is only a warning, and
+  `migrate:media --check` is what finds such a row left on `/images/`
+  ([above](#moving-the-bundled-photos-to-media)).
 
 ## Local and staging
 
@@ -513,7 +535,9 @@ with today's steps.
 3. Run deploy-production with the new tag and approve it. Its migrate step pushes every migration, in order (pgmq and
    pg_cron then show under the project's Integrations), before the host deploy.
 4. **(user)** `pnpm run seed --production` for the first store, `pnpm run migrate:media --production`, and the
-   accounts ([Production first-time setup](#production-first-time-setup), steps 4–8).
+   accounts ([Production first-time setup](#production-first-time-setup), steps 4–8). On a database that already has
+   rows on `/images/`, the migration and the photo move come before this release, not after it
+   ([Release order for 12b](#moving-the-bundled-photos-to-media)).
 
 ### Keeping the free project awake
 
@@ -561,6 +585,14 @@ Each alarm emails the `khanha-alerts` topic when it fires and again when it reco
 in ap-south-1 and in us-east-1 (CloudFront's and ACM's metrics live there), so the address stays in the user's
 untracked `terraform.tfvars` ([infra/README.md](../infra/README.md#alarms)). No data is not a breach, except for
 the queue age: a worker that stops reporting for ten minutes fires it.
+
+**An alarm drill needs traffic.** A stopped API sends no metrics (no data, no breach), so on a quiet or dark site
+only `…-cloudfront-5xx` can see it, and only through requests. While the API is stopped, request
+`https://khanha.in/api/health` every few seconds (each answers 502); CloudFront's metrics arrive a few minutes late,
+so the email comes about 6 to 10 minutes after the stop. Keep requesting after the restart for the recovery. The
+P8 drill (14 December 2026): the API stopped about 01:18 IST, ALARM at 01:29, OK at 01:52 about a quarter of an hour
+after `docker start`. Its ALARM email reached nobody, because both topics had lost their unconfirmed subscriptions
+([infra/README.md "Alarms"](../infra/README.md#alarms)); the recovery, after re-subscribing, did.
 
 | Alarm                  | Fires when                                                                      | Source                                            | First look                                                            |
 | ---------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------- |
@@ -633,8 +665,9 @@ docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) clie
   52), and `security.yml` fails on any fixable CVE left in an image. The upgrade replaces only the outdated packages
   (under 2 MB). Both run as a non-root user named in the Dockerfile. The `images` CI job holds the sizes to the budgets
   above.
-- **`fp-api`** installs with `pnpm install --frozen-lockfile --ignore-scripts` (corepack fetches the pinned pnpm; no install script runs, and the runtime stage has no package manager), keeps `dist/scripts` so staging can
-  be seeded with `node dist/scripts/seed.js` (it refuses `APP_ENV=production`), and sets `NODE_ENV=production` and
+- **`fp-api`** installs with `pnpm install --frozen-lockfile --ignore-scripts` (corepack fetches the pinned pnpm; no install script runs, and the runtime stage has no package manager), keeps `dist/scripts` and `scripts/seed-photos`
+  (the seed's photos, 752 KB) so staging can be seeded with `node dist/scripts/seed.js` (it refuses
+  `APP_ENV=production`), and sets `NODE_ENV=production` and
   `GIT_COMMIT` from the build arg. Its runtime is plain Alpine with `libstdc++` and the `node` binary copied from the
   Node image, so npm, npx, corepack, pnpm and yarn never ship (260 MB instead of 309 MB, and their advisories with them);
   every `node:24-alpine3.24` and `alpine:3.24` in the Dockerfile must name the same Alpine release. Its environment is
@@ -684,12 +717,11 @@ user step in the dashboard; [plan](../plans/P8_INFRASTRUCTURE.md#user-steps-cann
 
 ### Web image headers
 
-| Path                                         | `Cache-Control`                       | Why                                                                      |
-| -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
-| `/assets/*`                                  | `public, max-age=31536000, immutable` | Vite hashes these names; a changed file is a new URL                     |
-| `/images/*`                                  | `public, max-age=604800` (a week)     | photos change rarely and are not fingerprinted                           |
-| `/index.html`, SPA routes, `/runtime-env.js` | `no-cache`                            | a deploy or a config change must reach a returning visitor at once       |
-| `/api/*`                                     | the API's own `no-cache`              | stock, menu and orders are always revalidated ([API.md](API.md#caching)) |
+| Path                                                     | `Cache-Control`                       | Why                                                                      |
+| -------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
+| `/assets/*`                                              | `public, max-age=31536000, immutable` | Vite hashes these names; a changed file is a new URL                     |
+| `/index.html`, SPA routes, `/runtime-env.js`, `/boot.js` | `no-cache`                            | a deploy or a config change must reach a returning visitor at once       |
+| `/api/*`                                                 | the API's own `no-cache`              | stock, menu and orders are always revalidated ([API.md](API.md#caching)) |
 
 Every location also sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy:
 strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self)`, `Strict-Transport-Security: max-age=86400`

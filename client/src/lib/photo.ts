@@ -1,14 +1,18 @@
-const BUNDLED_PHOTO = /^\/images\/([\w-]+)\.jpg$/;
+/** The worker's WebP variant widths (server/src/schemas/limits.ts MEDIA_VARIANTS.widths; photo.test.ts keeps them equal). */
+export const VARIANT_WIDTHS = [400, 900] as const;
+
+const WIDEST_VARIANT = new RegExp(
+  `^(/media/stores/[\\w-]+/variants/[0-9a-f]{16})-${VARIANT_WIDTHS.at(-1)}\\.webp$`,
+);
 
 /**
- * srcset for a photo shipped in client/public/images: the 400px thumbnail plus the 900px original, so a 112px card
- * downloads ~15 KB instead of ~60 KB. Both files are made by client/scripts/optimize-images.py. Any other URL (a
- * future Supabase Storage upload) has no variants and gets no srcset.
+ * srcset for a photo known only by its widest variant's URL (a store cover, a cart line, an order item): the worker
+ * wrote every width under the same content key, so a phone takes the 400px one (~4× fewer bytes). Any other URL gets
+ * none. Menu items carry their own (`MenuItem.imageSrcSet`).
  */
 export function photoSrcSet(src: string): string | undefined {
-  const match = BUNDLED_PHOTO.exec(src);
-  if (!match || match[1]!.endsWith('-400')) return undefined;
-  return `/images/${match[1]}-400.jpg 400w, ${src} 900w`;
+  const base = WIDEST_VARIANT.exec(src)?.[1];
+  return base ? VARIANT_WIDTHS.map((w) => `${base}-${w}.webp ${w}w`).join(', ') : undefined;
 }
 
 /**

@@ -19,6 +19,7 @@ import { cn } from './lib/cn';
 import { LangContext, translate, useEffectiveLang } from './lib/i18n';
 import { currentSection, hostRedirect, sectionHome, sectionOfPath } from './lib/hosts';
 import { runtimeEnv } from './lib/runtimeEnv';
+import { orderPage } from './pageChunks';
 import { setSamplePercent } from './lib/errorReporter';
 import { useConfig } from './features/config/useConfig';
 import { CartPage } from './pages/Cart';
@@ -26,11 +27,15 @@ import { HomePage } from './pages/Home';
 import { StoreListPage } from './pages/StoreList';
 import { MenuPage } from './pages/Menu';
 import { NotFoundPage } from './pages/NotFound';
-import { OrderPage } from './pages/Order';
 import { OrdersPage } from './pages/Orders';
 import { ProfilePage } from './pages/Profile';
 
 // Split out of the first download: the screens a customer does not need to browse and fill a cart (see CLAUDE.md §2b).
+// Lazy: not needed to browse and fill a cart, and eager it carried the push and timeline code into every first load
+// (the 2026-12-09 bundle investigation; perf-budget.json `lazyPages` and scripts/ci/check-bundle.mjs hold it lazy).
+// Through lazyPage, not lazy(): the Orders list starts it, and once loaded it renders without React's 300 ms fallback
+// floor. Profile stays eager: its tab is on every screen, and a lazy one cost ~300 ms per first tap (2026-12-14 A/B).
+const OrderPage = orderPage.Page;
 const CheckoutPage = lazy(() =>
   import('./pages/Checkout').then((m) => ({ default: m.CheckoutPage })),
 );

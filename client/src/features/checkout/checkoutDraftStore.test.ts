@@ -6,7 +6,7 @@ vi.mock('../../lib/supabase', () => ({
   mayHaveSession: () => false,
 }));
 const { useAuthStore } = await import('../auth/authStore');
-const { useCheckoutDraftStore } = await import('./checkoutDraftStore');
+const { attemptCart, useCheckoutDraftStore } = await import('./checkoutDraftStore');
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const user: User = {
@@ -37,23 +37,43 @@ describe('checkoutDraftStore', () => {
   });
 
   it('creates one idempotency key per attempt and reuses it until reset', () => {
-    const key = useCheckoutDraftStore.getState().ensureKey();
+    const key = useCheckoutDraftStore.getState().ensureKey('i1×1');
     expect(key).toMatch(UUID_V4);
-    expect(useCheckoutDraftStore.getState().ensureKey()).toBe(key);
+    expect(useCheckoutDraftStore.getState().ensureKey('i1×1')).toBe(key);
     useCheckoutDraftStore.getState().reset();
-    expect(useCheckoutDraftStore.getState().ensureKey()).not.toBe(key);
+    expect(useCheckoutDraftStore.getState().ensureKey('i1×1')).not.toBe(key);
+  });
+
+  // Checkout lets an unanswered Pay's retry past stock flags only for the cart it was sent with (code review, 2026-12-09).
+  it('remembers the cart the key was last sent with, and forgets it with the key', () => {
+    const { ensureKey } = useCheckoutDraftStore.getState();
+    const key = ensureKey(attemptCart([{ lineKey: 'i1', quantity: 2 }]));
+    expect(useCheckoutDraftStore.getState().keyCart).toBe(
+      attemptCart([{ lineKey: 'i1', quantity: 2 }]),
+    );
+    expect(attemptCart([{ lineKey: 'i1', quantity: 3 }])).not.toBe(
+      useCheckoutDraftStore.getState().keyCart,
+    );
+    expect(ensureKey('changed')).toBe(key);
+    expect(useCheckoutDraftStore.getState().keyCart).toBe('changed');
+    // An ITEM_UNAVAILABLE refusal: the key stays for the next Pay, no cart is excused (code review, 2026-12-14).
+    useCheckoutDraftStore.getState().releaseCart();
+    expect(useCheckoutDraftStore.getState()).toMatchObject({ idempotencyKey: key, keyCart: null });
+    useCheckoutDraftStore.getState().dropKey();
+    expect(useCheckoutDraftStore.getState()).toMatchObject({ idempotencyKey: null, keyCart: null });
   });
 
   it('is cleared when the user signs out', () => {
     useAuthStore.setState({ user, token: 't' });
     useCheckoutDraftStore.getState().setField('phone', '9876543210');
-    useCheckoutDraftStore.getState().ensureKey();
+    useCheckoutDraftStore.getState().ensureKey('i1×1');
     useAuthStore.setState({ user: null, token: null });
     expect(useCheckoutDraftStore.getState()).toMatchObject({
       name: null,
       phone: null,
       note: null,
       idempotencyKey: null,
+      keyCart: null,
     });
   });
 });

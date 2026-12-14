@@ -182,6 +182,14 @@ own intent, get their own release run and are back-merged the same way. Migratio
 `dev`. Agents that compare against "the base" use the PR's base branch: `origin/dev` for features, `origin/main` for
 hotfixes, `origin/feat/P<n>` for a phase's PRs.
 
+**Merge method.** Every PR merges with a merge commit (`gh pr merge <n> --merge --delete-branch`), never a squash or
+a rebase: the `Merge commits only` ruleset allows nothing else into `dev` and `feat/P<n>` (since 14 December 2026), and
+the `Force push` ruleset nothing else into `main`. A squash rewrites the branch's commits, so a branch cut from an
+unmerged PR conflicts with `dev` once that PR lands (#279 took 13 conflicted files after #274's squash), and a merged
+branch never reads as merged (`git branch -d` refuses it). The merge commit carries the PR's title and body (repository
+setting), so `git log --first-parent dev` reads one line per PR and `git bisect --first-parent` steps PR by PR; CI tests
+only each PR's head, so a plain bisect may stop on a commit in between.
+
 **Phase feature branches.** A phase may get its own feature branch `feat/P<n>`, cut from `dev` (P1 has one; one agent
 builds its PRs in order). Its PRs come from `feat/p<n>-<NN>-<slug>` branches (git cannot hold
 `feat/P1` and `feat/P1/…` side by side) and go into `feat/P<n>`, with the same size limit, CI (`ci.yml` and `security.yml`
@@ -210,7 +218,7 @@ first.
 
 | PR | Who merges | Notes |
 | --- | --- | --- |
-| A phase plan's work PR into its phase branch `feat/P<n>`, or into `dev` when the phase has no phase branch | the agent, once clear | with `--delete-branch`, then the next PR without stopping |
+| A phase plan's work PR into its phase branch `feat/P<n>`, or into `dev` when the phase has no phase branch | the agent, once clear | with `--merge --delete-branch` (Merge method above), then the next PR without stopping |
 | A money PR: it moves money or decides a refund (ledger, checkout, confirm, webhooks, refunds, cancellation, settlement, reconciliation, a provider adapter, payouts), or the plan's Merge column says "user" | the user | the agent opens it, reports and stops; when unsure whether it is a money PR, it is |
 | A back-merge PR (`main` into `dev`) | the agent, once `ci-ok` is green | the agent opens it too while the release App is not set up |
 | A phase branch into `dev` | the user | the agent opens it and stops |

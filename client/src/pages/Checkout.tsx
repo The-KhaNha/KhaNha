@@ -35,7 +35,7 @@ import {
   useCartStore,
   type CartLine,
 } from '../features/cart/cartStore';
-import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
+import { attemptCart, useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
 import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
 import { useMenu } from '../features/menu/useMenu';
 import { ApiError } from '../services/api';
@@ -48,10 +48,17 @@ import { optionsLabel } from '../features/menu/modifierRules';
 /** The API's field names for the pickup inputs, which carry the same names, mapped to this form's error keys. */
 const FORM_FIELD = { customerName: 'name', customerPhone: 'phone', note: 'note' } as const;
 
-/** How long the green "Order placed" state shows before the success screen takes over. */
-const PAID_HOLD_MS = 500;
+/**
+ * Refusals the server gives only after its replay check (server order.service.ts createOrder, place_order under the
+ * key's lock): the key placed no order, so the next Pay is a new attempt. Any other refusal (rate limit, outdated client,
+ * sign-in, a malformed body) can come before that check, while an earlier Pay under the key may have placed the order:
+ * the key stays, so a retry can only return that order (code review, 2026-12-09: dropping it on a 429 let the next Pay
+ * place a second order). ITEM_UNAVAILABLE is not one: the checks before the lock give it too (order.service priceLines),
+ * racing an earlier Pay that may have placed the order (code review, 2026-12-14).
+ */
+const KEY_SETTLED = new Set(['IDEMPOTENCY_KEY_REUSED', 'INSUFFICIENT_STOCK']);
 
-/** What was just ordered: shown during the "Order placed" hold after the cart has already been emptied. */
+/** What was just ordered: shown in the moment between placing the order and the success screen, the cart already empty. */
 interface Receipt {
   lines: CartLine[];
   total: number;
@@ -125,9 +132,6 @@ export function CheckoutPage() {
   const [paid, setPaid] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const holdTimer = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(holdTimer.current), []);
 
   // A failed Pay puts its reason where the customer is looking: the error is scrolled into view and focused (a line
   // error sits at the top of the form, far above the button that was pressed). Again whenever a price reload fails or
@@ -144,7 +148,18 @@ export function CheckoutPage() {
   const shownTotal = receipt?.total ?? total;
 
   // Lines the shop can't fulfil as they stand: flagged by the menu refresh or by the server's refusal.
-  const flagged = paid ? [] : lines.filter((line) => lineProblem(line, limits, lines) !== null);
+  // A Pay whose answer never came (its key is still kept) may have placed the order and taken the stock the refreshed
+  // menu now shows gone, so stock does not stop it being sent again under that key: the server answers with the order
+  // it placed, or refuses, which drops the key and flags the line as usual.
+  // Only for the cart that Pay sent: an item added since is flagged as usual. A line whose options changed is refused
+  // under any key, so it is never excused.
+  const unanswered = draft.idempotencyKey !== null && draft.keyCart === attemptCart(lines);
+  const problemOf = (line: CartLine) => {
+    if (paid) return null;
+    const problem = lineProblem(line, limits, lines);
+    return problem && unanswered && !line.optionsStale ? null : problem;
+  };
+  const flagged = lines.filter((line) => problemOf(line) !== null);
   const blocked = flagged.length > 0;
   // A paused store takes no orders: say why before Pay, not after. Opening hours are left to the server's answer.
   const paused = !paid && menu?.store.openState === 'PAUSED' ? menu.store : null;
@@ -195,26 +210,28 @@ export function CheckoutPage() {
         customerName: name.trim(),
         ...(trimmedPhone ? { customerPhone: trimmedPhone } : {}),
         ...(trimmedNote ? { note: trimmedNote } : {}),
-        idempotencyKey: draft.ensureKey(),
+        idempotencyKey: draft.ensureKey(attemptCart(lines)),
       });
-      // Commit the green "Paid" state and the receipt first, then empty the cart right away: the
-      // summary keeps showing what was paid for, and leaving early can't strand paid items in the cart.
+      // Commit the "Order placed" state and the receipt (no empty-cart flash while the success screen's chunk loads),
+      // then move to the order BEFORE emptying the cart: the router rewrites the address at once, so a reload from
+      // here on lands on the order, never on an empty cart with no word of it (the 2026-12-04 audit, F1).
       flushSync(() => {
         setSubmitting(false);
         setPaid(true);
         setReceipt({ lines, total });
       });
+      navigate(`/orders/${order.id}/success`, { replace: true, state: { order } });
       clear();
       draft.reset();
-      holdTimer.current = window.setTimeout(() => {
-        navigate(`/orders/${order.id}/success`, { replace: true, state: { order } });
-      }, PAID_HOLD_MS);
     } catch (err) {
       const apiError =
         err instanceof ApiError ? err : new ApiError(0, 'UNKNOWN', 'Something went wrong.');
-      // The key already placed an order for a different cart (a Pay whose answer was lost, then the cart changed):
-      // that order stands, and the next Pay is a new attempt with a new key for what is in the cart now.
-      if (apiError.code === 'IDEMPOTENCY_KEY_REUSED') draft.dropKey();
+      // IDEMPOTENCY_KEY_REUSED: the key already placed an order for a different cart, which stands; the next Pay is a
+      // new attempt. A stock refusal: the key placed nothing. Anything else keeps it (KEY_SETTLED).
+      if (KEY_SETTLED.has(apiError.code)) draft.dropKey();
+      // Switched off: the key stays (an earlier Pay may have placed the order), but the line is flagged again and Pay
+      // waits until the cart changes or the item is back. The next Pay still sends this key.
+      else if (apiError.code === 'ITEM_UNAVAILABLE') draft.releaseCart();
       applyCartRefusal(apiError);
       // A rejected field (a phone the server will not take) is shown on that field, not in a banner above Pay.
       const apiField = apiError.details?.field;
@@ -275,7 +292,7 @@ export function CheckoutPage() {
         </h2>
         <ul className="mt-3 space-y-2.5 text-body font-medium">
           {shownLines.map((line) => {
-            const problem = paid ? null : lineProblem(line, limits, lines);
+            const problem = problemOf(line);
             return (
               <li
                 key={line.lineKey}

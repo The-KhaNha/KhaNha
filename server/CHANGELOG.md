@@ -2,6 +2,11 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.9.1 — 2026-12-14
+
+- The bundled photos leave the client: store covers move to the media store with the menu photos, and the seed writes every photo to the bucket and fails without one.
+- web-push 4 (ESM only): the push adapter imports it by name
+
 ## 0.9.0 — 2026-12-04
 
 - Customers pay at the counter, and the app now says so: checkout reads Place order instead of Pay, the success and order pages say to pay at pickup instead of Paid, and staff see To collect on the card and Collect ₹N when they check a pickup code. The duplicate-order message no longer says Pay again.

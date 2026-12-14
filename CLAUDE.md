@@ -100,8 +100,8 @@ affects; config comes from `GET /api/config`. Details: `.claude/rules/frontend.m
 
 ## 9. Icons and assets
 
-Icons from `lucide-react`, food photos through `FoodPhoto` and `optimize-images.py`, runtime hosts limited to Google
-Fonts, the Supabase project and the media bucket's upload origin, uploads never committed. Details: `.claude/rules/frontend.md` §9.
+Icons from `lucide-react`, food photos through `FoodPhoto` from the media store (none bundled in the client), runtime
+hosts limited to Google Fonts, the Supabase project and the media bucket's upload origin, uploads never committed. Details: `.claude/rules/frontend.md` §9.
 
 ## 10. Backend engineering
 
@@ -138,6 +138,16 @@ Naming conventions: `.claude/rules/frontend.md` §12 and `.claude/rules/backend.
   agents share one working tree; one stash wipes everyone's edits. `.claude/hooks/block-destructive-git.js` denies
   the destructive subset; the rest is policy. Read-only git is fine. If you see a subagent run one of these, tell the
   user immediately.
+- **Standing permission: merging `dev` into a feature branch.** When a feature branch an agent is working on needs
+  updating from `dev` or has conflicts with it, the main agent merges `origin/dev` into that branch (and resolves
+  the conflicts, via `merge-conflict-resolver`) without asking. This is the one exception to the `merge` ban above;
+  it covers only `dev` into the agent's own working branch, never `main`, never another branch, never a rebase.
+- **Standing permission: deleting a finished branch.** The main agent may delete its own local branch with
+  `git branch -D` once nothing on it would be lost: it is not `main`, `dev` or a `feat/P<n>` branch, it is not checked
+  out in any worktree (where it may hold uncommitted work), and merging it into `origin/dev` or `origin/main` would
+  change nothing. PRs merge with merge commits (`.claude/rules/workflow.md` §21), so `git branch -d` covers a branch
+  merged since; `-D` is for one squash-merged before that, which `-d` refuses. `.claude/hooks/block-destructive-git.js`
+  checks all three and denies any other `-D`.
 - Never commit unless the user asks. Never create tags, and never merge into `main`: only the user merges there. The
   release commit inside the release PR (made by `release.yml`) is the one automated commit (§21).
 

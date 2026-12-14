@@ -48,6 +48,15 @@ export function lineKeyOf(menuItemId: string, optionIds: string[]): string {
   return optionIds.length ? `${menuItemId}:${[...optionIds].sort().join(',')}` : menuItemId;
 }
 
+/**
+ * Nothing serves a bundled /images/ photo since P3 PR 12b (it comes back as the app's HTML): null shows the line's
+ * placeholder. Applied to saved carts (migrate) and to every new line, because a retained menu cache can still hold
+ * such a URL until its refresh lands, and a menu load never rewrites a line's photo.
+ */
+function servedImageUrl(url: string | null): string | null {
+  return url?.startsWith('/images/') ? null : url;
+}
+
 /** How many of an item the cart holds in its other lines (stock and the per-item cap are the item's, not a line's). */
 function otherQuantity(lines: CartLine[], line: Pick<CartLine, 'menuItemId' | 'lineKey'>): number {
   return lines.reduce(
@@ -245,7 +254,7 @@ export const useCartStore = create<CartState>()(
               name: item.name,
               unitPrice: options.reduce((sum, o) => sum + o.priceDelta, item.price),
               options,
-              imageUrl: item.imageUrl,
+              imageUrl: servedImageUrl(item.imageUrl),
               quantity: Math.min(limit, Math.max(1, quantity)),
               maxQuantity,
             };
@@ -405,7 +414,7 @@ export const useCartStore = create<CartState>()(
     }),
     {
       name: CART_KEY,
-      version: 3,
+      version: 4,
       storage: safeJSONStorage(),
       partialize: (state): PersistedCart => ({
         storeId: state.storeId,
@@ -419,7 +428,8 @@ export const useCartStore = create<CartState>()(
       // Carts saved before stock limits existed have no maxQuantity: treat them as unlimited until a menu load says
       // otherwise. A version-1 cart names no store: it takes the one whose saved menu holds its first line, and is
       // emptied when none does (a cart is cheap to rebuild; one sent to the wrong store is not). Before version 3 a
-      // line had no options: its key is its item's id.
+      // line had no options: its key is its item's id. Before version 4 a line could show a bundled /images/ photo, which
+      // nothing serves since P3 PR 12b: it shows the placeholder instead (the next menu load does not touch lines).
       migrate: (persisted, version) => {
         // Lines of an older version lack the fields added since.
         type SavedLine = Omit<CartLine, 'lineKey' | 'options' | 'maxQuantity'> &
@@ -431,6 +441,7 @@ export const useCartStore = create<CartState>()(
           lineKey: line.lineKey ?? line.menuItemId,
           options: line.options ?? [],
           maxQuantity: line.maxQuantity ?? null,
+          imageUrl: servedImageUrl(line.imageUrl),
         }));
         if (version >= 2 && saved?.storeId)
           return {

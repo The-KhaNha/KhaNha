@@ -17,6 +17,10 @@ server/
 ├── scripts/
 │   ├── seed.ts               demo reset (local/staging) or first-time production setup
 │   ├── seed-data.ts          the typed fixtures it writes: STORE, MENU (prices as `pricePaise`), DEMO_ACCOUNTS
+│   ├── seed-photos/          the 12 demo photos the fixtures name (`/images/<name>.jpg`); the seed moves them to the media store
+│   ├── media-migration.ts    moves the seed photos to the media store (shared by the seed and migrate-media.ts); DEPLOYMENT.md "Moving the bundled photos to media"
+│   ├── migrate-media.ts      `pnpm run migrate:media [--check] [--production]`
+│   ├── media-bucket.ts       `pnpm run media:bucket`: the local S3 bucket (RustFS) with its CORS
 │   └── db-push.sh            applies migrations to staging or production
 ├── Dockerfile                the API image (deps → build → runtime); DEPLOYMENT.md "Containers"
 ├── supabase/

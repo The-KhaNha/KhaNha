@@ -38,7 +38,8 @@ export interface SeedMenuItem {
   stockQuantity?: number;
 }
 
-// Array order defines sort_order (and therefore category order on the menu). Images live in client/public/images.
+// Array order defines sort_order (and therefore category order on the menu). Images live in scripts/seed-photos;
+// the seed moves them to the media store (media-migration.ts seedPhotos).
 // Three items are stock-limited to demo the "Only N left" flow; re-seeding resets their stock.
 export const CAMPUS_CAFE_MENU: SeedMenuItem[] = [
   {

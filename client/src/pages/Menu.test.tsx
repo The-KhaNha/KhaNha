@@ -1,7 +1,7 @@
 import { STANDARD_POLICY } from '../test/fixtures';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MenuResponse } from '../types/api';
 
 // jsdom has neither; the menu's category chips observe layout.
@@ -73,5 +73,27 @@ describe('MenuPage with a saved menu', () => {
     expect(screen.getByText('Showing your saved menu')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(state.retry).toHaveBeenCalledOnce();
+  });
+});
+
+describe('MenuPage cover', () => {
+  afterEach(() => {
+    menu.store.imageUrl = null;
+  });
+
+  it('offers the 400px variant of a media cover beside the 900px one', () => {
+    const base = `/media/stores/s1/variants/${'a'.repeat(16)}`;
+    menu.store.imageUrl = `${base}-900.webp`;
+    const { container } = renderMenu();
+    const img = container.querySelector('img');
+    expect(img?.getAttribute('src')).toBe(`${base}-900.webp`);
+    expect(img?.getAttribute('srcset')).toBe(`${base}-400.webp 400w, ${base}-900.webp 900w`);
+  });
+
+  it('gives a cover with no variants of its own just its src', () => {
+    menu.store.imageUrl = 'https://elsewhere.example/cover.jpg';
+    const img = renderMenu().container.querySelector('img');
+    expect(img?.getAttribute('src')).toBe('https://elsewhere.example/cover.jpg');
+    expect(img?.hasAttribute('srcset')).toBe(false);
   });
 });

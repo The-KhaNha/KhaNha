@@ -204,6 +204,7 @@ export function PauseControl({
         </>
       ) : (
         <Button
+          wrap
           variant="secondary"
           disabled={unavailable || pending}
           onClick={() => choose(true)}

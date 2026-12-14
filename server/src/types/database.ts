@@ -1810,6 +1810,7 @@ export type Database = {
           menu_rows: number;
           order_rows: number;
           store_id: string;
+          store_rows: number;
         }[];
       };
       bundled_photo_row_count: { Args: Record<PropertyKey, never>; Returns: number };

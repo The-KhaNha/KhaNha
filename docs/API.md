@@ -1366,21 +1366,21 @@ included. Both are under the site's maximum fee of the moment ([PAYMENTS.md](PAY
 
 `MenuItemDto`
 
-| Field              | Type                                      | Notes                                                                                                                         |
-| ------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `id`               | string (uuid)                             |                                                                                                                               |
-| `category`         | string                                    |                                                                                                                               |
-| `name`             | string                                    |                                                                                                                               |
-| `description`      | string                                    |                                                                                                                               |
-| `price`            | number                                    | whole rupees                                                                                                                  |
-| `imageUrl`         | string \| null                            | `null`: no photo yet                                                                                                          |
-| `imageSrcSet`      | string \| null                            | an uploaded photo's sizes, `"/media/… 400w, /media/… 900w"`; `null` for a bundled photo or none                               |
-| `modifierGroupIds` | string[]                                  | the item's groups, keys of `MenuResponse.modifierGroups`, in order; `[]` while `modifiers` is off and outside the public menu |
-| `diet`             | `'VEG'` \| `'NON_VEG'` \| `'EGG'` \| null | `null`: not marked                                                                                                            |
-| `isAvailable`      | boolean                                   | false when switched off or tracked stock is 0                                                                                 |
-| `isPopular`        | boolean                                   |                                                                                                                               |
-| `sortOrder`        | number                                    |                                                                                                                               |
-| `stockQuantity`    | number \| null                            | units left; `null` = not tracked (only the 10-per-order cap)                                                                  |
+| Field              | Type                                      | Notes                                                                                                                                            |
+| ------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`               | string (uuid)                             |                                                                                                                                                  |
+| `category`         | string                                    |                                                                                                                                                  |
+| `name`             | string                                    |                                                                                                                                                  |
+| `description`      | string                                    |                                                                                                                                                  |
+| `price`            | number                                    | whole rupees                                                                                                                                     |
+| `imageUrl`         | string \| null                            | `null`: no photo yet                                                                                                                             |
+| `imageSrcSet`      | string \| null                            | a photo's sizes, `"/media/… 400w, /media/… 900w"`; `null` for a photo with no variants (one still at `/images/`, before `migrate:media`) or none |
+| `modifierGroupIds` | string[]                                  | the item's groups, keys of `MenuResponse.modifierGroups`, in order; `[]` while `modifiers` is off and outside the public menu                    |
+| `diet`             | `'VEG'` \| `'NON_VEG'` \| `'EGG'` \| null | `null`: not marked                                                                                                                               |
+| `isAvailable`      | boolean                                   | false when switched off or tracked stock is 0                                                                                                    |
+| `isPopular`        | boolean                                   |                                                                                                                                                  |
+| `sortOrder`        | number                                    |                                                                                                                                                  |
+| `stockQuantity`    | number \| null                            | units left; `null` = not tracked (only the 10-per-order cap)                                                                                     |
 
 `ManagedMenuItemDto` (the editor's list): `MenuItemDto` plus `isEnabled` (boolean, the switch alone; `isAvailable` also
 counts stock), `prepOffsetMinutes` (0–60, P6 PR 1; never in the public menu), `archivedAt` (ISO 8601 \| null) and `templateItemId` (the brand template item it was copied from, its

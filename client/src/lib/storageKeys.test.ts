@@ -30,6 +30,10 @@ const STORAGE_KEYS: Record<
     scope: 'session',
     why: 'the idle sign-out clock; clearActivity() on every sign-out',
   },
+  fp_auto_reload: {
+    scope: 'device',
+    why: 'sessionStorage: when the app last reloaded itself after a failed download (a time, no personal data)',
+  },
   fp_cache: {
     scope: 'public',
     why: 'useResource({ persist }) for public reads only (menu, store, config)',

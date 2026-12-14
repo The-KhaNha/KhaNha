@@ -116,7 +116,18 @@ export function JoinPage({ kind = 'team' }: JoinPageProps) {
   }, [token, user, attempt, navigate, kind]);
 
   if (!token || error?.status === 404)
-    return <ErrorState compact title="Invite link" message={INVALID} />;
+    return (
+      <ErrorState
+        compact
+        title="Invite link"
+        message={INVALID}
+        actions={
+          <ButtonLink to="/" size="lg">
+            Go Home
+          </ButtonLink>
+        }
+      />
+    );
   if (error)
     return (
       <ErrorState
