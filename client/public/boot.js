@@ -27,6 +27,10 @@
     return document.querySelector('#root > .boot');
   }
 
+  // index.html shows its own Try again by CSS for when this file stalls; running, this script takes over from it.
+  var frame = bootFrame();
+  if (frame) frame.className += ' boot-js';
+
   // At most one automatic reload in the window, and none offline or without storage to record it (no loop).
   function reloadOnce() {
     if (!navigator.onLine) return false;
@@ -75,10 +79,11 @@
       setTimeout(function () {
         if (leaving || reloadOnce()) return;
         offerRetry("Food Pickup didn't load. Check your connection and try again.");
+        // Not while leaving: a reload would replace the navigation the person has started.
         window.addEventListener(
           'online',
           function () {
-            location.reload();
+            if (!leaving) location.reload();
           },
           { once: true },
         );

@@ -159,6 +159,10 @@ export function useResource<T>(
     let outdated = false;
     let failed = false;
     let retried = false;
+    // Reads overlap (two reconnects before the first settles, a poll still in flight when the tab is shown again) and
+    // the mutation version cannot tell them apart: only the latest started read may write a result, an error or the
+    // next poll, so an older one finishing last never replaces a newer one.
+    let latestRun = 0;
     let timer: number | undefined;
     // The quick retry's own timer: hiding the page clears the poll's, and a first load waiting on this has no poll to
     // start it again, so it would sit on its skeleton for good.
@@ -177,9 +181,10 @@ export function useResource<T>(
       window.clearTimeout(retryTimer);
       const startedAt = version.current;
       const began = Date.now();
+      const thisRun = ++latestRun;
       try {
         const data = await fetcherRef.current();
-        if (cancelled) return;
+        if (cancelled || thisRun !== latestRun) return;
         failed = false;
         retried = false;
         if (startedAt === version.current) {
@@ -188,7 +193,7 @@ export function useResource<T>(
           setState({ data, isLoading: false, error: null, updatedAt: Date.now() });
         }
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || thisRun !== latestRun) return;
         if (err instanceof DOMException && err.name === 'AbortError') return;
         const apiError = toApiError(err);
         if (
@@ -218,9 +223,12 @@ export function useResource<T>(
       if (!document.hidden && !outdated && dataRef.current !== null && pollRef.current) void run();
     };
 
-    // Back online after a failure: load again without waiting for a tap (or for the next poll, if any).
+    // Back online after a failure: load again without waiting for a tap (or for the next poll, if any). With no data
+    // the retry shows its progress like reload() does; with data it recovers in the background, error left in place.
     const onOnline = () => {
-      if (failed && !outdated) void run();
+      if (!failed || outdated) return;
+      if (dataRef.current === null) setState((s) => ({ ...s, isLoading: true, error: null }));
+      void run();
     };
 
     document.addEventListener('visibilitychange', onVisibility);

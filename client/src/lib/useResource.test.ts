@@ -20,6 +20,23 @@ async function advance(ms: number): Promise<void> {
   });
 }
 
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: Error) => void;
+}
+
+// A read the test settles by hand, in the order it chooses.
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe('useResource persist', () => {
   afterEach(() => localStorage.clear());
 
@@ -388,6 +405,81 @@ describe('useResource after a network switch', () => {
     await waitFor(() => expect(result.current.data).toEqual({ ok: true }));
     expect(result.current.error).toBeNull();
   });
+
+  // No data and the retry runs: the error of the failed load must not stay on screen with no sign of progress (code
+  // review of the network-switch change).
+  it('shows loading and clears the error while the online retry runs with no data', async () => {
+    vi.useFakeTimers();
+    const retry = deferred<{ ok: boolean }>();
+    const fetcher = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockReturnValueOnce(retry.promise);
+    const { result } = renderHook(() => useResource(fetcher, { key: 'online-loading' }));
+    await advance(0);
+    expect(result.current).toMatchObject({ isLoading: false, error: expect.anything() });
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(result.current).toMatchObject({ isLoading: true, error: null });
+    retry.resolve({ ok: true });
+    await advance(0);
+    expect(result.current).toMatchObject({ data: { ok: true }, isLoading: false, error: null });
+  });
+
+  // With data on screen the recovery stays in the background: the data stays and so does the error, until a read works.
+  it('keeps the data and the error while the online retry runs with data', async () => {
+    vi.useFakeTimers();
+    const retry = deferred<{ ok: boolean }>();
+    const fetcher = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockReturnValueOnce(retry.promise);
+    const { result } = renderHook(() =>
+      useResource(fetcher, { key: 'online-data', initialData: { ok: false } }),
+    );
+    await advance(0);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(result.current).toMatchObject({ data: { ok: false }, isLoading: false });
+    expect(result.current.error).not.toBeNull();
+    retry.resolve({ ok: true });
+    await advance(0);
+    expect(result.current).toMatchObject({ data: { ok: true }, error: null });
+  });
+
+  // Two reconnects before the first retry settles start two reads, and `failed` stays true until one succeeds, so both
+  // pass the online check; the mutation version cannot tell them apart. The older read finishing last must not replace
+  // the newer one's result, nor report a stale error over it (code review of the network-switch change).
+  it.each([
+    { what: 'result', settle: (read: Deferred<{ v: string }>) => read.resolve({ v: 'old' }) },
+    { what: 'error', settle: (read: Deferred<{ v: string }>) => read.reject(new Error('offline')) },
+  ])(
+    'keeps the newer read when an older online retry settles last with its $what',
+    async ({ settle }) => {
+      vi.useFakeTimers();
+      const older = deferred<{ v: string }>();
+      const newer = deferred<{ v: string }>();
+      const fetcher = vi
+        .fn<() => Promise<{ v: string }>>()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise);
+      const { result } = renderHook(() => useResource(fetcher, { key: 'online-overlap' }));
+      await advance(0);
+      act(() => {
+        window.dispatchEvent(new Event('online'));
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      newer.resolve({ v: 'new' });
+      await advance(0);
+      settle(older);
+      await advance(0);
+      expect(result.current).toMatchObject({ data: { v: 'new' }, error: null });
+    },
+  );
 
   // Only a connection that was cut, status 0, is worth a second try: a server that answered (even a 503) was reached.
   it.each([

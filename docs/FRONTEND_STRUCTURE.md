@@ -341,7 +341,9 @@ A phone that moves between Wi-Fi and mobile data cuts every request in flight at
   moves that to the end of `<head>`, and deferred and module scripts run in document order; `scripts/ci/check-bundle.mjs`
   fails a build where it is not). If the module graph fails to download, it reloads once by itself; if that is not allowed (offline, or it already did within 30 s) or does not help, the boot frame says
   "Food Pickup didn't load" with Try again, and reloads when the browser is online again. A load still on the boot frame
-  after 20 s gets the same offer while it keeps loading.
+  after 20 s gets the same offer while it keeps loading. The app waits for `boot.js` itself, so a `boot.js` that stalls
+  would leave no script to make that offer: the boot frame in `index.html` carries its own Try again link, shown by CSS
+  alone after the same 20 s, and `boot.js` hides it once it runs.
 - **A lazy page's chunk.** `PageBoundary` (page scope) reloads once by itself, then shows "This page didn't load"
   (`lib/reloadPage.ts` `reloadToRecover`, the same once-per-30-s record as `boot.js`, `fp_auto_reload`).
 - **Never while leaving.** WebKit cancels a page's downloads the moment a new navigation starts, which looks exactly like
@@ -349,7 +351,8 @@ A phone that moves between Wi-Fi and mobile data cuts every request in flight at
   the loading frame) before reloading, so a page being left is replaced first; reloading at once dragged the person back
   (the hosts e2e caught it as a goto "interrupted by another navigation"). A `beforeunload` or `pagehide` also stops the
   app's automatic reload for 30 s after it, not for the tab's life: a "Leave site?" prompt answered with Stay
-  (`useLeaveWarning`) fires `beforeunload` and nothing after it.
+  (`useLeaveWarning`) fires `beforeunload` and nothing after it. The reconnect's reload (`online`, from the failure
+  message) skips the same 30 s (`isLeavingPage`): it would replace the navigation the person started.
 - **A read.** `useResource` tries a first load that failed fast once more, and reloads a failed resource on `online`.
 - **A write.** Pay keeps its idempotency key after a lost answer, so a retry can only return the order it may have placed
   (see the `useCheckoutDraftStore` row); other writes show their error and are retried by the person.

@@ -72,12 +72,16 @@
       }
       /* rem, not px: the button below inherits the page's text size, and the message must scale with it (large text
          setting), as the app's own rem sizes do. */
-      .boot-fail p {
+      .boot-fail p,
+      .boot-late p {
         margin: 24px 0 16px;
         font-size: 1rem;
         line-height: 1.5;
       }
-      .boot-fail button {
+      .boot-fail button,
+      .boot-late a {
+        display: inline-flex;
+        align-items: center;
         min-height: 44px;
         padding: 8px 20px;
         border: 0;
@@ -86,6 +90,23 @@
         color: #fff;
         font: inherit;
         font-weight: 600;
+        text-decoration: none;
+      }
+      /* Try again by CSS alone, after boot.js's SLOW_MS (20 s): the app waits for public/boot.js (deferred ahead of its
+         module), so a boot.js that stalls leaves no script to offer one. boot.js hides it once it runs (boot-js).
+         prefers-reduced-motion shortens durations, never this delay. */
+      .boot-late {
+        visibility: hidden;
+        animation: boot-late 1ms 20s forwards;
+      }
+      @keyframes boot-late {
+        to {
+          visibility: visible;
+        }
+      }
+      .boot-js .boot-late,
+      .boot-failed .boot-late {
+        display: none;
       }
       body {
         margin: 0;
@@ -145,6 +166,10 @@
         <div class="boot-block" style="height: 184px"></div>
         <div class="boot-block" style="height: 112px"></div>
         <div class="boot-block" style="height: 112px"></div>
+        <div class="boot-late">
+          <p>This is taking longer than usual. Check your connection, or try again.</p>
+          <a href="">Try again</a>
+        </div>
       </div>
     </div>
     <noscript>

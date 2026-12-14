@@ -2,7 +2,13 @@ import { Component, Suspense, type ReactNode } from 'react';
 import { logger } from '../lib/logger';
 import { CHUNK_FAILURE, reportError } from '../lib/errorReporter';
 import { useT } from '../lib/i18n';
-import { mayAutoReload, RECOVERY_DELAY_MS, reloadPage, reloadToRecover } from '../lib/reloadPage';
+import {
+  isLeavingPage,
+  mayAutoReload,
+  RECOVERY_DELAY_MS,
+  reloadPage,
+  reloadToRecover,
+} from '../lib/reloadPage';
 import { clearPersistedCache } from '../lib/useResource';
 import { Button } from './Button';
 import { ErrorState } from './ErrorState';
@@ -81,8 +87,12 @@ export class PageBoundary extends Component<
   private recovering: boolean | undefined;
   private recoveryTimer: number | undefined;
   // Its own listener, not reloadPage itself: two failed pages adding the same function share one listener, and the
-  // first to unmount would take it from the other.
-  private readonly onOnline = () => reloadPage();
+  // first to unmount would take it from the other. A reload would replace a navigation the person has started; the
+  // listener waits again for a "Leave site?" prompt answered with Stay, where the page stays.
+  private readonly onOnline = () => {
+    if (isLeavingPage()) this.waitForOnline();
+    else reloadPage();
+  };
 
   /** A page, not a sheet over a live page (closing it keeps the page) nor the app shell. */
   private get isPage() {
