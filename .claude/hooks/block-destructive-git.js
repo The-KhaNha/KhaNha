@@ -56,12 +56,17 @@ function safeToDelete(branch, cwd) {
   });
 }
 
-// The branch names after `-D` in each `git branch` call of the command, up to the next shell separator.
+// The branch names after `-D` in each `git branch` call of the command, up to the next shell separator or redirection
+// (`2>&1` once read as a branch named `2>` and blocked a delete it should have allowed).
 function deletedBranches(normalized) {
   const names = [];
-  for (const [, args] of normalized.matchAll(/\bgit\s+branch\s+([^;&|\n]*)/g))
-    if (/(?:^|\s)(?:-D|--force)(?:\s|$)/.test(args))
-      names.push(...args.split(/\s+/).filter((t) => t && !t.startsWith('-')).map((t) => t.replace(/^['"]|['"]$/g, '')));
+  for (const [, args] of normalized.matchAll(/\bgit\s+branch\s+([^;&|\n]*)/g)) {
+    if (!/(?:^|\s)(?:-D|--force)(?:\s|$)/.test(args)) continue;
+    for (const token of args.split(/\s+/)) {
+      if (/[<>]/.test(token)) break;
+      if (token && !token.startsWith('-')) names.push(token.replace(/^['"]|['"]$/g, ''));
+    }
+  }
   return names;
 }
 
@@ -124,6 +129,7 @@ if (process.argv.includes('--self-test')) {
       'git branch -D ahead', // work found nowhere else
       'git branch -D squashed ahead', // one of them unmerged
       'git branch --delete --force ahead',
+      'git branch -D ahead 2>&1', // a redirection does not hide unmerged work
       'git branch -D main', // protected
       'git branch -D squashed && git stash', // the other command still counts
     ]) {
@@ -143,6 +149,8 @@ if (process.argv.includes('--self-test')) {
       'git reset HEAD a.ts',
       'git log --stat',
       'git branch -D squashed', // squash-merged into dev: nothing to lose
+      'git branch -D squashed 2>&1 | tail -1', // a redirection is not a branch name
+      'git branch -D squashed > /dev/null',
       `git -C ${dir} branch -D squashed`,
     ]) {
       assert.equal(blockedBy(cmd, dir), undefined, `should allow: ${cmd}`);
