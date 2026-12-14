@@ -756,7 +756,8 @@ describe('CheckoutPage with a Pay whose answer never came', () => {
     { status: 426, code: 'CLIENT_OUTDATED', kept: true },
     { status: 429, code: 'RATE_LIMITED', kept: true },
     { status: 409, code: 'INSUFFICIENT_STOCK', kept: false },
-    { status: 409, code: 'ITEM_UNAVAILABLE', kept: false },
+    // Also given before the replay check (priceLines), so it proves nothing (code review, 2026-12-14).
+    { status: 409, code: 'ITEM_UNAVAILABLE', kept: true },
     { status: 409, code: 'IDEMPOTENCY_KEY_REUSED', kept: false },
   ])('a $status $code answer keeps the key: $kept', async ({ status, code, kept }) => {
     useCartStore.setState({ lines: [ESPRESSO_LINE] });
@@ -768,6 +769,25 @@ describe('CheckoutPage with a Pay whose answer never came', () => {
     const sent = createOrder.mock.calls[0]?.[0].idempotencyKey;
     await waitFor(() =>
       expect(useCheckoutDraftStore.getState().idempotencyKey).toBe(kept ? sent : null),
+    );
+  });
+
+  // The key outlives an ITEM_UNAVAILABLE refusal, but the stock exemption must not hide the line it names: the customer
+  // sees it flagged and Pay stays off until the cart changes (code review, 2026-12-14).
+  it('flags the line an ITEM_UNAVAILABLE refusal names, and keeps Pay off, while keeping the key', async () => {
+    useCartStore.setState({ lines: [ESPRESSO_LINE] });
+    createOrder.mockRejectedValueOnce(
+      new ApiError(409, 'ITEM_UNAVAILABLE', 'Espresso is not available.', {
+        menuItemId: ESPRESSO_LINE.menuItemId,
+      }),
+    );
+    await renderReady();
+
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    await waitFor(() => expect(screen.getByText('Sold out')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /Place order/ })).toBeDisabled();
+    expect(useCheckoutDraftStore.getState().idempotencyKey).toBe(
+      createOrder.mock.calls[0]?.[0].idempotencyKey,
     );
   });
 

@@ -49,12 +49,14 @@ import { optionsLabel } from '../features/menu/modifierRules';
 const FORM_FIELD = { customerName: 'name', customerPhone: 'phone', note: 'note' } as const;
 
 /**
- * Refusals the server gives only after its replay check (server order.service.ts createOrder): the key placed no order,
- * so the next Pay is a new attempt. Any other refusal (rate limit, outdated client, sign-in, a malformed body) can come
- * before that check, while an earlier Pay under the key may have placed the order: the key stays, so a retry can only
- * return that order (code review, 2026-12-09: dropping it on a 429 let the next Pay place a second order).
+ * Refusals the server gives only after its replay check (server order.service.ts createOrder, place_order under the
+ * key's lock): the key placed no order, so the next Pay is a new attempt. Any other refusal (rate limit, outdated client,
+ * sign-in, a malformed body) can come before that check, while an earlier Pay under the key may have placed the order:
+ * the key stays, so a retry can only return that order (code review, 2026-12-09: dropping it on a 429 let the next Pay
+ * place a second order). ITEM_UNAVAILABLE is not one: the checks before the lock give it too (order.service priceLines),
+ * racing an earlier Pay that may have placed the order (code review, 2026-12-14).
  */
-const KEY_SETTLED = new Set(['IDEMPOTENCY_KEY_REUSED', 'INSUFFICIENT_STOCK', 'ITEM_UNAVAILABLE']);
+const KEY_SETTLED = new Set(['IDEMPOTENCY_KEY_REUSED', 'INSUFFICIENT_STOCK']);
 
 /** What was just ordered: shown in the moment between placing the order and the success screen, the cart already empty. */
 interface Receipt {
@@ -227,6 +229,9 @@ export function CheckoutPage() {
       // IDEMPOTENCY_KEY_REUSED: the key already placed an order for a different cart, which stands; the next Pay is a
       // new attempt. A stock refusal: the key placed nothing. Anything else keeps it (KEY_SETTLED).
       if (KEY_SETTLED.has(apiError.code)) draft.dropKey();
+      // Switched off: the key stays (an earlier Pay may have placed the order), but the line is flagged again and Pay
+      // waits until the cart changes or the item is back. The next Pay still sends this key.
+      else if (apiError.code === 'ITEM_UNAVAILABLE') draft.releaseCart();
       applyCartRefusal(apiError);
       // A rejected field (a phone the server will not take) is shown on that field, not in a banner above Pay.
       const apiField = apiError.details?.field;

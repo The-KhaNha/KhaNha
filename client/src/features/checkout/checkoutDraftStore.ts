@@ -38,6 +38,8 @@ interface CheckoutDraftState extends CheckoutDraft {
   ensureKey: (cart: string) => string;
   /** A new attempt with the same typed details (the server said the old key placed no order, or another one). */
   dropKey: () => void;
+  /** The key stays for the next Pay, but no cart is excused any more (a refusal that did not prove the key unused). */
+  releaseCart: () => void;
   /** After the order is placed, or on sign-out: the next order starts blank with a fresh key. */
   reset: () => void;
 }
@@ -70,6 +72,9 @@ export const useCheckoutDraftStore = create<CheckoutDraftState>()(
       },
       dropKey() {
         set({ idempotencyKey: null, keyCart: null });
+      },
+      releaseCart() {
+        set({ keyCart: null });
       },
       reset() {
         set(EMPTY);

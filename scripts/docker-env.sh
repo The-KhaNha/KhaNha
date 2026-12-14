@@ -48,7 +48,13 @@ if [ "$FP_ENV" = staging ]; then
   API_SUPABASE_JWKS_URL=
   export API_SUPABASE_URL API_SUPABASE_JWKS_URL BROWSER_SUPABASE_URL
 fi
-export FP_ENV API_ENV_FILE WEB_PORT SUPABASE_PUBLISHABLE_KEY
+# The browser posts photo uploads straight to the bucket (S3 or RustFS), and the web image's CSP is enforcing, so its
+# connect-src must name that origin: MEDIA_UPLOAD_ORIGIN (the browser's view of the endpoint), else the endpoint
+# itself; empty when uploads go through the API. A bucket on AWS with neither set needs MEDIA_UPLOAD_ORIGIN set.
+MEDIA_UPLOAD_ORIGIN=$(env_value "$API_ENV_FILE" MEDIA_UPLOAD_ORIGIN)
+[ -n "$MEDIA_UPLOAD_ORIGIN" ] ||
+  MEDIA_UPLOAD_ORIGIN=$(env_value "$API_ENV_FILE" MEDIA_S3_ENDPOINT | sed -E 's#^([a-z]+://[^/]+).*#\1#')
+export FP_ENV API_ENV_FILE WEB_PORT SUPABASE_PUBLISHABLE_KEY MEDIA_UPLOAD_ORIGIN
 
 docker info > /dev/null 2>&1 || fail "Docker is not running. Start Docker Desktop and try again."
 COMPOSE=(docker compose -p "fp-$FP_ENV")

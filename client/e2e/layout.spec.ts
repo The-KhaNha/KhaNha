@@ -149,6 +149,38 @@ const manager: Partial<User> = {
   ],
 };
 
+// The team page's answer. mockApi has no route for it (a 404 shows only the error state), so a spec that measures the
+// page mocks it: a member and an invite whose name and address are one long word, which is what overflows a row.
+const teamAnswer = {
+  members: [
+    {
+      id: 'm1',
+      userId: 'u1',
+      name: 'Anishka',
+      email: 'a@example.com',
+      role: 'MANAGER',
+      joinedAt: '2026-11-01T00:00:00Z',
+    },
+    {
+      id: 'm2',
+      userId: 'u2',
+      name: 'Venkataraghavan-Subramaniam',
+      email: 'venkataraghavan.subramaniam@north-gate-library-annexe.example.edu',
+      role: 'STAFF',
+      joinedAt: '2026-11-02T00:00:00Z',
+    },
+  ],
+  invites: [
+    {
+      id: 'v1',
+      email: 'new.hire.with.a.very.long.address@north-gate-library-annexe.example.edu',
+      role: 'STAFF',
+      expiresAt: '2026-12-20T00:00:00Z',
+      createdAt: '2026-12-13T00:00:00Z',
+    },
+  ],
+};
+
 const LAYOUT_ROUTES: {
   path: string;
   role?: Role;
@@ -156,6 +188,8 @@ const LAYOUT_ROUTES: {
   account?: Partial<User>;
   /** Answers this route needs beyond mockApi's. */
   setup?: (page: Page) => Promise<unknown>;
+  /** What must be on screen before the layout is measured, so a page still loading or in its error state cannot pass. */
+  ready?: (page: Page) => Promise<unknown>;
 }[] = [
   // The store list: two stores, so `/` stays the list (with one it redirects to the store).
   {
@@ -223,9 +257,19 @@ const LAYOUT_ROUTES: {
   // The menu editor of a manager: each row's name, move buttons and switch, and the Choices heading's Add choice.
   { path: '/staff/cafe/manage/menu', role: 'CUSTOMER', account: manager },
   // The store profile (its Change photo button) and the team page of a manager: both ran past 360px at 200% text
-  // (the 2026-12-04 audit, E1).
+  // (the 2026-12-04 audit, E1). The team is mocked with a member and an invite whose rows must be showing.
   { path: '/staff/cafe/manage/profile', role: 'CUSTOMER', account: manager },
-  { path: '/staff/cafe/manage/team', role: 'CUSTOMER', account: manager },
+  {
+    path: '/staff/cafe/manage/team',
+    role: 'CUSTOMER',
+    account: manager,
+    setup: (page) =>
+      page.route('**/api/stores/s1/members', (route) => route.fulfill({ json: teamAnswer })),
+    ready: async (page) => {
+      await expect(page.getByText(teamAnswer.members[1]!.name)).toBeVisible();
+      await expect(page.getByText(teamAnswer.invites[0]!.email)).toBeVisible();
+    },
+  },
 ];
 
 /**
@@ -298,7 +342,7 @@ async function fitsScreen(page: Page, when: string): Promise<void> {
   ).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 }
 
-for (const { path, role, status, account, setup } of LAYOUT_ROUTES) {
+for (const { path, role, status, account, setup, ready } of LAYOUT_ROUTES) {
   test(`${path}${role ? ` (${role}${status ? `, ${status}` : ''})` : ''}: every control is at least 44px, and it reflows at 320px and at 200% text`, async ({
     page,
   }) => {
@@ -308,6 +352,7 @@ for (const { path, role, status, account, setup } of LAYOUT_ROUTES) {
     await page.goto(path);
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.locator('main, #root > *').first()).toBeVisible();
+    await ready?.(page);
     await page.waitForLoadState('networkidle');
 
     expect(await smallTapTargets(page), 'controls under 44px').toEqual([]);
