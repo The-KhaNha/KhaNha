@@ -628,7 +628,7 @@ Docs: `docs/COMPONENTS.md` (`FoodPhoto`'s `srcSet`), `docs/FRONTEND_STRUCTURE.md
 
 ### PR 12 — The bundled photos move to media (P3.3)
 
-- [x] Merged (12a #96, 1c17be0; 12b #<PR>)
+- [x] Merged (12a #96, 1c17be0; 12b #280)
 
 - `server/scripts/migrate-media.ts`: for one environment per run, push every photo under `client/public/images/`
   through the same pipeline and rewrite `menu_items.image_url`, `image_variants` and `stores.image_url`, and also rewrite the
