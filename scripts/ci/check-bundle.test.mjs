@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { eagerPages, gzipKb, initialChunks, lazyChunks } from './check-bundle.mjs';
+import {
+  bootGuardProblem,
+  eagerPages,
+  gzipKb,
+  initialChunks,
+  lazyChunks,
+} from './check-bundle.mjs';
 
 const manifest = {
   'index.html': { file: 'assets/index.js', isEntry: true, imports: ['_vendor.js'] },
@@ -51,4 +57,26 @@ test('eagerPages: a listed page imported statically into the initial graph', () 
   assert.deepEqual(eagerPages(eager, initialChunks(eager), ['src/pages/Checkout.tsx']), [
     'src/pages/Checkout.tsx',
   ]);
+});
+
+// public/boot.js recovers a failed download of the app (a network switch) only if it is listening before the app's
+// module script can fail. Deferred and module scripts run in document order, and the build moves the module to the end
+// of <head>: a boot.js left in <body> missed every failure in the built app while passing on the dev server.
+const MODULE = '<script type="module" crossorigin src="/assets/index-x.js"></script>';
+const BOOT = '<script defer src="/boot.js"></script>';
+
+test('bootGuardProblem: none when a deferred boot.js comes before the module script', () => {
+  assert.equal(bootGuardProblem(`<head>${BOOT}${MODULE}</head><body></body>`), null);
+});
+
+test('bootGuardProblem: a boot.js after the module script', () => {
+  assert.match(bootGuardProblem(`<head>${MODULE}</head><body>${BOOT}</body>`), /before/);
+});
+
+test('bootGuardProblem: no boot.js at all', () => {
+  assert.match(bootGuardProblem(`<head>${MODULE}</head>`), /no .*boot\.js/i);
+});
+
+test('bootGuardProblem: a boot.js that is not deferred holds up the page', () => {
+  assert.match(bootGuardProblem(`<head><script src="/boot.js"></script>${MODULE}</head>`), /defer/);
 });

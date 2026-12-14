@@ -7,6 +7,7 @@ vi.mock('../services/stores', () => ({ fetchStoreDisplay }));
 
 const { ApiError } = await import('../services/api');
 const { DisplayPage } = await import('./Display');
+const { QUICK_RETRY } = await import('../lib/useResource');
 
 function renderPage() {
   return render(
@@ -99,7 +100,8 @@ describe('DisplayPage', () => {
     vi.useFakeTimers();
     fetchStoreDisplay.mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'offline'));
     renderPage();
-    await advance(0);
+    // A first load cut off that fast is tried once more before its error shows (useResource QUICK_RETRY).
+    await advance(QUICK_RETRY.delayMs);
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
     expect(screen.queryByText('Now serving')).not.toBeInTheDocument();
   });

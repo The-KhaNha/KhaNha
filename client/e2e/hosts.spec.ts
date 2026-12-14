@@ -36,7 +36,13 @@ test('each section lives on its own host, and old links land there', async ({ pa
   await expect(page).toHaveURL(onHost('admin.localhost', '/admin'));
 
   await page.goto(`http://staff.localhost:${port}/`);
-  await expect(page).toHaveURL(onHost('staff.localhost', '/staff'));
+  // Signed out, the staff home moves on to its sign-in. Wait for the form itself, not just the address: a page chunk cut
+  // on the way (this spec's proxied requests can reset) reloads the page once by itself (PageBoundary), and a goto sent
+  // before that reload lands is "interrupted by another navigation".
+  await expect(page).toHaveURL(
+    `http://staff.localhost:${port}/login?next=${encodeURIComponent('/staff')}`,
+  );
+  await expect(page.getByLabel('Email')).toBeVisible();
 
   await page.goto(`http://staff.localhost:${port}/s/campus-cafe`);
   await expect(page).toHaveURL(`http://localhost:${port}/s/campus-cafe`);

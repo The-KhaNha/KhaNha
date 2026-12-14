@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import fallbacks from '../src/config/fallbacks.json' with { type: 'json' };
+import { pageChunk } from './fixtures';
 
 // The reporter flushes its queue 250ms after the first error (lib/errorReporter.ts). The fake clock runs past that
 // instead of the test sleeping: a send that should have happened is due by then, so an empty list proves it is held.
@@ -13,7 +14,7 @@ test('a failed page chunk shows the connection fallback without sending a crash 
   await page.route('**/api/config', (route) =>
     route.fulfill({ json: { ...fallbacks, serverVersion: '0.0.0' } }),
   );
-  await page.route('**/src/pages/Login.tsx*', (route) => route.abort());
+  await page.route(pageChunk('Login'), (route) => route.abort());
   await page.route('**/api/client-errors', (route) => {
     sends.push(route.request().url());
     return route.fulfill({ status: 204 });

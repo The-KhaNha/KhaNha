@@ -100,6 +100,19 @@ export function dropOldCacheVersions(): void {
 // Once per page load, before any resource reads its cache.
 dropOldCacheVersions();
 
+/**
+ * A network switch (Wi-Fi to mobile data) cuts every request in flight at once (Chromium: ERR_NETWORK_CHANGED). A first
+ * load that failed that fast, unreachable, is tried once more after `delayMs` before its error shows. A slow failure
+ * (the request timeout) is not: trying again would double the wait (the 2026-12-14 network-switch analysis).
+ */
+export const QUICK_RETRY = { fastFailureMs: 2000, delayMs: 1000 };
+
+// Not `isUnreachable`: that also covers a proxy's 502/503 for an API that is down, which a retry a second later will not
+// bring back. Only a connection that was cut (status 0) gets it.
+function cutOff(error: ApiError): boolean {
+  return error.status === 0 && error.code === 'UNREACHABLE';
+}
+
 function toApiError(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
   return new ApiError(0, 'UNKNOWN', 'Something went wrong.');
@@ -144,7 +157,12 @@ export function useResource<T>(
 
     let cancelled = false;
     let outdated = false;
+    let failed = false;
+    let retried = false;
     let timer: number | undefined;
+    // The quick retry's own timer: hiding the page clears the poll's, and a first load waiting on this has no poll to
+    // start it again, so it would sit on its skeleton for good.
+    let retryTimer: number | undefined;
 
     const schedule = () => {
       const data = dataRef.current;
@@ -156,10 +174,14 @@ export function useResource<T>(
 
     const run = async () => {
       window.clearTimeout(timer);
+      window.clearTimeout(retryTimer);
       const startedAt = version.current;
+      const began = Date.now();
       try {
         const data = await fetcherRef.current();
         if (cancelled) return;
+        failed = false;
+        retried = false;
         if (startedAt === version.current) {
           dataRef.current = data;
           if (persist) writeCache(key, data);
@@ -169,6 +191,17 @@ export function useResource<T>(
         if (cancelled) return;
         if (err instanceof DOMException && err.name === 'AbortError') return;
         const apiError = toApiError(err);
+        if (
+          dataRef.current === null &&
+          !retried &&
+          cutOff(apiError) &&
+          Date.now() - began < QUICK_RETRY.fastFailureMs
+        ) {
+          retried = true;
+          retryTimer = window.setTimeout(run, QUICK_RETRY.delayMs);
+          return;
+        }
+        failed = true;
         setState((s) => ({ ...s, isLoading: false, error: apiError }));
         // 426: this build is too old and every retry would be refused. Stop polling until the page reloads;
         // otherwise a screen with data (no ErrorState) would keep asking every few seconds.
@@ -185,13 +218,21 @@ export function useResource<T>(
       if (!document.hidden && !outdated && dataRef.current !== null && pollRef.current) void run();
     };
 
+    // Back online after a failure: load again without waiting for a tap (or for the next poll, if any).
+    const onOnline = () => {
+      if (failed && !outdated) void run();
+    };
+
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
     void run();
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      window.clearTimeout(retryTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
     };
   }, [key, nonce, enabled, persist]);
 
