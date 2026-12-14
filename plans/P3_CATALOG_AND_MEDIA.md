@@ -6,8 +6,8 @@ are copied from. The roadmap says what P3 builds and why; this file says in whic
 which files, tests, docs and checks, and where P3 deliberately builds something different from the roadmap's text
 (each with its reason and the phase that picks it up). When a PR merges, tick its box here and in the roadmap.
 
-> **Status: in progress** (12 November 2026): P2 is in `dev` (#75), `feat/P3` was cut from it, and the user answered
-> every [decision](#decisions) (D6 differs from the default: owners open branches, PRs 01b and 07b).
+> **Status: done** (with PR 12b, 14 December 2026). On 12 November 2026 P2 was in `dev` (#75), `feat/P3` was cut from
+> it, and the user answered every [decision](#decisions) (D6 differs from the default: owners open branches, PRs 01b and 07b).
 >
 > Written as a proposal (11 November 2026). The roadmap's P3.1
 > ("a brand catalog with per-store listings and price overrides") was rejected in
@@ -628,7 +628,7 @@ Docs: `docs/COMPONENTS.md` (`FoodPhoto`'s `srcSet`), `docs/FRONTEND_STRUCTURE.md
 
 ### PR 12 — The bundled photos move to media (P3.3)
 
-- [ ] Merged (12a #96, 1c17be0; 12b waits for P8: staging has no bucket, so the bundled photos cannot leave yet, D7)
+- [x] Merged (12a #96, 1c17be0; 12b #<PR>)
 
 - `server/scripts/migrate-media.ts`: for one environment per run, push every photo under `client/public/images/`
   through the same pipeline and rewrite `menu_items.image_url`, `image_variants` and `stores.image_url`, and also rewrite the
@@ -655,6 +655,19 @@ the worker's `makeVariants`, and two SQL functions find and repoint the rows (`b
 stays bundled until a store can upload its own, which 12b brings with the settings screen's cover upload. The seed
 leaves the photos bundled where no media store is available (staging has no bucket until P8), so **12b waits for P8**:
 staging can only migrate once it has a bucket.
+
+12b as built: the store covers move with the menu photos, by `migrate:media`, rather than waiting for a store to
+upload its own: migration `20261213194210_bundled_photo_covers.sql` makes `bundled_photo_refs`,
+`bundled_photo_row_count` and `move_bundled_photo` cover `stores.image_url` too (a cover keeps its widest variant's
+URL; the client derives the 400w file with `photoSrcSet`, which now understands only `/media/…` variants). The 12
+originals moved with `git mv` to `server/scripts/seed-photos` and the API image copies them (752 KB); the `-400`
+thumbnails, `optimize-images.py`, `client/public/images/` and nginx's `/images/` location are gone, and `photo.test.ts`
+became a parity check of `VARIANT_WIDTHS` against the server's `MEDIA_VARIANTS.widths`. The seed, demo and
+`seed --production` alike, moves its photos to the media store and **fails instead of warning**: `requireMediaStore()`
+stops it before anything is wiped when `MEDIA_STORAGE=s3` has no `MEDIA_BUCKET`, and a failed upload in `seedPhotos()`
+throws with the command that finishes the move (`migrate:media`); a row the seed does not own is only warned about. Release order: staging is migrated (menu items and order lines were done on 14 December
+2026; its covers move when this migration reaches it), and the user runs `migrate:media --production`, then `--check`
+(zero), before the release that ships this client.
 
 ### PR 13 — Modifiers: schema, pricing, orders (P3.2)
 

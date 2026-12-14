@@ -38,6 +38,8 @@ ENV NODE_ENV=production
 COPY package.json ./
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# The seed's photos (752 KB): the seed writes them to the media store, and fails when it cannot.
+COPY --from=build /app/scripts/seed-photos ./scripts/seed-photos
 ARG GIT_COMMIT=unknown
 ENV GIT_COMMIT=$GIT_COMMIT
 # A `node` user like the Node image's, by number so the host can resolve it.

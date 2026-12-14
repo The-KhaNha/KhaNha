@@ -43,12 +43,6 @@ server {
         try_files $uri =404;
     }
 
-    location /images/ {
-        include /etc/nginx/conf.d/snippets/security.conf;
-        add_header Cache-Control "public, max-age=604800" always;
-        try_files $uri =404;
-    }
-
     # The push worker (P6.3): revalidated on every load so a fix reaches phones at once; it caches nothing itself.
     location = /sw.js {
         include /etc/nginx/conf.d/snippets/security.conf;

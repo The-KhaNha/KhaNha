@@ -50,7 +50,7 @@ To see what you changed, use `git diff HEAD -- <path>`, never a stash.
 | CLS | ≤ 0.15 | same |
 | Initial JS | ≤ ~170 KB gzipped | `vite build` output: entry + modulepreload chunks |
 | Code splitting | route-level for staff, auth and checkout | `client/src/App.tsx` + build chunks |
-| Menu photo | ≤ ~80 KB each (80 KiB = 81,920 bytes, what `client/src/lib/photo.test.ts` enforces; count in bytes, not decimal kB), sized to its box, lazy below the fold, aspect box (no shift) | `client/public/images/`, rendered at 360px |
+| Menu photo | ≤ 80 KiB at 400w, ≤ 100 KiB at 900w (`client/perf-budget.json` `photoVariantKb`; the seed test checks every seed photo) (1 KiB = 1,024 bytes; count in bytes, not decimal kB), sized to its box, lazy below the fold, aspect box (no shift) | the media variants (worker-made 400w / 900w WebP under `/media/`), rendered at 360px |
 | API payloads | lean JSON, no over-fetching; no chatty request waterfalls | per route |
 | Polling | paused while the tab is hidden; conservative intervals (metered data) | `/orders/:id`, `/orders`, `/staff` |
 
@@ -111,22 +111,23 @@ Demo logins: customer `anishka@example.com / test1234`, staff `staff@campuscafe.
      ```
      A new dependency in the initial chunk, or one that adds more than ~20 KB gzipped, is HIGH unless it was justified in
      the change. `lucide-react` must be imported by name (tree-shaken).
-2. **Images.** Record the weight and pixel size of each file:
-   ```bash
-   for f in client/public/images/*; do echo "$(wc -c < "$f") $(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/{printf "%s ", $2}') $f"; done | sort -rn
-   ```
-   Then, at 360×640 on `/` and `/menu`, run this with `browser_evaluate`:
+2. **Images.** The client bundles no photos: they are the media variants (the worker's 400w and 900w WebP, `/media/…`).
+   At 360×640 on `/` and `/menu`, record the weight of each one the page loaded, with `browser_evaluate`:
+   `performance.getEntriesByType('resource').filter(e => e.name.includes('/media/')).map(e => [e.encodedBodySize, e.name]).sort((a, b) => b[0] - a[0])`.
+   Then run this with `browser_evaluate`:
    `[...document.images].map(i => ({ src: i.currentSrc, natural: [i.naturalWidth, i.naturalHeight], box: [Math.round(i.clientWidth*devicePixelRatio), Math.round(i.clientHeight*devicePixelRatio)], loading: i.loading, belowFold: i.getBoundingClientRect().top > innerHeight, boxH: i.parentElement.clientHeight }))`.
    Flag each of these:
-   - a menu photo over 81,920 bytes (80 KiB);
+   - a photo variant over its budget (400w over 81,920 bytes, 900w over 102,400 bytes; `photoVariantKb`);
    - a natural width more than 2× the rendered box in device pixels;
    - an image below the fold without `loading="lazy"`;
    - an image with no fixed-size or aspect box (a `boxH` of 0 before load means it will shift).
 
-   Also report `cafe-cover.jpg`: it is the likely LCP element on `/`.
-   - Every bundled photo must have its `-400.jpg` thumbnail (`client/scripts/optimize-images.py`; `lib/photo.test.ts`
-     enforces it). In the `document.images` dump, a food card, rail card, cart line or order thumbnail whose
-     `currentSrc` is the full `.jpg` instead of `-400.jpg` means a missing or wrong `sizes` on its `FoodPhoto`: HIGH.
+   Also report the store cover: it is the likely LCP element on `/`.
+   - Every photo must offer its 400w variant: a menu item through `MenuItem.imageSrcSet`, a store cover, cart line or order
+     item through `photoSrcSet` (`lib/photo.ts`; `lib/photo.test.ts` keeps its widths equal to the server's). In the
+     `document.images` dump, a food card, rail card, cart line or order thumbnail (or a phone-width cover) whose
+     `currentSrc` is the `-900.webp` instead of `-400.webp` means a missing or wrong `srcSet` or `sizes` on its
+     `FoodPhoto` or cover `<img>`: HIGH.
 3. **Core Web Vitals** at 360×640. Use `browser_resize` first, then `browser_run_code_unsafe` with the observers, the
    throttling, a cold cache, and a real interaction:
    ```js

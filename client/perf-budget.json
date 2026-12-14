@@ -2,5 +2,9 @@
   "initialJsGzipKb": 170,
   "lcpMs": 3000,
   "inpMs": 300,
-  "cls": 0.15
+  "cls": 0.15,
+  "photoVariantKb": {
+    "400": 80,
+    "900": 100
+  }
 }

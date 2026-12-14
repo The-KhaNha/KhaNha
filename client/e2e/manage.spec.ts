@@ -10,6 +10,9 @@ import {
   sheetHistorySettled,
 } from './fixtures';
 
+// Any real JPEG will do: the seed's photos live with the server since the client stopped bundling them (P3 PR 12b).
+const SEED_PHOTO = '../server/scripts/seed-photos/cold-coffee.jpg';
+
 test('a manager closes today and the store list says so', async ({ page }) => {
   await mockApi(page);
   await signIn(page, 'CUSTOMER', 'PLACED', {
@@ -150,7 +153,7 @@ test('a manager adds an item with a photo, and a phone downloads its 400w size',
   // Any photo will do for the variants: a bundled one.
   await page.route(
     (url) => url.pathname.startsWith('/media/'),
-    (route) => route.fulfill({ path: 'public/images/cold-coffee.jpg', contentType: 'image/jpeg' }),
+    (route) => route.fulfill({ path: SEED_PHOTO, contentType: 'image/jpeg' }),
   );
   const added = {
     ...menu.categories[0]!.items[0]!,
@@ -182,7 +185,7 @@ test('a manager adds an item with a photo, and a phone downloads its 400w size',
   await page.getByLabel('Name').fill('Filter Coffee');
   await page.getByLabel('Price (₹)').fill('40');
   await page.getByLabel('Category', { exact: true }).last().fill('Coffee');
-  await page.locator('input[type="file"]').setInputFiles('public/images/cold-coffee.jpg');
+  await page.locator('input[type="file"]').setInputFiles(SEED_PHOTO);
   await expect(page.getByText('New photo ready. Save to use it.')).toBeVisible();
   await noHorizontalOverflow(page);
   // The browser redrew it as a JPEG before sending. Playwright's WebKit never hands a route a Blob body (text and

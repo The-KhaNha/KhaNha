@@ -13,13 +13,13 @@ interface FoodPhotoProps {
   muted?: boolean;
   eager?: boolean;
   /**
-   * Rendered width, so the browser picks the 400px thumbnail or the 900px original (lib/photo.ts). Defaults to a
-   * thumbnail; pass the real width for anything larger (the rail, the item sheet).
+   * Rendered width, so the browser picks the 400px or the 900px variant from `srcSet`. Defaults to a thumbnail; pass
+   * the real width for anything larger (the rail, the item sheet).
    */
   sizes?: string;
   /**
-   * An uploaded photo's sizes (`MenuItem.imageSrcSet`, "/media/… 400w, /media/… 900w"). Without it a bundled photo
-   * gets its 400px thumbnail from lib/photo.ts.
+   * The photo's sizes (`MenuItem.imageSrcSet`, "/media/… 400w, /media/… 900w"). Without it (a cart line, an order item)
+   * they are derived from the widest variant's URL (lib/photo.ts photoSrcSet).
    */
   srcSet?: string | null;
   /** Only the gold Popular badge is allowed on top of a food photo. */

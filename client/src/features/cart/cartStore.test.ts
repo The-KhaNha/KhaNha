@@ -872,6 +872,24 @@ describe('persisted carts and other tabs (more)', () => {
     quantity: 2,
   };
 
+  it('a cart saved before the bundled photos left drops their /images/ URLs (P3 PR 12b)', async () => {
+    // Nothing serves /images/ any more: such a URL comes back as the app's HTML, an empty photo slot. A null shows the
+    // line's placeholder instead; a media URL is kept.
+    const media = '/media/stores/s1/variants/0123456789abcdef-900.webp';
+    stored(
+      {
+        storeId: 's1',
+        lines: [
+          { ...oldLine, lineKey: 'item-1', options: [], imageUrl: '/images/cold-coffee.jpg' },
+          { ...oldLine, menuItemId: 'item-2', lineKey: 'item-2', options: [], imageUrl: media },
+        ],
+      },
+      3,
+    );
+    await useCartStore.persist.rehydrate();
+    expect(selectLines(useCartStore.getState()).map((l) => l.imageUrl)).toEqual([null, media]);
+  });
+
   it('a version 2 cart missing optional fields gets defaults, and keeps the ones it has', async () => {
     stored(
       { storeId: 's1', lines: [oldLine, { ...oldLine, menuItemId: 'item-2', maxQuantity: 5 }] },

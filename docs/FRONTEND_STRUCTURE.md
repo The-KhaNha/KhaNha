@@ -34,7 +34,6 @@ client/
 ├── Dockerfile              the web image (build → nginx-unprivileged); DEPLOYMENT.md "Containers"
 ├── nginx/                  default.conf.template, security.conf.template (headers, CSP), runtime-env.sh
 ├── public/runtime-env.js   window.__RUNTIME_ENV__ = {} for dev; the image serves a generated one instead
-├── public/images/          food and cafe photos, served at /images/*
 ├── public/manifest.webmanifest, icon.svg, icon-192/512.png, icon-maskable-512.png, apple-touch-icon.png
 │                           installable app icons; rendered from icon.svg by scripts/make-icons.mjs
 ├── public/robots.txt       menu and home crawlable; carts, orders, accounts, staff and admin disallowed
@@ -168,9 +167,9 @@ menu's cart sync, a sign-in) threw; with it the store carries on in memory and o
 | Store                   | File                                                 | localStorage key                          | Persisted                                 | Holds                                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------- | ---------------------------------------------------- | ----------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `useAuthStore`          | `client/src/features/auth/authStore.ts`              | `fp_auth`                                 | `user`, `token`                           | the profile and a mirror of the Supabase access token; `login`, `register`, `logout`, `hydrate`, `clearSession`                                                                                                                                                                                                                                                    |
-| `useCartStore`          | `client/src/features/cart/cartStore.ts`              | `fp_cart` (version 3)                     | `lines`                                   | cart lines; `add`, `increment`, `decrement`, `remove`, `clear`, `fix`, `setAvailability`, `syncAvailability`; another tab's write to `fp_cart` (the `storage` event) rehydrates it, so a cart paid in one tab is empty in the others                                                                                                                               |
+| `useCartStore`          | `client/src/features/cart/cartStore.ts`              | `fp_cart` (version 4)                     | `lines`                                   | cart lines; `add`, `increment`, `decrement`, `remove`, `clear`, `fix`, `setAvailability`, `syncAvailability`; another tab's write to `fp_cart` (the `storage` event) rehydrates it, so a cart paid in one tab is empty in the others                                                                                                                               |
 | `useCheckoutDraftStore` | `client/src/features/checkout/checkoutDraftStore.ts` | `fp_checkout` (sessionStorage, version 1) | `name`, `phone`, `note`, `idempotencyKey` | the checkout form as typed (a refresh or Back keeps it; `null` = never touched, so the profile fills it) and one idempotency key per attempt (`ensureKey`); `reset` after the order is placed; `dropKey` after a 409 `IDEMPOTENCY_KEY_REUSED`; reset on every sign-in and sign-out by `authStore.ts` (always loaded), so typed data never reaches the next account |
-| `useLang`               | `client/src/lib/i18n.ts`                             | `fp_lang`                                 | `lang`                                    | the staff section's language on this device, `'en'` or `'hi'`; anything unreadable reads as English; set by `LangSwitch`, read by `LangGate` and the shell. `asked` and `settled` are session counters, never saved |
+| `useLang`               | `client/src/lib/i18n.ts`                             | `fp_lang`                                 | `lang`                                    | the staff section's language on this device, `'en'` or `'hi'`; anything unreadable reads as English; set by `LangSwitch`, read by `LangGate` and the shell. `asked` and `settled` are session counters, never saved                                                                                                                                                |
 | `useVersionStore`       | `client/src/features/version/versionStore.ts`        | –                                         | nothing                                   | `outdated` (set by `services/api.ts` on a 426 `CLIENT_OUTDATED`), `markOutdated`; `OutdatedBanner` in `App.tsx` shows "New version available" with Refresh on every screen while it is set.                                                                                                                                                                        |
 
 - supabase-js keeps the real session in localStorage under its own key (`sb-<project-ref>-auth-token`) and refreshes
@@ -334,16 +333,19 @@ never hands new code a shape it no longer expects. v2 (P2 PR 01): a store gained
 `address`. v3 (P5 PR 04): a store gained `cancellationPolicy`. v4 (P6 PR 1): a store gained `etaMinutes`. On every page load `dropOldCacheVersions()` removes what an older prefix left behind. Reading or writing the cache never throws: private-mode or a full
 quota just means no head start, not a crash.
 
-### Photo thumbnails
+### Photo variants
 
-Every bundled photo in `client/public/images/` ships two files: `<name>.jpg` (≤900px) and `<name>-400.jpg` (400px),
-produced by `python3 client/scripts/optimize-images.py` (see
-[DEPLOYMENT.md#containers](DEPLOYMENT.md#containers) for how the web image serves them). `lib/photo.ts`'s `photoSrcSet(src)` turns a bundled `/images/<name>.jpg` URL into
-`"/images/<name>-400.jpg 400w, /images/<name>.jpg 900w"`; any other URL (a future Supabase Storage upload) gets no
-srcset. `components/FoodPhoto.tsx` renders it with a `sizes` prop that must match the photo's real rendered width so
-the browser downloads the small file: the default is `112px` (menu and cart list photos), `PopularRail` passes
-`188px`, `ItemDetailSheet` passes `"(min-width: 768px) 480px, 100vw"`. `lib/photo.test.ts` fails if a bundled photo
-is missing its `-400` thumbnail or is over the ~80 KB budget (`.claude/rules/frontend.md` §2b; `optimize-images.py --refit` fixes it).
+The client bundles no photos: every photo reaches the UI as a `/media/…` URL from the database `image_url` (an
+upload, or a seed photo moved by `migrate:media`; [DEPLOYMENT.md](DEPLOYMENT.md#moving-the-bundled-photos-to-media)).
+The worker makes a 400w and a 900w WebP of each upload ([API.md](API.md#photo-uploads)); a menu item offers both as
+`imageSrcSet`, and `components/FoodPhoto.tsx` passes it as `srcSet` with a `sizes` prop that must match the photo's
+real rendered width so the browser downloads the small file: the default is `112px` (menu and cart list photos),
+`PopularRail` passes `188px`, `ItemDetailSheet` passes `"(min-width: 768px) 480px, 100vw"`. Without a `srcSet` only
+`src` loads, so a photo known only by its widest variant's URL gets `lib/photo.ts`'s `photoSrcSet(url)`, which derives
+the 400w file from the 900w one: `FoodPhoto` falls back to it (cart lines and order items carry no `imageSrcSet`), and
+`StoreCard` and the menu header's cover take it (stores have no `image_variants`) (the worker wrote every width under the same content key); any other URL gets none.
+`VARIANT_WIDTHS` there must equal the server's `MEDIA_VARIANTS.widths` (`lib/photo.test.ts` fails otherwise).
+`LCP_IMAGE_PROPS` is in [The largest paint](#the-largest-paint).
 
 ### The largest paint
 
