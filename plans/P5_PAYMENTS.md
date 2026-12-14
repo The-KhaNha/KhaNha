@@ -207,7 +207,7 @@ with no policy and is granted to `service_role` only, like every table since V0.
 | Setting                        | Tier                       | Default                      | Bounds                                        | PR  |
 | ------------------------------ | -------------------------- | ---------------------------- | --------------------------------------------- | --- |
 | `hold_ttl_seconds`             | site                       | 600                          | 120–1800                                      | 05  |
-| `max_cancellation_fee_percent` | site                       | 50                           | 0–100                                         | 04  |
+| `max_cancellation_fee_percent` | site                       | 0 (was 50; roadmap P7-B.7)   | 0–100                                         | 04  |
 | `default_commission_bps`       | site                       | 0                            | 0–5000                                        | 08  |
 | `commission_bps`               | store, set by the operator | null (the site)              | 0–5000                                        | 08  |
 | `acceptance_mode`              | store                      | `LIMITED_ITEMS`              | the enum                                      | 08  |
@@ -855,7 +855,7 @@ provider is real.
 | D12 | Paying at the counter for a pickup order             | a default: no. Every pickup order is prepaid; outside production the fake gateway stands in                                       | 13         |
 | D13 | How long a hold lasts                                | a default: 10 minutes (`hold_ttl_seconds`, 2 to 30 minutes), revisited with the spike's numbers                                   | 05         |
 | D14 | Which orders need acceptance, and for how long       | a default: orders with a stock-tracked line (`LIMITED_ITEMS`), 5 minutes                                                          | 08, 14     |
-| D15 | The default cancellation policy                      | a default: `STANDARD` (free for 2 minutes after paying, then 50%, none once preparing)                                            | 04         |
+| D15 | The default cancellation policy                      | **changed 14 December 2026 (roadmap P7-B.7):** `STANDARD`, free until accepted or 2 minutes after paying, then none; no fees      | 04         |
 | D16 | The SLA buffer and the pickup window                 | defaults: 10 minutes and 30 minutes, per store                                                                                    | 08, 18     |
 | D17 | A phase branch for P5                                | **answered (the user, 17 November 2026):** none. Every PR goes straight into `dev`, so staging is always exactly `dev`            | all        |
 | D18 | What production runs before a provider is live       | a default: `PAYMENT_PROVIDER=none`; checkout answers 409 `PAYMENTS_NOT_ENABLED` until G3                                          | 01, 06     |
