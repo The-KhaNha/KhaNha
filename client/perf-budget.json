@@ -16,5 +16,9 @@
     "src/pages/OrderSuccess.tsx",
     "src/pages/Register.tsx",
     "src/pages/StaffDashboard.tsx"
-  ]
+  ],
+  "photoVariantKb": {
+    "400": 80,
+    "900": 100
+  }
 }

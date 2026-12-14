@@ -4,8 +4,7 @@
 //
 // Production (`pnpm run seed --production`): first-time setup only. Creates the store and menu while production
 // has no store yet, and nothing else: no wipes, and no test accounts with well-known passwords.
-import { IntegrationError } from '../src/utils/errors';
-import { migrateBundledPhotos } from './media-migration';
+import { requireMediaStore, seedPhotos } from './media-migration';
 import { env } from '../src/utils/env';
 import { logger } from '../src/utils/logger';
 import { supabaseAdmin as db } from '../src/utils/supabase';
@@ -201,7 +200,8 @@ async function seedBrands(brands: SeedBrand[], ownerIds: Map<string, string>): P
 }
 
 async function seedDemo(): Promise<void> {
-  // Checked before anything is wiped, so a missing secret never leaves staging half-reset.
+  // Checked before anything is wiped, so a missing secret or bucket never leaves staging half-reset.
+  requireMediaStore();
   if (env.APP_ENV === 'staging') {
     const missing = DEMO_ACCOUNTS.map((a) => a.stagingPassword).filter((key) => !env[key]);
     if (missing.length > 0) {
@@ -236,13 +236,9 @@ async function seedDemo(): Promise<void> {
     .eq('id', true)
     .throwOnError();
 
-  // The menus point at the bundled photos (seed-data.ts); move them to the media store as an operator would
-  // (migrate:media), so a fresh database never shows /images/. Without a reachable store (staging until P8 gives it a
-  // bucket) they stay bundled.
-  await migrateBundledPhotos(logger).catch((err: unknown) => {
-    if (!(err instanceof IntegrationError)) throw err;
-    logger.warn({ err }, 'Photos left bundled: the media store is not available');
-  });
+  // The menus name photos in scripts/seed-photos (seed-data.ts); they go to the media store as migrate:media moves them,
+  // so a fresh database never shows /images/, which nothing serves.
+  await seedPhotos(logger);
 
   // Never log emails or passwords, in any environment (CWE-532): logs can be centralized and read by more people
   // than the terminal that ran the seed. Demo logins are documented in README.md "Test accounts" instead.
@@ -258,6 +254,7 @@ Test accounts (${accounts}) — see README.md "Test accounts" for logins
 }
 
 async function setUpProduction(): Promise<void> {
+  requireMediaStore();
   const { data: existing } = await db
     .from('stores')
     .select('name')
@@ -272,6 +269,7 @@ async function setUpProduction(): Promise<void> {
   }
 
   const stores = await seedBrands(BRANDS.slice(0, 1), new Map());
+  await seedPhotos(logger);
   logger.info(`
 Set up Food Pickup (production: ${env.SUPABASE_URL})
 ${stores.join('\n')}

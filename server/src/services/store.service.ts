@@ -143,7 +143,7 @@ export async function updateStoreProfile(
     const value = input[field as keyof typeof PROFILE_COLUMN];
     if (value !== undefined) Object.assign(update, { [column]: value });
   }
-  // shortcut: stores keep image_url only (no srcset column), so the widest variant is served; add image_variants if a store photo gets heavy.
+  // A store keeps its widest variant's URL only: the client derives the narrower one from it (lib/photo.ts photoSrcSet).
   const photo = await photoRow(storeId, input.imageUploadId);
   if (photo.image_url !== undefined) update.image_url = photo.image_url;
   let query = supabaseAdmin.from('stores').update(update).eq('id', storeId);

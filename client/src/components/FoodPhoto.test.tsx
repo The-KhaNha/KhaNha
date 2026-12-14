@@ -36,10 +36,11 @@ describe('FoodPhoto srcSet', () => {
     expect(container.querySelector('img')?.getAttribute('srcset')).toBe(srcSet);
   });
 
-  it('falls back to the bundled thumbnail without one', () => {
-    const { container } = render(<FoodPhoto src="/images/espresso.jpg" srcSet={null} />);
+  it('derives the sizes of a media photo known only by its widest variant (a cart line, an order item)', () => {
+    const base = '/media/stores/s/variants/0123456789abcdef';
+    const { container } = render(<FoodPhoto src={`${base}-900.webp`} srcSet={null} />);
     expect(container.querySelector('img')?.getAttribute('srcset')).toBe(
-      '/images/espresso-400.jpg 400w, /images/espresso.jpg 900w',
+      `${base}-400.webp 400w, ${base}-900.webp 900w`,
     );
   });
 });

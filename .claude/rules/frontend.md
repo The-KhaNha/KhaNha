@@ -21,7 +21,7 @@ measurements in `docs/PERF_BASELINE.md`:
 | INP          | `inpMs` (300 ms)                                                                               |
 | CLS          | `cls` (0.15)                                                                                   |
 | Initial JS   | `initialJsGzipKb` (170 KB gzip); staff, auth and checkout routes code-split                    |
-| Menu photo   | ≤ ~80 KB each, sized to its box, `loading="lazy"` below the fold, aspect box so nothing shifts |
+| Menu photo   | ≤ 80 KiB at 400w, ≤ 100 KiB at 900w (`client/perf-budget.json` `photoVariantKb`; the seed test checks every seed photo), sized to its box, `loading="lazy"` below the fold, aspect box so nothing shifts |
 | API payloads | lean (no over-fetching); no request waterfalls                                                 |
 
 Rules that follow:
@@ -50,10 +50,11 @@ The principle is in `CLAUDE.md` §2c; the server side is in `.claude/rules/backe
   (`fp_cache:v4:<key>`) renders instantly on the next visit and is refreshed at once (stale-while-revalidate). Bump
   the version in `CACHE_PREFIX` (`lib/useResource.ts`) when a persisted response shape changes; `lib/cachePrefix.test.ts` fails until you do. Never `persist`
   orders, the profile, or anything else user-specific.
-- Every bundled photo has a 400px thumbnail next to it and fits ~80 KB: run
-  `python3 client/scripts/optimize-images.py` after adding one (`--refit` for an existing one over budget;
-  `lib/photo.test.ts` fails otherwise). `FoodPhoto`'s `sizes` must be the photo's real rendered width, so
-  thumbnails download the small file.
+- Photos arrive only through the media store, as the worker's 400w and 900w WebP variants (`MenuItem.imageSrcSet`);
+  the client bundles none. `FoodPhoto` takes that `srcSet`, and its `sizes` must be the photo's real rendered width,
+  so the small variant downloads. A photo known only by its widest variant's URL (a cover, a cart line, an order item)
+  gets `photoSrcSet(url)` from `lib/photo.ts`, which derives the 400w file: `FoodPhoto` falls back to it, and covers
+  (`StoreCard`, the menu header) pass it.
 - Screens a customer does not need to browse and fill a cart (checkout, order success, login, register, staff) are
   `lazy()` routes in `App.tsx`, behind `PageBoundary` (skeleton while loading, retry if the chunk fails).
 - The browser HTTP cache does the rest: never add cache-busting query strings to API calls or images.
@@ -116,8 +117,9 @@ Mandates:
 
 - Icons are named imports from `lucide-react`. A genuinely custom icon goes in `client/src/components/icons/` as a
   component. No inline `<svg>` in pages or features.
-- Images live in `client/public/images/` and reach the UI through the database `image_url` and `FoodPhoto`. A new
-  photo goes through `python3 client/scripts/optimize-images.py` (compression + the 400px thumbnail, §2c).
+- Photos are never bundled in `client/public/`: they reach the UI through the database `image_url`, as `/media/…`
+  URLs, and `FoodPhoto` with the item's `srcSet` (§2c). The seed's demo photos live in `server/scripts/seed-photos`
+  and are moved to the media store by the seed and `migrate:media`.
 - Every `<img>` has `alt`, explicit dimensions or an aspect box, and `loading="lazy"` below the fold.
 - Runtime hosts allowed: Google Fonts, the Supabase project, and the media bucket the browser posts photo uploads to
   (`MEDIA_UPLOAD_ORIGIN`, the CSP's `connect-src`; photos themselves load from `/media` on the app's origin). Nothing else.

@@ -15,7 +15,7 @@ const store: Store = {
   name: 'Campus Cafe',
   tagline: 'Coffee',
   description: 'Quick bites.',
-  imageUrl: '/images/cafe-cover.jpg',
+  imageUrl: `/media/stores/s1/variants/${'a'.repeat(16)}-900.webp`,
   isOpen: true,
   openState: 'OPEN',
   nextChangeAt: null,
@@ -39,7 +39,7 @@ describe('StoreCard cover', () => {
     const img = screen.getByAltText('Campus Cafe storefront');
     expect(img.getAttribute('fetchpriority')).toBe('high');
     expect(img.getAttribute('loading')).toBe('eager');
-    expect(img.getAttribute('srcset')).toContain('cafe-cover-400.jpg 400w');
+    expect(img.getAttribute('srcset')).toContain(`${'a'.repeat(16)}-400.webp 400w`);
     expect(consoleError).not.toHaveBeenCalled();
   });
 
@@ -88,7 +88,7 @@ describe('StoreCard compact', () => {
     const first = renderCompact(true).container.querySelector('img')!;
     expect(first.getAttribute('loading')).toBe('eager');
     expect(first.getAttribute('fetchpriority')).toBe('high');
-    expect(first.getAttribute('srcset')).toContain('cafe-cover-400.jpg 400w');
+    expect(first.getAttribute('srcset')).toContain(`${'a'.repeat(16)}-400.webp 400w`);
   });
 });
 

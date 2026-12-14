@@ -13,6 +13,9 @@ const FLIGHT_MS = 480;
  */
 export function flyToCart(source: HTMLElement, imageUrl: string | null): void {
   if (prefersReducedMotion()) return;
+  // The photo the card already shows (its 400w variant, cached): `imageUrl` is the widest one, a new ~100 KB download
+  // for a 28px clone that the cart would then reuse.
+  const photo = source.querySelector('img')?.currentSrc || imageUrl;
   const target = document.querySelector<HTMLElement>('[data-cart-target]');
   if (!target || typeof source.animate !== 'function') return;
 
@@ -39,7 +42,7 @@ export function flyToCart(source: HTMLElement, imageUrl: string | null): void {
     'pointer-events:none',
     'box-shadow:var(--shadow-float), var(--shadow-photo-edge)',
     'will-change:transform,opacity',
-    imageUrl ? `background:url("${imageUrl}") center/cover` : 'background:var(--color-brand-500)',
+    photo ? `background:url("${photo}") center/cover` : 'background:var(--color-brand-500)',
   ].join(';');
   document.body.appendChild(clone);
 

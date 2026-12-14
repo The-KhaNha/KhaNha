@@ -1,6 +1,6 @@
-// `pnpm run migrate:media [--check] [--production]`: moves the photos bundled in client/public/images to the media
+// `pnpm run migrate:media [--check] [--production]`: moves the seed photos (scripts/seed-photos) still at /images/ to the media
 // store for the environment server/.env names (scripts/media-migration.ts). `--check` changes nothing: it prints how
-// many menu items and order lines still point at /images/ and exits non-zero unless none do. Production only with
+// many menu items, order lines and store covers still point at /images/ and exits non-zero unless none do. Production only with
 // --production, which the user runs.
 import { env } from '../src/utils/env';
 import { logger } from '../src/utils/logger';
