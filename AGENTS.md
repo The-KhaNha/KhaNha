@@ -17,8 +17,10 @@ Reading notes for non-Claude agents:
 
 - `CLAUDE.md` and the rules mention Claude-only tooling (subagents, skills, hooks, `AskUserQuestion`, `Monitor`).
   Where you have no such tool, do the same step yourself or ask the user; the rule behind it still applies.
-- Never touch production, never commit, tag or merge unless asked, and no destructive git (`CLAUDE.md` §2, §12). The
-  one standing exception: merge `origin/dev` into your own working branch when it needs updating or conflicts (§12).
+- Never touch production, never commit, tag or merge unless asked, and no destructive git (`CLAUDE.md` §2, §12). Two
+  standing exceptions (§12): merge `origin/dev` into your own working branch when it needs updating or conflicts, and
+  delete your own local branch with `git branch -D` once merging it into `origin/dev` or `origin/main` would change
+  nothing (the destructive-git hook checks).
 - Never mention an AI or an assistant in commits, PRs, comments or docs, and add no `Co-Authored-By` line (§12b).
 - Validate every app package you touched (`client/`, `server/`) with `pnpm run typecheck && pnpm run lint && pnpm test`
   (§13). Root and tooling changes (`scripts/`, `.github/`, `plans/`, root `package.json`) use the root gate,
