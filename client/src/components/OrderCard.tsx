@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { orderLineOptions } from '../features/menu/modifierRules';
 import { RotateCcw } from 'lucide-react';
 import type { Order } from '../types/api';
@@ -74,6 +75,7 @@ export function OrderCard({ order, onReorder, reordering = false }: OrderCardPro
           {finished && onReorder && (
             <Button
               variant="tint"
+              wrap
               onClick={() => onReorder(order)}
               loading={reordering}
               iconLeft={<RotateCcw className="h-4 w-4" aria-hidden />}
@@ -82,7 +84,7 @@ export function OrderCard({ order, onReorder, reordering = false }: OrderCardPro
               Order Again
             </Button>
           )}
-          <ButtonLink to={`/orders/${order.id}`} variant="secondary">
+          <ButtonLink to={`/orders/${order.id}`} variant="secondary" wrap>
             View Order
           </ButtonLink>
         </div>
@@ -90,6 +92,24 @@ export function OrderCard({ order, onReorder, reordering = false }: OrderCardPro
     </Card>
   );
 }
+
+/**
+ * The order history's card: re-renders only when what it shows changed. A poll that finds any change parses the whole
+ * list into new objects, and re-rendering a 200-order history on each one froze a cheap phone ~400 ms (the 2026-12-04
+ * audit, D1). `updatedAt` moves with every change to the order row; the store's name, on another row, is compared on
+ * its own. `onReorder` is left out: the history passes a new arrow each render, and useReorder's handler reads the
+ * cart when called, so an earlier one does the same.
+ */
+export const MemoOrderCard = memo(
+  OrderCard,
+  (a, b) =>
+    a.order.id === b.order.id &&
+    a.order.status === b.order.status &&
+    a.order.updatedAt === b.order.updatedAt &&
+    // The store's name is on another row: a rename does not move the order's updatedAt.
+    a.order.store.name === b.order.store.name &&
+    a.reordering === b.reordering,
+);
 
 export function OrderCardSkeleton() {
   return (

@@ -18,21 +18,39 @@ interface CheckoutDraft {
    * write threw out of ensureKey() and checkout could not place an order at all.
    */
   idempotencyKey: string | null;
+  /**
+   * The cart the key was last sent with (`attemptCart`), null with no key. Checkout lets an unanswered Pay's retry past
+   * stock flags only while the cart still matches it: an item added since is not the attempt's (code review, 2026-12-09).
+   */
+  keyCart: string | null;
+}
+
+/** A cart as an attempt sent it: each line (item and options) and its quantity, in order. */
+export function attemptCart(lines: readonly { lineKey: string; quantity: number }[]): string {
+  return lines.map((line) => `${line.lineKey}×${line.quantity}`).join(',');
 }
 
 type CheckoutDraftField = 'name' | 'phone' | 'note';
 
 interface CheckoutDraftState extends CheckoutDraft {
   setField: (field: CheckoutDraftField, value: string) => void;
-  /** The attempt's key, created on first use. */
-  ensureKey: () => string;
-  /** A new attempt with the same typed details (the server said the old key already placed an order). */
+  /** The attempt's key, created on first use, sent now with this cart (`attemptCart`). */
+  ensureKey: (cart: string) => string;
+  /** A new attempt with the same typed details (the server said the old key placed no order, or another one). */
   dropKey: () => void;
+  /** The key stays for the next Pay, but no cart is excused any more (a refusal that did not prove the key unused). */
+  releaseCart: () => void;
   /** After the order is placed, or on sign-out: the next order starts blank with a fresh key. */
   reset: () => void;
 }
 
-const EMPTY: CheckoutDraft = { name: null, phone: null, note: null, idempotencyKey: null };
+const EMPTY: CheckoutDraft = {
+  name: null,
+  phone: null,
+  note: null,
+  idempotencyKey: null,
+  keyCart: null,
+};
 
 /**
  * sessionStorage, not localStorage: it survives a refresh and Back within this tab (what a customer expects) and
@@ -47,15 +65,16 @@ export const useCheckoutDraftStore = create<CheckoutDraftState>()(
       setField(field, value) {
         set({ [field]: value });
       },
-      ensureKey() {
-        const existing = get().idempotencyKey;
-        if (existing) return existing;
-        const idempotencyKey = randomUuid();
-        set({ idempotencyKey });
+      ensureKey(cart) {
+        const idempotencyKey = get().idempotencyKey ?? randomUuid();
+        set({ idempotencyKey, keyCart: cart });
         return idempotencyKey;
       },
       dropKey() {
-        set({ idempotencyKey: null });
+        set({ idempotencyKey: null, keyCart: null });
+      },
+      releaseCart() {
+        set({ keyCart: null });
       },
       reset() {
         set(EMPTY);
@@ -65,11 +84,12 @@ export const useCheckoutDraftStore = create<CheckoutDraftState>()(
       name: 'fp_checkout',
       version: 1,
       storage: safeJSONStorage(() => sessionStorage),
-      partialize: ({ name, phone, note, idempotencyKey }): CheckoutDraft => ({
+      partialize: ({ name, phone, note, idempotencyKey, keyCart }): CheckoutDraft => ({
         name,
         phone,
         note,
         idempotencyKey,
+        keyCart,
       }),
     },
   ),

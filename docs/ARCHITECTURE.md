@@ -590,9 +590,8 @@ sequenceDiagram
     Svc-->>API: order row
     API-->>CO: 201 { order } (order number, PAID, PLACED, estimatedReadyAt = created + the cart's promised wait, domain/eta.ts)
     CO->>CO: flushSync: show green Order placed state + receipt
-    CO->>Cart: clear()
-    CO->>CO: wait 500 ms
     CO->>U: navigate /orders/:id/success (order passed in router state)
+    CO->>Cart: clear()
   end
 ```
 
@@ -739,12 +738,12 @@ flowchart TD
   Idle -.-> Vis
 ```
 
-| Hook                              | Endpoint                                       | Interval                 |
-| --------------------------------- | ---------------------------------------------- | ------------------------ |
-| `useOrder`                        | `GET /api/orders/:id`                          | 4 s until a final status |
-| `useOrders` (customer Orders tab) | `GET /api/orders`                              | 8 s                      |
-| `useOrders` (staff board)         | `GET /api/stores/:storeId/orders`              | 4 s                      |
-| `useStoreMenu`, `useStores`       | `GET /api/stores/:ref/menu`, `GET /api/stores` | once per mount           |
+| Hook                              | Endpoint                                       | Interval                                    |
+| --------------------------------- | ---------------------------------------------- | ------------------------------------------- |
+| `useOrder`                        | `GET /api/orders/:id`                          | 4 s until a final status                    |
+| `useOrders` (customer Orders tab) | `GET /api/orders`                              | 8 s while an order is not in a final status |
+| `useOrders` (staff board)         | `GET /api/stores/:storeId/orders`              | 4 s                                         |
+| `useStoreMenu`, `useStores`       | `GET /api/stores/:ref/menu`, `GET /api/stores` | once per mount                              |
 
 ### 7.3 Order history
 
@@ -755,7 +754,7 @@ sequenceDiagram
   participant API as Express API
   participant DB as Postgres
 
-  loop every 8 s (paused while hidden)
+  loop every 8 s (paused while hidden; stops once every order is in a final status)
     O->>API: GET /api/orders
     API->>DB: orders with details where user_id = caller<br/>order by created_at desc, lines by line_number
     DB-->>API: rows

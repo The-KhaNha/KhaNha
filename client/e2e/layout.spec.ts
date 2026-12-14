@@ -149,6 +149,38 @@ const manager: Partial<User> = {
   ],
 };
 
+// The team page's answer. mockApi has no route for it (a 404 shows only the error state), so a spec that measures the
+// page mocks it: a member and an invite whose name and address are one long word, which is what overflows a row.
+const teamAnswer = {
+  members: [
+    {
+      id: 'm1',
+      userId: 'u1',
+      name: 'Anishka',
+      email: 'a@example.com',
+      role: 'MANAGER',
+      joinedAt: '2026-11-01T00:00:00Z',
+    },
+    {
+      id: 'm2',
+      userId: 'u2',
+      name: 'Venkataraghavan-Subramaniam',
+      email: 'venkataraghavan.subramaniam@north-gate-library-annexe.example.edu',
+      role: 'STAFF',
+      joinedAt: '2026-11-02T00:00:00Z',
+    },
+  ],
+  invites: [
+    {
+      id: 'v1',
+      email: 'new.hire.with.a.very.long.address@north-gate-library-annexe.example.edu',
+      role: 'STAFF',
+      expiresAt: '2026-12-20T00:00:00Z',
+      createdAt: '2026-12-13T00:00:00Z',
+    },
+  ],
+};
+
 const LAYOUT_ROUTES: {
   path: string;
   role?: Role;
@@ -156,6 +188,8 @@ const LAYOUT_ROUTES: {
   account?: Partial<User>;
   /** Answers this route needs beyond mockApi's. */
   setup?: (page: Page) => Promise<unknown>;
+  /** What must be on screen before the layout is measured, so a page still loading or in its error state cannot pass. */
+  ready?: (page: Page) => Promise<unknown>;
 }[] = [
   // The store list: two stores, so `/` stays the list (with one it redirects to the store).
   {
@@ -222,6 +256,20 @@ const LAYOUT_ROUTES: {
   { path: '/staff/cafe/manage/hours', role: 'CUSTOMER', account: manager },
   // The menu editor of a manager: each row's name, move buttons and switch, and the Choices heading's Add choice.
   { path: '/staff/cafe/manage/menu', role: 'CUSTOMER', account: manager },
+  // The store profile (its Change photo button) and the team page of a manager: both ran past 360px at 200% text
+  // (the 2026-12-04 audit, E1). The team is mocked with a member and an invite whose rows must be showing.
+  { path: '/staff/cafe/manage/profile', role: 'CUSTOMER', account: manager },
+  {
+    path: '/staff/cafe/manage/team',
+    role: 'CUSTOMER',
+    account: manager,
+    setup: (page) =>
+      page.route('**/api/stores/s1/members', (route) => route.fulfill({ json: teamAnswer })),
+    ready: async (page) => {
+      await expect(page.getByText(teamAnswer.members[1]!.name)).toBeVisible();
+      await expect(page.getByText(teamAnswer.invites[0]!.email)).toBeVisible();
+    },
+  },
 ];
 
 /**
@@ -231,6 +279,9 @@ const LAYOUT_ROUTES: {
  */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(async () => {
+    // Two frames: a measurement right after a resize can read the old width (WebKit under load once reported the
+    // root at 360px on a 320px screen while a lazy page swapped its loading state for content).
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await document.fonts.ready;
     await Promise.all(
       document
@@ -244,7 +295,14 @@ async function settle(page: Page): Promise<void> {
 /** Everything fits the current screen: nothing past the edge, no sideways scroll, no label or word cut off. */
 async function fitsScreen(page: Page, when: string): Promise<void> {
   await settle(page);
-  expect(await overflowingPastScreen(page), `elements past the right edge ${when}`).toEqual([]);
+  // Polled: a real overflow stays and fails; a layout caught mid-swap (a lazy page's loading state) passes once it
+  // settles, instead of failing one run in many under a loaded machine.
+  await expect
+    .poll(() => overflowingPastScreen(page), {
+      message: `elements past the right edge ${when}`,
+      timeout: 3000,
+    })
+    .toEqual([]);
   expect(await labelsWiderThanControl(page), `labels past their button ${when}`).toEqual([]);
   expect(await textCutOff(page), `text cut off ${when}`).toEqual([]);
   // An ellipsis is meant, but not on a label squeezed to nothing: at 200% text every store name once measured 0px.
@@ -284,7 +342,7 @@ async function fitsScreen(page: Page, when: string): Promise<void> {
   ).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 }
 
-for (const { path, role, status, account, setup } of LAYOUT_ROUTES) {
+for (const { path, role, status, account, setup, ready } of LAYOUT_ROUTES) {
   test(`${path}${role ? ` (${role}${status ? `, ${status}` : ''})` : ''}: every control is at least 44px, and it reflows at 320px and at 200% text`, async ({
     page,
   }) => {
@@ -294,6 +352,7 @@ for (const { path, role, status, account, setup } of LAYOUT_ROUTES) {
     await page.goto(path);
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.locator('main, #root > *').first()).toBeVisible();
+    await ready?.(page);
     await page.waitForLoadState('networkidle');
 
     expect(await smallTapTargets(page), 'controls under 44px').toEqual([]);
@@ -312,6 +371,105 @@ for (const { path, role, status, account, setup } of LAYOUT_ROUTES) {
     await fitsScreen(page, 'at 200% text');
   });
 }
+
+// A slow phone often never gets the web font: the fallback sets text wider, and at 200% text the board's tabs, Pause
+// orders and the hours editor's Add time slot ran past 360px only then (the 2026-12-04 audit, E1). The loop above
+// measures with the web font; these measure without it.
+for (const path of [
+  '/staff/cafe',
+  '/staff/cafe/manage/profile',
+  '/staff/cafe/manage/hours',
+  '/staff/cafe/manage/menu',
+  '/staff/cafe/manage/stock',
+]) {
+  test(`${path} (manager) without the web font: it fits 360px at 200% text`, async ({ page }) => {
+    await signIn(page, 'CUSTOMER', undefined, manager);
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+    await page.goto(path);
+    await expect(page.locator('main, #root > *').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await fitsScreen(page, 'at 200% text without the web font');
+  });
+}
+
+// "Manage" broke mid-word ("Mana / ge") at 200% text, squeezed between Back and the right slot (2026-12-04, E1b).
+test('the manage header keeps its one-word title on one line at 200% text', async ({ page }) => {
+  await signIn(page, 'CUSTOMER', undefined, manager);
+  await page.goto('/staff/cafe/manage/menu');
+  const title = page.locator('header h1').first();
+  await expect(title).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  const lines = await title.evaluate((el) => {
+    const lineHeight = parseFloat(getComputedStyle(el).lineHeight);
+    return Math.round(el.getBoundingClientRect().height / lineHeight);
+  });
+  expect(lines, 'lines the header title takes').toBe(1);
+});
+
+// The top bar drops its right slot below the title only when a word of the title cannot fit beside it. "Menu" fits at
+// 200% text on 360px; a floor wider than the word dropped the cart button anyway, and the taller bar (201px) covered
+// the category bar that sticks at a fixed top-14 (3.5rem, 112px at 200%).
+test('the menu header stays one row at 200% text, clear of the category bar', async ({ page }) => {
+  await page.goto('/s/cafe/menu');
+  await expect(page.getByRole('heading', { name: store.name })).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const overlap = await page.evaluate(() => {
+    const bar = document.querySelector('[aria-label="Menu categories"]')?.closest('.sticky');
+    const header = document.querySelector('header');
+    if (!bar || !header) return null;
+    return header.getBoundingClientRect().bottom - parseFloat(getComputedStyle(bar).top);
+  });
+  expect(overlap, 'px of the category bar under the top bar').not.toBeNull();
+  expect(overlap ?? 0, 'px of the category bar under the top bar').toBeLessThanOrEqual(1);
+});
+
+// "Order Again" (a finished order's card) ran 21px past a 360px screen at 200% text without the web font (2026-12-08).
+test('/orders with a finished order without the web font: it fits 360px at 200% text', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER', 'COLLECTED');
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await page.goto('/orders');
+  await expect(page.getByRole('button', { name: 'Order Again' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await fitsScreen(page, 'at 200% text without the web font');
+});
+
+// A title word wider than the whole row (a longer translation, or text past 200%) once pushed the page sideways: the
+// title slot's floor was the longest word (code review, 2026-12-09). Alone on its row, the word now breaks instead.
+test('a title word wider than the row breaks rather than widening the page (320px, 250% text)', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER');
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await page.goto('/notifications');
+  await expect(page.locator('header h1').first()).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '250%';
+  });
+  const edge = await page
+    .locator('header h1')
+    .first()
+    .evaluate((el) => Math.round(el.getBoundingClientRect().right));
+  expect(edge, 'right edge of the title').toBeLessThanOrEqual(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
 
 // A phone on its side with its largest text: the sticky top bar, the category chips, the cart bar and the bottom nav
 // once covered all 360px of height at 640×360 and 200% text, leaving no item that could be tapped at any scroll.

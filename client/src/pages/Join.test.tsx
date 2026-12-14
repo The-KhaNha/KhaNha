@@ -217,6 +217,8 @@ describe('/join', () => {
     await renderJoin();
     expect(await screen.findByText(/no longer valid/)).toBeInTheDocument();
     expect(screen.queryByText(/someone else/)).toBeNull();
+    // Never a dead end (the 2026-12-04 audit): the page offers a way on.
+    expect(screen.getByRole('link', { name: 'Go Home' })).toHaveAttribute('href', '/');
   });
 
   it('shows the rate-limit message', async () => {
@@ -235,5 +237,6 @@ describe('/join', () => {
     await renderJoin();
     expect(screen.getByText(/no longer valid/)).toBeInTheDocument();
     expect(accept).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Go Home' })).toHaveAttribute('href', '/');
   });
 });
