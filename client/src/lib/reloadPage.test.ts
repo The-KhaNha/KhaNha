@@ -117,9 +117,10 @@ describe('reloading by itself after a failed download', () => {
   // The `online` reloads ask this and not mayAutoReload: a reconnect reloads inside the window of an earlier automatic
   // reload and offline-to-online alike, and stops only for a page being left.
   it('knows a page is being left for the window after beforeunload or pagehide, and not after pageshow', () => {
-    const at = Date.now();
-    expect(isLeavingPage(at)).toBe(false);
+    expect(isLeavingPage()).toBe(false);
     window.dispatchEvent(new Event('beforeunload'));
+    // Read after the mark, which stores its own Date.now(): a clock that ticks in between would leave 29,999 ms at the deadline.
+    const at = Date.now();
     expect(isLeavingPage(at)).toBe(true);
     expect(isLeavingPage(at + AUTO_RELOAD_WINDOW_MS)).toBe(false);
     window.dispatchEvent(new Event('pageshow'));
