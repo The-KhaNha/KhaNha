@@ -14,6 +14,7 @@ vi.mock('../lib/errorReporter', async (importOriginal) => ({
 const recovery = vi.hoisted(() => ({
   RECOVERY_DELAY_MS: 1500,
   mayAutoReload: vi.fn(() => false),
+  isLeavingPage: vi.fn(() => false),
   reloadToRecover: vi.fn(() => true),
   reloadPage: vi.fn(),
 }));
@@ -24,6 +25,7 @@ beforeEach(() => {
   window.addEventListener('error', preventError);
   reportError.mockClear();
   recovery.mayAutoReload.mockReset().mockReturnValue(false);
+  recovery.isLeavingPage.mockReset().mockReturnValue(false);
   recovery.reloadToRecover.mockReset().mockReturnValue(true);
   recovery.reloadPage.mockReset();
 });
@@ -224,6 +226,22 @@ describe('PageBoundary', () => {
     );
     expect(screen.getByText("This page didn't load")).toBeInTheDocument();
     expect(recovery.reloadToRecover).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('online'));
+    expect(recovery.reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  // The person tapped a link while the failed page waited for the network: a reload now would replace that navigation and
+  // keep them here (code review, 2026-12-14). The wait resumes, since a "Leave site?" prompt answered with Stay keeps the page.
+  it('does not reload when the device comes back online while the page is being left, and reloads on a later reconnect', () => {
+    render(
+      <PageBoundary>
+        <Thrower />
+      </PageBoundary>,
+    );
+    recovery.isLeavingPage.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    expect(recovery.reloadPage).not.toHaveBeenCalled();
+    recovery.isLeavingPage.mockReturnValue(false);
     window.dispatchEvent(new Event('online'));
     expect(recovery.reloadPage).toHaveBeenCalledTimes(1);
   });

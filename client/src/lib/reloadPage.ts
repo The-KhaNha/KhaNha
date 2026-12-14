@@ -38,11 +38,20 @@ window.addEventListener('pageshow', () => {
 });
 
 /**
+ * Whether the page is being left now (see `leftAt`). Reads only. The `online` reloads ask this, not `mayAutoReload`: that
+ * one also refuses offline and inside the window of an earlier automatic reload, and a reconnect is the reload the
+ * waiting message promises. A reload while a navigation is in progress would replace it and keep the person here.
+ */
+export function isLeavingPage(now = Date.now()): boolean {
+  return now - leftAt < AUTO_RELOAD_WINDOW_MS;
+}
+
+/**
  * Whether the app may reload by itself now: online, not being left, and no automatic reload in the window. Reads only.
  * Storage that cannot be read counts as "no": without a record, nothing would stop a reload loop.
  */
 export function mayAutoReload(now = Date.now()): boolean {
-  if (now - leftAt < AUTO_RELOAD_WINDOW_MS || !navigator.onLine) return false;
+  if (isLeavingPage(now) || !navigator.onLine) return false;
   try {
     const last = Number(sessionStorage.getItem(AUTO_RELOAD_KEY) ?? 0);
     return !(now - last < AUTO_RELOAD_WINDOW_MS);

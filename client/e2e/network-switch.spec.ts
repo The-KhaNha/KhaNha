@@ -43,6 +43,29 @@ test('code that never arrives ends in Try again after one reload, never a loop',
   expect(loads).toBe(2);
 });
 
+// The app waits for boot.js (deferred ahead of its module), so a boot.js that stalls leaves no script to offer Try
+// again: index.html shows its own by CSS after the slow limit (CodeRabbit on #282). CDP runs the CSS clock 100x.
+test('a boot.js that never arrives still ends in Try again, from the page itself', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'speeds the CSS clock up through CDP');
+  await mockApi(page);
+  await page.route('**/boot.js', () => undefined); // held: never answered
+  let loads = 0;
+  page.on('request', (request) => {
+    if (request.resourceType() === 'document') loads += 1;
+  });
+  await page.goto('/s/cafe/menu', { waitUntil: 'commit' });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 100 });
+  const tryAgain = page.getByRole('link', { name: 'Try again' });
+  await expect(tryAgain).toBeVisible();
+  await tryAgain.click();
+  await expect.poll(() => loads).toBe(2);
+});
+
 // The Orders list starts the order page's download early (pageChunks.ts). A switch that cuts the download, and the
 // tap's own try, must not end in "didn't load": the page reloads itself once (PageBoundary) and opens. Some Chromium
 // versions keep a failed import for the page's life, so only a reload can load it there; this cuts every try until

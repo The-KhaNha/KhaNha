@@ -3,6 +3,7 @@ import {
   AUTO_RELOAD_KEY,
   AUTO_RELOAD_WINDOW_MS,
   RECOVERY_DELAY_MS,
+  isLeavingPage,
   mayAutoReload,
   reloadToRecover,
 } from './reloadPage';
@@ -14,6 +15,10 @@ const bootScript =
       import: 'default',
       eager: true,
     }),
+  )[0] ?? '';
+const indexHtml =
+  Object.values(
+    import.meta.glob<string>('../../index.html', { query: '?raw', import: 'default', eager: true }),
   )[0] ?? '';
 
 // A download cut by a network switch recovers with one reload of its own (the 2026-12-14 network-switch analysis);
@@ -68,6 +73,15 @@ describe('reloading by itself after a failed download', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  // The app waits for boot.js (deferred ahead of its module): a boot.js that stalls leaves no script to offer Try again,
+  // so index.html carries its own, shown by CSS alone after the same slow limit (CodeRabbit on #282).
+  it("index.html offers its own Try again by CSS, after boot.js's slow limit", () => {
+    const slowMs = Number(/SLOW_MS = (\d+)/.exec(bootScript)?.[1]);
+    expect(slowMs).toBeGreaterThan(0);
+    expect(indexHtml).toMatch(/class="boot-late"[\s\S]*?<a href="">Try again<\/a>/);
+    expect(indexHtml).toContain(`animation: boot-late 1ms ${slowMs / 1000}s forwards`);
+  });
+
   it('shares its key, window and wait with public/boot.js, which runs before the app does', () => {
     expect(bootScript).toContain(`'${AUTO_RELOAD_KEY}'`);
     expect(bootScript).toContain(String(AUTO_RELOAD_WINDOW_MS));
@@ -98,6 +112,22 @@ describe('reloading by itself after a failed download', () => {
     expect(reloadToRecover(reload, at + AUTO_RELOAD_WINDOW_MS)).toBe(true);
     expect(reload).toHaveBeenCalledTimes(1);
     window.dispatchEvent(new Event('pageshow'));
+  });
+
+  // The `online` reloads ask this and not mayAutoReload: a reconnect reloads inside the window of an earlier automatic
+  // reload and offline-to-online alike, and stops only for a page being left.
+  it('knows a page is being left for the window after beforeunload or pagehide, and not after pageshow', () => {
+    expect(isLeavingPage()).toBe(false);
+    window.dispatchEvent(new Event('beforeunload'));
+    // Read after the mark, which stores its own Date.now(): a clock that ticks in between would leave 29,999 ms at the deadline.
+    const at = Date.now();
+    expect(isLeavingPage(at)).toBe(true);
+    expect(isLeavingPage(at + AUTO_RELOAD_WINDOW_MS)).toBe(false);
+    window.dispatchEvent(new Event('pageshow'));
+    window.dispatchEvent(new Event('pagehide'));
+    expect(isLeavingPage(at)).toBe(true);
+    window.dispatchEvent(new Event('pageshow'));
+    expect(isLeavingPage(at)).toBe(false);
   });
 });
 
@@ -131,6 +161,12 @@ describe('public/boot.js when the app code fails to download', () => {
     sessionStorage.clear();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  // Running, it takes over from index.html's CSS-only Try again, so the two are never shown together.
+  it("marks the boot frame so index.html's own Try again gives way", () => {
+    runBoot();
+    expect(document.querySelector('#root > .boot')?.classList.contains('boot-js')).toBe(true);
   });
 
   it('reloads once, only after the wait, and records it', () => {
@@ -190,6 +226,20 @@ describe('public/boot.js when the app code fails to download', () => {
     fire('online');
     expect(location.reload).toHaveBeenCalledTimes(1);
   });
+
+  // The person tapped a link after the frame offered Try again: the reconnect's reload would replace that navigation.
+  it.each(['beforeunload', 'pagehide'])(
+    'does not reload when the device comes back online while the page is being left (%s)',
+    (leaving) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const { location, fire } = runBoot();
+      fire('error', { target: moduleScript() });
+      vi.advanceTimersByTime(RECOVERY_DELAY_MS);
+      fire(leaving);
+      fire('online');
+      expect(location.reload).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(['beforeunload', 'pagehide'])(
     'neither reloads nor offers anything when the page is left (%s) during the wait',
