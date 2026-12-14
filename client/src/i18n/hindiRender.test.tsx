@@ -9,6 +9,7 @@ import { weekFromHours } from '../features/manage/hoursRules';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { ErrorState } from '../components/ErrorState';
 import { PageBoundary } from '../components/PageBoundary';
+import { AUTO_RELOAD_KEY } from '../lib/reloadPage';
 import { NotFoundPage } from '../pages/NotFound';
 import { fieldErrorsOf } from '../features/manage/storeProfileRules';
 import { OrderDetailSheet } from '../features/orders/OrderDetailSheet';
@@ -391,6 +392,9 @@ describe('failure and not-found screens in Hindi', () => {
     expect(screen.getByRole('button', { name: 'बंद करें' })).toBeInTheDocument();
     bar.unmount();
 
+    // The page-level block shows once the page has already reloaded itself (lib/reloadPage.ts); before that, a failed
+    // page chunk reloads instead.
+    sessionStorage.setItem(AUTO_RELOAD_KEY, String(Date.now()));
     inHindi(
       <PageBoundary>
         <Broken />
@@ -400,6 +404,7 @@ describe('failure and not-found screens in Hindi', () => {
     expect(
       screen.getByText('हम सर्वर तक नहीं पहुँच सके। अपना कनेक्शन जाँचकर फिर कोशिश करें।'),
     ).toBeInTheDocument();
+    sessionStorage.removeItem(AUTO_RELOAD_KEY);
   });
 
   it('words the not-found page in Hindi', () => {

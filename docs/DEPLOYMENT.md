@@ -692,12 +692,12 @@ user step in the dashboard; [plan](../plans/P8_INFRASTRUCTURE.md#user-steps-cann
 
 ### Web image headers
 
-| Path                                         | `Cache-Control`                       | Why                                                                      |
-| -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
-| `/assets/*`                                  | `public, max-age=31536000, immutable` | Vite hashes these names; a changed file is a new URL                     |
-| `/images/*`                                  | `public, max-age=604800` (a week)     | photos change rarely and are not fingerprinted                           |
-| `/index.html`, SPA routes, `/runtime-env.js` | `no-cache`                            | a deploy or a config change must reach a returning visitor at once       |
-| `/api/*`                                     | the API's own `no-cache`              | stock, menu and orders are always revalidated ([API.md](API.md#caching)) |
+| Path                                                     | `Cache-Control`                       | Why                                                                      |
+| -------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
+| `/assets/*`                                              | `public, max-age=31536000, immutable` | Vite hashes these names; a changed file is a new URL                     |
+| `/images/*`                                              | `public, max-age=604800` (a week)     | photos change rarely and are not fingerprinted                           |
+| `/index.html`, SPA routes, `/runtime-env.js`, `/boot.js` | `no-cache`                            | a deploy or a config change must reach a returning visitor at once       |
+| `/api/*`                                                 | the API's own `no-cache`              | stock, menu and orders are always revalidated ([API.md](API.md#caching)) |
 
 Every location also sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy:
 strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self)`, `Strict-Transport-Security: max-age=86400`
