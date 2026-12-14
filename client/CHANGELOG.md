@@ -2,6 +2,13 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.8.1 — 2026-12-14
+
+- A reload right after placing an order lands on the order; a lost Pay can be retried even when the item now reads sold out; invite errors link home; no vibration errors before a tap; a finished order history stops polling; owner pages fit large text.
+- The bundled photos leave the client: store covers move to the media store with the menu photos, and the seed writes every photo to the bucket and fails without one.
+- The app recovers from a network switch by itself: a failed download of its code or a page reloads once (else Try again), and a first read cut off is tried again.
+- Network-switch recovery, after review: a stalled boot.js still offers Try again, a reconnect never cancels a navigation, and overlapping reconnect reads can no longer show an older result.
+
 ## 0.8.0 — 2026-12-13
 
 - Staff board and Manage can be switched to Hindi from the staff header, and the choice is remembered on the device.
