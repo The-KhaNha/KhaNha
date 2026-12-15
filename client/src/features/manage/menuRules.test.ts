@@ -1,0 +1,17 @@
+import { describe, expect, it } from 'vitest';
+import type { ManagedMenuItem } from '../../types/api';
+import { categoryNames, filterItems } from './menuRules';
+
+const item = (id: string, category: string) => ({ id, name: id, category }) as ManagedMenuItem;
+
+describe('menuRules with items that have no category', () => {
+  it('lists named categories only: "none" is not a filter chip', () => {
+    expect(
+      categoryNames([item('a', 'Hot'), item('b', ''), item('c', 'Hot'), item('d', 'Cold')]),
+    ).toEqual(['Hot', 'Cold']);
+  });
+
+  it('shows every item when no category is chosen, uncategorised ones too', () => {
+    expect(filterItems([item('a', ''), item('b', 'Hot')], '', null)).toHaveLength(2);
+  });
+});

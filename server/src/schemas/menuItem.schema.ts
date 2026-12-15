@@ -59,7 +59,7 @@ export const createMenuItemSchema = z.strictObject({
   name: fields.name,
   description: fields.description.default(''),
   price: fields.price,
-  category: fields.category,
+  category: fields.category.nullable().optional(),
   diet: fields.diet.optional(),
   isPopular: fields.isPopular.optional(),
   stockQuantity: fields.stockQuantity.optional(),
@@ -72,7 +72,8 @@ export const updateMenuItemSchema = z
     name: fields.name.optional(),
     description: fields.description.optional(),
     price: fields.price.optional(),
-    category: fields.category.optional(),
+    // null clears it: the item then sits in the last group, with no category.
+    category: fields.category.nullable().optional(),
     diet: fields.diet.optional(),
     isPopular: fields.isPopular.optional(),
     // No stockQuantity: a stock edit goes through the stock function and its trail (PR 04).

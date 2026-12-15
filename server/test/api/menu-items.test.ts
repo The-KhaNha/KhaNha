@@ -204,8 +204,8 @@ describe('the bounds', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
-  it('refuses a create without a name, price or category, and an empty edit', async () => {
-    for (const key of ['name', 'price', 'category'] as const) {
+  it('refuses a create without a name or price, and an empty edit', async () => {
+    for (const key of ['name', 'price'] as const) {
       const { [key]: _dropped, ...rest } = valid;
       expectError(await create(rest), 400, 'VALIDATION_ERROR');
     }
@@ -431,5 +431,64 @@ describe('creating, editing and archiving an item', () => {
       is_available: [true, false],
     });
     expect(await archive(snack)).toHaveProperty('status', 204);
+  });
+});
+
+describe('an item with no category (P7-B.1)', () => {
+  it('is created without one, listed last as one uncategorised group, and can be given one or cleared', async () => {
+    const { category: _none, ...noCategory } = valid;
+    const res = await create({ ...noCategory, name: 'Loose tea' });
+    expect(res.status).toBe(201);
+    const id = res.body.item.id as string;
+    // The DTO keeps a string for the deployed client: '' is none.
+    expect(res.body.item.category).toBe('');
+    const menu = (await api().get(`/api/stores/${storeId}/menu`)).body.categories as {
+      name: string;
+      uncategorised: boolean;
+      items: { id: string }[];
+    }[];
+    expect(menu.at(-1)).toMatchObject({ name: '', uncategorised: true });
+    expect(menu.at(-1)?.items.map((item) => item.id)).toContain(id);
+    expect(menu.filter((group) => group.uncategorised)).toHaveLength(1);
+
+    expect((await patch(id, { category: 'Test' })).body.item.category).toBe('Test');
+    expect((await patch(id, { category: null })).body.item.category).toBe('');
+    expectError(await patch(id, { category: '  ' }), 400, 'VALIDATION_ERROR');
+    expectError(await create({ ...valid, category: '  ' }), 400, 'VALIDATION_ERROR');
+    const sent = await create({ ...valid, name: 'Null tea', category: null });
+    expect(sent.status).toBe(201);
+    expect(sent.body.item.category).toBe('');
+    expect((await archive(sent.body.item.id)).status).toBe(204);
+  });
+
+  it('lists last even with the lowest sort_order, and clearing a category that is already none keeps its place', async () => {
+    const { category: _none, ...noCategory } = valid;
+    const id = (await create({ ...noCategory, name: 'First but loose' })).body.item.id as string;
+    await supabaseAdmin.from('menu_items').update({ sort_order: -1 }).eq('id', id).throwOnError();
+    const menu = (await api().get(`/api/stores/${storeId}/menu`)).body.categories as {
+      uncategorised: boolean;
+      items: { id: string }[];
+    }[];
+    expect(menu.at(-1)?.uncategorised).toBe(true);
+    expect(menu.at(-1)?.items.map((item) => item.id)).toContain(id);
+    expect(menu.slice(0, -1).every((group) => !group.uncategorised)).toBe(true);
+
+    expect((await patch(id, { category: null })).status).toBe(200);
+    const { data } = await supabaseAdmin
+      .from('menu_items')
+      .select('sort_order')
+      .eq('id', id)
+      .single()
+      .throwOnError();
+    expect(data.sort_order).toBe(-1);
+    expect((await archive(id)).status).toBe(204);
+  });
+
+  it('the database refuses a blank category, so blank and null are never two kinds of none', async () => {
+    const { error } = await supabaseAdmin
+      .from('menu_items')
+      .update({ category: ' ' })
+      .eq('id', seeded);
+    expect(error?.message).toContain('menu_items_category_not_blank');
   });
 });

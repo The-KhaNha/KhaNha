@@ -638,7 +638,7 @@ export type Database = {
       menu_items: {
         Row: {
           archived_at: string | null;
-          category: string;
+          category: string | null;
           description: string;
           diet: Database['public']['Enums']['diet_marker'] | null;
           id: string;
@@ -657,7 +657,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           archived_at?: string | null;
-          category: string;
+          category?: string | null;
           description: string;
           diet?: Database['public']['Enums']['diet_marker'] | null;
           id?: string;
@@ -675,7 +675,7 @@ export type Database = {
         };
         Update: {
           archived_at?: string | null;
-          category?: string;
+          category?: string | null;
           description?: string;
           diet?: Database['public']['Enums']['diet_marker'] | null;
           id?: string;
@@ -916,7 +916,7 @@ export type Database = {
       order_items: {
         Row: {
           base_unit_price_paise: number | null;
-          category: string;
+          category: string | null;
           id: string;
           image_url: string | null;
           line_number: number;
@@ -932,7 +932,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           base_unit_price_paise?: number | null;
-          category: string;
+          category?: string | null;
           id?: string;
           image_url?: string | null;
           line_number: number;
@@ -947,7 +947,7 @@ export type Database = {
         };
         Update: {
           base_unit_price_paise?: number | null;
-          category?: string;
+          category?: string | null;
           id?: string;
           image_url?: string | null;
           line_number?: number;

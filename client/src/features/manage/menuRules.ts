@@ -4,7 +4,7 @@ import type { ManagedMenuItem } from '../../types/api';
 export const liveItems = (items: ManagedMenuItem[]) => items.filter((i) => !i.archivedAt);
 
 export const categoryNames = (items: ManagedMenuItem[]): string[] => [
-  ...new Set(items.map((i) => i.category)),
+  ...new Set(items.map((i) => i.category).filter(Boolean)),
 ];
 
 export function filterItems(items: ManagedMenuItem[], query: string, category: string | null) {

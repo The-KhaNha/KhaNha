@@ -65,8 +65,8 @@ const menu: MenuResponse = {
   },
   popular: [],
   categories: [
-    { name: 'Coffee', items: items.filter((i) => i.category === 'Coffee') },
-    { name: 'Snacks', items: items.filter((i) => i.category === 'Snacks') },
+    { name: 'Coffee', uncategorised: false, items: items.filter((i) => i.category === 'Coffee') },
+    { name: 'Snacks', uncategorised: false, items: items.filter((i) => i.category === 'Snacks') },
   ],
 };
 vi.mock('./features/stores/useStoreMenu', () => ({
@@ -129,6 +129,39 @@ describe('menu re-renders', () => {
       expect(card.className).not.toContain('content-visibility');
   });
 
+  // P7-B.1: items with no category are one last group; with no category anywhere there is nothing to jump between.
+  it('lists items without a category under "More items" and shows no category bar when none has one', () => {
+    const categories = menu.categories;
+    menu.categories = [
+      { name: '', uncategorised: true, items: items.map((i) => ({ ...i, category: '' })) },
+    ];
+    try {
+      window.history.pushState({}, '', '/s/cafe/menu');
+      render(<App />);
+      expect(screen.getByRole('heading', { name: 'More items' })).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Menu categories' })).not.toBeInTheDocument();
+    } finally {
+      menu.categories = categories;
+    }
+  });
+
+  it('puts "More items" last, after the named categories, with the category bar shown', () => {
+    const categories = menu.categories;
+    menu.categories = [
+      ...categories,
+      { name: '', uncategorised: true, items: [{ ...item(99), category: '' }] },
+    ];
+    try {
+      window.history.pushState({}, '', '/s/cafe/menu');
+      render(<App />);
+      const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+      expect(headings.at(-1)).toBe('More items');
+      expect(screen.getByRole('group', { name: 'Menu categories' })).toBeInTheDocument();
+    } finally {
+      menu.categories = categories;
+    }
+  });
+
   // content-visibility skips layout and paint, not React's mount: a menu of hundreds mounted every card at load, one
   // 180-240 ms task on a cheap phone (perf-auditor, P3 close). Only the groups near the screen mount.
   it('mounts only the first groups of a long menu until the rest near the screen', () => {
@@ -143,6 +176,7 @@ describe('menu re-renders', () => {
     menu.categories = [
       {
         name: 'Coffee',
+        uncategorised: false,
         items: Array.from({ length: 60 }, (_, i) => ({ ...item(100 + i), category: 'Coffee' })),
       },
     ];

@@ -151,7 +151,7 @@ export function ItemEditor({
           name: form.name.trim(),
           description: form.description.trim(),
           price,
-          category: form.category.trim(),
+          category: form.category.trim() || null,
           diet: form.diet,
           isPopular: form.isPopular,
           prepOffsetMinutes,
@@ -216,7 +216,7 @@ export function ItemEditor({
           />
           <Input
             label={t('Category')}
-            hint={t('Pick one or type a new one')}
+            hint={t('Optional. Pick one or type a new one')}
             list={listId}
             value={form.category}
             maxLength={categoryMax}
