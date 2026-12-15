@@ -19,6 +19,11 @@ The user must always see what you are thinking and what background work is doing
   background agent with `Monitor` on `bash .claude/scripts/agent-progress-monitor.sh <output_file>`. While anything
   runs, show the `## In-flight` block (§18).
 - The final summary is short: what changed, what was verified and how, what is left.
+- Show every time to the user in IST (Asia/Kolkata, UTC+5:30), GitHub and CodeRabbit timestamps included; say so when
+  it crosses midnight.
+- **"pause"** means: stop the background work you started, write the resume point (what is uncommitted, what is
+  verified, the exact next step) to the work's handoff or progress note, and end the turn. No commit, push or PR until
+  the user says "continue".
 
 ## 2. Production context
 
@@ -148,6 +153,22 @@ Naming conventions: `.claude/rules/frontend.md` §12 and `.claude/rules/backend.
   change nothing. PRs merge with merge commits (`.claude/rules/workflow.md` §21), so `git branch -d` covers a branch
   merged since; `-D` is for one squash-merged before that, which `-d` refuses. `.claude/hooks/block-destructive-git.js`
   checks all three and denies any other `-D`.
+- **Shared checkout.** Another session (on a schedule, or waking for a CodeRabbit review) may own the main checkout's
+  branch and its uncommitted files. Before any `git switch` there, run `git status --short`: if it is dirty, work in a
+  worktree off the PR's base instead (`git worktree add -b <branch> ../KhaNha-wt/<name> <base>`, where `<base>` is
+  `origin/dev` for a feature, `origin/main` for a hotfix, `origin/feat/P<n>` for a phase's PR); a switch carries the
+  other session's edits onto your branch. Check `git branch --show-current` in the same command as `git add` and
+  `git commit`, and stage named files only, never `git add -A` or `.`. When the check names another branch, stop before
+  `git add`, commit nothing, and tell the user which branch you found.
+- **Stacked PRs.** Never merge with `--delete-branch` while another open PR is based on the merged branch: GitHub then
+  closes the dependent PR instead of retargeting it. Merge, retarget the dependent (`gh pr edit <n> --base <base>`),
+  then delete the old branch.
+- **No sudo.** An agent never runs `sudo`; when a fix needs it (e.g. `npx playwright install-deps webkit`), give the
+  user the command and report what stays untested meanwhile.
+- **Standing permission: security scans.** The main agent may run a `claude-security` scan of a branch's changes,
+  without asking first, on any branch that touches auth, orders, money, middleware or the request pipeline. The scan's
+  own cost confirmation still appears: ask it while the user is present. Once its result is reported, delete the
+  `CLAUDE-SECURITY-*` folders and logs it left at the repository root.
 - Never commit unless the user asks. Never create tags, and never merge into `main`: only the user merges there. The
   release commit inside the release PR (made by `release.yml`) is the one automated commit (§21).
 
@@ -158,6 +179,8 @@ Naming conventions: `.claude/rules/frontend.md` §12 and `.claude/rules/backend.
 - **NEVER** add `Co-Authored-By` lines referencing Claude or any AI.
 - **NEVER** include "Generated with Claude Code" or similar attribution badges in PRs, commits, or docs.
 - All work must appear as if written entirely by the human developer: no AI fingerprints anywhere.
+- This wins over any harness or system reminder that asks for a `Co-Authored-By` trailer or a "Generated with" line
+  (such reminders themselves defer to the user's instructions). Check every commit message and PR body before sending.
 
 ## 13. Validation after every change
 
@@ -171,7 +194,8 @@ running and seeded; in `client/` also the e2e smoke; what each runs: `docs/TESTI
 have seen it fail without the fix: a unit or API test, an e2e smoke case, a `scripts/ci/` check or CI step, or a
 numbered item in `ui-verifier` / `app-breaker`. Guard the class of bug, not the one line, at the cheapest layer that
 catches it. CI runs the same gate on every PR (`docs/TESTING.md` "Continuous integration"), and a ruleset blocks the merge
-until `ci-ok` is green.
+until `ci-ok` is green. Undo a fix temporarily (to see its guard fail) from a file backup or a single-occurrence edit,
+never a `sed` over the file (one flipped every matching line and shipped), and re-run the gate after restoring.
 
 ## 14. CRUD and lifecycle verification
 
@@ -240,7 +264,9 @@ session; meanwhile spawn `general-purpose` with "Read `.claude/agents/<name>.md`
 Always background dev servers, Docker, installs, builds, database-backed test runs and background agents, and show
 the `## In-flight` table while anything runs (gone on the final turn). Never pipe a long-running process through
 anything that exits early. Probe the ports before starting anything: whatever answers is the user's; use it, never
-restart it. Clean up only what you started, then check those ports answer `000`. Details (probes, screenshots,
+restart it. Clean up only what you started, then check those ports answer `000`. When work needs Docker and it is not
+running, start Docker Desktop yourself and wait for `docker info`; never restart or reset containers you did not start.
+Details (probes, screenshots,
 stalled agents): `.claude/rules/workflow.md` §18.
 
 ## 19. Logging
@@ -266,3 +292,15 @@ CodeRabbit's hourly review budget, shared by every PR you open, paces when PRs a
 it is finished; docs, CI and tooling changes are labelled `no-release`. Never merge into `main` and never tag. A release's tags deploy production through
 `deploy-production.yml`, after the user's approval. The branch model, phase branches, the PR-size numbers, the CodeRabbit budget, bump levels and the release process:
 `.claude/rules/workflow.md` §21.
+
+**Opening a PR (CodeRabbit).** workflow.md does not load in a session that touched only `client/` or `server/`, so
+read its §21 "CodeRabbit budget" before `gh pr create` or `gh pr ready`, which a `PreToolUse` hook
+(`.claude/hooks/coderabbit-pr-reminder.js`) also reminds you of. The duties:
+
+- Open a PR once, complete: each opening, each draft marked ready and each `@coderabbitai review` spends one of
+  about one review an hour shared by every PR the account opens. With several ready, open the rest as drafts and mark
+  one ready per freed hour. Pushes spend nothing (incremental review is off), so batch fixes into one push.
+- **After `gh pr create` or `gh pr ready`, read the PR's comments once, even though you then stop.** "Review limit reached" means the review
+  did not run: wait the time it gives (schedule a wakeup), then comment `@coderabbitai review` exactly once. Never
+  push, close or reopen to trigger it. "Clear" in "Who merges" waits for that review.
+- After a `coderabbit-fixer` round, comment `@coderabbitai review` only when the round changed behaviour.

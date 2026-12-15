@@ -92,6 +92,9 @@ Mandates:
 - Design rules written in component comments are binding. For example: `PopularBadge` is the ONLY thing allowed on
   top of a food photo; `OpenPill`'s pulse is one of only two looping animations in the app.
 - Respect `prefers-reduced-motion`.
+- **Settled by the user (4 December 2026, #258), do not re-propose** without new evidence such as counter staff
+  reports: the order-placed screen's headline stays the order number (`#1004`), not the pickup token; checkout keeps
+  the bottom nav, with Place order in the page flow (no pinned bar).
 - **Ask before building** when the data shape, edge states (empty/loading/error), logic, layout at narrow widths or
   copy is ambiguous. A short question is cheaper than a redo.
 - **Visual gate:** before calling a UI change done, use the Playwright MCP to screenshot the golden path, one edge
