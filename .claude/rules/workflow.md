@@ -253,8 +253,11 @@ changes.
   review does not free one, time does. `@coderabbitai rate limit` on an open PR says when, without spending a review.
 - After a `coderabbit-fixer` round, push once. Comment `@coderabbitai review` only when the round changed behaviour,
   not for nitpicks.
-- A "rate limited" comment means that review did not run: wait for the time it gives, then comment
-  `@coderabbitai review` once. Never push again, or close and reopen, to trigger it.
+- A "rate limited" comment ("Review limit reached") means that review did not run: wait for the time it gives, then
+  comment `@coderabbitai review` once. Never push again, or close and reopen, to trigger it. Stopping after opening a
+  PR does not excuse this: read the PR's comments once a minute or two after opening it.
+  `.claude/hooks/coderabbit-pr-reminder.js` (`PreToolUse` on `Bash`) prints these duties whenever a command runs
+  `gh pr create` or `gh pr ready`, since this file does not load in a session that touched only `client/` or `server/`.
 - Mention `@coderabbitai` only to ask it something: each mention spends a chat message.
 - A phase branch's PR into `dev` bundles reviewed work: put `@coderabbitai ignore` in its description.
 
