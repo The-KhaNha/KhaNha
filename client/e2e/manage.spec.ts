@@ -100,7 +100,7 @@ test('a manager adds an item and a customer sees it', async ({ page }) => {
   await expect(page.getByText('Masala Chai').first()).toBeVisible();
 });
 
-test('an item saved with no category is listed last under "More items" and can be added at 360px', async ({
+test('the editor sends a blank category as null, and an item in "Others" can be added at 360px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 740 });
@@ -110,7 +110,12 @@ test('an item saved with no category is listed last under "More items" and can b
       { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
     ],
   });
-  const added = { ...menu.categories[0]!.items[0]!, id: 'i8', name: 'Loose Tea', category: '' };
+  const added = {
+    ...menu.categories[0]!.items[0]!,
+    id: 'i8',
+    name: 'Loose Tea',
+    category: 'Others',
+  };
   let sent: { category?: string | null } | null = null;
   await page.route('**/api/stores/s1/menu-items', (route) => {
     if (route.request().method() === 'POST') {
@@ -127,7 +132,7 @@ test('an item saved with no category is listed last under "More items" and can b
       json: sent
         ? {
             ...menu,
-            categories: [...menu.categories, { name: '', uncategorised: true, items: [added] }],
+            categories: [...menu.categories, { name: 'Others', items: [added] }],
           }
         : menu,
     }),
@@ -143,7 +148,7 @@ test('an item saved with no category is listed last under "More items" and can b
   expect(sent).toMatchObject({ category: null });
 
   await page.goto('/s/cafe/menu');
-  await expect(page.getByRole('heading', { name: 'More items' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Others' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Loose Tea to cart' })).toBeVisible();
   await noHorizontalOverflow(page);
 });

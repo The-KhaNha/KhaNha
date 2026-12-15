@@ -137,16 +137,10 @@ function StockRow({
           <p className="truncate text-caption text-muted">
             {item.category}
             {level === 'low' && (
-              <span className="font-semibold text-gold-700">
-                {item.category && ' · '}
-                {t('Running low')}
-              </span>
+              <span className="font-semibold text-gold-700"> · {t('Running low')}</span>
             )}
             {level === 'out' && (
-              <span className="font-semibold text-brand-700">
-                {item.category && ' · '}
-                {t('Sold out')}
-              </span>
+              <span className="font-semibold text-brand-700"> · {t('Sold out')}</span>
             )}
           </p>
         </div>

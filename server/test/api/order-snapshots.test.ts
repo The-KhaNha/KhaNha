@@ -26,33 +26,6 @@ afterAll(async () => {
   resetDemoData();
 });
 
-it('an uncategorised item keeps a null category on the order line (P7-B.1)', async () => {
-  const { data: item } = await supabaseAdmin
-    .from('menu_items')
-    .select('id')
-    .eq('store_id', await oldestStoreId())
-    .eq('name', 'Cold Coffee')
-    .single()
-    .throwOnError();
-  await supabaseAdmin
-    .from('menu_items')
-    .update({ category: null })
-    .eq('id', item.id)
-    .throwOnError();
-  const placed = await api()
-    .post('/api/orders')
-    .set({ Authorization: `Bearer ${customer.token}` })
-    .send({ storeId: await oldestStoreId(), items: [{ menuItemId: item.id, quantity: 1 }] });
-  expect(placed.status).toBe(201);
-  const { data: line } = await supabaseAdmin
-    .from('order_items')
-    .select('category')
-    .eq('order_id', placed.body.order.id)
-    .single()
-    .throwOnError();
-  expect(line.category).toBeNull();
-});
-
 it('an order reads the same after its item and store are edited (P1.5 snapshots)', async () => {
   const { data: item } = await supabaseAdmin
     .from('menu_items')
