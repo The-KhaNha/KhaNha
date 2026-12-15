@@ -298,7 +298,7 @@ function srcSet(variants: Tables<'menu_items'>['image_variants']): string | null
 export function toMenuItemDto(item: Tables<'menu_items'>): MenuItemDto {
   return {
     id: item.id,
-    category: item.category ?? '',
+    category: item.category,
     name: item.name,
     description: item.description,
     price: paiseToRupees(item.price_paise),

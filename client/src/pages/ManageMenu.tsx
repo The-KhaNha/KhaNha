@@ -175,8 +175,7 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
               >
                 <span className="block truncate font-semibold">{item.name}</span>
                 <span className="block truncate text-caption text-muted">
-                  {item.category && `${item.category} · `}
-                  <Price value={item.price} />
+                  {item.category} · <Price value={item.price} />
                   {item.isEnabled && !item.isAvailable && (
                     <span className="font-semibold text-brand-700"> · {t('Sold out')}</span>
                   )}

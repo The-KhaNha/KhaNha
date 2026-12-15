@@ -114,7 +114,7 @@ async function loadMenu(store: StoreWithBrand): Promise<MenuResponse> {
   };
 }
 
-/** Items arrive sorted by sortOrder, so a category is positioned by its first (lowest) item; items with none go last, in one group. */
+/** Items arrive sorted by sortOrder, so a category is positioned by its first (lowest) item. */
 function groupByCategory(items: MenuItemDto[]): MenuCategoryDto[] {
   const groups = new Map<string, MenuItemDto[]>();
   for (const item of items) {
@@ -122,12 +122,7 @@ function groupByCategory(items: MenuItemDto[]): MenuCategoryDto[] {
     if (group) group.push(item);
     else groups.set(item.category, [item]);
   }
-  const named = [...groups].filter(([name]) => name !== '');
-  const none = groups.get('');
-  return [
-    ...named.map(([name, categoryItems]) => ({ name, uncategorised: false, items: categoryItems })),
-    ...(none ? [{ name: '', uncategorised: true, items: none }] : []),
-  ];
+  return [...groups].map(([name, categoryItems]) => ({ name, items: categoryItems }));
 }
 
 /** Every item of the store for the editor, archived ones included. Never cached: the editor must see its own write. */
@@ -167,15 +162,14 @@ function toRow(input: UpdateMenuItemInput): TablesUpdate<'menu_items'> {
  * The sort_order that puts an item last in `category`, or last on the menu for a new category. A category's place is
  * its first item's (groupByCategory), so an item keeping its old place in a new category could move the whole category.
  */
-async function lastPlaceIn(storeId: string, category: string | null): Promise<number> {
+async function lastPlaceIn(storeId: string, category: string): Promise<number> {
   const last = async (inCategory: boolean) => {
     let query = supabaseAdmin
       .from('menu_items')
       .select('sort_order')
       .eq('store_id', storeId)
       .is('archived_at', null);
-    if (inCategory)
-      query = category === null ? query.is('category', null) : query.eq('category', category);
+    if (inCategory) query = query.eq('category', category);
     const { data } = await query
       .order('sort_order', { ascending: false })
       .limit(1)
@@ -203,7 +197,7 @@ export async function createMenuItem(
       stock_quantity: input.stockQuantity,
       ...(await photoRow(storeId, input.imageUploadId)),
       store_id: storeId,
-      sort_order: await lastPlaceIn(storeId, input.category ?? null),
+      sort_order: await lastPlaceIn(storeId, input.category),
     })
     .select('*')
     .single()

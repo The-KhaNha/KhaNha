@@ -67,16 +67,6 @@ describe('StockList', () => {
     expect(await screen.findByText('Samosa')).toBeInTheDocument();
   });
 
-  it('an item with no category shows its status without a leading separator', async () => {
-    api.fetchStock.mockResolvedValue({
-      items: [{ ...item('e', 'Loose', 1), category: '' }],
-      lowStockThreshold: 3,
-    });
-    render(<StockList store={store} />);
-    await screen.findByText('Loose');
-    expect(within(row('Loose')).getByText('Running low')).toBeInTheDocument();
-  });
-
   it('marks low, sold-out and uncounted items', async () => {
     render(<StockList store={store} />);
     await screen.findByText('Samosa');

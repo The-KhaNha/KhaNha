@@ -3762,19 +3762,19 @@ R37: an item can be saved with no category, for a café whose menu is one short 
 - **Today.** `menu_items.category text not null` (the init migration) is required by `createMenuItemSchema`
   (`server/src/schemas/menuItem.schema.ts`), copied into the order snapshot `order_items.category` (also `not null`),
   and grouped by `groupByCategory` in `server/src/services/menu.service.ts`.
-- **Migration.** Drop `not null` on `menu_items.category` and `order_items.category`, and check that a category, when
-  present, is not blank, so an empty string and null never become two different "no category" values.
-- **API.** `category` becomes optional on create, and `null` clears it on update. The deployed client reads
-  `MenuItem.category` as a string, so the DTO keeps it one: uncategorised items go out with `category: ""` in a single
-  group placed last, and an additive `uncategorised: true` on that group lets new clients label it. The bulk "Sold out:
-  all juices" switch takes named categories only. Bump `CACHE_PREFIX`, because the persisted menu's shape changes.
-- **UI.** The item editor in `/manage` marks Category optional. The menu shows uncategorised items last, under a
-  heading such as "More items" (copy to confirm). When no item has a category, `CategoryChips` is hidden and the menu is
-  one list. The stock list, the item sheet and reorder all handle a missing category.
-- **Tests.** Create, edit and clear a category; an order of an uncategorised item keeps a null snapshot; a menu with no
-  categories at all; the DTO parity check.
-- **Done when** an item saved with no category appears last on the menu and can be ordered, and an older client still
-  renders the menu.
+- **Decision (the user, 15 December 2026).** An item saved without a category goes in a real category, "Others",
+  rather than having none. "Others" is an ordinary category: its own chip, placed by its first item like any other,
+  renamable, and reachable by "Sold out: all of a category". This replaced the first build (PR 01, #290), which stored
+  null and listed such items last under "More items".
+- **Migration.** Every null becomes `'Others'`; `menu_items.category` and `order_items.category` are `not null`, and
+  `menu_items.category` defaults to `'Others'`. The blank checks stay, so a blank string is never a category.
+- **API.** `category` is optional on create; absent or `null` files the item under `OTHERS_CATEGORY` (`"Others"`,
+  `menuItem.schema.ts`), and `null` on an edit moves it there. A blank string is 400. The DTO is unchanged.
+- **UI.** The item editor in `/manage` marks Category optional ("leave it blank for Others") and sends `null` when it is
+  empty. The menu needs nothing new: "Others" is a category like the rest.
+- **Tests.** Create with no category and with `null`, edit to `null`, a blank string refused; the column's default
+  equals `OTHERS_CATEGORY`; the editor sends `null`; one e2e case at 360px.
+- **Done when** an item saved with no category appears under "Others" on the menu and can be ordered.
 
 #### P7-B.2 Required phone number
 
