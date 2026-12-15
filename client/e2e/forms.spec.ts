@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { Role } from '../src/types/api';
+import type { Role, User } from '../src/types/api';
 import { STANDARD_POLICY } from '../src/test/fixtures';
-import { CART_LINE, mockApi, seedCart, signIn } from './fixtures';
+import { CART_LINE, mockApi, mockSupabaseToken, seedCart, signIn } from './fixtures';
 
 test.beforeEach(async ({ page }) => mockApi(page));
 
@@ -176,3 +176,68 @@ test('checkout: a failed wait quote offers a retry, and Pay turns on when it rec
   await expect(page.getByText('Ready in ~12–15 min')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Place order · / })).toBeEnabled();
 });
+
+// A guest at checkout who tries to sign in with an email that has no account is offered sign-up in one tap, with the
+// email already typed and the cart still whole when they land back (P7-B.6).
+for (const width of [360, 1280]) {
+  test(`${width}px: an unknown email on sign-in leads to sign-up and back to the full cart`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const user: User = {
+      id: 'u9',
+      name: 'Ravi',
+      email: 'ravi@example.com',
+      phone: null,
+      role: 'CUSTOMER',
+      createdAt: new Date().toISOString(),
+      memberships: [],
+      ownedBrands: [],
+    };
+    await seedCart(page);
+    await mockSupabaseToken(page, user);
+    // Registered after the token mock, so it answers first: the first sign-in is the unknown email.
+    let refused = false;
+    await page.route('**/auth/v1/token**', (route) => {
+      if (refused || route.request().method() !== 'POST') return route.fallback();
+      refused = true;
+      return route.fulfill({
+        status: 400,
+        headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
+        json: { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' },
+      });
+    });
+    let registered: unknown = null;
+    await page.route('**/api/auth/register', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      registered = route.request().postDataJSON();
+      return route.fulfill({ status: 201, json: { user } });
+    });
+
+    await page.goto('/checkout');
+    await expect(
+      page.getByRole('heading', { name: 'Sign in or create an account to place your order' }),
+    ).toBeVisible();
+    await page.getByLabel('Email', { exact: true }).fill(user.email);
+    await page.getByLabel('Password', { exact: true }).fill('test1234');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    const create = page.getByRole('link', { name: 'New here? Create an account' });
+    await expect(page.getByRole('alert')).toContainText('Incorrect email or password.');
+    const box = await create.boundingBox();
+    expect(box?.height ?? 0, 'a full tap target').toBeGreaterThanOrEqual(44);
+    await create.click();
+
+    await expect(page).toHaveURL(/\/register\?next=%2Fcheckout$/);
+    expect(page.url(), 'the email is never in the address').not.toContain('ravi');
+    await expect(page.getByLabel('Email', { exact: true })).toHaveValue(user.email);
+    await page.getByLabel('Name', { exact: true }).fill(user.name);
+    await page.getByLabel('Password', { exact: true }).fill('test1234');
+    await page.getByRole('button', { name: 'Create account' }).click();
+
+    await expect(page).toHaveURL(/\/checkout$/);
+    expect(registered).toMatchObject({ email: user.email, name: user.name });
+    await expect(page.getByText('Cold Coffee')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Place order · ₹240/ })).toBeEnabled();
+  });
+}

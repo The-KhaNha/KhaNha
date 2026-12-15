@@ -28,6 +28,14 @@ export function useSessionDraft<T extends Record<string, string>>(
   return [draft, update, clear];
 }
 
+/**
+ * Merges a patch into a draft without the form mounted, written at once: a caller that navigates in the same tap
+ * (Login handing the email to sign-up) unmounts before a queued state update would run.
+ */
+export function saveSessionDraft(key: string, patch: Record<string, string>): void {
+  writeDraft(key, { ...readDraft(key), ...patch });
+}
+
 /** Drops a draft without the form mounted (sign-in, sign-out). */
 export function clearSessionDraft(key: string): void {
   try {
