@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Store } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -27,8 +27,12 @@ const ownerLink = (token: string) =>
   `${absoluteHref('/join/owner', window.location, runtimeEnv.hosts)}#${token}`;
 
 /** The Restaurants section of `/admin`: make a restaurant, share its owner's invite link, see who owns what. */
-export function Restaurants() {
+export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
   const { data, isLoading, error, reload } = useAdminBrands();
+  // Bumped by the page when a brand's owner changed elsewhere (StagingTeam): reload, keeping any link on screen.
+  useEffect(() => {
+    if (reloadSignal) reload();
+  }, [reloadSignal, reload]);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});

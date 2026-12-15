@@ -1,4 +1,10 @@
-import type { AdminBrand, BrandInvite, SiteSettings } from '../types/api';
+import type {
+  AdminBrand,
+  BrandInvite,
+  SiteSettings,
+  StagingTeam,
+  StagingTeamAssignment,
+} from '../types/api';
 import { request } from './api';
 
 export async function fetchSiteSettings(): Promise<SiteSettings> {
@@ -39,3 +45,9 @@ export const revokeOwnerInvite = (brandId: string, inviteId: string) =>
     `/admin/brands/${encodeURIComponent(brandId)}/invites/${encodeURIComponent(inviteId)}`,
     { method: 'DELETE' },
   );
+
+/** Staging only: in production the API answers 404 NOT_FOUND. */
+export const fetchStagingTeam = () => request<StagingTeam>('/admin/staging/team');
+
+export const assignStagingTeam = (body: StagingTeamAssignment) =>
+  request<void>('/admin/staging/team', { method: 'PUT', body });

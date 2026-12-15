@@ -414,6 +414,20 @@ export interface AdminBrand {
   invite: BrandInvite | null;
 }
 
+/** GET /api/admin/staging/team (staging only): who can be put on a team, and where. */
+export interface StagingTeam {
+  people: { id: string; name: string; email: string; role: Role }[];
+  /** Every store but brand templates, with its brand's name. */
+  stores: { id: string; name: string; brandName: string }[];
+}
+
+/** PUT /api/admin/staging/team: OWNER is the store's brand owner; MANAGER and STAFF are store members. */
+export interface StagingTeamAssignment {
+  userId: string;
+  storeId: string;
+  role: 'OWNER' | StoreRole;
+}
+
 export interface StoreSettings {
   maxQuantityPerItem: number;
   lowStockThreshold: number;

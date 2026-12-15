@@ -10,6 +10,12 @@ const admin = vi.hoisted(() => ({
   createBrand: vi.fn(),
   createOwnerInvite: vi.fn(),
   revokeOwnerInvite: vi.fn(),
+  // As in production, where the route does not exist: the Team access section renders nothing.
+  fetchStagingTeam: vi.fn(async () => {
+    const { ApiError } = await import('../services/api');
+    throw new ApiError(404, 'NOT_FOUND', 'Not found');
+  }),
+  assignStagingTeam: vi.fn(),
 }));
 vi.mock('../services/admin', () => admin);
 // The real step talks to Supabase Auth (SecondFactor.test.tsx); here it only has to appear and report back.

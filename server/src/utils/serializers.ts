@@ -8,6 +8,7 @@ import type {
   CancellationPolicyDto,
   FeatureFlagDto,
   AdminBrandDto,
+  StagingTeamDto,
   BrandInviteDto,
   InviteDto,
   MemberDto,
@@ -184,6 +185,15 @@ export function toAdminBrandDto(
     invite: invite ? toBrandInviteDto(invite) : null,
   };
 }
+
+/** A store row with its brand's name embedded (stagingTeam.service's select). */
+export const toStagingStoreDto = (
+  store: Pick<Tables<'stores'>, 'id' | 'name'> & { brand: { name: string } },
+): StagingTeamDto['stores'][number] => ({
+  id: store.id,
+  name: store.name,
+  brandName: store.brand.name,
+});
 
 export function toInviteDto(
   invite: Pick<Tables<'store_invites'>, 'id' | 'email' | 'role' | 'expires_at' | 'created_at'>,

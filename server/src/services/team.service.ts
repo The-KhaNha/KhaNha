@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { PostgrestError } from '@supabase/supabase-js';
 import { INVITE_EXPIRY_DAYS, type CreateInviteInput } from '../schemas/team.schema';
 import type { RequestContext } from '../types/auth';
+import type { StoreRole } from '../types/enums';
 import type { InviteDto, MemberDto } from '../types/api';
 import { forbidden, membershipExists, notFound } from '../utils/errors';
 import { isUuid } from '../utils/ids';
@@ -284,4 +285,22 @@ export async function acceptOwnerInvite(
     if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('That invite is not valid any more.');
     throw err;
   }
+}
+
+/** Adds the account to the store with `role`, or changes the role it has there (the staging team tool, stagingTeam). */
+export async function setMembership(
+  userId: string,
+  storeId: string,
+  role: StoreRole,
+  ctx: RequestContext,
+): Promise<void> {
+  await audited(
+    supabaseAdmin
+      .from('store_memberships')
+      .upsert(
+        { user_id: userId, store_id: storeId, role, created_by: ctx.actor.id },
+        { onConflict: 'user_id,store_id' },
+      ),
+    ctx,
+  ).throwOnError();
 }
