@@ -101,7 +101,7 @@ export function RegisterPage() {
       subtitle="Order ahead and skip the queue in seconds."
       error={serverError}
       backTo={`/login${location.search}`}
-      footer={{ prompt: 'Already have an account?', to: '/login', label: 'Sign in' }}
+      secondary={{ label: 'Already have an account? Sign in', to: '/login' }}
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <Input

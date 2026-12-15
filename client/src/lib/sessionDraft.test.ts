@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from './logger';
-import { clearSessionDraft, useSessionDraft } from './sessionDraft';
+import { clearSessionDraft, saveSessionDraft, useSessionDraft } from './sessionDraft';
 
 const INITIAL = { name: '', email: '' };
 
@@ -80,6 +80,16 @@ describe('useSessionDraft', () => {
     expect(debug).toHaveBeenCalledWith('Session draft storage unavailable', {
       key: 'fp_test',
       err: expect.any(DOMException),
+    });
+  });
+
+  it('saveSessionDraft() writes at once and keeps the fields already typed', () => {
+    sessionStorage.setItem('fp_test', JSON.stringify({ name: 'Asha', email: 'old@example.com' }));
+    saveSessionDraft('fp_test', { email: 'new@example.com' });
+    // Read synchronously, with no render in between: a caller that navigates away in the same tap relies on it.
+    expect(JSON.parse(sessionStorage.getItem('fp_test') ?? '{}')).toEqual({
+      name: 'Asha',
+      email: 'new@example.com',
     });
   });
 });
