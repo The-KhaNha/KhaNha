@@ -2,7 +2,7 @@ import { STANDARD_POLICY } from '../test/fixtures';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CheckoutQuote, CreateOrderInput, MenuItem, MenuResponse } from '../types/api';
+import type { CheckoutQuote, CreateOrderInput, MenuItem, MenuResponse, User } from '../types/api';
 
 vi.mock('../lib/supabase', () => ({
   getSupabase: () => Promise.reject(new Error('not in this test')),
@@ -21,6 +21,7 @@ const QUOTE: CheckoutQuote = {
 };
 
 const { ApiError } = await import('../services/api');
+const { useAuthStore } = await import('../features/auth/authStore');
 const { useCartStore } = await import('../features/cart/cartStore');
 const { attemptCart, useCheckoutDraftStore } =
   await import('../features/checkout/checkoutDraftStore');
@@ -51,6 +52,7 @@ describe('CheckoutPage when the key already placed a different order', () => {
     createOrder.mockReset();
     useCheckoutDraftStore.getState().reset();
     useCheckoutDraftStore.getState().setField('name', 'Ravi');
+    useCheckoutDraftStore.getState().setField('phone', '9876543210');
     useCartStore.setState({
       lines: [
         {
@@ -114,6 +116,7 @@ describe('CheckoutPage when the server rejects one field', () => {
     createOrder.mockReset();
     useCheckoutDraftStore.getState().reset();
     useCheckoutDraftStore.getState().setField('name', 'Ravi');
+    useCheckoutDraftStore.getState().setField('phone', '9876543210');
     useCheckoutDraftStore.getState().setField('phone', '98765 43210');
     useCartStore.setState({
       lines: [
@@ -222,6 +225,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     fetchMenu.mockReset();
     useCheckoutDraftStore.getState().reset();
     useCheckoutDraftStore.getState().setField('name', 'Ravi');
+    useCheckoutDraftStore.getState().setField('phone', '9876543210');
     useCartStore.setState({
       lines: [
         {
@@ -654,6 +658,7 @@ describe('CheckoutPage once the order is placed', () => {
     createOrder.mockReset();
     useCheckoutDraftStore.getState().reset();
     useCheckoutDraftStore.getState().setField('name', 'Ravi');
+    useCheckoutDraftStore.getState().setField('phone', '9876543210');
     useCartStore.setState({ lines: [ESPRESSO_LINE] });
     window.history.replaceState(null, '', '/checkout');
   });
@@ -686,6 +691,65 @@ describe('CheckoutPage once the order is placed', () => {
   });
 });
 
+describe('CheckoutPage and the phone number', () => {
+  const account = (phone: string | null): User => ({
+    id: 'u1',
+    name: 'Ravi',
+    email: 'ravi@example.com',
+    phone,
+    role: 'CUSTOMER',
+    createdAt: '2026-11-01T00:00:00Z',
+    memberships: [],
+    ownedBrands: [],
+  });
+  const real = useAuthStore.getState();
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    createOrder.mockReset();
+    createOrder.mockResolvedValue({ id: 'o1' });
+    useCheckoutDraftStore.getState().reset();
+    useCartStore.setState({
+      lines: [
+        {
+          lineKey: 'i1',
+          menuItemId: 'i1',
+          options: [],
+          name: 'Espresso',
+          unitPrice: 90,
+          imageUrl: null,
+          quantity: 1,
+          maxQuantity: null,
+        },
+      ],
+    });
+  });
+  afterEach(() => useAuthStore.setState(real, true));
+
+  it('asks an account without one, focuses the field, and keeps the number the order saved', async () => {
+    useAuthStore.setState({ user: account(null) });
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    expect(screen.getByText('Please enter your phone number.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Phone')).toHaveFocus();
+    expect(createOrder).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '98765 43210' } });
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    await waitFor(() => expect(useAuthStore.getState().user?.phone).toBe('98765 43210'));
+    expect(createOrder.mock.calls[0]?.[0].customerPhone).toBe('98765 43210');
+  });
+
+  it('orders with the number the profile has, asking for nothing', async () => {
+    useAuthStore.setState({ user: account('9876543210') });
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledOnce());
+    expect(createOrder.mock.calls[0]?.[0].customerPhone).toBe('9876543210');
+    await waitFor(() => expect(useCartStore.getState().lines).toHaveLength(0));
+  });
+});
+
 describe('CheckoutPage with a Pay whose answer never came', () => {
   beforeEach(() => {
     sessionStorage.clear();
@@ -696,6 +760,7 @@ describe('CheckoutPage with a Pay whose answer never came', () => {
     createOrder.mockReset();
     useCheckoutDraftStore.getState().reset();
     useCheckoutDraftStore.getState().setField('name', 'Ravi');
+    useCheckoutDraftStore.getState().setField('phone', '9876543210');
   });
 
   // The lost attempt may have taken the last stock, so the refreshed menu shows the line sold out. Pay must still send

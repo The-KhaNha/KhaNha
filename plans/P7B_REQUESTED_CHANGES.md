@@ -283,7 +283,7 @@ verdict is named where the plan already knows it.
 ### PR 01 — Optional menu category (P7-B.1)
 
 - [x] Merged ([#290](https://github.com/The-KhaNha/KhaNha/pull/290), 15 December 2026)
-- [ ] PR 01b merged: "Others" instead of none
+- [x] PR 01b merged: "Others" instead of none ([#291](https://github.com/The-KhaNha/KhaNha/pull/291), 15 December 2026)
 
 PR 01 made `category` nullable and listed such items last under "More items". The same day the user decided an item
 saved without a category goes in a real category, "Others" (D19), so **PR 01b** (`20261215110244_others_category.sql`)
@@ -295,26 +295,11 @@ See [ROADMAP P7-B.1](ROADMAP.md#p7-b1-optional-menu-category), `docs/API.md` and
 
 ### PR 02 — Sign-up that is easy to find (P7-B.6)
 
-- [ ] Merged
+- [x] Merged ([#293](https://github.com/The-KhaNha/KhaNha/pull/293), 15 December 2026)
 
-`/before-write`: reuse-scout, expected EXTEND (`AuthCard` gains a secondary action; no new component).
-
-- `AuthCard`: an optional `secondary` action drawn as a full-width secondary `ButtonLink` under the submit, at
-  the same height (≥ 44px). `Login.tsx` uses it for "Create an account" and drops the footer link; `Register.tsx`
-  uses it for "Already have an account? Sign in".
-- Opened with `?next=/checkout`, the login heading is "Sign in or create an account to place your order".
-- After "Wrong email or password.", a button "New here? Create an account" writes the typed email into the
-  register session draft (`lib/sessionDraft.ts`, which `Register.tsx` already reads) and opens `/register` with
-  `?next=` kept. The email never goes into the URL, and the server is never asked whether it exists.
-
-Tests: units for both pages (the button, the heading, the draft, `?next=` kept); an e2e case in `forms.spec.ts`:
-an unknown email, the button, the email filled in, sign up, back on checkout with the cart whole, at 360px and
-1280px.
-
-Docs: `docs/COMPONENTS.md`. Intent: `--client minor`.
-
-**Done when** that e2e case passes and the login page answers a wrong password and an unknown email with the same
-words and the same button.
+The sign-in and sign-up pages offer each other as a full-width button (`AuthCard`'s `secondary`), and a wrong sign-in
+carries the typed email into the sign-up draft, never into the URL. See `docs/COMPONENTS.md` (`AuthCard`) and the e2e
+case in `forms.spec.ts`.
 
 ### PR 03 — Required phone number (P7-B.2)
 

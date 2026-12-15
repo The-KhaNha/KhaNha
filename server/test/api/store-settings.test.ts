@@ -31,7 +31,7 @@ const order = (storeId: string, menuItemId: string, quantity: number) =>
   api()
     .post('/api/orders')
     .set(auth(customer))
-    .send({ storeId, items: [{ menuItemId, quantity }] });
+    .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId, quantity }] });
 const rulesOf = async (slug: string) =>
   (await api().get(`/api/stores/store-settings-${slug}-${tag}/menu`)).body.rules;
 

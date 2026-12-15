@@ -764,3 +764,27 @@ test("a store page's View Menu is on the first screen of a 640px phone", async (
     )
     .toBe(true);
 });
+
+// The sheet stood 894px tall in a 640px viewport at 200% text and did not scroll: its title and input were cut off.
+test('the phone number sheet at 200% text: all of it can be reached, and it saves', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER');
+  await page.route('**/api/me', (route) =>
+    route.fulfill({ json: { user: { phone: '9876543210' } } }),
+  );
+  await page.goto('/profile');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.getByRole('button', { name: 'Add a phone number' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add a phone number' });
+  // Saved empty first: the error line makes the sheet as tall as it gets.
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet.getByText('Please enter your phone number.')).toBeVisible();
+  await expect.poll(async () => (await sheet.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
+  await sheet.getByLabel('Phone').fill('98765 43210');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText('9876543210')).toBeVisible();
+});

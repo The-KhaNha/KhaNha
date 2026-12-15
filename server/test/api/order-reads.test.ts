@@ -62,6 +62,7 @@ it('placing an order reads the key, store, name and prices together, not one aft
     .post('/api/orders')
     .set('Authorization', `Bearer ${customer.token}`)
     .send({
+      customerPhone: '9876543210',
       storeId: await oldestStoreId(),
       items: [{ menuItemId, quantity: 1 }],
       idempotencyKey: randomUUID(),

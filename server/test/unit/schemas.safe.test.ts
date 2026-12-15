@@ -1,26 +1,31 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { registerSchema } from '../../src/schemas/auth.schema';
-import { phoneField } from '../../src/schemas/common';
+import { phoneField, requiredPhoneField } from '../../src/schemas/common';
 import { createOrderSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
 
 const validOrder = {
   storeId: '11111111-1111-4111-8111-111111111111',
   items: [{ menuItemId: 'item-1', quantity: 1 }],
-  customerPhone: undefined,
+  customerPhone: '9876543210',
   note: undefined,
 };
 
 describe('registerSchema', () => {
   it('refuses a password of only spaces, and keeps spaces inside one', () => {
-    const base = { name: 'Ravi Kumar', email: 'ravi@example.com' };
+    const base = { name: 'Ravi Kumar', email: 'ravi@example.com', phone: '9876543210' };
     const spaces = registerSchema.safeParse({ ...base, password: '        ' });
     expect(spaces.success).toBe(false);
     expect(spaces.error?.issues[0]?.message).toBe('Password cannot be only spaces.');
     expect(registerSchema.safeParse({ ...base, password: 'open sesame' }).success).toBe(true);
   });
 
-  const base = { name: 'Ann', email: 'ann@example.test', password: 'pw123456' };
+  const base = {
+    name: 'Ann',
+    email: 'ann@example.test',
+    password: 'pw123456',
+    phone: '9876543210',
+  };
 
   it.each([
     ['1 char', 1, false],
@@ -57,17 +62,27 @@ describe('registerSchema', () => {
     expect(registerSchema.safeParse({ ...base, name }).success).toBe(true);
   });
 
-  it('trims the name and treats a blank phone as not provided', () => {
-    const result = registerSchema.safeParse({ ...base, name: '  Ann  ', phone: '   ' });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.name).toBe('Ann');
-      expect(result.data.phone).toBeUndefined();
-    }
+  it('trims the name', () => {
+    const result = registerSchema.safeParse({ ...base, name: '  Ann  ' });
+    expect(result.data?.name).toBe('Ann');
   });
 });
 
-describe('phoneField (shared by register and orders)', () => {
+describe('requiredPhoneField (sign-up, orders, PATCH /api/me)', () => {
+  it.each([undefined, null, '', '   ', '\u200B', 9876543210])(
+    'refuses %j, asking for a number',
+    (value) => {
+      const result = requiredPhoneField.safeParse(value);
+      expect(result.error?.issues[0]?.message).toBe('Please enter your phone number.');
+    },
+  );
+
+  it('stores the same value as the optional field', () => {
+    expect(requiredPhoneField.parse('+91 98765-43210')).toBe('+919876543210');
+  });
+});
+
+describe('phoneField (a store contact, a quote)', () => {
   it.each([
     ['blank -> undefined', '', true],
     ['normalises spaces/dashes/parens', '98765 43210', true],
@@ -142,6 +157,7 @@ describe('createOrderSchema', () => {
   it('merges a line by its item and options: the same options in another order merge, others stay apart', () => {
     const [a, b] = [randomUUID(), randomUUID()];
     const result = createOrderSchema.safeParse({
+      ...validOrder,
       storeId: randomUUID(),
       items: [
         { menuItemId: 'item-1', quantity: 1, modifierOptionIds: [a, b] },
@@ -224,7 +240,7 @@ describe('listOrdersQuerySchema', () => {
 // Typed text (a name, a note) is checked as the browser counts it, so the API never refuses what a form accepted and
 // never stores what a form would refuse (client/src/features/auth/validation.ts mirrors these rules).
 describe('typed text: characters and length', () => {
-  const register = { email: 'ann@example.test', password: 'pw123456' };
+  const register = { email: 'ann@example.test', password: 'pw123456', phone: '9876543210' };
   const firstMessage = (result: { error?: { issues: { message: string }[] } }) =>
     result.error?.issues[0]?.message;
 

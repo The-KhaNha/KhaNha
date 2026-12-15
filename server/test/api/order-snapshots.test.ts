@@ -39,7 +39,11 @@ it('an order reads the same after its item and store are edited (P1.5 snapshots)
   const placed = await api()
     .post('/api/orders')
     .set(auth)
-    .send({ storeId: await oldestStoreId(), items: [{ menuItemId: item.id, quantity: 1 }] });
+    .send({
+      customerPhone: '9876543210',
+      storeId: await oldestStoreId(),
+      items: [{ menuItemId: item.id, quantity: 1 }],
+    });
   expect(placed.status).toBe(201);
   const before = await api().get(`/api/orders/${placed.body.order.id}`).set(auth);
   expect(before.status).toBe(200);
@@ -92,7 +96,11 @@ it('the customer list and the staff list read the snapshots too, even after the 
     const placed = await api()
       .post('/api/orders')
       .set(auth)
-      .send({ storeId: await oldestStoreId(), items: [{ menuItemId: item.id, quantity: 2 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId: await oldestStoreId(),
+        items: [{ menuItemId: item.id, quantity: 2 }],
+      });
     expect(placed.status).toBe(201);
     const id: string = placed.body.order.id;
     const pick = (body: { orders: { id: string }[] }) => body.orders.find((o) => o.id === id);

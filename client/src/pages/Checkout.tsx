@@ -9,7 +9,7 @@ import { ErrorState } from '../components/ErrorState';
 import { Input, Textarea } from '../components/Input';
 import { Price } from '../components/Price';
 import { Skeleton } from '../components/Skeleton';
-import { selectUser, useAuthStore } from '../features/auth/authStore';
+import { currentSessionEpoch, selectUser, useAuthStore } from '../features/auth/authStore';
 import {
   NAME_MAX_LENGTH,
   NOTE_MAX_LENGTH,
@@ -48,6 +48,10 @@ import { optionsLabel } from '../features/menu/modifierRules';
 /** The API's field names for the pickup inputs, which carry the same names, mapped to this form's error keys. */
 const FORM_FIELD = { customerName: 'name', customerPhone: 'phone', note: 'note' } as const;
 
+function focusField(name: string) {
+  document.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
+}
+
 /**
  * Refusals the server gives only after its replay check (server order.service.ts createOrder, place_order under the
  * key's lock): the key placed no order, so the next Pay is a new attempt. Any other refusal (rate limit, outdated client,
@@ -76,6 +80,7 @@ export function CheckoutPage() {
   const storeId = useCartStore((s) => s.storeId);
   const storeName = useCartStore(selectStoreName);
   const user = useAuthStore(selectUser);
+  const setPhone = useAuthStore((s) => s.setPhone);
   const navigate = useNavigate();
   // Refreshes each line's stock limit from the live menu on arrival. Prices are left alone, except on the load a
   // PRICE_CHANGED refusal asks for: then the cart takes the new price, so the next Pay shows what it will charge.
@@ -194,12 +199,17 @@ export function CheckoutPage() {
       note: validateNote(note),
     };
     setErrors(nextErrors);
-    if (nextErrors.name || nextErrors.phone || nextErrors.note) return;
+    const [firstInvalid] = Object.entries(FORM_FIELD).find(([, key]) => nextErrors[key]) ?? [];
+    if (firstInvalid) {
+      // Pay can be a screen below the form: take the customer to the field that stopped it.
+      focusField(firstInvalid);
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
+    const epoch = currentSessionEpoch();
     try {
-      const trimmedPhone = phone.trim();
       const trimmedNote = note.trim();
       // The same key on every retry of this attempt: a lost response can never turn into a second order.
       const order = await createOrder({
@@ -208,7 +218,7 @@ export function CheckoutPage() {
         items: orderItems(lines),
         ...(storeId ? { storeId } : {}),
         customerName: name.trim(),
-        ...(trimmedPhone ? { customerPhone: trimmedPhone } : {}),
+        customerPhone: phone.trim(),
         ...(trimmedNote ? { note: trimmedNote } : {}),
         idempotencyKey: draft.ensureKey(attemptCart(lines)),
       });
@@ -223,6 +233,8 @@ export function CheckoutPage() {
       navigate(`/orders/${order.id}/success`, { replace: true, state: { order } });
       clear();
       draft.reset();
+      // The order saved this number to a profile that had none: keep it here too, so the next checkout is filled in.
+      if (!user?.phone) setPhone(phone.trim(), epoch);
     } catch (err) {
       const apiError =
         err instanceof ApiError ? err : new ApiError(0, 'UNKNOWN', 'Something went wrong.');
@@ -239,7 +251,7 @@ export function CheckoutPage() {
         const key = FORM_FIELD[apiField as keyof typeof FORM_FIELD];
         setErrors((prev) => ({ ...prev, [key]: apiError.message }));
         setSubmitting(false);
-        document.querySelector<HTMLElement>(`[name="${apiField}"]`)?.focus();
+        focusField(apiField);
         return;
       }
       setError(apiError);
@@ -344,7 +356,6 @@ export function CheckoutPage() {
         />
         <Input
           label="Phone"
-          hint="Optional"
           type="tel"
           name="customerPhone"
           autoComplete="tel"

@@ -244,6 +244,19 @@ describe('authStore.removeMembership', () => {
   });
 });
 
+describe('authStore.setPhone', () => {
+  it('records the number, but never on an account that signed in since', () => {
+    useAuthStore.setState({ user: me, token: 'tok' });
+    const epoch = currentSessionEpoch();
+    useAuthStore.getState().setPhone('9123456780', epoch);
+    expect(useAuthStore.getState().user?.phone).toBe('9123456780');
+    useAuthStore.getState().logout();
+    useAuthStore.setState({ user: { ...me, id: 'u2', phone: null }, token: 'tok2' });
+    useAuthStore.getState().setPhone('9123456780', epoch);
+    expect(useAuthStore.getState().user?.phone).toBeNull();
+  });
+});
+
 describe('authStore: sign-out ends push on this device', () => {
   // A shared phone must not keep showing the previous person's orders (P6.3).
   it.each(['logout', 'clearSession'] as const)('%s drops the device push subscription', (end) => {

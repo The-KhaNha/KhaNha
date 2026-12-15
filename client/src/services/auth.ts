@@ -7,7 +7,7 @@ export interface RegisterInput {
   name: string;
   email: string;
   password: string;
-  phone?: string;
+  phone: string;
 }
 
 /** Signs in with Supabase Auth. Errors are ApiErrors with a message that is safe to show, like every API error. */
@@ -40,6 +40,11 @@ export function register(input: RegisterInput): Promise<{ user: User }> {
 
 export function fetchMe(): Promise<{ user: User }> {
   return request<{ user: User }>('/auth/me');
+}
+
+/** Changes the account's phone number. */
+export function updateMe(input: { phone: string }): Promise<{ user: User }> {
+  return request<{ user: User }>('/me', { method: 'PATCH', body: input });
 }
 
 function describeAuthError(error: AuthError): ApiError {

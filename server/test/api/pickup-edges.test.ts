@@ -40,7 +40,11 @@ const place = async () => {
   const res = await api()
     .post('/api/orders')
     .set(auth(customer))
-    .send({ storeId: ids.storeA, items: [{ menuItemId: ids.itemA, quantity: 1 }] });
+    .send({
+      customerPhone: '9876543210',
+      storeId: ids.storeA,
+      items: [{ menuItemId: ids.itemA, quantity: 1 }],
+    });
   expect(res.status).toBe(201);
   return res.body.order as Order;
 };

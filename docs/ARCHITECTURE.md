@@ -224,7 +224,7 @@ sequenceDiagram
   participant DB as Postgres
   participant SB as supabase-js
 
-  U->>Page: name, email, phone (optional), password
+  U->>Page: name, email, phone, password
   Page->>Page: client validation (name 2-60, email, phone 10-15 digits, password 6-72)
   Page->>Store: register(input)
   Store->>API: POST /api/auth/register (no token)
@@ -544,7 +544,7 @@ sequenceDiagram
   alt some line is flagged
     CO->>U: Place order blocked, error names the item, Fix cart / Back to cart
   end
-  U->>CO: Place order (name, optional phone, optional note)
+  U->>CO: Place order (name, phone, optional note)
   CO->>CO: validate name, phone, note
   CO->>API: POST /api/orders { items: [{menuItemId, quantity, expectedUnitPrice}], customerName, customerPhone, note, idempotencyKey }
   API->>API: requireAuth (3.4)

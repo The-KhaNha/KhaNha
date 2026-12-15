@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express';
 import { currentUser, requestContext } from '../middleware/auth';
-import type { CreateCheckoutInput, CreateOrderInput } from '../schemas/order.schema';
+import type { CreateCheckoutInput, QuoteInput } from '../schemas/order.schema';
 import * as checkoutService from '../services/checkout.service';
 import type { CheckoutDto, CheckoutQuoteDto } from '../types/api';
 import type { BodyHandler } from '../types/http';
@@ -30,7 +30,7 @@ export const createCheckout: BodyHandler<CreateCheckoutInput> = async (req, res)
 };
 
 /** POST /api/checkout/quote: what checking this cart out would cost and how long it would take, changing nothing. */
-export const quoteCheckout: BodyHandler<CreateOrderInput> = async (req, res) => {
+export const quoteCheckout: BodyHandler<QuoteInput> = async (req, res) => {
   const quote: CheckoutQuoteDto = await checkoutService.quoteCheckout(currentUser(req), req.body);
   res.json({ quote });
 };

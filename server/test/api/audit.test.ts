@@ -122,7 +122,7 @@ describe('orders', () => {
       .post('/api/orders')
       .set(auth(customer))
       .set('x-request-id', placedBy)
-      .send({ storeId, items: [{ menuItemId: tracked, quantity: 1 }] })
+      .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId: tracked, quantity: 1 }] })
       .expect(201);
     const orderId: string = placed.body.order.id;
     // The old route checks out, then places at once (create_checkout, P5 PR 05): one status change, the customer's.

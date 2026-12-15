@@ -1,8 +1,11 @@
 import type { AuthError } from '@supabase/supabase-js';
-import type { RegisterInput } from '../schemas/auth.schema';
+import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
+import type { RequestContext } from '../types/auth';
 import { AppError, notFound, validationError } from '../utils/errors';
+import { logger } from '../utils/logger';
 import type { ProfileWithStanding } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
+import { audited } from './team.service';
 
 /**
  * Creates a Supabase Auth user; the on_auth_user_created trigger turns it into a CUSTOMER profile.
@@ -16,7 +19,7 @@ export async function register(input: RegisterInput): Promise<ProfileWithStandin
     email: input.email,
     password: input.password,
     email_confirm: true,
-    user_metadata: { name: input.name, phone: input.phone ?? null },
+    user_metadata: { name: input.name, phone: input.phone },
   });
   if (error) throw describeAuthError(error);
   return getProfile(data.user.id);
@@ -34,6 +37,40 @@ export async function getProfile(id: string): Promise<ProfileWithStanding> {
     .throwOnError();
   if (!profile) throw notFound('Account not found.');
   return profile;
+}
+
+/**
+ * PATCH /api/me: the caller's own row only. The headers name who and which request, as on every profile write; the
+ * audit trigger records role changes alone, so no phone number is kept in audit_log.
+ */
+export async function updateMe(
+  id: string,
+  { phone }: UpdateMeInput,
+  ctx: RequestContext,
+): Promise<ProfileWithStanding> {
+  await audited(supabaseAdmin.from('profiles').update({ phone }).eq('id', id), ctx).throwOnError();
+  return getProfile(id);
+}
+
+/**
+ * The number an account ordered with becomes its profile's when it had none; never over an existing one. The order
+ * already stands, so a failure here is logged, not thrown: the next order saves it.
+ */
+export async function saveFirstPhone(
+  id: string,
+  phone: string,
+  ctx: RequestContext,
+): Promise<void> {
+  const { error } = await audited(
+    supabaseAdmin.from('profiles').update({ phone }).eq('id', id).is('phone', null),
+    ctx,
+  );
+  // The code alone: a refused row's error details quote its values, the phone and email included.
+  if (error)
+    logger.warn(
+      { userId: id, requestId: ctx.requestId, code: error.code },
+      'Order phone not saved to the profile',
+    );
 }
 
 function describeAuthError(error: AuthError): Error {

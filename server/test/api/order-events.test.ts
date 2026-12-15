@@ -55,7 +55,12 @@ function place(requestId: string, body: object = {}) {
     .post('/api/orders')
     .set(auth(customer))
     .set('x-request-id', requestId)
-    .send({ storeId, items: [{ menuItemId: untracked, quantity: 1 }], ...body });
+    .send({
+      customerPhone: '9876543210',
+      storeId,
+      items: [{ menuItemId: untracked, quantity: 1 }],
+      ...body,
+    });
 }
 
 function move(orderId: string, status: OrderStatus, requestId = randomUUID()) {
