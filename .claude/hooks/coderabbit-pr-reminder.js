@@ -11,7 +11,8 @@ const REMINDER =
   '[coderabbit budget] This spends a CodeRabbit review (about one an hour across every PR this account opens; ' +
   '.claude/rules/workflow.md §21 "CodeRabbit budget"). Open a PR only when it is complete; with several ready, open ' +
   'the rest as drafts and `gh pr ready` one per freed hour. A docs/plans-only no-release PR may carry `[skip review]` ' +
-  'in its title. After it opens, wait a minute or two and read the PR comments ONCE, even though you then stop: if ' +
+  'in its title. After the PR opens or is marked ready, wait a minute or two and read its comments ONCE, even though ' +
+  'you then stop: if ' +
   'CodeRabbit says "Review limit reached", wait the time it gives (schedule a wakeup), then comment ' +
   '`@coderabbitai review` exactly once. Never push, close or reopen to trigger a review.';
 
@@ -33,6 +34,7 @@ if (process.argv.includes('--self-test')) {
     const out = JSON.parse(remind(call(command)));
     assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse', command);
     assert.match(out.hookSpecificOutput.additionalContext, /Review limit reached/, command);
+    assert.match(out.hookSpecificOutput.additionalContext, /opens or is marked ready/, command);
   }
   for (const quiet of [call('gh pr view 291 --comments'), call('gh pr merge 291 --merge'), call('ls'), {}, null]) {
     assert.equal(remind(quiet), '', `silent for ${JSON.stringify(quiet)}`);

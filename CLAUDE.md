@@ -155,9 +155,11 @@ Naming conventions: `.claude/rules/frontend.md` §12 and `.claude/rules/backend.
   checks all three and denies any other `-D`.
 - **Shared checkout.** Another session (on a schedule, or waking for a CodeRabbit review) may own the main checkout's
   branch and its uncommitted files. Before any `git switch` there, run `git status --short`: if it is dirty, work in a
-  worktree off the base instead (`git worktree add -b <branch> ../KhaNha-wt/<name> origin/dev`); a switch carries
-  the other session's edits onto your branch. Check `git branch --show-current` in the same command as `git add` and
-  `git commit`, and stage named files only, never `git add -A` or `.`.
+  worktree off the PR's base instead (`git worktree add -b <branch> ../KhaNha-wt/<name> <base>`, where `<base>` is
+  `origin/dev` for a feature, `origin/main` for a hotfix, `origin/feat/P<n>` for a phase's PR); a switch carries the
+  other session's edits onto your branch. Check `git branch --show-current` in the same command as `git add` and
+  `git commit`, and stage named files only, never `git add -A` or `.`. When the check names another branch, stop before
+  `git add`, commit nothing, and tell the user which branch you found.
 - **Stacked PRs.** Never merge with `--delete-branch` while another open PR is based on the merged branch: GitHub then
   closes the dependent PR instead of retargeting it. Merge, retarget the dependent (`gh pr edit <n> --base <base>`),
   then delete the old branch.
@@ -298,7 +300,7 @@ read its §21 "CodeRabbit budget" before `gh pr create` or `gh pr ready`, which 
 - Open a PR once, complete: each opening, each draft marked ready and each `@coderabbitai review` spends one of
   about one review an hour shared by every PR the account opens. With several ready, open the rest as drafts and mark
   one ready per freed hour. Pushes spend nothing (incremental review is off), so batch fixes into one push.
-- **After opening, read the PR's comments once, even though you then stop.** "Review limit reached" means the review
+- **After `gh pr create` or `gh pr ready`, read the PR's comments once, even though you then stop.** "Review limit reached" means the review
   did not run: wait the time it gives (schedule a wakeup), then comment `@coderabbitai review` exactly once. Never
   push, close or reopen to trigger it. "Clear" in "Who merges" waits for that review.
 - After a `coderabbit-fixer` round, comment `@coderabbitai review` only when the round changed behaviour.
