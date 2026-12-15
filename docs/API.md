@@ -273,8 +273,8 @@ Public, cached (see Caching) and ETag'd. Code: `store.controller` → `store.ser
 - `/stores/:storeRef/menu` returns the store's `MenuResponse`: every menu item including unavailable ones (the client
   greys them out), ordered by `sort_order`: `rules` (`{ maxQuantityPerItem, lowStockThreshold }`, the store's settings,
   [PATCH /stores/:storeId/settings](#patch-storesstoreidsettings) changes them and drops the cached menu), `store`
-  (`StoreDto`), `popular` (the items with `isPopular`, in `sortOrder` order), `categories` (`{ name, items }[]`, a
-  category placed by its first item) and `modifierGroups` (P3.2: every group the items offer, once, by id; each item
+  (`StoreDto`), `popular` (the items with `isPopular`, in `sortOrder` order), `categories` (`{ name, uncategorised, items }[]`, a
+  category placed by its first item; the items with no category are the one last group, `{ name: '', uncategorised: true }`, and a menu with none has no such group) and `modifierGroups` (P3.2: every group the items offer, once, by id; each item
   names its own in order as `modifierGroupIds`; archived groups and options are left out, unavailable options stay
   with `isAvailable: false`). While the store's `modifiers` flag is off, `modifierGroups` is `{}` and every
   `modifierGroupIds` is `[]`, whatever is configured; the flag is read on every request, after the cached menu. An item's `isAvailable` is `is_available AND (stock_quantity IS NULL OR
@@ -682,13 +682,13 @@ live item out of the list. Never cached. `menu.edit` is held by MANAGER and OWNE
 Code: `requireAuth` → `requireStore('menu.edit')` → `writeLimiter` → `validate(createMenuItemSchema)` →
 `menu.controller.createMenuItem` → `menu.service.createMenuItem`.
 
-Body: `name` (2–80), `description?` (at most 300, default `""`), `price` (whole rupees, 1–100000), `category` (1–40),
+Body: `name` (2–80), `description?` (at most 300, default `""`), `price` (whole rupees, 1–100000), `category?` (1–40, or `null` or absent for none; a blank string is 400),
 `diet?` (`VEG`, `NON_VEG`, `EGG` or `null`), `isPopular?`, `prepOffsetMinutes?` (0–60, default 0: minutes this item adds to a cart's wait), `stockQuantity?` (0–100000, or `null` for not tracked),
 `imageUploadId?` (a `PROCESSED` upload of this store, [Photo uploads](#photo-uploads): the item shows its 900w variant as
 `imageUrl` and offers every size as `imageSrcSet`; anything else, including an upload swept after 24 hours unattached,
 is 400 `UPLOAD_INVALID` `state` and nothing is written; `null` removes the photo). Text
 is trimmed and counted as in [Shared field rules](#shared-field-rules); an unknown field is 400 `VALIDATION_ERROR`. The
-item goes last in its category (a new category last on the menu), with no photo (`imageUrl: null`) unless it names an
+item goes last in its category (a new category last on the menu; with none, last among the items without one), with no photo (`imageUrl: null`) unless it names an
 upload. A store may hold
 two items with the same name. A store at `MENU_ITEMS_MAX` (500) live items is 409 `MENU_FULL` (archive one first). Answers 201 `{ item: ManagedMenuItemDto }`.
 
@@ -696,7 +696,7 @@ two items with the same name. A store at `MENU_ITEMS_MAX` (500) live items is 40
 
 Code: as above with `validate(updateMenuItemSchema)` → `menu.service.updateMenuItem`. Body: any of the create fields but
 `stockQuantity` (a stock edit is the stock function's, with its trail: P3 PR 04), and `isAvailable` (the switch), at
-least one. A new `category` puts the item last in it, so the categories keep their places. Answers
+least one. A new `category` puts the item last in it, so the categories keep their places; `category: null` clears it (the item joins the uncategorised group). The DTO's `category` is `''` for none, as the deployed client reads a string. Answers
 `{ item: ManagedMenuItemDto }`. Another store's item, an unknown or malformed id, and an archived item (read-only) are 404.
 
 ### DELETE /stores/:storeId/menu-items/:itemId
@@ -1369,7 +1369,7 @@ included. Both are under the site's maximum fee of the moment ([PAYMENTS.md](PAY
 | Field              | Type                                      | Notes                                                                                                                                            |
 | ------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`               | string (uuid)                             |                                                                                                                                                  |
-| `category`         | string                                    |                                                                                                                                                  |
+| `category`         | string                                    | `''` when the item has none (P7-B PR 01); the menu lists such items last, in one group                                                           |
 | `name`             | string                                    |                                                                                                                                                  |
 | `description`      | string                                    |                                                                                                                                                  |
 | `price`            | number                                    | whole rupees                                                                                                                                     |
@@ -1393,7 +1393,7 @@ null), `tagline`, `description`, `imageUrl` (string \| null), `createdAt` (clien
 `MyBrandDto`: `{ id, name, slug, template: ManagedStoreDto | null, stores: ManagedStoreDto[] }`, the branches without the
 template (client: `MyBrand`).
 
-`MenuResponse`: `{ rules: { maxQuantityPerItem, lowStockThreshold }, store: StoreDto, popular: MenuItemDto[], categories: { name: string, items: MenuItemDto[] }[], modifierGroups: { [id]: ModifierGroupDto } }`.
+`MenuResponse`: `{ rules: { maxQuantityPerItem, lowStockThreshold }, store: StoreDto, popular: MenuItemDto[], categories: { name: string, uncategorised: boolean, items: MenuItemDto[] }[], modifierGroups: { [id]: ModifierGroupDto } }`.
 
 `ModifierGroupDto` (P3.2): `{ id, name, minSelect, maxSelect, options: { id, name, priceDelta, isDefault, isAvailable }[] }`;
 `minSelect` 0 is optional, `priceDelta` is whole rupees and may be negative, `isDefault` is applied when the group is

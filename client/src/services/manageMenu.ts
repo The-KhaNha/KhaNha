@@ -9,7 +9,8 @@ export interface MenuItemInput {
   name: string;
   description: string;
   price: number;
-  category: string;
+  /** null clears it: the item is then listed last, under "More items". */
+  category: string | null;
   diet: Diet | null;
   isPopular: boolean;
   /** Extra minutes on top of the base wait (0-prepOffsetMax). */

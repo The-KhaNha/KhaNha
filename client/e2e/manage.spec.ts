@@ -100,6 +100,54 @@ test('a manager adds an item and a customer sees it', async ({ page }) => {
   await expect(page.getByText('Masala Chai').first()).toBeVisible();
 });
 
+test('an item saved with no category is listed last under "More items" and can be added at 360px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', {
+    memberships: [
+      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
+    ],
+  });
+  const added = { ...menu.categories[0]!.items[0]!, id: 'i8', name: 'Loose Tea', category: '' };
+  let sent: { category?: string | null } | null = null;
+  await page.route('**/api/stores/s1/menu-items', (route) => {
+    if (route.request().method() === 'POST') {
+      sent = route.request().postDataJSON();
+      return route.fulfill({
+        status: 201,
+        json: { item: { ...added, isEnabled: true, archivedAt: null } },
+      });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.route('**/api/stores/cafe/menu', (route) =>
+    route.fulfill({
+      json: sent
+        ? {
+            ...menu,
+            categories: [...menu.categories, { name: '', uncategorised: true, items: [added] }],
+          }
+        : menu,
+    }),
+  );
+
+  await page.goto('/staff/cafe/manage/menu');
+  await page.getByRole('button', { name: 'Add item' }).first().click();
+  await page.getByLabel('Name').fill('Loose Tea');
+  await page.getByLabel('Price (₹)').fill('20');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add item' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await sheetHistorySettled(page);
+  expect(sent).toMatchObject({ category: null });
+
+  await page.goto('/s/cafe/menu');
+  await expect(page.getByRole('heading', { name: 'More items' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add Loose Tea to cart' })).toBeVisible();
+  await noHorizontalOverflow(page);
+});
+
 test('a manager adds an item with a photo, and a phone downloads its 400w size', async ({
   page,
   browserName,

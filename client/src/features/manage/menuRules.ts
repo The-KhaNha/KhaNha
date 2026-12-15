@@ -4,13 +4,15 @@ import type { ManagedMenuItem } from '../../types/api';
 export const liveItems = (items: ManagedMenuItem[]) => items.filter((i) => !i.archivedAt);
 
 export const categoryNames = (items: ManagedMenuItem[]): string[] => [
-  ...new Set(items.map((i) => i.category)),
+  ...new Set(items.map((i) => i.category).filter(Boolean)),
 ];
 
 export function filterItems(items: ManagedMenuItem[], query: string, category: string | null) {
   const q = query.trim().toLowerCase();
+  // A chosen category whose last item was moved out has no chip any more: treat it as "All", not an empty list.
+  const active = category && items.some((i) => i.category === category) ? category : null;
   return items.filter(
-    (i) => (!category || i.category === category) && (!q || i.name.toLowerCase().includes(q)),
+    (i) => (!active || i.category === active) && (!q || i.name.toLowerCase().includes(q)),
   );
 }
 

@@ -249,6 +249,18 @@ describe('the choices an item offers (P3.2)', () => {
     expect(onSave.mock.calls[0]?.[1]).toEqual(['size', 'add']);
   });
 
+  it('saves an empty category as null, so the item is listed under "More items"', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ItemEditor storeId="s1" item={null} categories={[]} onSave={onSave} onClose={vi.fn()} />,
+    );
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Chai' } });
+    fireEvent.change(screen.getByLabelText('Price (₹)'), { target: { value: '50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ category: null });
+  });
+
   it("takes the item's choices when they arrive after it opened, unless the manager already ticked", () => {
     const props = {
       storeId: 's1',

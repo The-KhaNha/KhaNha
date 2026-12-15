@@ -196,7 +196,7 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 animate-fade-up [animation-delay:40ms]">
-          <p className="eyebrow text-muted">{item.category}</p>
+          {item.category && <p className="eyebrow text-muted">{item.category}</p>}
           <h2 id={titleId} className="mt-1 wrap-anywhere text-title font-extrabold leading-tight">
             {item.name}
           </h2>

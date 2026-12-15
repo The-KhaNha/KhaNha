@@ -204,7 +204,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         cancellationPolicy: STANDARD_POLICY,
       },
       popular: [],
-      categories: [{ name: 'Coffee', items: [espresso] }],
+      categories: [{ name: 'Coffee', uncategorised: false, items: [espresso] }],
     };
   };
 

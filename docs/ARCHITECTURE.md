@@ -1137,7 +1137,7 @@ erDiagram
   MENU_ITEMS {
     uuid id PK
     uuid store_id FK
-    text category
+    text category "nullable"
     text name
     text description
     bigint price_paise "whole rupees in paise, more than 0"
@@ -1173,7 +1173,7 @@ erDiagram
     int quantity "at least 1"
     bigint line_total_paise
     text image_url "snapshot"
-    text category "snapshot, not sent"
+    text category "snapshot, nullable, not sent"
     int reserved_quantity "0 or quantity: what place_order took"
   }
 ```

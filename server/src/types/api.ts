@@ -165,7 +165,9 @@ export interface ManagedMenuItemDto extends MenuItemDto {
 }
 
 export interface MenuCategoryDto {
+  /** The category, or '' for the one group of items that have none (listed last). */
   name: string;
+  uncategorised: boolean;
   items: MenuItemDto[];
 }
 

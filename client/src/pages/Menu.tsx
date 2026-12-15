@@ -33,6 +33,10 @@ interface Section extends MenuSection {
 const STICKY_HEIGHT = 125;
 const SCROLL_OFFSET = STICKY_HEIGHT + 14;
 const POPULAR_ID = 'popular';
+// slugify never yields an underscore, so no real category can take this id.
+const UNCATEGORISED_ID = 'more_';
+/** Heads the one group of items with no category, always last (D19). */
+const UNCATEGORISED_NAME = 'More items';
 
 function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -54,7 +58,11 @@ export function MenuPage() {
       : [];
     return [
       ...popular,
-      ...menu.categories.map((c) => ({ id: slugify(c.name), name: c.name, items: c.items })),
+      ...menu.categories.map((c) => ({
+        id: c.uncategorised ? UNCATEGORISED_ID : slugify(c.name),
+        name: c.uncategorised ? UNCATEGORISED_NAME : c.name,
+        items: c.items,
+      })),
     ];
   }, [menu]);
 
@@ -159,12 +167,15 @@ export function MenuPage() {
 
       {/* Not wrapped in a div on purpose: a sticky element can only travel inside its
           parent's box, so its parent has to be this full-height page column. */}
-      <CategoryChips
-        sections={sections}
-        activeId={activeId}
-        onSelect={scrollToSection}
-        scrolled={scrolled}
-      />
+      {/* Nothing to jump between when no item has a category: one "More items" group. */}
+      {menu.categories.some((c) => !c.uncategorised) && (
+        <CategoryChips
+          sections={sections}
+          activeId={activeId}
+          onSelect={scrollToSection}
+          scrolled={scrolled}
+        />
+      )}
 
       {/* Food photos wait until the cover (the page's largest paint) is on screen, so it gets the bandwidth first. */}
       <FoodPhotoGate held={Boolean(store.imageUrl) && !coverPainted}>

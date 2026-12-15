@@ -320,7 +320,7 @@ const hi: Record<string, string> = {
   // Item editor
   Category: 'श्रेणी',
   'Price (₹)': 'कीमत (₹)',
-  'Pick one or type a new one': 'एक चुनें या नया लिखें',
+  'Optional. Pick one or type a new one': 'वैकल्पिक। एक चुनें या नया लिखें',
   'Takes longer by (min)': 'इतना ज़्यादा समय लगता है (मिनट)',
   'Added to the wait for orders with this item': 'इस आइटम वाले ऑर्डर के इंतज़ार में जोड़ा जाता है',
   Diet: 'खान-पान',

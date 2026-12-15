@@ -385,3 +385,30 @@ describe('reordering the menu', () => {
     }
   });
 });
+
+describe('an item with no category (P7-B.1)', () => {
+  it('is reordered with the rest, and a category switch never reaches it', async () => {
+    const loose = await makeItem(storeId, 'Loose item', 'Test');
+    const tagged = await makeItem(storeId, 'Tagged item', 'Nullcat');
+    try {
+      await supabaseAdmin
+        .from('menu_items')
+        .update({ category: null })
+        .eq('id', loose)
+        .throwOnError();
+      const order = [...(await liveOrder())].reverse();
+      expect((await reorder(order)).status).toBe(204);
+      expect(await liveOrder()).toEqual(order);
+      expect((await bulk({ category: 'Nullcat', isAvailable: false })).status).toBe(200);
+      const { data: row } = await supabaseAdmin
+        .from('menu_items')
+        .select('is_available')
+        .eq('id', loose)
+        .single()
+        .throwOnError();
+      expect(row.is_available).toBe(true);
+    } finally {
+      await supabaseAdmin.from('menu_items').delete().in('id', [loose, tagged]).throwOnError();
+    }
+  });
+});
