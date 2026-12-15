@@ -1393,7 +1393,7 @@ null), `tagline`, `description`, `imageUrl` (string \| null), `createdAt` (clien
 `MyBrandDto`: `{ id, name, slug, template: ManagedStoreDto | null, stores: ManagedStoreDto[] }`, the branches without the
 template (client: `MyBrand`).
 
-`MenuResponse`: `{ rules: { maxQuantityPerItem, lowStockThreshold }, store: StoreDto, popular: MenuItemDto[], categories: { name: string, items: MenuItemDto[] }[], modifierGroups: { [id]: ModifierGroupDto } }`.
+`MenuResponse`: `{ rules: { maxQuantityPerItem, lowStockThreshold }, store: StoreDto, popular: MenuItemDto[], categories: { name: string, uncategorised: boolean, items: MenuItemDto[] }[], modifierGroups: { [id]: ModifierGroupDto } }`.
 
 `ModifierGroupDto` (P3.2): `{ id, name, minSelect, maxSelect, options: { id, name, priceDelta, isDefault, isAvailable }[] }`;
 `minSelect` 0 is optional, `priceDelta` is whole rupees and may be negative, `isDefault` is applied when the group is

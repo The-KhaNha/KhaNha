@@ -14,4 +14,8 @@ describe('menuRules with items that have no category', () => {
   it('shows every item when no category is chosen, uncategorised ones too', () => {
     expect(filterItems([item('a', ''), item('b', 'Hot')], '', null)).toHaveLength(2);
   });
+
+  it('falls back to every item when the chosen category no longer exists', () => {
+    expect(filterItems([item('a', ''), item('b', 'Hot')], '', 'Cold')).toHaveLength(2);
+  });
 });
