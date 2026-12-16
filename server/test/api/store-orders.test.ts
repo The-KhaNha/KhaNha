@@ -327,7 +327,11 @@ describe('POST /api/orders with a storeId', () => {
     api()
       .post('/api/orders')
       .set(auth(customer))
-      .send({ storeId, items: [{ menuItemId: item.id, quantity: 1 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: item.id, quantity: 1 }],
+      });
 
   it("orders at the named store, with that store's slug", async () => {
     const oldest = await oldestStoreId();
@@ -358,7 +362,12 @@ describe('POST /api/orders with a storeId', () => {
       api()
         .post('/api/orders')
         .set(auth(customer))
-        .send({ storeId, idempotencyKey, items: [{ menuItemId: item.id, quantity: 1 }] });
+        .send({
+          customerPhone: '9876543210',
+          storeId,
+          idempotencyKey,
+          items: [{ menuItemId: item.id, quantity: 1 }],
+        });
     expect((await send(await oldestStoreId())).status).toBe(201);
     const again = await send(store.x);
     expect(again.status).toBe(409);
@@ -382,13 +391,18 @@ describe('POST /api/orders with a storeId', () => {
       api()
         .post('/api/orders')
         .set(auth(customer))
-        .send({ storeId, idempotencyKey, items: [{ menuItemId: item.id, quantity: 1 }] });
+        .send({
+          customerPhone: '9876543210',
+          storeId,
+          idempotencyKey,
+          items: [{ menuItemId: item.id, quantity: 1 }],
+        });
     expect((await reuse(await oldestStoreId())).status).toBe(201);
     const answer = async (storeId: string) => {
       const many = await api()
         .post('/api/orders')
         .set(auth(customer))
-        .send({ storeId, items: lines });
+        .send({ customerPhone: '9876543210', storeId, items: lines });
       const key = await reuse(storeId);
       for (const res of [many, key]) {
         expectError(res, 404, 'NOT_FOUND');

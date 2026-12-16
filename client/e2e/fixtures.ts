@@ -68,8 +68,8 @@ export const menu: MenuResponse = {
   store,
   popular: items.filter((i) => i.isPopular),
   categories: [
-    { name: 'Coffee', uncategorised: false, items: [items[0]!] },
-    { name: 'Snacks', uncategorised: false, items: [items[1]!] },
+    { name: 'Coffee', items: [items[0]!] },
+    { name: 'Snacks', items: [items[1]!] },
   ],
 };
 

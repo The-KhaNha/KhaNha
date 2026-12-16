@@ -95,6 +95,7 @@ export function menuItem(name: string): MenuItemRow {
 export function orderBody(overrides: OrderBodyOverrides = {}): OrderBodyOverrides {
   return {
     storeId,
+    customerPhone: '9876543210',
     items: [{ menuItemId: menuItem('Cold Coffee').id, quantity: 1 }],
     ...overrides,
   };

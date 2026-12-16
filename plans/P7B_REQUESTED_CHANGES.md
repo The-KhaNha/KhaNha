@@ -75,7 +75,7 @@ Read from `dev` on 15 December 2026 (`ab2aff9`), and from the P5 plan for what i
 
 | Area             | Today                                                                                                                                                                                                                | P7-B                                                                                                                                       |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Menu category    | `menu_items.category` and `order_items.category` are `not null`; `createMenuItemSchema` requires it; `groupByCategory` (`menu.service.ts`) builds the menu; 17 client files read it                                  | Optional; uncategorised items last, in one group                                                                                           |
+| Menu category    | `menu_items.category` and `order_items.category` are `not null`; `createMenuItemSchema` requires it; `groupByCategory` (`menu.service.ts`) builds the menu; 17 client files read it                                  | Optional; a blank one is the category "Others"                                                                                             |
 | Phone            | `phoneField` (`schemas/common.ts`) is optional in `registerSchema`, the order's `customerPhone` and a store's `contactPhone`. The profile shows the number and has no edit route. Checkout already has a phone field | Required to sign up and to order; `PATCH /api/me` changes it                                                                               |
 | Sign-up          | `Login.tsx` offers it as `AuthCard`'s footer link; `Register.tsx` keeps name, email and phone in a session draft (`lib/sessionDraft.ts`); both keep `?next=`                                                         | A button of equal weight, and a way on from a failed sign-in                                                                               |
 | Placing an order | `create_checkout` holds stock and makes the order `PENDING_PAYMENT`; `place_order` wraps it. P5's PR 08 adds `confirm_payment` (the promise, the token, acceptance) and its PR 09 deletes `place_order`              | `create_checkout` and `confirm_payment` learn order windows, once (PR 11)                                                                  |
@@ -282,56 +282,24 @@ verdict is named where the plan already knows it.
 
 ### PR 01 — Optional menu category (P7-B.1)
 
-- [ ] Merged
+- [x] Merged ([#290](https://github.com/The-KhaNha/KhaNha/pull/290), 15 December 2026)
+- [x] PR 01b merged: "Others" instead of none ([#291](https://github.com/The-KhaNha/KhaNha/pull/291), 15 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (two constraints, no table); reuse-scout, expected REUSE.
-
-- Migration `<ts>_optional_category.sql`: drop `not null` on `menu_items.category` and `order_items.category`;
-  check `category is null or btrim(category) <> ''` on both, so blank and null are never two kinds of "none".
-  Every SQL function that compares a category is read and, where it uses `=`, moved to `is not distinct from`
-  (`reorder_menu`, `push_template_items`, the bulk availability switch); `create_checkout` copies the snapshot
-  as it is.
-- Server: `category` optional on create and `null` on update clears it (`menuItem.schema.ts`); the bulk "sold
-  out: all juices" switch still takes a named category only. `groupByCategory` puts uncategorised items in one
-  last group, `{ name: '', uncategorised: true }`; `MenuItemDto.category` and the order line's stay strings (`''`),
-  because the deployed client reads them as one (`utils/serializers.ts`, both `types/api.ts`, `check:dto-parity`).
-- Client: `ItemEditor` marks Category optional; `Menu.tsx` heads the last group "More items" (D19) and hides
-  `CategoryChips` when no item has a category; `StockList`, `ItemDetailSheet`, `useReorder`, `pushRules.ts` and
-  `menuRules.ts` handle the empty string; `CACHE_PREFIX` goes to `v6` (the persisted menu's shape changed). New
-  staff texts in `hi.ts`.
-
-Tests: `menu-items.test.ts` (create without, edit, clear, a blank string is refused); an order of an uncategorised
-item keeps a null snapshot (`order-snapshots.test.ts`); a menu with no categories at all; reorder and template push
-with a null category; the DTO parity check; client units for the editor, the menu and the stock list; one e2e case
-in `manage.spec.ts`.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/COMPONENTS.md`. Intent: `--server minor --client minor`.
-
-**Done when** an item saved with no category appears last on the menu and can be ordered at 360px, and the
-previous client build, pointed at this API, still renders the menu.
+PR 01 made `category` nullable and listed such items last under "More items". The same day the user decided an item
+saved without a category goes in a real category, "Others" (D19), so **PR 01b** (`20261215110244_others_category.sql`)
+turns every null into `'Others'`, makes both columns `not null` again with `'Others'` as the default
+(`OTHERS_CATEGORY`, `menuItem.schema.ts`, with a test that the two agree), and drops the "More items" group and the
+DTO's `uncategorised` flag, which never reached production. What stays from PR 01: `category` optional on create,
+`null` on an edit (now "move to Others"), the editor's optional field, the blank checks, and the blank-safe labels; `CACHE_PREFIX` goes to `v7`, as the menu shape changed back.
+See [ROADMAP P7-B.1](ROADMAP.md#p7-b1-optional-menu-category), `docs/API.md` and `docs/SCHEMA.md`.
 
 ### PR 02 — Sign-up that is easy to find (P7-B.6)
 
-- [ ] Merged
+- [x] Merged ([#293](https://github.com/The-KhaNha/KhaNha/pull/293), 15 December 2026)
 
-`/before-write`: reuse-scout, expected EXTEND (`AuthCard` gains a secondary action; no new component).
-
-- `AuthCard`: an optional `secondary` action drawn as a full-width secondary `ButtonLink` under the submit, at
-  the same height (≥ 44px). `Login.tsx` uses it for "Create an account" and drops the footer link; `Register.tsx`
-  uses it for "Already have an account? Sign in".
-- Opened with `?next=/checkout`, the login heading is "Sign in or create an account to place your order".
-- After "Wrong email or password.", a button "New here? Create an account" writes the typed email into the
-  register session draft (`lib/sessionDraft.ts`, which `Register.tsx` already reads) and opens `/register` with
-  `?next=` kept. The email never goes into the URL, and the server is never asked whether it exists.
-
-Tests: units for both pages (the button, the heading, the draft, `?next=` kept); an e2e case in `forms.spec.ts`:
-an unknown email, the button, the email filled in, sign up, back on checkout with the cart whole, at 360px and
-1280px.
-
-Docs: `docs/COMPONENTS.md`. Intent: `--client minor`.
-
-**Done when** that e2e case passes and the login page answers a wrong password and an unknown email with the same
-words and the same button.
+The sign-in and sign-up pages offer each other as a full-width button (`AuthCard`'s `secondary`), and a wrong sign-in
+carries the typed email into the sign-up draft, never into the URL. See `docs/COMPONENTS.md` (`AuthCard`) and the e2e
+case in `forms.spec.ts`.
 
 ### PR 03 — Required phone number (P7-B.2)
 
@@ -1205,7 +1173,7 @@ written for, put to the user the same day and left as they are; a different answ
 | D16 | Whose Meta account holds a café's number        | a default, and the plan's recommendation for the pilot: the platform's business account (one verification, one token, one webhook, templates approved once, nothing for a café to do). A café's own account, through Meta's embedded sign-up, is worth its cost once the account's number limit is near, a café wants to own or pay for its number, or Meta refuses a café's display name under the platform | 19                                                           |
 | D17 | Branch model                                    | a default: straight into `dev`, no `feat/P7B`                                                                                                                                                                                                                                                                                                                                                                | all                                                          |
 | D18 | Phone for staff and admin accounts              | a default: required for everyone who signs up (roadmap 22)                                                                                                                                                                                                                                                                                                                                                   | 03                                                           |
-| D19 | The heading over uncategorised items            | a default: "More items"                                                                                                                                                                                                                                                                                                                                                                                      | 01                                                           |
+| D19 | An item saved without a category                | **answered:** it goes in the real category "Others" (PR 01b)                                                                                                                                                                                                                                                                                                                                                 | 01                                                           |
 | D20 | The customer's ETA under the prep order         | a default: it keeps counting from placement (roadmap 29)                                                                                                                                                                                                                                                                                                                                                     | 04                                                           |
 | D21 | What the banner may advertise                   | a default: a store's own promotions and platform notices; no paid placement, no ad network (roadmap 23)                                                                                                                                                                                                                                                                                                      | 15–18                                                        |
 | D22 | Admin screens before the console exists         | a default: sections of `Admin.tsx`                                                                                                                                                                                                                                                                                                                                                                           | 04b, 08, 18, 19                                              |

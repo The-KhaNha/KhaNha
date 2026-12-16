@@ -244,13 +244,26 @@ describe('authStore.removeMembership', () => {
   });
 });
 
+describe('authStore.setPhone', () => {
+  it('records the number, but never on an account that signed in since', () => {
+    useAuthStore.setState({ user: me, token: 'tok' });
+    const epoch = currentSessionEpoch();
+    useAuthStore.getState().setPhone('9123456780', epoch);
+    expect(useAuthStore.getState().user?.phone).toBe('9123456780');
+    useAuthStore.getState().logout();
+    useAuthStore.setState({ user: { ...me, id: 'u2', phone: null }, token: 'tok2' });
+    useAuthStore.getState().setPhone('9123456780', epoch);
+    expect(useAuthStore.getState().user?.phone).toBeNull();
+  });
+});
+
 describe('authStore.refreshProfile', () => {
   it('stores what the server answers, and a hydrate read started before it does not win', async () => {
     session.current = { access_token: 'tok' };
     markActive();
     useAuthStore.setState({ user: me, token: 'tok' });
     const epoch = currentSessionEpoch();
-    // A hydrate read began before the change (phone still null); the refresh starts after it and answers with the phone.
+    // A hydrate read began before the order (phone still null); the refresh starts after it and answers with the phone.
     let releaseStale: (value: { user: User }) => void = () => {};
     fetchMe
       .mockImplementationOnce(() => new Promise((resolve) => (releaseStale = resolve)))
@@ -266,6 +279,20 @@ describe('authStore.refreshProfile', () => {
       session.current = null;
       localStorage.clear();
     }
+  });
+
+  it('does not undo a number saved while its read was in flight', async () => {
+    useAuthStore.setState({ user: me, token: 'tok' });
+    const epoch = currentSessionEpoch();
+    let release: (value: { user: User }) => void = () => {};
+    fetchMe
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValue({ user: { ...me, phone: '9876543210' } });
+    const refreshing = useAuthStore.getState().refreshProfile(epoch);
+    useAuthStore.getState().setPhone('9876543210', epoch);
+    release({ user: { ...me, phone: '+919123456780' } });
+    await refreshing;
+    expect(useAuthStore.getState().user?.phone).toBe('9876543210');
   });
 
   it('reads again when a store is left meanwhile, so neither change is lost', async () => {

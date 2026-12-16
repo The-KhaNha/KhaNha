@@ -126,9 +126,9 @@ describe('validatePassword', () => {
 });
 
 describe('validatePhone', () => {
-  it('is optional: blank passes', () => {
-    expect(validatePhone('')).toBeUndefined();
-    expect(validatePhone('   ')).toBeUndefined();
+  it('requires a value', () => {
+    expect(validatePhone('')).toBe('Please enter your phone number.');
+    expect(validatePhone('   ')).toBe('Please enter your phone number.');
   });
 
   it('normalises spaces, dashes and parentheses before counting digits', () => {

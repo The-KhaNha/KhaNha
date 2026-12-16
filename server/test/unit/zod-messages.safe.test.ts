@@ -12,7 +12,7 @@ function message(schema: z.ZodType, input: unknown, source: 'body' | 'query' = '
 }
 
 const items = [{ menuItemId: 'a', quantity: 1 }];
-const reg = { name: 'Ann', email: 'ann@example.test', password: 'pw123456' };
+const reg = { name: 'Ann', email: 'ann@example.test', password: 'pw123456', phone: '9876543210' };
 
 describe('user-facing validation wording', () => {
   it('names the allowed statuses on an unknown status', () => {
@@ -22,9 +22,9 @@ describe('user-facing validation wording', () => {
   });
 
   it('keeps the idempotencyKey UUID message', () => {
-    expect(message(createOrderSchema, { items, idempotencyKey: 'nope' })).toBe(
-      'idempotencyKey must be a UUID.',
-    );
+    expect(
+      message(createOrderSchema, { items, customerPhone: '9876543210', idempotencyKey: 'nope' }),
+    ).toBe('idempotencyKey must be a UUID.');
   });
 
   it('keeps the email message, and says "required" for a missing one', () => {

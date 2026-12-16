@@ -97,6 +97,7 @@ const order = (
     .post('/api/orders')
     .set({ Authorization: `Bearer ${customer.token}` })
     .send({
+      customerPhone: '9876543210',
       storeId,
       items: lines.map((l) => ({
         menuItemId: l.menuItemId,
@@ -287,7 +288,12 @@ describe('ordering with options, beyond the table', () => {
       api()
         .post('/api/orders')
         .set({ Authorization: `Bearer ${customer.token}` })
-        .send({ storeId, idempotencyKey: key, items: [{ menuItemId: item.id, quantity: 1 }] });
+        .send({
+          customerPhone: '9876543210',
+          storeId,
+          idempotencyKey: key,
+          items: [{ menuItemId: item.id, quantity: 1 }],
+        });
     const key = randomUUID();
     const first = await send(key);
     expect(first.status).toBe(201);
@@ -301,6 +307,7 @@ describe('ordering with options, beyond the table', () => {
       .post('/api/orders')
       .set({ Authorization: `Bearer ${customer.token}` })
       .send({
+        customerPhone: '9876543210',
         storeId,
         idempotencyKey: key,
         items: [{ menuItemId: item.id, quantity: 1, modifierOptionIds: [real.get('o-large')] }],
@@ -311,6 +318,7 @@ describe('ordering with options, beyond the table', () => {
       .post('/api/orders')
       .set({ Authorization: `Bearer ${customer.token}` })
       .send({
+        customerPhone: '9876543210',
         storeId,
         idempotencyKey: key,
         items: [{ menuItemId: item.id, quantity: 1, modifierOptionIds: [real.get('o-regular')] }],
@@ -373,6 +381,7 @@ describe('upper-case ids with modifiers', () => {
       .post('/api/orders')
       .set({ Authorization: `Bearer ${customer.token}` })
       .send({
+        customerPhone: '9876543210',
         storeId: storeId.toUpperCase(),
         items: [
           {

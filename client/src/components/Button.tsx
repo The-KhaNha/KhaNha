@@ -95,6 +95,9 @@ export function Button({
       disabled={disabled}
       aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
+      // Pressing submit must not blur the field: the error a blur shows moves this button out from under the press, and
+      // the click is lost. The submit checks every field anyway.
+      onMouseDown={type === 'submit' ? (event) => event.preventDefault() : undefined}
       onClick={(event) => {
         if (loading) {
           event.preventDefault();

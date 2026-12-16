@@ -38,8 +38,13 @@ const wait = async (key: 'a' | 'b') =>
 const menuWait = async (key: 'a' | 'b') =>
   (await api().get(`/api/stores/${slug(key)}/menu`)).body.store.etaMinutes;
 const quote = (body: object) => api().post('/api/checkout/quote').set(auth(customer)).send(body);
+const order = (body: object) =>
+  api()
+    .post('/api/orders')
+    .set(auth(customer))
+    .send({ customerPhone: '9876543210', ...body });
 const place = async (body: object) => {
-  const res = await api().post('/api/orders').set(auth(customer)).send(body);
+  const res = await order(body);
   expect(res.status).toBe(201);
   return res.body.order as { id: string; estimatedReadyAt: string; createdAt: string };
 };
@@ -154,7 +159,7 @@ describe('POST /api/checkout/quote', () => {
   it('answers what placing the order would: an unknown item, a changed price, a switched-off item', async () => {
     const same = async (body: object, status: number, code: string) => {
       expectError(await quote(body), status, code);
-      expectError(await api().post('/api/orders').set(auth(customer)).send(body), status, code);
+      expectError(await order(body), status, code);
     };
     await same(cart(store.a, item.b), 400, 'ITEM_NOT_FOUND');
     await same(cart(store.a, item.a, 1, { expectedUnitPrice: 99 }), 409, 'PRICE_CHANGED');

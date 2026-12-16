@@ -26,7 +26,7 @@ const order = (storeId: string, menuItemId: string) =>
   api()
     .post('/api/orders')
     .set({ Authorization: `Bearer ${customer.token}` })
-    .send({ storeId, items: [{ menuItemId, quantity: 1 }] });
+    .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId, quantity: 1 }] });
 
 beforeAll(async () => {
   const { data: brand } = await supabaseAdmin

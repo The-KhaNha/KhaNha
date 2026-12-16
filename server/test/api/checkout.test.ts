@@ -25,6 +25,7 @@ const TRACKED = 'Blueberry Muffin';
 function checkoutBody(overrides: Record<string, unknown> = {}) {
   return {
     storeId,
+    customerPhone: '9876543210',
     items: [{ menuItemId: menuItem(TRACKED).id, quantity: 1 }],
     idempotencyKey: randomUUID(),
     // The demo store has no policy of its own: the default, version 0.
@@ -104,6 +105,8 @@ describe('POST /api/checkout — the request', () => {
     ['a negative policyVersion', { policyVersion: -1 }, 'must not be negative'],
     ['no storeId', { storeId: undefined }, 'storeId is required'],
     ['no items', { items: [] }, 'at least one item'],
+    ['no phone', { customerPhone: undefined }, 'Please enter your phone number'],
+    ['a blank phone', { customerPhone: '  ' }, 'Please enter your phone number'],
   ])('%s → 400 VALIDATION_ERROR', async (_label, overrides, message) => {
     const res = await checkout(customer1, checkoutBody(overrides));
     expectError(res, 400, 'VALIDATION_ERROR');

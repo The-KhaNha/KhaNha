@@ -40,6 +40,8 @@ interface AuthState {
    * `currentSessionEpoch()` read before the request: if that session has ended since, nothing is removed.
    */
   removeMembership: (storeId: string, epoch?: number) => void;
+  /** Records the phone number the API just saved; `epoch` as in removeMembership. */
+  setPhone: (phone: string | null, epoch: number) => void;
   /**
    * Reads the profile afresh after a change the API made as a side effect (the order that saved a first phone), and
    * stores what the server answers. Best effort: a failure changes nothing; `epoch` as in removeMembership.
@@ -49,8 +51,8 @@ interface AuthState {
 
 let hydrating: Promise<void> | null = null;
 /**
- * Bumped by every grant or leave the API just made (an accepted invite, a store left). A profile read that started
- * before one is older than it, so hydrate reads again instead of letting the late answer undo the change.
+ * Bumped by every change the API just made (an accepted invite, a store left, a new phone number). A profile read
+ * that started before one is older than it, so hydrate reads again instead of letting the late answer undo the change.
  */
 let grantsVersion = 0;
 /**
@@ -151,6 +153,13 @@ export const useAuthStore = create<AuthState>()(
         set({
           user: { ...user, memberships: user.memberships.filter((m) => m.storeId !== storeId) },
         });
+      },
+
+      setPhone(phone, epoch) {
+        const user = get().user;
+        if (!user || epoch !== sessionEpoch) return;
+        grantsVersion += 1;
+        set({ user: { ...user, phone } });
       },
 
       async refreshProfile(epoch) {

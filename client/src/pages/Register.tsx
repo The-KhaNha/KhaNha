@@ -74,12 +74,11 @@ export function RegisterPage() {
     setSubmitting(true);
     setServerError(null);
     try {
-      const phone = values.phone.trim();
       const created = await register({
         name: values.name.trim(),
         email: values.email.trim(),
         password: values.password,
-        ...(phone ? { phone } : {}),
+        phone: values.phone.trim(),
       });
       redirectAfterAuth(created);
     } catch (err) {
@@ -101,7 +100,7 @@ export function RegisterPage() {
       subtitle="Order ahead and skip the queue in seconds."
       error={serverError}
       backTo={`/login${location.search}`}
-      footer={{ prompt: 'Already have an account?', to: '/login', label: 'Sign in' }}
+      secondary={{ label: 'Already have an account? Sign in', to: '/login' }}
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <Input
@@ -129,7 +128,6 @@ export function RegisterPage() {
         />
         <Input
           label="Phone"
-          hint="Optional"
           type="tel"
           name="phone"
           autoComplete="tel"

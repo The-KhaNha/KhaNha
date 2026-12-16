@@ -1,19 +1,23 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '../components/Button';
 import { IconButton } from '../components/IconButton';
 import { Input } from '../components/Input';
 import { AuthCard } from '../features/auth/AuthCard';
-import { selectUser, useAuthStore } from '../features/auth/authStore';
+import { REGISTER_DRAFT_KEY, selectUser, useAuthStore } from '../features/auth/authStore';
 import { homeHere, useAuthRedirect } from '../features/auth/useAuthRedirect';
 import { errorOnBlur, errorOnChange, validateEmail } from '../features/auth/validation';
+import { saveSessionDraft } from '../lib/sessionDraft';
 import { ApiError } from '../services/api';
 
 export function LoginPage() {
   const user = useAuthStore(selectUser);
   const login = useAuthStore((s) => s.login);
   const redirectAfterAuth = useAuthRedirect();
+  const [params] = useSearchParams();
+  // next may carry its own query (`/checkout?…`), so compare the path only.
+  const forCheckout = params.get('next')?.split('?')[0] === '/checkout';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,6 +25,7 @@ export function LoginPage() {
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [wrongCredentials, setWrongCredentials] = useState(false);
 
   if (user) return <Navigate to={homeHere(user)} replace />;
 
@@ -35,10 +40,13 @@ export function LoginPage() {
 
     setSubmitting(true);
     setServerError(null);
+    setWrongCredentials(false);
     try {
       const signedIn = await login(email.trim(), password);
       redirectAfterAuth(signedIn);
     } catch (err) {
+      // An unknown email and a wrong password answer alike, so one hint covers both: this may be a first visit.
+      setWrongCredentials(err instanceof ApiError && err.code === 'INVALID_CREDENTIALS');
       setServerError(err instanceof ApiError ? err.message : 'Something went wrong.');
       setSubmitting(false);
     }
@@ -46,10 +54,22 @@ export function LoginPage() {
 
   return (
     <AuthCard
-      title="Welcome back"
-      subtitle="Sign in to track orders and check out faster."
+      title={forCheckout ? 'Sign in or create an account to place your order' : 'Welcome back'}
+      subtitle={
+        forCheckout
+          ? 'Your cart is kept while you do.'
+          : 'Sign in to track orders and check out faster.'
+      }
       error={serverError}
-      footer={{ prompt: 'New here?', to: '/register', label: 'Create an account' }}
+      secondary={{
+        label: wrongCredentials ? 'New here? Create an account' : 'Create an account',
+        to: '/register',
+        onClick: () => {
+          const typed = email.trim();
+          // Only the email goes to sign-up, through this tab's session draft: never the URL, never a server lookup.
+          if (wrongCredentials && typed) saveSessionDraft(REGISTER_DRAFT_KEY, { email: typed });
+        },
+      }}
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <Input

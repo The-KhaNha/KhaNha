@@ -108,6 +108,7 @@ is `warn` "Process metrics failed" (`{ err }`).
   error factory lands on is pinned by the table in `server/test/unit/errors.safe.test.ts`: a new factory gets a row.
 - Do not log inside loops or on polling paths above `debug`.
 - Revealing a customer's phone to staff logs one `info` line, `Customer phone revealed`, with `orderId`, `storeId`, `by` (the actor's id) and `revealed` (whether a number existed), never the number. The audit row is the record ([SCHEMA.md](SCHEMA.md), [API.md](API.md)).
+- `PATCH /me` logs one `info` line, `Phone number changed`, with `userId` (no number, no audit row: `profiles_audit` watches `role` only). When an order phone cannot be saved to a profile that had none, `saveFirstPhone` logs one `warn`, `Order phone not saved to the profile`, with `userId`, `requestId` and the database `code` only (`UNREACHABLE` when the save timed out or never reached the database); the order stands and the next order tries again.
 
 ## Error classes
 

@@ -106,7 +106,11 @@ describe('menu:<storeId> stays in step with orders', () => {
     const placed = await api()
       .post('/api/orders')
       .set('Authorization', `Bearer ${customer.token}`)
-      .send({ storeId, items: [{ menuItemId: muffin.id, quantity: 5 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: muffin.id, quantity: 5 }],
+      });
     expect(placed.status).toBe(201);
     const afterOrder = (await menuOf()).categories
       .flatMap((c) => c.items)
@@ -129,7 +133,11 @@ describe('menu:<storeId> stays in step with orders', () => {
     const placed = await api()
       .post('/api/orders')
       .set('Authorization', `Bearer ${customer.token}`)
-      .send({ storeId, items: [{ menuItemId: muffin.id, quantity: 5 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: muffin.id, quantity: 5 }],
+      });
     expect(placed.status).toBe(201);
     expect(await stockOf('Blueberry Muffin')).toBe(0); // menu:<id> now holds the sold-out copy
 
