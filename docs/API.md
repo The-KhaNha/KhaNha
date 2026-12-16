@@ -1387,7 +1387,7 @@ nothing changes for clients. A new money field carries paise and says so in its 
 | `ordersPollMs`              | number            | 2000–60000, default 8000; the customer's order list poll interval (ms)                        |
 | `staffBoardPollMs`          | number            | 2000–60000, default 4000; the staff board poll interval (ms)                                  |
 | `clientErrorSamplePercent`  | number            | 0–100, default 100; the share of page loads that report their errors                          |
-| `maxCancellationFeePercent` | number            | 0–100, default 50; the most a cancellation policy may keep                                    |
+| `maxCancellationFeePercent` | number            | 0–100, default 0 (no fees); the most a cancellation policy may keep                           |
 | `holdTtlSeconds`            | number            | 120–1800, default 600; how long a checkout holds its stock ([PAYMENTS.md](PAYMENTS.md#holds)) |
 | `minClientVersion`          | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate))    |
 | `updatedAt`                 | string (ISO 8601) | set whenever a setting is saved                                                               |

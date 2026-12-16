@@ -36,8 +36,8 @@ describe('the templates (plans/ROADMAP.md P5.8)', () => {
     ['AWAITING_ACCEPTANCE', 30, 100, 100, 100],
     ['PLACED', 0, 100, 100, null],
     ['PLACED', 2, 100, 100, null],
-    ['PLACED', 2.01, 100, 50, null],
-    ['PLACED', 60, 100, 50, null],
+    ['PLACED', 2.01, 100, null, null],
+    ['PLACED', 60, 100, null, null],
     ['PREPARING', 1, null, null, null],
     ['READY', 1, null, null, null],
   ];
@@ -45,7 +45,7 @@ describe('the templates (plans/ROADMAP.md P5.8)', () => {
     '%s after %s min: FLEXIBLE %s, STANDARD %s, STRICT %s',
     (stage, minutes, ...want) => {
       const got = (['FLEXIBLE', 'STANDARD', 'STRICT'] as const).map((t) =>
-        outcome(templateRules(t, 50), stage, minutes),
+        outcome(templateRules(t), stage, minutes),
       );
       expect(got).toEqual(want);
     },
@@ -54,11 +54,7 @@ describe('the templates (plans/ROADMAP.md P5.8)', () => {
   it('every template passes the guardrails at every maximum', () => {
     for (const max of [0, 30, 50, 100])
       for (const t of ['FLEXIBLE', 'STANDARD', 'STRICT'] as const)
-        expect(validateRules(templateRules(t, max), max), `${t} at ${max}`).toEqual([]);
-  });
-
-  it('a maximum below the template fee lowers it: STANDARD at 30% keeps 30% after the free window', () => {
-    expect(outcome(templateRules('STANDARD', 30), 'PLACED', 10, 30)).toBe(70);
+        expect(validateRules(templateRules(t), max), `${t} at ${max}`).toEqual([]);
   });
 });
 
@@ -67,11 +63,11 @@ describe('summarise', () => {
     ['FLEXIBLE', 'Before preparing starts: a full refund. No cancellation once preparing starts.'],
     [
       'STANDARD',
-      'Before preparing starts: a full refund within 2 minutes of paying, then 50% back. No cancellation once preparing starts.',
+      'Before preparing starts: a full refund within 2 minutes of paying, then no cancellation.',
     ],
     ['STRICT', 'No cancellation once your order is placed.'],
   ] as const)('%s', (template, sentence) => {
-    expect(summarise(templateRules(template, 50))).toBe(sentence);
+    expect(summarise(templateRules(template))).toBe(sentence);
   });
 
   it('a custom policy reads both stages', () => {
@@ -161,7 +157,7 @@ describe('validateRules', () => {
   });
 
   it('refuses a policy that charges before acceptance or lets READY be cancelled', () => {
-    const rules = templateRules('FLEXIBLE', 50).map((r) =>
+    const rules = templateRules('FLEXIBLE').map((r) =>
       r.stage === 'AWAITING_ACCEPTANCE'
         ? { ...r, refundPercent: 50 }
         : r.stage === 'READY'
@@ -175,7 +171,7 @@ describe('validateRules', () => {
 });
 
 describe('evaluateCancellation', () => {
-  const strict = templateRules('STRICT', 50);
+  const strict = templateRules('STRICT');
 
   it.each(RESTAURANT_FAULT_REASONS)('the restaurant at fault (%s) refunds 100%%', (reason) => {
     expect(
@@ -268,16 +264,19 @@ describe('effectivePolicy', () => {
     expect(effectivePolicy(null, 50)).toEqual({
       version: 0,
       template: 'STANDARD',
-      rules: templateRules('STANDARD', 50),
-      summary: summarise(templateRules('STANDARD', 50)),
+      rules: templateRules('STANDARD'),
+      summary: summarise(templateRules('STANDARD')),
     });
   });
 
   it('a lowered maximum raises a saved policy and its sentence together', () => {
     const saved = {
       version: 3,
-      template: 'STANDARD' as const,
-      rules: templateRules('STANDARD', 50),
+      template: 'CUSTOM' as const,
+      rules: customRules([
+        { stage: 'PLACED', customerMayCancel: true, refundPercent: 50 },
+        { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+      ]),
     };
     const shown = effectivePolicy(saved, 20);
     expect(shown.version).toBe(3);
@@ -313,35 +312,36 @@ const stageRules = (
     ...(i < mins.length ? { withinMinutesOfPayment: mins[i] } : {}),
   }));
 
-const policyArb = maxArb.chain((max) => {
-  const floor = 100 - max;
-  return fc
-    .tuple(fc.nat(POLICY_LIMITS.windowsPerStageMax), fc.nat(POLICY_LIMITS.windowsPerStageMax))
-    .chain(([k1, k2]) =>
-      fc.tuple(worths(floor, 100, k1 + 1), windows(k1), windows(k2)).chain(([placed, w1, w2]) =>
-        worths(floor, placed.at(-1)!, k2 + 1).map((preparing) => ({
-          max,
-          rules: customRules([
-            ...stageRules('PLACED', floor, placed, w1),
-            ...stageRules('PREPARING', floor, preparing, w2),
-          ]),
-        })),
-      ),
-    );
-});
+const policyArb = (maxFee = maxArb) =>
+  maxFee.chain((max) => {
+    const floor = 100 - max;
+    return fc
+      .tuple(fc.nat(POLICY_LIMITS.windowsPerStageMax), fc.nat(POLICY_LIMITS.windowsPerStageMax))
+      .chain(([k1, k2]) =>
+        fc.tuple(worths(floor, 100, k1 + 1), windows(k1), windows(k2)).chain(([placed, w1, w2]) =>
+          worths(floor, placed.at(-1)!, k2 + 1).map((preparing) => ({
+            max,
+            rules: customRules([
+              ...stageRules('PLACED', floor, placed, w1),
+              ...stageRules('PREPARING', floor, preparing, w2),
+            ]),
+          })),
+        ),
+      );
+  });
 
 const value = (rules: PolicyRule[], stage: PolicyStage, minutes: number, max: number) =>
   outcome(rules, stage, minutes, max) ?? -1;
 
 describe('properties', () => {
   it('every generated policy passes the guardrails', () => {
-    fc.assert(fc.property(policyArb, ({ rules, max }) => validateRules(rules, max).length === 0));
+    fc.assert(fc.property(policyArb(), ({ rules, max }) => validateRules(rules, max).length === 0));
   });
 
   it('a restaurant-fault reason is always 100%', () => {
     fc.assert(
       fc.property(
-        policyArb,
+        policyArb(),
         fc.constantFrom(...POLICY_STAGES),
         fc.constantFrom(...RESTAURANT_FAULT_REASONS),
         fc.nat(3000),
@@ -359,7 +359,7 @@ describe('properties', () => {
 
   it('the refund never grows as the order moves on, in stage or in time', () => {
     fc.assert(
-      fc.property(policyArb, fc.nat(3000), fc.nat(3000), ({ rules, max }, a, b) => {
+      fc.property(policyArb(), fc.nat(3000), fc.nat(3000), ({ rules, max }, a, b) => {
         const [early, late] = a <= b ? [a, b] : [b, a];
         for (const stage of POLICY_STAGES)
           expect(value(rules, stage, early, max)).toBeGreaterThanOrEqual(
@@ -371,6 +371,34 @@ describe('properties', () => {
           );
       }),
     );
+  });
+
+  it('with a maximum fee of 0, a customer’s cancellation is refused or refunds everything', () => {
+    const template = fc
+      .constantFrom('FLEXIBLE' as const, 'STANDARD' as const, 'STRICT' as const)
+      .map((t) => templateRules(t));
+    const valid = fc.oneof(
+      template,
+      policyArb(fc.constant(0)).map(({ rules }) => rules),
+    );
+    fc.assert(
+      fc.property(valid, fc.constantFrom(...POLICY_STAGES), fc.nat(3000), (rules, stage, m) => {
+        expect(validateRules(rules, 0)).toEqual([]);
+        // The rules themselves hold no fee, not only the cap over them: the sentence is written from the rules.
+        for (const rule of rules) expect(rule.refundPercent).toBe(rule.customerMayCancel ? 100 : 0);
+        expect([null, 100]).toContain(outcome(rules, stage, m, 0));
+      }),
+    );
+  });
+
+  it('a custom rule that keeps any fee is refused while the maximum is 0', () => {
+    for (const refundPercent of [0, 50, 99]) {
+      const rules = customRules([
+        { stage: 'PLACED', customerMayCancel: true, refundPercent },
+        { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+      ]);
+      expect(validateRules(rules, 0)).toContain('PLACED:FEE_ABOVE_MAXIMUM');
+    }
   });
 
   it('the fee never exceeds the maximum, even for rules that skipped validation', () => {

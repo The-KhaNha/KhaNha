@@ -7,10 +7,10 @@ export const STANDARD_POLICY: CancellationPolicy = {
   rules: [
     { stage: 'AWAITING_ACCEPTANCE', customerMayCancel: true, refundPercent: 100 },
     { stage: 'PLACED', withinMinutesOfPayment: 2, customerMayCancel: true, refundPercent: 100 },
-    { stage: 'PLACED', customerMayCancel: true, refundPercent: 50 },
+    { stage: 'PLACED', customerMayCancel: false, refundPercent: 0 },
     { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
     { stage: 'READY', customerMayCancel: false, refundPercent: 0 },
   ],
   summary:
-    'Before preparing starts: a full refund within 2 minutes of paying, then 50% back. No cancellation once preparing starts.',
+    'Before preparing starts: a full refund within 2 minutes of paying, then no cancellation.',
 };

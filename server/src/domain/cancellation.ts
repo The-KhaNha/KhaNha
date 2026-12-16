@@ -83,21 +83,18 @@ function applyMaximum(rules: PolicyRule[], maxFeePercent: number): PolicyRule[] 
   );
 }
 
-/** A template's rules, its fee lowered to the site's maximum when it is above it. */
-export function templateRules(
-  template: Exclude<PolicyTemplate, 'CUSTOM'>,
-  maxFeePercent: number,
-): PolicyRule[] {
+/** A template's rules. None keeps a fee: each refunds everything or is refused (P7-B.7). */
+export function templateRules(template: Exclude<PolicyTemplate, 'CUSTOM'>): PolicyRule[] {
   const editable: Record<typeof template, PolicyRule[]> = {
     FLEXIBLE: [free('PLACED'), forbidden('PREPARING')],
     STANDARD: [
       { ...free('PLACED'), withinMinutesOfPayment: 2 },
-      { stage: 'PLACED', customerMayCancel: true, refundPercent: 50 },
+      forbidden('PLACED'),
       forbidden('PREPARING'),
     ],
     STRICT: [forbidden('PLACED'), forbidden('PREPARING')],
   };
-  return applyMaximum(withFixedStages(editable[template]), maxFeePercent);
+  return withFixedStages(editable[template]);
 }
 
 /** A store's custom rules for the two editable stages, completed with the fixed ones. */
@@ -201,6 +198,8 @@ export function summarise(rules: PolicyRule[]): string {
   const never = (stageRules: PolicyRule[]) => stageRules.every((r) => !r.customerMayCancel);
   if (never(placed) && never(preparing)) return 'No cancellation once your order is placed.';
   const first = `Before preparing starts: ${stagePhrase(placed)}.`;
+  // "then no cancellation" already says it for every later stage.
+  if (never(placed.slice(-1)) && never(preparing)) return first;
   const second = never(preparing)
     ? 'No cancellation once preparing starts.'
     : `Once preparing: ${stagePhrase(preparing)}.`;
@@ -219,7 +218,7 @@ export function effectivePolicy(
   const base = stored ?? {
     version: 0,
     template: DEFAULT_TEMPLATE,
-    rules: templateRules(DEFAULT_TEMPLATE, maxFeePercent),
+    rules: templateRules(DEFAULT_TEMPLATE),
   };
   const rules = applyMaximum(base.rules, maxFeePercent);
   return { version: base.version, template: base.template, rules, summary: summarise(rules) };

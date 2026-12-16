@@ -77,7 +77,7 @@ describe('admin settings: read and validate', () => {
         ordersPollMs: 8000,
         staffBoardPollMs: 4000,
         clientErrorSamplePercent: 100,
-        maxCancellationFeePercent: 50,
+        maxCancellationFeePercent: 0,
         holdTtlSeconds: 600,
         minClientVersion: '0.0.0',
         updatedAt: expect.any(String),

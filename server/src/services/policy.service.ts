@@ -46,7 +46,7 @@ export async function setCancellationPolicy(
 ): Promise<PolicySnapshot> {
   const max = await maxFeePercent();
   const rules =
-    input.template === 'CUSTOM' ? customRules(input.rules) : templateRules(input.template, max);
+    input.template === 'CUSTOM' ? customRules(input.rules) : templateRules(input.template);
   const problems = validateRules(rules, max);
   if (problems.length > 0)
     throw validationError(

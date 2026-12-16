@@ -630,7 +630,8 @@ from `total_paise` and the percentage, calls `request_refund` only when the comp
 that keeps the whole amount creates no refund row), and when a fee is kept posts it to the ledger (the store keeps
 the fee less commission, the platform the commission on it). The refund and the fee's posting happen only for an
 order with a `PAID` payment row (the cross-cutting rule); cancelling an order without one moves status and stock
-only. It replaces the `CANCELLED` branch of `update_order_status`.
+only. It replaces the `CANCELLED` branch of `update_order_status`. While `max_cancellation_fee_percent` is 0 (P7-B PR 05)
+the fee's posting is dormant: build it, and test it at a raised maximum.
 
 Server:
 
@@ -657,7 +658,8 @@ customer made themselves (`notByRecipient` in `domain/notifications.ts`); this P
 
 An implementer builds it. `/manage/:storeSlug/policy` (a new tab, `policy.edit`): the three templates as choices
 with their generated sentence, and **Custom**: for "Placed" and "Preparing", whether the customer may cancel, a
-free window in minutes, and the refund percentage, with the live sentence the customer will read. The order page
+free window in minutes, and the refund percentage, with the live sentence the customer will read. The editor hides
+the refund percentage while the site's maximum fee is 0 (P7-B PR 05). The order page
 gains **Cancel order** with the amount that comes back before the tap ("You'll get ₹195 back"), behind the flag.
 
 Tests: `policyRules.test.ts` (the sentence for each template; the client's bounds equal the server's);
