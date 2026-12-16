@@ -11,12 +11,14 @@ import { validatePhone } from './validation';
 /** Adds or changes the account's phone number. Mount it only while it is open. */
 export function PhoneSheet({ phone, onClose }: { phone: string | null; onClose: () => void }) {
   const setPhone = useAuthStore((s) => s.setPhone);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const titleId = useId();
   const [value, setValue] = useState(phone ?? '');
   const [error, setError] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
-  // Android Back closes the sheet mid-save; a save that lands later must not close a newer sheet.
+  // Android Back closes the sheet mid-save. A save that lands later must not close a newer sheet, and its answer may
+  // be older than a save made since, so it is not written to the store: the profile is read again instead.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true; // StrictMode runs the cleanup, then the effect again.
@@ -36,8 +38,10 @@ export function PhoneSheet({ phone, onClose }: { phone: string | null; onClose: 
     const epoch = currentSessionEpoch();
     try {
       const { user } = await updateMe({ phone: value.trim() });
-      setPhone(user.phone, epoch);
-      if (mounted.current) onClose();
+      if (mounted.current) {
+        setPhone(user.phone, epoch);
+        onClose();
+      } else void refreshProfile(epoch);
     } catch (err) {
       // Only a server error about the phone belongs on the field; a timeout is not a bad number.
       const message = err instanceof ApiError ? err.message : 'Something went wrong.';

@@ -47,6 +47,7 @@ const renderReady = async () => {
 };
 
 beforeEach(() => {
+  fetchMe.mockReset();
   quoteCheckout.mockReset();
   quoteCheckout.mockResolvedValue(QUOTE);
   useCartStore.setState({ storeId: 's1', storeSlug: 'cafe', storeName: 'Cafe' });
@@ -528,7 +529,6 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
 describe('CheckoutPage wait quote', () => {
   beforeEach(() => {
     sessionStorage.clear();
-    fetchMe.mockReset();
     useCheckoutDraftStore.getState().reset();
     useCartStore.setState({
       lines: [

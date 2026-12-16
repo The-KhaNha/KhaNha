@@ -291,7 +291,7 @@ The staff shell's tabs (`shellTabs` in `manageRules.ts`, presentation only): a S
 - After sign-in or registration, `useAuthRedirect` sends every account to `?next` when `next` starts with `/` and not
   `//` (same-site paths only: an invite's `/join` comes back this way for staff too), otherwise to `roles.homeFor(user)`
   (`ADMIN` → `/admin`, an owner or any store member → `/staff` (the selector, or straight into the one store), anyone else → `/`).
-- On any 401 from the API for a request that carried a token, `services/api.ts` calls `authStore.clearSession()`, so
+- On a 401 from the API for a request that carried a token, `services/api.ts` calls `authStore.clearSession()` (unless the session changed while it was in flight), so
   the guard redirects to sign-in on the next render.
 - The guards only improve the UX. The API enforces every rule again.
 

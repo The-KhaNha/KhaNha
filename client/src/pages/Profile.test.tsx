@@ -12,12 +12,13 @@ const { leaveStore } = vi.hoisted(() => ({
 }));
 vi.mock('../services/manage', () => ({ leaveStore }));
 // The sign-out the store starts needs no supabase-js here.
-const { updateMe } = vi.hoisted(() => ({
+const { updateMe, fetchMe } = vi.hoisted(() => ({
   updateMe: vi.fn<(input: { phone: string }) => Promise<{ user: User }>>(),
+  fetchMe: vi.fn<() => Promise<{ user: User }>>(),
 }));
 vi.mock('../services/auth', () => ({
   updateMe,
-  fetchMe: vi.fn(),
+  fetchMe,
   signIn: vi.fn(),
   signOut: vi.fn(async () => {}),
   register: vi.fn(),
@@ -130,7 +131,10 @@ describe('changing the phone number', () => {
     fireEvent.click(screen.getByRole('button', { name }));
     return within(screen.getByRole('dialog', { name }));
   };
-  beforeEach(() => updateMe.mockReset());
+  beforeEach(() => {
+    updateMe.mockReset();
+    fetchMe.mockReset();
+  });
 
   it('saves it, shows what the server stored and closes', async () => {
     useAuthStore.setState({ user: user({ phone: '9876543210' }) });
@@ -193,9 +197,37 @@ describe('changing the phone number', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add a phone number' }));
     const second = within(screen.getByRole('dialog', { name: 'Add a phone number' }));
     fireEvent.change(second.getByLabelText('Phone'), { target: { value: '9123456780' } });
+    // With no newer save, the late answer still reaches the profile, through a fresh read.
+    fetchMe.mockResolvedValueOnce({ user: user({ phone: '9876543210' }) });
     await act(async () => land({ user: user({ phone: '9876543210' }) }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(second.getByLabelText('Phone')).toHaveValue('9123456780');
+    await waitFor(() => expect(useAuthStore.getState().user?.phone).toBe('9876543210'));
+    expect(fetchMe).toHaveBeenCalledOnce();
+  });
+
+  it('an earlier save that lands after a newer one does not replace it', async () => {
+    useAuthStore.setState({ user: user() });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    let landA: (value: { user: User }) => void = () => {};
+    updateMe.mockReturnValueOnce(new Promise((resolve) => (landA = resolve)));
+    const first = openSheet('Add a phone number');
+    fireEvent.change(first.getByLabelText('Phone'), { target: { value: '9876543210' } });
+    fireEvent.click(first.getByRole('button', { name: 'Save' }));
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate', { state: null })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    updateMe.mockResolvedValueOnce({ user: user({ phone: '9123456780' }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a phone number' }));
+    const second = within(screen.getByRole('dialog', { name: 'Add a phone number' }));
+    fireEvent.change(second.getByLabelText('Phone'), { target: { value: '9123456780' } });
+    fireEvent.click(second.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('9123456780')).toBeInTheDocument();
+    // The server holds B, so a read answers B whatever order the saves resolved in.
+    fetchMe.mockResolvedValue({ user: user({ phone: '9123456780' }) });
+    await act(async () => landA({ user: user({ phone: '9876543210' }) }));
+    expect(useAuthStore.getState().user?.phone).toBe('9123456780');
+    expect(screen.getByText('9123456780')).toBeInTheDocument();
+    expect(screen.queryByText('9876543210')).not.toBeInTheDocument();
   });
 });
 

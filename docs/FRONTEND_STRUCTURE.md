@@ -226,7 +226,7 @@ Only these modules call `request()` from `services/api.ts`. Components and hooks
   in place of `REQUEST_TIMEOUT_MS` for a request that carries a file;
 - on a non-2xx response throws `ApiError(status, code, message, details)` from the error envelope, or
   `UNREACHABLE` for a 5xx without one, or `INTERNAL` otherwise;
-- on a 401 for a request that sent a token, calls `useAuthStore.getState().clearSession()`;
+- on a 401 for a request that sent a token, calls `useAuthStore.getState().clearSession()`, unless the session changed while the request was in flight (`currentSessionEpoch()`), so a late 401 of a previous account cannot sign out the next;
 - logs 5xx at `error` and 4xx at `debug`, with the response's `x-request-id`.
 
 `ApiError.isUnreachable` is true for status 0 or code `UNREACHABLE`.

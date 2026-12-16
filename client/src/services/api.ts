@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ApiErrorDetails, ApiErrorEnvelope } from '../types/api';
-import { useAuthStore } from '../features/auth/authStore';
+import { currentSessionEpoch, useAuthStore } from '../features/auth/authStore';
 import { useVersionStore } from '../features/version/versionStore';
 import { APP_VERSION } from '../lib/appVersion';
 import { logger } from '../lib/logger';
@@ -105,6 +105,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   // supabase-js hands out the current access token, refreshing it first when it has expired. Public requests
   // (auth: false) never load it.
   const token = auth ? await currentAccessToken() : undefined;
+  // The session this request belongs to: a late 401 for an account that has since signed out must not end the next one.
+  const epoch = currentSessionEpoch();
 
   // Same origin (Vite proxy, nginx), so the custom header costs no CORS preflight.
   const headers: Record<string, string> = {
@@ -167,7 +169,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     };
     if (response.status >= 500) logger.error('API request failed', context);
     else logger.debug('API request rejected', context);
-    if (response.status === 401 && auth && token) {
+    if (response.status === 401 && auth && token && currentSessionEpoch() === epoch) {
       useAuthStore.getState().clearSession();
     }
     // This build is older than the server's minimum (426 CLIENT_OUTDATED): App shows the refresh banner.
