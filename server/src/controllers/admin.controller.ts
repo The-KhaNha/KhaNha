@@ -38,7 +38,9 @@ export const listAudit: QueryHandler<AuditQuery> = async (req, res) => {
 };
 
 export const listFlags: RequestHandler = async (_req, res) => {
-  res.json({ flags: (await flagsService.listFlags()).map(toFeatureFlagDto) });
+  // Names the admins who changed them: kept out of the browser's cache, as the audit list is.
+  const flags = (await flagsService.listFlags()).map(toFeatureFlagDto);
+  res.set('Cache-Control', 'no-store').json({ flags });
 };
 
 export const updateFlag: BodyHandler<UpdateFlagInput, { key: string }> = async (req, res) => {

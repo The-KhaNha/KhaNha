@@ -101,6 +101,10 @@ describe('GET /api/admin/flags', () => {
     expect(keysListed).toEqual([...keysListed].sort());
   });
 
+  it('stays out of the browser’s cache: it names admins', async () => {
+    expect((await list(admin).expect(200)).headers['cache-control']).toBe('no-store');
+  });
+
   it('is not served from the flags cache: a change made elsewhere shows at once', async () => {
     const key = await insertFlag();
     await isEnabled(key, {});

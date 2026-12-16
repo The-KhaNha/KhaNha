@@ -1202,7 +1202,8 @@ Query (`server/src/schemas/admin.schema.ts`), every parameter optional:
 Code: `requireAuth` → `requireAdmin` → `admin.controller.listFlags` → `flags.service.listFlags`. Every feature flag
 ordered by key, for the admin's Feature switches. `rules` is null when the stored rules do not parse (a hand edit): the
 flag is then off for everyone, whatever `enabled` says. Read from the database on every request,
-never from the `'feature_flags'` cache, so a flip made on another API instance shows. 200 `{ flags: FeatureFlagDto[] }`;
+never from the `'feature_flags'` cache, so a flip made on another API instance shows. 200 `{ flags: FeatureFlagDto[] }`,
+`Cache-Control: no-store` (it names admins);
 403 `FORBIDDEN` for anyone but an ADMIN and `MFA_REQUIRED` without the second factor.
 
 ### PATCH /admin/flags/:key
@@ -1535,16 +1536,16 @@ required and nothing is chosen.
 
 `FeatureFlagDto`
 
-| Field           | Type                                                        | Notes                                                                           |
-| --------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `key`           | string                                                      |                                                                                 |
-| `description`   | string                                                      |                                                                                 |
-| `enabled`       | boolean                                                     |                                                                                 |
-| `clientVisible` | boolean                                                     |                                                                                 |
-| `rules`         | `{ storeIds?: string[], roles?: Role[], percent?: number }` | as stored (a hand edit that does not parse is shown as is, and the flag is off) |
-| `updatedAt`     | string (ISO 8601)                                           |                                                                                 |
-| `updatedBy`     | string (uuid) \| null                                       | the admin who last changed it; null for a migration                             |
-| `updatedByName` | string \| null                                              | that admin's name; null when `updatedBy` is                                     |
+| Field           | Type                                                                | Notes                                                                                                |
+| --------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `key`           | string                                                              |                                                                                                      |
+| `description`   | string                                                              |                                                                                                      |
+| `enabled`       | boolean                                                             |                                                                                                      |
+| `clientVisible` | boolean                                                             |                                                                                                      |
+| `rules`         | `{ storeIds?: string[], roles?: Role[], percent?: number } \| null` | null when the stored rules do not parse (a hand edit): the flag is then off, whatever `enabled` says |
+| `updatedAt`     | string (ISO 8601)                                                   |                                                                                                      |
+| `updatedBy`     | string (uuid) \| null                                               | the admin who last changed it; null for a migration                                                  |
+| `updatedByName` | string \| null                                                      | that admin's name; null when `updatedBy` is                                                          |
 
 ## Shared field rules
 
