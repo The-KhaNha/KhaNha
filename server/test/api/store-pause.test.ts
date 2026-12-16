@@ -33,7 +33,7 @@ const order = (menuItemId = itemA) =>
   api()
     .post('/api/orders')
     .set(auth(customer))
-    .send({ storeId: store.a, items: [{ menuItemId, quantity: 1 }] });
+    .send({ customerPhone: '9876543210', storeId: store.a, items: [{ menuItemId, quantity: 1 }] });
 const events = async (type: string) =>
   (
     await supabaseAdmin

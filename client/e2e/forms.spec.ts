@@ -7,7 +7,8 @@ test.beforeEach(async ({ page }) => mockApi(page));
 
 // Each form checks a field when it loses focus, and pressing the submit button takes that focus. A blur that hid an
 // error line moved everything below it up between press and release, so the press landed past the button and nothing
-// was sent: a Pay that silently did nothing. An error may appear on blur; only an edit removes it.
+// was sent: a Pay that silently did nothing. An error may appear on blur; only an edit removes it. An error that
+// appeared moved the button down the same way, so pressing a submit button leaves the focus in the field (Button.tsx).
 const FORMS: {
   path: string;
   role?: Role;
@@ -31,7 +32,7 @@ const FORMS: {
     submit: 'Create account',
     sends: '**/api/auth/register',
     field: { label: 'Email', name: 'email', bad: 'anishka@', good: 'anishka@example.com' },
-    fill: { Name: 'Anishka', Password: 'test1234' },
+    fill: { Name: 'Anishka', Phone: '98765 43210', Password: 'test1234' },
   },
   {
     path: '/login',
@@ -92,6 +93,21 @@ for (const form of FORMS) {
     await field.fill(form.field.good);
     await pressLow(page, form);
     await expect.poll(() => sent.length).toBe(1);
+  });
+
+  test(`${form.path}: a press on submit straight from an empty field reaches the form`, async ({
+    page,
+  }) => {
+    await openForm(page, form);
+    await page.evaluate(() =>
+      document.addEventListener('submit', () => (document.title = 'submitted'), true),
+    );
+    const field = page.getByLabel(form.field.label, { exact: true });
+    await field.fill('');
+    // High on the button: the error line that a blur would add pushes it down, out from under the press.
+    await page.getByRole('button', { name: form.submit }).click({ position: { x: 24, y: 6 } });
+    await expect(page).toHaveTitle('submitted');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
   });
 
   if (form.field.name) {
@@ -188,7 +204,7 @@ for (const width of [360, 1280]) {
       id: 'u9',
       name: 'Ravi',
       email: 'ravi@example.com',
-      phone: null,
+      phone: '9876543210',
       role: 'CUSTOMER',
       createdAt: new Date().toISOString(),
       memberships: [],
@@ -232,11 +248,16 @@ for (const width of [360, 1280]) {
     expect(page.url(), 'the email is never in the address').not.toContain('ravi');
     await expect(page.getByLabel('Email', { exact: true })).toHaveValue(user.email);
     await page.getByLabel('Name', { exact: true }).fill(user.name);
+    await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
     await page.getByLabel('Password', { exact: true }).fill('test1234');
     await page.getByRole('button', { name: 'Create account' }).click();
 
     await expect(page).toHaveURL(/\/checkout$/);
-    expect(registered).toMatchObject({ email: user.email, name: user.name });
+    expect(registered).toMatchObject({
+      email: user.email,
+      name: user.name,
+      phone: '98765 43210',
+    });
     await expect(page.getByText('Cold Coffee')).toBeVisible();
     await expect(page.getByRole('button', { name: /^Place order · ₹240/ })).toBeEnabled();
   });

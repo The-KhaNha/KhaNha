@@ -378,7 +378,11 @@ describe('creating, editing and archiving an item', () => {
     const res = await api()
       .post('/api/orders')
       .set(auth(customer))
-      .send({ storeId, items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }],
+      });
     expect(res.status).toBe(201);
     const { data } = await supabaseAdmin
       .from('menu_items')
@@ -406,7 +410,11 @@ describe('creating, editing and archiving an item', () => {
     const res = await api()
       .post('/api/orders')
       .set(auth(customer))
-      .send({ storeId, items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }],
+      });
     expect(res.body.error.code).toBe('ITEM_UNAVAILABLE');
   });
 

@@ -72,6 +72,7 @@ const lines = (t: number, u = 0, t2 = 0) => [
 ];
 const orderBody = (t: number, u = 0, t2 = 0) => ({
   storeId: store.a,
+  customerPhone: '9876543210',
   idempotencyKey: randomUUID(),
   items: lines(t, u, t2),
 });

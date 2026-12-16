@@ -7,7 +7,7 @@ import {
 } from '../domain/orderMachine';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
-import { type CreateOrderInput, type PickupInput } from '../schemas/order.schema';
+import { type CreateOrderInput, type PickupInput, type QuoteInput } from '../schemas/order.schema';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
 import { ORDER_STATUSES, type OrderStatus } from '../types/enums';
@@ -40,6 +40,7 @@ import {
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { invalidate } from '../utils/cache';
 import { priceLine } from '../domain/pricing';
+import { saveFirstPhone } from './auth.service';
 import { isEnabled } from './flags.service';
 import { estimateFor, invalidateStoreEta } from './eta.service';
 import { invalidateMenus } from './menu.service';
@@ -113,7 +114,7 @@ type OrderReads = Awaited<ReturnType<typeof readOrderInputs>>;
  * The reads createOrder and createCheckout start from. None depends on another, so they go out together: one round
  * trip to the database instead of one each (test/api/order-reads.test.ts).
  */
-export async function readOrderInputs(user: AuthUser, input: CreateOrderInput) {
+export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
   // Ids that are not UUIDs (e.g. a cart saved before the move to Supabase) cannot exist, so they are not queried.
   const ids = input.items.map((line) => line.menuItemId).filter(isUuid);
   const [existing, settings, store, schedule, customerName, menuItems, modifiersOn] =
@@ -151,7 +152,7 @@ export async function readOrderInputs(user: AuthUser, input: CreateOrderInput) {
  * not paused, each item on this store's menu, its options, and any price the customer saw. The database checks the
  * store, availability and prices again under its own locks.
  */
-export async function priceOrder(reads: OrderReads, input: CreateOrderInput) {
+export async function priceOrder(reads: OrderReads, input: QuoteInput) {
   const { settings, store, schedule, menuItems, modifiersOn } = reads;
   const maxLines = settings.max_lines_per_order;
   if (input.lineCount > maxLines)
@@ -283,11 +284,13 @@ export async function createOrder(
   if (input.idempotencyKey && !matchesRequest(order, input, customerName)) {
     throw idempotencyKeyReused(order.id, order.order_number);
   }
+  // Only now: a request refused above must not leave its number on the profile.
+  await saveFirstPhone(user.id, input.customerPhone, ctx);
   return { order, replayed: false };
 }
 
 /** The wait for this cart at its store now (P6.1): each line's item's extra time, from the items already read. */
-export function cartEta(reads: OrderReads, input: CreateOrderInput) {
+export function cartEta(reads: OrderReads, input: QuoteInput) {
   const offsets = new Map(reads.menuItems.map((item) => [item.id, item.prep_offset_minutes]));
   return estimateFor(
     reads.store,
@@ -331,7 +334,7 @@ export function matchesRequest(
   return (
     sameItems &&
     (customerName === undefined || customerName === order.customer_name) &&
-    (input.customerPhone ?? null) === order.customer_phone &&
+    input.customerPhone === order.customer_phone &&
     (input.note ?? null) === order.note
   );
 }

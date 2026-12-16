@@ -106,6 +106,7 @@ test('a failed sign-in chunk: Reload, then Pay goes through', async ({ page, bro
   await expect(page.getByRole('button', { name: /^Place order · / })).toBeDisabled();
   broken = false;
   await page.getByRole('button', { name: 'Reload' }).click();
+  await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
   await page.getByRole('button', { name: /^Place order · / }).click();
   await expect(page.getByText('Reached.')).toBeVisible();
   expect(posted).toBe(1);

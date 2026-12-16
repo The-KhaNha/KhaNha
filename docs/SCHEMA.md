@@ -112,7 +112,8 @@ other SQL object names the old literal. This was a breaking API change shipped t
 
 One row per Supabase Auth user, created by the `on_auth_user_created` trigger. The role lives here and nowhere else.
 The two checks keep the API's name and phone bounds ([`profile_name`](#profile_name-and-profile_phone)) whichever way
-the account was made.
+the account was made. `phone` is null only on an account made before sign-up required one (or outside the API); its
+next order fills it ([API.md](API.md#shared-field-rules)).
 
 | Column       | Type        | Null | Default    | Constraints                                                           |
 | ------------ | ----------- | ---- | ---------- | --------------------------------------------------------------------- |

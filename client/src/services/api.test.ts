@@ -6,7 +6,9 @@ const getSupabase = vi.hoisted(() =>
 );
 vi.mock('../lib/supabase', () => ({ getSupabase }));
 const clearSession = vi.hoisted(() => vi.fn());
+const epoch = vi.hoisted(() => ({ value: 0 }));
 vi.mock('../features/auth/authStore', () => ({
+  currentSessionEpoch: () => epoch.value,
   useAuthStore: { getState: () => ({ clearSession }) },
 }));
 
@@ -131,6 +133,21 @@ describe('a 401 mid-session', () => {
     );
     await expect(request('/orders')).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     expect(clearSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a new session alone when the 401 is for one that ended in flight, and still throws', async () => {
+    getSupabase.mockResolvedValueOnce({
+      auth: { getSession: async () => ({ data: { session: { access_token: 'old' } } }) },
+    } as never);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        epoch.value += 1; // another account signs in while this request is pending
+        return new Response(JSON.stringify(unauthorized), { status: 401 });
+      }),
+    );
+    await expect(request('/orders')).rejects.toMatchObject({ status: 401, code: 'UNAUTHORIZED' });
+    expect(clearSession).not.toHaveBeenCalled();
   });
 
   it.each([

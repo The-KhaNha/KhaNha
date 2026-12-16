@@ -284,7 +284,11 @@ describe('the template', () => {
     const res = await api()
       .post('/api/orders')
       .set(auth(customer))
-      .send({ storeId: templateId, items: [{ menuItemId: item?.id, quantity: 1 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId: templateId,
+        items: [{ menuItemId: item?.id, quantity: 1 }],
+      });
     expectError(res, 404, 'NOT_FOUND');
   });
 });

@@ -481,7 +481,7 @@ export interface CreateOrderInput {
     modifierOptionIds?: string[];
   }[];
   customerName: string;
-  customerPhone?: string;
+  customerPhone: string;
   note?: string;
   /** One UUID per checkout attempt, resent on retry: the server returns the order it already placed for it. */
   idempotencyKey?: string;

@@ -63,12 +63,12 @@ export function validatePassword(value: string): string | undefined {
 }
 
 /**
- * Optional. Mirrors the server's phoneField: spaces, dashes and parentheses are stripped first,
+ * Required. Mirrors the server's requiredPhoneField: spaces, dashes and parentheses are stripped first,
  * then what remains must be an optional leading + followed by 10–15 digits.
  */
 export function validatePhone(value: string): string | undefined {
   const trimmed = value.trim();
-  if (!trimmed) return undefined;
+  if (!trimmed) return 'Please enter your phone number.';
   const compact = trimmed.replace(/[\s\-()]/g, '');
   const digits = compact.startsWith('+') ? compact.slice(1) : compact;
   if (!/^\d+$/.test(digits)) return 'Use digits only (spaces, dashes and brackets are fine).';

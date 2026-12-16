@@ -40,12 +40,19 @@ interface AuthState {
    * `currentSessionEpoch()` read before the request: if that session has ended since, nothing is removed.
    */
   removeMembership: (storeId: string, epoch?: number) => void;
+  /** Records the phone number the API just saved; `epoch` as in removeMembership. */
+  setPhone: (phone: string | null, epoch: number) => void;
+  /**
+   * Reads the profile afresh after a change the API made as a side effect (the order that saved a first phone), and
+   * stores what the server answers. Best effort: a failure changes nothing; `epoch` as in removeMembership.
+   */
+  refreshProfile: (epoch: number) => Promise<void>;
 }
 
 let hydrating: Promise<void> | null = null;
 /**
- * Bumped by every grant or leave the API just made (an accepted invite, a store left). A profile read that started
- * before one is older than it, so hydrate reads again instead of letting the late answer undo the change.
+ * Bumped by every change the API just made (an accepted invite, a store left, a new phone number). A profile read
+ * that started before one is older than it, so hydrate reads again instead of letting the late answer undo the change.
  */
 let grantsVersion = 0;
 /**
@@ -57,6 +64,21 @@ let sessionEpoch = 0;
 /** The session a request starts under; hand it back to an action that must not outlive that session. */
 export function currentSessionEpoch(): number {
   return sessionEpoch;
+}
+
+/**
+ * The profile as the server has it. A change landing mid-read makes that answer stale: read again (the server has the
+ * change by then). Null when the session ended meanwhile, or changes kept landing.
+ */
+async function readProfile(): Promise<User | null> {
+  const epoch = sessionEpoch;
+  for (let read = 0; read < 3; read += 1) {
+    const before = grantsVersion;
+    const { user } = await fetchMe();
+    if (epoch !== sessionEpoch) return null;
+    if (before === grantsVersion) return user;
+  }
+  return null;
 }
 
 /** warn, the lowest level production builds keep: a "why was I signed out?" report then has a trace. */
@@ -133,6 +155,26 @@ export const useAuthStore = create<AuthState>()(
         });
       },
 
+      setPhone(phone, epoch) {
+        const user = get().user;
+        if (!user || epoch !== sessionEpoch) return;
+        grantsVersion += 1;
+        set({ user: { ...user, phone } });
+      },
+
+      async refreshProfile(epoch) {
+        // A change made under a session that has ended says nothing about this one: leave its own reads alone.
+        if (epoch !== sessionEpoch) return;
+        // Bumped first: a read already in flight began before the change, so it reads again instead of winning.
+        grantsVersion += 1;
+        try {
+          const user = await readProfile();
+          if (user && get().user) set({ user });
+        } catch {
+          // Best effort: the persisted profile stays, and a 401 is handled in the API layer.
+        }
+      },
+
       hydrate() {
         // One run at a time: a second call (StrictMode's double effect, a quick remount) waits for the first, so it
         // never sees a session the first run is still signing out.
@@ -182,17 +224,8 @@ export const useAuthStore = create<AuthState>()(
           markActive();
           set({ token: data.session.access_token });
           try {
-            // A grant landing mid-read makes that answer stale: read again (the server has the grant by then).
-            for (let read = 0; read < 3; read += 1) {
-              const before = grantsVersion;
-              const epoch = sessionEpoch;
-              const { user } = await fetchMe();
-              if (epoch !== sessionEpoch) return;
-              if (before === grantsVersion) {
-                set({ user });
-                break;
-              }
-            }
+            const user = await readProfile();
+            if (user) set({ user });
           } catch (err) {
             // A 401 has already cleared the session in the API layer.
             // Any other failure (server down) keeps the persisted session so the app stays usable.

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ORDER_STATUSES } from '../types/enums';
-import { optionalField, phoneField, typedText } from './common';
+import { optionalField, phoneField, requiredPhoneField, typedText } from './common';
 import { LIMITS } from './limits';
 import { QR_PAYLOAD_PATTERN } from '../utils/pickupCode';
 import { STORE_SETTING_BOUNDS } from './storeSettings.schema';
@@ -118,7 +118,14 @@ const mergeLines = <T extends { items: OrderItemInput[] }>({
   items: mergeDuplicateItems(items),
 });
 
-export const createOrderSchema = orderFields.transform(mergeLines);
+/** POST /api/checkout/quote: prices a cart, so the pickup details may still be missing. */
+export const quoteSchema = orderFields.transform(mergeLines);
+
+export type QuoteInput = z.infer<typeof quoteSchema>;
+
+export const createOrderSchema = orderFields
+  .extend({ customerPhone: requiredPhoneField })
+  .transform(mergeLines);
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
@@ -128,6 +135,7 @@ export type CreateOrderInput = z.infer<typeof createOrderSchema>;
  */
 export const createCheckoutSchema = orderFields
   .extend({
+    customerPhone: requiredPhoneField,
     idempotencyKey: z.string('idempotencyKey is required.').uuid('idempotencyKey must be a UUID.'),
     policyVersion: z
       .number('policyVersion is required.')

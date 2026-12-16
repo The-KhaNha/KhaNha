@@ -74,12 +74,11 @@ export function RegisterPage() {
     setSubmitting(true);
     setServerError(null);
     try {
-      const phone = values.phone.trim();
       const created = await register({
         name: values.name.trim(),
         email: values.email.trim(),
         password: values.password,
-        ...(phone ? { phone } : {}),
+        phone: values.phone.trim(),
       });
       redirectAfterAuth(created);
     } catch (err) {
@@ -129,7 +128,6 @@ export function RegisterPage() {
         />
         <Input
           label="Phone"
-          hint="Optional"
           type="tel"
           name="phone"
           autoComplete="tel"

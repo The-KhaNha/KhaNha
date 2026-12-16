@@ -46,6 +46,17 @@ describe('links between sign-in and sign-up keep ?next', () => {
 });
 
 describe('sign-up when the email is taken', () => {
+  it('asks for a phone number before anything is sent', () => {
+    registerRequest.mockClear();
+    at('/register', <RegisterPage />);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ravi Kumar' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ravi@example.com' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'secret123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(screen.getByText('Please enter your phone number.')).toBeInTheDocument();
+    expect(registerRequest).not.toHaveBeenCalled();
+  });
+
   it('says so on the email field and focuses it, not in the banner', async () => {
     registerRequest.mockRejectedValueOnce(
       new ApiError(
@@ -60,6 +71,7 @@ describe('sign-up when the email is taken', () => {
     at('/register', <RegisterPage />);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ravi Kumar' } });
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ravi@example.com' } });
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '98765 43210' } });
     fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'secret123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 

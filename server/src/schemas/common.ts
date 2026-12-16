@@ -64,20 +64,24 @@ export const optionalField = <T extends z.ZodType>(schema: T) =>
   z.preprocess(blankToUndefined, schema.optional());
 
 /**
- * Optional phone number. Spaces, dashes and parentheses are stripped first, then an
+ * A phone number. Spaces, dashes and parentheses are stripped first, then an
  * optional leading + followed by LIMITS.phoneDigits digits is required. The normalised value is what gets stored.
  */
-export const phoneField = optionalField(
-  z
-    .string()
-    .trim()
-    .transform((value) => value.replace(/[\s\-()]/g, ''))
-    .pipe(
-      z
-        .string()
-        .regex(
-          new RegExp(`^\\+?\\d{${LIMITS.phoneDigits.min},${LIMITS.phoneDigits.max}}$`),
-          'Enter a valid phone number.',
-        ),
-    ),
-);
+const phoneNumber = z
+  .string('Please enter your phone number.')
+  .trim()
+  .transform((value) => value.replace(/[\s\-()]/g, ''))
+  .pipe(
+    z
+      .string()
+      .regex(
+        new RegExp(`^\\+?\\d{${LIMITS.phoneDigits.min},${LIMITS.phoneDigits.max}}$`),
+        'Enter a valid phone number.',
+      ),
+  );
+
+/** A phone number that may be left out: a store's contact number, a cart's quote. */
+export const phoneField = optionalField(phoneNumber);
+
+/** A person's own number, to sign up, to order or to change it: a blank one is refused. */
+export const requiredPhoneField = z.preprocess(blankToUndefined, phoneNumber);

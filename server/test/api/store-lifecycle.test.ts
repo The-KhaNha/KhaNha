@@ -448,7 +448,11 @@ describe('publish and unpublish', () => {
     const order = (await api()
       .post('/api/orders')
       .set(auth(customer))
-      .send({ storeId: branchId, items: [{ menuItemId: itemId, quantity: 1 }] })) as {
+      .send({
+        customerPhone: '9876543210',
+        storeId: branchId,
+        items: [{ menuItemId: itemId, quantity: 1 }],
+      })) as {
       status: number;
       body: { order: { id: string } };
     };
@@ -467,7 +471,11 @@ describe('publish and unpublish', () => {
     const refused = await api()
       .post('/api/orders')
       .set(auth(customer))
-      .send({ storeId: branchId, items: [{ menuItemId: itemId, quantity: 1 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId: branchId,
+        items: [{ menuItemId: itemId, quantity: 1 }],
+      });
     expectError(refused, 404, 'NOT_FOUND');
 
     for (const status of ['PREPARING', 'READY', 'COLLECTED'] as const) {

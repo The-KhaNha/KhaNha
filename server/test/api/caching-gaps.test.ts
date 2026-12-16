@@ -66,7 +66,11 @@ describe('menu cache invalidation on an insufficient-stock refusal', () => {
     const refused = await api()
       .post('/api/orders')
       .set('Authorization', `Bearer ${customer.token}`)
-      .send({ storeId, items: [{ menuItemId: muffin.id, quantity: 3 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: muffin.id, quantity: 3 }],
+      });
     expect(refused.status).toBe(400);
     expect(refused.body.error.code).toBe('INSUFFICIENT_STOCK');
 
