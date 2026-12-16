@@ -7,6 +7,8 @@ const admin = vi.hoisted(() => ({
   fetchSiteSettings: vi.fn(),
   updateSiteSettings: vi.fn(),
   fetchAdminBrands: vi.fn().mockResolvedValue([]),
+  fetchFeatureFlags: vi.fn().mockResolvedValue([]),
+  setFeatureFlag: vi.fn(),
   createBrand: vi.fn(),
   createOwnerInvite: vi.fn(),
   revokeOwnerInvite: vi.fn(),

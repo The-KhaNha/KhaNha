@@ -125,6 +125,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | PATCH  | `/admin/settings`                                     | user + ADMIN                             | body: [`updateSettingsSchema`](#patch-adminsettings)                         | 200 `{ settings: SiteSettingsDto }`                            |
 | GET    | `/stores/:storeId/audit`                              | user + `audit.store`                     | query: [`auditQuerySchema`](#get-storesstoreidaudit)                         | 200 `AuditPageDto`                                             |
 | GET    | `/admin/audit`                                        | user + ADMIN                             | query: [`auditQuerySchema`](#get-adminaudit)                                 | 200 `AuditPageDto`                                             |
+| GET    | `/admin/flags`                                        | user + ADMIN                             | none: [flags](#get-adminflags)                                               | 200 `{ flags: FeatureFlagDto[] }`                              |
 | PATCH  | `/admin/flags/:key`                                   | user + ADMIN                             | path: `key`; body: [`updateFlagSchema`](#patch-adminflagskey)                | 200 `{ flag: FeatureFlagDto }`                                 |
 | GET    | `/admin/brands`                                       | user + ADMIN                             | none                                                                         | 200 `{ brands: AdminBrandDto[] }`                              |
 | POST   | `/admin/brands`                                       | user + ADMIN                             | body: [`createBrandSchema`](#post-adminbrands)                               | 201 `{ brand: AdminBrandDto }`                                 |
@@ -1196,12 +1197,21 @@ Query (`server/src/schemas/admin.schema.ts`), every parameter optional:
 | 403    | `FORBIDDEN`        | caller is not `ADMIN`                                                                           |
 | 403    | `MFA_REQUIRED`     | `ADMIN` without an `aal2` token                                                                 |
 
+### GET /admin/flags
+
+Code: `requireAuth` → `requireAdmin` → `admin.controller.listFlags` → `flags.service.listFlags`. Every feature flag
+ordered by key, for the admin's Feature switches. `rules` is null when the stored rules do not parse (a hand edit): the
+flag is then off for everyone, whatever `enabled` says. Read from the database on every request,
+never from the `'feature_flags'` cache, so a flip made on another API instance shows. 200 `{ flags: FeatureFlagDto[] }`,
+`Cache-Control: no-store` (it names admins);
+403 `FORBIDDEN` for anyone but an ADMIN and `MFA_REQUIRED` without the second factor.
+
 ### PATCH /admin/flags/:key
 
 Code: `requireAuth` → `requireAdmin` → `writeLimiter` → `validate(updateFlagSchema)` → `admin.controller.updateFlag` →
 `flags.service.setFlag`. Flips one feature flag ([SCHEMA.md](SCHEMA.md#feature_flags)). A change writes one
 `audit_log` row (`feature_flag.changed`) naming the admin and the request id; a save of the same values writes none.
-There is no list endpoint and no screen until the flags page (P7.4); flags are created by migrations, never here.
+The admin's Feature switches send `{ enabled }` alone, so a flag keeps its `rules`. Flags are created by migrations, never here.
 
 Body (`server/src/schemas/admin.schema.ts`), every field optional but at least one required:
 
@@ -1526,15 +1536,16 @@ required and nothing is chosen.
 
 `FeatureFlagDto`
 
-| Field           | Type                                                        | Notes                                                                           |
-| --------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `key`           | string                                                      |                                                                                 |
-| `description`   | string                                                      |                                                                                 |
-| `enabled`       | boolean                                                     |                                                                                 |
-| `clientVisible` | boolean                                                     |                                                                                 |
-| `rules`         | `{ storeIds?: string[], roles?: Role[], percent?: number }` | as stored (a hand edit that does not parse is shown as is, and the flag is off) |
-| `updatedAt`     | string (ISO 8601)                                           |                                                                                 |
-| `updatedBy`     | string (uuid) \| null                                       | the admin who last changed it; null for a migration                             |
+| Field           | Type                                                                | Notes                                                                                                |
+| --------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `key`           | string                                                              |                                                                                                      |
+| `description`   | string                                                              |                                                                                                      |
+| `enabled`       | boolean                                                             |                                                                                                      |
+| `clientVisible` | boolean                                                             |                                                                                                      |
+| `rules`         | `{ storeIds?: string[], roles?: Role[], percent?: number } \| null` | null when the stored rules do not parse (a hand edit): the flag is then off, whatever `enabled` says |
+| `updatedAt`     | string (ISO 8601)                                                   |                                                                                                      |
+| `updatedBy`     | string (uuid) \| null                                               | the admin who last changed it; null for a migration                                                  |
+| `updatedByName` | string \| null                                                      | that admin's name; null when `updatedBy` is                                                          |
 
 ## Shared field rules
 

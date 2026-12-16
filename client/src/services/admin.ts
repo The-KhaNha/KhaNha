@@ -1,6 +1,7 @@
 import type {
   AdminBrand,
   BrandInvite,
+  FeatureFlag,
   SiteSettings,
   StagingTeam,
   StagingTeamAssignment,
@@ -18,6 +19,20 @@ export async function updateSiteSettings(changes: Partial<SiteSettings>): Promis
     body: changes,
   });
   return settings;
+}
+
+export async function fetchFeatureFlags(): Promise<FeatureFlag[]> {
+  const { flags } = await request<{ flags: FeatureFlag[] }>('/admin/flags');
+  return flags;
+}
+
+/** Sends the switch alone: who the flag is limited to stays as it is. */
+export async function setFeatureFlag(key: string, enabled: boolean): Promise<FeatureFlag> {
+  const { flag } = await request<{ flag: FeatureFlag }>(`/admin/flags/${encodeURIComponent(key)}`, {
+    method: 'PATCH',
+    body: { enabled },
+  });
+  return flag;
 }
 
 export async function fetchAdminBrands(): Promise<AdminBrand[]> {

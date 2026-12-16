@@ -21,6 +21,7 @@ adminRouter.use(requireAuth, requireAdmin);
 adminRouter.get('/settings', admin.getSettings);
 adminRouter.patch('/settings', writeLimiter, validate(updateSettingsSchema), admin.updateSettings);
 adminRouter.get('/audit', validate(auditQuerySchema, 'query'), admin.listAudit);
+adminRouter.get('/flags', admin.listFlags);
 adminRouter.patch('/flags/:key', writeLimiter, validate(updateFlagSchema), admin.updateFlag);
 // Restaurant onboarding (P7.4a): brands and their owner invites; accepting one is /api/me (PR 02).
 adminRouter.get('/brands', admin.listBrands);

@@ -335,34 +335,12 @@ green.
 
 ### PR 04 — Prep order: alike dishes together (P7-B.8)
 
-- [ ] Merged
+- [x] Merged ([#300](https://github.com/The-KhaNha/KhaNha/pull/300), 16 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (`stores.prep_group_minutes`); reuse-scout, expected EXTEND
-(`queueOrder`, `StaffOrderCard`).
-
-- Migration `<ts>_prep_group_minutes.sql`: the column (default 5, check 0–30), copied by
-  `create_store_from_template`, audited with the other store settings.
-- `server/src/domain/prepOrder.ts`: the roadmap's rule as a pure function over `PLACED` orders (id, `created_at`,
-  each line's `menu_item_id`, category and quantity) and the gap. It returns each order's place and, for a run of
-  neighbours sharing a dish or a category, the batch: `{ kind: 'ITEM' | 'CATEGORY', label, quantity }`.
-- `listStoreOrders` runs it per store and the staff order DTO gains `prep: { position, batch } | null` (null for
-  any other status, and for an order of an open pre-order run once PR 11 exists). The setting joins
-  `storeSettings.service.ts`, its schema and the Manage settings form.
-- Client: `queueOrder` sorts the New lane by `prep.position` when both orders have one, else by `createdAt` as
-  today; `StaffOrderCard` shows "Cook together · Fried rice × 2" on a batch's cards, lighter for a category batch.
-  Staff still move each order on its own.
-
-Tests: `prepOrder.safe.test.ts` with `fast-check` (the output is a permutation; at 0, or with every gap at least
-the setting, it is exactly FIFO; no order is placed behind one that arrived more than the gap after it), and
-example cases on generated items: same item beats same category beats FIFO, ties go to the older order, an item
-with no category matches on items only. `staffBoardRules.test.ts`; `storeSettingsRules.test.ts`; store isolation
-on the list.
-
-Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/CONFIGURATION.md`, `docs/COMPONENTS.md`.
-Intent: `--server minor --client minor`.
-
-**Done when** three orders placed within the gap (A, B, A) show as A, A, B with "A × 2"; the same three placed
-further apart stay FIFO; and a store with the setting at 0 sees no change.
+Orders placed within a store's `prep_group_minutes` (default 5, 0 = off) are lined up same dish, then same category, then
+oldest; the board follows that line and marks each batch "Cook together". "Others" counts as no category. PR 11 leaves
+an order of an open pre-order run out of the line (`prep: null`). See `docs/API.md` ("The prep order"),
+`docs/CONFIGURATION.md` and `docs/COMPONENTS.md`.
 
 ### PR 04b — Admin: feature switches (P1.7, P7.4)
 
