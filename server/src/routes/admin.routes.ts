@@ -1,12 +1,15 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import * as admin from '../controllers/admin.controller';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
+import { env } from '../utils/env';
+import { notFound } from '../utils/errors';
 import {
   auditQuerySchema,
   createBrandInviteSchema,
   createBrandSchema,
+  stagingTeamAssignSchema,
   updateFlagSchema,
   updateSettingsSchema,
 } from '../schemas/admin.schema';
@@ -29,3 +32,16 @@ adminRouter.post(
   admin.createOwnerInvite,
 );
 adminRouter.delete('/brands/:brandId/invites/:inviteId', writeLimiter, admin.revokeOwnerInvite);
+
+// Test tooling for staging (and local): put any account on any store's team with no invite, an admin included. In
+// production the routes do not exist, so the 404 says nothing about them.
+const notInProduction: RequestHandler = (_req, _res, next) =>
+  next(env.APP_ENV === 'production' ? notFound() : undefined);
+adminRouter.get('/staging/team', notInProduction, admin.listStagingTeam);
+adminRouter.put(
+  '/staging/team',
+  notInProduction,
+  writeLimiter,
+  validate(stagingTeamAssignSchema),
+  admin.assignStagingTeam,
+);

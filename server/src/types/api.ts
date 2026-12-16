@@ -275,6 +275,13 @@ export interface AdminBrandDto {
   invite: BrandInviteDto | null;
 }
 
+/** GET /api/admin/staging/team (staging only): who can be put on a team, and where. */
+export interface StagingTeamDto {
+  people: { id: string; name: string; email: string; role: Role }[];
+  /** Every store but brand templates, with its brand's name. */
+  stores: { id: string; name: string; brandName: string }[];
+}
+
 /** Site-wide limits edited on the admin dashboard (the site_settings row). */
 export interface SiteSettingsDto {
   customerOrderHistoryLimit: number;

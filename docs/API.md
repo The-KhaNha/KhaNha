@@ -130,6 +130,8 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | POST   | `/admin/brands`                                       | user + ADMIN                             | body: [`createBrandSchema`](#post-adminbrands)                               | 201 `{ brand: AdminBrandDto }`                                 |
 | POST   | `/admin/brands/:brandId/invites`                      | user + ADMIN                             | body: [`createBrandInviteSchema`](#post-adminbrandsbrandidinvites)           | 201 `{ invite: BrandInviteDto, token: string }`                |
 | DELETE | `/admin/brands/:brandId/invites/:inviteId`            | user + ADMIN                             | path: `brandId`, `inviteId`                                                  | 204, no body                                                   |
+| GET    | `/admin/staging/team` (not in production)             | user + ADMIN                             | none                                                                         | 200 `StagingTeamDto`                                           |
+| PUT    | `/admin/staging/team` (not in production)             | user + ADMIN                             | body: [`stagingTeamAssignSchema`](#staging-team-tool-not-in-production)      | 204, no body                                                   |
 | GET    | `/fake-gateway/:gatewayOrderId`                       | none; only while `PAYMENT_PROVIDER=fake` | path: `gatewayOrderId` (uuid)                                                | 200 HTML: the fake payment page                                |
 | POST   | `/fake-gateway/:gatewayOrderId/:outcome`              | none; only while `PAYMENT_PROVIDER=fake` | path: `outcome` is `pay`, `fail` or `pending`                                | 303 to the order's return URL                                  |
 
@@ -1287,6 +1289,24 @@ Code: `requireAuth` → `requireAdmin` → `writeLimiter` → `admin.controller.
 not exist, belongs to another brand or has an id that is not a UUID is 404, including one accepted between the read
 and the update. The controller logs `Owner invite revoked` with `brandId`, `inviteId` and `by` only when a row
 changed (a repeat writes no line).
+
+### Staging team tool (not in production)
+
+Code: `requireAuth` → `requireAdmin` → `notInProduction` (`admin.routes.ts`) → `admin.controller.listStagingTeam` /
+`assignStagingTeam` (PUT adds `writeLimiter` and `validate(stagingTeamAssignSchema)`) → `stagingTeam.service`. Test
+tooling: an admin puts any account, another admin or itself included, on any store's team at once, with no invite. When
+`APP_ENV=production` both routes answer 404 `NOT_FOUND` (after the admin check, so a non-admin still gets 403).
+
+`GET` answers `{ people: { id, name, email, role }[], stores: { id, name, brandName }[] }`: accounts admins first, then
+by name; stores by name, brand templates left out; each list capped at `STORE_LIST_MAX` (a `Staging team lists
+truncated` warning when it bites). `Cache-Control: no-store` (emails).
+
+`PUT` takes `{ userId: uuid, storeId: uuid, role: 'OWNER' | 'MANAGER' | 'STAFF' }`. `OWNER` revokes the brand's open
+owner invite, then sets the store's brand `owner_id`, replacing any owner (two writes: a failure leaves the owner as it
+was, and a repeat finishes it); `MANAGER`
+and `STAFF` add the `store_memberships` row or change its role (one row per account and store). Every write goes
+through the audit triggers with the admin as actor; no domain event. An unknown
+account or store (or a brand template) is 404. Answers 204; logs `Staging team assigned` with the ids, role and `by`.
 
 ### Fake gateway (non-production)
 

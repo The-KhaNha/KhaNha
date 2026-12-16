@@ -149,3 +149,11 @@ export type CreateBrandInput = z.infer<typeof createBrandSchema>;
 
 export const createBrandInviteSchema = createInviteSchema.pick({ email: true });
 export type CreateBrandInviteInput = z.infer<typeof createBrandInviteSchema>;
+
+/** PUT /api/admin/staging/team (staging only): make an account the store's brand owner, or a member of the store. */
+export const stagingTeamAssignSchema = z.object({
+  userId: z.uuid('userId must be an account id.'),
+  storeId: z.uuid('storeId must be a store id.'),
+  role: z.enum(['OWNER', 'MANAGER', 'STAFF'], 'role must be OWNER, MANAGER or STAFF.'),
+});
+export type StagingTeamAssignInput = z.infer<typeof stagingTeamAssignSchema>;
