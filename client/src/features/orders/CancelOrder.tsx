@@ -29,15 +29,15 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
     setError(null);
     try {
       const cancelled = await cancelOrder(order.id);
-      // Its items are back in stock: a saved menu may still show them sold out.
-      dropPersisted(`menu:${order.store.slug}`);
-      dropPersisted(`menu:${order.store.id}`);
       onCancelled(cancelled);
     } catch (err) {
       // A cancel whose answer was lost may have landed; asking again is safe (a repeat is a 200).
       setError(errorText(err));
       onRefused();
     } finally {
+      // Its items are back in stock (also when only the answer was lost): a saved menu may still show them sold out.
+      dropPersisted(`menu:${order.store.slug}`);
+      dropPersisted(`menu:${order.store.id}`);
       setBusy(false);
       setAsking(false);
     }

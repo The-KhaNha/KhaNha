@@ -1114,7 +1114,8 @@ place_order(
   p_actor jsonb default null,          -- { type, id, role }: who asked (the controller's RequestContext)
   p_request_id text default null,      -- the request's x-request-id
   p_modifiers_enabled boolean default false, -- the store's evaluated `modifiers` flag (P3.2)
-  p_promised_minutes integer default null   -- the wait the API promised this cart (domain/eta.ts); 1–600 sets estimated_ready_at, else the store fallback
+  p_promised_minutes integer default null,  -- the wait the API promised this cart (domain/eta.ts); 1–600 sets estimated_ready_at, else the store fallback
+  p_policy_snapshot jsonb default null      -- the cancellation terms now, stored on the order as it is placed; null (an API from before it) leaves none, so its customer cannot cancel
 ) returns uuid                -- the new order's id, or the id of the order this key already placed
 ```
 

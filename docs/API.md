@@ -522,7 +522,8 @@ with `status: "CANCELLED"`; the items go back in stock and `order.cancelled` is 
 - Only the owner: an `id` that is not a UUID, a missing order and someone else's order (its own store's staff included:
   they have the [board's cancel](#post-storesstoreidordersorderidstart-ready-cancel)) are all 404 `NOT_FOUND`.
 - 409 `NOT_CANCELLABLE` when the terms no longer allow it: the free minutes are over, the store has started the order
-  (also when it starts it while this request runs), or the store's policy allows no cancellation.
+  (unless its Custom policy still allows cancelling then), or the policy allows no cancellation. Always when the store
+  moves the order while this request runs.
 - 409 `NOT_CANCELLABLE` too for an order with an online payment (nothing refunds it until P5 PR 16) and for one placed
   before orders kept their terms.
 - A repeat is 200 with the order as it is, moves no stock and emits no event.

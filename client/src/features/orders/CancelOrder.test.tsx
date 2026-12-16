@@ -5,6 +5,8 @@ import { ApiError } from '../../services/api';
 
 const cancelOrder = vi.hoisted(() => vi.fn());
 vi.mock('../../services/orders', () => ({ cancelOrder }));
+const dropPersisted = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/useResource', () => ({ dropPersisted }));
 const { CancelOrder } = await import('./CancelOrder');
 
 const onCancelled = vi.fn();
@@ -72,6 +74,8 @@ describe('CancelOrder', () => {
     await open();
     await confirm();
     expect(screen.getByRole('alert')).toBeInTheDocument();
+    // It may have landed, so the saved menu may be wrong about stock.
+    expect(dropPersisted.mock.calls).toEqual([['menu:cafe'], ['menu:s1']]);
     rerender(view(null, 'CANCELLED'));
     expect(container).toBeEmptyDOMElement();
   });

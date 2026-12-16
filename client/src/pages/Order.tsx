@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { MessageSquareText } from 'lucide-react';
 import type { OrderStatus } from '../types/api';
+import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { ErrorState } from '../components/ErrorState';
 import { Price } from '../components/Price';
@@ -13,7 +14,12 @@ import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
 import { CancelOrder } from '../features/orders/CancelOrder';
 import { OrderHero } from '../features/orders/OrderHero';
-import { amountLabel, timelineEntries, timelineLabel } from '../features/orders/orderStatus';
+import {
+  amountLabel,
+  isTerminal,
+  timelineEntries,
+  timelineLabel,
+} from '../features/orders/orderStatus';
 import { OrderTimeline } from '../features/orders/OrderTimeline';
 import { PickupCard } from '../features/orders/PickupCard';
 import { pickupHeadline } from '../features/orders/pickupRules';
@@ -87,13 +93,23 @@ export function OrderPage() {
         reordering={reorderingId === order.id}
       />
 
-      {error && (
-        <p
-          role="status"
-          className="rounded-2xl bg-gold-50 px-4 py-2.5 text-center text-caption font-semibold text-gold-700 animate-fade-in"
-        >
-          Live updates paused — reconnecting…
-        </p>
+      {error && isTerminal(order.status) ? (
+        // A finished order is not polled, so nothing but this would read it again.
+        <div role="status" className="text-center text-caption text-muted">
+          We couldn&rsquo;t refresh this order.{' '}
+          <Button variant="ghost" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        error && (
+          <p
+            role="status"
+            className="rounded-2xl bg-gold-50 px-4 py-2.5 text-center text-caption font-semibold text-gold-700 animate-fade-in"
+          >
+            Live updates paused — reconnecting…
+          </p>
+        )
       )}
 
       <PickupCard order={order} />
