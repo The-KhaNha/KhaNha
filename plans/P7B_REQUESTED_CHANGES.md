@@ -303,36 +303,13 @@ case in `forms.spec.ts`.
 
 ### PR 03 — Required phone number (P7-B.2)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#295](https://github.com/The-KhaNha/KhaNha/pull/295), 16 December 2026)
 
-`/before-write`: reuse-scout, expected EXTEND (`phoneField` gains a required twin); schema-guard, expected REUSE.
-Skill: `/new-endpoint` for the one route.
-
-- Server: `requiredPhoneField` beside `phoneField` (`schemas/common.ts`), used by `registerSchema.phone` and by
-  `customerPhone` where an order is created (`createCheckoutSchema` and, while it lives, `createOrderSchema` on
-  `POST /api/orders`). `POST /api/checkout/quote` validates the same `orderFields` today and only prices a cart,
-  so the requirement sits on the two creating schemas, not on the shared fields. A store's `contactPhone` stays
-  optional. When the order is created and the profile has no number, the service saves this one to the profile
-  (never over an existing one), in the same request, audited.
-- `PATCH /api/me` (`requireAuth`, `writeLimiter`): `{ phone }`, required, so it changes a number and cannot clear
-  one. It writes `profiles` with the `x-actor` and `x-request-id` headers (CLAUDE.md §10).
-- Client: Register and Checkout mark Phone required (`validatePhone` gains the required case; the session and
-  checkout drafts are untouched); Profile gets "Change" beside the number, in a `Sheet`.
-- A staff or owner invite (`Join.tsx`) sends a new person to the same `/register`, so they are asked too
-  (decision 22). `server/scripts/seed.ts` gives every seeded account a number.
-- Accounts made before this PR: production has none. A staging account with no number is asked for it by
-  checkout's phone field at its next order, which is all the handling they get (the user, 15 December 2026).
-
-Tests: sign-up without a phone is 400 on `phone`; checkout without one is 400 `VALIDATION_ERROR` with
-`details.field = 'customerPhone'`, and a quote without one still answers; the first order saves the number and
-the second does not overwrite it; `PATCH /api/me` with a blank phone is 400, with another account's token changes
-only its own row; no phone in any log line (`logging.safe.test.ts`); the previous client build shows the server's
-sentence on its phone field. The lifecycle walk (CLAUDE.md §14) for an account that had no number.
-
-Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/COMPONENTS.md`. Intent: `--server minor --client minor`.
-
-**Done when** sign-up without a phone fails, a staging account with no number types it once at checkout and then
-orders normally, and the deployed client is not locked out.
+A phone number is required to sign up and to place an order, not to price a cart. `PATCH /api/me` changes it from a
+sheet on the profile, and a profile with none takes the number its next order is placed with, never over an existing
+one. Production had no accounts; a staging account without a number is asked at checkout. A phone change writes no audit
+row, so no number lands in an append-only table. See `docs/API.md` (`PATCH /me`), `docs/LOGGING.md` and
+`docs/COMPONENTS.md` (`PhoneSheet`).
 
 ### PR 03b — `profiles.phone` is `not null` (P7-B.2)
 

@@ -30,7 +30,7 @@ describe('visibleActionErrors', () => {
 describe('queueOrder', () => {
   const order = (id: string, status: Order['status'], createdAt: string) =>
     ({ id, status, createdAt }) as Order;
-  const ids = (orders: Order[]) => [...orders].sort(queueOrder).map((o) => o.id);
+  const ids = (orders: Order[]) => queueOrder(orders).map((o) => o.id);
 
   it('puts active orders first, oldest first, then finished ones, newest first', () => {
     expect(
@@ -45,7 +45,32 @@ describe('queueOrder', () => {
 
   it('treats equal times as a tie', () => {
     const t = '2026-01-01T08:00:00Z';
-    expect(queueOrder(order('a', 'PLACED', t), order('b', 'PLACED', t))).toBe(0);
+    expect(ids([order('a', 'PLACED', t), order('b', 'PLACED', t)])).toEqual(['a', 'b']);
+  });
+
+  const placed = (id: string, minute: number, position?: number) => ({
+    ...order(id, 'PLACED', `2026-01-01T10:0${minute}:00Z`),
+    prep: position === undefined ? undefined : { position, batch: null },
+  });
+
+  it("lines up placed orders by the kitchen's place, and by age when the API sends none", () => {
+    expect(ids([placed('a2', 2, 1), placed('b', 1, 2), placed('a1', 0, 0)])).toEqual([
+      'a1',
+      'a2',
+      'b',
+    ]);
+    expect(ids([placed('a2', 2), placed('b', 1), placed('a1', 0)])).toEqual(['a1', 'b', 'a2']);
+  });
+
+  // The phone's "All" list. Position for some pairs and age for others would run in a circle: a2 before b (position),
+  // b before cooking and cooking before a2 (age).
+  it('keeps a mixed list consistent: orders being prepared hold their slot, whatever order they arrive in', () => {
+    const cooking = order('cooking', 'PREPARING', '2026-01-01T10:01:30Z');
+    const list = [placed('a1', 0, 0), placed('b', 1, 2), cooking, placed('a2', 2, 1)];
+    const want = ['a1', 'a2', 'cooking', 'b'];
+    for (let turn = 0; turn < list.length; turn += 1)
+      expect(ids([...list.slice(turn), ...list.slice(0, turn)])).toEqual(want);
+    expect(ids([...list].reverse())).toEqual(want);
   });
 });
 

@@ -5,9 +5,12 @@ import {
   LISTED_STATUSES,
   exitsOf,
 } from '../domain/orderMachine';
+import { prepOrder } from '../domain/prepOrder';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
+import { OTHERS_CATEGORY } from '../schemas/menuItem.schema';
 import { type CreateOrderInput, type PickupInput, type QuoteInput } from '../schemas/order.schema';
+import type { OrderPrepDto } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
 import { ORDER_STATUSES, type OrderStatus } from '../types/enums';
@@ -363,22 +366,24 @@ export async function listOrders(
  * The kitchen board of `storeIds` (the caller was admitted to each): every active order, and the newest
  * store's `staff_order_list_limit` finished ones (FINISHED_STATUSES) as history. One limit over every status used to cut the
  * orders that had waited longest as soon as enough newer orders existed, collected ones included, with nothing on the
- * board to say so. Newest first, as before; the board sorts.
+ * board to say so. Newest first, as before; the board sorts, by each PLACED order's `prep` (P7-B.8).
  */
 export async function listStoreOrders(
   storeIds: string[],
   status?: OrderStatus,
-): Promise<OrderWithDetails[]> {
+): Promise<StoreOrder[]> {
   if (storeIds.length === 0 || (status && HIDDEN_STATUSES.includes(status))) return [];
   const active = async (statuses: OrderStatus[]) =>
-    (
-      await selectOrders()
-        .in('store_id', storeIds)
-        .in('status', statuses)
-        .order('created_at', { ascending: true })
-        .limit(ACTIVE_ORDERS_HARD_MAX)
-        .throwOnError()
-    ).data;
+    withPrep(
+      (
+        await selectOrders()
+          .in('store_id', storeIds)
+          .in('status', statuses)
+          .order('created_at', { ascending: true })
+          .limit(ACTIVE_ORDERS_HARD_MAX)
+          .throwOnError()
+      ).data,
+    );
   const finished = async (statuses: OrderStatus[]) =>
     // Each store keeps its own number of finished orders (its settings), so one query per store.
     // ponytail: N queries per poll for a caller at N stores; one windowed RPC if owners run many stores.
@@ -393,7 +398,7 @@ export async function listStoreOrders(
             .throwOnError(),
         ),
       )
-    ).flatMap(({ data }) => data);
+    ).flatMap(({ data }) => data.map((order) => ({ ...order, prep: null })));
 
   if (status)
     return ACTIVE_STATUSES.includes(status)
@@ -401,6 +406,33 @@ export async function listStoreOrders(
       : (await finished([status])).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const [open, done] = await Promise.all([active(ACTIVE_STATUSES), finished(FINISHED_STATUSES)]);
   return [...open, ...done].sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+type StoreOrder = OrderWithDetails & { prep: OrderPrepDto | null };
+
+/** Each PLACED order's place in its own store's line, by that store's `prep_group_minutes`; null for the others. */
+async function withPrep(orders: OrderWithDetails[]): Promise<StoreOrder[]> {
+  const placed = orders.filter((order) => order.status === 'PLACED');
+  const places = new Map<string, OrderPrepDto>();
+  for (const storeId of new Set(placed.map((order) => order.store_id))) {
+    const queue = placed.filter((order) => order.store_id === storeId);
+    const lined = prepOrder(
+      queue.map((order) => ({
+        id: order.id,
+        createdAt: order.created_at,
+        lines: order.order_items.map((line) => ({
+          menuItemId: line.menu_item_id,
+          name: line.name,
+          // "Others" is where items with no category go: two of them have nothing in common to cook together.
+          category: line.category === OTHERS_CATEGORY ? null : line.category,
+          quantity: line.quantity,
+        })),
+      })),
+      (await getStoreSettings(storeId)).prep_group_minutes,
+    );
+    for (const [id, prep] of lined) places.set(id, prep);
+  }
+  return orders.map((order) => ({ ...order, prep: places.get(order.id) ?? null }));
 }
 
 /**

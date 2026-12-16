@@ -43,19 +43,20 @@ menus). Bounds are the check constraints, `STORE_SETTING_BOUNDS` and `updateStor
 `test/api/store-settings.test.ts`. A new store takes the defaults; the migration copied each existing store's
 `staff_order_list_limit` from the site setting once; P2 PR 16 then dropped the site-setting column.
 
-| Key (API)                     | Column                            | Default | Bounds  | Read by                                                                                                   |
-| ----------------------------- | --------------------------------- | ------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| `maxQuantityPerItem`          | `max_quantity_per_item`           | 10      | 1–50    | `createOrder` (a line's merged quantity), `MenuResponse.rules`, the cart                                  |
-| `lowStockThreshold`           | `low_stock_threshold`             | 5       | 0–50    | `MenuResponse.rules` (the "only N left" pill)                                                             |
-| `staffOrderListLimit`         | `staff_order_list_limit`          | 100     | 1–500   | the store's board: finished orders kept (active ones always show)                                         |
-| `lastOrderMinutesBeforeClose` | `last_order_minutes_before_close` | 0       | 0–240   | stored only; enforced by P2 PR 06                                                                         |
-| `staffCanEditStock`           | `staff_can_edit_stock`            | true    | boolean | `requireStore('stock.update')`: whether STAFF may change stock                                            |
-| `etaBaseMinutes`              | `eta_base_minutes`                | 15      | 1–120   | `domain/eta.ts` (an empty queue and one item); seeded from `prep_time_max_minutes`                        |
-| `etaExtraItemMinutes`         | `eta_extra_item_minutes`          | 1       | 0–10    | `domain/eta.ts` (each unit after the first)                                                               |
-| `etaParallelOrders`           | `eta_parallel_orders`             | 2       | 1–20    | `domain/eta.ts` (orders made at once)                                                                     |
-| `etaQueueMinutes`             | `eta_queue_minutes`               | 3       | 0–20    | `domain/eta.ts` (each batch of orders ahead)                                                              |
-| `etaBufferMinutes`            | `eta_buffer_minutes`              | 3       | 0–30    | `domain/eta.ts` (added to make the promise)                                                               |
-| `etaMaxMinutes`               | `eta_max_minutes`                 | 90      | 10–240  | `domain/eta.ts` (the cap); never below `etaBaseMinutes` (`stores_eta_max_not_below_base`; 400 on the API) |
+| Key (API)                     | Column                            | Default | Bounds  | Read by                                                                                                          |
+| ----------------------------- | --------------------------------- | ------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| `maxQuantityPerItem`          | `max_quantity_per_item`           | 10      | 1–50    | `createOrder` (a line's merged quantity), `MenuResponse.rules`, the cart                                         |
+| `lowStockThreshold`           | `low_stock_threshold`             | 5       | 0–50    | `MenuResponse.rules` (the "only N left" pill)                                                                    |
+| `staffOrderListLimit`         | `staff_order_list_limit`          | 100     | 1–500   | the store's board: finished orders kept (active ones always show)                                                |
+| `lastOrderMinutesBeforeClose` | `last_order_minutes_before_close` | 0       | 0–240   | stored only; enforced by P2 PR 06                                                                                |
+| `staffCanEditStock`           | `staff_can_edit_stock`            | true    | boolean | `requireStore('stock.update')`: whether STAFF may change stock                                                   |
+| `etaBaseMinutes`              | `eta_base_minutes`                | 15      | 1–120   | `domain/eta.ts` (an empty queue and one item); seeded from `prep_time_max_minutes`                               |
+| `etaExtraItemMinutes`         | `eta_extra_item_minutes`          | 1       | 0–10    | `domain/eta.ts` (each unit after the first)                                                                      |
+| `etaParallelOrders`           | `eta_parallel_orders`             | 2       | 1–20    | `domain/eta.ts` (orders made at once)                                                                            |
+| `etaQueueMinutes`             | `eta_queue_minutes`               | 3       | 0–20    | `domain/eta.ts` (each batch of orders ahead)                                                                     |
+| `etaBufferMinutes`            | `eta_buffer_minutes`              | 3       | 0–30    | `domain/eta.ts` (added to make the promise)                                                                      |
+| `etaMaxMinutes`               | `eta_max_minutes`                 | 90      | 10–240  | `domain/eta.ts` (the cap); never below `etaBaseMinutes` (`stores_eta_max_not_below_base`; 400 on the API)        |
+| `prepGroupMinutes`            | `prep_group_minutes`              | 5       | 0–30    | `domain/prepOrder.ts`: orders placed within it are lined up alike dishes together on the board; 0 = oldest first |
 
 `stores.token_prefix` (P6.2) was the letters before a store's pickup tokens (`A-017`). Since 4 December 2026 tokens are random three-digit numbers and the column is unused ([SCHEMA.md](SCHEMA.md#stores)).
 
