@@ -357,22 +357,22 @@ confirm sheet shows. See `docs/API.md` ("GET /admin/flags"), `docs/COMPONENTS.md
 `/before-write`: schema-guard, expected REUSE (one setting's value). It decides what a customer gets back, so it
 is a money PR.
 
-- Migration `<ts>_no_cancellation_fee.sql`: `max_cancellation_fee_percent` becomes 0, as the column default too;
-  each store whose active policy is STANDARD gets a new version with the new rules, through
-  `set_cancellation_policy`, so the change is versioned, audited and announced. An order already placed keeps the
-  snapshot it was placed under.
-- `domain/cancellation.ts`: STANDARD becomes "free until the store accepts, or for 2 minutes after paying,
+- Migration `<ts>_no_cancellation_fee.sql`: `max_cancellation_fee_percent` becomes 0, as the column default too.
+- Added by the user, 16 December 2026: the free time is 1 minute, not 2, and an admin sets it (`standard_cancel_minutes`,
+  1–60, in Site settings). Every store on STANDARD follows it at once, so no saved version is rewritten; an order
+  already placed keeps the snapshot it was placed under.
+- `domain/cancellation.ts`: STANDARD becomes "free until the store accepts, or for the set minutes after paying,
   whichever is later; then not offered" (today its second rule is a 50% refund). FLEXIBLE and STRICT already
   refund all or refuse. A CUSTOM rule that refunds less than 100% fails `validateRules` while the maximum fee is 0.
 - The admin settings form keeps the field and says why it is 0 (rule 4(8); a lawyer's yes comes first).
 
 Tests: a property test over every template and every valid CUSTOM policy: `evaluateCancellation` for a customer
-either refuses or refunds 100%; `cancellation-policy.test.ts` for the migration (a STANDARD store gets one new
-version, a FLEXIBLE one none; an old order's snapshot is unchanged).
+either refuses or refunds 100%; `cancellation-policy.test.ts`: a changed setting shows on
+the next read of a STANDARD store and not of a FLEXIBLE one.
 
 Docs: `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`; the P5 plan's PR 16 and 17 gain a line (the fee's ledger
 posting stays, dormant; the editor hides the refund percentage while the maximum fee is 0). Intent:
-`--server minor`.
+`--server minor --client minor`.
 
 **Done when** the setting is 0 and the property test finds no customer cancellation that refunds less than 100%.
 
@@ -1095,7 +1095,7 @@ written for, put to the user the same day and left as they are; a different answ
 | D2  | P7-B and P5                                     | **answered:** side by side; a PR here waits only for the P5 PR it names                                                                                                                                                                                                                                                                                                                                      | 11, 12, 14b, 26                                              |
 | D3  | Existing accounts with no phone                 | **answered:** production has none; staging's are asked at checkout; the column becomes `not null`                                                                                                                                                                                                                                                                                                            | 03, 03b                                                      |
 | D4  | Verifying a phone number                        | **answered:** shape only now, a linked chat verifies; an SMS code is planned for later (roadmap 22)                                                                                                                                                                                                                                                                                                          | 03, 20, [Later](#later-a-one-time-code-by-sms-as-an-outline) |
-| D5  | The STANDARD policy without a fee               | **answered:** free until acceptance or 2 minutes after paying, then not offered                                                                                                                                                                                                                                                                                                                              | 05                                                           |
+| D5  | The STANDARD policy without a fee               | **answered:** free until acceptance or 1 minute after paying (an admin sets it), then not offered                                                                                                                                                                                                                                                                                                            | 05                                                           |
 | D6  | Who decides a complaint at a store              | **answered:** MANAGER and OWNER                                                                                                                                                                                                                                                                                                                                                                              | 07, 08                                                       |
 | D7  | A photo with a complaint                        | **answered:** yes, through a private media path built now                                                                                                                                                                                                                                                                                                                                                    | 07b, 08                                                      |
 | D8  | A pre-order while the store is closed or paused | **answered:** allowed; the window is the rule                                                                                                                                                                                                                                                                                                                                                                | 11                                                           |

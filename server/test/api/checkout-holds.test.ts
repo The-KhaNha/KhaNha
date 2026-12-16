@@ -6,7 +6,7 @@ import { LIMITS } from '../../src/schemas/limits';
 import { rupeesToPaise } from '../../src/utils/money';
 import type { Json } from '../../src/types/database';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { localExec, localSql, waitForLock, type TestUser } from '../setup/helpers';
+import { localExec, localSql, type TestUser } from '../setup/helpers';
 import { customer1, menuItem, placeOrder, storeId, useOrdersFixture } from '../setup/orders';
 
 // P5 PR 05, the holds in SQL (create_checkout, abandon_checkout, expire_holds), at the RPC: no route calls them yet.
@@ -71,6 +71,21 @@ afterEach(async () => {
     await setStock('Blueberry Muffin', null);
   }
 });
+
+/**
+ * Waits until a background `do` block holds advisory lock `key`. The block takes it only after its real lock, so a
+ * granted advisory lock proves the real one is held (a running statement alone may not have got that far).
+ */
+function waitForLock(key: number, what: string): void {
+  const deadline = performance.now() + 20_000;
+  while (
+    localSql<{ n: number }>(
+      `select count(*)::int as n from pg_locks where locktype = 'advisory' and objid = ${key} and granted`,
+    )[0]!.n === 0
+  ) {
+    if (performance.now() > deadline) throw new Error(`${what} never took its lock`);
+  }
+}
 
 /** Awaits a background `do` block even when an assertion failed first, so it cannot leak into the next test. */
 const settle = (p: Promise<unknown>) => p.then(undefined, () => undefined);

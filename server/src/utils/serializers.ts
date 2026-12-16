@@ -219,6 +219,7 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     staffBoardPollMs: settings.staff_board_poll_ms,
     clientErrorSamplePercent: settings.client_error_sample_percent,
     maxCancellationFeePercent: settings.max_cancellation_fee_percent,
+    standardCancelMinutes: settings.standard_cancel_minutes,
     holdTtlSeconds: settings.hold_ttl_seconds,
     minClientVersion: settings.min_client_version,
     updatedAt: settings.updated_at,

@@ -45,7 +45,7 @@ describe('the templates (plans/ROADMAP.md P5.8)', () => {
     '%s after %s min: FLEXIBLE %s, STANDARD %s, STRICT %s',
     (stage, minutes, ...want) => {
       const got = (['FLEXIBLE', 'STANDARD', 'STRICT'] as const).map((t) =>
-        outcome(templateRules(t), stage, minutes),
+        outcome(templateRules(t, 2), stage, minutes),
       );
       expect(got).toEqual(want);
     },
@@ -54,7 +54,7 @@ describe('the templates (plans/ROADMAP.md P5.8)', () => {
   it('every template passes the guardrails at every maximum', () => {
     for (const max of [0, 30, 50, 100])
       for (const t of ['FLEXIBLE', 'STANDARD', 'STRICT'] as const)
-        expect(validateRules(templateRules(t), max), `${t} at ${max}`).toEqual([]);
+        expect(validateRules(templateRules(t, 2), max), `${t} at ${max}`).toEqual([]);
   });
 });
 
@@ -67,7 +67,7 @@ describe('summarise', () => {
     ],
     ['STRICT', 'No cancellation once your order is placed.'],
   ] as const)('%s', (template, sentence) => {
-    expect(summarise(templateRules(template))).toBe(sentence);
+    expect(summarise(templateRules(template, 2))).toBe(sentence);
   });
 
   it('a custom policy reads both stages', () => {
@@ -157,7 +157,7 @@ describe('validateRules', () => {
   });
 
   it('refuses a policy that charges before acceptance or lets READY be cancelled', () => {
-    const rules = templateRules('FLEXIBLE').map((r) =>
+    const rules = templateRules('FLEXIBLE', 2).map((r) =>
       r.stage === 'AWAITING_ACCEPTANCE'
         ? { ...r, refundPercent: 50 }
         : r.stage === 'READY'
@@ -171,7 +171,7 @@ describe('validateRules', () => {
 });
 
 describe('evaluateCancellation', () => {
-  const strict = templateRules('STRICT');
+  const strict = templateRules('STRICT', 2);
 
   it.each(RESTAURANT_FAULT_REASONS)('the restaurant at fault (%s) refunds 100%%', (reason) => {
     expect(
@@ -261,12 +261,25 @@ describe('evaluateCancellation', () => {
 
 describe('effectivePolicy', () => {
   it('a store with no policy gets STANDARD as version 0', () => {
-    expect(effectivePolicy(null, 50)).toEqual({
+    expect(effectivePolicy(null, 50, 2)).toEqual({
       version: 0,
       template: 'STANDARD',
-      rules: templateRules('STANDARD'),
-      summary: summarise(templateRules('STANDARD')),
+      rules: templateRules('STANDARD', 2),
+      summary: summarise(templateRules('STANDARD', 2)),
     });
+  });
+
+  it('a template means its rules of today, whatever its saved row holds; CUSTOM means what was saved', () => {
+    const rules = customRules([
+      { stage: 'PLACED', customerMayCancel: true, refundPercent: 100 },
+      { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+    ]);
+    const standard = effectivePolicy({ version: 4, template: 'STANDARD', rules }, 0, 1);
+    expect(standard).toMatchObject({ version: 4, rules: templateRules('STANDARD', 1) });
+    expect(standard.summary).toBe(
+      'Before preparing starts: a full refund within 1 minute of paying, then no cancellation.',
+    );
+    expect(effectivePolicy({ version: 4, template: 'CUSTOM', rules }, 0, 1).rules).toEqual(rules);
   });
 
   it('a lowered maximum raises a saved policy and its sentence together', () => {
@@ -278,7 +291,7 @@ describe('effectivePolicy', () => {
         { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
       ]),
     };
-    const shown = effectivePolicy(saved, 20);
+    const shown = effectivePolicy(saved, 20, 2);
     expect(shown.version).toBe(3);
     expect(shown.summary).toContain('80% back');
     expect(outcome(shown.rules, 'PLACED', 10, 20)).toBe(80);
@@ -376,7 +389,7 @@ describe('properties', () => {
   it('with a maximum fee of 0, a customer’s cancellation is refused or refunds everything', () => {
     const template = fc
       .constantFrom('FLEXIBLE' as const, 'STANDARD' as const, 'STRICT' as const)
-      .map((t) => templateRules(t));
+      .map((t) => templateRules(t, 2));
     const valid = fc.oneof(
       template,
       policyArb(fc.constant(0)).map(({ rules }) => rules),

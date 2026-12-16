@@ -131,7 +131,8 @@ export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
 /**
  * POST /api/checkout (P5.3): an order's fields, with the idempotency key required (a checkout is retried, and a retry
- * must find its own payment) and the cancellation policy version the customer was shown and agreed to.
+ * must find its own payment) and the cancellation policy version the customer was shown and agreed to. The summary they
+ * read is optional: a site setting can change a policy's terms without a new version, and only the text shows that.
  */
 export const createCheckoutSchema = orderFields
   .extend({
@@ -141,6 +142,7 @@ export const createCheckoutSchema = orderFields
       .number('policyVersion is required.')
       .int('policyVersion must be a whole number.')
       .min(0, 'policyVersion must not be negative.'),
+    policySummary: z.string('policySummary must be text.').max(1000).optional(),
   })
   .transform(mergeLines);
 

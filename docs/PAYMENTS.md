@@ -160,19 +160,24 @@ Code: `server/src/domain/cancellation.ts` (pure: the templates, the guardrails, 
 whether the customer may cancel, the refund in whole percent, and optionally `withinMinutesOfPayment`. For the
 order's stage, the first rule that matches wins; a stage ends with a rule without a window, which always matches.
 
-| Template | Before acceptance | Placed                     | Preparing   | Ready      |
-| -------- | ----------------- | -------------------------- | ----------- | ---------- |
-| Flexible | 100%              | 100%                       | no          | no         |
-| Standard | 100%              | 100% within 2 min, then no | no          | no         |
-| Strict   | 100%              | no                         | no          | no         |
-| Custom   | 100% (fixed)      | the store's rules          | the store's | no (fixed) |
+| Template | Before acceptance | Placed                    | Preparing   | Ready      |
+| -------- | ----------------- | ------------------------- | ----------- | ---------- |
+| Flexible | 100%              | 100%                      | no          | no         |
+| Standard | 100%              | 100% for 1 min\*, then no | no          | no         |
+| Strict   | 100%              | no                        | no          | no         |
+| Custom   | 100% (fixed)      | the store's rules         | the store's | no (fixed) |
 
 **No fees** (P7-B.7). A store may charge for a cancellation only if it pays the same when it cancels (Consumer
 Protection (E-Commerce) Rules 2020, rule 4(8)). So no template keeps a fee, and the site's maximum is 0 until a lawyer
 agrees to another number: a customer's cancellation is refused or refunds everything. The fee's ledger lines above
-stay, unused. `20261216150641_no_cancellation_fee.sql` gave each store on Standard a new version with these rules. An order placed
-before keeps its snapshot, its refund raised to the maximum of the day like any other. So is a saved Custom policy that keeps a fee: every
-cancellation it allows refunds everything until the store saves another.
+stay, unused. A saved Custom policy that keeps a fee refunds everything for every cancellation it allows, until the store
+saves another.
+
+\* **Standard's free time** is the site setting `standard_cancel_minutes` (1 to 60, default 1;
+[CONFIGURATION.md](CONFIGURATION.md)), edited in the admin's Site settings. A named template's rules are worked out on
+every read, never taken from the store's saved row, so a change reaches every store on Standard at once. An order
+already placed keeps the minutes in its snapshot. The policy's `version` does not change with the setting, so a checkout
+also sends the summary the customer read (`policySummary`), and a different one today is 409 `POLICY_CHANGED`.
 
 **Guardrails** no policy can override. `validateRules` checks a policy when it is saved (a 400 naming each problem);
 `evaluateCancellation` enforces only the first four below on every evaluation, so a bad snapshot still cannot refund
@@ -193,7 +198,7 @@ evaluator takes the first matching rule and does not recheck it, so a malformed 
 
 **The sentence.** `summarise(rules)` writes what the customer reads at checkout, from the rules; a store never types
 it. Flexible: "Before preparing starts: a full refund. No cancellation once preparing starts." Standard: "Before
-preparing starts: a full refund within 2 minutes of paying, then no cancellation."
+preparing starts: a full refund within 1 minute of paying, then no cancellation."
 Strict: "No cancellation once your order is placed."
 
 **Versions.** `set_cancellation_policy` writes the next version and retires the last in one transaction under the

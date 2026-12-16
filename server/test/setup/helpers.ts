@@ -194,21 +194,6 @@ export function localExec(sql: string): void {
   });
 }
 
-/**
- * Waits until a background `do` block holds advisory lock `key`. The block takes it only after its real lock, so a
- * granted advisory lock proves the real one is held (a running statement alone may not have got that far).
- */
-export function waitForLock(key: number, what: string): void {
-  const deadline = performance.now() + 20_000;
-  while (
-    localSql<{ n: number }>(
-      `select count(*)::int as n from pg_locks where locktype = 'advisory' and objid = ${key} and granted`,
-    )[0]!.n === 0
-  ) {
-    if (performance.now() > deadline) throw new Error(`${what} never took its lock`);
-  }
-}
-
 /** Deletes an account created through `POST /api/auth/register` (not `createTestUser`), by email. */
 export async function deleteAccountByEmail(email: string): Promise<void> {
   const { data: profile } = await supabaseAdmin

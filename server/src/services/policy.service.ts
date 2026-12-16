@@ -16,12 +16,10 @@ import { supabaseAdmin } from '../utils/supabase';
 import { getSettings } from './settings.service';
 import { getStore, invalidateStore } from './store.service';
 
-const maxFeePercent = async (): Promise<number> =>
-  (await getSettings()).max_cancellation_fee_percent;
-
 /** The policy a store's customers are shown (domain/cancellation.ts effectivePolicy). */
 export async function storePolicy(store: StoreWithBrand): Promise<PolicySnapshot> {
   const active = store.policies.find((p) => p.is_active);
+  const settings = await getSettings();
   return effectivePolicy(
     // Written only by set_cancellation_policy, from rules this API validated; the table checks the template.
     active
@@ -31,7 +29,8 @@ export async function storePolicy(store: StoreWithBrand): Promise<PolicySnapshot
           rules: active.rules as PolicyRule[],
         }
       : null,
-    await maxFeePercent(),
+    settings.max_cancellation_fee_percent,
+    settings.standard_cancel_minutes,
   );
 }
 
@@ -44,9 +43,18 @@ export async function setCancellationPolicy(
   input: SetCancellationPolicyInput,
   ctx: RequestContext,
 ): Promise<PolicySnapshot> {
-  const max = await maxFeePercent();
+  // A template on the same template is no change, though the site's free minutes may have moved since it was saved.
+  const current = await getStore(storeId);
+  const active = current.policies.find((p) => p.is_active);
+  if (input.template !== 'CUSTOM' && active?.template === input.template)
+    return storePolicy(current);
+
+  const { max_cancellation_fee_percent: max, standard_cancel_minutes: standardMinutes } =
+    await getSettings();
   const rules =
-    input.template === 'CUSTOM' ? customRules(input.rules) : templateRules(input.template);
+    input.template === 'CUSTOM'
+      ? customRules(input.rules)
+      : templateRules(input.template, standardMinutes);
   const problems = validateRules(rules, max);
   if (problems.length > 0)
     throw validationError(

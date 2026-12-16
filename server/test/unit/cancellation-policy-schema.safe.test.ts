@@ -58,7 +58,7 @@ describe('setCancellationPolicySchema bounds', () => {
 
 describe('evaluateCancellation window edges', () => {
   const paidAt = new Date('2026-12-01T10:00:00Z');
-  const rules = templateRules('STANDARD');
+  const rules = templateRules('STANDARD', 2);
   const run = (seconds: number) =>
     evaluateCancellation(
       { rules },

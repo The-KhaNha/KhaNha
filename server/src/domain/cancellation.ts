@@ -51,10 +51,7 @@ export const RESTAURANT_FAULT_REASONS = [
 ] as const;
 export type RestaurantFaultReason = (typeof RESTAURANT_FAULT_REASONS)[number];
 
-/**
- * The policy a store with no row has, as version 0 (decision D15). Checkout checks consent by version alone: once
- * customers pay through it, a change to this template's rules must also change that number.
- */
+/** The policy a store with no row has, as version 0 (decision D15). */
 const DEFAULT_TEMPLATE: Exclude<PolicyTemplate, 'CUSTOM'> = 'STANDARD';
 
 const MINUTE_MS = 60 * 1000;
@@ -86,12 +83,18 @@ function applyMaximum(rules: PolicyRule[], maxFeePercent: number): PolicyRule[] 
   );
 }
 
-/** A template's rules. None keeps a fee: each refunds everything or is refused (P7-B.7). */
-export function templateRules(template: Exclude<PolicyTemplate, 'CUSTOM'>): PolicyRule[] {
+/**
+ * A template's rules. None keeps a fee: each refunds everything or is refused (P7-B.7). STANDARD is free for the
+ * site's `standard_cancel_minutes` after paying.
+ */
+export function templateRules(
+  template: Exclude<PolicyTemplate, 'CUSTOM'>,
+  standardMinutes: number,
+): PolicyRule[] {
   const editable: Record<typeof template, PolicyRule[]> = {
     FLEXIBLE: [free('PLACED'), forbidden('PREPARING')],
     STANDARD: [
-      { ...free('PLACED'), withinMinutesOfPayment: 2 },
+      { ...free('PLACED'), withinMinutesOfPayment: standardMinutes },
       forbidden('PLACED'),
       forbidden('PREPARING'),
     ],
@@ -212,19 +215,20 @@ export function summarise(rules: PolicyRule[]): string {
 /**
  * The policy a customer is shown: the store's active version, or the default as version 0, under the site's maximum
  * of the day. A maximum lowered after a version was saved raises its refunds here and in `evaluateCancellation`
- * alike, so the sentence and the refund never disagree.
+ * alike, so the sentence and the refund never disagree. Only a CUSTOM policy's saved rules are read: a template
+ * means its rules of today, so the site's free minutes reach every store on STANDARD at once.
  */
 export function effectivePolicy(
   stored: Pick<PolicySnapshot, 'version' | 'template' | 'rules'> | null,
   maxFeePercent: number,
+  standardMinutes: number,
 ): PolicySnapshot {
-  const base = stored ?? {
-    version: 0,
-    template: DEFAULT_TEMPLATE,
-    rules: templateRules(DEFAULT_TEMPLATE),
-  };
-  const rules = applyMaximum(base.rules, maxFeePercent);
-  return { version: base.version, template: base.template, rules, summary: summarise(rules) };
+  const { version, template } = stored ?? { version: 0, template: DEFAULT_TEMPLATE };
+  const rules =
+    stored?.template === 'CUSTOM'
+      ? applyMaximum(stored.rules, maxFeePercent)
+      : templateRules(template as Exclude<PolicyTemplate, 'CUSTOM'>, standardMinutes);
+  return { version, template, rules, summary: summarise(rules) };
 }
 
 /** What `evaluateCancellation` knows of the order. */

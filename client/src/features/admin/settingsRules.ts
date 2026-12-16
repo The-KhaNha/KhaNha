@@ -72,6 +72,13 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 0,
     max: 100,
   },
+  standardCancelMinutes: {
+    kind: 'integer',
+    label: 'Free cancellation (minutes)',
+    hint: 'How long after paying a customer may still cancel for a full refund, at every store on the Standard policy. Orders already placed keep the time they had. Applies once customers can cancel in the app',
+    min: 1,
+    max: 60,
+  },
   holdTtlSeconds: {
     kind: 'integer',
     label: 'Checkout hold (s)',

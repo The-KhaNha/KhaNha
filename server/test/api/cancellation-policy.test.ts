@@ -1,17 +1,8 @@
 // Local only: a store's cancellation policy (P5 PR 04): the route, versions, the store and menu payloads and their
 // cache, the audit row and the event, immutability, the site maximum, and the copy a new branch starts with.
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  customRules,
-  summarise,
-  templateRules,
-  type PolicyRule,
-} from '../../src/domain/cancellation';
+import { customRules, summarise, templateRules } from '../../src/domain/cancellation';
 import type { CancellationPolicyDto, StoreDto } from '../../src/types/api';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -25,7 +16,6 @@ import {
   localExec,
   testAuthMatrix,
   testStoreIsolation,
-  waitForLock,
   type TestUser,
 } from '../setup/helpers';
 
@@ -154,7 +144,7 @@ describe('PUT /api/stores/:storeId/cancellation-policy', () => {
   it('a store with no policy shows STANDARD as version 0, on the store and the menu', async () => {
     const policy = await shown();
     expect(policy).toMatchObject({ version: 0, template: 'STANDARD' });
-    expect(policy.rules).toEqual(templateRules('STANDARD'));
+    expect(policy.rules).toEqual(templateRules('STANDARD', 1));
     expect(await shown('/menu')).toEqual(policy);
   });
 
@@ -380,113 +370,53 @@ describe('a new branch', () => {
   });
 });
 
-describe('no cancellation fees (P7-B PR 05)', () => {
-  const migration = readFileSync(
-    join(__dirname, '../../supabase/migrations/20261216150641_no_cancellation_fee.sql'),
-    'utf8',
-  );
-  // localExec takes one statement at a time; the column's default needs no second run.
-  const migrate = () => {
-    localExec(/^update public\.site_settings .*;$/m.exec(migration)![0]);
-    localExec(migration.slice(migration.indexOf('do $$')));
-  };
-  /** Saves a policy as it was before the fee went, straight through the writer. */
-  const saveOld = async (id: string, template: string, rules: PolicyRule[]) => {
+describe('the site settings behind the Standard policy', () => {
+  const setMinutes = (minutes: number) =>
+    api()
+      .patch('/api/admin/settings')
+      .set(as(admin))
+      .send({ standardCancelMinutes: minutes })
+      .expect(200);
+
+  it('changing the free minutes shows on the next store and menu read, whatever the saved version holds', async () => {
+    // Saved before the 50% went: straight through the writer, as an old API would have.
+    const rules = customRules([
+      { stage: 'PLACED', withinMinutesOfPayment: 2, customerMayCancel: true, refundPercent: 100 },
+      { stage: 'PLACED', customerMayCancel: true, refundPercent: 50 },
+      { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+    ]);
     await supabaseAdmin
       .rpc('set_cancellation_policy', {
-        p_store_id: id,
-        p_template: template,
+        p_store_id: storeId,
+        p_template: 'STANDARD',
         p_rules: rules,
         p_summary: summarise(rules),
       })
       .throwOnError();
-  };
-  const oldStandard = customRules([
-    { stage: 'PLACED', withinMinutesOfPayment: 2, customerMayCancel: true, refundPercent: 100 },
-    { stage: 'PLACED', customerMayCancel: true, refundPercent: 50 },
-    { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
-  ]);
-
-  it('gives a STANDARD store one new version with the new rules, once, and leaves a FLEXIBLE one alone', async () => {
-    const { data: other } = await supabaseAdmin
-      .from('stores')
-      .insert({
-        name: 'Flexible store',
-        slug: `policy-flex-${tag}`,
-        brand_id: brandId,
-        tagline: 'Test',
-        description: 'A FLEXIBLE store for cancellation-policy.test.ts',
-      })
-      .select('id')
-      .single()
-      .throwOnError();
-    storeIds.push(other.id);
-    await saveOld(storeId, 'STANDARD', oldStandard);
-    await saveOld(other.id, 'FLEXIBLE', templateRules('FLEXIBLE'));
-    const [before, announced] = [await versions(), await events()];
-
-    migrate();
-    migrate(); // a second run finds nothing to change
-
-    expect(await versions()).toHaveLength(before.length + 1);
-    expect(await events()).toHaveLength(announced.length + 1);
-    expect(await versions(other.id)).toHaveLength(1);
-    const { data: rows } = await supabaseAdmin
-      .from('cancellation_policies')
-      .select('rules, summary, is_active')
-      .eq('store_id', storeId)
-      .order('version', { ascending: false })
-      .limit(2)
-      .throwOnError();
-    const rules = templateRules('STANDARD');
-    expect(rows[0]).toEqual({ rules, summary: summarise(rules), is_active: true });
-    // The version an order may have agreed to is retired, not rewritten.
-    expect(rows[1]).toEqual({
-      rules: oldStandard,
-      summary: summarise(oldStandard),
-      is_active: false,
-    });
+    await setMinutes(1); // also drops the cached store: the rpc went past the API
+    try {
+      expect((await shown()).rules).toEqual(templateRules('STANDARD', 1));
+      await shown('/menu'); // warm
+      await setMinutes(5);
+      expect((await shown()).summary).toContain('within 5 minutes of paying, then no cancellation');
+      expect((await shown('/menu')).rules).toEqual(templateRules('STANDARD', 5));
+      // Saved again, it is the same policy: no new version, whatever the saved row's minutes were.
+      const count = (await versions()).length;
+      expect((await put({ template: 'STANDARD' })).status).toBe(200);
+      expect(await versions()).toHaveLength(count);
+      // Only Standard follows the setting.
+      expect((await put({ template: 'FLEXIBLE' })).body.cancellationPolicy.rules).toEqual(
+        templateRules('FLEXIBLE', 5),
+      );
+      expect((await shown()).summary).not.toContain('5 minutes');
+    } finally {
+      await setMinutes(1);
+    }
   });
 
-  it('leaves a store whose manager saved another policy while the migration ran', async () => {
-    await saveOld(storeId, 'STANDARD', oldStandard);
-    const flexible = templateRules('FLEXIBLE');
-    // The manager's save, not yet committed: the migration still reads STANDARD, then waits for the store's lock.
-    const saving = promisify(execFile)('pnpm', [
-      'exec',
-      'supabase',
-      'db',
-      'query',
-      `do $$ begin
-         perform public.set_cancellation_policy('${storeId}', 'FLEXIBLE', '${JSON.stringify(flexible)}'::jsonb,
-                                                '${summarise(flexible)}');
-         perform pg_advisory_xact_lock(7776);
-         perform pg_sleep(8);
-       end $$`,
-    ]);
-    try {
-      waitForLock(7776, 'the save');
-      const started = performance.now();
-      migrate();
-      expect(performance.now() - started).toBeGreaterThan(1500); // it did wait for the save
-      expect((await versions()).at(-1)).toMatchObject({ template: 'FLEXIBLE', is_active: true });
-    } finally {
-      await saving.catch(() => undefined);
-    }
-    await saveOld(storeId, 'STANDARD', templateRules('STANDARD'));
-  }, 40_000);
-
-  it('then the site maximum is 0: a policy with a fee is refused, and STANDARD saved again changes nothing', async () => {
-    const { data: settings } = await supabaseAdmin
-      .from('site_settings')
-      .select('max_cancellation_fee_percent')
-      .single()
-      .throwOnError();
-    expect(settings.max_cancellation_fee_percent).toBe(0);
-    await setMaximum(0); // the migration wrote past the API's settings cache
+  it('at the maximum fee of 0 a policy that keeps a fee is refused', async () => {
+    await setMaximum(0);
     expectError(await put(custom), 400, 'VALIDATION_ERROR');
-    const count = (await versions()).length;
     expect((await put({ template: 'STANDARD' })).status).toBe(200);
-    expect(await versions()).toHaveLength(count);
   });
 });

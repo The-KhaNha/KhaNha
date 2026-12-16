@@ -160,7 +160,7 @@ Code: `server/src/services/config.service.ts`. Public (no token), registered bef
 gate](#client-version-gate) so an outdated client can still read the minimum it must reach. Derived from the cached
 site settings (no cache key of its own, so an admin's `PATCH /admin/settings` reaches it at once: the save clears
 every cached read, since the cached store and menu payloads carry the cancellation policy's refunds under
-`maxCancellationFeePercent`), the cached feature flags (a flip reaches it through `invalidate('feature_flags')`) and
+`maxCancellationFeePercent` and `standardCancelMinutes`), the cached feature flags (a flip reaches it through `invalidate('feature_flags')`) and
 `SESSION_IDLE_DAYS`. `ConfigDto`:
 
 ```json
@@ -454,13 +454,15 @@ order instead of placing it: the order is held `PENDING_PAYMENT` and the custome
 
 Body: the fields of [`POST /orders`](#post-orders) with the same bounds, plus two that are required: `idempotencyKey`
 (a UUID; a checkout is retried, and a retry must find its own payment) and `policyVersion` (an integer of 0 or more:
-the cancellation policy version the customer was shown and agreed to). `storeId` is required as there.
+the cancellation policy version the customer was shown and agreed to). `storeId` is required as there. `policySummary`
+(optional, up to 1000 characters) is the policy's `summary` as the customer read it.
 
 - A provider is checked first: with none configured (`PAYMENT_PROVIDER=none`), 409 `PAYMENTS_NOT_ENABLED`, before any stock is held.
   The per-store `real_payments` flag (a store without it also answers 409) arrives with the first real provider
   adapter; today the only provider is the fake one.
 - Then `POST /orders`' checks and pricing (lines limit, store open, friendly pricing errors), then a
-  `policyVersion` that is not the store's active one is 409 `POLICY_CHANGED` with
+  `policyVersion` that is not the store's active one, or a `policySummary` that is not today's (an admin changed
+  `standardCancelMinutes`), is 409 `POLICY_CHANGED` with
   `details: { kind: 'policyChanged', version, summary }`: the policy now in force, for the customer to read first.
   `create_checkout` holds the stock and keeps the policy as shown (the site's maximum fee applied).
 - The provider's order is made after that transaction, then attached to the checkout (`attach_payment`).
@@ -1131,6 +1133,7 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | `orderPollMs`, `ordersPollMs`, `staffBoardPollMs` | number | whole number, 2000–60000 ("Order page refresh / Order list refresh / Staff board refresh must be …") |
 | `clientErrorSamplePercent`                        | number | whole number, 0–100 ("Error reporting sample must be …")                                             |
 | `maxCancellationFeePercent`                       | number | whole number, 0–100 ("Maximum cancellation fee must be …")                                           |
+| `standardCancelMinutes`                           | number | whole number, 1–60 ("Free cancellation must be …")                                                   |
 | `holdTtlSeconds`                                  | number | whole number, 120–1800 ("Checkout hold must be …")                                                   |
 | `minClientVersion`                                | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                   |
 
@@ -1389,6 +1392,7 @@ nothing changes for clients. A new money field carries paise and says so in its 
 | `staffBoardPollMs`          | number            | 2000–60000, default 4000; the staff board poll interval (ms)                                  |
 | `clientErrorSamplePercent`  | number            | 0–100, default 100; the share of page loads that report their errors                          |
 | `maxCancellationFeePercent` | number            | 0–100, default 0 (no fees); the most a cancellation policy may keep                           |
+| `standardCancelMinutes`     | number            | 1–60, default 1; the Standard policy's free minutes after paying                              |
 | `holdTtlSeconds`            | number            | 120–1800, default 600; how long a checkout holds its stock ([PAYMENTS.md](PAYMENTS.md#holds)) |
 | `minClientVersion`          | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate))    |
 | `updatedAt`                 | string (ISO 8601) | set whenever a setting is saved                                                               |

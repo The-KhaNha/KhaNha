@@ -183,7 +183,7 @@ const open = {
   openLabel: null,
 } as const;
 
-const policy = effectivePolicy(null, 50);
+const policy = effectivePolicy(null, 0, 1);
 
 describe('toStoreDto', () => {
   it('maps snake_case store fields to camelCase', () => {
