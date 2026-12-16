@@ -4180,7 +4180,7 @@ the complaints, the grievance officer, the abuse limits and the policy page.
 | Payment debited, no order created                                    | reconciliation refunds it automatically (P5.10)                                                                                                                                                                           | 100%                                               |
 
 - **When self-cancel ends** is the only thing a store's policy chooses (P5.8): **Flexible**, until the order is
-  PREPARING; **Standard** (the default), until the store accepts or 1 minute after paying (an admin sets it), whichever is later;
+  PREPARING; **Standard** (the default), until the store accepts or 1 minute after paying (an admin sets it), whichever is later, and never once preparing starts;
   **Strict**, until the store accepts. Every allowed customer cancellation refunds 100%:
   `max_cancellation_fee_percent`
   becomes 0 (a one-row migration in P7-B.7's first PR), so the fee path built in P5 PR 04 takes nothing. Raising it later needs the

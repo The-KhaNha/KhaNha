@@ -175,8 +175,7 @@ saves another.
 
 \* **Standard's free time** is the site setting `standard_cancel_minutes` (1 to 60, default 1;
 [CONFIGURATION.md](CONFIGURATION.md)), edited in the admin's Site settings. A named template's rules are worked out on
-every read, never taken from the store's saved row, so a change reaches every store on Standard at once. An order
-already placed keeps the minutes in its snapshot. The policy's `version` does not change with the setting, so a checkout
+every read, never taken from the store's saved row, so a change reaches every store on Standard at once. An order placed through `POST /checkout` keeps the minutes in its snapshot; one placed through `POST /orders` (the app today) has no snapshot. The free time ends early when the store starts preparing. The policy's `version` does not change with the setting, so a checkout
 also sends the summary the customer read (`policySummary`), and a different one today is 409 `POLICY_CHANGED`.
 
 **Guardrails** no policy can override. `validateRules` checks a policy when it is saved (a 400 naming each problem);

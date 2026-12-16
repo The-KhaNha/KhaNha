@@ -537,6 +537,8 @@ not-completed states. The main agent builds it: it drives the money path.
   draft, and leaves for the session's URL. The page shows the store's policy line ("Cancellation: … · View
   policy") and sends its version and its summary; `POLICY_CHANGED` shows the new line and asks again. The summary
   matters: an admin's change of `standard_cancel_minutes` moves the terms, not the version.
+  This PR makes `policySummary` required (no client used the route before) and has a retry with the same key and another
+  summary answer `IDEMPOTENCY_KEY_REUSED`.
 - `pages/Order.tsx`, for a `PENDING_PAYMENT` order: "Confirming your payment…" on arrival, one `confirmPayment`,
   then the order's own poll; it never asks for a second payment without having asked the server first. A failed
   or unfinished payment shows "Payment not completed" with **Try again** (a new session while the hold lasts) and
@@ -655,6 +657,9 @@ customer made themselves (`notByRecipient` in `domain/notifications.ts`); this P
 ### PR 17 — Client: the policy editor, and cancel on the order page (P5.8)
 
 - [ ] Merged
+
+Orders placed through `POST /orders` have no `policy_snapshot`: PR 16 must store the terms on them too, or say which
+terms they are judged by.
 
 An implementer builds it. `/manage/:storeSlug/policy` (a new tab, `policy.edit`): the three templates as choices
 with their generated sentence, and **Custom**: for "Placed" and "Preparing", whether the customer may cancel, a
