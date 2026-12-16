@@ -1,8 +1,10 @@
 // Local only: a store's cancellation policy (P5 PR 04): the route, versions, the store and menu payloads and their
 // cache, the audit row and the event, immutability, the site maximum, and the copy a new branch starts with.
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   customRules,
@@ -23,6 +25,7 @@ import {
   localExec,
   testAuthMatrix,
   testStoreIsolation,
+  waitForLock,
   type TestUser,
 } from '../setup/helpers';
 
@@ -444,6 +447,34 @@ describe('no cancellation fees (P7-B PR 05)', () => {
       is_active: false,
     });
   });
+
+  it('leaves a store whose manager saved another policy while the migration ran', async () => {
+    await saveOld(storeId, 'STANDARD', oldStandard);
+    const flexible = templateRules('FLEXIBLE');
+    // The manager's save, not yet committed: the migration still reads STANDARD, then waits for the store's lock.
+    const saving = promisify(execFile)('pnpm', [
+      'exec',
+      'supabase',
+      'db',
+      'query',
+      `do $$ begin
+         perform public.set_cancellation_policy('${storeId}', 'FLEXIBLE', '${JSON.stringify(flexible)}'::jsonb,
+                                                '${summarise(flexible)}');
+         perform pg_advisory_xact_lock(7776);
+         perform pg_sleep(8);
+       end $$`,
+    ]);
+    try {
+      waitForLock(7776, 'the save');
+      const started = performance.now();
+      migrate();
+      expect(performance.now() - started).toBeGreaterThan(1500); // it did wait for the save
+      expect((await versions()).at(-1)).toMatchObject({ template: 'FLEXIBLE', is_active: true });
+    } finally {
+      await saving.catch(() => undefined);
+    }
+    await saveOld(storeId, 'STANDARD', templateRules('STANDARD'));
+  }, 40_000);
 
   it('then the site maximum is 0: a policy with a fee is refused, and STANDARD saved again changes nothing', async () => {
     const { data: settings } = await supabaseAdmin

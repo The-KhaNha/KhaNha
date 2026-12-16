@@ -15,6 +15,11 @@ begin
   for v_store in
     select store_id from public.cancellation_policies where is_active and template = 'STANDARD' order by store_id
   loop
+    -- A save that finished since the loop read this store wins: look again under the writer's own lock.
+    perform 1 from public.stores where id = v_store for no key update;
+    continue when not exists (
+      select 1 from public.cancellation_policies where store_id = v_store and is_active and template = 'STANDARD'
+    );
     perform public.set_cancellation_policy(
       v_store,
       'STANDARD',

@@ -51,7 +51,10 @@ export const RESTAURANT_FAULT_REASONS = [
 ] as const;
 export type RestaurantFaultReason = (typeof RESTAURANT_FAULT_REASONS)[number];
 
-/** The policy a store with no row has, as version 0 (decision D15). */
+/**
+ * The policy a store with no row has, as version 0 (decision D15). Checkout checks consent by version alone: once
+ * customers pay through it, a change to this template's rules must also change that number.
+ */
 const DEFAULT_TEMPLATE: Exclude<PolicyTemplate, 'CUSTOM'> = 'STANDARD';
 
 const MINUTE_MS = 60 * 1000;
