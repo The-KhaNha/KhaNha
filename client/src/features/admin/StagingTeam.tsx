@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Users } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
+import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { Select } from '../../components/Select';
 import { Skeleton } from '../../components/Skeleton';
@@ -9,7 +10,7 @@ import { useResource } from '../../lib/useResource';
 import { ApiError } from '../../services/api';
 import { assignStagingTeam, fetchStagingTeam } from '../../services/admin';
 import type { StagingTeamAssignment } from '../../types/api';
-import { useAuthStore } from '../auth/authStore';
+import { currentSessionEpoch, useAuthStore } from '../auth/authStore';
 
 const ROLE_OPTIONS = [
   { value: 'OWNER', label: 'Owner (of the brand)' },
@@ -40,6 +41,7 @@ export function StagingTeam({ onOwnerChanged }: { onOwnerChanged: () => void }) 
     if (!userId || !storeId || busy) return;
     setBusy(true);
     setResult(null);
+    const epoch = currentSessionEpoch();
     try {
       await assignStagingTeam({ userId, storeId, role });
       if (role === 'OWNER') onOwnerChanged();
@@ -48,7 +50,7 @@ export function StagingTeam({ onOwnerChanged }: { onOwnerChanged: () => void }) 
       setResult({ ok: true, text: `${person} is now ${role.toLowerCase()} at ${store}.` });
       // Their own standing may have changed (assigned themselves, or replaced as a brand's owner): reload the profile so
       // the staff shell offers exactly the stores the server allows.
-      if (userId === myId || role === 'OWNER') void useAuthStore.getState().hydrate();
+      if (userId === myId || role === 'OWNER') void useAuthStore.getState().refreshProfile(epoch);
     } catch (err) {
       setResult({
         ok: false,
@@ -79,6 +81,17 @@ export function StagingTeam({ onOwnerChanged }: { onOwnerChanged: () => void }) 
           title="Accounts and stores didn't load"
           message={error?.message}
           onRetry={reload}
+        />
+      ) : data.people.length === 0 || data.stores.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          tone="neutral"
+          title={data.stores.length === 0 ? 'No stores to assign to' : 'No accounts to assign'}
+          description={
+            data.stores.length === 0
+              ? "A restaurant's store shows here once its owner has added it."
+              : 'Register an account first.'
+          }
         />
       ) : (
         <Card as="section" padding="lg">

@@ -18,7 +18,8 @@ import { runtimeEnv } from '../../lib/runtimeEnv';
 import { useNow } from '../../lib/useNow';
 import { useAdminBrands } from './useAdminBrands';
 
-type Link = { email: string; url: string };
+type NewLink = { email: string; url: string };
+type Link = NewLink & { brandId: string };
 type Pending = { brandId: string; inviteId: string; email: string } | null;
 
 const message = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong.');
@@ -38,7 +39,10 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
   const [busy, setBusy] = useState(false);
   // The one-time token lives in this component's state only: never a store or browser storage.
-  const [link, setLink] = useState<Link | null>(null);
+  const [shown, setShown] = useState<Link | null>(null);
+  // An owner assigned elsewhere (StagingTeam) revokes that brand's open invite: its link is dead, so hide it and
+  // unlock. A brand not in the list yet (just created, list reloading) keeps its link.
+  const link = shown && !data?.find((b) => b.id === shown.brandId)?.owner ? shown : null;
   const [pending, setPending] = useState<Pending>(null);
   // One invite at a time, and none while a one-time link is still on screen (rows and the create form alike): a
   // second link would replace it before the admin copied it.
@@ -68,7 +72,7 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
     }
     try {
       const { token } = await createOwnerInvite(brandId, email.trim());
-      setLink({ email: email.trim(), url: ownerLink(token) });
+      setShown({ brandId, email: email.trim(), url: ownerLink(token) });
       setEmail('');
     } catch (err) {
       // The brand exists: it is in the list with "Invite owner", so a retry never makes a second one.
@@ -133,7 +137,7 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
             key={link.url}
             email={link.email}
             url={link.url}
-            onDone={() => setLink(null)}
+            onDone={() => setShown(null)}
           />
         )}
       </Card>
@@ -172,7 +176,7 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
               locked={busy || linkLocked}
               onSending={setSending}
               onLink={(next) => {
-                setLink(next);
+                setShown({ ...next, brandId: brand.id });
                 setActionError(null);
                 reload();
               }}
@@ -208,7 +212,7 @@ function BrandRow({
   brand: AdminBrand;
   locked: boolean;
   onSending: (sending: boolean) => void;
-  onLink: (link: Link) => void;
+  onLink: (link: NewLink) => void;
   onRevoke: (inviteId: string, email: string) => void;
 }) {
   const [open, setOpen] = useState(false);

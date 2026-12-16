@@ -244,6 +244,44 @@ describe('authStore.removeMembership', () => {
   });
 });
 
+describe('authStore.refreshProfile', () => {
+  it('stores what the server answers, and a hydrate read started before it does not win', async () => {
+    session.current = { access_token: 'tok' };
+    markActive();
+    useAuthStore.setState({ user: me, token: 'tok' });
+    const epoch = currentSessionEpoch();
+    // A hydrate read began before the change (phone still null); the refresh starts after it and answers with the phone.
+    let releaseStale: (value: { user: User }) => void = () => {};
+    fetchMe
+      .mockImplementationOnce(() => new Promise((resolve) => (releaseStale = resolve)))
+      .mockResolvedValue({ user: { ...me, phone: '+919123456780' } });
+    try {
+      const hydrating = useAuthStore.getState().hydrate();
+      await vi.waitFor(() => expect(fetchMe).toHaveBeenCalledTimes(1));
+      await useAuthStore.getState().refreshProfile(epoch);
+      releaseStale({ user: me });
+      await hydrating;
+      expect(useAuthStore.getState().user?.phone).toBe('+919123456780');
+    } finally {
+      session.current = null;
+      localStorage.clear();
+    }
+  });
+
+  it('changes nothing when the read fails or the session ended meanwhile', async () => {
+    useAuthStore.setState({ user: me, token: 'tok' });
+    const epoch = currentSessionEpoch();
+    fetchMe.mockRejectedValueOnce(new Error('offline'));
+    await useAuthStore.getState().refreshProfile(epoch);
+    expect(useAuthStore.getState().user).toEqual(me);
+    useAuthStore.getState().logout();
+    useAuthStore.setState({ user: { ...me, id: 'u2' }, token: 'tok2' });
+    fetchMe.mockResolvedValueOnce({ user: { ...me, phone: '+919123456780' } });
+    await useAuthStore.getState().refreshProfile(epoch);
+    expect(useAuthStore.getState().user?.phone).toBeNull();
+  });
+});
+
 describe('authStore: sign-out ends push on this device', () => {
   // A shared phone must not keep showing the previous person's orders (P6.3).
   it.each(['logout', 'clearSession'] as const)('%s drops the device push subscription', (end) => {

@@ -66,6 +66,8 @@ export async function assignStagingTeam(
       ctx,
     ).throwOnError();
     // A brand with an owner refuses its open invite (accept_brand_invite): close it, or Restaurants shows a dead link.
+    // shortcut: two writes, not one transaction. If this one fails the invite stays open but unusable, and assigning
+    // again closes it. Move both into a SQL function if this ever runs in production.
     await audited(
       supabaseAdmin
         .from('brand_invites')

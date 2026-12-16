@@ -1,11 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StagingTeam as StagingTeamData } from '../../types/api';
+import type { StagingTeam as StagingTeamData, User } from '../../types/api';
 
 const svc = vi.hoisted(() => ({ fetchStagingTeam: vi.fn(), assignStagingTeam: vi.fn() }));
 vi.mock('../../services/admin', () => svc);
 const { StagingTeam } = await import('./StagingTeam');
 const { ApiError } = await import('../../services/api');
+const { useAuthStore, currentSessionEpoch } = await import('../auth/authStore');
 
 const team: StagingTeamData = {
   people: [
@@ -65,6 +66,27 @@ describe('StagingTeam', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
     await screen.findByRole('status');
     expect(onOwnerChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains the missing prerequisite instead of an empty form', async () => {
+    svc.fetchStagingTeam.mockResolvedValue({ ...team, stores: [] });
+    render(<StagingTeam onOwnerChanged={vi.fn()} />);
+    expect(await screen.findByText('No stores to assign to')).toBeInTheDocument();
+    expect(screen.getByText(/once its owner has added it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Assign' })).not.toBeInTheDocument();
+  });
+
+  it('a self-assignment reads the profile afresh, under the session it started in', async () => {
+    useAuthStore.setState({ user: { id: 'u-admin' } as User, token: 't' });
+    const refreshProfile = vi.fn().mockResolvedValue(undefined);
+    useAuthStore.setState({ refreshProfile });
+    render(<StagingTeam onOwnerChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Person/ }));
+    fireEvent.click(screen.getByRole('option', { name: /Asha/ }));
+    choose('Store', /Library Café/);
+    fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
+    await screen.findByRole('status');
+    expect(refreshProfile).toHaveBeenCalledWith(currentSessionEpoch());
   });
 
   it('shows the API refusal', async () => {
