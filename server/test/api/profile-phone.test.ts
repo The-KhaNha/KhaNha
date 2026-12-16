@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { gatewayFor } from '../../src/integrations/payments';
 import { saveFirstPhone } from '../../src/services/auth.service';
+import { IntegrationError } from '../../src/utils/errors';
 import { logger } from '../../src/utils/logger';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -127,9 +129,31 @@ describe('the phone an order is placed with', () => {
     expect(warn.mock.calls[0]?.[0]).toMatchObject({ userId: customer1.id, code: '23514' });
     expect(JSON.stringify(warn.mock.calls)).not.toContain('98765x');
   });
+
+  it('a save that outlasts its deadline is logged as unreachable, saves nothing, and does not throw', async () => {
+    await setPhone(customer1, null);
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    // A deadline already past: the write is aborted before it reaches the database.
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    await saveFirstPhone(customer1.id, '9876543210', {
+      actor: { type: 'USER', id: customer1.id, role: 'CUSTOMER' },
+      requestId: randomUUID(),
+    });
+    expect(warn.mock.calls[0]?.[0]).toMatchObject({ userId: customer1.id, code: 'UNREACHABLE' });
+    expect(await phoneOf(customer1)).toBeNull();
+  });
 });
 
 describe('edge cases of the first save', () => {
+  it('a checkout the provider refuses never leaves its number on the profile', async () => {
+    await setPhone(customer1, null);
+    vi.spyOn(gatewayFor('fake'), 'createOrder').mockRejectedValueOnce(
+      new IntegrationError('fake', 'createOrder', true, { cause: new Error('unreachable') }),
+    );
+    expectError(await checkout(customer1, '9876543210'), 503, 'PAYMENT_UNAVAILABLE');
+    expect(await phoneOf(customer1)).toBeNull();
+  });
+
   it('two orders at once with different numbers keep exactly one', async () => {
     await setPhone(customer1, null);
     const res = await Promise.all([

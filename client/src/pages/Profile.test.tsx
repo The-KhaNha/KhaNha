@@ -158,11 +158,44 @@ describe('changing the phone number', () => {
     const sheet = openSheet('Add a phone number');
     fireEvent.change(sheet.getByLabelText('Phone'), { target: { value: '9876543210' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
-    expect(await sheet.findByText("We couldn't reach the server.")).toBeInTheDocument();
+    expect(await sheet.findByRole('alert')).toHaveTextContent("We couldn't reach the server.");
+    expect(sheet.getByLabelText('Phone')).not.toHaveAttribute('aria-invalid', 'true');
     expect(sheet.getByLabelText('Phone')).toHaveValue('9876543210');
     updateMe.mockResolvedValueOnce({ user: user({ phone: '9876543210' }) });
     fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('puts an error the server tags with the phone field on that field, not in the alert', async () => {
+    useAuthStore.setState({ user: user() });
+    updateMe.mockRejectedValueOnce(
+      new ApiError(400, 'VALIDATION_ERROR', 'That phone number is not valid.', { field: 'phone' }),
+    );
+    const sheet = openSheet('Add a phone number');
+    fireEvent.change(sheet.getByLabelText('Phone'), { target: { value: '9876543210' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(await sheet.findByText('That phone number is not valid.')).toBeInTheDocument();
+    expect(sheet.getByLabelText('Phone')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('a save that lands after Back closed the sheet does not close a newer one', async () => {
+    useAuthStore.setState({ user: user() });
+    // Let the earlier tests' own history pops land, or the popstate below is taken for one of them.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    let land: (value: { user: User }) => void = () => {};
+    updateMe.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    const first = openSheet('Add a phone number');
+    fireEvent.change(first.getByLabelText('Phone'), { target: { value: '9876543210' } });
+    fireEvent.click(first.getByRole('button', { name: 'Save' }));
+    // Android Back closes the sheet even while it is saving.
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate', { state: null })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Add a phone number' }));
+    const second = within(screen.getByRole('dialog', { name: 'Add a phone number' }));
+    fireEvent.change(second.getByLabelText('Phone'), { target: { value: '9123456780' } });
+    await act(async () => land({ user: user({ phone: '9876543210' }) }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(second.getByLabelText('Phone')).toHaveValue('9123456780');
   });
 });
 

@@ -120,11 +120,10 @@ export async function createCheckout(
   // which must be the order this request asked for.
   if (!matchesRequest(order, input, customerName))
     throw idempotencyKeyReused(order.id, order.order_number);
-  // Only now: a request refused above must not leave its number on the profile. Beside the provider, so it adds no wait.
-  const [paying] = await Promise.all([
-    pay(order, gateway, user, ctx),
-    saveFirstPhone(user.id, input.customerPhone, ctx),
-  ]);
+  // Only now, and after the provider accepted: a request refused above or by the provider must not leave its number on
+  // the profile.
+  const paying = await pay(order, gateway, user, ctx);
+  await saveFirstPhone(user.id, input.customerPhone, ctx);
   return { ...paying, replayed: false };
 }
 

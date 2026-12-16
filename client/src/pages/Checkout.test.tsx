@@ -14,6 +14,12 @@ vi.mock('../services/stores', () => ({ fetchStoreMenu: fetchMenu }));
 const createOrder = vi.hoisted(() => vi.fn<(input: CreateOrderInput) => Promise<unknown>>());
 const quoteCheckout = vi.hoisted(() => vi.fn<() => Promise<CheckoutQuote>>());
 vi.mock('../services/orders', () => ({ createOrder, quoteCheckout }));
+// The profile read after an order that may have saved a first phone number.
+const fetchMe = vi.hoisted(() => vi.fn<() => Promise<{ user: User }>>());
+vi.mock('../services/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/auth')>()),
+  fetchMe,
+}));
 const QUOTE: CheckoutQuote = {
   total: 180,
   etaMinutes: { low: 12, high: 15 },
@@ -522,6 +528,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
 describe('CheckoutPage wait quote', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    fetchMe.mockReset();
     useCheckoutDraftStore.getState().reset();
     useCartStore.setState({
       lines: [
@@ -734,10 +741,35 @@ describe('CheckoutPage and the phone number', () => {
     expect(screen.getByLabelText('Phone')).toHaveFocus();
     expect(createOrder).not.toHaveBeenCalled();
 
+    // The server normalised what was typed; the store shows its answer.
+    fetchMe.mockResolvedValue({ user: account('+919876543210') });
     fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '98765 43210' } });
     fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
-    await waitFor(() => expect(useAuthStore.getState().user?.phone).toBe('98765 43210'));
+    await waitFor(() => expect(useAuthStore.getState().user?.phone).toBe('+919876543210'));
     expect(createOrder.mock.calls[0]?.[0].customerPhone).toBe('98765 43210');
+  });
+
+  it('does not show the typed number when the profile save failed on the server', async () => {
+    useAuthStore.setState({ user: account(null) });
+    // The order went through, but /auth/me still has no phone.
+    fetchMe.mockResolvedValue({ user: account(null) });
+    await renderReady();
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '98765 43210' } });
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    await waitFor(() => expect(fetchMe).toHaveBeenCalledOnce());
+    await waitFor(() => expect(useCartStore.getState().lines).toHaveLength(0));
+    expect(useAuthStore.getState().user?.phone).toBeNull();
+  });
+
+  it('stays signed in and succeeds when the profile read fails', async () => {
+    useAuthStore.setState({ user: account(null), token: 't' });
+    fetchMe.mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', 'Offline.'));
+    await renderReady();
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '98765 43210' } });
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    await waitFor(() => expect(fetchMe).toHaveBeenCalledOnce());
+    await waitFor(() => expect(useCartStore.getState().lines).toHaveLength(0));
+    expect(useAuthStore.getState().token).toBe('t');
   });
 
   it('orders with the number the profile has, asking for nothing', async () => {
@@ -747,6 +779,7 @@ describe('CheckoutPage and the phone number', () => {
     await waitFor(() => expect(createOrder).toHaveBeenCalledOnce());
     expect(createOrder.mock.calls[0]?.[0].customerPhone).toBe('9876543210');
     await waitFor(() => expect(useCartStore.getState().lines).toHaveLength(0));
+    expect(fetchMe).not.toHaveBeenCalled();
   });
 });
 

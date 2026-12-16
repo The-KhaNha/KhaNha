@@ -80,7 +80,7 @@ export function CheckoutPage() {
   const storeId = useCartStore((s) => s.storeId);
   const storeName = useCartStore(selectStoreName);
   const user = useAuthStore(selectUser);
-  const setPhone = useAuthStore((s) => s.setPhone);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const navigate = useNavigate();
   // Refreshes each line's stock limit from the live menu on arrival. Prices are left alone, except on the load a
   // PRICE_CHANGED refusal asks for: then the cart takes the new price, so the next Pay shows what it will charge.
@@ -233,8 +233,9 @@ export function CheckoutPage() {
       navigate(`/orders/${order.id}/success`, { replace: true, state: { order } });
       clear();
       draft.reset();
-      // The order saved this number to a profile that had none: keep it here too, so the next checkout is filled in.
-      if (!user?.phone) setPhone(phone.trim(), epoch);
+      // The order saves this number to a profile that had none, best effort: read the profile back (never assume the
+      // save worked) so the next checkout is filled in only with what the server kept.
+      if (!user?.phone) void refreshProfile(epoch);
     } catch (err) {
       const apiError =
         err instanceof ApiError ? err : new ApiError(0, 'UNKNOWN', 'Something went wrong.');

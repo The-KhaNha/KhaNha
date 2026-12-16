@@ -1,4 +1,5 @@
-import { useId, useState, type FormEvent } from 'react';
+import { CircleAlert } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { Sheet } from '../../components/Sheet';
@@ -13,22 +14,35 @@ export function PhoneSheet({ phone, onClose }: { phone: string | null; onClose: 
   const titleId = useId();
   const [value, setValue] = useState(phone ?? '');
   const [error, setError] = useState<string>();
+  const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // Android Back closes the sheet mid-save; a save that lands later must not close a newer sheet.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true; // StrictMode runs the cleanup, then the effect again.
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     const invalid = validatePhone(value);
     setError(invalid);
+    setFailure(undefined);
     if (invalid) return;
     setBusy(true);
     const epoch = currentSessionEpoch();
     try {
       const { user } = await updateMe({ phone: value.trim() });
       setPhone(user.phone, epoch);
-      onClose();
+      if (mounted.current) onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong.');
+      // Only a server error about the phone belongs on the field; a timeout is not a bad number.
+      const message = err instanceof ApiError ? err.message : 'Something went wrong.';
+      if (err instanceof ApiError && err.details?.field === 'phone') setError(message);
+      else setFailure(message);
       setBusy(false);
     }
   }
@@ -59,6 +73,15 @@ export function PhoneSheet({ phone, onClose }: { phone: string | null; onClose: 
           }}
           error={error}
         />
+        {failure && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2.5 rounded-2xl bg-brand-50 px-4 py-3 text-sm font-medium text-brand-700"
+          >
+            <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span className="wrap-anywhere">{failure}</span>
+          </div>
+        )}
         <div className="mt-5 space-y-2 pb-2">
           <Button type="submit" size="lg" fullWidth loading={busy}>
             Save

@@ -770,8 +770,9 @@ test('the phone number sheet at 200% text: all of it can be reached, and it save
   page,
 }) => {
   await signIn(page, 'CUSTOMER');
+  let saves = 0;
   await page.route('**/api/me', (route) =>
-    route.fulfill({ json: { user: { phone: '9876543210' } } }),
+    ++saves === 1 ? route.abort() : route.fulfill({ json: { user: { phone: '9876543210' } } }),
   );
   await page.goto('/profile');
   await page.evaluate(() => {
@@ -784,6 +785,12 @@ test('the phone number sheet at 200% text: all of it can be reached, and it save
   await expect(sheet.getByText('Please enter your phone number.')).toBeVisible();
   await expect.poll(async () => (await sheet.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
   await sheet.getByLabel('Phone').fill('98765 43210');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  // The save that never reached the server: its message fits the sheet, above a Save that still works.
+  const failure = sheet.getByRole('alert');
+  await failure.scrollIntoViewIfNeeded();
+  await expect(failure).toBeInViewport({ ratio: 1 });
+  expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByText('9876543210')).toBeVisible();

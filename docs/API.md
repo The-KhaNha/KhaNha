@@ -1527,7 +1527,8 @@ From `server/src/schemas/common.ts` and `server/src/middleware/validate.ts`:
   `^\+?\d{10,15}$` ("Enter a valid phone number."). The normalised value is stored. Signing up, placing an order or a checkout, and
   `PATCH /me` require one ("Please enter your phone number."); `POST /checkout/quote` and a store's `contactPhone` do
   not. A profile with no number takes the one its next order is placed with (`saveFirstPhone`), never over an
-  existing one; if that save fails the order stands, a `warn` is logged and the next order tries again.
+  existing one, and only once the order is placed (a checkout the provider refuses saves none); the save is cut off after
+  5 s, and if it fails or times out the order stands, a `warn` is logged and the next order tries again.
 - **Validation messages** name the field: a missing field gives "<Field label> is required.", a wrong type gives
   "<Field label> is invalid.", otherwise the schema's own message. Only the first problem is reported. A missing body
   gives "Request body is required."

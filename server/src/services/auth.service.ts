@@ -52,6 +52,9 @@ export async function updateMe(
   return getProfile(id);
 }
 
+/** Under the browser's request timeout (15 s by default): an order that stands must not wait on an optional save. */
+const PHONE_SAVE_TIMEOUT_MS = 5000;
+
 /**
  * The number an account ordered with becomes its profile's when it had none; never over an existing one. The order
  * already stands, so a failure here is logged, not thrown: the next order saves it.
@@ -64,11 +67,12 @@ export async function saveFirstPhone(
   const { error } = await audited(
     supabaseAdmin.from('profiles').update({ phone }).eq('id', id).is('phone', null),
     ctx,
-  );
-  // The code alone: a refused row's error details quote its values, the phone and email included.
+  ).abortSignal(AbortSignal.timeout(PHONE_SAVE_TIMEOUT_MS));
+  // The code alone: a refused row's error details quote its values, the phone and email included. A timeout or a
+  // network failure comes back as an error with an empty code.
   if (error)
     logger.warn(
-      { userId: id, requestId: ctx.requestId, code: error.code },
+      { userId: id, requestId: ctx.requestId, code: error.code || 'UNREACHABLE' },
       'Order phone not saved to the profile',
     );
 }
