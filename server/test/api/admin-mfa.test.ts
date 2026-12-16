@@ -53,6 +53,7 @@ describe('an admin without the second factor', () => {
       'POST /api/admin/brands',
       (t: string) => request(server).post('/api/admin/brands').set(as(t)).send({ name: 'Nope' }),
     ],
+    ['GET /api/admin/flags', (t: string) => request(server).get('/api/admin/flags').set(as(t))],
     ['GET /api/admin/audit', (t: string) => request(server).get('/api/admin/audit').set(as(t))],
   ])('%s is 403 MFA_REQUIRED', async (_label, send) => {
     const res = await send(aal1);

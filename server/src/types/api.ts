@@ -492,18 +492,21 @@ export interface AuditPageDto {
   nextCursor: number | null;
 }
 
-/** One feature_flags row (PATCH /api/admin/flags/:key). */
+/** One feature_flags row (GET /api/admin/flags, PATCH /api/admin/flags/:key). */
 export interface FeatureFlagDto {
   key: string;
   description: string;
   enabled: boolean;
   /** Served to the client through GET /api/config (P1.7, PR 14). */
   clientVisible: boolean;
-  /** Who gets it once enabled: each list narrows, `percent` is a stable share of signed-in users. */
-  rules: { storeIds?: string[]; roles?: Role[]; percent?: number };
+  /** Who gets it once enabled: each list narrows, `percent` is a stable share of signed-in users. Null when the
+   * stored rules do not parse (a hand edit): the flag is then off for everyone, whatever `enabled` says. */
+  rules: { storeIds?: string[]; roles?: Role[]; percent?: number } | null;
   updatedAt: string;
   /** The admin who last changed it; null for a migration or a deleted account. */
   updatedBy: string | null;
+  /** Their name, for the switches screen; null when `updatedBy` is. */
+  updatedByName: string | null;
 }
 
 /** One photo upload (P3.3): its progress and, once the pipeline has run, its variants. */

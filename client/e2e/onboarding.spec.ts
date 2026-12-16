@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { FeatureFlag } from '../src/types/api';
 import { mockApi, noHorizontalOverflow, signIn } from './fixtures';
 
 test('an admin creates a restaurant and gets its owner link', async ({ page }) => {
@@ -65,5 +66,40 @@ test('an admin creates a restaurant and gets its owner link', async ({ page }) =
   await expect(page.getByText(/Invite open for owner@example\.com/)).toBeVisible();
   await expect(page.getByRole('button', { name: /New link/ })).toBeVisible();
   expect(posted).toEqual([{ name: 'Chai Point' }, { email: 'owner@example.com' }]);
+  await noHorizontalOverflow(page);
+});
+
+test('an admin turns a feature off from a phone, after being told what stops', async ({ page }) => {
+  await mockApi(page);
+  await signIn(page, 'ADMIN');
+  let flag: FeatureFlag = {
+    key: 'notifications_push',
+    description: 'Order updates on the phone. When off, updates show only inside the app.',
+    enabled: true,
+    clientVisible: true,
+    rules: { storeIds: ['s1'] },
+    updatedAt: '2026-12-16T10:00:00Z',
+    updatedBy: null,
+    updatedByName: null,
+  };
+  const sent: unknown[] = [];
+  await page.route('**/api/admin/flags', (route) => route.fulfill({ json: { flags: [flag] } }));
+  await page.route('**/api/admin/flags/notifications_push', (route) => {
+    const body = route.request().postDataJSON() as { enabled: boolean };
+    sent.push(body);
+    flag = { ...flag, ...body, updatedBy: 'u1', updatedByName: 'Asha' };
+    return route.fulfill({ json: { flag } });
+  });
+
+  await page.goto('/admin');
+  const toggle = page.getByRole('switch', { name: 'Phone notifications' });
+  await toggle.click();
+  const sheet = page.getByRole('dialog', { name: 'Turn off Phone notifications?' });
+  await expect(sheet.getByText(/updates show only inside the app/)).toBeVisible();
+  await noHorizontalOverflow(page);
+  await sheet.getByRole('button', { name: 'Turn off' }).click();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByText(/Changed by Asha/)).toBeVisible();
+  expect(sent).toEqual([{ enabled: false }]);
   await noHorizontalOverflow(page);
 });

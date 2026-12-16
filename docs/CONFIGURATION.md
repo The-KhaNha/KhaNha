@@ -67,6 +67,11 @@ The client reads the first two from the menu's `rules`; with no menu loaded it u
 
 ## Feature flags
 
+**How one is switched.** An admin flips it under "Feature switches" on `/admin` (or with `PATCH /api/admin/flags/:key`);
+turning one off asks first. The switch changes `enabled` only: a flag limited to some stores stays limited. The flag's
+`description` is the text that screen shows, so its migration writes what people get and, starting "When off, …", what
+stops.
+
 Not a limit but a switch: whether a feature is on, and for whom. One `feature_flags` row per flag
 ([SCHEMA.md](SCHEMA.md#feature_flags)), created by the migration of the phase that ships the feature: `notifications_push` (P6.3, `client_visible`, off: Web Push for order updates, to customers and store people who switched it on on their device; evaluated per recipient and store by `notification.service.pushOn`, and only when the three VAPID variables below are set; the in-app inbox does not depend on it), `pickup_qr` (P6.2, `client_visible`, off: staff check the pickup code, QR or six digits, before handing an order over; off, one tap collects and records `MANUAL`. The server checks any code it is given; the flag only tells the board to ask. The board reads it per store from `GET /api/stores/:storeId/features`), `modifiers` (P3.2, `client_visible`, off: item
 options on the menu and, from P3 PR 13b, in orders; turned on per store with `rules.storeIds`). Evaluated on the server by `flags.service.isEnabled(key, { userId, role,

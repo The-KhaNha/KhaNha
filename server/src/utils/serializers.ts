@@ -1,6 +1,7 @@
 import type { PricingGroup } from '../domain/pricing';
 import { mediaStore } from '../integrations/media';
 import type { QueryData } from '@supabase/supabase-js';
+import { flagRulesSchema } from '../schemas/admin.schema';
 import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
 import type {
@@ -472,16 +473,22 @@ export function toNotificationDto(
   };
 }
 
-export function toFeatureFlagDto(flag: Tables<'feature_flags'>): FeatureFlagDto {
+/** A feature_flags row with the admin who last changed it embedded (flags.service). */
+export type FeatureFlagRow = Tables<'feature_flags'> & {
+  updater: Pick<Tables<'profiles'>, 'name'> | null;
+};
+
+export function toFeatureFlagDto(flag: FeatureFlagRow): FeatureFlagDto {
   return {
     key: flag.key,
     description: flag.description,
     enabled: flag.enabled,
     clientVisible: flag.client_visible,
-    // As stored: written through flagRulesSchema, but a hand edit may not parse, and the admin should see what is there.
-    rules: flag.rules as FeatureFlagDto['rules'],
+    // Written through flagRulesSchema, but a hand edit may not parse; flags.service.toFlag then evaluates it as off.
+    rules: flagRulesSchema.safeParse(flag.rules).data ?? null,
     updatedAt: toIso(flag.updated_at),
     updatedBy: flag.updated_by,
+    updatedByName: flag.updater?.name ?? null,
   };
 }
 

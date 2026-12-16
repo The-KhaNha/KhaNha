@@ -586,15 +586,18 @@ export interface AuditPage {
   nextCursor: number | null;
 }
 
-/** One feature_flags row (server FeatureFlagDto). No screen reads it until the admin flags page (P7.4). */
+/** One feature_flags row (server FeatureFlagDto), for the admin's Feature switches. */
 export interface FeatureFlag {
   key: string;
   description: string;
   enabled: boolean;
   clientVisible: boolean;
-  rules: { storeIds?: string[]; roles?: Role[]; percent?: number };
+  /** Null when the stored rules do not parse: the flag is then off for everyone, whatever `enabled` says. */
+  rules: { storeIds?: string[]; roles?: Role[]; percent?: number } | null;
   updatedAt: string;
   updatedBy: string | null;
+  /** Their name, for the switches screen; null when `updatedBy` is. */
+  updatedByName: string | null;
 }
 
 /** How to send a photo's bytes (POST …/media/uploads): a form for the bucket, or a PUT to the API (local storage). */

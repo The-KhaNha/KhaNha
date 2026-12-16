@@ -37,6 +37,10 @@ export const listAudit: QueryHandler<AuditQuery> = async (req, res) => {
   res.set('Cache-Control', 'no-store').json(page);
 };
 
+export const listFlags: RequestHandler = async (_req, res) => {
+  res.json({ flags: (await flagsService.listFlags()).map(toFeatureFlagDto) });
+};
+
 export const updateFlag: BodyHandler<UpdateFlagInput, { key: string }> = async (req, res) => {
   const ctx = requestContext(req);
   const flag = toFeatureFlagDto(await flagsService.setFlag(req.params.key, req.body, ctx));
