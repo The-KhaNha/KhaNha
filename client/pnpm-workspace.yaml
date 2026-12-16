@@ -24,5 +24,7 @@ overrides:
   # dependencies, no install script, changes confined to argument escaping. Drop both lines once eslint pulls >=7.1.0.
   cross-spawn: ^7.1.2
   minimatch: ^11.0.9
+  semver@6: 6.3.2
+  semver@7: 7.8.6
 minimumReleaseAgeExclude:
   - cross-spawn@7.1.2
