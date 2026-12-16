@@ -103,6 +103,7 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       etaQueueMinutes: 3,
       etaBufferMinutes: 3,
       etaMaxMinutes: 90,
+      prepGroupMinutes: 5,
     });
   });
 
@@ -146,6 +147,7 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       etaQueueMinutes: 3,
       etaBufferMinutes: 3,
       etaMaxMinutes: 90,
+      prepGroupMinutes: 5,
     });
   });
 
@@ -154,7 +156,7 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
   });
 
   it('is audited as store_settings.changed with the actor', async () => {
-    await patch(store.a, { lastOrderMinutesBeforeClose: 15 });
+    await patch(store.a, { lastOrderMinutesBeforeClose: 15, prepGroupMinutes: 10 });
     const { data } = await supabaseAdmin
       .from('audit_log')
       .select('actor_id, actor_role, store_id, changes')
@@ -168,6 +170,8 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
     expect(data.actor_role).toBe('MANAGER');
     expect(data.store_id).toBe(store.a);
     expect(data.changes).toHaveProperty('last_order_minutes_before_close');
+    expect(data.changes).toHaveProperty('prep_group_minutes');
+    await patch(store.a, { prepGroupMinutes: 5 });
   });
 
   it('is not part of the public store', async () => {

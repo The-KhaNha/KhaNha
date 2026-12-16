@@ -43,7 +43,7 @@ export const listOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
 export const listStoreOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
   const orders = await orderService.listStoreOrders([currentStore(req).id], req.query.status);
   // Staff never see a pickup code, even on an order they placed themselves.
-  res.json({ orders: orders.map((order) => toOrderDto(order)) });
+  res.json({ orders: orders.map((order) => ({ ...toOrderDto(order), prep: order.prep })) });
 };
 
 export const getOrder: RequestHandler<OrderParams> = async (req, res) => {

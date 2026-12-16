@@ -228,6 +228,10 @@ const hi: Record<string, string> = {
   'How many of the newest orders the board lists': 'बोर्ड पर सबसे नए कितने ऑर्डर दिखें',
   'Stop orders before closing (minutes)': 'बंद होने से पहले ऑर्डर रोकें (मिनट)',
   '0 takes orders until the store closes': '0 रखने पर स्टोर बंद होने तक ऑर्डर लिए जाते हैं',
+  'Cook alike orders together (minutes)': 'एक जैसे ऑर्डर साथ बनाएं (मिनट)',
+  'Orders placed this close together are lined up by dish; 0 keeps oldest first':
+    'इतने मिनट के भीतर आए ऑर्डर डिश के हिसाब से साथ लगते हैं; 0 रखने पर सबसे पुराना पहले',
+  'Cook together · {label} × {quantity}': 'साथ बनाएं · {label} × {quantity}',
   'Wait time': 'इंतज़ार का समय',
   'What customers are told: “Ready in ~…” comes from these.':
     'ग्राहकों को जो बताया जाता है: “~… में तैयार” इन्हीं से आता है।',

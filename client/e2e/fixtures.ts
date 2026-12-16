@@ -147,6 +147,7 @@ export async function mockApi(page: Page): Promise<void> {
           etaQueueMinutes: 3,
           etaBufferMinutes: 3,
           etaMaxMinutes: 90,
+          prepGroupMinutes: 5,
           staffCanEditStock: true,
         },
       },

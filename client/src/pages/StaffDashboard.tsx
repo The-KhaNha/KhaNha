@@ -152,12 +152,12 @@ export function StaffDashboardPage() {
 
   const visible = useMemo(
     () =>
-      (orders ?? [])
-        .filter(
+      queueOrder(
+        (orders ?? []).filter(
           (o) =>
             (matchesFilter(o.status, filter) || leavingIds.has(o.id)) && matchesSearch(o, search),
-        )
-        .sort(queueOrder),
+        ),
+      ),
     [orders, filter, leavingIds, search],
   );
 
@@ -181,7 +181,15 @@ export function StaffDashboardPage() {
   /** An order the server moved (a status button, or a verified hand-over): in place on the board, fading out if filtered. */
   function applyUpdated(updated: Order) {
     if (!matchesFilter(updated.status, filter)) scheduleLeave(updated.id);
-    mutate((list) => list.map((o) => (o.id === updated.id ? updated : o)));
+    // The answer carries no `prep`: the ticket keeps its slot while it fades, so no other one slides under the finger.
+    mutate((list) =>
+      list.map((o) =>
+        o.id === updated.id ? { ...updated, prep: o.prep && { ...o.prep, batch: null } } : o,
+      ),
+    );
+    // An order that left the kitchen's line changes what its neighbours are cooked with: ask for the line again.
+    if (orders?.some((o) => o.id === updated.id && o.prep))
+      leaveTimers.current.push(window.setTimeout(retry, LEAVE_MS));
   }
 
   async function changeStatus(order: Order, status: OrderStatus) {

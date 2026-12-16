@@ -218,6 +218,8 @@ export interface StoreSettingsDto {
   etaBufferMinutes: number;
   /** Never promise more than this (at least etaBaseMinutes). */
   etaMaxMinutes: number;
+  /** Orders placed within this many minutes are lined up alike dishes together (P7-B.8); 0 = oldest first. */
+  prepGroupMinutes: number;
 }
 
 /** One hand-made stock change (GET /api/stores/:storeId/stock-movements). Sales are not movements. */
@@ -325,6 +327,15 @@ export interface OrderItemDto {
   }[];
 }
 
+/**
+ * Where a PLACED order stands in the kitchen's line (P7-B.8): its place, from 0, and the neighbours it is cooked with.
+ * `quantity` counts the batch's units of that dish (ITEM) or category (CATEGORY).
+ */
+export interface OrderPrepDto {
+  position: number;
+  batch: { kind: 'ITEM' | 'CATEGORY'; label: string; quantity: number } | null;
+}
+
 export interface OrderDto {
   id: string;
   orderNumber: number;
@@ -354,6 +365,8 @@ export interface OrderDto {
    * is yours: only its owner gets them, only while it is READY or EXPIRED, and only where codes are on.
    */
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;
+  /** Only in a store's board list: the order's place in the kitchen (P7-B.8); null once it is not PLACED. */
+  prep?: OrderPrepDto | null;
 }
 
 /**

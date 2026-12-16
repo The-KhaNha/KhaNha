@@ -67,6 +67,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     eta_queue_minutes: 3,
     eta_buffer_minutes: 3,
     eta_max_minutes: 90,
+    prep_group_minutes: 5,
     ...overrides,
   };
 }
@@ -358,6 +359,7 @@ describe('toOrderDto', () => {
             line_number: 2,
             menu_item_id: 'item-2',
             name: 'Espresso',
+            category: 'Coffee',
             unit_price_paise: 9000,
             quantity: 1,
             line_total_paise: 9000,
@@ -371,6 +373,7 @@ describe('toOrderDto', () => {
             line_number: 1,
             menu_item_id: 'item-1',
             name: 'Cold Coffee',
+            category: 'Coffee',
             unit_price_paise: 12000,
             quantity: 2,
             line_total_paise: 24000,

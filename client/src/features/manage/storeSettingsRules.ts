@@ -6,7 +6,7 @@ import { ETA_KEYS, validateEtaSetting, type EtaSettingKey } from './etaRules';
 export type StoreSettingKey = Exclude<keyof StoreSettings, 'staffCanEditStock' | EtaSettingKey>;
 
 /**
- * The four store settings, in display order. Bounds are not copied here: the API validates them (docs/API.md) and its
+ * The five store settings, in display order. Bounds are not copied here: the API validates them (docs/API.md) and its
  * message is shown on a save, so a bound changed there never leaves a stale copy in this file.
  */
 export const STORE_SETTING_FIELDS: Record<StoreSettingKey, { label: string; hint: string }> = {
@@ -26,11 +26,15 @@ export const STORE_SETTING_FIELDS: Record<StoreSettingKey, { label: string; hint
     label: tr('Stop orders before closing (minutes)'),
     hint: tr('0 takes orders until the store closes'),
   },
+  prepGroupMinutes: {
+    label: tr('Cook alike orders together (minutes)'),
+    hint: tr('Orders placed this close together are lined up by dish; 0 keeps oldest first'),
+  },
 };
 
 export const STORE_SETTING_KEYS = Object.keys(STORE_SETTING_FIELDS) as StoreSettingKey[];
 
-/** Every number the form edits: the four limits, then the wait time (etaRules.ts). */
+/** Every number the form edits: the five settings above, then the wait time (etaRules.ts). */
 export type EditedSettingKey = StoreSettingKey | EtaSettingKey;
 export const EDITED_SETTING_KEYS: EditedSettingKey[] = [...STORE_SETTING_KEYS, ...ETA_KEYS];
 
@@ -39,7 +43,7 @@ export type StoreSettingsDraft = Record<EditedSettingKey, string>;
 export const toStoreDraft = (s: StoreSettings): StoreSettingsDraft =>
   Object.fromEntries(EDITED_SETTING_KEYS.map((k) => [k, String(s[k])])) as StoreSettingsDraft;
 
-/** The four limits: only a shape check, the range is the server's to judge. */
+/** Those five: only a shape check, the range is the server's to judge. */
 export const validateStoreSetting = (raw: string, t: Translate = interpolate): string | null =>
   /^\d+$/.test(raw.trim()) ? null : t('Enter a whole number.');
 

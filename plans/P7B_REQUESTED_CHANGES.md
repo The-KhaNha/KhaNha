@@ -303,7 +303,7 @@ case in `forms.spec.ts`.
 
 ### PR 03 — Required phone number (P7-B.2)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#295](https://github.com/The-KhaNha/KhaNha/pull/295), 16 December 2026)
 
 `/before-write`: reuse-scout, expected EXTEND (`phoneField` gains a required twin); schema-guard, expected REUSE.
 Skill: `/new-endpoint` for the one route.

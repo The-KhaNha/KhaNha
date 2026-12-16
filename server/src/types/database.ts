@@ -1588,6 +1588,7 @@ export type Database = {
           pause_reason: string | null;
           paused_by: string | null;
           paused_until: string | null;
+          prep_group_minutes: number;
           prep_time_max_minutes: number;
           prep_time_min_minutes: number;
           slug: string;
@@ -1625,6 +1626,7 @@ export type Database = {
           pause_reason?: string | null;
           paused_by?: string | null;
           paused_until?: string | null;
+          prep_group_minutes?: number;
           prep_time_max_minutes?: number;
           prep_time_min_minutes?: number;
           slug: string;
@@ -1661,6 +1663,7 @@ export type Database = {
           pause_reason?: string | null;
           paused_by?: string | null;
           paused_until?: string | null;
+          prep_group_minutes?: number;
           prep_time_max_minutes?: number;
           prep_time_min_minutes?: number;
           slug?: string;

@@ -35,6 +35,18 @@ const order: Order = {
 };
 
 describe('StaffOrderCard', () => {
+  it('says what to cook together, and nothing for an order on its own', () => {
+    const card = (prep: Order['prep']) => (
+      <StaffOrderCard order={{ ...order, prep }} pending={false} onChangeStatus={() => {}} />
+    );
+    const { rerender } = render(card({ position: 0, batch: null }));
+    expect(screen.queryByText(/Cook together/)).not.toBeInTheDocument();
+    for (const kind of ['ITEM', 'CATEGORY'] as const) {
+      rerender(card({ position: 0, batch: { kind, label: kind, quantity: 2 } }));
+      expect(screen.getByText(`Cook together · ${kind} × 2`)).toBeInTheDocument();
+    }
+  });
+
   // The customer pays at the counter (no money is taken online): the card says what to take.
   it('labels the total "To collect" while a counter payment is due, and "Total" once collected', () => {
     const { rerender } = render(

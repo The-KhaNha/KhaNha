@@ -44,7 +44,7 @@ server/
 │   ├── domain/               pure rules with no I/O: permissions.ts (the capability matrix, `can`, `accessFor`); pricing.ts
 │   │                         (`priceLine`: an order line's price with its modifiers, P3.2); orderMachine.ts (`ORDER_MACHINE`, the
 │   │                         order lifecycle: every move and who makes it, P5.2); schedule.ts (`openState`, the open-state rule, P2.4);
-│   │                         cancellation.ts (cancellation policies: templates, guardrails, the sentence, `evaluateCancellation`, P5.8); eta.ts (`estimate`, the wait for a cart and queue from a store's six `eta_*` settings, P6.1); notifications.ts (who is told what about an order: the templates, `quietReason`, `NOTIFICATION_STALE_MINUTES`, the push-service allowlist `isAllowedPushEndpoint`, `pushTopic`, P6.3)
+│   │                         cancellation.ts (cancellation policies: templates, guardrails, the sentence, `evaluateCancellation`, P5.8); prepOrder.ts (`prepOrder`, the order a store's PLACED orders are cooked in and what is cooked together, P7-B.8); eta.ts (`estimate`, the wait for a cart and queue from a store's six `eta_*` settings, P6.1); notifications.ts (who is told what about an order: the templates, `quietReason`, `NOTIFICATION_STALE_MINUTES`, the push-service allowlist `isAllowedPushEndpoint`, `pushTopic`, P6.3)
 │   ├── middleware/           auth.ts, validate.ts, errorHandler.ts, clientVersion.ts, rateLimit.ts, securityHeaders.ts
 │   ├── types/                API DTOs, generated database types, enums, AuthUser, Express augmentation
 │   └── utils/                env, logger, Supabase client, errors, serializers, money, ids, cache, version

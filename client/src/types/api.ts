@@ -263,6 +263,15 @@ export interface OrderItem {
   }[];
 }
 
+/**
+ * Where a PLACED order stands in the kitchen's line (P7-B.8): its place, from 0, and the neighbours it is cooked with.
+ * `quantity` counts the batch's units of that dish (ITEM) or category (CATEGORY).
+ */
+export interface OrderPrep {
+  position: number;
+  batch: { kind: 'ITEM' | 'CATEGORY'; label: string; quantity: number } | null;
+}
+
 export interface Order {
   id: string;
   orderNumber: number;
@@ -290,6 +299,8 @@ export interface Order {
    * `code` and `qrPayload` are the owner's alone, only while READY or EXPIRED and where codes are on.
    */
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;
+  /** Only in a store's board list: the order's place in the kitchen (P7-B.8); null once it is not PLACED. */
+  prep?: OrderPrep | null;
 }
 
 /**
@@ -439,6 +450,8 @@ export interface StoreSettings {
   etaQueueMinutes: number;
   etaBufferMinutes: number;
   etaMaxMinutes: number;
+  /** Orders placed within this many minutes are lined up alike dishes together (P7-B.8); 0 = oldest first. */
+  prepGroupMinutes: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
 }

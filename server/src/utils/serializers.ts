@@ -48,7 +48,7 @@ export function selectOrders() {
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
        store:stores!inner (slug, brand_id),
        payment:payments (state, provider),
-       order_items (id, line_number, menu_item_id, name, unit_price_paise, base_unit_price_paise, quantity,
+       order_items (id, line_number, menu_item_id, name, category, unit_price_paise, base_unit_price_paise, quantity,
          line_total_paise, image_url, requested_modifier_option_ids,
          order_item_modifiers (modifier_option_id, group_name, option_name, price_delta_paise, position))`,
     )
@@ -105,6 +105,7 @@ export type StoreSettings = Pick<
   | 'eta_queue_minutes'
   | 'eta_buffer_minutes'
   | 'eta_max_minutes'
+  | 'prep_group_minutes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -120,6 +121,7 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     etaQueueMinutes: settings.eta_queue_minutes,
     etaBufferMinutes: settings.eta_buffer_minutes,
     etaMaxMinutes: settings.eta_max_minutes,
+    prepGroupMinutes: settings.prep_group_minutes,
   };
 }
 
