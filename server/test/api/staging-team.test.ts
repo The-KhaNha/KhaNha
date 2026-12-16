@@ -1,8 +1,9 @@
 // Local only: the staging team tool (GET/PUT /api/admin/staging/team). An admin puts any account, another admin
 // included, on any store's team with no invite; the routes do not exist in production.
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { env } from '../../src/utils/env';
+import { removeMember } from '../../src/services/team.service';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
@@ -54,6 +55,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterEach(() => {
+  vi.restoreAllMocks();
   env.APP_ENV = appEnv;
 });
 
@@ -154,6 +156,48 @@ describe('PUT /api/admin/staging/team', () => {
       .eq('actor_id', admin.id)
       .throwOnError();
     expect(audit.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('leaves the owner as it was when the open invite cannot be closed', async () => {
+    const from = supabaseAdmin.from.bind(supabaseAdmin);
+    vi.spyOn(supabaseAdmin, 'from').mockImplementation(((table: 'brands') => {
+      if (String(table) === 'brand_invites') throw new Error('database down');
+      return from(table);
+    }) as typeof supabaseAdmin.from);
+    expect((await assign({ userId: otherAdmin.id, storeId, role: 'OWNER' })).status).toBe(500);
+    vi.restoreAllMocks();
+    const { data: brand } = await supabaseAdmin
+      .from('brands')
+      .select('owner_id')
+      .eq('id', brandId)
+      .single()
+      .throwOnError();
+    expect(brand.owner_id).toBeNull();
+  });
+
+  it('a manager’s removal of STAFF does not delete a member promoted meanwhile', async () => {
+    const member = await createStoreMember(storeId, 'STAFF');
+    users.push(member);
+    const { data: row } = await supabaseAdmin
+      .from('store_memberships')
+      .select('id')
+      .eq('user_id', member.id)
+      .eq('store_id', storeId)
+      .single()
+      .throwOnError();
+    expect((await assign({ userId: member.id, storeId, role: 'MANAGER' })).status).toBe(204);
+    // What the removal read just before the promotion.
+    const stale = { data: { role: 'STAFF', user_id: member.id } };
+    const query = { select: () => query, eq: () => query, maybeSingle: () => query, throwOnError };
+    async function throwOnError() {
+      return stale;
+    }
+    vi.spyOn(supabaseAdmin, 'from').mockReturnValueOnce(query as never);
+    const ctx = { actor: { id: admin.id, role: 'MANAGER' }, requestId: randomUUID() };
+    await expect(
+      removeMember(storeId, row.id, admin.id, false, ctx as never),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await membership(member.id)).toEqual({ role: 'MANAGER' });
   });
 
   it('makes an admin the OWNER of the store’s brand, which an owner invite refuses, and closes its open invite', async () => {

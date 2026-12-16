@@ -268,6 +268,43 @@ describe('authStore.refreshProfile', () => {
     }
   });
 
+  it('reads again when a store is left meanwhile, so neither change is lost', async () => {
+    const at = (storeId: string) => ({
+      id: `m-${storeId}`,
+      role: 'STAFF' as const,
+      storeId,
+      storeSlug: storeId,
+      storeName: storeId,
+    });
+    useAuthStore.setState({ user: { ...me, memberships: [at('left')] }, token: 'tok' });
+    const epoch = currentSessionEpoch();
+    let release: (value: { user: User }) => void = () => {};
+    fetchMe
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValueOnce({ user: { ...me, memberships: [at('joined')] } });
+    const refreshing = useAuthStore.getState().refreshProfile(epoch);
+    useAuthStore.getState().removeMembership('left', epoch);
+    release({ user: { ...me, memberships: [at('left'), at('joined')] } });
+    await refreshing;
+    expect(useAuthStore.getState().user?.memberships.map((m) => m.storeId)).toEqual(['joined']);
+  });
+
+  it('from a session that ended, it leaves the read of the new session alone', async () => {
+    useAuthStore.setState({ user: me, token: 'tok' });
+    const old = currentSessionEpoch();
+    useAuthStore.getState().logout();
+    useAuthStore.setState({ user: { ...me, id: 'u2' }, token: 'tok2' });
+    fetchMe.mockClear();
+    let release: (value: { user: User }) => void = () => {};
+    fetchMe.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const refreshing = useAuthStore.getState().refreshProfile(currentSessionEpoch());
+    await useAuthStore.getState().refreshProfile(old);
+    release({ user: { ...me, id: 'u2', phone: '+919123456780' } });
+    await refreshing;
+    expect(fetchMe).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().user?.phone).toBe('+919123456780');
+  });
+
   it('changes nothing when the read fails or the session ended meanwhile', async () => {
     useAuthStore.setState({ user: me, token: 'tok' });
     const epoch = currentSessionEpoch();

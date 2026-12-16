@@ -61,13 +61,10 @@ export async function assignStagingTeam(
   if (!store) throw notFound('That store does not exist.');
 
   if (role === 'OWNER') {
-    await audited(
-      supabaseAdmin.from('brands').update({ owner_id: userId }).eq('id', store.brand_id),
-      ctx,
-    ).throwOnError();
-    // A brand with an owner refuses its open invite (accept_brand_invite): close it, or Restaurants shows a dead link.
-    // shortcut: two writes, not one transaction. If this one fails the invite stays open but unusable, and assigning
-    // again closes it. Move both into a SQL function if this ever runs in production.
+    // The invite closes first: once the brand has an owner it would be a dead link in Restaurants, and one left open
+    // would work again if the owner were ever cleared.
+    // shortcut: two writes, not one transaction. If the second fails the owner is unchanged, as the error says, and
+    // assigning again finishes it. Move both into a SQL function if this ever runs in production.
     await audited(
       supabaseAdmin
         .from('brand_invites')
@@ -75,6 +72,10 @@ export async function assignStagingTeam(
         .eq('brand_id', store.brand_id)
         .is('accepted_at', null)
         .is('revoked_at', null),
+      ctx,
+    ).throwOnError();
+    await audited(
+      supabaseAdmin.from('brands').update({ owner_id: userId }).eq('id', store.brand_id),
       ctx,
     ).throwOnError();
     return;

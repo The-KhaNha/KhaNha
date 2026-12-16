@@ -1281,8 +1281,9 @@ tooling: an admin puts any account, another admin or itself included, on any sto
 by name; stores by name, brand templates left out; each list capped at `STORE_LIST_MAX` (a `Staging team lists
 truncated` warning when it bites). `Cache-Control: no-store` (emails).
 
-`PUT` takes `{ userId: uuid, storeId: uuid, role: 'OWNER' | 'MANAGER' | 'STAFF' }`. `OWNER` sets the store's brand
-`owner_id`, replacing any owner, and revokes the brand's open owner invite (it could no longer be accepted); `MANAGER`
+`PUT` takes `{ userId: uuid, storeId: uuid, role: 'OWNER' | 'MANAGER' | 'STAFF' }`. `OWNER` revokes the brand's open
+owner invite, then sets the store's brand `owner_id`, replacing any owner (two writes: a failure leaves the owner as it
+was, and a repeat finishes it); `MANAGER`
 and `STAFF` add the `store_memberships` row or change its role (one row per account and store). Every write goes
 through the audit triggers with the admin as actor; no domain event. An unknown
 account or store (or a brand template) is 404. Answers 204; logs `Staging team assigned` with the ids, role and `by`.

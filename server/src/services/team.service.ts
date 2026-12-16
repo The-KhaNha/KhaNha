@@ -192,10 +192,17 @@ export async function removeMember(
   if (!member) throw notFound('Member not found.');
   if (member.role === 'MANAGER' && member.user_id !== callerId && !canManageManagers)
     throw forbidden('Only the owner can remove a manager.');
-  await audited(
-    supabaseAdmin.from('store_memberships').delete().eq('id', membershipId),
+  // The role is checked again by the delete: promoted since the read above, the row is no longer the one allowed.
+  const { data: removed } = await audited(
+    supabaseAdmin
+      .from('store_memberships')
+      .delete()
+      .eq('id', membershipId)
+      .eq('role', member.role)
+      .select('id'),
     ctx,
   ).throwOnError();
+  if (removed.length === 0) throw notFound('Member not found.');
 }
 
 /** The caller leaves the store. requireStore('team.leave') admitted only a STAFF or MANAGER member of it. */

@@ -64,6 +64,21 @@ export function currentSessionEpoch(): number {
   return sessionEpoch;
 }
 
+/**
+ * The profile as the server has it. A change landing mid-read makes that answer stale: read again (the server has the
+ * change by then). Null when the session ended meanwhile, or changes kept landing.
+ */
+async function readProfile(): Promise<User | null> {
+  const epoch = sessionEpoch;
+  for (let read = 0; read < 3; read += 1) {
+    const before = grantsVersion;
+    const { user } = await fetchMe();
+    if (epoch !== sessionEpoch) return null;
+    if (before === grantsVersion) return user;
+  }
+  return null;
+}
+
 /** warn, the lowest level production builds keep: a "why was I signed out?" report then has a trace. */
 function logIdleExpiry(lastActive: number | null): void {
   const idleDays = lastActive === null ? null : Math.floor((Date.now() - lastActive) / 86_400_000);
@@ -139,12 +154,13 @@ export const useAuthStore = create<AuthState>()(
       },
 
       async refreshProfile(epoch) {
-        // Bumped first: a hydrate read already in flight began before the change, so it reads again instead of winning.
-        const version = (grantsVersion += 1);
+        // A change made under a session that has ended says nothing about this one: leave its own reads alone.
+        if (epoch !== sessionEpoch) return;
+        // Bumped first: a read already in flight began before the change, so it reads again instead of winning.
+        grantsVersion += 1;
         try {
-          const { user } = await fetchMe();
-          // A change made since (a new number, an accepted invite) is newer than this answer.
-          if (version === grantsVersion && epoch === sessionEpoch && get().user) set({ user });
+          const user = await readProfile();
+          if (user && get().user) set({ user });
         } catch {
           // Best effort: the persisted profile stays, and a 401 is handled in the API layer.
         }
@@ -199,17 +215,8 @@ export const useAuthStore = create<AuthState>()(
           markActive();
           set({ token: data.session.access_token });
           try {
-            // A grant landing mid-read makes that answer stale: read again (the server has the grant by then).
-            for (let read = 0; read < 3; read += 1) {
-              const before = grantsVersion;
-              const epoch = sessionEpoch;
-              const { user } = await fetchMe();
-              if (epoch !== sessionEpoch) return;
-              if (before === grantsVersion) {
-                set({ user });
-                break;
-              }
-            }
+            const user = await readProfile();
+            if (user) set({ user });
           } catch (err) {
             // A 401 has already cleared the session in the API layer.
             // Any other failure (server down) keeps the persisted session so the app stays usable.
