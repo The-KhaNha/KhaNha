@@ -45,7 +45,8 @@ export function FeatureSwitches() {
       <div>
         <h2 className="text-xl font-extrabold">Feature switches</h2>
         <p className="mt-1 text-sm text-muted">
-          Turn a feature on or off for everyone. People see it the next time they open the app.
+          Turn a feature on or off for everyone. It can take a minute to reach everyone, and a
+          screen that is already open keeps the old setting until it is opened again.
         </p>
       </div>
       {isLoading ? (
