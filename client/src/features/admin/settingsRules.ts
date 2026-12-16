@@ -75,7 +75,7 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
   standardCancelMinutes: {
     kind: 'integer',
     label: 'Free cancellation (minutes)',
-    hint: 'How long after paying a customer may still cancel for a full refund, at every store on the Standard policy, unless the kitchen has started the order. Applies once customers can cancel in the app',
+    hint: 'How long after ordering a customer may still cancel for a full refund, at every store on the Standard policy, unless the kitchen has started the order',
     min: 1,
     max: 60,
   },

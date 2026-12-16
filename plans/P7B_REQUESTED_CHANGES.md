@@ -108,6 +108,7 @@ included.
 | 04  | Prep order: alike dishes together                                              | P7-B.8     | –                | main        | agent | 16 / 800  |
 | 04b | Admin: feature switches                                                        | P1.7, P7.4 | –                | main        | agent | 10 / 400  |
 | 05  | No cancellation fees                                                           | P7-B.7     | –                | main        | user  | 8 / 350   |
+| 05b | The customer cancels their own order                                           | P7-B.7     | 05               | main        | user  | 24 / 750  |
 | 06  | The policies page and the grievance officer                                    | P7-B.7     | –                | main        | agent | 16 / 600  |
 | 07  | Complaints: the rows, the report, the decision, the escalation                 | P7-B.7     | –                | main        | agent | 18 / 950  |
 | 07b | Private media, and a photo on a complaint                                      | P7-B.7     | 07               | main        | user  | 18 / 800  |
@@ -375,6 +376,21 @@ posting stays, dormant; the editor hides the refund percentage while the maximum
 `--server minor --client minor`.
 
 **Done when** the setting is 0 and the property test finds no customer cancellation that refunds less than 100%.
+
+### PR 05b — The customer cancels their own order (P7-B.7)
+
+- [ ] Merged (the user merges)
+
+Added by the user, 16 December 2026: a slice of P5 PR 16 and 17, for the orders the app places today.
+
+- Migration `20261216174512_place_order_policy_snapshot.sql`: `place_order` keeps the policy the order was placed under.
+- `POST /orders/:id/cancel`, the customer only, judged by that snapshot; the minutes count from placing. It may leave only the
+  status it judged, so a cancel never undoes "start preparing". An order with an online payment is refused: its refund
+  is P5 PR 16.
+- `OrderDetailDto.cancel` (`{ until } | null`) and **Cancel order** on the order page. No feature flag: a store on the
+  Strict policy has no button.
+
+**Done when** a customer cancels within the minutes, the stock is back, and once they are over the next poll takes the button away.
 
 ### PR 06 — The policies page and the grievance officer (P7-B.7)
 

@@ -382,9 +382,16 @@ export interface OrderTimelineEntryDto {
   by: string;
 }
 
+/** The owner may cancel now: until `until`, or, when it is null, for as long as the order is in this status. */
+export interface OrderCancelDto {
+  until: string | null;
+}
+
 /** GET /api/orders/:id and GET /api/stores/:storeId/orders/:orderId: one order, with its timeline. */
 export interface OrderDetailDto extends OrderDto {
   timeline: OrderTimelineEntryDto[];
+  /** Set while the owner may cancel the order themselves, as of this answer; always null for the store. */
+  cancel: OrderCancelDto | null;
 }
 
 /** POST /api/stores/:storeId/orders/:orderId/reveal-phone (P6.4): null when the customer left no number. */

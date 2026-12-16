@@ -1,7 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import fallbacks from '../src/config/fallbacks.json' with { type: 'json' };
 import type { Order, OrderStatus, User } from '../src/types/api';
-import { CART_LINE, mockApi, mockSupabaseToken, seedCart, signIn, store } from './fixtures';
+import {
+  apiError,
+  CART_LINE,
+  mockApi,
+  mockSupabaseToken,
+  seedCart,
+  signIn,
+  store,
+} from './fixtures';
 
 // The user stories end to end on mocked answers: what a person does, and what the client sends and shows for it. The
 // mocks are strict (fixtures.ts): a request the real client would not send is refused, so a spec cannot pass on one.
@@ -272,4 +280,38 @@ test('the board never renders a customer phone it was handed before a reveal', a
   await page.goto('/staff/cafe');
   await expect(page.getByRole('button', { name: /Open order/ })).toBeVisible();
   await expect(page.getByText(/91234\s?56789/)).toHaveCount(0);
+});
+
+test('a customer cancels their order, and the page follows the server when the time is up', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER');
+  let status: OrderStatus = 'PLACED';
+  let refuse = true;
+  await page.route('**/api/orders/o1', (route) => {
+    const cancel = status === 'PLACED' ? { until: new Date().toISOString() } : null;
+    return route.fulfill({ json: { order: { ...orderAt(status), timeline: [], cancel } } });
+  });
+  await page.route('**/api/orders/o1/cancel', (route) => {
+    if (refuse)
+      return route.fulfill({
+        status: 409,
+        json: apiError('NOT_CANCELLABLE', 'Ask at the counter.'),
+      });
+    status = 'CANCELLED';
+    return route.fulfill({ json: { order: orderAt(status) } });
+  });
+  await page.goto('/orders/o1');
+
+  const ask = page.getByRole('button', { name: 'Cancel order' });
+  const sheet = page.getByRole('dialog', { name: 'Cancel this order?' });
+  await ask.click();
+  await sheet.getByRole('button', { name: 'Cancel order' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Ask at the counter.');
+
+  refuse = false;
+  await ask.click();
+  await sheet.getByRole('button', { name: 'Cancel order' }).click();
+  await expect(page.getByText('This order was cancelled.')).toBeVisible();
+  await expect(ask).toHaveCount(0);
 });

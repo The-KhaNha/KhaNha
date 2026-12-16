@@ -147,9 +147,11 @@ asserts it is empty at its end, and the reconciler runs it nightly (P5 PR 21).
 ## Cancellation policies
 
 What a customer gets back when they cancel (P5.8, P5 PR 04). Each store has versions of a policy, one active; a store
-with none uses `STANDARD` as version 0 (decision D15). Checkout snapshots the active version onto the order (PR 05),
-and a cancellation is always judged on that snapshot, never on the store's policy of the day. No route cancels by
-policy yet: the customer's cancel arrives in PR 16.
+with none uses `STANDARD` as version 0 (decision D15). Every order keeps the policy it was placed under
+(`orders.policy_snapshot`), and a cancellation is always judged on that snapshot, never on the store's policy of the
+day. The customer cancels with [`POST /api/orders/:id/cancel`](API.md#post-ordersidcancel) (P7-B PR 05b) for an order
+with no online payment, the only kind the app places today: there is nothing to refund, and the minutes count from
+placing. Cancelling a paid order, with its refund, arrives in PR 16.
 
 Code: `server/src/domain/cancellation.ts` (pure: the templates, the guardrails, the sentence, the evaluator),
 `server/src/services/policy.service.ts`, `server/src/schemas/cancellationPolicy.schema.ts`; the table and
@@ -175,7 +177,7 @@ saves another.
 
 \* **Standard's free time** is the site setting `standard_cancel_minutes` (1 to 60, default 1;
 [CONFIGURATION.md](CONFIGURATION.md)), edited in the admin's Site settings. A named template's rules are worked out on
-every read, never taken from the store's saved row, so a change reaches every store on Standard at once. An order placed through `POST /checkout` keeps the minutes in its snapshot; one placed through `POST /orders` (the app today) has no snapshot. The free time ends early when the store starts preparing. The policy's `version` does not change with the setting, so a checkout
+every read, never taken from the store's saved row, so a change reaches every store on Standard at once. An order keeps the minutes it was placed with in its snapshot. The free time ends early when the store starts preparing. The policy's `version` does not change with the setting, so a checkout
 also sends the summary the customer read (`policySummary`), and a different one today is 409 `POLICY_CHANGED`.
 
 **Guardrails** no policy can override. `validateRules` checks a policy when it is saved (a 400 naming each problem);
@@ -240,7 +242,8 @@ that calls `create_checkout` is `POST /api/checkout` ([Checkout](#checkout)); `p
 - **The policy snapshot.** With a policy version, `create_checkout` refuses with `POLICY_CHANGED` when the store's
   active version is no longer the one the customer was shown, and otherwise stores the policy as shown
   (`orders.policy_snapshot`, the site's maximum fee applied) and its id. Every later cancellation is judged by that
-  snapshot ([Cancellation policies](#cancellation-policies)). Orders from before P5 and from the old route have none.
+  snapshot ([Cancellation policies](#cancellation-policies)). `place_order` stores it too since P7-B PR 05b, without the
+  version check (the old route asks for no consent); orders from before that have none and their customers cannot cancel.
 - **The old route.** `place_order` now calls `create_checkout` and at once marks the order `PLACED` and paid, so it
   leaves an `order.checkout_started` event as well as `order.placed`.
 

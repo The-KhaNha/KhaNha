@@ -70,6 +70,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | POST   | `/checkout/quote`                                     | user                                     | body: [`quoteSchema`](#post-checkoutquote)                                   | 200 `{ quote: CheckoutQuoteDto }`                              |
 | GET    | `/orders`                                             | user                                     | query: [`listOrdersQuerySchema`](#get-orders)                                | 200 `{ orders: OrderDto[] }`                                   |
 | GET    | `/orders/:id`                                         | user                                     | path: `id`                                                                   | 200 `{ order: OrderDetailDto }`                                |
+| POST   | `/orders/:id/cancel`                                  | user (the owner)                         | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
 | POST   | `/orders/:id/abandon`                                 | user (the owner)                         | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
 | GET    | `/stores/:storeId/orders`                             | user + `orders.view`                     | query: [`listOrdersQuerySchema`](#get-storesstoreidorders)                   | 200 `{ orders: OrderDto[] }`                                   |
 | POST   | `/stores/:storeId/orders/verify-pickup`               | user + `orders.transition`               | body: [`verifyPickupSchema`](#post-storesstoreidordersverify-pickup)         | 200 `{ orders: OrderDto[] }`                                   |
@@ -440,6 +441,11 @@ is `you`, `store` or `system` and never names a store member; for a member of th
 [GET …/orders/:orderId](#get-storesstoreidordersorderid). Events are purged after 30 days, so an older order's timeline is
 empty and the client shows the moments the order itself stores.
 
+For the owner, `cancel` is `{ until }` while they may cancel the order themselves ([below](#post-ordersidcancel)), judged
+when the answer is made: `until` is when the free minutes end, or null when only the order moving on ends
+them. It is null when they may not, and always for a member of the store. The client shows its button from this field
+alone, never from the phone's clock.
+
 - `id` that is not a UUID: 404 `NOT_FOUND` "Order not found."
 - The customer who placed it sees it, and so does a caller whose access at the order's store holds `orders.view`
   (its staff and managers, the brand's owner; [PERMISSIONS.md](PERMISSIONS.md#store-roles)). Anyone else gets the same
@@ -505,6 +511,21 @@ is placed.
 | 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                           |
 | 409    | `STORE_PAUSED`, `PRICE_CHANGED`                                                                                                                                                              |
 | 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                          |
+
+### POST /orders/:id/cancel
+
+Code: `requireAuth` → `writeLimiter` → `order.controller.cancelOrder` → `order.service.cancelOwnOrder` →
+`update_order_status` RPC. The customer cancels their own order (P7-B PR 05b), judged by the cancellation terms the
+order was placed with ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)). No body. Answers 200 `{ order: OrderDto }`,
+with `status: "CANCELLED"`; the items go back in stock and `order.cancelled` is emitted in the same transaction.
+
+- Only the owner: an `id` that is not a UUID, a missing order and someone else's order (its own store's staff included:
+  they have the [board's cancel](#post-storesstoreidordersorderidstart-ready-cancel)) are all 404 `NOT_FOUND`.
+- 409 `NOT_CANCELLABLE` when the terms no longer allow it: the free minutes are over, the store has started the order
+  (also when it starts it while this request runs), or the store's policy allows no cancellation.
+- 409 `NOT_CANCELLABLE` too for an order with an online payment (nothing refunds it until P5 PR 16) and for one placed
+  before orders kept their terms.
+- A repeat is 200 with the order as it is, moves no stock and emits no event.
 
 ### POST /orders/:id/abandon
 
@@ -1641,6 +1662,7 @@ shape carries a `kind`, and the client narrows on it.
 | 409    | `PRICE_CHANGED`             | `POST /orders`: an `expectedUnitPrice` is not the item's current price, or (from `place_order`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                                   |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
+| 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel. "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                                                                                           |
 | 409    | `CHECKOUT_EXPIRED`          | `POST /checkout`: the checkout's hold ran out (counted from `holdExpiresAt`, even before the every-minute sweep abandons it) or it was let go. "This checkout has expired. Nothing was charged. Please check out again.", `details: { orderId, orderNumber }`                                                                                                                                                                      |
 | 503    | `PAYMENT_UNAVAILABLE`       | `POST /checkout`: the payment provider could not start a payment. "We could not start the payment. Nothing was charged. Please try again.", no `details`; the checkout was let go and its key freed (unless a payment was attached meanwhile), logged with the provider's error, `orderId` and `provider`                                                                                                                          |
 | 413    | `PAYLOAD_TOO_LARGE`         | JSON body over 100 kB (`JSON_BODY_LIMIT_BYTES`), refused on the declared `Content-Length` before auth runs: the rest of the upload is read and thrown away (at most 1 MB or 2 s), then 413 with `Connection: close`; a chunked body when it passes the limit ("The request body is too large.")                                                                                                                                    |
@@ -1673,7 +1695,7 @@ SQLSTATE `P0001` and that message. `order.service.ts` and `team.service.ts` map 
 | `place_order`         | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (the store stopped trading)                                                                        |
 | `update_order_status` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Order not found."                                                                                                    |
 | `accept_store_invite` | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`)                                                              |
-| `update_order_status` | `INVALID_STATUS_TRANSITION` | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION`                                                                                                       |
+| `update_order_status` | `INVALID_STATUS_TRANSITION` | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION`; `NOT_CANCELLABLE` on `POST /orders/:id/cancel`                                                       |
 | `set_store_status`    | `INVALID_STATUS_TRANSITION` | none                              | 409 `INVALID_STATUS_TRANSITION` (suspended or archived store)                                                                         |
 | `set_store_status`    | `NOT_FOUND`                 | none                              | 404 `NOT_FOUND` "Store not found." (unknown store or a template)                                                                      |
 

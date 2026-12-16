@@ -231,6 +231,21 @@ export function effectivePolicy(
   return { version, template, rules, summary: summarise(rules) };
 }
 
+/**
+ * Until when the customer may cancel under the rule in force for the order's stage: its window's end, or null when the
+ * stage has no time limit. Meaningful only while `evaluateCancellation` allows it.
+ */
+export function cancellableUntil(
+  snapshot: Pick<PolicySnapshot, 'rules'>,
+  order: { status: string; paidAt: Date },
+): Date | null {
+  const rules = snapshot.rules.filter((r) => r.stage === order.status);
+  // The last window that still lets them cancel, unless the rule after every window does too.
+  if (rules.at(-1)?.customerMayCancel) return null;
+  const minutes = rules.filter((r) => r.customerMayCancel).at(-1)?.withinMinutesOfPayment;
+  return minutes === undefined ? null : new Date(order.paidAt.getTime() + minutes * MINUTE_MS);
+}
+
 /** What `evaluateCancellation` knows of the order. */
 export interface CancellableOrder {
   status: string;

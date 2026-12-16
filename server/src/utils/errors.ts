@@ -30,6 +30,7 @@ export type ErrorCode =
   | 'PAYMENT_UNAVAILABLE'
   | 'POLICY_CHANGED'
   | 'CHECKOUT_EXPIRED'
+  | 'NOT_CANCELLABLE'
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
@@ -222,6 +223,14 @@ export const policyChanged = (policy: { version: number; summary: string }): App
     'POLICY_CHANGED',
     `The café changed its cancellation policy: ${policy.summary} Please check it and pay again.`,
     { kind: 'policyChanged', version: policy.version, summary: policy.summary },
+  );
+
+/** The customer may not cancel (any more): the free minutes are over, or the café has started the order. */
+export const notCancellable = (): AppError =>
+  new AppError(
+    409,
+    'NOT_CANCELLABLE',
+    'This order can no longer be cancelled here. Please ask at the counter.',
   );
 
 /** The checkout is no longer waiting for payment (its hold ran out, or it was let go): start a new one. */

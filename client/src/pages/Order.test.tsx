@@ -64,6 +64,21 @@ describe('OrderPage hero entrance', () => {
   });
 });
 
+describe('OrderPage cancelled', () => {
+  it('announces a cancel that happens while the page is open, not one it opened on', () => {
+    state.order = order('CANCELLED');
+    const opened = render(page());
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    opened.unmount();
+
+    state.order = order('PLACED');
+    const { rerender } = render(page());
+    state.order = order('CANCELLED');
+    rerender(page());
+    expect(screen.getByRole('status')).toHaveTextContent('Order cancelled');
+  });
+});
+
 describe('OrderPage pickup', () => {
   it('headlines the token before READY, with no card', () => {
     state.order = {

@@ -11,6 +11,7 @@ import { StatusTracker } from '../components/StatusTracker';
 import { TimeText } from '../components/TimeText';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
+import { CancelOrder } from '../features/orders/CancelOrder';
 import { OrderHero } from '../features/orders/OrderHero';
 import { amountLabel, timelineEntries, timelineLabel } from '../features/orders/orderStatus';
 import { OrderTimeline } from '../features/orders/OrderTimeline';
@@ -24,7 +25,7 @@ import { buzz } from '../lib/buzz';
 
 export function OrderPage() {
   const { id } = useParams<{ id: string }>();
-  const { order, isLoading, error, retry } = useOrder(id);
+  const { order, isLoading, error, retry, mutate } = useOrder(id);
   const { reorder, reorderingId, replace } = useReorder();
 
   const status = order?.status;
@@ -73,6 +74,10 @@ export function OrderPage() {
 
   return (
     <div className="space-y-4 pt-4">
+      {/* The sheet and its button leave with the cancel, so a screen reader would hear nothing of it. */}
+      <p role="status" className="sr-only">
+        {order.status === 'CANCELLED' && firstStatus !== 'CANCELLED' && 'Order cancelled'}
+      </p>
       {/* Keyed on status so each state plays its entrance once when a poll changes it. */}
       <OrderHero
         key={order.status}
@@ -92,6 +97,16 @@ export function OrderPage() {
       )}
 
       <PickupCard order={order} />
+
+      <CancelOrder
+        order={order}
+        onCancelled={(cancelled) => {
+          mutate((held) => ({ ...held, ...cancelled, cancel: null }));
+          // For the timeline's "Cancelled" line, which the answer does not carry.
+          retry();
+        }}
+        onRefused={retry}
+      />
 
       {asksForPushOnOrder(order.status) && <PushAsk />}
 
