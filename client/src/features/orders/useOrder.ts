@@ -1,12 +1,12 @@
 import { useCallback } from 'react';
-import type { Order, OrderTimelineEntry } from '../../types/api';
+import type { Order, OrderCancel, OrderTimelineEntry } from '../../types/api';
 import { fetchOrder, fetchStoreOrder } from '../../services/orders';
 import { useResource } from '../../lib/useResource';
 import { useConfig } from '../config/useConfig';
 import { isTerminal } from './orderStatus';
 
-/** The order as the page holds it: the timeline is absent on a copy handed over by the page that placed it. */
-type OrderView = Order & { timeline?: OrderTimelineEntry[] };
+/** The order as the page holds it: a copy handed over by the page that placed it has no timeline or `cancel`. */
+type OrderView = Order & { timeline?: OrderTimelineEntry[]; cancel?: OrderCancel | null };
 
 /** Fetches one order and polls (config `polling.orderMs`) until it reaches a terminal status. */
 export function useOrder(id: string | undefined, initialData: OrderView | null = null) {

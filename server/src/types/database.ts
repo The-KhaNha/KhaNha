@@ -2001,6 +2001,7 @@ export type Database = {
           p_modifiers_enabled?: boolean;
           p_note?: string;
           p_payment_status: Database['public']['Enums']['payment_status'];
+          p_policy_snapshot?: Json;
           p_promised_minutes?: number;
           p_request_id?: string;
           p_store_id: string;

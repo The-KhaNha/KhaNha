@@ -108,6 +108,7 @@ included.
 | 04  | Prep order: alike dishes together                                              | P7-B.8     | –                | main        | agent | 16 / 800  |
 | 04b | Admin: feature switches                                                        | P1.7, P7.4 | –                | main        | agent | 10 / 400  |
 | 05  | No cancellation fees                                                           | P7-B.7     | –                | main        | user  | 8 / 350   |
+| 05b | The customer cancels their own order                                           | P7-B.7     | 05               | main        | user  | 24 / 750  |
 | 06  | The policies page and the grievance officer                                    | P7-B.7     | –                | main        | agent | 16 / 600  |
 | 07  | Complaints: the rows, the report, the decision, the escalation                 | P7-B.7     | –                | main        | agent | 18 / 950  |
 | 07b | Private media, and a photo on a complaint                                      | P7-B.7     | 07               | main        | user  | 18 / 800  |
@@ -352,29 +353,26 @@ confirm sheet shows. See `docs/API.md` ("GET /admin/flags"), `docs/COMPONENTS.md
 
 ### PR 05 — No cancellation fees (P7-B.7)
 
+- [x] Merged ([#302](https://github.com/The-KhaNha/KhaNha/pull/302), 17 December 2026)
+
+Every cancellation refunds everything or is refused: the maximum fee is 0, and the Standard policy is free for
+`standard_cancel_minutes` (1 by default, an admin's site setting), then not offered; preparing ends it early. See
+`docs/PAYMENTS.md` "Cancellation policies" and `docs/CONFIGURATION.md`.
+
+### PR 05b — The customer cancels their own order (P7-B.7)
+
 - [ ] Merged (the user merges)
 
-`/before-write`: schema-guard, expected REUSE (one setting's value). It decides what a customer gets back, so it
-is a money PR.
+Added by the user, 16 December 2026: a slice of P5 PR 16 and 17, for the orders the app places today.
 
-- Migration `<ts>_no_cancellation_fee.sql`: `max_cancellation_fee_percent` becomes 0, as the column default too.
-- Added by the user, 16 December 2026: the free time is 1 minute, not 2, and an admin sets it (`standard_cancel_minutes`,
-  1–60, in Site settings). Every store on STANDARD follows it at once, so no saved version is rewritten; an order from
-  `POST /checkout` keeps the snapshot it was placed under. Preparing ends the free time early.
-- `domain/cancellation.ts`: STANDARD becomes "free until the store accepts, or for the set minutes after paying,
-  whichever is later; then not offered" (today its second rule is a 50% refund). FLEXIBLE and STRICT already
-  refund all or refuse. A CUSTOM rule that refunds less than 100% fails `validateRules` while the maximum fee is 0.
-- The admin settings form keeps the field and says why it is 0 (rule 4(8); a lawyer's yes comes first).
+- Migration `20261216174512_place_order_policy_snapshot.sql`: `place_order` keeps the policy the order was placed under.
+- `POST /orders/:id/cancel`, the customer only, judged by that snapshot; the minutes count from placing. It may leave only the
+  status it judged, so a cancel never undoes "start preparing". An order with an online payment is refused: its refund
+  is P5 PR 16.
+- `OrderDetailDto.cancel` (`{ until } | null`) and **Cancel order** on the order page. No feature flag: a store on the
+  Strict policy has no button.
 
-Tests: a property test over every template and every valid CUSTOM policy: `evaluateCancellation` for a customer
-either refuses or refunds 100%; `cancellation-policy.test.ts`: a changed setting shows on
-the next read of a STANDARD store and not of a FLEXIBLE one.
-
-Docs: `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`; the P5 plan's PR 16 and 17 gain a line (the fee's ledger
-posting stays, dormant; the editor hides the refund percentage while the maximum fee is 0). Intent:
-`--server minor --client minor`.
-
-**Done when** the setting is 0 and the property test finds no customer cancellation that refunds less than 100%.
+**Done when** a customer cancels within the minutes, the stock is back, and once they are over the next poll takes the button away.
 
 ### PR 06 — The policies page and the grievance officer (P7-B.7)
 

@@ -637,11 +637,12 @@ the fee's posting is dormant: build it, and test it at a raised maximum.
 
 Server:
 
-- `POST /api/orders/:id/cancel` (the owner, `writeLimiter`, behind `cancellation_by_customer`): evaluates the
+- `POST /api/orders/:id/cancel` (built in P7-B PR 05b for orders with no online payment, with no flag; this PR lifts
+  that limit, with the refund, and counts the minutes of a paid order from `payments.paid_at`): evaluates the
   order's **snapshot**, never the store's current policy, and passes the percentage and the status it saw;
 - `POST /api/stores/:storeId/orders/:orderId/cancel` (`orders.transition`): a reason and a note; always a full
   refund; the old `PATCH …/status` with `CANCELLED` maps onto it;
-- the owner's order DTO gains `cancel: { allowed, refundPaise, refundPercent } | null`, recomputed on each read.
+- the owner's order DTO has `cancel: { until } | null` (P7-B PR 05b); it gains `refundPaise` and `refundPercent`.
 
 Tests: every template at every stage gives the documented amount; a cancel racing "start preparing" either
 refunds by the earlier stage or is refused, never both; the fee's ledger lines; a cancellation that refunds
@@ -658,15 +659,12 @@ customer made themselves (`notByRecipient` in `domain/notifications.ts`); this P
 
 - [ ] Merged
 
-Orders placed through `POST /orders` have no `policy_snapshot`: PR 16 must store the terms on them too, or say which
-terms they are judged by.
-
 An implementer builds it. `/manage/:storeSlug/policy` (a new tab, `policy.edit`): the three templates as choices
 with their generated sentence, and **Custom**: for "Placed" and "Preparing", whether the customer may cancel, a
 free window in minutes, and the refund percentage, with the live sentence the customer will read. The editor hides
 the refund percentage while the site's maximum fee is 0 (P7-B PR 05). The order page
-gains **Cancel order** with the amount that comes back before the tap ("You'll get ₹195 back"), behind the flag. The admin's
-"Free cancellation (minutes)" hint then loses its last sentence ("Applies once customers can cancel in the app").
+has **Cancel order** (`CancelOrder`, P7-B PR 05b); it gains the amount that comes back before the tap ("You'll get
+₹195 back").
 
 Tests: `policyRules.test.ts` (the sentence for each template; the client's bounds equal the server's);
 `e2e/manage.spec.ts` gains the editor; the leave warning on a dirty form. Visual gate; `docs/COMPONENTS.md`,

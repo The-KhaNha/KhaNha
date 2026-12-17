@@ -935,8 +935,8 @@ stateDiagram-v2
   READY --> COLLECTED: staff Hand over (pickup code checked, or by name and token, P6.2)
   READY --> EXPIRED: system, pickup window over
   EXPIRED --> COLLECTED: staff, collected late
-  PLACED --> CANCELLED: staff Cancel (customer by policy, P5), stock restored
-  PREPARING --> CANCELLED: staff Cancel (customer by policy, P5), stock restored
+  PLACED --> CANCELLED: staff Cancel, or the customer by policy (unpaid online; paid in P5), stock restored
+  PREPARING --> CANCELLED: staff Cancel, or the customer by policy (unpaid online; paid in P5), stock restored
   COLLECTED --> [*]
   CANCELLED --> [*]
   REJECTED --> [*]
