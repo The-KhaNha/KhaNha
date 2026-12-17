@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  cancellableUntil,
   customRules,
   effectivePolicy,
   evaluateCancellation,
@@ -167,6 +168,27 @@ describe('validateRules', () => {
     expect(validateRules(rules, 50)).toEqual(
       expect.arrayContaining(['AWAITING_ACCEPTANCE:NOT_FREE', 'READY:CANCELLABLE']),
     );
+  });
+});
+
+describe('cancellableUntil', () => {
+  const until = (rules: ReturnType<typeof templateRules>, status = 'PLACED') =>
+    cancellableUntil({ rules }, { status, paidAt: PAID });
+
+  it('is the end of the free window, or null where only the café starting the order ends it', () => {
+    expect(until(templateRules('STANDARD', 3))).toEqual(new Date(PAID.getTime() + 3 * 60_000));
+    expect(until(templateRules('FLEXIBLE', 3))).toBeNull();
+  });
+
+  it('is the last window that still lets the customer cancel', () => {
+    const rules = customRules([
+      { stage: 'PLACED', withinMinutesOfPayment: 2, customerMayCancel: true, refundPercent: 100 },
+      { stage: 'PLACED', withinMinutesOfPayment: 5, customerMayCancel: true, refundPercent: 100 },
+      { stage: 'PLACED', withinMinutesOfPayment: 9, customerMayCancel: false, refundPercent: 0 },
+      { stage: 'PLACED', customerMayCancel: false, refundPercent: 0 },
+      { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+    ]);
+    expect(until(rules)).toEqual(new Date(PAID.getTime() + 5 * 60_000));
   });
 });
 

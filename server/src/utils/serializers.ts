@@ -419,6 +419,8 @@ export function toOrderDetailDto(
   forOwner: boolean,
   /** The owner at a store that checks pickup codes: the pickup code rides along (toOrderDto). */
   showCode = forOwner,
+  /** Until when the owner may cancel (order.service customerCancel); null when they may not. */
+  cancel: { until: Date | null } | null = null,
 ): OrderDetailDto {
   const by = (actor: Json): string => {
     const id = actorUserId(actor);
@@ -433,6 +435,7 @@ export function toOrderDetailDto(
       at: toIso(event.occurred_at),
       by: by(event.actor),
     })),
+    cancel: cancel && { until: cancel.until?.toISOString() ?? null },
   };
 }
 

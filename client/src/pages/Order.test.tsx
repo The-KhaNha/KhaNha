@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Order, OrderStatus } from '../types/api';
 
 const now = new Date().toISOString();
@@ -31,9 +31,18 @@ const order = (status: OrderStatus): Order => ({
     },
   ],
 });
-const state = vi.hoisted(() => ({ order: null as Order | null }));
+const state = vi.hoisted(() => ({
+  order: null as Order | null,
+  error: null as object | null,
+  retry: vi.fn(),
+}));
 vi.mock('../features/orders/useOrder', () => ({
-  useOrder: () => ({ order: state.order, isLoading: false, error: null, retry: () => {} }),
+  useOrder: () => ({
+    order: state.order,
+    isLoading: false,
+    error: state.error,
+    retry: state.retry,
+  }),
 }));
 vi.mock('../features/cart/useReorder', () => ({
   useReorder: () => ({ reorder: () => {}, reorderingId: null }),
@@ -61,6 +70,42 @@ describe('OrderPage hero entrance', () => {
     state.order = order('PREPARING');
     rerender(page());
     expect(heroEnters(container)).toBe(true);
+  });
+});
+
+describe('OrderPage refresh that failed', () => {
+  afterEach(() => void (state.error = null));
+
+  it('offers a retry on a finished order, which no poll reads again', () => {
+    state.error = { status: 503, message: 'x' };
+    state.order = order('CANCELLED');
+    render(page());
+    expect(screen.queryByText(/reconnecting/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(state.retry).toHaveBeenCalledOnce();
+  });
+
+  it('says it is reconnecting on a live one, which the next poll reads', () => {
+    state.error = { status: 503, message: 'x' };
+    state.order = order('PLACED');
+    render(page());
+    expect(screen.getByText(/reconnecting/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+});
+
+describe('OrderPage cancelled', () => {
+  it('announces a cancel that happens while the page is open, not one it opened on', () => {
+    state.order = order('CANCELLED');
+    const opened = render(page());
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    opened.unmount();
+
+    state.order = order('PLACED');
+    const { rerender } = render(page());
+    state.order = order('CANCELLED');
+    rerender(page());
+    expect(screen.getByRole('status')).toHaveTextContent('Order cancelled');
   });
 });
 

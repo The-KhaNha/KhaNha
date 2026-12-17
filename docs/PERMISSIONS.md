@@ -375,7 +375,7 @@ flowchart LR
   key cannot mark production as resettable: `reset_demo_orders()` refuses a database with no row there
   ([SCHEMA.md](SCHEMA.md#ledger-p56), [PAYMENTS.md](PAYMENTS.md#the-ledger)).
 - `create_checkout`, `abandon_checkout` and `expire_holds` are `EXECUTE` for `service_role` only; `run_order_deadlines` and `purge_cron_history` have no grant (only pg_cron runs them) ([SCHEMA.md](SCHEMA.md#row-level-security-and-grants)).
-- `payments` is `select` only for `service_role`; `attach_payment` (security definer, `EXECUTE` for `service_role` only) is its one writer. `POST /api/checkout` needs `requireAuth`; `POST /api/orders/:id/abandon` is the owner's only (anyone else's order is 404) ([SCHEMA.md](SCHEMA.md#payments), [API.md](API.md#post-ordersidabandon)).
+- `payments` is `select` only for `service_role`; `attach_payment` (security definer, `EXECUTE` for `service_role` only) is its one writer. `POST /api/checkout` needs `requireAuth`; `POST /api/orders/:id/abandon` and `POST /api/orders/:id/cancel` are the order's customer only (anyone else's order is 404, for the store's own staff too) ([SCHEMA.md](SCHEMA.md#payments), [API.md](API.md#post-ordersidabandon)).
 - `cancellation_policies` is `select` only for `service_role`; `set_cancellation_policy` (security definer, `EXECUTE`
   for `service_role` only) is its one writer. A trigger refuses any change to a saved version but retiring it (and
   clearing its author when their profile is deleted), even from the owner.

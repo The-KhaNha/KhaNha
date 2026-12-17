@@ -5,6 +5,11 @@ import {
   LISTED_STATUSES,
   exitsOf,
 } from '../domain/orderMachine';
+import {
+  cancellableUntil,
+  evaluateCancellation,
+  type PolicySnapshot,
+} from '../domain/cancellation';
 import { prepOrder } from '../domain/prepOrder';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
@@ -21,6 +26,7 @@ import {
   itemUnavailable,
   modifierInvalid,
   modifierRequired,
+  notCancellable,
   notFound,
   pickupCodeInvalid,
   pickupCodesOff,
@@ -50,6 +56,7 @@ import { invalidateMenus } from './menu.service';
 import { invalidateStoreDisplay } from './pickup.service';
 import { loadItemModifiers, type ItemModifiers } from './modifier.service';
 import { simulatePayment } from './payment.service';
+import { storePolicy } from './policy.service';
 import { getSettings } from './settings.service';
 import { describeWhen } from '../domain/schedule';
 import { computeOpenState, loadSchedule } from './schedule.service';
@@ -251,6 +258,8 @@ export async function createOrder(
   const { lines, totalPaise } = await priceOrder(reads, input);
   // The promise for this cart and the queue now (P6.1); place_order bounds it and starts the clock.
   const eta = await cartEta(reads, input);
+  // The cancellation terms of this moment, which the order keeps whatever the café or an admin changes later.
+  const policy = await storePolicy(store);
   // A real gateway would be charged here. With one, a refusal from place_order (sold out, price changed) must refund it.
   const paymentStatus = await simulatePayment(totalPaise);
 
@@ -271,6 +280,7 @@ export async function createOrder(
         p_request_id: ctx.requestId,
         p_modifiers_enabled: modifiersOn,
         p_promised_minutes: eta.high,
+        p_policy_snapshot: { ...policy },
       })
       .throwOnError());
   } catch (err) {
@@ -451,7 +461,67 @@ export async function getOrder(user: AuthUser, id: string): Promise<OrderWithDet
 export async function getOrderDetail(user: AuthUser, id: string) {
   const order = await getOrder(user, id);
   const forOwner = order.user_id === user.id;
-  return { order, forOwner, timeline: await loadTimeline(order, forOwner) };
+  const [timeline, cancel] = await Promise.all([
+    loadTimeline(order, forOwner),
+    forOwner ? customerCancel(order) : null,
+  ]);
+  return { order, forOwner, timeline, cancel };
+}
+
+/**
+ * Whether the order's customer may cancel it now, under the terms it was placed with, and until when; null when they
+ * may not. The minutes count from placing, which is when POST /orders pays.
+ */
+async function customerCancel(order: OrderWithDetails): Promise<{ until: Date | null } | null> {
+  // shortcut: an order with an online payment is refused, because nothing refunds it yet; P5 PR 16 adds the refund.
+  if (order.payment !== null || !statusesLeadingTo('CANCELLED').includes(order.status)) return null;
+  const [{ data: kept }, settings] = await Promise.all([
+    supabaseAdmin
+      .from('orders')
+      .select('policy_snapshot')
+      .eq('id', order.id)
+      .single()
+      .throwOnError(),
+    getSettings(),
+  ]);
+  // Placed before orders kept their terms.
+  if (kept.policy_snapshot === null) return null;
+  // Written only by place_order and create_checkout, from the policy this API computed.
+  const terms = kept.policy_snapshot as unknown as PolicySnapshot;
+  const judged = { status: order.status, paidAt: new Date(order.created_at) };
+  const { allowed } = evaluateCancellation(
+    terms,
+    judged,
+    { by: 'CUSTOMER' },
+    new Date(),
+    settings.max_cancellation_fee_percent,
+  );
+  return allowed ? { until: cancellableUntil(terms, judged) } : null;
+}
+
+/**
+ * The customer cancels their own order: refused once its terms no longer allow it, and by update_order_status when
+ * the café moved it after this read (it may leave only the status judged here). A repeat answers the cancelled order.
+ */
+export async function cancelOwnOrder(
+  user: AuthUser,
+  id: string,
+  ctx: RequestContext,
+): Promise<UpdatedOrder> {
+  const order = await getOrder(user, id);
+  // Someone who works at the store can read the order, but only its customer cancels it here.
+  if (order.user_id !== user.id) throw notFound('Order not found.');
+  if (order.status === 'CANCELLED') return { order, repeated: true };
+  if (!(await customerCancel(order))) throw notCancellable();
+
+  let changed: boolean;
+  try {
+    changed = await transition(id, 'CANCELLED', ctx, [order.status]);
+  } catch (err) {
+    if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION')) throw notCancellable();
+    throw err;
+  }
+  return finishMove(id, order.store_id, 'CANCELLED', changed);
 }
 
 /**
@@ -595,11 +665,21 @@ export async function updateOrderStatus(
     }
     throw err;
   }
+  return finishMove(id, placed.store_id, nextStatus, changed);
+}
+
+/** After a move: drops the cached reads it made stale, and reads the order again. */
+async function finishMove(
+  id: string,
+  storeId: string,
+  nextStatus: OrderStatus,
+  changed: boolean,
+): Promise<UpdatedOrder> {
   // The queue the store's wait counts (PLACED, PREPARING) and the counter screen's READY tokens changed with any move;
   // before the re-read, which may fail.
   if (changed) {
-    invalidateStoreEta(placed.store_id);
-    invalidateStoreDisplay(placed.store_id);
+    invalidateStoreEta(storeId);
+    invalidateStoreDisplay(storeId);
   }
   // Cancelling puts the items back in stock (a repeated cancel moved nothing, so a retry would not get here again).
   const restocked = changed && nextStatus === 'CANCELLED';
@@ -621,12 +701,13 @@ async function transition(
   id: string,
   nextStatus: OrderStatus,
   ctx: RequestContext,
+  from: OrderStatus[] = statusesLeadingTo(nextStatus),
 ): Promise<boolean> {
   const { data: changed } = await supabaseAdmin
     .rpc('update_order_status', {
       p_order_id: id,
       p_next_status: nextStatus,
-      p_from_statuses: statusesLeadingTo(nextStatus),
+      p_from_statuses: from,
       p_actor: ctx.actor,
       p_request_id: ctx.requestId,
     })

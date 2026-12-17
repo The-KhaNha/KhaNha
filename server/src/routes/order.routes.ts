@@ -13,4 +13,5 @@ orderRouter.use(requireAuth);
 orderRouter.post('/', writeLimiter, validate(createOrderSchema), orders.createOrder);
 orderRouter.get('/', validate(listOrdersQuerySchema, 'query'), orders.listOrders);
 orderRouter.get('/:id', orders.getOrder);
+orderRouter.post('/:id/cancel', writeLimiter, orders.cancelOrder);
 orderRouter.post('/:id/abandon', writeLimiter, abandonCheckout);

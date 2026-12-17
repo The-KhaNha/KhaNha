@@ -313,9 +313,16 @@ export interface OrderTimelineEntry {
   by: string;
 }
 
+/** The owner may cancel now: until `until`, or, when it is null, for as long as the order is in this status. */
+export interface OrderCancel {
+  until: string | null;
+}
+
 /** One order with its timeline (GET /api/orders/:id, GET /api/stores/:storeId/orders/:orderId). */
 export interface OrderDetail extends Order {
   timeline: OrderTimelineEntry[];
+  /** Set while the owner may cancel the order themselves, as of this answer; always null for the store. */
+  cancel: OrderCancel | null;
 }
 
 /** POST …/orders/:orderId/reveal-phone (P6.4): null when the customer left no number. */

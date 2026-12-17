@@ -558,7 +558,7 @@ describe('the old route on create_checkout', () => {
       status: 'PLACED',
       payment_status: 'PAID',
       hold_expires_at: null,
-      policy_snapshot: null,
+      policy_snapshot: { version: 0, template: 'STANDARD' },
     });
     expect(await eventTypes(orderId)).toEqual(['order.checkout_started', 'order.placed']);
   });
