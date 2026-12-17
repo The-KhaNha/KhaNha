@@ -353,29 +353,11 @@ confirm sheet shows. See `docs/API.md` ("GET /admin/flags"), `docs/COMPONENTS.md
 
 ### PR 05 — No cancellation fees (P7-B.7)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#302](https://github.com/The-KhaNha/KhaNha/pull/302), 17 December 2026)
 
-`/before-write`: schema-guard, expected REUSE (one setting's value). It decides what a customer gets back, so it
-is a money PR.
-
-- Migration `<ts>_no_cancellation_fee.sql`: `max_cancellation_fee_percent` becomes 0, as the column default too.
-- Added by the user, 16 December 2026: the free time is 1 minute, not 2, and an admin sets it (`standard_cancel_minutes`,
-  1–60, in Site settings). Every store on STANDARD follows it at once, so no saved version is rewritten; an order from
-  `POST /checkout` keeps the snapshot it was placed under. Preparing ends the free time early.
-- `domain/cancellation.ts`: STANDARD becomes "free until the store accepts, or for the set minutes after paying,
-  whichever is later; then not offered" (today its second rule is a 50% refund). FLEXIBLE and STRICT already
-  refund all or refuse. A CUSTOM rule that refunds less than 100% fails `validateRules` while the maximum fee is 0.
-- The admin settings form keeps the field and says why it is 0 (rule 4(8); a lawyer's yes comes first).
-
-Tests: a property test over every template and every valid CUSTOM policy: `evaluateCancellation` for a customer
-either refuses or refunds 100%; `cancellation-policy.test.ts`: a changed setting shows on
-the next read of a STANDARD store and not of a FLEXIBLE one.
-
-Docs: `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`; the P5 plan's PR 16 and 17 gain a line (the fee's ledger
-posting stays, dormant; the editor hides the refund percentage while the maximum fee is 0). Intent:
-`--server minor --client minor`.
-
-**Done when** the setting is 0 and the property test finds no customer cancellation that refunds less than 100%.
+Every cancellation refunds everything or is refused: the maximum fee is 0, and the Standard policy is free for
+`standard_cancel_minutes` (1 by default, an admin's site setting), then not offered; preparing ends it early. See
+`docs/PAYMENTS.md` "Cancellation policies" and `docs/CONFIGURATION.md`.
 
 ### PR 05b — The customer cancels their own order (P7-B.7)
 
