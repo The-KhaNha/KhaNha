@@ -303,6 +303,14 @@ export interface SiteSettingsDto {
   holdTtlSeconds: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
+  /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
+  grievanceOfficerName: string;
+  grievanceOfficerDesignation: string;
+  grievanceOfficerEmail: string;
+  grievanceOfficerPhone: string;
+  sellerLegalName: string;
+  sellerAddress: string;
+  supportEmail: string;
   updatedAt: string;
 }
 
@@ -449,6 +457,18 @@ export interface ConfigDto {
   clientErrors: { samplePercent: number };
   /** Web Push's VAPID public key; null when push is not configured (P6.3). */
   push: { publicKey: string } | null;
+  /** What the public /policies page needs (P7-B.7): site settings, "" for a detail no admin has typed in. */
+  legal: {
+    /** The Standard policy's free minutes after ordering. */
+    standardCancelMinutes: number;
+    officerName: string;
+    officerDesignation: string;
+    officerEmail: string;
+    officerPhone: string;
+    sellerName: string;
+    sellerAddress: string;
+    supportEmail: string;
+  };
 }
 
 /** One of the caller's notifications (GET /api/me/notifications, P6.3). */

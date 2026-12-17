@@ -1,7 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import budget from '../perf-budget.json' with { type: 'json' };
 import type { OrderStatus, Role, User } from '../src/types/api';
-import { mockApi, noHorizontalOverflow, seedCart, signIn, store, summary } from './fixtures';
+import {
+  config,
+  mockApi,
+  noHorizontalOverflow,
+  seedCart,
+  signIn,
+  store,
+  summary,
+} from './fixtures';
 
 // Every route fits a 320px screen and 200% text with 44px controls, and loading or a late web font moves nothing.
 
@@ -212,6 +220,29 @@ const LAYOUT_ROUTES: {
   { path: '/cart' },
   { path: '/login' },
   { path: '/register' },
+  // With every detail an admin can type in, the long ones unbroken.
+  {
+    path: '/policies',
+    setup: (page) =>
+      page.route('**/api/config', (route) =>
+        route.fulfill({
+          json: {
+            ...config,
+            legal: {
+              ...config.legal,
+              officerName: 'Asha Raghunathan Venkataraman',
+              officerDesignation: 'Grievance officer and operations manager',
+              officerEmail: 'grievance.officer.north-gate@campus-canteen-services.example.com',
+              officerPhone: '+91 80 4567 8900',
+              sellerName: 'Campus Canteen Services Private Limited',
+              sellerAddress: '12 Library Road, North Gate, Bengaluru 560001',
+              supportEmail: 'support@campus-canteen-services.example.com',
+            },
+          },
+        }),
+      ),
+    ready: (page) => expect(page.getByText('Asha Raghunathan Venkataraman')).toBeVisible(),
+  },
   { path: '/orders', role: 'CUSTOMER' },
   { path: '/profile', role: 'CUSTOMER' },
   // "Your stores", with a name long enough to wrap beside its Leave button.

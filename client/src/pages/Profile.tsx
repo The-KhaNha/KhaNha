@@ -8,6 +8,7 @@ import {
   Mail,
   Phone,
   ReceiptText,
+  ScrollText,
   Settings,
   UserRound,
 } from 'lucide-react';
@@ -134,6 +135,12 @@ export function ProfilePage() {
           className={customer ? 'border-t border-line/70' : undefined}
         />
         <PushSwitch />
+        <ProfileRow
+          to="/policies"
+          icon={<ScrollText className="h-5 w-5" aria-hidden />}
+          label="Policies and contact"
+          className="border-t border-line/70"
+        />
         {worksAStore(user) && (
           <ProfileRow
             to={hrefFor('/staff', window.location, runtimeEnv.hosts)}

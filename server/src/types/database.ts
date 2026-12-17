@@ -1233,6 +1233,10 @@ export type Database = {
         Row: {
           client_error_sample_percent: number;
           customer_order_history_limit: number;
+          grievance_officer_designation: string;
+          grievance_officer_email: string;
+          grievance_officer_name: string;
+          grievance_officer_phone: string;
           hold_ttl_seconds: number;
           id: boolean;
           max_cancellation_fee_percent: number;
@@ -1240,8 +1244,11 @@ export type Database = {
           min_client_version: string;
           order_poll_ms: number;
           orders_poll_ms: number;
+          seller_address: string;
+          seller_legal_name: string;
           staff_board_poll_ms: number;
           standard_cancel_minutes: number;
+          support_email: string;
           updated_at: string;
           updated_by: string | null;
         };
@@ -1249,6 +1256,10 @@ export type Database = {
         Insert: {
           client_error_sample_percent?: number;
           customer_order_history_limit?: number;
+          grievance_officer_designation?: string;
+          grievance_officer_email?: string;
+          grievance_officer_name?: string;
+          grievance_officer_phone?: string;
           hold_ttl_seconds?: number;
           id?: boolean;
           max_cancellation_fee_percent?: number;
@@ -1256,14 +1267,21 @@ export type Database = {
           min_client_version?: string;
           order_poll_ms?: number;
           orders_poll_ms?: number;
+          seller_address?: string;
+          seller_legal_name?: string;
           staff_board_poll_ms?: number;
           standard_cancel_minutes?: number;
+          support_email?: string;
           updated_at?: string;
           updated_by?: string | null;
         };
         Update: {
           client_error_sample_percent?: number;
           customer_order_history_limit?: number;
+          grievance_officer_designation?: string;
+          grievance_officer_email?: string;
+          grievance_officer_name?: string;
+          grievance_officer_phone?: string;
           hold_ttl_seconds?: number;
           id?: boolean;
           max_cancellation_fee_percent?: number;
@@ -1271,8 +1289,11 @@ export type Database = {
           min_client_version?: string;
           order_poll_ms?: number;
           orders_poll_ms?: number;
+          seller_address?: string;
+          seller_legal_name?: string;
           staff_board_poll_ms?: number;
           standard_cancel_minutes?: number;
+          support_email?: string;
           updated_at?: string;
           updated_by?: string | null;
         };

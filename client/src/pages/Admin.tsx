@@ -95,6 +95,14 @@ export function AdminPage() {
   );
 }
 
+const INPUT_MODE = {
+  integer: 'numeric',
+  semver: 'decimal',
+  text: 'text',
+  email: 'email',
+  tel: 'tel',
+} as const;
+
 function SettingsForm({
   settings,
   justSaved,
@@ -146,7 +154,7 @@ function SettingsForm({
             label={SETTING_FIELDS[key].label}
             hint={settingHint(key)}
             hintPlacement="below"
-            inputMode={SETTING_FIELDS[key].kind === 'integer' ? 'numeric' : 'decimal'}
+            inputMode={INPUT_MODE[SETTING_FIELDS[key].kind]}
             value={draft[key]}
             error={fieldErrors[key] ?? undefined}
             onChange={(event) => {

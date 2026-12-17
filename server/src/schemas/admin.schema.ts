@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ROLES } from '../types/enums';
+import { requiredPhoneField, typedText } from './common';
 import { LIMITS } from './limits';
 import { createStoreSchema } from './store.schema';
 import { createInviteSchema } from './team.schema';
@@ -14,6 +15,15 @@ const integer = (name: string, min: number, max: number) =>
 const limit = (name: string, max: number) => integer(name, 1, max);
 const pollMs = (name: string) => integer(name, LIMITS.pollMs.min, LIMITS.pollMs.max);
 
+// The /policies page's details: "" clears one, and the page then leaves it out.
+const details = (name: string, max: number) =>
+  typedText(max, `${name} must be at most ${max} characters.`);
+const emailOrEmpty = (name: string) =>
+  details(name, LIMITS.legal.emailMax).refine(
+    (value) => value === '' || z.email().safeParse(value).success,
+    `${name} must be a valid email address.`,
+  );
+
 export const updateSettingsSchema = z
   .object({
     customerOrderHistoryLimit: limit('Customer order history limit', 200).optional(),
@@ -25,6 +35,21 @@ export const updateSettingsSchema = z
     maxCancellationFeePercent: integer('Maximum cancellation fee', 0, 100).optional(),
     standardCancelMinutes: integer('Free cancellation', 1, 60).optional(),
     holdTtlSeconds: integer('Checkout hold', 120, 1800).optional(),
+    grievanceOfficerName: details('Grievance officer name', LIMITS.legal.nameMax).optional(),
+    grievanceOfficerDesignation: details(
+      'Grievance officer designation',
+      LIMITS.legal.nameMax,
+    ).optional(),
+    grievanceOfficerEmail: emailOrEmpty('Grievance officer email').optional(),
+    grievanceOfficerPhone: details('Grievance officer phone', LIMITS.legal.phoneMax)
+      .refine(
+        (value) => value === '' || requiredPhoneField.safeParse(value).success,
+        'Grievance officer phone must be a valid phone number.',
+      )
+      .optional(),
+    sellerLegalName: details('Seller legal name', LIMITS.legal.sellerNameMax).optional(),
+    sellerAddress: details('Seller address', LIMITS.legal.addressMax).optional(),
+    supportEmail: emailOrEmpty('Support email').optional(),
     minClientVersion: z
       .string('Minimum client version must be text.')
       .regex(/^\d+\.\d+\.\d+$/, 'Minimum client version must look like 1.2.3.')

@@ -49,6 +49,9 @@ const RegisterPage = lazy(() =>
 const NotificationsPage = lazy(() =>
   import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })),
 );
+const PoliciesPage = lazy(() =>
+  import('./pages/Policies').then((m) => ({ default: m.PoliciesPage })),
+);
 const AdminPage = lazy(() => import('./pages/Admin').then((m) => ({ default: m.AdminPage })));
 const JoinPage = lazy(() => import('./pages/Join').then((m) => ({ default: m.JoinPage })));
 const ManageStorePage = lazy(() =>
@@ -169,6 +172,7 @@ function AppShell() {
               }
             />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/policies" element={<PoliciesPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/join" element={<JoinPage />} />

@@ -1,4 +1,5 @@
 import type { SiteSettings } from '../../types/api';
+import { validateEmail, validatePhone } from '../auth/validation';
 import { VALIDATION } from '../config/fallbacks';
 
 /**
@@ -19,7 +20,15 @@ interface SemverSetting {
   hint: string;
 }
 
-export type SettingField = IntegerSetting | SemverSetting;
+interface TextSetting {
+  /** May be empty: the /policies page then leaves it out. */
+  kind: 'text' | 'email' | 'tel';
+  label: string;
+  hint: string;
+  max: number;
+}
+
+export type SettingField = IntegerSetting | SemverSetting | TextSetting;
 
 /**
  * The admin form's registry, in display order. Bounds are the API's (server/src/schemas/admin.schema.ts) and the
@@ -68,7 +77,7 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
   maxCancellationFeePercent: {
     kind: 'integer',
     label: 'Maximum cancellation fee (%)',
-    hint: 'Keep it at 0: every cancellation is then a full refund. A fee for customers is lawful only if the store pays the same when it cancels (E-Commerce Rules 2020, rule 4(8)), so ask a lawyer before raising it',
+    hint: 'Keep it at 0: every cancellation is then a full refund. A fee for customers is lawful only if the store pays the same when it cancels (E-Commerce Rules 2020, rule 4(8)), so ask a lawyer before raising it. The Policies page promises customers no fee',
     min: 0,
     max: 100,
   },
@@ -86,6 +95,48 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 120,
     max: 1800,
   },
+  grievanceOfficerName: {
+    kind: 'text',
+    label: 'Grievance officer: name',
+    hint: 'Shown to everyone on the Policies page, as the E-Commerce Rules 2020 ask. Anything left empty is not shown',
+    max: VALIDATION.legal.nameMax,
+  },
+  grievanceOfficerDesignation: {
+    kind: 'text',
+    label: 'Grievance officer: designation',
+    hint: 'Their role, on the Policies page',
+    max: VALIDATION.legal.nameMax,
+  },
+  grievanceOfficerEmail: {
+    kind: 'email',
+    label: 'Grievance officer: email',
+    hint: 'Where complaints go. The page promises an answer within 48 hours, so use an address someone reads every day',
+    max: VALIDATION.legal.emailMax,
+  },
+  grievanceOfficerPhone: {
+    kind: 'tel',
+    label: 'Grievance officer: phone',
+    hint: 'On the Policies page',
+    max: VALIDATION.legal.phoneMax,
+  },
+  sellerLegalName: {
+    kind: 'text',
+    label: 'Legal name of the business',
+    hint: 'The registered name, on the Policies page',
+    max: VALIDATION.legal.sellerNameMax,
+  },
+  sellerAddress: {
+    kind: 'text',
+    label: 'Business address',
+    hint: 'The registered address, on the Policies page',
+    max: VALIDATION.legal.addressMax,
+  },
+  supportEmail: {
+    kind: 'email',
+    label: 'Support email',
+    hint: 'For questions that are not complaints, on the Policies page',
+    max: VALIDATION.legal.emailMax,
+  },
   minClientVersion: {
     kind: 'semver',
     label: 'Minimum app version',
@@ -97,9 +148,10 @@ export const SETTING_KEYS = Object.keys(SETTING_FIELDS) as SettingKey[];
 
 export type SettingsDraft = Record<SettingKey, string>;
 
+/** Blank for a field an older API does not send, so it cannot block saving the others. */
 export function toDraft(settings: SiteSettings): SettingsDraft {
   return Object.fromEntries(
-    SETTING_KEYS.map((key) => [key, String(settings[key])]),
+    SETTING_KEYS.map((key) => [key, String(settings[key] ?? '')]),
   ) as SettingsDraft;
 }
 
@@ -119,6 +171,11 @@ export function validateSetting(key: SettingKey, raw: string): string | null {
   if (field.kind === 'semver') {
     return /^\d+\.\d+\.\d+$/.test(value) ? null : 'Enter a version like 1.2.3.';
   }
+  if (field.kind !== 'integer') {
+    if (value.length > field.max) return `Use at most ${field.max} characters.`;
+    if (value === '' || field.kind === 'text') return null;
+    return (field.kind === 'email' ? validateEmail(value) : validatePhone(value)) ?? null;
+  }
   // A sign is a whole number too: -5 is out of range, and the message should say so.
   if (!/^-?\d+$/.test(value)) return 'Enter a whole number.';
   const n = Number(value);
@@ -134,7 +191,7 @@ export function changedSettings(
   const changes: Partial<Record<SettingKey, number | string>> = {};
   for (const key of SETTING_KEYS) {
     const value = SETTING_FIELDS[key].kind === 'integer' ? Number(draft[key]) : draft[key].trim();
-    if (value !== saved[key]) changes[key] = value;
+    if (value !== (saved[key] ?? '')) changes[key] = value;
   }
   return changes as Partial<Pick<SiteSettings, SettingKey>>;
 }

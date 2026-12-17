@@ -174,9 +174,22 @@ every cached read, since the cached store and menu payloads carry the cancellati
   "polling": { "orderMs": 4000, "ordersMs": 8000, "staffBoardMs": 4000 },
   "session": { "idleDays": 7 },
   "clientErrors": { "samplePercent": 100 },
-  "push": null
+  "push": null,
+  "legal": {
+    "standardCancelMinutes": 1,
+    "officerName": "",
+    "officerDesignation": "",
+    "officerEmail": "",
+    "officerPhone": "",
+    "sellerName": "",
+    "sellerAddress": "",
+    "supportEmail": ""
+  }
 }
 ```
+
+`legal` is what the public `/policies` page shows: the Standard policy's free minutes, the grievance officer, the seller
+and the support email, from the site settings. A detail no admin has typed in is `""`.
 
 `features` holds every `client_visible` [feature flag](CONFIGURATION.md#feature-flags) by key: an untargeted flag as
 its `enabled`, a targeted one (`storeIds`, `roles` or `percent`) as `false`, since it needs to know the caller; a flag
@@ -1147,17 +1160,21 @@ request id; a save of the same values writes none ([SCHEMA.md](SCHEMA.md#audit_r
 
 Body (`server/src/schemas/admin.schema.ts`), every field optional but at least one required:
 
-| Field                                             | Type   | Rules                                                                                                |
-| ------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| `customerOrderHistoryLimit`                       | number | whole number, 1–200                                                                                  |
-| `staffOrderListLimit`                             | number | whole number, 1–500                                                                                  |
-| `maxLinesPerOrder`                                | number | whole number, 1–100 ("Items per order must be …")                                                    |
-| `orderPollMs`, `ordersPollMs`, `staffBoardPollMs` | number | whole number, 2000–60000 ("Order page refresh / Order list refresh / Staff board refresh must be …") |
-| `clientErrorSamplePercent`                        | number | whole number, 0–100 ("Error reporting sample must be …")                                             |
-| `maxCancellationFeePercent`                       | number | whole number, 0–100 ("Maximum cancellation fee must be …")                                           |
-| `standardCancelMinutes`                           | number | whole number, 1–60 ("Free cancellation must be …")                                                   |
-| `holdTtlSeconds`                                  | number | whole number, 120–1800 ("Checkout hold must be …")                                                   |
-| `minClientVersion`                                | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                   |
+| Field                                                 | Type   | Rules                                                                                                |
+| ----------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| `customerOrderHistoryLimit`                           | number | whole number, 1–200                                                                                  |
+| `staffOrderListLimit`                                 | number | whole number, 1–500                                                                                  |
+| `maxLinesPerOrder`                                    | number | whole number, 1–100 ("Items per order must be …")                                                    |
+| `orderPollMs`, `ordersPollMs`, `staffBoardPollMs`     | number | whole number, 2000–60000 ("Order page refresh / Order list refresh / Staff board refresh must be …") |
+| `clientErrorSamplePercent`                            | number | whole number, 0–100 ("Error reporting sample must be …")                                             |
+| `maxCancellationFeePercent`                           | number | whole number, 0–100 ("Maximum cancellation fee must be …")                                           |
+| `standardCancelMinutes`                               | number | whole number, 1–60 ("Free cancellation must be …")                                                   |
+| `grievanceOfficerName`, `grievanceOfficerDesignation` | string | trimmed, at most 80 characters; `''` clears                                                          |
+| `grievanceOfficerEmail`, `supportEmail`               | string | a valid email of at most 254 characters, or `''`                                                     |
+| `grievanceOfficerPhone`                               | string | a valid phone number of at most 30 characters, or `''`                                               |
+| `sellerLegalName`, `sellerAddress`                    | string | trimmed, at most 120 and 300 characters; `''` clears                                                 |
+| `holdTtlSeconds`                                      | number | whole number, 120–1800 ("Checkout hold must be …")                                                   |
+| `minClientVersion`                                    | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                   |
 
 - An out-of-range or non-integer value is 400 `VALIDATION_ERROR` ("Customer order history limit must be at least
   1."/"...at most 200."/"...must be a whole number.", and the equivalent messages for the staff limit).
@@ -1167,7 +1184,7 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 - Only the fields sent are written (`settings.service.ts` maps each defined field to its column).
 - On success, `updated_by` is set to the calling admin's id, `updated_at` advances, and the process cache key
   `'site_settings'` is invalidated at once, so the very next `GET /api/orders` (on this API instance) uses the new
-  limit. The controller logs `Site settings changed` at `info` with the new values and `by: admin.id`.
+  limit. The controller logs `Site settings changed` at `info` with the names of the saved fields (`changed`, never their values: some are a person's email or phone) and `by: admin.id`.
 
 | Status | Code               | When                                                     |
 | ------ | ------------------ | -------------------------------------------------------- |
@@ -1405,19 +1422,21 @@ nothing changes for clients. A new money field carries paise and says so in its 
 
 `SiteSettingsDto`
 
-| Field                       | Type              | Notes                                                                                         |
-| --------------------------- | ----------------- | --------------------------------------------------------------------------------------------- |
-| `customerOrderHistoryLimit` | number            | 1–200, default 20; caps `GET /orders` for a customer                                          |
-| `maxLinesPerOrder`          | number            | 1–100, default 30; most lines one order may have                                              |
-| `orderPollMs`               | number            | 2000–60000, default 4000; an open order's page poll interval (ms)                             |
-| `ordersPollMs`              | number            | 2000–60000, default 8000; the customer's order list poll interval (ms)                        |
-| `staffBoardPollMs`          | number            | 2000–60000, default 4000; the staff board poll interval (ms)                                  |
-| `clientErrorSamplePercent`  | number            | 0–100, default 100; the share of page loads that report their errors                          |
-| `maxCancellationFeePercent` | number            | 0–100, default 0 (no fees); the most a cancellation policy may keep                           |
-| `standardCancelMinutes`     | number            | 1–60, default 1; the Standard policy's free minutes after paying                              |
-| `holdTtlSeconds`            | number            | 120–1800, default 600; how long a checkout holds its stock ([PAYMENTS.md](PAYMENTS.md#holds)) |
-| `minClientVersion`          | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate))    |
-| `updatedAt`                 | string (ISO 8601) | set whenever a setting is saved                                                               |
+| Field                                                                                                   | Type              | Notes                                                                                         |
+| ------------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------- |
+| `customerOrderHistoryLimit`                                                                             | number            | 1–200, default 20; caps `GET /orders` for a customer                                          |
+| `maxLinesPerOrder`                                                                                      | number            | 1–100, default 30; most lines one order may have                                              |
+| `orderPollMs`                                                                                           | number            | 2000–60000, default 4000; an open order's page poll interval (ms)                             |
+| `ordersPollMs`                                                                                          | number            | 2000–60000, default 8000; the customer's order list poll interval (ms)                        |
+| `staffBoardPollMs`                                                                                      | number            | 2000–60000, default 4000; the staff board poll interval (ms)                                  |
+| `clientErrorSamplePercent`                                                                              | number            | 0–100, default 100; the share of page loads that report their errors                          |
+| `maxCancellationFeePercent`                                                                             | number            | 0–100, default 0 (no fees); the most a cancellation policy may keep                           |
+| `standardCancelMinutes`                                                                                 | number            | 1–60, default 1; the Standard policy's free minutes after paying                              |
+| `grievanceOfficerName`, `grievanceOfficerDesignation`, `grievanceOfficerEmail`, `grievanceOfficerPhone` | string            | default `''`; shown to everyone on `/policies`                                                |
+| `sellerLegalName`, `sellerAddress`, `supportEmail`                                                      | string            | default `''`; shown to everyone on `/policies`                                                |
+| `holdTtlSeconds`                                                                                        | number            | 120–1800, default 600; how long a checkout holds its stock ([PAYMENTS.md](PAYMENTS.md#holds)) |
+| `minClientVersion`                                                                                      | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate))    |
+| `updatedAt`                                                                                             | string (ISO 8601) | set whenever a setting is saved                                                               |
 
 `StoreSummaryDto`: `id`, `slug`, `name`, `tagline`, `imageUrl`, `area`, `brand` (`{ id, name, slug }`), `isOpen`, `openState`, `nextChangeAt`, `openLabel`; the
 fields of `StoreDto` a store picker needs (client: `StoreSummary`).

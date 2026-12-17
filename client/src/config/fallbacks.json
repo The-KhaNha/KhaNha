@@ -25,6 +25,16 @@
     "samplePercent": 100
   },
   "push": null,
+  "legal": {
+    "standardCancelMinutes": 1,
+    "officerName": "",
+    "officerDesignation": "",
+    "officerEmail": "",
+    "officerPhone": "",
+    "sellerName": "",
+    "sellerAddress": "",
+    "supportEmail": ""
+  },
   "validation": {
     "nameMin": 2,
     "nameMax": 60,
@@ -67,6 +77,13 @@
       "areaMax": 60,
       "addressMax": 200,
       "pauseReasonMax": 120
+    },
+    "legal": {
+      "nameMax": 80,
+      "emailMax": 254,
+      "phoneMax": 30,
+      "sellerNameMax": 120,
+      "addressMax": 300
     }
   }
 }

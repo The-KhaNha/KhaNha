@@ -24,8 +24,8 @@ export const getSettings: RequestHandler = async (_req, res) => {
 export const updateSettings: BodyHandler<UpdateSettingsInput> = async (req, res) => {
   const ctx = requestContext(req);
   const settings = toSiteSettingsDto(await settingsService.updateSettings(req.body, ctx));
-  // The validated body holds only the settings that changed: no PII.
-  req.log.info({ ...req.body, by: ctx.actor.id }, 'Site settings changed');
+  // Names only: some settings hold a person's email or phone. audit_log keeps the values.
+  req.log.info({ changed: Object.keys(req.body), by: ctx.actor.id }, 'Site settings changed');
   res.json({ settings });
 };
 

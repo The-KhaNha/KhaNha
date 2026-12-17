@@ -233,6 +233,8 @@ Props: `items: MenuItem[]`, `onOpen: (item: MenuItem) => void`, `id: string` (re
 **`StockPill`** (`StockPill.tsx`). Gold "Only N left" chip when `isLowStock(item)` (1–5 left); renders nothing
 otherwise. Props: `item: Pick<MenuItem, 'isAvailable' | 'stockQuantity'>`, `className?`.
 
+**`PoliciesLink`** (`PoliciesLink.tsx`). "Policies and contact", centred at the foot of a public page (`StoreList`, `Home`), to `/policies`. No props.
+
 **`Price`** (`Price.tsx`). `formatPrice(value)` ("₹1,240") with tabular numerals. Props: `value: number`,
 `className?`.
 
@@ -469,10 +471,11 @@ a reload or returning to the tab still fetch (`useOrders.test.tsx`). The staff b
 
 ### features/config
 
-| Export                          | File           | What                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `useConfig()` → `Config`        | `useConfig.ts` | `GET /api/config` through `useResource({ key: 'config', persist: true })` (public, the same for everyone), merged with `CONFIG_FALLBACK` per key at every depth by `withFallback(fallback, value)` (a missing, `null` or wrongly typed field takes the fallback's; keys the fallback lacks pass through): never loading, never failing, never `undefined` |
-| `CONFIG_FALLBACK`, `VALIDATION` | `fallbacks.ts` | `client/src/config/fallbacks.json`, the client's one copy of the server's config defaults and field bounds (parity-tested by the server suite). `features/auth/validation.ts` and `sessionActivity.ts` read their bounds from it                                                                                                                          |
+| Export                                                            | File           | What                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useConfig()` → `Config`                                          | `useConfig.ts` | `GET /api/config` through `useResource({ key: 'config', persist: true })` (public, the same for everyone), merged with `CONFIG_FALLBACK` per key at every depth by `withFallback(fallback, value)` (a missing, `null` or wrongly typed field takes the fallback's; keys the fallback lacks pass through): never loading, never failing, never `undefined` |
+| `useConfigState()` → `{ config, legal, isLoading, error, retry }` | `useConfig.ts` | the same read with `config: null` until the server (or a saved copy) has answered, for a page that must not show a fallback as fact (`/policies`)                                                                                                                                                                                                         |
+| `CONFIG_FALLBACK`, `VALIDATION`                                   | `fallbacks.ts` | `client/src/config/fallbacks.json`, the client's one copy of the server's config defaults and field bounds (parity-tested by the server suite). `features/auth/validation.ts` and `sessionActivity.ts` read their bounds from it                                                                                                                          |
 
 UI (presentational; the pages own the data):
 

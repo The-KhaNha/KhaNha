@@ -262,3 +262,16 @@ for (const width of [360, 1280]) {
     await expect(page.getByRole('button', { name: /^Place order · ₹240/ })).toBeEnabled();
   });
 }
+
+test('reading the policies from the sign-up form keeps what was typed, the password too', async ({
+  page,
+}) => {
+  await page.goto('/register');
+  await page.getByLabel('Name').fill('Anishka');
+  await page.getByLabel('Password', { exact: true }).fill('test1234');
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('link', { name: 'policies' }).click();
+  await expect(await opened).toHaveURL(/\/policies$/);
+  await expect(page.getByLabel('Name')).toHaveValue('Anishka');
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('test1234');
+});

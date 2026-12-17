@@ -51,6 +51,13 @@ const saved: SiteSettings = {
   maxCancellationFeePercent: 0,
   standardCancelMinutes: 1,
   holdTtlSeconds: 600,
+  grievanceOfficerName: '',
+  grievanceOfficerDesignation: '',
+  grievanceOfficerEmail: '',
+  grievanceOfficerPhone: '',
+  sellerLegalName: '',
+  sellerAddress: '',
+  supportEmail: '',
   minClientVersion: '0.0.0',
   updatedAt: '2026-09-27T00:00:00Z',
 };

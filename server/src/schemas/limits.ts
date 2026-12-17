@@ -41,6 +41,9 @@ export const LIMITS = {
     // What staff tell customers when they pause (P6 follow-up), as stores.pause_reason's CHECK.
     pauseReasonMax: 120,
   },
+  // Who answers for the platform on /policies (P7-B.7), as the CHECK constraints on public.site_settings. A phone is
+  // kept as typed, so its bound leaves room for spaces and brackets around phoneDigits.
+  legal: { nameMax: 80, emailMax: 254, phoneMax: 30, sellerNameMax: 120, addressMax: 300 },
 } as const;
 
 /** Most stores `GET /api/stores` returns (docs/CONFIGURATION.md, platform constant); the list is not paginated. */

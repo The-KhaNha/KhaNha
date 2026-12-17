@@ -221,6 +221,13 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     maxCancellationFeePercent: settings.max_cancellation_fee_percent,
     standardCancelMinutes: settings.standard_cancel_minutes,
     holdTtlSeconds: settings.hold_ttl_seconds,
+    grievanceOfficerName: settings.grievance_officer_name,
+    grievanceOfficerDesignation: settings.grievance_officer_designation,
+    grievanceOfficerEmail: settings.grievance_officer_email,
+    grievanceOfficerPhone: settings.grievance_officer_phone,
+    sellerLegalName: settings.seller_legal_name,
+    sellerAddress: settings.seller_address,
+    supportEmail: settings.support_email,
     minClientVersion: settings.min_client_version,
     updatedAt: settings.updated_at,
   };
