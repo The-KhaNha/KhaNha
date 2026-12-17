@@ -7,7 +7,9 @@ import type { StoreRole } from '../types/enums';
 import type {
   AuditEntryDto,
   CancellationPolicyDto,
+  ComplaintDto,
   FeatureFlagDto,
+  HandledComplaintDto,
   AdminBrandDto,
   StagingTeamDto,
   BrandInviteDto,
@@ -30,6 +32,7 @@ import type {
   StoreSummaryDto,
   UserDto,
 } from '../types/api';
+import type { ComplaintRow } from '../services/complaint.service';
 import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
 import { supabaseAdmin } from './supabase';
@@ -221,6 +224,8 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     maxCancellationFeePercent: settings.max_cancellation_fee_percent,
     standardCancelMinutes: settings.standard_cancel_minutes,
     holdTtlSeconds: settings.hold_ttl_seconds,
+    complaintWindowHours: settings.complaint_window_hours,
+    complaintReviewLimit: settings.complaint_review_limit,
     grievanceOfficerName: settings.grievance_officer_name,
     grievanceOfficerDesignation: settings.grievance_officer_designation,
     grievanceOfficerEmail: settings.grievance_officer_email,
@@ -542,5 +547,36 @@ export function toModifierGroupDto(group: PricingGroup): ModifierGroupDto {
       isDefault: o.isDefault,
       isAvailable: o.isAvailable,
     })),
+  };
+}
+
+/** A complaint for the customer who wrote it: not who handles it, nor what the store told the admin. */
+export function toComplaintDto(row: ComplaintRow): ComplaintDto {
+  return {
+    id: row.id,
+    order: row.order && {
+      id: row.order.id,
+      orderNumber: row.order.order_number,
+      pickupToken: row.order.pickup_token,
+      storeName: row.order.store_name,
+    },
+    // Text with a CHECK in the database, so the generated types say string.
+    kind: row.kind as ComplaintDto['kind'],
+    body: row.body,
+    status: row.status as ComplaintDto['status'],
+    resolution: row.resolution as ComplaintDto['resolution'],
+    resolutionNote: row.resolution_note,
+    createdAt: toIso(row.created_at),
+    resolvedAt: row.resolved_at && toIso(row.resolved_at),
+  };
+}
+
+/** For who answers it: the store's managers and owner, or an admin. */
+export function toHandledComplaintDto(row: ComplaintRow): HandledComplaintDto {
+  return {
+    ...toComplaintDto(row),
+    customerName: row.customer.name,
+    escalationReason: row.escalation_reason as HandledComplaintDto['escalationReason'],
+    storeNote: row.store_note,
   };
 }

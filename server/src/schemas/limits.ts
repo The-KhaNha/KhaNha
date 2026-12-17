@@ -44,7 +44,12 @@ export const LIMITS = {
   // Who answers for the platform on /policies (P7-B.7), as the CHECK constraints on public.site_settings. A phone is
   // kept as typed, so its bound leaves room for spaces and brackets around phoneDigits.
   legal: { nameMax: 80, emailMax: 254, phoneMax: 30, sellerNameMax: 120, addressMax: 300 },
+  // A complaint's text and the answer to it (P7-B.7), as the CHECK constraints on public.complaints.
+  complaint: { bodyMax: 1000, noteMax: 500 },
 } as const;
+
+/** Most unanswered complaints one customer may have with the grievance officer (docs/CONFIGURATION.md, platform constant). */
+export const OPEN_COMPLAINTS_MAX = 5;
 
 /** Most stores `GET /api/stores` returns (docs/CONFIGURATION.md, platform constant); the list is not paginated. */
 export const STORE_LIST_MAX = 200;

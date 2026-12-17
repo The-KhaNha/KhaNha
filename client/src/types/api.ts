@@ -500,6 +500,10 @@ export interface SiteSettings {
   standardCancelMinutes: number;
   /** How long a checkout keeps its stock while the customer pays, in seconds (120–1800). */
   holdTtlSeconds: number;
+  /** How long after collection a customer may report an order to its store, in hours (1–168). */
+  complaintWindowHours: number;
+  /** Upheld complaints in 30 days (0–20) above which a customer's next ones go to an admin. */
+  complaintReviewLimit: number;
   /** The oldest client version the API serves; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
@@ -568,10 +572,35 @@ export interface Config {
   };
 }
 
+/** A customer's complaint (P7-B.7), as they see it themselves. */
+export interface Complaint {
+  id: string;
+  /** The order it is about; null for one about no single order. */
+  order: { id: string; orderNumber: number; pickupToken: string | null; storeName: string } | null;
+  kind: 'WRONG_ITEM' | 'MISSING_ITEM' | 'QUALITY' | 'LATE' | 'REFUND' | 'OTHER';
+  body: string;
+  /** OPEN: with the café. ESCALATED: with the platform. RESOLVED: answered. */
+  status: 'OPEN' | 'ESCALATED' | 'RESOLVED';
+  /** The answer, once there is one. */
+  resolution: 'PUT_RIGHT' | 'DECLINED' | null;
+  resolutionNote: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+/** The same complaint for who handles it: the store's managers and owner, or an admin. */
+export interface HandledComplaint extends Complaint {
+  customerName: string;
+  /** Why it is an admin's; null while it is the store's. */
+  escalationReason: 'GRIEVANCE_OFFICER' | 'REVIEW_LIMIT' | 'REFUND_ASKED' | 'STORE_TIMEOUT' | null;
+  /** What the store told the admin when it asked for a refund. */
+  storeNote: string | null;
+}
+
 /** One of the caller's notifications (server NotificationDto). */
 export interface Notification {
   id: string;
-  /** The template: 'order.confirmed', 'order.new', 'order.ready', 'order.cancelled'. */
+  /** The template: 'order.confirmed', 'order.new', 'order.ready', 'order.cancelled', or a 'complaint.*' one. */
   type: string;
   title: string;
   body: string;

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { PostgrestError } from '@supabase/supabase-js';
 import { INVITE_EXPIRY_DAYS, type CreateInviteInput } from '../schemas/team.schema';
 import type { RequestContext } from '../types/auth';
-import type { StoreRole } from '../types/enums';
+import { STORE_ROLES, type StoreRole } from '../types/enums';
 import type { InviteDto, MemberDto } from '../types/api';
 import { forbidden, membershipExists, notFound } from '../utils/errors';
 import { isUuid } from '../utils/ids';
@@ -49,12 +49,16 @@ export async function listTeam(
 }
 
 /** Everyone who works the store: its members and its brand's owner (notifications, P6.3). Ids only, each once. */
-export async function storePeopleIds(storeId: string): Promise<string[]> {
+export async function storePeopleIds(
+  storeId: string,
+  who: 'everyone' | 'managers' = 'everyone',
+): Promise<string[]> {
   const [{ data: members }, { data: store }] = await Promise.all([
     supabaseAdmin
       .from('store_memberships')
       .select('user_id')
       .eq('store_id', storeId)
+      .in('role', who === 'managers' ? ['MANAGER'] : STORE_ROLES)
       .throwOnError(),
     supabaseAdmin
       .from('stores')

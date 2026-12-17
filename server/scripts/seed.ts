@@ -230,6 +230,8 @@ async function seedDemo(): Promise<void> {
       client_error_sample_percent: 100,
       max_cancellation_fee_percent: 0,
       standard_cancel_minutes: 1,
+      complaint_window_hours: 24,
+      complaint_review_limit: 2,
       hold_ttl_seconds: 600,
       grievance_officer_name: '',
       grievance_officer_designation: '',

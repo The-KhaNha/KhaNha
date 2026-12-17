@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as complaint from '../controllers/complaint.controller';
 import { getStoreFeatures } from '../controllers/config.controller';
 import * as media from '../controllers/media.controller';
 import * as menu from '../controllers/menu.controller';
@@ -12,6 +13,7 @@ import { requireAuth, requireStore } from '../middleware/auth';
 import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { auditQuerySchema } from '../schemas/admin.schema';
+import { decideComplaintSchema, listComplaintsQuerySchema } from '../schemas/complaint.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
 import { createUploadSchema } from '../schemas/media.schema';
 import { saveModifierGroupSchema, setItemModifierGroupsSchema } from '../schemas/modifier.schema';
@@ -140,6 +142,22 @@ storesRouter.put(
   writeLimiter,
   validate(setCancellationPolicySchema),
   store.setCancellationPolicy,
+);
+// Complaints about the store's collected orders (P7-B.7).
+storesRouter.get(
+  '/:storeId/complaints',
+  requireAuth,
+  requireStore('complaints.decide'),
+  validate(listComplaintsQuerySchema, 'query'),
+  complaint.listStoreComplaints,
+);
+storesRouter.post(
+  '/:storeId/complaints/:complaintId/decide',
+  requireAuth,
+  requireStore('complaints.decide'),
+  writeLimiter,
+  validate(decideComplaintSchema),
+  complaint.decideComplaint,
 );
 // Opening hours (P2.4): the week is replaced whole; exceptions are added and removed one at a time.
 storesRouter.put(

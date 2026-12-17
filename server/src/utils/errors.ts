@@ -31,6 +31,8 @@ export type ErrorCode =
   | 'POLICY_CHANGED'
   | 'CHECKOUT_EXPIRED'
   | 'NOT_CANCELLABLE'
+  | 'COMPLAINT_WINDOW_CLOSED'
+  | 'COMPLAINT_EXISTS'
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
@@ -231,6 +233,34 @@ export const notCancellable = (): AppError =>
     409,
     'NOT_CANCELLABLE',
     'This order can no longer be cancelled here. Please ask at the counter.',
+  );
+
+/** The café takes complaints about a collected order for complaint_window_hours; after that the officer does. */
+export const complaintWindowClosed = (): AppError =>
+  new AppError(
+    409,
+    'COMPLAINT_WINDOW_CLOSED',
+    'This order can no longer be reported to the café here. Please write to the grievance officer.',
+  );
+
+/** The order was already reported to the café, or already has an open complaint with the grievance officer. */
+export const complaintExists = (): AppError =>
+  new AppError(409, 'COMPLAINT_EXISTS', 'You have already reported a problem with this order.');
+
+/** The customer already has the most unanswered complaints the grievance officer takes from one person. */
+export const tooManyComplaints = (max: number): AppError =>
+  new AppError(
+    409,
+    'COMPLAINT_EXISTS',
+    `You already have ${max} complaints waiting for an answer. Please wait for one of them first.`,
+  );
+
+/** Someone else answered it first, or it is no longer (or not yet) the caller's to answer. */
+export const complaintAnswered = (): AppError =>
+  new AppError(
+    409,
+    'INVALID_STATUS_TRANSITION',
+    'This complaint has already been answered or handed over. Refresh to see it.',
   );
 
 /** The checkout is no longer waiting for payment (its hold ran out, or it was let go): start a new one. */

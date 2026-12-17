@@ -238,6 +238,96 @@ export type Database = {
           },
         ];
       };
+      complaints: {
+        Row: {
+          acknowledged_at: string;
+          body: string;
+          created_at: string;
+          decided_by: string | null;
+          escalated_at: string | null;
+          escalation_reason: string | null;
+          id: string;
+          kind: string;
+          order_id: string | null;
+          overdue_at: string | null;
+          resolution: string | null;
+          resolution_note: string | null;
+          resolved_at: string | null;
+          status: string;
+          store_id: string | null;
+          store_note: string | null;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          acknowledged_at?: string;
+          body: string;
+          created_at?: string;
+          decided_by?: string | null;
+          escalated_at?: string | null;
+          escalation_reason?: string | null;
+          id?: string;
+          kind: string;
+          order_id?: string | null;
+          overdue_at?: string | null;
+          resolution?: string | null;
+          resolution_note?: string | null;
+          resolved_at?: string | null;
+          status: string;
+          store_id?: string | null;
+          store_note?: string | null;
+          user_id: string;
+        };
+        Update: {
+          acknowledged_at?: string;
+          body?: string;
+          created_at?: string;
+          decided_by?: string | null;
+          escalated_at?: string | null;
+          escalation_reason?: string | null;
+          id?: string;
+          kind?: string;
+          order_id?: string | null;
+          overdue_at?: string | null;
+          resolution?: string | null;
+          resolution_note?: string | null;
+          resolved_at?: string | null;
+          status?: string;
+          store_id?: string | null;
+          store_note?: string | null;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'complaints_decided_by_fkey';
+            columns: ['decided_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'complaints_order_id_fkey';
+            columns: ['order_id'];
+            isOneToOne: false;
+            referencedRelation: 'orders';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'complaints_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'complaints_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       database_environment: {
         Row: {
           name: string;
@@ -1232,6 +1322,8 @@ export type Database = {
       site_settings: {
         Row: {
           client_error_sample_percent: number;
+          complaint_review_limit: number;
+          complaint_window_hours: number;
           customer_order_history_limit: number;
           grievance_officer_designation: string;
           grievance_officer_email: string;
@@ -1255,6 +1347,8 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           client_error_sample_percent?: number;
+          complaint_review_limit?: number;
+          complaint_window_hours?: number;
           customer_order_history_limit?: number;
           grievance_officer_designation?: string;
           grievance_officer_email?: string;
@@ -1277,6 +1371,8 @@ export type Database = {
         };
         Update: {
           client_error_sample_percent?: number;
+          complaint_review_limit?: number;
+          complaint_window_hours?: number;
           customer_order_history_limit?: number;
           grievance_officer_designation?: string;
           grievance_officer_email?: string;
@@ -1815,6 +1911,18 @@ export type Database = {
         };
         Returns: number;
       };
+      answer_complaint: {
+        Args: {
+          p_actor?: Json;
+          p_complaint_id: string;
+          p_decision: string;
+          p_note?: string;
+          p_now?: string;
+          p_request_id?: string;
+          p_store_id?: string;
+        };
+        Returns: boolean;
+      };
       archive_modifier_group: {
         Args: { p_actor?: Json; p_group_id: string; p_request_id?: string; p_store_id: string };
         Returns: undefined;
@@ -1955,6 +2063,7 @@ export type Database = {
         Args: { p_actor?: Json; p_brand_id: string; p_request_id?: string };
         Returns: string;
       };
+      escalate_complaints: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       expire_holds: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       fake_gateway_refund: {
         Args: { p_amount_paise: number; p_id: string; p_refund_id: string };
@@ -2001,6 +2110,20 @@ export type Database = {
         Returns: number;
       };
       next_pickup_token: { Args: { p_business_date: string; p_store_id: string }; Returns: string };
+      open_complaint: {
+        Args: {
+          p_actor?: Json;
+          p_body: string;
+          p_kind: string;
+          p_max_open?: number;
+          p_now?: string;
+          p_order_id?: string;
+          p_request_id?: string;
+          p_to_store: boolean;
+          p_user_id: string;
+        };
+        Returns: string;
+      };
       pause_store: {
         Args: {
           p_actor?: Json;

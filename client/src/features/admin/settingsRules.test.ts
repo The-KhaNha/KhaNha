@@ -19,6 +19,8 @@ const saved: SiteSettings = {
   maxCancellationFeePercent: 0,
   standardCancelMinutes: 1,
   holdTtlSeconds: 600,
+  complaintWindowHours: 24,
+  complaintReviewLimit: 2,
   grievanceOfficerName: '',
   grievanceOfficerDesignation: '',
   grievanceOfficerEmail: '',
@@ -47,6 +49,8 @@ describe('SETTING_FIELDS', () => {
     expect(SETTING_FIELDS.maxCancellationFeePercent).toMatchObject({ min: 0, max: 100 });
     expect(SETTING_FIELDS.standardCancelMinutes).toMatchObject({ min: 1, max: 60 });
     expect(SETTING_FIELDS.holdTtlSeconds).toMatchObject({ min: 120, max: 1800 });
+    expect(SETTING_FIELDS.complaintWindowHours).toMatchObject({ min: 1, max: 168 });
+    expect(SETTING_FIELDS.complaintReviewLimit).toMatchObject({ min: 0, max: 20 });
   });
 });
 

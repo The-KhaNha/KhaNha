@@ -13,3 +13,4 @@ export type StoreStatus = Enums['store_status'];
 
 export const ORDER_STATUSES = Constants.public.Enums.order_status;
 export const ROLES = Constants.public.Enums.user_role;
+export const STORE_ROLES = Constants.public.Enums.store_role;

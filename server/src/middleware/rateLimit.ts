@@ -131,3 +131,11 @@ export const pickupVerifyLimiter = createRateLimiter({
   limit: env.RATE_LIMIT_PICKUP_VERIFY_MAX,
   keyBy: 'user',
 });
+
+/** Complaints written, per signed-in account (RATE_LIMIT_COMPLAINT_MAX), to a store and to the officer together. */
+export const complaintLimiter = createRateLimiter({
+  name: 'complaint',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_COMPLAINT_MAX,
+  keyBy: 'user',
+});
