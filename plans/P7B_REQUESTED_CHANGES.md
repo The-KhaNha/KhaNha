@@ -361,18 +361,11 @@ Every cancellation refunds everything or is refused: the maximum fee is 0, and t
 
 ### PR 05b — The customer cancels their own order (P7-B.7)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#303](https://github.com/The-KhaNha/KhaNha/pull/303), 17 December 2026)
 
-Added by the user, 16 December 2026: a slice of P5 PR 16 and 17, for the orders the app places today.
-
-- Migration `20261216174512_place_order_policy_snapshot.sql`: `place_order` keeps the policy the order was placed under.
-- `POST /orders/:id/cancel`, the customer only, judged by that snapshot; the minutes count from placing. It may leave only the
-  status it judged, so a cancel never undoes "start preparing". An order with an online payment is refused: its refund
-  is P5 PR 16.
-- `OrderDetailDto.cancel` (`{ until } | null`) and **Cancel order** on the order page. No feature flag: a store on the
-  Strict policy has no button.
-
-**Done when** a customer cancels within the minutes, the stock is back, and once they are over the next poll takes the button away.
+**Cancel order** on the order page and `POST /orders/:id/cancel`, the customer only, judged by the policy the order was
+placed under; the minutes count from placing, and preparing ends them. An order with an online payment is refused: its
+refund is P5 PR 16. See `docs/API.md` and `docs/PAYMENTS.md` "Cancellation policies".
 
 ### PR 06 — The policies page and the grievance officer (P7-B.7)
 
