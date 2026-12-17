@@ -15,6 +15,7 @@ const TABLE_OWNERS = {
     'src/utils/serializers.ts',
   ],
   order_items: ['src/services/order.service.ts'],
+  complaints: ['src/services/complaint.service.ts'],
   media_uploads: ['src/services/media.service.ts'],
   menu_items: ['src/services/menu.service.ts', 'src/services/order.service.ts'],
   store_memberships: ['src/services/team.service.ts'],

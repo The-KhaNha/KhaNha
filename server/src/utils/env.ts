@@ -65,6 +65,8 @@ const envSchema = z
     RATE_LIMIT_UPLOAD_MAX: z.coerce.number().int().min(0).default(20),
     /** Pickup code checks per signed-in account per window (P6.2): each is a guess at six digits. */
     RATE_LIMIT_PICKUP_VERIFY_MAX: z.coerce.number().int().min(0).default(30),
+    /** Complaints written per signed-in account per window (P7-B.7): each one is a person's work to read. */
+    RATE_LIMIT_COMPLAINT_MAX: z.coerce.number().int().min(0).default(5),
     /**
      * Derives each order's 6-digit pickup code (P6.2, utils/pickupCode.ts). Unset outside local: pickup codes are off
      * (no code is shown, and staff hand over by name and token). Rotating it changes every code on screen.

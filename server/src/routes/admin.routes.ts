@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as complaint from '../controllers/complaint.controller';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
@@ -13,6 +14,7 @@ import {
   updateFlagSchema,
   updateSettingsSchema,
 } from '../schemas/admin.schema';
+import { listComplaintsQuerySchema, resolveComplaintSchema } from '../schemas/complaint.schema';
 
 export const adminRouter = Router();
 
@@ -23,6 +25,18 @@ adminRouter.patch('/settings', writeLimiter, validate(updateSettingsSchema), adm
 adminRouter.get('/audit', validate(auditQuerySchema, 'query'), admin.listAudit);
 adminRouter.get('/flags', admin.listFlags);
 adminRouter.patch('/flags/:key', writeLimiter, validate(updateFlagSchema), admin.updateFlag);
+// Complaints that reached the platform (P7-B.7): written to the grievance officer, or escalated from a store.
+adminRouter.get(
+  '/complaints',
+  validate(listComplaintsQuerySchema, 'query'),
+  complaint.listEscalatedComplaints,
+);
+adminRouter.post(
+  '/complaints/:complaintId/resolve',
+  writeLimiter,
+  validate(resolveComplaintSchema),
+  complaint.resolveComplaint,
+);
 // Restaurant onboarding (P7.4a): brands and their owner invites; accepting one is /api/me (PR 02).
 adminRouter.get('/brands', admin.listBrands);
 adminRouter.post('/brands', writeLimiter, validate(createBrandSchema), admin.createBrand);

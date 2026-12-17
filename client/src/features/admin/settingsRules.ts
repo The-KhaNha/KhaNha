@@ -95,6 +95,20 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 120,
     max: 1800,
   },
+  complaintWindowHours: {
+    kind: 'integer',
+    label: 'Complaint window (hours)',
+    hint: 'How long after collection a customer may report an order to the café. Later complaints go to the grievance officer',
+    min: 1,
+    max: 168,
+  },
+  complaintReviewLimit: {
+    kind: 'integer',
+    label: 'Complaints before review',
+    hint: 'A customer with more than this many upheld complaints in 30 days has the next ones decided by an admin, not the café',
+    min: 0,
+    max: 20,
+  },
   grievanceOfficerName: {
     kind: 'text',
     label: 'Grievance officer: name',

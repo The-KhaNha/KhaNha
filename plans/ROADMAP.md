@@ -4223,6 +4223,10 @@ create table public.complaints (
 );
 ```
 
+> **As built** (P7-B PR 07, `docs/SCHEMA.md` "complaints"): no `ACKNOWLEDGED` status, since `acknowledged_at` is set with the
+> row; `escalation_reason`, `store_note`, `decided_by`, `escalated_at` and `overdue_at` added; `resolution` is `PUT_RIGHT` or
+> `DECLINED` with a `resolution_note`; "refund" hands the complaint to an admin. The photo is PR 07b's.
+
 - **Customers** report from the order page ("Report a problem"), or from WhatsApp (P7-B.3). An order complaint is
   accepted until `complaint_window_hours` after collection; anything else, and anything later, goes to the grievance
   officer.

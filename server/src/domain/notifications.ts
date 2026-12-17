@@ -111,6 +111,129 @@ export function templateById(id: string): OrderTemplate | undefined {
   return TEMPLATES.find((template) => template.id === id);
 }
 
+/** The complaint as a template needs it (P7-B.7); never the customer's words. */
+export interface ComplaintFacts {
+  /** The order it is about, as the counter calls it. */
+  order: { id: string; label: string } | null;
+  store: { name: string; slug: string } | null;
+  status: string;
+  /** The status it was opened with, from the event: one escalated since has an event of its own. */
+  openedAs?: string;
+  resolution: string | null;
+}
+
+type ComplaintAudience = 'customer' | 'managers' | 'admins';
+
+interface ComplaintTemplate {
+  event: string;
+  id: string;
+  audience: ComplaintAudience;
+  /** Not news any more once the complaint has moved on from what the event said. */
+  when?: (complaint: ComplaintFacts) => boolean;
+  render(complaint: ComplaintFacts): NotificationContent;
+}
+
+const aboutOrder = ({ order }: ComplaintFacts) => (order ? ` about order ${order.label}` : '');
+const isOpen = ({ status }: ComplaintFacts) => status === 'OPEN';
+const isEscalated = ({ status, openedAs = 'ESCALATED' }: ComplaintFacts) =>
+  status === 'ESCALATED' && openedAs === 'ESCALATED';
+const customerPath = ({ order }: ComplaintFacts) => (order ? `/orders/${order.id}` : '/policies');
+const complaintsPath = ({ store }: ComplaintFacts) =>
+  store ? `/staff/${store.slug}/manage/complaints` : '/staff';
+
+const answered = (event: string): ComplaintTemplate => ({
+  event,
+  id: 'complaint.answered',
+  audience: 'customer',
+  render: (complaint) => ({
+    title:
+      complaint.resolution === 'PUT_RIGHT'
+        ? 'Your complaint was upheld'
+        : 'Your complaint was answered',
+    body: `There is an answer to your complaint${aboutOrder(complaint)}. Tap to read it.`,
+    path: customerPath(complaint),
+  }),
+});
+const wentToPlatform = (event: string): ComplaintTemplate => ({
+  event,
+  id: 'complaint.escalated',
+  audience: 'managers',
+  when: isEscalated,
+  render: (complaint) => ({
+    title: 'A complaint went to the platform',
+    body: `The complaint${aboutOrder(complaint)} is now with an admin.`,
+    path: complaintsPath(complaint),
+  }),
+});
+const forAdmins = (event: string): ComplaintTemplate => ({
+  event,
+  id: 'complaint.admin',
+  audience: 'admins',
+  when: isEscalated,
+  render: (complaint) => ({
+    title: 'A complaint needs you',
+    body: `A complaint${aboutOrder(complaint)}${complaint.store ? ` at ${complaint.store.name}` : ''} is waiting for an admin.`,
+    path: '/admin',
+  }),
+});
+
+/**
+ * Who is told what about a complaint. Kept in the inbox only, never pushed, and never stale: the store has 48 hours and
+ * the platform 30 days, so one written while the worker was down is still news. Within an event the order matters: a
+ * person gets one row per event, the first that reaches them, so whoever must act is told that (an admin who also runs the
+ * store, a manager who complained).
+ */
+const COMPLAINT_TEMPLATES: readonly ComplaintTemplate[] = [
+  forAdmins('complaint.opened'),
+  {
+    event: 'complaint.opened',
+    id: 'complaint.new',
+    audience: 'managers',
+    when: isOpen,
+    render: (complaint) => ({
+      title: 'A customer reported a problem',
+      body: `A complaint${aboutOrder(complaint)} at ${complaint.store?.name ?? 'your store'}. Please answer within 48 hours.`,
+      path: complaintsPath(complaint),
+    }),
+  },
+  wentToPlatform('complaint.opened'),
+  {
+    event: 'complaint.opened',
+    id: 'complaint.acknowledged',
+    audience: 'customer',
+    render: (complaint) => ({
+      title: 'We have your complaint',
+      body: `Your complaint${aboutOrder(complaint)} was received. You will get an answer here.`,
+      path: customerPath(complaint),
+    }),
+  },
+  forAdmins('complaint.escalated'),
+  wentToPlatform('complaint.escalated'),
+  answered('complaint.decided'),
+  answered('complaint.resolved'),
+  {
+    event: 'complaint.overdue',
+    id: 'complaint.overdue',
+    audience: 'admins',
+    when: ({ status }) => status !== 'RESOLVED',
+    render: (complaint) => ({
+      title: 'A complaint is almost 30 days old',
+      body: `The complaint${aboutOrder(complaint)} must be answered within 30 days of when it was made.`,
+      path: '/admin',
+    }),
+  },
+];
+
+/** What a complaint's event tells whom, as the complaint stands now. */
+export function complaintNotices(
+  eventType: string,
+  complaint: ComplaintFacts,
+): { id: string; audience: ComplaintAudience; content: NotificationContent }[] {
+  return COMPLAINT_TEMPLATES.filter(
+    ({ event, when }) => event === eventType && (when?.(complaint) ?? true),
+  ).map(({ id, audience, render }) => ({ id, audience, content: render(complaint) }));
+}
+
 /** Seconds left before a notification about an event at `occurredAt` goes stale; 0 or less once it has. */
 export function freshSecondsLeft(occurredAt: string, now: number): number {
   return NOTIFICATION_STALE_MINUTES * 60 - Math.floor((now - Date.parse(occurredAt)) / 1000);

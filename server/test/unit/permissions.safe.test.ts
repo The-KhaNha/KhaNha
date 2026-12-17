@@ -16,6 +16,7 @@ const EXPECTED: Record<Capability, Record<StoreAccess, boolean>> = {
   'hours.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'settings.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'policy.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
+  'complaints.decide': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'menu.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'store.profile': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'store.publish': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },

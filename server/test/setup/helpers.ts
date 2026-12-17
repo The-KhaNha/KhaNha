@@ -298,8 +298,10 @@ export async function deleteTestStores(
   users: TestUser[],
 ): Promise<void> {
   await supabaseAdmin.from('domain_events').delete().in('store_id', storeIds).throwOnError();
-  await supabaseAdmin.from('orders').delete().in('store_id', storeIds).throwOnError();
   const userIds = users.map((user) => user.id);
+  await supabaseAdmin.from('complaints').delete().in('store_id', storeIds).throwOnError();
+  await supabaseAdmin.from('complaints').delete().in('user_id', userIds).throwOnError();
+  await supabaseAdmin.from('orders').delete().in('store_id', storeIds).throwOnError();
   await supabaseAdmin.from('orders').delete().in('user_id', userIds).throwOnError();
   await supabaseAdmin.from('stock_movements').delete().in('store_id', storeIds).throwOnError();
   await supabaseAdmin.from('media_uploads').delete().in('store_id', storeIds).throwOnError();

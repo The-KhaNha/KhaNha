@@ -18,6 +18,8 @@ const COLUMN: { [K in keyof UpdateSettingsInput]-?: keyof SettingsUpdate } = {
   maxCancellationFeePercent: 'max_cancellation_fee_percent',
   standardCancelMinutes: 'standard_cancel_minutes',
   holdTtlSeconds: 'hold_ttl_seconds',
+  complaintWindowHours: 'complaint_window_hours',
+  complaintReviewLimit: 'complaint_review_limit',
   grievanceOfficerName: 'grievance_officer_name',
   grievanceOfficerDesignation: 'grievance_officer_designation',
   grievanceOfficerEmail: 'grievance_officer_email',

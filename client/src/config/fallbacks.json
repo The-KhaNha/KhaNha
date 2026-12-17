@@ -84,6 +84,7 @@
       "phoneMax": 30,
       "sellerNameMax": 120,
       "addressMax": 300
-    }
+    },
+    "complaint": { "bodyMax": 1000, "noteMax": 500 }
   }
 }

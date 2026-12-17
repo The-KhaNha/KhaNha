@@ -35,6 +35,8 @@ export const updateSettingsSchema = z
     maxCancellationFeePercent: integer('Maximum cancellation fee', 0, 100).optional(),
     standardCancelMinutes: integer('Free cancellation', 1, 60).optional(),
     holdTtlSeconds: integer('Checkout hold', 120, 1800).optional(),
+    complaintWindowHours: integer('Complaint window', 1, 168).optional(),
+    complaintReviewLimit: integer('Complaint review limit', 0, 20).optional(),
     grievanceOfficerName: details('Grievance officer name', LIMITS.legal.nameMax).optional(),
     grievanceOfficerDesignation: details(
       'Grievance officer designation',
@@ -83,6 +85,7 @@ export const AUDIT_ENTITY_TYPES = [
   'modifier_group',
   'modifier_option',
   'cancellation_policy',
+  'complaint',
 ] as const;
 
 const timestamp = (name: string) =>

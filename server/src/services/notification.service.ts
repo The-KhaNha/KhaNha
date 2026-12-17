@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import {
+  complaintNotices,
   quietReason,
   templatesFor,
   type OrderFacts,
@@ -10,6 +11,7 @@ import type { NotificationsPageDto } from '../types/api';
 import type { OrderStatus } from '../types/enums';
 import { toNotificationDto } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
+import { complaintFacts } from './complaint.service';
 import { isEnabled } from './flags.service';
 import { storePeopleIds } from './team.service';
 
@@ -21,6 +23,7 @@ interface OrderEvent {
   eventId: string;
   type: string;
   aggregateId: string;
+  payload?: unknown;
   actor: { type: string; id?: string } | null;
   requestId: string | null;
   occurredAt: string;
@@ -80,6 +83,59 @@ export async function notifyOrderEvent(
     }
   }
   return written;
+}
+
+/**
+ * One complaint event's notifications (P7-B.7), in the inbox only. A complaint sent to the grievance officer tells no
+ * store: its `store_id` is null.
+ */
+export async function notifyComplaintEvent(event: OrderEvent): Promise<number> {
+  const complaint = await complaintFacts(event.aggregateId);
+  if (!complaint) return 0;
+  const { order, store, store_id: storeId, status, resolution } = complaint;
+  const notices = complaintNotices(event.type, {
+    order: order && { id: order.id, label: order.pickup_token ?? `#${order.order_number}` },
+    store,
+    status,
+    openedAs: (event.payload as { status?: string } | undefined)?.status,
+    resolution,
+  });
+  const recipients = {
+    customer: () => Promise.resolve([complaint.user_id]),
+    managers: () => (storeId ? storePeopleIds(storeId, 'managers') : Promise.resolve([])),
+    admins: adminIds,
+  };
+  let written = 0;
+  for (const { id, audience, content } of notices) {
+    for (const userId of await recipients[audience]()) {
+      const { data } = await supabaseAdmin
+        .rpc('create_notification', {
+          p_user_id: userId,
+          // Null for a complaint to the officer: the column allows it, the generated argument type cannot say so.
+          p_store_id: storeId as string,
+          p_event_id: event.eventId,
+          p_type: id,
+          p_title: content.title,
+          p_body: content.body,
+          p_data: { path: content.path, ...(order && { orderId: order.id }) },
+          p_push: false,
+          p_occurred_at: event.occurredAt,
+          p_request_id: event.requestId ?? undefined,
+        })
+        .throwOnError();
+      if (data) written += 1;
+    }
+  }
+  return written;
+}
+
+async function adminIds(): Promise<string[]> {
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('id')
+    .eq('role', 'ADMIN')
+    .throwOnError();
+  return data.map(({ id }) => id);
 }
 
 async function writeNotification(

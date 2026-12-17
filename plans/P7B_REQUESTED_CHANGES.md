@@ -369,27 +369,12 @@ refund is P5 PR 16. See `docs/API.md` and `docs/PAYMENTS.md` "Cancellation polic
 
 ### PR 06 — The policies page and the grievance officer (P7-B.7)
 
-- [ ] Merged
+- [x] Merged ([#304](https://github.com/The-KhaNha/KhaNha/pull/304), 17 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (`site_settings`); reuse-scout, expected NO MATCH for the page.
-
-- Migration `<ts>_policy_page_settings.sql`: the seven text settings, each bounded, empty by default.
-- Server: the admin settings schema and form; `GET /api/config` gains an additive `legal` block (the officer, the
-  seller's legal name and address, the support contact), public and cached as the config already is, invalidated
-  by the settings write.
-- Client: a lazy public route `/policies` (`pages/Policies.tsx`): cancellation, refunds, no-shows, complaints and
-  the grievance officer, the roadmap's table in plain words, with the numbers read from the config and never
-  typed into the copy. Linked from Profile, under the sign-up form ("By creating an account you agree to …", a
-  sentence, never a ticked box) and from the store list's foot.
-
-Tests: the config's parity and its invalidation (the test fails without it); the page at 360px and at 200% text;
-an empty officer renders no empty labels; `e2e/hosts.spec.ts` still finds no new runtime host.
-
-Docs: `docs/API.md`, `docs/CONFIGURATION.md`, `docs/FRONTEND_STRUCTURE.md`, `docs/COMPONENTS.md`.
-Intent: `--server minor --client minor`.
-
-**Done when** the page shows the rules and the officer an admin just typed in, on a throttled 360px phone, signed
-out.
+`/policies` is public: cancellation, refunds, no-shows, complaints, the grievance officer and the seller, with the numbers
+and the names read from `legal` in `GET /api/config` (seven site settings, empty until an admin types them in). **The user
+fills them in on `/admin` right after the release that carries this deploys.** See `docs/API.md` and
+`docs/CONFIGURATION.md`.
 
 ### PR 07 — Complaints: the rows, the report, the decision, the escalation (P7-B.7)
 
@@ -409,7 +394,8 @@ out.
   - `decide_complaint(…)`: `PUT_RIGHT` or `DECLINED` with a reason, by the store's MANAGER or OWNER (the user,
     15 December 2026); `REFUND_ASKED` escalates.
   - `resolve_complaint(…)`: the admin's.
-  - `escalate_complaints(p_now, p_limit)` in `run_order_deadlines()`: an order complaint open 48 hours goes to
+  - `escalate_complaints(p_now, p_limit)` in a pg_cron job of its own (not `run_order_deadlines()`, whose stock locks it
+    would lengthen): an order complaint open 48 hours goes to
     `ESCALATED`; one open 25 days emits `complaint.overdue`.
 - Server: `POST /api/orders/:id/complaints` and `POST /api/me/complaints` (`requireAuth`, a new
   `complaintLimiter`), `GET /api/me/complaints`; `GET /api/stores/:storeId/complaints` and
@@ -479,7 +465,8 @@ happened, the text, an optional photo through `usePhotoUpload`, extended for the
 counter-first hint), with the complaint's state shown there afterwards; a Complaints tab in Manage
 (`/staff/:storeSlug/manage/complaints`, `complaints.decide`) with each one's age against the 48 hours and its
 photo; an "Escalated complaints" section in `Admin.tsx`; "Contact the grievance officer" on `/policies` for a
-complaint about no single order. The photo is drawn from a blob the service fetched with the session's token,
+complaint about no single order, which also lists the caller's own there with their answers (the notification about one
+leads to `/policies`). The photo is drawn from a blob the service fetched with the session's token,
 never from a URL in the page.
 
 Tests: units for the sheet, the tab and the section (each state, the empty and error states, a failed upload

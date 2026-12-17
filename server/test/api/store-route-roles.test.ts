@@ -31,6 +31,8 @@ const EXPECTED: Record<string, Capability> = {
   'GET /:storeId/settings': 'settings.edit',
   'PATCH /:storeId/settings': 'settings.edit',
   'PUT /:storeId/cancellation-policy': 'policy.edit',
+  'GET /:storeId/complaints': 'complaints.decide',
+  'POST /:storeId/complaints/:complaintId/decide': 'complaints.decide',
   'PUT /:storeId/hours': 'hours.edit',
   'POST /:storeId/schedule-exceptions': 'hours.edit',
   'DELETE /:storeId/schedule-exceptions/:exceptionId': 'hours.edit',
