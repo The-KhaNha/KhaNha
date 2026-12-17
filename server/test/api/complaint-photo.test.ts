@@ -308,6 +308,18 @@ describe('who may see it', () => {
     expectError(item, 400, 'UPLOAD_INVALID');
   });
 
+  it('a worker that would file it as a public photo is refused', async () => {
+    const uploadId = await attached();
+    const { error } = await supabaseAdmin.rpc('finish_media_upload', {
+      p_upload_id: uploadId,
+      p_status: 'PROCESSED',
+      p_variants: [{ width: 400, height: 400, key: `stores/${storeId}/variants/a-400.webp` }],
+    });
+    expect(error?.code).toBe('23514');
+    await processed(uploadId);
+    expect((await photo(customer1)).status).toBe(200);
+  });
+
   it('the database ties visibility to the key', async () => {
     const { error } = await supabaseAdmin.from('media_uploads').insert({
       store_id: storeId,
@@ -339,6 +351,41 @@ describe('the sweep', () => {
     expect(await upload(uploadId)).toBeNull();
     expect(await mediaStore().size(key)).toBeNull();
     expectError(await photo(customer1), 404, 'NOT_FOUND');
+  });
+
+  it('a photo that failed stays with its complaint and does not hold the sweep up', async () => {
+    const uploadId = await attached();
+    await supabaseAdmin
+      .from('media_uploads')
+      .update({
+        status: 'FAILED',
+        failure: 'not a photo',
+        created_at: at(-900 * DAY).toISOString(),
+      })
+      .eq('id', uploadId)
+      .throwOnError();
+    const { data } = await supabaseAdmin
+      .rpc('media_sweep_candidates', { p_limit: 1 })
+      .throwOnError();
+    expect(data.map((row) => row.upload_id)).not.toContain(uploadId);
+  });
+
+  it('one about to be swept can no longer be attached', async () => {
+    const uploadId = await sent();
+    await supabaseAdmin
+      .from('media_uploads')
+      .update({ created_at: at(-23 * HOUR - 60_000).toISOString() })
+      .eq('id', uploadId)
+      .throwOnError();
+    expectError(await complete(uploadId), 400, 'UPLOAD_INVALID');
+  });
+
+  it('takes the picture of a job that died before recording it', async () => {
+    const uploadId = await sent();
+    const key = `private/${complaintId}/variants/${uploadId}.webp`;
+    await mediaStore().write(key, Buffer.from('x'), 'image/webp');
+    await sweepMedia(at(25 * HOUR), { log });
+    expect(await mediaStore().size(key)).toBeNull();
   });
 
   it('takes one sent but never attached after a day', async () => {

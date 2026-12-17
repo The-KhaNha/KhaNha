@@ -429,6 +429,8 @@ opens through the API for its complainant.
 
 - [ ] Merged
 
+**First:** staging's infrastructure change from PR 07b is applied and checked (`docs/DEPLOYMENT.md` "Private photos").
+
 An implementer builds it. `services/complaints.ts`; "Report a problem" on the order page (a `Sheet`: what
 happened, the text, an optional photo through `usePhotoUpload`, extended for the private route, and the
 counter-first hint), with the complaint's state shown there afterwards; a Complaints tab in Manage

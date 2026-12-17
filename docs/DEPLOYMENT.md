@@ -796,9 +796,11 @@ as 503 rather than "not uploaded yet".
 
 **Private photos** (a complaint's, P7-B PR 07b) share the bucket under `private/`. CloudFront's bucket policy reads `stores/*` only,
 its function answers 404 for `/media/private/`, and nginx and the API's local route mount `/media/stores/` only; the API reads the
-bytes with its own role and hands them out after its own check. **Order on a first release:** run `infra.yml` for the environment
-before the release that carries PR 07b, or a private key could be fetched by someone who knows it. Afterwards check that a menu photo
-still loads and that `https://<host>/media/private/<a real key>` is 404.
+bytes with its own role and hands them out after its own check. **Order:** the infrastructure comes first, or a private photo could be fetched by someone who knows its key (two random
+ids). On production, run `infra.yml` before the release that carries PR 07b. On staging the app deploys by itself on the merge, while
+**apply-staging** waits for approval: no screen sends a photo before PR 08, so approve it, and check it, before PR 08 merges. The check:
+a menu photo still loads, and `https://<host>/media/<a private photo's full key>` is 404. A deleted private photo's old version leaves the
+bucket after a day (the others' after 30).
 
 Locally the S3-compatible server is **RustFS** (MinIO stopped publishing images), compose's `media` service, which the
 server tests also use (CI starts the same image; locally the S3 cases skip when it is not running):

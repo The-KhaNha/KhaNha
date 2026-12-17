@@ -8,7 +8,12 @@ alter table public.media_uploads
   add column visibility public.media_visibility not null default 'PUBLIC',
   -- The key decides who can fetch the bytes, so the two can never disagree.
   add constraint media_uploads_visibility_key_check
-    check ((visibility = 'PRIVATE') = starts_with(original_key, 'private/'));
+    check ((visibility = 'PRIVATE') = starts_with(original_key, 'private/')),
+  -- A worker older than this migration (a code rollback) would file a private photo under stores/: its result is refused
+  -- and the job retried, so the right worker makes it.
+  add constraint media_uploads_private_variants_check
+    check (visibility = 'PUBLIC' or variants is null
+           or not jsonb_path_exists(variants, '$[*] ? (!(@.key starts with "private/"))'));
 
 -- Null once the sweep deletes the photo, 90 days after the complaint closed.
 alter table public.complaints
@@ -32,7 +37,7 @@ set search_path = ''
 as $$
 declare
   v_complaint record;
-  v_upload_status public.media_upload_status;
+  v_upload record;
 begin
   perform set_config('app.actor', coalesce(p_actor::text, ''), true);
   perform set_config('app.request_id', coalesce(p_request_id, ''), true);
@@ -44,7 +49,7 @@ begin
   if not found then
     raise exception using message = 'NOT_FOUND';
   end if;
-  select status into v_upload_status
+  select status, created_at into v_upload
     from public.media_uploads
    where id = p_upload_id and visibility = 'PRIVATE' and created_by = p_user_id
      and starts_with(original_key, 'private/' || p_complaint_id::text || '/');
@@ -61,7 +66,8 @@ begin
   if exists (select 1 from public.media_uploads where id = v_complaint.photo_upload_id and status <> 'FAILED') then
     raise exception using message = 'PHOTO_EXISTS';
   end if;
-  if v_upload_status not in ('UPLOADED', 'PROCESSED') then
+  -- The sweep takes an unattached upload after 24 hours: one that old may be going as this runs.
+  if v_upload.status not in ('UPLOADED', 'PROCESSED') or v_upload.created_at < now() - interval '23 hours' then
     raise exception using message = 'UPLOAD_INVALID';
   end if;
 
@@ -102,4 +108,37 @@ as $$
             or exists (select 1 from public.stores s
                         where s.image_url = '/media/' || v.key))
   );
+$$;
+
+-- From 20261113174022_media_sweep.sql; an upload that is shown is left out whatever its status. A complaint keeps a photo that
+-- FAILED too, and the worker skips what is shown: enough of them would have filled every batch.
+create or replace function public.media_sweep_candidates(p_now timestamptz default now(), p_limit integer default 50)
+returns table (upload_id uuid, original_key text, remove_keys text[])
+language sql
+stable
+set search_path = ''
+as $$
+  with doomed as (
+    select u.id, u.original_key, u.variants, u.created_at
+      from public.media_uploads u
+     where ((u.status in ('PENDING', 'UPLOADED', 'FAILED') and u.created_at < p_now - interval '24 hours')
+        or (u.status = 'PROCESSED' and u.processed_at < p_now - interval '24 hours'))
+       and not public.media_upload_shown(u.id)
+     order by u.created_at
+     limit p_limit
+  )
+  select d.id,
+         d.original_key,
+         coalesce(array(
+           select v.key
+             from jsonb_to_recordset(coalesce(d.variants, '[]')) as v(key text)
+            where v.key is not null
+              and not exists (
+                select 1
+                  from public.media_uploads o, jsonb_to_recordset(coalesce(o.variants, '[]')) as w(key text)
+                 where w.key = v.key and o.id not in (select id from doomed)
+              )
+         ), '{}')
+    from doomed d
+   order by d.created_at;
 $$;

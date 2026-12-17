@@ -479,7 +479,7 @@ pipeline fills `variants`, an array of `{ width, height, key }`, or `failure`, a
 
 `visibility` (`PUBLIC` by default) says who may fetch the bytes, and a CHECK ties it to the key: `PRIVATE` exactly when
 `original_key` starts with `private/`. A private upload is a customer's photo for one complaint
-(`private/<complaint id>/uploads/<upload id>.<ext>`, `store_id` the order's store); CloudFront and `/media` serve `stores/` only,
+(`private/<complaint id>/uploads/<upload id>.<ext>`, `store_id` the order's store); A second CHECK refuses a private upload's variants anywhere else. CloudFront and `/media` serve `stores/` only,
 and every read or write for a store asks for `PUBLIC`, so a manager can neither see one nor put it on the menu.
 
 `complete_media_upload(p_store_id, p_upload_id, p_actor, p_request_id) returns boolean` (plpgsql, invoker,
@@ -1447,7 +1447,7 @@ Each sets `app.actor` and `app.request_id` and emits one event, with ids and the
 - `attach_complaint_photo(p_complaint_id, p_user_id, p_upload_id, p_actor, p_request_id) returns boolean`. Puts the customer's own
   `UPLOADED` or `PROCESSED` private upload, started for this complaint, on it while it is unanswered. False when it is already its
   photo. Raises `NOT_FOUND` (not their complaint or upload), `INVALID_STATUS_TRANSITION` (resolved), `PHOTO_EXISTS` (it has one that
-  did not fail) and `UPLOAD_INVALID` (not in storage yet, or refused). Emits `complaint.photo_added`, which notifies nobody.
+  did not fail) and `UPLOAD_INVALID` (not in storage yet, refused, or started over 23 hours ago: the sweep may be taking it). Emits `complaint.photo_added`, which notifies nobody.
 - `escalate_complaints(p_now, p_limit default 200) returns integer`, as `SCHEDULER`: an `OPEN` one 48 hours old becomes
   `ESCALATED` (`complaint.escalated`), and an unresolved one 25 days old gets `overdue_at` (`complaint.overdue`), once.
 

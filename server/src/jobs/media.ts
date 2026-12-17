@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { mediaStore } from '../integrations/media';
+import { isPrivateKey } from '../integrations/media/port';
 import { MEDIA_UPLOAD, MEDIA_VARIANTS } from '../schemas/limits';
 import {
   deleteUpload,
@@ -90,6 +91,13 @@ export async function makeVariants(
   return variants;
 }
 
+/**
+ * Where a private upload's one picture goes: named by the upload, not the content, so the key says nothing about the photo
+ * and no other upload shares it.
+ */
+const privateVariantKey = (originalKey: string) =>
+  originalKey.replace(/\/uploads\/([^.]+)\..*$/, '/variants/$1.webp');
+
 /** How long one sweep may run: well inside the handler's visibility timeout, so no second reader takes the message. */
 const SWEEP_BUDGET_MS = 60_000;
 
@@ -120,7 +128,9 @@ export async function sweepMedia(
         if (await uploadShown(upload_id)) continue;
         // The batch was chosen together; an upload sharing a key may have been kept since (shown, or skipped on a
         // failure), so a key goes only while no other upload still lists it.
-        for (const key of remove_keys)
+        // A private photo's key follows from its original's, so it goes even when the job died before recording it.
+        const keys = isPrivateKey(original_key) ? [privateVariantKey(original_key)] : remove_keys;
+        for (const key of keys)
           if (!(await variantHeldElsewhere(upload_id, key))) await store.remove(key);
         await store.remove(original_key);
         await deleteUpload(upload_id);
@@ -176,10 +186,7 @@ export const mediaHandler: JobHandler<{ key?: string }> = {
       made = await makeVariants(
         upload.store_id,
         original,
-        // Named by the upload, not the content: nothing about the photo, and no key shared with another upload.
-        upload.visibility === 'PRIVATE'
-          ? upload.original_key.replace(/\/uploads\/([^.]+)\..*$/, '/variants/$1.webp')
-          : undefined,
+        upload.visibility === 'PRIVATE' ? privateVariantKey(upload.original_key) : undefined,
       );
     } catch (err) {
       if (err instanceof Refused) return refuse(err.message, err.detail);
