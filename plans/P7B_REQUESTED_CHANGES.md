@@ -378,42 +378,11 @@ fills them in on `/admin` right after the release that carries this deploys.** S
 
 ### PR 07 — Complaints: the rows, the report, the decision, the escalation (P7-B.7)
 
-- [ ] Merged
+- [x] Merged ([#305](https://github.com/The-KhaNha/KhaNha/pull/305), 17 December 2026)
 
-`/before-write`: schema-guard, expected NEW TABLE (`complaints`). Skills: `/db-migration`, `/new-endpoint`,
-`agent-skills:security-and-hardening` (free text from a customer, read by staff).
-
-- Migration `<ts>_complaints.sql`: the table as the roadmap draws it, without `photo_url` (PR 07b adds the
-  photo), plus `decided_by` and `escalated_at`; RLS on with no policy, grants to `service_role`, the audit
-  trigger. Functions, each setting `app.actor` and `app.request_id` and emitting its event:
-  - `open_complaint(…)`: an order complaint needs the caller's own `COLLECTED` order inside
-    `complaint_window_hours` of `pickup_verified_at`; anything else, or later, is a complaint to the grievance
-    officer (no store decides it). `acknowledged_at` is set in the same statement, so the 48-hour duty is met by
-    construction. A customer past `complaint_review_limit` upheld complaints in 30 days opens straight to admin
-    review. Emits `complaint.opened`.
-  - `decide_complaint(…)`: `PUT_RIGHT` or `DECLINED` with a reason, by the store's MANAGER or OWNER (the user,
-    15 December 2026); `REFUND_ASKED` escalates.
-  - `resolve_complaint(…)`: the admin's.
-  - `escalate_complaints(p_now, p_limit)` in a pg_cron job of its own (not `run_order_deadlines()`, whose stock locks it
-    would lengthen): an order complaint open 48 hours goes to
-    `ESCALATED`; one open 25 days emits `complaint.overdue`.
-- Server: `POST /api/orders/:id/complaints` and `POST /api/me/complaints` (`requireAuth`, a new
-  `complaintLimiter`), `GET /api/me/complaints`; `GET /api/stores/:storeId/complaints` and
-  `POST …/complaints/:id/decide` (`complaints.decide`); `GET /api/admin/complaints` and
-  `POST /api/admin/complaints/:id/resolve`. Codes `COMPLAINT_WINDOW_CLOSED` and `COMPLAINT_EXISTS` (409).
-- Notifications (`domain/notifications.ts`): acknowledged and decided to the customer, new and escalated to the
-  store's managers, overdue to admins.
-
-Tests: `complaints.test.ts` on an injected clock: acknowledged at once; decided by the store, or escalated at 48
-hours; overdue at 25 days; the window's edge; the review limit; a STAFF member and another store's manager cannot
-decide (`testStoreIsolation`); another customer's order is 404; one event per change and none on a repeat; the
-rate limit; the text never logged.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PERMISSIONS.md`, `docs/JOBS.md`, `docs/CONFIGURATION.md`.
-Intent: `--server minor`.
-
-**Done when** the walk in `.claude/rules/backend.md` §14 for the new routes leaves one `domain_events` row per
-change, and a complaint nobody touches is escalated and then flagged on the fake clock.
+A customer reports a collected order to its store, or writes to the grievance officer; the store answers within 48 hours or
+an admin does. A customer past the review limit goes straight to an admin, and the store never learns of it. API only: the
+screens are PR 08. See `docs/API.md` "Complaints", `docs/SCHEMA.md` and `docs/JOBS.md`.
 
 ### PR 07b — Private media, and a photo on a complaint (P7-B.7)
 
@@ -437,8 +406,8 @@ complaint may see it.
   function answers 404 for `/media/private/`. The host's role already reads and writes the whole bucket.
 - The image pipeline turns a private original into one resized WebP with its metadata removed (a phone's photo
   carries where it was taken), stored private too.
-- Server: `POST /api/orders/:id/complaints/photo-uploads` and its `complete` (`requireAuth`, the order's owner,
-  `uploadLimiter`, the existing type and size bounds); `GET /api/complaints/:id/photo` streams the bytes
+- Server: `POST /api/complaints/:id/photo-uploads` and its `complete` (`requireAuth`, who wrote the complaint: an order can
+  have one with its store and one with the officer; `uploadLimiter`, the existing type and size bounds); `GET /api/complaints/:id/photo` streams the bytes
   (`private, no-store`) to the complainant, to a holder of `complaints.decide` at the complaint's store, and to an
   admin. Anyone else gets 404. The media sweep removes a private upload never attached, and a photo 90 days after
   its complaint closes.

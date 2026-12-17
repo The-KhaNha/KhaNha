@@ -43,6 +43,8 @@ class Refused extends Error {
 export async function makeVariants(
   storeId: string,
   original: Buffer,
+  /** A private photo's key: one picture is made, under this key. */
+  privateKey?: string,
 ): Promise<{ variant: MediaVariant; bytes: Buffer }[]> {
   const input = () =>
     sharp(original, { limitInputPixels: MEDIA_VARIANTS.maxSide * MEDIA_VARIANTS.maxSide });
@@ -57,7 +59,8 @@ export async function makeVariants(
     throw new Refused(`larger than ${MEDIA_VARIANTS.maxSide} pixels on a side`);
 
   // One decode: rotated by the EXIF orientation and cut to the widest variant, kept raw; every width comes from it.
-  const widest = Math.max(...MEDIA_VARIANTS.widths);
+  const widths = privateKey ? [MEDIA_VARIANTS.privateWidth] : MEDIA_VARIANTS.widths;
+  const widest = Math.max(...widths);
   const { data: pixels, info: raw } = await input()
     .rotate()
     .resize({ width: widest, withoutEnlargement: true })
@@ -68,7 +71,7 @@ export async function makeVariants(
     });
   const hash = createHash('sha256').update(original).digest('hex').slice(0, 16);
   const variants = [];
-  for (const width of MEDIA_VARIANTS.widths) {
+  for (const width of widths) {
     const { data, info } = await sharp(pixels, {
       raw: { width: raw.width, height: raw.height, channels: raw.channels },
     })
@@ -79,7 +82,7 @@ export async function makeVariants(
       variant: {
         width: info.width,
         height: info.height,
-        key: `stores/${storeId}/variants/${hash}-${width}.webp`,
+        key: privateKey ?? `stores/${storeId}/variants/${hash}-${width}.webp`,
       },
       bytes: data,
     });
@@ -170,7 +173,14 @@ export const mediaHandler: JobHandler<{ key?: string }> = {
     if (!original) return refuse('the original is missing');
     let made;
     try {
-      made = await makeVariants(upload.store_id, original);
+      made = await makeVariants(
+        upload.store_id,
+        original,
+        // Named by the upload, not the content: nothing about the photo, and no key shared with another upload.
+        upload.visibility === 'PRIVATE'
+          ? upload.original_key.replace(/\/uploads\/([^.]+)\..*$/, '/variants/$1.webp')
+          : undefined,
+      );
     } catch (err) {
       if (err instanceof Refused) return refuse(err.message, err.detail);
       throw err;

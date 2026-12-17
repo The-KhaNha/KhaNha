@@ -1,7 +1,7 @@
 import { env } from '../../utils/env';
 import { IntegrationError } from '../../utils/errors';
 import { localMediaStore } from './local';
-import type { MediaStore } from './port';
+import { publicPath, type MediaStore } from './port';
 import { s3MediaStore } from './s3';
 
 // No bucket configured (staging until P8 gives it one): the API still starts, and every media call is a 503
@@ -20,7 +20,7 @@ const unconfigured: MediaStore = {
   size: () => notConfigured('size'),
   write: () => notConfigured('write'),
   remove: () => notConfigured('remove'),
-  publicPath: (key) => `/media/${key}`,
+  publicPath,
 };
 
 let s3: MediaStore | null = null;

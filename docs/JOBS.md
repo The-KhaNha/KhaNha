@@ -186,6 +186,10 @@ removes a variant first checks that nothing still points at it (the sweep, PR 10
 `sharp` runs with its cache off and one thread, one photo at a time: the production host has 1 GB. The test drives a
 6000×6000 photo through it under a 400 MB peak.
 
+A `PRIVATE` upload (a complaint's photo) becomes one WebP 1200 px wide at `private/<complaint id>/variants/<upload id>.webp`: named
+by the upload, so no other upload shares it. It loses its metadata like every other, a phone's location included. The sweep keeps it
+until 90 days after its complaint closed, and takes one never attached after 24 hours.
+
 `media.sweep` (nightly, from the `media-sweep` schedule, actor `SCHEDULER`) goes to the same handler, because only the
 worker can reach the store: `media_sweep_candidates(p_now)` names the uploads to delete, each with the variant keys it
 may remove, and `sweepMedia` checks once more that nothing shows the upload (`media_upload_shown`: an item may have

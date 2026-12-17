@@ -250,6 +250,7 @@ export type Database = {
           kind: string;
           order_id: string | null;
           overdue_at: string | null;
+          photo_upload_id: string | null;
           resolution: string | null;
           resolution_note: string | null;
           resolved_at: string | null;
@@ -270,6 +271,7 @@ export type Database = {
           kind: string;
           order_id?: string | null;
           overdue_at?: string | null;
+          photo_upload_id?: string | null;
           resolution?: string | null;
           resolution_note?: string | null;
           resolved_at?: string | null;
@@ -289,6 +291,7 @@ export type Database = {
           kind?: string;
           order_id?: string | null;
           overdue_at?: string | null;
+          photo_upload_id?: string | null;
           resolution?: string | null;
           resolution_note?: string | null;
           resolved_at?: string | null;
@@ -310,6 +313,13 @@ export type Database = {
             columns: ['order_id'];
             isOneToOne: false;
             referencedRelation: 'orders';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'complaints_photo_upload_id_fkey';
+            columns: ['photo_upload_id'];
+            isOneToOne: false;
+            referencedRelation: 'media_uploads';
             referencedColumns: ['id'];
           },
           {
@@ -646,6 +656,7 @@ export type Database = {
           status: Database['public']['Enums']['media_upload_status'];
           store_id: string;
           variants: Json | null;
+          visibility: Database['public']['Enums']['media_visibility'];
         };
         ComputedFields: never;
         Insert: {
@@ -660,6 +671,7 @@ export type Database = {
           status?: Database['public']['Enums']['media_upload_status'];
           store_id: string;
           variants?: Json | null;
+          visibility?: Database['public']['Enums']['media_visibility'];
         };
         Update: {
           byte_size?: number;
@@ -673,6 +685,7 @@ export type Database = {
           status?: Database['public']['Enums']['media_upload_status'];
           store_id?: string;
           variants?: Json | null;
+          visibility?: Database['public']['Enums']['media_visibility'];
         };
         Relationships: [
           {
@@ -1927,6 +1940,16 @@ export type Database = {
         Args: { p_actor?: Json; p_group_id: string; p_request_id?: string; p_store_id: string };
         Returns: undefined;
       };
+      attach_complaint_photo: {
+        Args: {
+          p_actor?: Json;
+          p_complaint_id: string;
+          p_request_id?: string;
+          p_upload_id: string;
+          p_user_id: string;
+        };
+        Returns: boolean;
+      };
       attach_payment: {
         Args: {
           p_actor?: Json;
@@ -2327,6 +2350,7 @@ export type Database = {
         | 'GATEWAY_FEES'
         | 'REFUNDS_PAYABLE';
       media_upload_status: 'PENDING' | 'UPLOADED' | 'PROCESSED' | 'FAILED';
+      media_visibility: 'PUBLIC' | 'PRIVATE';
       order_status:
         | 'PLACED'
         | 'PREPARING'
@@ -2471,6 +2495,7 @@ export const Constants = {
         'REFUNDS_PAYABLE',
       ],
       media_upload_status: ['PENDING', 'UPLOADED', 'PROCESSED', 'FAILED'],
+      media_visibility: ['PUBLIC', 'PRIVATE'],
       order_status: [
         'PLACED',
         'PREPARING',

@@ -1,4 +1,6 @@
 import type { QueryData } from '@supabase/supabase-js';
+import { accessFor, can } from '../domain/permissions';
+import { mediaStore } from '../integrations/media';
 import type {
   DecideComplaintInput,
   ListComplaintsQuery,
@@ -7,6 +9,7 @@ import type {
   ResolveComplaintInput,
 } from '../schemas/complaint.schema';
 import { OPEN_COMPLAINTS_MAX } from '../schemas/limits';
+import type { CreateUploadInput } from '../schemas/media.schema';
 import type { AuthUser, RequestContext } from '../types/auth';
 import {
   complaintAnswered,
@@ -14,9 +17,12 @@ import {
   complaintWindowClosed,
   notFound,
   tooManyComplaints,
+  uploadInvalid,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
+import * as media from './media.service';
+import { getStoreById } from './store.service';
 
 /** The most rows one list returns (docs/CONFIGURATION.md, platform constant); none is paginated. */
 const COMPLAINT_LIST_MAX = 200;
@@ -27,7 +33,8 @@ const selectComplaints = () =>
     `id, user_id, store_id, kind, body, status, escalation_reason, store_note, resolution, resolution_note, created_at,
      resolved_at,
      customer:profiles!complaints_user_id_fkey (name),
-     order:orders (id, order_number, pickup_token, store_name)`,
+     order:orders (id, order_number, pickup_token, store_name, store_id),
+     photo:media_uploads (status, variants)`,
   );
 
 export type ComplaintRow = QueryData<ReturnType<typeof selectComplaints>>[number];
@@ -143,6 +150,111 @@ export async function answerComplaint(
     if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION')) throw complaintAnswered();
     throw err;
   }
+}
+
+/** The caller's own complaint; someone else's, an unknown or a malformed id is 404. */
+async function ownComplaint(userId: string, id: string): Promise<ComplaintRow> {
+  if (!isUuid(id)) throw notFound('Complaint not found.');
+  const { data } = await selectComplaints()
+    .eq('id', id)
+    .eq('user_id', userId)
+    .maybeSingle()
+    .throwOnError();
+  if (!data) throw notFound('Complaint not found.');
+  return data;
+}
+
+const photoExists = () => uploadInvalid('This complaint already has a photo.', 'state');
+
+/** Starts the photo of the caller's own unanswered complaint: private, so only complaintPhoto ever hands it out. */
+export async function createPhotoUpload(
+  userId: string,
+  id: string,
+  input: CreateUploadInput,
+  ctx: RequestContext,
+) {
+  const complaint = await ownComplaint(userId, id);
+  if (complaint.status === 'RESOLVED') throw complaintAnswered();
+  if (complaint.photo && complaint.photo.status !== 'FAILED') throw photoExists();
+  if (!complaint.order)
+    throw uploadInvalid('Only a complaint about an order can have a photo.', 'state');
+  return media.createUpload(complaint.order.store_id, input, ctx, complaint.id);
+}
+
+const photoOwner = (userId: string, id: string): media.UploadOwner => {
+  if (!isUuid(id)) throw notFound('Complaint not found.');
+  return { customerId: userId, complaintId: id.toLowerCase() };
+};
+
+/** Local mode's photo route, as for a store's photo. */
+export const putPhotoFile = (
+  userId: string,
+  id: string,
+  uploadId: string,
+  bytes: Buffer,
+  contentType: string | undefined,
+) => media.putLocalFile(photoOwner(userId, id), uploadId, bytes, contentType);
+
+/**
+ * Checks the photo that was sent and puts it on the complaint (attach_complaint_photo). Repeating it finishes a call that
+ * failed in between, and changes nothing once it is done.
+ */
+export async function completePhotoUpload(
+  userId: string,
+  id: string,
+  uploadId: string,
+  ctx: RequestContext,
+): Promise<ComplaintRow> {
+  const upload = await media.completeUpload(photoOwner(userId, id), uploadId, ctx);
+  try {
+    await supabaseAdmin
+      .rpc('attach_complaint_photo', {
+        p_complaint_id: id,
+        p_user_id: userId,
+        p_upload_id: upload.id,
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId,
+      })
+      .throwOnError();
+  } catch (err) {
+    if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Complaint not found.');
+    if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION')) throw complaintAnswered();
+    if (raisedByDatabase(err, 'PHOTO_EXISTS')) throw photoExists();
+    if (raisedByDatabase(err, 'UPLOAD_INVALID'))
+      throw uploadInvalid('That photo could not be used: send it again.', 'state');
+    throw err;
+  }
+  return getComplaint(id);
+}
+
+/**
+ * A complaint's photo, for exactly the people who may read the complaint: who wrote it, who decides complaints at its
+ * store, and an admin once it was escalated. Everyone else, and a photo not ready or already deleted, is 404.
+ */
+export async function complaintPhoto(user: AuthUser, id: string): Promise<Buffer> {
+  const none = () => notFound('Photo not found.');
+  if (!isUuid(id)) throw none();
+  const { data } = await supabaseAdmin
+    .from('complaints')
+    .select('user_id, store_id, escalated_at, photo:media_uploads (status, variants)')
+    .eq('id', id)
+    .maybeSingle()
+    .throwOnError();
+  if (data?.photo?.status !== 'PROCESSED') throw none();
+  const allowed =
+    data.user_id === user.id ||
+    (user.role === 'ADMIN' && data.escalated_at !== null) ||
+    (data.store_id !== null && (await decidesAt(user, data.store_id)));
+  const [variant] = data.photo.variants as media.MediaVariant[];
+  const bytes = allowed && variant ? await mediaStore().read(variant.key) : null;
+  if (!bytes) throw none();
+  return bytes;
+}
+
+async function decidesAt(user: AuthUser, storeId: string): Promise<boolean> {
+  const store = await getStoreById(storeId);
+  const access = accessFor(user, { id: store.id, brandId: store.brand_id }, 'complaints.decide');
+  return can(access, 'complaints.decide');
 }
 
 /** What a notification about a complaint needs (notification.service.ts); never its text. Null once it is gone. */

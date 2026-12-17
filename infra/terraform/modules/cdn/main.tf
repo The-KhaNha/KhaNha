@@ -59,7 +59,8 @@ resource "aws_s3_bucket_policy" "media" {
       Effect    = "Allow"
       Principal = { Service = "cloudfront.amazonaws.com" }
       Action    = "s3:GetObject"
-      Resource  = "${var.media_bucket_arn}/*"
+      # Menu and store photos only: private/ (a complaint's photo) is read by the API alone.
+      Resource  = "${var.media_bucket_arn}/stores/*"
       Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.this.arn } }
     }]
   })
@@ -69,7 +70,7 @@ resource "aws_s3_bucket_policy" "media" {
 
 # One function on every behaviour (a behaviour takes one per event): www.<domain> answers a 301 to the apex with the
 # same path and query, repeated parameters included; otherwise /media/ is stripped, since the bucket's keys are
-# stores/... (a no-op for every other path).
+# stores/... (a no-op for every other path). /media/private/ is a 404; the bucket policy above is what protects it.
 resource "aws_cloudfront_function" "viewer" {
   name    = "${var.name}-viewer"
   runtime = "cloudfront-js-2.0"
@@ -91,6 +92,9 @@ resource "aws_cloudfront_function" "viewer" {
           statusDescription: 'Moved Permanently',
           headers: { location: { value: 'https://${var.domain}' + request.uri + query } },
         };
+      }
+      if (/^\/media\/private(\/|$)/i.test(request.uri)) {
+        return { statusCode: 404, statusDescription: 'Not Found' };
       }
       request.uri = request.uri.replace(/^\/media\//, '/');
       return request;

@@ -3,7 +3,7 @@ import { link, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { env } from '../../utils/env';
 import { IntegrationError } from '../../utils/errors';
-import { MEDIA_KEY, type MediaStore } from './port';
+import { MEDIA_KEY, publicPath, type MediaStore } from './port';
 
 /**
  * Development only (refused in production by utils/env): photos in a folder, uploaded through the API's own PUT route
@@ -25,11 +25,11 @@ export function localMediaStore(root = env.MEDIA_LOCAL_DIR): MediaStore {
 
   return {
     kind: 'local',
-    async createUpload(key, contentType, _maxBytes, uploadId, storeId) {
+    async createUpload(key, contentType, _maxBytes, filePath) {
       pathOf(key);
       return {
         method: 'PUT',
-        url: `/api/stores/${storeId}/media/uploads/${uploadId}/file`,
+        url: filePath,
         headers: { 'Content-Type': contentType },
       };
     },
@@ -65,6 +65,6 @@ export function localMediaStore(root = env.MEDIA_LOCAL_DIR): MediaStore {
     async remove(key) {
       await rm(pathOf(key), { force: true }).catch(failed('remove'));
     },
-    publicPath: (key) => `/media/${key}`,
+    publicPath,
   };
 }
