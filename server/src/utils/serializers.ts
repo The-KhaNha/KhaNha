@@ -571,16 +571,12 @@ export function toComplaintDto(row: ComplaintRow): ComplaintDto {
   };
 }
 
-/**
- * For who answers it. `forStore` leaves REVIEW_LIMIT out: it would tell one café about a named customer's complaints at
- * others.
- */
-export function toHandledComplaintDto(row: ComplaintRow, forStore: boolean): HandledComplaintDto {
-  const reason = row.escalation_reason as HandledComplaintDto['escalationReason'];
+/** For who answers it: the store's managers and owner, or an admin. */
+export function toHandledComplaintDto(row: ComplaintRow): HandledComplaintDto {
   return {
     ...toComplaintDto(row),
     customerName: row.customer.name,
-    escalationReason: forStore && reason === 'REVIEW_LIMIT' ? null : reason,
+    escalationReason: row.escalation_reason as HandledComplaintDto['escalationReason'],
     storeNote: row.store_note,
   };
 }

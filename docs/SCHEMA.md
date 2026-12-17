@@ -885,25 +885,25 @@ A customer's complaint (`20261217115654_complaints.sql`, P7-B PR 07): about a co
 grievance officer (an admin). RLS on; the functions [below](#open_complaint-answer_complaint-and-escalate_complaints) are its
 only writers in the app. `service_role` may also write it, for the tests' cleanup.
 
-| Column                                      | Type        | Null | Default             | Notes                                                                                                                    |
-| ------------------------------------------- | ----------- | ---- | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `id`                                        | uuid        | no   | `gen_random_uuid()` | primary key                                                                                                              |
-| `order_id`                                  | uuid        | yes  |                     | references `orders (id)` on delete set null; null for one about no single order                                          |
-| `user_id`                                   | uuid        | no   |                     | references `profiles (id)`: an account with a complaint cannot be deleted, as with an order                              |
-| `store_id`                                  | uuid        | yes  |                     | references `stores (id)`; null when it was sent to the grievance officer, and then no store sees it                      |
-| `kind`                                      | text        | no   |                     | `WRONG_ITEM`, `MISSING_ITEM`, `QUALITY`, `LATE`, `REFUND` or `OTHER` (`COMPLAINT_KINDS`, with a test that the two agree) |
-| `body`                                      | text        | no   |                     | 1 to 1000 characters: the customer's words. Never in an event, an audit row, a notification or a log                     |
-| `status`                                    | text        | no   |                     | `OPEN` (the store's to answer), `ESCALATED` (an admin's) or `RESOLVED`                                                   |
-| `escalation_reason`                         | text        | yes  |                     | `GRIEVANCE_OFFICER`, `REVIEW_LIMIT`, `REFUND_ASKED` or `STORE_TIMEOUT`; kept after it is resolved                        |
-| `store_note`                                | text        | yes  |                     | at most 500: what the store told the admin when it asked for a refund; never shown to the customer                       |
-| `resolution`                                | text        | yes  |                     | `PUT_RIGHT` (upheld; counts towards `complaint_review_limit`) or `DECLINED`                                              |
-| `resolution_note`                           | text        | yes  |                     | at most 500; shown to the customer                                                                                       |
-| `decided_by`                                | uuid        | yes  |                     | references `profiles (id)` on delete set null                                                                            |
-| `created_at`, `acknowledged_at`             | timestamptz | no   | `now()`             | the same moment: the 48-hour duty to acknowledge is met by construction                                                  |
-| `escalated_at`, `overdue_at`, `resolved_at` | timestamptz | yes  |                     | `overdue_at` is set once, so admins are warned once                                                                      |
+| Column                                      | Type        | Null | Default             | Notes                                                                                                                                  |
+| ------------------------------------------- | ----------- | ---- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                                        | uuid        | no   | `gen_random_uuid()` | primary key                                                                                                                            |
+| `order_id`                                  | uuid        | yes  |                     | references `orders (id)` on delete set null; null for one about no single order                                                        |
+| `user_id`                                   | uuid        | no   |                     | references `profiles (id)`: an account with a complaint cannot be deleted, as with an order                                            |
+| `store_id`                                  | uuid        | yes  |                     | references `stores (id)`; null when it went straight to an admin (the grievance officer, or `REVIEW_LIMIT`), and then no store sees it |
+| `kind`                                      | text        | no   |                     | `WRONG_ITEM`, `MISSING_ITEM`, `QUALITY`, `LATE`, `REFUND` or `OTHER` (`COMPLAINT_KINDS`, with a test that the two agree)               |
+| `body`                                      | text        | no   |                     | 1 to 1000 characters: the customer's words. Never in an event, an audit row, a notification or a log                                   |
+| `status`                                    | text        | no   |                     | `OPEN` (the store's to answer), `ESCALATED` (an admin's) or `RESOLVED`                                                                 |
+| `escalation_reason`                         | text        | yes  |                     | `GRIEVANCE_OFFICER`, `REVIEW_LIMIT`, `REFUND_ASKED` or `STORE_TIMEOUT`; kept after it is resolved                                      |
+| `store_note`                                | text        | yes  |                     | at most 500: what the store told the admin when it asked for a refund; never shown to the customer                                     |
+| `resolution`                                | text        | yes  |                     | `PUT_RIGHT` (upheld; counts towards `complaint_review_limit`) or `DECLINED`                                                            |
+| `resolution_note`                           | text        | yes  |                     | at most 500; shown to the customer                                                                                                     |
+| `decided_by`                                | uuid        | yes  |                     | references `profiles (id)` on delete set null                                                                                          |
+| `created_at`, `acknowledged_at`             | timestamptz | no   | `now()`             | the same moment: the 48-hour duty to acknowledge is met by construction                                                                |
+| `escalated_at`, `overdue_at`, `resolved_at` | timestamptz | yes  |                     | `overdue_at` is set once, so admins are warned once                                                                                    |
 
 `complaints_audit` writes `complaint.changed` rows for the status, resolution, who decided and `overdue_at` only:
-a store's managers read them, so not the text, and not the reason (`REVIEW_LIMIT` speaks of other stores).
+a store's managers read them, so never the text.
 
 ### store_token_counters
 
@@ -1428,12 +1428,12 @@ Each sets `app.actor` and `app.request_id` and emits one event, with ids and the
 - `open_complaint(p_user_id, p_to_store, p_kind, p_body, p_order_id, p_max_open, p_actor, p_request_id, p_now) returns uuid`. Raises
   `NOT_FOUND` (not the caller's order, or one never placed), `COMPLAINT_WINDOW_CLOSED` (to the store: not `COLLECTED`, or
   collected `complaint_window_hours` before `p_now` or longer, by `pickup_verified_at`) and `COMPLAINT_EXISTS` (a unique index
-  above, so two taps at once open one), and `COMPLAINT_LIMIT` (to the
-  officer: the customer already has `p_max_open` unresolved ones there, counted under a lock on the user). Emits
+  above, so two taps at once open one), and `COMPLAINT_LIMIT` (straight
+  to an admin: the customer already has `p_max_open` unresolved ones there, counted under a lock on the user). Emits
   `complaint.opened`.
 - `answer_complaint(p_complaint_id, p_decision, p_store_id, p_note, p_actor, p_request_id, p_now) returns boolean`. With
-  `p_store_id`, that store answers its own `OPEN` complaint; without it, an admin answers an `ESCALATED` one. Locks the row.
-  False when it already has that answer. Raises `NOT_FOUND` and `INVALID_STATUS_TRANSITION`. Emits `complaint.decided` (a
+  `p_store_id`, that store answers its own `OPEN` complaint, within 48 hours of it even when the sweep is late; without it, an admin answers an `ESCALATED` one. Locks the row.
+  False when it already has that answer from the same side. Raises `NOT_FOUND` and `INVALID_STATUS_TRANSITION`. Emits `complaint.decided` (a
   store), `complaint.resolved` (an admin) or `complaint.escalated` (`REFUND_ASKED`).
 - `escalate_complaints(p_now, p_limit default 200) returns integer`, as `SCHEDULER`: an `OPEN` one 48 hours old becomes
   `ESCALATED` (`complaint.escalated`), and an unresolved one 25 days old gets `overdue_at` (`complaint.overdue`), once.

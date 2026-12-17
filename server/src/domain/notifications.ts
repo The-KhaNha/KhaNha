@@ -154,17 +154,6 @@ const answered = (event: string): ComplaintTemplate => ({
     path: customerPath(complaint),
   }),
 });
-const wentToPlatform = (event: string): ComplaintTemplate => ({
-  event,
-  id: 'complaint.escalated',
-  audience: 'managers',
-  when: isEscalated,
-  render: (complaint) => ({
-    title: 'A complaint went to the platform',
-    body: `The complaint${aboutOrder(complaint)} is now with an admin.`,
-    path: complaintsPath(complaint),
-  }),
-});
 const forAdmins = (event: string): ComplaintTemplate => ({
   event,
   id: 'complaint.admin',
@@ -196,7 +185,6 @@ const COMPLAINT_TEMPLATES: readonly ComplaintTemplate[] = [
       path: complaintsPath(complaint),
     }),
   },
-  wentToPlatform('complaint.opened'),
   {
     event: 'complaint.opened',
     id: 'complaint.acknowledged',
@@ -208,7 +196,17 @@ const COMPLAINT_TEMPLATES: readonly ComplaintTemplate[] = [
     }),
   },
   forAdmins('complaint.escalated'),
-  wentToPlatform('complaint.escalated'),
+  {
+    event: 'complaint.escalated',
+    id: 'complaint.escalated',
+    audience: 'managers',
+    when: isEscalated,
+    render: (complaint) => ({
+      title: 'A complaint went to the platform',
+      body: `The complaint${aboutOrder(complaint)} is now with an admin.`,
+      path: complaintsPath(complaint),
+    }),
+  },
   answered('complaint.decided'),
   answered('complaint.resolved'),
   {

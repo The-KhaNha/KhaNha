@@ -239,8 +239,18 @@ describe('reporting an order to its store', () => {
     await upheld();
     expect((await report(await collected())).body.complaint.status).toBe('ESCALATED');
     expect(await adminList()).toMatchObject([{ escalationReason: 'REVIEW_LIMIT' }]);
-    // The store sees it went to an admin, not that the customer has a history elsewhere.
-    expect(await storeList()).toMatchObject([{ status: 'ESCALATED', escalationReason: null }]);
+    // The store learns nothing, here or in its audit: it would be that the customer has a history elsewhere.
+    expect(await storeList()).toEqual([]);
+    const [{ id, order }] = (await adminList()) as [{ id: string; order: { id: string } }];
+    const audit = await api()
+      .get(`/api/stores/${storeId}/audit`)
+      .query({ entityType: 'complaint', entityId: id })
+      .set(auth(manager.token));
+    expect(audit.body.entries).toEqual([]);
+    // Still once per order when the limit no longer sends it to an admin.
+    await settings({ complaint_review_limit: 20 });
+    expectError(await report(order.id), 409, 'COMPLAINT_EXISTS');
+    await settings({ complaint_review_limit: 1 });
     // Another customer's complaints are unaffected, and an old one stops counting.
     expect((await report(await collected(customer2), customer2)).body.complaint.status).toBe(
       'OPEN',
@@ -361,6 +371,9 @@ describe('answering', () => {
     expectError(await resolve(id, { decision: 'REFUND_ASKED' }), 400, 'VALIDATION_ERROR');
     expect((await resolve(id, { decision: 'PUT_RIGHT', note: 'Refunded.' })).status).toBe(200);
     expect((await resolve(id, { decision: 'PUT_RIGHT' })).status).toBe(200);
+    // The store's own request again is still fine; the admin's answer is not the store's to repeat.
+    expect((await decide(id, ask)).body.complaint.resolution).toBe('PUT_RIGHT');
+    expectError(await decide(id, { decision: 'PUT_RIGHT' }), 409, 'INVALID_STATUS_TRANSITION');
     expect(await eventTypes(id)).toEqual([
       'complaint.opened',
       'complaint.escalated',
@@ -401,6 +414,28 @@ describe('the sweep', () => {
     ]);
     expect((await resolve(id, { decision: 'DECLINED', note: 'Too late.' })).status).toBe(200);
     expect(await eventTypes(done)).toEqual(['complaint.opened', 'complaint.decided']);
+  });
+
+  it('a store past its 48 hours cannot answer, even before the sweep has run', async () => {
+    const id = await reported();
+    const aged = (ms: number) =>
+      supabaseAdmin
+        .from('complaints')
+        .update({ created_at: at(-ms) })
+        .eq('id', id)
+        .throwOnError();
+    await aged(48 * HOUR + 60_000);
+    expectError(await decide(id, { decision: 'PUT_RIGHT' }), 409, 'INVALID_STATUS_TRANSITION');
+    expect(await eventTypes(id)).toEqual(['complaint.opened']);
+    await aged(48 * HOUR - 60_000);
+    expect((await decide(id, { decision: 'PUT_RIGHT' })).status).toBe(200);
+  });
+
+  it('the store’s list has what it can still answer first', async () => {
+    const old = await reported();
+    await sweep(old, 48 * HOUR);
+    const fresh = await reported();
+    expect((await storeList()).map((c) => c.id)).toEqual([fresh, old]);
   });
 
   it('runs from pg_cron in a job of its own, apart from the one that gives held stock back', () => {
@@ -501,12 +536,12 @@ describe('who is told, and what is kept', () => {
     }
   });
 
-  it('one past the review limit tells the managers it went to the platform, and the admins', async () => {
+  it('one past the review limit tells the admins, and no manager', async () => {
     await settings({ complaint_review_limit: 0 });
     await decide(await reported(), { decision: 'PUT_RIGHT' });
     expect(await handle(await reported(), 'complaint.opened')).toMatchObject({
       customer: ['complaint.acknowledged'],
-      manager: ['complaint.escalated'],
+      manager: [],
       admin: ['complaint.admin'],
     });
   });

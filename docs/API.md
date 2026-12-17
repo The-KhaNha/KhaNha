@@ -556,25 +556,27 @@ answer is `Cache-Control: no-store`: it holds a customer's own words. The list o
 
 - **`POST /orders/:id/complaints`** (`complaintLimiter`) reports a collected order to its store. Body: `kind`
   (`WRONG_ITEM`, `MISSING_ITEM`, `QUALITY`, `LATE`, `REFUND` or `OTHER`) and `body` (1–1000 characters). 201, `OPEN`; or
-  `ESCALATED` straight away when the customer had more than `complaintReviewLimit` complaints upheld in 30 days.
+  `ESCALATED` straight away when the customer had more than `complaintReviewLimit` complaints upheld in 30 days, and then no
+  store ever sees it: that would tell it of complaints at other stores.
   - 404 for an order that is not the caller's, its own store's staff included.
   - 409 `COMPLAINT_WINDOW_CLOSED` when it is not collected, or was collected `complaintWindowHours` ago or longer.
   - 409 `COMPLAINT_EXISTS` when it was already reported to the store, answered or not.
 - **`POST /me/complaints`** (`complaintLimiter`) writes to the grievance officer (an admin): the same body plus `orderId?`,
-  one of the caller's own orders at any stage. No store sees it. 409 `COMPLAINT_EXISTS` while the officer already has an open
+  one of the caller's own placed orders, in any status; a checkout never placed (`PENDING_PAYMENT`, `ABANDONED`) is 404, so leave
+  `orderId` out for one. No store sees it. 409 `COMPLAINT_EXISTS` while the officer already has an open
   one about that order, or when
-  the caller has 5 unanswered ones with the officer (`OPEN_COMPLAINTS_MAX`). This is also how a customer disagrees with a store's answer.
+  the caller has 5 unanswered ones that went straight to an admin (`OPEN_COMPLAINTS_MAX`). This is also how a customer disagrees with a store's answer.
 - **`GET /me/complaints`** is the caller's own, newest first, at most 200.
 - **`GET /stores/:storeId/complaints`** (`complaints.decide`) and **`GET /admin/complaints`** (every complaint that reached an
   admin) take `status?`: `open` (the default, everything not yet resolved, oldest first) or `resolved` (newest first). At most
   200 rows.
 - **`POST /stores/:storeId/complaints/:complaintId/decide`** answers an `OPEN` one. Body: `decision` and `note?` (up to 500
   characters). `PUT_RIGHT` or `DECLINED` resolves it and the customer reads the note; `DECLINED` needs one.
-  `REFUND_ASKED` hands it to an admin, and only the admin reads the note.
+  `REFUND_ASKED` hands it to an admin; the store and the admin read the note, the customer never does.
 - **`POST /admin/complaints/:complaintId/resolve`** answers an `ESCALATED` one with `PUT_RIGHT` or `DECLINED`, the same way.
   One still with its store is 404. No route moves money: a refund of a collected order waits for P5.
 - The same answer again is 200, changes nothing (the first note stays) and emits no event. Any other answer to a complaint
-  already resolved or handed over is 409 `INVALID_STATUS_TRANSITION`.
+  already resolved or handed over is 409 `INVALID_STATUS_TRANSITION`, and so is a store's once its 48 hours are over.
 
 ### POST /orders/:id/abandon
 
@@ -1633,19 +1635,19 @@ required and nothing is chosen.
 
 ### ComplaintDto and HandledComplaintDto
 
-| Field                     | Type                   | Notes                                                                                                                                                                  |
-| ------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                      | string                 |                                                                                                                                                                        |
-| `order`                   | object \| null         | `{ id, orderNumber, pickupToken, storeName }`; null for one about no single order                                                                                      |
-| `kind`                    | string                 | `WRONG_ITEM`, `MISSING_ITEM`, `QUALITY`, `LATE`, `REFUND` or `OTHER`                                                                                                   |
-| `body`                    | string                 | the customer's words                                                                                                                                                   |
-| `status`                  | string                 | `OPEN` (with the store), `ESCALATED` (with an admin) or `RESOLVED`                                                                                                     |
-| `resolution`              | string \| null         | `PUT_RIGHT` or `DECLINED`, once resolved                                                                                                                               |
-| `resolutionNote`          | string \| null         | the answer, shown to the customer                                                                                                                                      |
-| `createdAt`, `resolvedAt` | string, string \| null | ISO 8601                                                                                                                                                               |
-| `customerName`            | string                 | `HandledComplaintDto` only (the store's and the admin's lists)                                                                                                         |
-| `escalationReason`        | string \| null         | `HandledComplaintDto` only: `GRIEVANCE_OFFICER`, `REVIEW_LIMIT`, `REFUND_ASKED` or `STORE_TIMEOUT`; null to the store for `REVIEW_LIMIT`, which speaks of other stores |
-| `storeNote`               | string \| null         | `HandledComplaintDto` only: what the store told the admin when it asked for a refund                                                                                   |
+| Field                     | Type                   | Notes                                                                                                                     |
+| ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `id`                      | string                 |                                                                                                                           |
+| `order`                   | object \| null         | `{ id, orderNumber, pickupToken, storeName }`; null for one about no single order                                         |
+| `kind`                    | string                 | `WRONG_ITEM`, `MISSING_ITEM`, `QUALITY`, `LATE`, `REFUND` or `OTHER`                                                      |
+| `body`                    | string                 | the customer's words                                                                                                      |
+| `status`                  | string                 | `OPEN` (with the store), `ESCALATED` (with an admin) or `RESOLVED`                                                        |
+| `resolution`              | string \| null         | `PUT_RIGHT` or `DECLINED`, once resolved                                                                                  |
+| `resolutionNote`          | string \| null         | the answer, shown to the customer                                                                                         |
+| `createdAt`, `resolvedAt` | string, string \| null | ISO 8601                                                                                                                  |
+| `customerName`            | string                 | `HandledComplaintDto` only (the store's and the admin's lists)                                                            |
+| `escalationReason`        | string \| null         | `HandledComplaintDto` only: `GRIEVANCE_OFFICER`, `REVIEW_LIMIT`, `REFUND_ASKED` or `STORE_TIMEOUT` (only ever an admin's) |
+| `storeNote`               | string \| null         | `HandledComplaintDto` only: what the store told the admin when it asked for a refund                                      |
 
 ## Shared field rules
 
@@ -1773,7 +1775,7 @@ SQLSTATE `P0001` and that message. `order.service.ts` and `team.service.ts` map 
 | `update_order_status` | `NOT_FOUND`                                                                   | none                              | 404 `NOT_FOUND` "Order not found."                                                                                                    |
 | `accept_store_invite` | `NOT_FOUND`                                                                   | none                              | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`)                                                              |
 | `update_order_status` | `INVALID_STATUS_TRANSITION`                                                   | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION`; `NOT_CANCELLABLE` on `POST /orders/:id/cancel`                                                       |
-| `open_complaint`      | `NOT_FOUND`, `COMPLAINT_WINDOW_CLOSED`, `COMPLAINT_EXISTS`, `COMPLAINT_LIMIT` | none                              | 404 `NOT_FOUND`; the same 409 codes                                                                                                   |
+| `open_complaint`      | `NOT_FOUND`, `COMPLAINT_WINDOW_CLOSED`, `COMPLAINT_EXISTS`, `COMPLAINT_LIMIT` | none                              | 404 `NOT_FOUND`; 409 `COMPLAINT_WINDOW_CLOSED`; 409 `COMPLAINT_EXISTS` for both `COMPLAINT_EXISTS` and `COMPLAINT_LIMIT`              |
 | `answer_complaint`    | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`                                      | none                              | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`                                                                                      |
 | `set_store_status`    | `INVALID_STATUS_TRANSITION`                                                   | none                              | 409 `INVALID_STATUS_TRANSITION` (suspended or archived store)                                                                         |
 | `set_store_status`    | `NOT_FOUND`                                                                   | none                              | 404 `NOT_FOUND` "Store not found." (unknown store or a template)                                                                      |

@@ -57,13 +57,13 @@ export const listStoreComplaints: QueryHandler<ListComplaintsQuery> = async (req
     currentStore(req).id,
     req.query.status,
   );
-  answer(res, { complaints: complaints.map((row) => toHandledComplaintDto(row, true)) });
+  answer(res, { complaints: complaints.map(toHandledComplaintDto) });
 };
 
 /** GET /api/admin/complaints, after requireAdmin. */
 export const listEscalatedComplaints: QueryHandler<ListComplaintsQuery> = async (req, res) => {
   const complaints = await complaintService.listEscalatedComplaints(req.query.status);
-  answer(res, { complaints: complaints.map((row) => toHandledComplaintDto(row, false)) });
+  answer(res, { complaints: complaints.map(toHandledComplaintDto) });
 };
 
 type ComplaintParams = { complaintId: string };
@@ -99,5 +99,5 @@ async function answerComplaint(
     },
     repeated ? 'Complaint answer repeated' : 'Complaint answered',
   );
-  answer(res, { complaint: toHandledComplaintDto(complaint, storeId !== null) });
+  answer(res, { complaint: toHandledComplaintDto(complaint) });
 }

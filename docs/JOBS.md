@@ -66,14 +66,14 @@ tables and `create_notification` are in [SCHEMA.md](SCHEMA.md#notifications). Th
   complaint as it stands, so a late event about one already answered tells its handlers nothing. No row quotes it.
   A person gets one row per event, so the admins' comes first, then the managers', then the customer's.
 
-  | Event                                                             | Template (`type`)        | Audience                                  | While          |
-  | ----------------------------------------------------------------- | ------------------------ | ----------------------------------------- | -------------- |
-  | `complaint.opened`                                                | `complaint.acknowledged` | the customer                              | always         |
-  | `complaint.opened`                                                | `complaint.new`          | the store's managers and owner, not staff | `OPEN`         |
-  | `complaint.opened`, `complaint.escalated`                         | `complaint.admin`        | every admin                               | `ESCALATED`    |
-  | `complaint.opened` (past the review limit), `complaint.escalated` | `complaint.escalated`    | the store's managers and owner            | `ESCALATED`    |
-  | `complaint.decided`, `complaint.resolved`                         | `complaint.answered`     | the customer                              | always         |
-  | `complaint.overdue`                                               | `complaint.overdue`      | every admin                               | not `RESOLVED` |
+  | Event                                     | Template (`type`)        | Audience                                  | While          |
+  | ----------------------------------------- | ------------------------ | ----------------------------------------- | -------------- |
+  | `complaint.opened`                        | `complaint.acknowledged` | the customer                              | always         |
+  | `complaint.opened`                        | `complaint.new`          | the store's managers and owner, not staff | `OPEN`         |
+  | `complaint.opened`, `complaint.escalated` | `complaint.admin`        | every admin                               | `ESCALATED`    |
+  | `complaint.escalated`                     | `complaint.escalated`    | the store's managers and owner            | `ESCALATED`    |
+  | `complaint.decided`, `complaint.resolved` | `complaint.answered`     | the customer                              | always         |
+  | `complaint.overdue`                       | `complaint.overdue`      | every admin                               | not `RESOLVED` |
 
 Only events that fire today have a template. The rest (acceptance and rejection, the SLA, the pickup reminder, expiry,
 refunds) come with the P5 PRs that emit them ([the P5 plan](../plans/P5_PAYMENTS.md)).

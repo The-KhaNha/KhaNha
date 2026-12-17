@@ -12,7 +12,8 @@ create table public.complaints (
   -- Null for a complaint about no single order.
   order_id uuid references public.orders (id) on delete set null,
   user_id uuid not null references public.profiles (id),
-  -- The store it was reported to; null when it went to the grievance officer, and then no store ever sees it.
+  -- The store that decides it, or did until it was escalated. Null when it went straight to an admin, and then no store
+  -- ever sees it: for REVIEW_LIMIT, seeing it would tell one store of the customer's complaints at others.
   store_id uuid references public.stores (id),
   kind text not null check (kind in ('WRONG_ITEM', 'MISSING_ITEM', 'QUALITY', 'LATE', 'REFUND', 'OTHER')),
   body text not null check (char_length(body) between 1 and 1000),
@@ -58,8 +59,7 @@ alter table public.complaints enable row level security;
 revoke all on table public.complaints from public, anon, authenticated;
 grant select, insert, update, delete on table public.complaints to service_role;
 
--- A store's managers read its audit rows, so never the customer's words or a note, nor the reason: REVIEW_LIMIT would
--- tell them of the customer's complaints at other stores.
+-- Never the customer's words or a note: a store's managers read its audit rows.
 create trigger complaints_audit
   after insert or update on public.complaints
   for each row execute function public.audit_row_change(
@@ -69,7 +69,7 @@ create trigger complaints_audit
 -- Opens a complaint and returns its id. `p_to_store`: reported from the order page, so the store decides it; that needs
 -- an order collected within complaint_window_hours. Otherwise it goes to the grievance officer, the order optional.
 -- Someone else's order, or one that was never placed, is NOT_FOUND.
--- `p_max_open`: the most unresolved complaints one customer may have with the officer.
+-- `p_max_open`: the most unresolved complaints one customer may have straight with an admin.
 create function public.open_complaint(
   p_user_id uuid,
   p_to_store boolean,
@@ -112,6 +112,11 @@ begin
     then
       raise exception using message = 'COMPLAINT_WINDOW_CLOSED';
     end if;
+    -- Once per order, also when the first one went to an admin for REVIEW_LIMIT. Two sent together meet the unique indexes.
+    if exists (select 1 from public.complaints
+                where order_id = p_order_id and (store_id is not null or escalation_reason = 'REVIEW_LIMIT')) then
+      raise exception using message = 'COMPLAINT_EXISTS';
+    end if;
     select count(*) into v_upheld
       from public.complaints
      where user_id = p_user_id and resolution = 'PUT_RIGHT' and resolved_at > p_now - interval '30 days';
@@ -120,6 +125,9 @@ begin
     end if;
   else
     v_reason := 'GRIEVANCE_OFFICER';
+  end if;
+
+  if v_reason is not null then
     -- One account's complaints must not push everyone else's off the admin's list. Locked, so requests sent together are
     -- counted one after the other.
     perform pg_advisory_xact_lock(hashtextextended('complaint:' || p_user_id::text, 0));
@@ -133,7 +141,7 @@ begin
     order_id, user_id, store_id, kind, body, status, escalation_reason, created_at, acknowledged_at, escalated_at
   )
   values (
-    p_order_id, p_user_id, case when p_to_store then v_order.store_id end, p_kind, p_body,
+    p_order_id, p_user_id, case when v_reason is null then v_order.store_id end, p_kind, p_body,
     case when v_reason is null then 'OPEN' else 'ESCALATED' end, v_reason, p_now, p_now,
     case when v_reason is not null then p_now end
   )
@@ -153,7 +161,8 @@ $$;
 
 -- A store's or an admin's answer. `p_store_id` is the store deciding its own OPEN complaint, null for an admin closing an
 -- ESCALATED one. REFUND_ASKED (a store only) hands it to an admin. A repeat of the answer it already has returns false
--- and changes nothing; any other answer to a complaint that is not theirs to decide any more is refused.
+-- and changes nothing; any other answer to a complaint that is not theirs to decide any more is refused, a store's after
+-- its 48 hours included, however late the sweep is.
 create function public.answer_complaint(
   p_complaint_id uuid,
   p_decision text,
@@ -182,12 +191,13 @@ begin
     raise exception using message = 'NOT_FOUND';
   end if;
 
-  if v_complaint.resolution = p_decision
-     or (p_decision = 'REFUND_ASKED' and v_complaint.status = 'ESCALATED'
-         and v_complaint.escalation_reason = 'REFUND_ASKED') then
+  -- A store repeats only its own answer: one given after it was escalated was the admin's.
+  if (v_complaint.resolution = p_decision and (p_store_id is null or v_complaint.escalated_at is null))
+     or (p_decision = 'REFUND_ASKED' and v_complaint.escalation_reason = 'REFUND_ASKED') then
     return false;
   end if;
-  if v_complaint.status <> (case when p_store_id is null then 'ESCALATED' else 'OPEN' end) then
+  if v_complaint.status <> (case when p_store_id is null then 'ESCALATED' else 'OPEN' end)
+     or (p_store_id is not null and v_complaint.created_at <= p_now - interval '48 hours') then
     raise exception using message = 'INVALID_STATUS_TRANSITION';
   end if;
 

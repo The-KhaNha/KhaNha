@@ -591,7 +591,7 @@ export interface Complaint {
 /** The same complaint for who handles it: the store's managers and owner, or an admin. */
 export interface HandledComplaint extends Complaint {
   customerName: string;
-  /** Why it is an admin's; null while it is the store's, and in the store's list for REVIEW_LIMIT. */
+  /** Why it is an admin's; null while it is the store's. */
   escalationReason: 'GRIEVANCE_OFFICER' | 'REVIEW_LIMIT' | 'REFUND_ASKED' | 'STORE_TIMEOUT' | null;
   /** What the store told the admin when it asked for a refund. */
   storeNote: string | null;

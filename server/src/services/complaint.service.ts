@@ -89,7 +89,7 @@ export async function listOwnComplaints(userId: string): Promise<ComplaintRow[]>
   return data;
 }
 
-/** A store's complaints, after requireStore('complaints.decide'): one sent to the grievance officer is never here. */
+/** A store's complaints, after requireStore('complaints.decide'): one that went straight to an admin is never here. */
 export const listStoreComplaints = (storeId: string, status: ListComplaintsQuery['status']) =>
   workList(selectComplaints().eq('store_id', storeId), status);
 
@@ -103,7 +103,11 @@ async function workList(
 ): Promise<ComplaintRow[]> {
   const { data } = await (
     status === 'open'
-      ? query.neq('status', 'RESOLVED').order('created_at', { ascending: true })
+      ? // OPEN before ESCALATED, so what a store can still answer is never cut off by what it cannot.
+        query
+          .neq('status', 'RESOLVED')
+          .order('status', { ascending: false })
+          .order('created_at', { ascending: true })
       : query.eq('status', 'RESOLVED').order('resolved_at', { ascending: false })
   )
     .limit(COMPLAINT_LIST_MAX)

@@ -4206,26 +4206,7 @@ the complaints, the grievance officer, the abuse limits and the policy page.
 
 **Complaints and the grievance officer**
 
-```sql
-create table public.complaints (
-  id uuid primary key default gen_random_uuid(),
-  order_id uuid references public.orders (id) on delete set null,   -- null for a complaint about no single order
-  user_id uuid not null references public.profiles (id),
-  store_id uuid references public.stores (id),
-  kind text not null check (kind in ('WRONG_ITEM', 'MISSING_ITEM', 'QUALITY', 'LATE', 'REFUND', 'OTHER')),
-  body text not null check (char_length(body) between 1 and 1000),
-  photo_url text,                                                   -- the media pipeline (P3.3)
-  status text not null default 'OPEN' check (status in ('OPEN', 'ACKNOWLEDGED', 'RESOLVED', 'ESCALATED')),
-  resolution text,
-  created_at timestamptz not null default now(),
-  acknowledged_at timestamptz,
-  resolved_at timestamptz
-);
-```
-
-> **As built** (P7-B PR 07, `docs/SCHEMA.md` "complaints"): no `ACKNOWLEDGED` status, since `acknowledged_at` is set with the
-> row; `escalation_reason`, `store_note`, `decided_by`, `escalated_at` and `overdue_at` added; `resolution` is `PUT_RIGHT` or
-> `DECLINED` with a `resolution_note`; "refund" hands the complaint to an admin. The photo is PR 07b's.
+The table and its functions are in [SCHEMA.md](../docs/SCHEMA.md#complaints). The photo is still to come (P7-B PR 07b).
 
 - **Customers** report from the order page ("Report a problem"), or from WhatsApp (P7-B.3). An order complaint is
   accepted until `complaint_window_hours` after collection; anything else, and anything later, goes to the grievance
