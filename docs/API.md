@@ -1162,7 +1162,7 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 - Only the fields sent are written (`settings.service.ts` maps each defined field to its column).
 - On success, `updated_by` is set to the calling admin's id, `updated_at` advances, and the process cache key
   `'site_settings'` is invalidated at once, so the very next `GET /api/orders` (on this API instance) uses the new
-  limit. The controller logs `Site settings changed` at `info` with the new values and `by: admin.id`.
+  limit. The controller logs `Site settings changed` at `info` with the names of the saved fields (`changed`, never their values: some are a person's email or phone) and `by: admin.id`.
 
 | Status | Code               | When                                                     |
 | ------ | ------------------ | -------------------------------------------------------- |

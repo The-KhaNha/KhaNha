@@ -21,7 +21,8 @@ export function useConfigState() {
   });
   // Memoised, so the object stays the same between renders.
   const config = useMemo(() => (data ? withFallback(CONFIG_FALLBACK, data) : null), [data]);
-  return { config, isLoading, error, retry: reload };
+  // Not merged: an older API sends no `legal`, and the fallback's is no rule of this site.
+  return { config, legal: data?.legal ?? null, isLoading, error, retry: reload };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

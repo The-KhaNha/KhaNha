@@ -53,6 +53,14 @@ describe('useConfig', () => {
     await waitFor(() => expect(result.current.config?.serverVersion).toBe('0.2.0'));
   });
 
+  it('useConfigState gives no legal details when an older API sends none', async () => {
+    const { legal: _missing, ...older } = { ...CONFIG_FALLBACK, serverVersion: '0.1.0' };
+    fetchConfig.mockResolvedValue(older);
+    const { result } = renderHook(() => useConfigState());
+    await waitFor(() => expect(result.current.config?.serverVersion).toBe('0.1.0'));
+    expect(result.current.legal).toBeNull();
+  });
+
   it('falls back per key for a null, missing or wrongly typed field, at any depth', async () => {
     const malformed = {
       ...CONFIG_FALLBACK,

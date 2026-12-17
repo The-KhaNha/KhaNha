@@ -1164,7 +1164,7 @@ changed by [Where P7-B differs](#where-p7-b-differs-from-the-roadmap), less the 
 - Review and merge PRs 03, 05, 07b, 11, 14b, 19, 20 and 26.
 - Before PR 03b: run its count on staging and say when it is zero.
 - After PR 07b merges: approve its `infra.yml` apply for staging, then production (the CloudFront policy).
-- Before the release that carries PR 06: type the grievance officer and the seller's legal name and address into
+- Right after the release that carries PR 06 is deployed (the fields do not exist before it): type the grievance officer and the seller's legal name and address into
   the admin settings, on staging and then production.
 - Before PR 19's release: set the WhatsApp secrets on staging, then production (`docs/DEPLOYMENT.md`), and point
   Meta's webhook at each.

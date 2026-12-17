@@ -4,7 +4,7 @@ import { CONFIG_FALLBACK } from '../features/config/fallbacks';
 import type { Config } from '../types/api';
 
 const state = vi.hoisted(() => ({
-  config: null as Config | null,
+  legal: null as Config['legal'] | null,
   isLoading: false,
   error: null as null | { message: string; isUnreachable: boolean },
   retry: () => {},
@@ -12,24 +12,24 @@ const state = vi.hoisted(() => ({
 vi.mock('../features/config/useConfig', () => ({ useConfigState: () => state }));
 const { PoliciesPage } = await import('./Policies');
 
-const withLegal = (legal: Partial<Config['legal']>): Config => ({
-  ...CONFIG_FALLBACK,
-  legal: { ...CONFIG_FALLBACK.legal, ...legal },
+const withLegal = (legal: Partial<Config['legal']>): Config['legal'] => ({
+  ...CONFIG_FALLBACK.legal,
+  ...legal,
 });
 
 describe('PoliciesPage', () => {
   beforeEach(() => {
-    state.config = null;
+    state.legal = null;
     state.isLoading = false;
     state.error = null;
     state.retry = vi.fn();
   });
 
   it('states the free minutes the admin set', () => {
-    state.config = withLegal({ standardCancelMinutes: 7 });
+    state.legal = withLegal({ standardCancelMinutes: 7 });
     const { rerender } = render(<PoliciesPage />);
     expect(screen.getByText(/for free within 7 minutes of ordering/)).toBeInTheDocument();
-    state.config = withLegal({ standardCancelMinutes: 1 });
+    state.legal = withLegal({ standardCancelMinutes: 1 });
     rerender(<PoliciesPage />);
     // Starting the order ends the free time early (domain/cancellation.ts), so the minutes are never promised alone.
     expect(
@@ -38,7 +38,7 @@ describe('PoliciesPage', () => {
   });
 
   it('shows the officer and the seller, each reachable in one tap', () => {
-    state.config = withLegal({
+    state.legal = withLegal({
       officerName: 'Asha Rao',
       officerDesignation: 'Manager',
       officerEmail: 'asha@cafe.test',
@@ -62,17 +62,34 @@ describe('PoliciesPage', () => {
   });
 
   it('leaves out what no admin typed in, labels and promises included', () => {
-    state.config = withLegal({});
+    state.legal = withLegal({});
     const { container, rerender } = render(<PoliciesPage />);
     expect(container.querySelector('dt')).toBeNull();
     expect(screen.queryByText(/officer/i)).toBeNull();
     expect(screen.queryByText('Who runs this service')).toBeNull();
 
     // A name alone is nobody to write to: no promise about answering.
-    state.config = withLegal({ officerName: 'Asha Rao' });
+    state.legal = withLegal({ officerName: 'Asha Rao' });
     rerender(<PoliciesPage />);
     expect([...container.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['Name']);
     expect(screen.queryByText(/48 hours/)).toBeNull();
+  });
+
+  it('shows a designation saved alone, with no promise to answer', () => {
+    state.legal = withLegal({ officerDesignation: 'Manager' });
+    render(<PoliciesPage />);
+    expect(screen.getByText('Manager')).toBeInTheDocument();
+    expect(screen.queryByText(/48 hours/)).toBeNull();
+  });
+
+  it('keeps a saved copy readable when a refresh fails, and says it may be old', () => {
+    state.legal = withLegal({ officerName: 'Asha Rao' });
+    state.error = { message: 'offline', isUnreachable: true };
+    render(<PoliciesPage />);
+    expect(screen.getByText('Asha Rao')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Showing your saved policies');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(state.retry).toHaveBeenCalled();
   });
 
   it('says nothing while the config is loading', () => {
