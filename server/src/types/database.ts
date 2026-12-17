@@ -1241,6 +1241,7 @@ export type Database = {
           order_poll_ms: number;
           orders_poll_ms: number;
           staff_board_poll_ms: number;
+          standard_cancel_minutes: number;
           updated_at: string;
           updated_by: string | null;
         };
@@ -1256,6 +1257,7 @@ export type Database = {
           order_poll_ms?: number;
           orders_poll_ms?: number;
           staff_board_poll_ms?: number;
+          standard_cancel_minutes?: number;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -1270,6 +1272,7 @@ export type Database = {
           order_poll_ms?: number;
           orders_poll_ms?: number;
           staff_board_poll_ms?: number;
+          standard_cancel_minutes?: number;
           updated_at?: string;
           updated_by?: string | null;
         };

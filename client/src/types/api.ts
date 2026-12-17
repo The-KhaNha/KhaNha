@@ -489,6 +489,8 @@ export interface SiteSettings {
   clientErrorSamplePercent: number;
   /** The highest fee (0–100%) a cancellation policy may keep. */
   maxCancellationFeePercent: number;
+  /** How long after paying a customer may still cancel for free at a store on the Standard policy (1–60 minutes). */
+  standardCancelMinutes: number;
   /** How long a checkout keeps its stock while the customer pays, in seconds (120–1800). */
   holdTtlSeconds: number;
   /** The oldest client version the API serves; older clients get 426 CLIENT_OUTDATED. */

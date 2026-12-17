@@ -344,30 +344,11 @@ an order of an open pre-order run out of the line (`prep: null`). See `docs/API.
 
 ### PR 04b — Admin: feature switches (P1.7, P7.4)
 
-- [ ] Merged
+- [x] Merged ([#301](https://github.com/The-KhaNha/KhaNha/pull/301), 16 December 2026)
 
-`/before-write`: reuse-scout, expected EXTEND (`flags.service.ts`, `Switch`, `ConfirmSheet`); schema-guard,
-expected REUSE (`feature_flags` already holds everything). The switch itself exists: `PATCH /api/admin/flags/:key`
-is audited and behind `aal2`. What is missing is a way to see the flags and a screen to flip one (the user, 15
-December 2026); P7's PR 18 planned both for its console, and they are brought forward.
-
-- Server: `GET /api/admin/flags` (`requireAdmin`): every flag's key, description, state, whether the client sees
-  it, its rules, and who changed it last and when. Never cached.
-- Client: a "Feature switches" section on `Admin.tsx` (`features/admin/`): one row per flag with its description
-  in plain words and a `Switch`; turning one **off** asks first through a `ConfirmSheet` that says what stops
-  ("Customers can no longer pre-order. Orders already placed are kept."); the row shows who flipped it last. A
-  flag limited to some cafés says so and is still switched as a whole.
-- Each flag's migration writes a description a person can act on; this PR rewrites the existing three (P5's).
-
-Tests: the list for an admin, and 403 or 404 as the other admin routes answer for anyone else and without `aal2`;
-a flip leaves its audit row naming the admin; the section's units (the list, off asks first, on does not, the
-error and retry states); `e2e/onboarding.spec.ts` or its neighbour flips one. Visual gate.
-
-Docs: `docs/API.md`, `docs/COMPONENTS.md`, `docs/CONFIGURATION.md` (how a flag is switched). Intent:
-`--server minor --client minor`.
-
-**Done when** an admin switches a flag off on a 360px phone and the public config stops carrying it, with the
-audit row to show for it.
+`/admin` has a "Feature switches" section over `GET /api/admin/flags`: each flag in plain words, who changed it last, and
+a switch that asks before turning one off. A new flag's migration writes its description as "… When off, …", which the
+confirm sheet shows. See `docs/API.md` ("GET /admin/flags"), `docs/COMPONENTS.md` and `docs/CONFIGURATION.md`.
 
 ### PR 05 — No cancellation fees (P7-B.7)
 
@@ -376,22 +357,22 @@ audit row to show for it.
 `/before-write`: schema-guard, expected REUSE (one setting's value). It decides what a customer gets back, so it
 is a money PR.
 
-- Migration `<ts>_no_cancellation_fee.sql`: `max_cancellation_fee_percent` becomes 0, as the column default too;
-  each store whose active policy is STANDARD gets a new version with the new rules, through
-  `set_cancellation_policy`, so the change is versioned, audited and announced. An order already placed keeps the
-  snapshot it was placed under.
-- `domain/cancellation.ts`: STANDARD becomes "free until the store accepts, or for 2 minutes after paying,
+- Migration `<ts>_no_cancellation_fee.sql`: `max_cancellation_fee_percent` becomes 0, as the column default too.
+- Added by the user, 16 December 2026: the free time is 1 minute, not 2, and an admin sets it (`standard_cancel_minutes`,
+  1–60, in Site settings). Every store on STANDARD follows it at once, so no saved version is rewritten; an order from
+  `POST /checkout` keeps the snapshot it was placed under. Preparing ends the free time early.
+- `domain/cancellation.ts`: STANDARD becomes "free until the store accepts, or for the set minutes after paying,
   whichever is later; then not offered" (today its second rule is a 50% refund). FLEXIBLE and STRICT already
   refund all or refuse. A CUSTOM rule that refunds less than 100% fails `validateRules` while the maximum fee is 0.
 - The admin settings form keeps the field and says why it is 0 (rule 4(8); a lawyer's yes comes first).
 
 Tests: a property test over every template and every valid CUSTOM policy: `evaluateCancellation` for a customer
-either refuses or refunds 100%; `cancellation-policy.test.ts` for the migration (a STANDARD store gets one new
-version, a FLEXIBLE one none; an old order's snapshot is unchanged).
+either refuses or refunds 100%; `cancellation-policy.test.ts`: a changed setting shows on
+the next read of a STANDARD store and not of a FLEXIBLE one.
 
 Docs: `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`; the P5 plan's PR 16 and 17 gain a line (the fee's ledger
 posting stays, dormant; the editor hides the refund percentage while the maximum fee is 0). Intent:
-`--server minor`.
+`--server minor --client minor`.
 
 **Done when** the setting is 0 and the property test finds no customer cancellation that refunds less than 100%.
 
@@ -1114,7 +1095,7 @@ written for, put to the user the same day and left as they are; a different answ
 | D2  | P7-B and P5                                     | **answered:** side by side; a PR here waits only for the P5 PR it names                                                                                                                                                                                                                                                                                                                                      | 11, 12, 14b, 26                                              |
 | D3  | Existing accounts with no phone                 | **answered:** production has none; staging's are asked at checkout; the column becomes `not null`                                                                                                                                                                                                                                                                                                            | 03, 03b                                                      |
 | D4  | Verifying a phone number                        | **answered:** shape only now, a linked chat verifies; an SMS code is planned for later (roadmap 22)                                                                                                                                                                                                                                                                                                          | 03, 20, [Later](#later-a-one-time-code-by-sms-as-an-outline) |
-| D5  | The STANDARD policy without a fee               | **answered:** free until acceptance or 2 minutes after paying, then not offered                                                                                                                                                                                                                                                                                                                              | 05                                                           |
+| D5  | The STANDARD policy without a fee               | **answered:** free until acceptance or 1 minute after paying (an admin sets it), then not offered; preparing ends it early                                                                                                                                                                                                                                                                                   | 05                                                           |
 | D6  | Who decides a complaint at a store              | **answered:** MANAGER and OWNER                                                                                                                                                                                                                                                                                                                                                                              | 07, 08                                                       |
 | D7  | A photo with a complaint                        | **answered:** yes, through a private media path built now                                                                                                                                                                                                                                                                                                                                                    | 07b, 08                                                      |
 | D8  | A pre-order while the store is closed or paused | **answered:** allowed; the window is the rule                                                                                                                                                                                                                                                                                                                                                                | 11                                                           |

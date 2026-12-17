@@ -83,7 +83,11 @@ export async function createCheckout(
 
   // The policy the customer is shown now (the site's maximum fee applied): the snapshot the order keeps.
   const policy = await storePolicy(store);
-  if (policy.version !== input.policyVersion) throw policyChanged(policy);
+  if (
+    policy.version !== input.policyVersion ||
+    (input.policySummary !== undefined && input.policySummary !== policy.summary)
+  )
+    throw policyChanged(policy);
   const { lines } = await priceOrder(reads, input);
 
   let orderId: string;

@@ -68,9 +68,16 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
   maxCancellationFeePercent: {
     kind: 'integer',
     label: 'Maximum cancellation fee (%)',
-    hint: 'The most a store may keep when a customer cancels (0 means every cancellation is a full refund)',
+    hint: 'Keep it at 0: every cancellation is then a full refund. A fee for customers is lawful only if the store pays the same when it cancels (E-Commerce Rules 2020, rule 4(8)), so ask a lawyer before raising it',
     min: 0,
     max: 100,
+  },
+  standardCancelMinutes: {
+    kind: 'integer',
+    label: 'Free cancellation (minutes)',
+    hint: 'How long after paying a customer may still cancel for a full refund, at every store on the Standard policy, unless the kitchen has started the order. Applies once customers can cancel in the app',
+    min: 1,
+    max: 60,
   },
   holdTtlSeconds: {
     kind: 'integer',
