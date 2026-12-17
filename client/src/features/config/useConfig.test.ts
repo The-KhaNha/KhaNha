@@ -1,11 +1,11 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const fetchConfig = vi.hoisted(() => vi.fn());
 vi.mock('../../services/config', () => ({ fetchConfig }));
 vi.mock('../../services/api', () => ({ ApiError: class ApiError extends Error {} }));
 
-const { useConfig, withFallback } = await import('./useConfig');
+const { useConfig, useConfigState, withFallback } = await import('./useConfig');
 const { CONFIG_FALLBACK } = await import('./fallbacks');
 
 describe('useConfig', () => {
@@ -39,6 +39,18 @@ describe('useConfig', () => {
     const { result } = renderHook(() => useConfig());
     await waitFor(() => expect(fetchConfig).toHaveBeenCalled());
     expect(result.current).toBe(CONFIG_FALLBACK);
+  });
+
+  it('useConfigState gives no config until the server has answered, never the fallback', async () => {
+    fetchConfig.mockRejectedValueOnce(new Error('offline'));
+    const { result } = renderHook(() => useConfigState());
+    expect(result.current).toMatchObject({ config: null, isLoading: true });
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.config).toBeNull();
+
+    fetchConfig.mockResolvedValue({ ...CONFIG_FALLBACK, serverVersion: '0.2.0' });
+    act(() => void result.current.retry());
+    await waitFor(() => expect(result.current.config?.serverVersion).toBe('0.2.0'));
   });
 
   it('falls back per key for a null, missing or wrongly typed field, at any depth', async () => {

@@ -77,7 +77,7 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
   maxCancellationFeePercent: {
     kind: 'integer',
     label: 'Maximum cancellation fee (%)',
-    hint: 'Keep it at 0: every cancellation is then a full refund. A fee for customers is lawful only if the store pays the same when it cancels (E-Commerce Rules 2020, rule 4(8)), so ask a lawyer before raising it',
+    hint: 'Keep it at 0: every cancellation is then a full refund. A fee for customers is lawful only if the store pays the same when it cancels (E-Commerce Rules 2020, rule 4(8)), so ask a lawyer before raising it. The Policies page promises customers no fee',
     min: 0,
     max: 100,
   },
@@ -148,9 +148,10 @@ export const SETTING_KEYS = Object.keys(SETTING_FIELDS) as SettingKey[];
 
 export type SettingsDraft = Record<SettingKey, string>;
 
+/** Blank for a field an older API does not send, so it cannot block saving the others. */
 export function toDraft(settings: SiteSettings): SettingsDraft {
   return Object.fromEntries(
-    SETTING_KEYS.map((key) => [key, String(settings[key])]),
+    SETTING_KEYS.map((key) => [key, String(settings[key] ?? '')]),
   ) as SettingsDraft;
 }
 
@@ -190,7 +191,7 @@ export function changedSettings(
   const changes: Partial<Record<SettingKey, number | string>> = {};
   for (const key of SETTING_KEYS) {
     const value = SETTING_FIELDS[key].kind === 'integer' ? Number(draft[key]) : draft[key].trim();
-    if (value !== saved[key]) changes[key] = value;
+    if (value !== (saved[key] ?? '')) changes[key] = value;
   }
   return changes as Partial<Pick<SiteSettings, SettingKey>>;
 }

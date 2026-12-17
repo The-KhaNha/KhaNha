@@ -46,9 +46,10 @@ export function PoliciesPage() {
     <div className="space-y-4 pt-4">
       <Section title="Cancelling an order">
         <p>
-          At most cafés you can cancel for free within {minutes} of ordering, from the order&rsquo;s
-          page. Some cafés give you until they start preparing it, and some don&rsquo;t allow
-          cancelling. The order&rsquo;s page shows a Cancel order button for as long as you can.
+          At most cafés you can cancel for free within {minutes} of ordering, unless the café starts
+          preparing it first. Some cafés give you until they start, however long that takes, and
+          some don&rsquo;t allow cancelling. The order&rsquo;s page shows a Cancel order button for
+          as long as you can.
         </p>
         <p>Once the food is ready, an order can&rsquo;t be cancelled.</p>
         <p>We never charge a fee for cancelling.</p>

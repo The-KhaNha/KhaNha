@@ -31,7 +31,10 @@ describe('PoliciesPage', () => {
     expect(screen.getByText(/for free within 7 minutes of ordering/)).toBeInTheDocument();
     state.config = withLegal({ standardCancelMinutes: 1 });
     rerender(<PoliciesPage />);
-    expect(screen.getByText(/for free within 1 minute of ordering/)).toBeInTheDocument();
+    // Starting the order ends the free time early (domain/cancellation.ts), so the minutes are never promised alone.
+    expect(
+      screen.getByText(/within 1 minute of ordering, unless the café starts preparing it first/),
+    ).toBeInTheDocument();
   });
 
   it('shows the officer and the seller, each reachable in one tap', () => {
@@ -70,6 +73,13 @@ describe('PoliciesPage', () => {
     rerender(<PoliciesPage />);
     expect([...container.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['Name']);
     expect(screen.queryByText(/48 hours/)).toBeNull();
+  });
+
+  it('says nothing while the config is loading', () => {
+    state.isLoading = true;
+    render(<PoliciesPage />);
+    expect(screen.getByLabelText('Loading policies')).toBeInTheDocument();
+    expect(screen.queryByText('Cancelling an order')).toBeNull();
   });
 
   it('offers a retry when the config never loaded, instead of the fallback as fact', () => {

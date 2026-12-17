@@ -89,6 +89,14 @@ describe('validateSetting', () => {
 });
 
 describe('the Policies page details', () => {
+  it('missing from an older API are blank, so the other settings still save', () => {
+    const { supportEmail: _missing, ...older } = saved;
+    const draft = toDraft(older as typeof saved);
+    expect(draft.supportEmail).toBe('');
+    expect(validateSetting('supportEmail', draft.supportEmail)).toBeNull();
+    expect(changedSettings(older as typeof saved, draft)).toEqual({});
+  });
+
   it('may be empty, and are otherwise checked as the API does', () => {
     expect(validateSetting('grievanceOfficerEmail', ' ')).toBeNull();
     expect(validateSetting('grievanceOfficerEmail', 'a@b.in')).toBeNull();
