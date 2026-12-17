@@ -1,4 +1,5 @@
 import type { SiteSettings } from '../../types/api';
+import { validateEmail, validatePhone } from '../auth/validation';
 import { VALIDATION } from '../config/fallbacks';
 
 /**
@@ -19,7 +20,15 @@ interface SemverSetting {
   hint: string;
 }
 
-export type SettingField = IntegerSetting | SemverSetting;
+interface TextSetting {
+  /** May be empty: the /policies page then leaves it out. */
+  kind: 'text' | 'email' | 'tel';
+  label: string;
+  hint: string;
+  max: number;
+}
+
+export type SettingField = IntegerSetting | SemverSetting | TextSetting;
 
 /**
  * The admin form's registry, in display order. Bounds are the API's (server/src/schemas/admin.schema.ts) and the
@@ -86,6 +95,48 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 120,
     max: 1800,
   },
+  grievanceOfficerName: {
+    kind: 'text',
+    label: 'Grievance officer: name',
+    hint: 'Shown to everyone on the Policies page, as the E-Commerce Rules 2020 ask. Anything left empty is not shown',
+    max: VALIDATION.legal.nameMax,
+  },
+  grievanceOfficerDesignation: {
+    kind: 'text',
+    label: 'Grievance officer: designation',
+    hint: 'Their role, on the Policies page',
+    max: VALIDATION.legal.nameMax,
+  },
+  grievanceOfficerEmail: {
+    kind: 'email',
+    label: 'Grievance officer: email',
+    hint: 'Where complaints go. The page promises an answer within 48 hours, so use an address someone reads every day',
+    max: VALIDATION.legal.emailMax,
+  },
+  grievanceOfficerPhone: {
+    kind: 'tel',
+    label: 'Grievance officer: phone',
+    hint: 'On the Policies page',
+    max: VALIDATION.legal.phoneMax,
+  },
+  sellerLegalName: {
+    kind: 'text',
+    label: 'Legal name of the business',
+    hint: 'The registered name, on the Policies page',
+    max: VALIDATION.legal.sellerNameMax,
+  },
+  sellerAddress: {
+    kind: 'text',
+    label: 'Business address',
+    hint: 'The registered address, on the Policies page',
+    max: VALIDATION.legal.addressMax,
+  },
+  supportEmail: {
+    kind: 'email',
+    label: 'Support email',
+    hint: 'For questions that are not complaints, on the Policies page',
+    max: VALIDATION.legal.emailMax,
+  },
   minClientVersion: {
     kind: 'semver',
     label: 'Minimum app version',
@@ -118,6 +169,11 @@ export function validateSetting(key: SettingKey, raw: string): string | null {
   const value = raw.trim();
   if (field.kind === 'semver') {
     return /^\d+\.\d+\.\d+$/.test(value) ? null : 'Enter a version like 1.2.3.';
+  }
+  if (field.kind !== 'integer') {
+    if (value.length > field.max) return `Use at most ${field.max} characters.`;
+    if (value === '' || field.kind === 'text') return null;
+    return (field.kind === 'email' ? validateEmail(value) : validatePhone(value)) ?? null;
   }
   // A sign is a whole number too: -5 is out of range, and the message should say so.
   if (!/^-?\d+$/.test(value)) return 'Enter a whole number.';

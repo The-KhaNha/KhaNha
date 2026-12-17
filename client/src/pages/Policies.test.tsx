@@ -1,0 +1,82 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CONFIG_FALLBACK } from '../features/config/fallbacks';
+import type { Config } from '../types/api';
+
+const state = vi.hoisted(() => ({
+  config: null as Config | null,
+  isLoading: false,
+  error: null as null | { message: string; isUnreachable: boolean },
+  retry: () => {},
+}));
+vi.mock('../features/config/useConfig', () => ({ useConfigState: () => state }));
+const { PoliciesPage } = await import('./Policies');
+
+const withLegal = (legal: Partial<Config['legal']>): Config => ({
+  ...CONFIG_FALLBACK,
+  legal: { ...CONFIG_FALLBACK.legal, ...legal },
+});
+
+describe('PoliciesPage', () => {
+  beforeEach(() => {
+    state.config = null;
+    state.isLoading = false;
+    state.error = null;
+    state.retry = vi.fn();
+  });
+
+  it('states the free minutes the admin set', () => {
+    state.config = withLegal({ standardCancelMinutes: 7 });
+    const { rerender } = render(<PoliciesPage />);
+    expect(screen.getByText(/for free within 7 minutes of ordering/)).toBeInTheDocument();
+    state.config = withLegal({ standardCancelMinutes: 1 });
+    rerender(<PoliciesPage />);
+    expect(screen.getByText(/for free within 1 minute of ordering/)).toBeInTheDocument();
+  });
+
+  it('shows the officer and the seller, each reachable in one tap', () => {
+    state.config = withLegal({
+      officerName: 'Asha Rao',
+      officerDesignation: 'Manager',
+      officerEmail: 'asha@cafe.test',
+      officerPhone: '+91 80 4567 8900',
+      sellerName: 'Campus Foods',
+      sellerAddress: '12 Library Road',
+      supportEmail: 'help@cafe.test',
+    });
+    render(<PoliciesPage />);
+    expect(screen.getByText('Asha Rao')).toBeInTheDocument();
+    expect(screen.getByText('12 Library Road')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'asha@cafe.test' })).toHaveAttribute(
+      'href',
+      'mailto:asha@cafe.test',
+    );
+    expect(screen.getByRole('link', { name: '+91 80 4567 8900' })).toHaveAttribute(
+      'href',
+      'tel:+918045678900',
+    );
+    expect(screen.getByText(/within 48 hours/)).toBeInTheDocument();
+  });
+
+  it('leaves out what no admin typed in, labels and promises included', () => {
+    state.config = withLegal({});
+    const { container, rerender } = render(<PoliciesPage />);
+    expect(container.querySelector('dt')).toBeNull();
+    expect(screen.queryByText(/officer/i)).toBeNull();
+    expect(screen.queryByText('Who runs this service')).toBeNull();
+
+    // A name alone is nobody to write to: no promise about answering.
+    state.config = withLegal({ officerName: 'Asha Rao' });
+    rerender(<PoliciesPage />);
+    expect([...container.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual(['Name']);
+    expect(screen.queryByText(/48 hours/)).toBeNull();
+  });
+
+  it('offers a retry when the config never loaded, instead of the fallback as fact', () => {
+    state.error = { message: 'offline', isUnreachable: true };
+    render(<PoliciesPage />);
+    expect(screen.queryByText('Cancelling an order')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
+    expect(state.retry).toHaveBeenCalled();
+  });
+});

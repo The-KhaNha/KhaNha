@@ -19,6 +19,13 @@ const saved: SiteSettings = {
   maxCancellationFeePercent: 0,
   standardCancelMinutes: 1,
   holdTtlSeconds: 600,
+  grievanceOfficerName: '',
+  grievanceOfficerDesignation: '',
+  grievanceOfficerEmail: '',
+  grievanceOfficerPhone: '',
+  sellerLegalName: '',
+  sellerAddress: '',
+  supportEmail: '',
   minClientVersion: '0.0.0',
   updatedAt: '2026-09-27T00:00:00Z',
 };
@@ -78,6 +85,26 @@ describe('validateSetting', () => {
     for (const raw of ['1.2', '1.2.3-beta', 'v1.2.3', '']) {
       expect(validateSetting('minClientVersion', raw)).toBe('Enter a version like 1.2.3.');
     }
+  });
+});
+
+describe('the Policies page details', () => {
+  it('may be empty, and are otherwise checked as the API does', () => {
+    expect(validateSetting('grievanceOfficerEmail', ' ')).toBeNull();
+    expect(validateSetting('grievanceOfficerEmail', 'a@b.in')).toBeNull();
+    expect(validateSetting('grievanceOfficerEmail', 'a@b')).not.toBeNull();
+    expect(validateSetting('grievanceOfficerPhone', '')).toBeNull();
+    expect(validateSetting('grievanceOfficerPhone', '+91 80 4567 8900')).toBeNull();
+    expect(validateSetting('grievanceOfficerPhone', '12345')).not.toBeNull();
+    expect(validateSetting('sellerAddress', 'x'.repeat(300))).toBeNull();
+    expect(validateSetting('sellerAddress', 'x'.repeat(301))).toBe('Use at most 300 characters.');
+  });
+
+  it('are sent trimmed, as text, and an emptied one as ""', () => {
+    const before = { ...saved, sellerAddress: '12 Library Road' };
+    expect(
+      changedSettings(before, { ...toDraft(before), sellerAddress: '', supportEmail: ' a@b.in ' }),
+    ).toEqual({ sellerAddress: '', supportEmail: 'a@b.in' });
   });
 });
 

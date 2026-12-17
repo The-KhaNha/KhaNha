@@ -3,6 +3,7 @@ import { ChefHat, PackageCheck, ShoppingBag, type LucideIcon } from 'lucide-reac
 import { ErrorState } from '../components/ErrorState';
 import { cardClasses } from '../components/Card';
 import { NotFoundPage } from './NotFound';
+import { PoliciesLink } from '../components/PoliciesLink';
 import { StoreCard, StoreCardSkeleton } from '../components/StoreCard';
 import { HomeHero } from '../features/stores/HomeHero';
 import { useStoreByRef } from '../features/stores/useStores';
@@ -81,6 +82,7 @@ export function HomePage() {
           ))}
         </ol>
       </section>
+      <PoliciesLink />
     </div>
   );
 }

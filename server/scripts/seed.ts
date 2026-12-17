@@ -231,6 +231,13 @@ async function seedDemo(): Promise<void> {
       max_cancellation_fee_percent: 0,
       standard_cancel_minutes: 1,
       hold_ttl_seconds: 600,
+      grievance_officer_name: '',
+      grievance_officer_designation: '',
+      grievance_officer_email: '',
+      grievance_officer_phone: '',
+      seller_legal_name: '',
+      seller_address: '',
+      support_email: '',
       min_client_version: '0.0.0',
       updated_by: null,
     })

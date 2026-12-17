@@ -10,9 +10,18 @@ import { CONFIG_FALLBACK } from './fallbacks';
  * whenever the API cannot be reached.
  */
 export function useConfig(): Config {
-  const { data } = useResource(fetchConfig, { key: 'config', persist: true });
+  return useConfigState().config ?? CONFIG_FALLBACK;
+}
+
+/** The same, for a page that shows what the server says and must not pass a fallback off as it: null until it loads. */
+export function useConfigState() {
+  const { data, isLoading, error, reload } = useResource(fetchConfig, {
+    key: 'config',
+    persist: true,
+  });
   // Memoised, so the object stays the same between renders.
-  return useMemo(() => (data ? withFallback(CONFIG_FALLBACK, data) : CONFIG_FALLBACK), [data]);
+  const config = useMemo(() => (data ? withFallback(CONFIG_FALLBACK, data) : null), [data]);
+  return { config, isLoading, error, retry: reload };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

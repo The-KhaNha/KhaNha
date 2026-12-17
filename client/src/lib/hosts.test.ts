@@ -34,6 +34,7 @@ describe('sectionOfPath', () => {
     ['/register', null],
     ['/profile', null],
     ['/notifications', null],
+    ['/policies', null],
   ])('%s is %s', (path, section) => {
     expect(sectionOfPath(path)).toBe(section);
   });

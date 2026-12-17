@@ -98,6 +98,10 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     },
   },
   {
+    pattern: '/policies',
+    config: { ...column, title: 'Policies', topBar: { title: 'Policies', backTo: '/' } },
+  },
+  {
     pattern: '/profile',
     config: { ...column, title: 'Profile', topBar: { title: 'Profile', backTo: '/' } },
   },
