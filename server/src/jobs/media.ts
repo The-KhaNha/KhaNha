@@ -153,7 +153,7 @@ export async function sweepMedia(
  * media.uploaded → the upload's variants; media.sweep → sweepMedia (docs/JOBS.md "Media events"). A finished upload (PROCESSED or FAILED) is
  * acknowledged without reading the store: a redelivery after a completed run costs one row read and an idempotent
  * removal of the original. A crash before
- * the mark reruns the whole handler, which writes the same content-addressed keys. The original is deleted last.
+ * the mark reruns the whole handler, which writes the same keys. The original is deleted last.
  */
 export const mediaHandler: JobHandler<{ key?: string }> = {
   queue: 'q_media',
@@ -193,9 +193,13 @@ export const mediaHandler: JobHandler<{ key?: string }> = {
       throw err;
     }
     for (const { variant, bytes } of made)
-      await store.write(variant.key, bytes, 'image/webp').catch((err: unknown) => {
-        // Content-addressed: the same key already holds these bytes (a rerun, or the same photo again).
+      await store.write(variant.key, bytes, 'image/webp').catch(async (err: unknown) => {
         if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+        // A public key names its bytes, so they are already there (a rerun, or the same photo again). A private key
+        // names the upload, whose original may have been sent again since: keep the bytes the row will describe.
+        if (upload.visibility !== 'PRIVATE') return;
+        await store.remove(variant.key);
+        await store.write(variant.key, bytes, 'image/webp');
       });
     await finishUpload(upload.id, { variants: made.map((m) => m.variant) }, event.requestId);
     await store.remove(upload.original_key);

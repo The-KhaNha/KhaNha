@@ -501,8 +501,8 @@ sweep's test, and its re-check just before it removes anything.
 
 `media_sweep_candidates(p_now default now(), p_limit default 50) returns table (upload_id, original_key, remove_keys)`
 (sql, stable, invoker, `service_role` only; the worker's nightly sweep, [JOBS.md](JOBS.md#media-events)): the uploads
-the sweep may delete, oldest first, and for each the variant keys no upload that stays lists. A processed upload is a
-candidate only when `media_upload_shown` is false; the partial index `order_items_media_image_idx` (`image_url like '/media/%'`) keeps the order check cheap.
+the sweep may delete, oldest first, and for each the variant keys no upload that stays lists. An upload is a
+candidate only when `media_upload_shown` is false, 24 hours after it was started (a public processed one: after it was processed); the partial index `order_items_media_image_idx` (`image_url like '/media/%'`) keeps the order check cheap.
 
 ### orders
 

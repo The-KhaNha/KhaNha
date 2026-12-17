@@ -320,6 +320,23 @@ describe('who may see it', () => {
     expect((await photo(customer1)).status).toBe(200);
   });
 
+  it('a rerun over a picture of other bytes stores and records the same one', async () => {
+    const uploadId = await attached();
+    const key = `private/${complaintId}/variants/${uploadId}.webp`;
+    const earlier = await sharp({
+      create: { width: 40, height: 30, channels: 3, background: '#000' },
+    })
+      .webp()
+      .toBuffer();
+    await mediaStore().write(key, earlier, 'image/webp');
+    await processed(uploadId);
+    const stored = await sharp((await mediaStore().read(key)) ?? undefined).metadata();
+    expect((await upload(uploadId))?.variants).toEqual([
+      { key, width: stored.width, height: stored.height },
+    ]);
+    expect(stored.width).not.toBe(40);
+  });
+
   it('the database ties visibility to the key', async () => {
     const { error } = await supabaseAdmin.from('media_uploads').insert({
       store_id: storeId,
@@ -386,6 +403,22 @@ describe('the sweep', () => {
     await mediaStore().write(key, Buffer.from('x'), 'image/webp');
     await sweepMedia(at(25 * HOUR), { log });
     expect(await mediaStore().size(key)).toBeNull();
+  });
+
+  it('counts that day from when it was started, however late it was processed', async () => {
+    const uploadId = await sent();
+    await supabaseAdmin
+      .from('media_uploads')
+      .update({
+        status: 'PROCESSED',
+        variants: [],
+        created_at: at(-25 * HOUR).toISOString(),
+        processed_at: at(-HOUR).toISOString(),
+      })
+      .eq('id', uploadId)
+      .throwOnError();
+    await sweepMedia(at(0), { log });
+    expect(await upload(uploadId)).toBeNull();
   });
 
   it('takes one sent but never attached after a day', async () => {

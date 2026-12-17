@@ -799,8 +799,10 @@ its function answers 404 for `/media/private/`, and nginx and the API's local ro
 bytes with its own role and hands them out after its own check. **Order:** the infrastructure comes first, or a private photo could be fetched by someone who knows its key (two random
 ids). On production, run `infra.yml` before the release that carries PR 07b. On staging the app deploys by itself on the merge, while
 **apply-staging** waits for approval: no screen sends a photo before PR 08, so approve it, and check it, before PR 08 merges. The check:
-a menu photo still loads, and `https://<host>/media/<a private photo's full key>` is 404. A deleted private photo's old version leaves the
-bucket after a day (the others' after 30).
+a menu photo still loads, and `https://<host>/media/<a private photo's full key>` is 404. A deleted private photo's old version expires
+after a day (the others' after 30); that is when S3 may remove it, not a deadline.
+With `MEDIA_STORAGE=local` behind compose's nginx, an upload over its 100 kB body limit is refused (413), a store's photo included:
+use `start.sh` or the bucket mode for larger ones.
 
 Locally the S3-compatible server is **RustFS** (MinIO stopped publishing images), compose's `media` service, which the
 server tests also use (CI starts the same image; locally the S3 cases skip when it is not running):

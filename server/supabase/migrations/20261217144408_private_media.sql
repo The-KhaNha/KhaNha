@@ -84,7 +84,7 @@ revoke execute on function public.attach_complaint_photo(uuid, uuid, uuid, jsonb
 grant execute on function public.attach_complaint_photo(uuid, uuid, uuid, jsonb, text) to service_role;
 
 -- From 20261204072606_store_photo_kept_by_sweep.sql; a complaint now keeps its photo too, until 90 days after it closed.
--- A private upload never attached goes like any other: 24 hours after it was started or processed.
+-- A private upload never attached goes 24 hours after it was started.
 create or replace function public.media_upload_shown(p_upload_id uuid)
 returns boolean
 language sql
@@ -111,7 +111,8 @@ as $$
 $$;
 
 -- From 20261113174022_media_sweep.sql; an upload that is shown is left out whatever its status. A complaint keeps a photo that
--- FAILED too, and the worker skips what is shown: enough of them would have filled every batch.
+-- FAILED too, and the worker skips what is shown: enough of them would have filled every batch. A processed private upload
+-- counts from its start, as attach_complaint_photo does; a public one from its processing, since an item may take it later.
 create or replace function public.media_sweep_candidates(p_now timestamptz default now(), p_limit integer default 50)
 returns table (upload_id uuid, original_key text, remove_keys text[])
 language sql
@@ -122,7 +123,8 @@ as $$
     select u.id, u.original_key, u.variants, u.created_at
       from public.media_uploads u
      where ((u.status in ('PENDING', 'UPLOADED', 'FAILED') and u.created_at < p_now - interval '24 hours')
-        or (u.status = 'PROCESSED' and u.processed_at < p_now - interval '24 hours'))
+        or (u.status = 'PROCESSED' and u.visibility = 'PUBLIC' and u.processed_at < p_now - interval '24 hours')
+        or (u.status = 'PROCESSED' and u.visibility = 'PRIVATE' and u.created_at < p_now - interval '24 hours'))
        and not public.media_upload_shown(u.id)
      order by u.created_at
      limit p_limit

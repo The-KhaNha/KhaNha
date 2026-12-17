@@ -197,9 +197,10 @@ taken it since the batch was read), removes those keys and the original, then de
 is logged (`warn` "Media sweep skipped an upload") and leaves its row for the next night; the others go on. It reads
 batches of 50 while full ones come back, for at most 60 seconds (inside the 120 s visibility timeout) and until
 shutdown; what is left waits for the next night. `p_now` is the event's `occurredAt`, so a late delivery sweeps by the time it was asked for
-(tests pass their own). Swept: an upload `PENDING`, `UPLOADED` or `FAILED` started more than 24 hours earlier, and a
-`PROCESSED` one older than 24 hours that no menu item and no order line shows. A processed upload stays while anything
-shows it, so a photo replaced later is swept the night after the 24 hours run out. A variant key is removed only when
+(tests pass their own). Swept, unless something shows it: an upload `PENDING`, `UPLOADED` or `FAILED` started more than 24 hours earlier, a
+public one `PROCESSED` more than 24 hours earlier, and a private one `PROCESSED` and started more than 24 hours earlier.
+A menu item, an order line or a store shows a processed upload; a complaint shows its photo whatever the status, until 90
+days after it closed. An upload stays while anything shows it, so a photo replaced later is swept the night after the 24 hours run out. A variant key is removed only when
 no upload that stays lists it (two uploads of one photo share keys), checked again for each key just before it
 goes, since one of a batch may be kept that night. On S3 the bucket's lifecycle rule (originals
 expire after a day, P8) is the backstop. Log line: `info` "Media swept" with `uploads` and `failed`.
