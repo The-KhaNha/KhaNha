@@ -160,11 +160,11 @@ describe('the S3 store, through the API', () => {
   it('the upload URL is the browser’s view of the bucket when that differs from the API’s', async () => {
     const store = s3MediaStore({ ...config, uploadOrigin: 'http://localhost:9999' });
     const key = `stores/${randomUUID()}/uploads/${randomUUID()}.png`;
-    const target = await store.createUpload(key, 'image/png', 10, randomUUID(), randomUUID());
+    const target = await store.createUpload(key, 'image/png', 10, '');
     expect(target.url).toBe(`http://localhost:9999/${config.bucket}`);
     // A proxy's path prefix is kept.
     const prefixed = s3MediaStore({ ...config, uploadOrigin: 'http://localhost:9999/s3/' });
-    expect((await prefixed.createUpload(key, 'image/png', 10, 'u', 's')).url).toBe(
+    expect((await prefixed.createUpload(key, 'image/png', 10, '')).url).toBe(
       `http://localhost:9999/s3/${config.bucket}`,
     );
   });

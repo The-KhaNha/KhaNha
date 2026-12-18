@@ -550,6 +550,13 @@ export function toModifierGroupDto(group: PricingGroup): ModifierGroupDto {
   };
 }
 
+const COMPLAINT_PHOTO = {
+  PENDING: 'PROCESSING',
+  UPLOADED: 'PROCESSING',
+  PROCESSED: 'READY',
+  FAILED: 'FAILED',
+} as const;
+
 /** A complaint for the customer who wrote it: not who handles it, nor what the store told the admin. */
 export function toComplaintDto(row: ComplaintRow): ComplaintDto {
   return {
@@ -566,6 +573,7 @@ export function toComplaintDto(row: ComplaintRow): ComplaintDto {
     status: row.status as ComplaintDto['status'],
     resolution: row.resolution as ComplaintDto['resolution'],
     resolutionNote: row.resolution_note,
+    photo: row.photo && COMPLAINT_PHOTO[row.photo.status],
     createdAt: toIso(row.created_at),
     resolvedAt: row.resolved_at && toIso(row.resolved_at),
   };

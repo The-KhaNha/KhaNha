@@ -204,7 +204,7 @@ it does nothing.
 ## The edge and the domain
 
 One CloudFront distribution (`modules/cdn`): the app from the host, `/api/*` never cached, `/media/*` from the
-bucket (a CloudFront Function strips `/media`, since the keys are `stores/…`), `www.` answered with a 301 to the apex.
+bucket (`stores/*` only: `private/`, a complaint's photo, is a 404 here and refused by the bucket policy; a CloudFront Function strips `/media`, since the keys are `stores/…`), `www.` answered with a 301 to the apex.
 The domain goes live in two applies (the user, 19 November 2026):
 
 1. With `domain_live = false` (`envs/production/variables.tf`) the Route 53 zone exists and the app answers at
@@ -222,7 +222,7 @@ The certificate is not requested earlier: before the delegation it would fail va
 
 **Media.** `khanha-media-production-<account>`: private, read by CloudFront through origin access control, written
 by the host's role and by browsers through the API's presigned form (CORS for the three hosts and the CloudFront
-name). Old object versions expire after 30 days; an object tagged `stage=original` (an upload never processed or
+name). Old object versions expire after 30 days, those under `private/` (a complaint's photo) after 1; an object tagged `stage=original` (an upload never processed or
 swept) after a day; the API's presigned form adds the tag.
 
 ## Staging

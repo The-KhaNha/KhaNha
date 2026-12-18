@@ -75,7 +75,8 @@ server {
 
     # Photos (P3.3), by key. Compose: the API's own folder (MEDIA_STORAGE=local) or the RustFS bucket named `media`
     # (path kept as is, so /media/<key> is that bucket's <key>). On AWS, CloudFront serves /media before nginx sees it.
-    location /media/ {
+    # stores/ only: a key under private/ is for the API alone.
+    location /media/stores/ {
         include /etc/nginx/conf.d/snippets/security.conf;
         proxy_pass ${MEDIA_UPSTREAM};
         proxy_http_version 1.1;

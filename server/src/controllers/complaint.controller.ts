@@ -7,6 +7,7 @@ import type {
   OrderComplaintInput,
   ResolveComplaintInput,
 } from '../schemas/complaint.schema';
+import type { CreateUploadInput } from '../schemas/media.schema';
 import * as complaintService from '../services/complaint.service';
 import type { BodyHandler, QueryHandler } from '../types/http';
 import { toComplaintDto, toHandledComplaintDto } from '../utils/serializers';
@@ -101,3 +102,53 @@ async function answerComplaint(
   );
   answer(res, { complaint: toHandledComplaintDto(complaint) });
 }
+
+type PhotoParams = { complaintId: string; uploadId: string };
+
+/** POST /api/complaints/:complaintId/photo-uploads: an upload id and where to send the bytes. */
+export const createPhotoUpload: BodyHandler<CreateUploadInput, ComplaintParams> = async (
+  req,
+  res,
+) => {
+  answer(
+    res.status(201),
+    await complaintService.createPhotoUpload(
+      currentUser(req).id,
+      req.params.complaintId,
+      req.body,
+      requestContext(req),
+    ),
+  );
+};
+
+/** PUT /api/complaints/:complaintId/photo-uploads/:uploadId/file (local mode): the raw bytes. */
+export const putPhotoFile: RequestHandler<PhotoParams> = async (req, res) => {
+  const body: unknown = req.body;
+  await complaintService.putPhotoFile(
+    currentUser(req).id,
+    req.params.complaintId,
+    req.params.uploadId,
+    Buffer.isBuffer(body) ? body : Buffer.alloc(0),
+    req.headers['content-type'],
+  );
+  res.status(204).end();
+};
+
+/** POST /api/complaints/:complaintId/photo-uploads/:uploadId/complete. */
+export const completePhotoUpload: RequestHandler<PhotoParams> = async (req, res) => {
+  const { complaintId, uploadId } = req.params;
+  const complaint = await complaintService.completePhotoUpload(
+    currentUser(req).id,
+    complaintId,
+    uploadId,
+    requestContext(req),
+  );
+  req.log.info({ complaintId, uploadId }, 'Complaint photo added');
+  answer(res, { complaint: toComplaintDto(complaint) });
+};
+
+/** GET /api/complaints/:complaintId/photo: the bytes, never a URL anyone else could open. */
+export const getPhoto: RequestHandler<ComplaintParams> = async (req, res) => {
+  const bytes = await complaintService.complaintPhoto(currentUser(req), req.params.complaintId);
+  res.set('Cache-Control', 'private, no-store').type('image/webp').send(bytes);
+};

@@ -584,6 +584,8 @@ export interface Complaint {
   /** The answer, once there is one. */
   resolution: 'PUT_RIGHT' | 'DECLINED' | null;
   resolutionNote: string | null;
+  /** Its photo, from GET /api/complaints/:id/photo once READY; FAILED may be sent again. Null without one. */
+  photo: 'PROCESSING' | 'READY' | 'FAILED' | null;
   createdAt: string;
   resolvedAt: string | null;
 }

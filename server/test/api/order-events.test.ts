@@ -103,6 +103,8 @@ const userActor = (user: TestUser, role: string) => ({ type: 'USER', id: user.id
 
 describe('order transitions emit their events', () => {
   it('placing an order writes order.checkout_started then one order.placed with the customer and the request id, and the worker consumes both', async () => {
+    // Other suites leave their orders' events here, and the worker below would have to get through all of them first.
+    localSql(`select pgmq.purge_queue('q_notifications')`);
     const requestId = randomUUID();
     const res = await place(requestId);
     expect(res.status).toBe(201);

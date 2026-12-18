@@ -84,10 +84,12 @@ export type MediaContentType = keyof typeof MEDIA_UPLOAD.types;
 
 /**
  * What the worker makes of an uploaded photo (P3.3): WebP at these widths (never enlarged), from an original no wider
- * or taller than `maxSide`. 400w is the menu card's thumbnail, 900w the item sheet's photo.
+ * or taller than `maxSide`. 400w is the menu card's thumbnail, 900w the item sheet's photo. A private photo (a
+ * complaint's) is one picture, wide enough to see what is wrong.
  */
 export const MEDIA_VARIANTS = {
   widths: [400, 900],
+  privateWidth: 1200,
   maxSide: 6000,
   webpQuality: 80,
 } as const;

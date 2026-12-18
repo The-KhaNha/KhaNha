@@ -66,6 +66,23 @@ run "api_is_never_cached_and_media_comes_from_the_bucket" {
   }
 }
 
+# A complaint's photo lives under private/ in the same bucket and only the API may read it.
+run "cloudfront_reads_only_the_public_photos" {
+  command = apply
+
+  assert {
+    condition = [for s in jsondecode(aws_s3_bucket_policy.media.policy).Statement : s.Resource] == [
+      "arn:aws:s3:::khanha-media-test-123456789012/stores/*",
+    ]
+    error_message = "CloudFront may read stores/* and nothing else in the media bucket."
+  }
+
+  assert {
+    condition     = strcontains(aws_cloudfront_function.viewer.code, "/^\\/media\\/private(\\/|$)/i.test(request.uri)")
+    error_message = "/media/private/ must be a 404 at the edge."
+  }
+}
+
 run "the_domain_stays_detached_until_domain_live" {
   command = apply
 

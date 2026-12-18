@@ -4206,7 +4206,7 @@ the complaints, the grievance officer, the abuse limits and the policy page.
 
 **Complaints and the grievance officer**
 
-The table and its functions are in [SCHEMA.md](../docs/SCHEMA.md#complaints). The photo is still to come (P7-B PR 07b).
+The table and its functions are in [SCHEMA.md](../docs/SCHEMA.md#complaints).
 
 - **Customers** report from the order page ("Report a problem"), or from WhatsApp (P7-B.3). An order complaint is
   accepted until `complaint_window_hours` after collection; anything else, and anything later, goes to the grievance

@@ -174,6 +174,7 @@ describe('reporting an order to its store', () => {
       status: 'OPEN',
       resolution: null,
       resolutionNote: null,
+      photo: null,
       createdAt: expect.any(String),
       resolvedAt: null,
     });

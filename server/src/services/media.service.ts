@@ -25,14 +25,21 @@ const SIGNATURES: Record<MediaContentType, (bytes: Buffer) => boolean> = {
 export const looksLike = (contentType: string, bytes: Buffer): boolean =>
   contentType in SIGNATURES && SIGNATURES[contentType as MediaContentType](bytes);
 
-/** One of this store's uploads; another store's, an unknown or a malformed id is 404. */
-async function findUpload(storeId: string, uploadId: string): Promise<MediaUploadRow> {
+/** Whose upload it is: a store's public one, or a customer's private one for their complaint. */
+export type UploadOwner = { storeId: string } | { customerId: string; complaintId: string };
+
+/** One of this owner's uploads; anyone else's, an unknown or a malformed id is 404. */
+export async function getUpload(owner: UploadOwner, uploadId: string): Promise<MediaUploadRow> {
   if (!isUuid(uploadId)) throw notFound('Upload not found.');
-  const { data } = await supabaseAdmin
-    .from('media_uploads')
-    .select('*')
-    .eq('id', uploadId.toLowerCase())
-    .eq('store_id', storeId)
+  const query = supabaseAdmin.from('media_uploads').select('*').eq('id', uploadId.toLowerCase());
+  const { data } = await (
+    'storeId' in owner
+      ? query.eq('visibility', 'PUBLIC').eq('store_id', owner.storeId)
+      : query
+          .eq('visibility', 'PRIVATE')
+          .eq('created_by', owner.customerId)
+          .like('original_key', `private/${owner.complaintId}/%`)
+  )
     .maybeSingle()
     .throwOnError();
   if (!data) throw notFound('Upload not found.');
@@ -40,22 +47,26 @@ async function findUpload(storeId: string, uploadId: string): Promise<MediaUploa
 }
 
 /**
- * Starts an upload: a PENDING row whose storage key the API makes (`stores/<store>/uploads/<id>.<ext>`), and where
- * the client sends the bytes. The store is asked first, so an unreachable one leaves no row behind.
+ * Starts an upload: a PENDING row whose storage key the API makes (`stores/<store>/uploads/<id>.<ext>`, or
+ * `private/<complaint>/...` with `complaintId`), and where the client sends the bytes. The media store is asked first,
+ * so an unreachable one leaves no row behind.
  */
 export async function createUpload(
   storeId: string,
   input: CreateUploadInput,
   ctx: RequestContext,
+  complaintId?: string,
 ): Promise<{ uploadId: string; upload: UploadTarget }> {
   const id = randomUUID();
-  const key = `stores/${storeId}/uploads/${id}.${MEDIA_UPLOAD.types[input.contentType]}`;
+  const folder = complaintId ? `private/${complaintId}` : `stores/${storeId}`;
+  const key = `${folder}/uploads/${id}.${MEDIA_UPLOAD.types[input.contentType]}`;
   const upload = await mediaStore().createUpload(
     key,
     input.contentType,
     input.byteSize,
-    id,
-    storeId,
+    complaintId
+      ? `/api/complaints/${complaintId}/photo-uploads/${id}/file`
+      : `/api/stores/${storeId}/media/uploads/${id}/file`,
   );
   await supabaseAdmin
     .from('media_uploads')
@@ -63,6 +74,7 @@ export async function createUpload(
       id,
       store_id: storeId,
       created_by: ctx.actor.id,
+      visibility: complaintId ? 'PRIVATE' : 'PUBLIC',
       original_key: key,
       content_type: input.contentType,
       byte_size: input.byteSize,
@@ -76,14 +88,14 @@ export async function createUpload(
  * the way that type does, into a PENDING upload. Anything else is refused and nothing is written.
  */
 export async function putLocalFile(
-  storeId: string,
+  owner: UploadOwner,
   uploadId: string,
   bytes: Buffer,
   contentType: string | undefined,
 ): Promise<void> {
   const store = mediaStore();
   if (store.kind !== 'local') throw notFound('Not found.');
-  const row = await findUpload(storeId, uploadId);
+  const row = await getUpload(owner, uploadId);
   if (row.status !== 'PENDING') throw uploadInvalid('This upload is already finished.', 'state');
   if (contentType?.split(';')[0]?.trim().toLowerCase() !== row.content_type)
     throw uploadInvalid(`Send the photo as ${row.content_type}, as declared.`, 'type');
@@ -107,11 +119,11 @@ export async function putLocalFile(
  * declared size and they start the way the declared type does. A second call changes nothing and emits nothing. Answers the upload as it now stands.
  */
 export async function completeUpload(
-  storeId: string,
+  owner: UploadOwner,
   uploadId: string,
   ctx: RequestContext,
 ): Promise<MediaUploadRow> {
-  const row = await findUpload(storeId, uploadId);
+  const row = await getUpload(owner, uploadId);
   if (row.status === 'PENDING') {
     const store = mediaStore();
     const size = await store.size(row.original_key);
@@ -138,7 +150,7 @@ export async function completeUpload(
   try {
     await supabaseAdmin
       .rpc('complete_media_upload', {
-        p_store_id: storeId,
+        p_store_id: row.store_id,
         p_upload_id: row.id,
         p_actor: ctx.actor,
         p_request_id: ctx.requestId,
@@ -149,10 +161,8 @@ export async function completeUpload(
     throw err;
   }
   // Read again either way: a request racing this one may have completed the upload after the read above.
-  return findUpload(storeId, row.id);
+  return getUpload(owner, row.id);
 }
-
-export const getUpload = findUpload;
 
 /** One variant the pipeline wrote: its key and its real size. */
 export type MediaVariant = { width: number; height: number; key: string };
@@ -205,6 +215,7 @@ export async function processedVariants(
     .select('status, variants')
     .eq('id', uploadId)
     .eq('store_id', storeId)
+    .eq('visibility', 'PUBLIC')
     .maybeSingle()
     .throwOnError();
   if (data?.status !== 'PROCESSED' || !Array.isArray(data.variants) || data.variants.length === 0)
@@ -241,7 +252,7 @@ export async function sweepCandidates(
   return data;
 }
 
-/** Whether a menu item or an order line shows one of the upload's variants (media_upload_shown). */
+/** Whether a menu item, an order line, a store or a complaint shows the upload (media_upload_shown). */
 export async function uploadShown(uploadId: string): Promise<boolean> {
   const { data } = await supabaseAdmin
     .rpc('media_upload_shown', { p_upload_id: uploadId })
