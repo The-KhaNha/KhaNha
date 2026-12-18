@@ -36,6 +36,12 @@ export function trimBlank(value: string): string {
   return chars.slice(start, end).join('');
 }
 
+/** An optional text as the API keeps it: trimmed like trimBlank, and empty when nothing in it draws (its optionalField). */
+export function optionalText(value: string): string {
+  const trimmed = trimBlank(value);
+  return trimmed.replace(DRAWS_NOTHING, '').length > 0 ? trimmed : '';
+}
+
 export function validateName(value: string): string | undefined {
   const trimmed = trimBlank(value);
   const visible = trimmed.replace(DRAWS_NOTHING, '').length;

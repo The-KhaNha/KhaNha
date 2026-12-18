@@ -216,6 +216,9 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
         setWaiting({ id: uploadId, deadline: Date.now() + PROCESS_WAIT_MS });
       } catch (err) {
         if (signal.aborted) return;
+        // Replay the completion only when its outcome is unknown; a refusal (too old, a photo already there) is final.
+        if (err instanceof ApiError && !err.isUnreachable && err.status < 500)
+          attached.current = null;
         setState({ status: 'failed', preview, uploadId: null, error: message(err) });
       }
     },

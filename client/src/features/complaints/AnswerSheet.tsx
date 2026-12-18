@@ -4,7 +4,7 @@ import { Select } from '../../components/Select';
 import { Sheet } from '../../components/Sheet';
 import { Textarea } from '../../components/Input';
 import { errorText } from '../../lib/errorText';
-import { trimBlank } from '../auth/validation';
+import { optionalText } from '../auth/validation';
 import { useT } from '../../lib/i18n';
 import type { Decision } from '../../services/complaints';
 import { DECISIONS, NOTE_MAX, validateNote } from './complaintRules';
@@ -40,7 +40,7 @@ export function AnswerSheet({
     setError(null);
     try {
       // Trimmed as the API trims, so the saved answer can be compared with what was sent.
-      await onAnswer(decision, trimBlank(note));
+      await onAnswer(decision, optionalText(note));
       onClose();
     } catch (err) {
       setError(errorText(err));

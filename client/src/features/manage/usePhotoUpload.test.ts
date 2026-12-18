@@ -280,6 +280,22 @@ describe('usePhotoUpload for a complaint', () => {
     );
   });
 
+  it('a completion the API refused is not replayed: Try again sends the photo afresh', async () => {
+    complaints.startComplaintPhoto.mockResolvedValue({
+      uploadId: 'u9',
+      upload: { method: 'PUT', url: '/api/complaints/c1/photo-uploads/u9/file' },
+    });
+    complaints.completeComplaintPhoto
+      .mockRejectedValueOnce(new ApiError(400, 'UPLOAD_INVALID', 'Too old'))
+      .mockResolvedValue({ id: 'c1' });
+    const { result } = renderHook(() => usePhotoUpload('', 'c1'));
+    await act(() => result.current.upload(file()));
+    expect(result.current.status).toBe('failed');
+    await act(async () => result.current.retry());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(complaints.startComplaintPhoto).toHaveBeenCalledTimes(2);
+  });
+
   it('choosing another file after a failed completion starts a new upload', async () => {
     complaints.startComplaintPhoto.mockResolvedValue({
       uploadId: 'u9',

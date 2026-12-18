@@ -137,14 +137,73 @@ describe('HandledComplaints', () => {
       target: { value: 'My reply' },
     });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send answer' })));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts.map((a) => a.textContent).join(' ')).toContain(
       'This complaint was already answered.',
     );
     expect(reload).toHaveBeenCalled();
   });
 
+  it('says so above the list too, so it stays when the answered complaint leaves the open list', async () => {
+    answer.mockResolvedValue(
+      handled({ status: 'RESOLVED', resolution: 'PUT_RIGHT', resolutionNote: 'First reply' }),
+    );
+    const view = show([handled()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send answer' })));
+    await screen.findAllByRole('alert');
+    view.rerender(
+      <HandledComplaints
+        read={{ data: [], isLoading: false, error: null, reload, updatedAt: NOW }}
+        view="open"
+        onView={onView}
+        refund
+        answer={answer}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This complaint was already answered. The answer that stands is under Answered.',
+    );
+  });
+
+  it('a refund hand-over an admin resolved since still counts as saved', async () => {
+    answer.mockResolvedValue(
+      handled({
+        status: 'RESOLVED',
+        resolution: 'PUT_RIGHT',
+        escalationReason: 'REFUND_ASKED',
+        storeNote: 'Refund',
+      }),
+    );
+    show([handled()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: /Put it right/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Ask an admin for a refund' }));
+    fireEvent.change(screen.getByLabelText('Note for the admin'), { target: { value: 'Refund' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send answer' })));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a note of nothing visible is sent as none, as the API keeps it', async () => {
+    answer.mockResolvedValue(
+      handled({ status: 'RESOLVED', resolution: 'PUT_RIGHT', resolutionNote: null }),
+    );
+    show([handled()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    fireEvent.change(screen.getByLabelText('Note for the customer'), {
+      target: { value: '\uFE0F' },
+    });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send answer' })));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(answer).toHaveBeenCalledWith(expect.anything(), 'PUT_RIGHT', '');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('a refund hand-over is saved when the complaint comes back ESCALATED with the note', async () => {
-    answer.mockResolvedValue(handled({ status: 'ESCALATED', storeNote: 'Refund' }));
+    answer.mockResolvedValue(
+      handled({ status: 'ESCALATED', escalationReason: 'REFUND_ASKED', storeNote: 'Refund' }),
+    );
     show([handled()]);
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     fireEvent.click(screen.getByRole('button', { name: /Put it right/ }));

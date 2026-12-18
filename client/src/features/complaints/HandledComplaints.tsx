@@ -157,14 +157,18 @@ export function HandledComplaints({
   const { data, isLoading, error, reload } = read;
   // A complaint's age is measured to the live clock (a minute is finer than the hours it shows).
   const now = useNow(60_000).getTime();
+  // Held here, not in the card: a complaint someone else answered leaves the open list, and its sheet with it.
+  const [conflict, setConflict] = useState(false);
   const onAnswer = async (complaint: HandledComplaint, decision: Decision, note: string) => {
     const saved = await answer(complaint, decision, note);
     reload();
-    // The API keeps the FIRST answer: a second reviewer, or a retry with another note, gets it back unchanged.
+    // The API keeps the FIRST answer: a second reviewer, or a retry with another note, gets it back unchanged. A
+    // hand-over is read by its reason, not its status: an admin may have resolved it since.
     const same =
       decision === 'REFUND_ASKED'
-        ? saved.status === 'ESCALATED' && (saved.storeNote ?? '') === note
+        ? saved.escalationReason === 'REFUND_ASKED' && (saved.storeNote ?? '') === note
         : saved.resolution === decision && (saved.resolutionNote ?? '') === note;
+    setConflict(!same);
     if (!same)
       throw new ApiError(409, 'ALREADY_ANSWERED', tr('This complaint was already answered.'));
   };
@@ -182,6 +186,12 @@ export function HandledComplaints({
           </Button>
         ))}
       </div>
+      {conflict && (
+        <p role="alert" className="text-sm font-semibold text-brand-700">
+          {t('This complaint was already answered.')}{' '}
+          {t('The answer that stands is under Answered.')}
+        </p>
+      )}
       {isLoading ? (
         <div className="space-y-3" aria-busy aria-label={t('Loading complaints')}>
           <Skeleton className="h-40 w-full" />
