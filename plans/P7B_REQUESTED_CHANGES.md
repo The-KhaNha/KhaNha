@@ -428,8 +428,10 @@ admin decides the escalations on the admin page. See `docs/COMPONENTS.md` and `d
   RLS on with no policy; the audit trigger. `save_order_window(…)` writes a window and its items and rewrites its
   future runs that have no orders; `fill_order_window_runs(p_now)` keeps `order_window_horizon_weeks` of runs,
   daily from pg_cron, working each run's four times out in the store's timezone; `change_order_window_run(…)`
-  moves or skips one run. An item may belong to one live window per store (a unique index), so "which run is this
-  item's" has one answer. The `order_windows` flag; the setting.
+  moves or skips one run. **An item may be in several live windows at once** (the user, 18 December 2026: ramen on
+  Friday and on Saturday as two pre-orders), so nothing makes it unique; "which run is this item's" then has more
+  than one answer, and the customer picks the pickup when adding it (PR 12, group G5). The `order_windows` flag; the
+  setting.
 - Server: `GET/POST/PATCH/DELETE /api/stores/:storeId/order-windows[/:id]` and
   `PATCH …/order-windows/:id/runs/:runId` (`preorders.manage`); zod with the table's bounds; an item whose option
   group is required needs its fixed choice when options are off (`MODIFIER_CHOICE_REQUIRED`, 400).
@@ -523,7 +525,9 @@ The main agent builds it (it drives checkout), after P5's PR 12 has rewritten `C
 
 - Menu: a pre-order item's chip ("Pre-order · Fri 19:30") and line ("Order by Fri 17:00 · pickup 19:30–20:30",
   or "Orders open Tue 09:00"), through `TimeText`; the option picker and the note field follow the window's and
-  the store's switches; the item sheet says what is fixed.
+  the store's switches; the item sheet says what is fixed. An item in more than one open pre-order (the user, 18
+  December 2026) shows the soonest pickup on its chip, and its sheet asks which pickup before it is added; the
+  public menu's additive `preorder` field is then a list of runs, not one.
 - Cart (`cartRules.ts`, `cartStore.ts`): a cart is ASAP or one run. Adding an item that does not fit explains it
   and offers to place the current cart first or to clear it (`ReplaceCartSheet`, extended); nothing moves
   silently. A persisted cart whose run has closed says so.
