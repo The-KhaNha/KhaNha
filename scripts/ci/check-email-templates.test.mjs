@@ -42,6 +42,19 @@ test('each template config.toml names exists, and carries its link or code', () 
   }
 });
 
+// A notice that says "reset your password here" must open a page that can: a link to a route the app does not have
+// lands on Not found, at the moment someone fears their account is taken.
+test('every page an email links to is a route of the app', () => {
+  const app = readFileSync(join(server, '../client/src/App.tsx'), 'utf8');
+  const routes = new Set([...app.matchAll(/<Route\s+path="([^"]+)"/g)].map(([, path]) => path));
+  for (const path of Object.values(templates(config))) {
+    const html = readFileSync(join(server, path), 'utf8');
+    for (const [, page] of html.matchAll(/\{\{ \.SiteURL \}\}(\/[\w/-]*)/g)) {
+      assert.ok(routes.has(page), `${path} links to ${page}, which App.tsx has no route for`);
+    }
+  }
+});
+
 test('a commented-out section is not read as configured', () => {
   const found = templates('# [auth.email.template.recovery]\n# content_path = "./x.html"\n');
   assert.deepEqual(found, {});
