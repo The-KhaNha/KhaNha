@@ -33,3 +33,8 @@ output "name_servers" {
   description = "Set these at the registrar of khanha.in, then set domain_live."
   value       = module.cdn.name_servers
 }
+
+output "smtp_host" {
+  description = "Supabase Auth's SMTP host, for both Supabase projects (docs/DEPLOYMENT.md \"Email\")."
+  value       = module.email.smtp_host
+}

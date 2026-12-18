@@ -431,6 +431,7 @@ Run by the user, once.
    `redirectTo`, so every link Supabase emails (confirmation, password reset) goes to the Site URL.
 8. Recommended in the dashboard (Authentication → Sessions): set the same idle-session limit as local
    (see [Hosted session timeout](#hosted-session-timeout) below).
+9. Required before anyone can reset a password: the project's mailer and templates ([Email](#email)).
 
 ```mermaid
 sequenceDiagram
@@ -644,6 +645,40 @@ stops working on its next use, and refuses a signed-out or revoked sign-in whose
 `session_activity` migration on the project; until it is pushed the check fails open and logs `error` "Session idle
 check failed". `jwt_expiry` (the 1 h access token lifetime) is a project setting whose default already matches
 `config.toml`'s `3600`.
+
+## Email
+
+Supabase Auth sends the account emails: a password reset, the code that verifies an email, an email change, and
+notices after a password, email or sign-in method changes (P15). The texts are
+`server/supabase/templates/*.html`, named in `config.toml`'s `[auth.email.template.*]` and
+`[auth.email.notification.*]`; `scripts/ci/check-email-templates.test.mjs` checks each exists and carries its link
+or code.
+
+- **Local:** nothing leaves the machine. The stack keeps every email in its own inbox, `http://127.0.0.1:54324`
+  (`supabase status` prints it). A changed template takes effect at the stack's next start.
+- **Hosted (staging and production):** the mail goes out through **Amazon SES** from `khanha.in`. Supabase's own
+  sender allows a few emails an hour and is never used for real people.
+
+Once, by the user (production's identity serves both projects, since staging's hosts are under the same domain):
+
+1. Approve the **apply-production** run that creates `modules/email` (`infra/README.md`): the SES identity for
+   `khanha.in`, its three DKIM records, the `mail.khanha.in` MAIL FROM records and DMARC, all in the Route 53 zone.
+   SES → Identities shows `khanha.in` as **Verified** within the hour.
+2. SES → Account dashboard → **Request production access** (a new account can send only to addresses verified one by
+   one). Transactional, account emails only, a few hundred a month. AWS answers within a day.
+3. SES → SMTP settings → **Create SMTP credentials**: an IAM user whose password is shown once. It goes straight
+   into the dashboards below and nowhere else; it is never committed and is not in Terraform's state.
+4. In **each** Supabase project → Authentication → Emails → SMTP Settings: enable custom SMTP, host
+   `terraform output smtp_host` (`email-smtp.ap-south-1.amazonaws.com`), port 587, the user and password from step 3,
+   sender `no-reply@khanha.in`, sender name `Food Pickup` (staging: `Food Pickup (staging)`).
+5. In each project → Authentication → Emails → Templates: for Reset password, Magic link and Change email address,
+   paste the subject and the body from `config.toml` and its file; under Security notifications, turn on Password
+   changed, Email address changed and Identity linked with theirs. A template changed later is pasted again.
+6. Check: "Forgot password?" on the site (P15 PR 02) delivers to an inbox, not to spam, and the mail's headers say
+   `dkim=pass`, `spf=pass` and `dmarc=pass`.
+
+DMARC starts at `p=none` (`modules/email`): once SES is known to be the domain's only sender, move it to
+`p=quarantine`.
 
 ## Containers
 

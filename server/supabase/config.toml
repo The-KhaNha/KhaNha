@@ -235,26 +235,40 @@ otp_length = 6
 # Number of seconds before the email OTP expires (defaults to 1 hour).
 otp_expiry = 3600
 
-# Use a production-ready SMTP server
-# [auth.email.smtp]
-# enabled = true
-# host = "smtp.sendgrid.net"
-# port = 587
-# user = "apikey"
-# pass = "env(SENDGRID_API_KEY)"
-# admin_email = "admin@email.com"
-# sender_name = "Admin"
+# No [auth.email.smtp] here: local mail stays in the stack's own inbox (port 54324). The hosted projects send through
+# Amazon SES, set in their dashboards (docs/DEPLOYMENT.md "Email"), with these same templates pasted in.
+# scripts/ci/check-email-templates.test.mjs checks each one exists and carries its link or code.
 
-# Uncomment to customize email template
-# [auth.email.template.invite]
-# subject = "You have been invited"
-# content_path = "./supabase/templates/invite.html"
+# Forgot password (P15 PR 02).
+[auth.email.template.recovery]
+subject = "Reset your Food Pickup password"
+content_path = "./supabase/templates/recovery.html"
 
-# Uncomment to customize notification email template
-# [auth.email.notification.password_changed]
-# enabled = true
-# subject = "Your password has been changed"
-# content_path = "./supabase/templates/password_changed_notification.html"
+# The code that verifies an email (P15 PR 03): signInWithOtp for an existing account sends this one.
+[auth.email.template.magic_link]
+subject = "Your Food Pickup code"
+content_path = "./supabase/templates/magic_link.html"
+
+# Changing the email (P15 PR 04): with double_confirm_changes, both addresses get it.
+[auth.email.template.email_change]
+subject = "Confirm your new Food Pickup email"
+content_path = "./supabase/templates/email_change.html"
+
+# Notices to the account's own address after a change, so a takeover does not go unseen.
+[auth.email.notification.password_changed]
+enabled = true
+subject = "Your Food Pickup password was changed"
+content_path = "./supabase/templates/password_changed_notification.html"
+
+[auth.email.notification.email_changed]
+enabled = true
+subject = "Your Food Pickup email was changed"
+content_path = "./supabase/templates/email_changed_notification.html"
+
+[auth.email.notification.identity_linked]
+enabled = true
+subject = "A new sign-in was added to your Food Pickup account"
+content_path = "./supabase/templates/identity_linked_notification.html"
 
 [auth.sms]
 # The SMS provider, sign-in included (off: the app signs in by email only).
