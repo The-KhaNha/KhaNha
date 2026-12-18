@@ -20,6 +20,8 @@ const admin = vi.hoisted(() => ({
   assignStagingTeam: vi.fn(),
 }));
 vi.mock('../services/admin', () => admin);
+const complaints = vi.hoisted(() => ({ fetchEscalated: vi.fn().mockResolvedValue([]) }));
+vi.mock('../services/complaints', () => complaints);
 // The real step talks to Supabase Auth (SecondFactor.test.tsx); here it only has to appear and report back.
 vi.mock('../features/admin/SecondFactor', () => ({
   SecondFactor: ({ onVerified }: { onVerified: () => void }) => (
@@ -78,6 +80,16 @@ describe('AdminPage', () => {
     expect(await screen.findByRole('heading', { name: 'Site settings' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Restaurants' })).toBeInTheDocument();
     expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders the escalated complaints above the rest, read as open ones', async () => {
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    render(<AdminPage />);
+    expect(
+      await screen.findByRole('heading', { name: 'Escalated complaints' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('No open complaints.')).toBeInTheDocument();
+    expect(complaints.fetchEscalated).toHaveBeenCalledWith('open');
   });
 
   it('renders the Restaurants section above Site settings', async () => {

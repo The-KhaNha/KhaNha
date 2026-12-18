@@ -29,6 +29,7 @@ import { NotFoundPage } from './NotFound';
 import { ManageHoursPage } from './ManageHours';
 import { ManageMenuTab } from './ManageMenu';
 import { ManageProfileTab } from './ManageProfile';
+import { ManageComplaintsTab } from './ManageComplaints';
 import { ManageStockTab } from './ManageStock';
 
 const ComingNext = () => {
@@ -121,7 +122,9 @@ export function ManageStorePage() {
 
   const allowed = (path: string) =>
     (!view.isTemplate || TEMPLATE_TABS.includes(path)) &&
-    ((path !== 'settings' && path !== 'team') || canEditSettings(user, view)) &&
+    // `complaints.decide` is the same two roles as `settings.edit`.
+    ((path !== 'settings' && path !== 'team' && path !== 'complaints') ||
+      canEditSettings(user, view)) &&
     ((path !== 'stock' && path !== 'profile') || canEditMenu(user, view));
   const tabs = MANAGE_TABS.filter((tab) => allowed(tab.path));
   const elements: Record<string, ReactNode> = {
@@ -131,6 +134,7 @@ export function ManageStorePage() {
     hours: <ManageHoursPage store={view} onChanged={refresh} />,
     settings: <ManageSettingsTab storeId={view.id} />,
     team: <ManageTeamTab store={view} user={user} />,
+    complaints: <ManageComplaintsTab store={view} />,
   };
 
   return (

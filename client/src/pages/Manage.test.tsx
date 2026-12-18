@@ -110,6 +110,7 @@ vi.mock('../features/stores/useStores', () => ({
   }),
 }));
 // The hours tab loads its week through the services; it is tested in ManageHours.test.tsx.
+vi.mock('./ManageComplaints', () => ({ ManageComplaintsTab: () => <p>complaints tab</p> }));
 vi.mock('../services/stores', () => ({ fetchStoreHours: () => new Promise(() => {}) }));
 const publishStore = vi.hoisted(() => vi.fn());
 vi.mock('../services/manageStores', async (actual) => ({
@@ -399,6 +400,22 @@ describe('/staff/:storeSlug/manage shell', () => {
     renderAt('/staff/d/manage/profile');
     expect(screen.getByRole('heading', { name: 'Store d' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Go live' })).toBeNull();
+  });
+
+  it('an owner and a manager get the Complaints tab (complaints.decide); a template does not', () => {
+    state.user = owner();
+    state.brands = [{ ...brand, template: null, stores: [managedStore('d')] }];
+    manage('d');
+    const { unmount } = renderAt('/staff/d/manage/complaints');
+    expect(screen.getByRole('link', { name: 'Complaints' })).toBeInTheDocument();
+    expect(screen.getByText('complaints tab')).toBeInTheDocument();
+    unmount();
+    state.brands = [];
+    state.user = user({
+      memberships: [{ storeId: 'd', storeSlug: 'd', storeName: 'D', role: 'MANAGER' }],
+    });
+    renderAt('/staff/d/manage/complaints');
+    expect(screen.getByRole('link', { name: 'Complaints' })).toBeInTheDocument();
   });
 
   it("a publish drops this browser's saved public copy of the store, so it never shows the old one", async () => {

@@ -386,50 +386,16 @@ screens are PR 08. See `docs/API.md` "Complaints", `docs/SCHEMA.md` and `docs/JO
 
 ### PR 07b — Private media, and a photo on a complaint (P7-B.7)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#306](https://github.com/The-KhaNha/KhaNha/pull/306), 18 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (`media_uploads`, `complaints`); reuse-scout, expected EXTEND (the
-media port, `media.service.ts`, the image pipeline). Skills: `agent-skills:security-and-hardening`. It takes a
-file from a customer and changes the bucket's policy in Terraform, so the main agent builds it, the user merges
-it, and the user's `infra.yml` run applies it. A `claude-security` scan of its diff.
-
-Today every stored photo is public: CloudFront may read the whole bucket under `/media/*`, uploads belong to a
-store and only a manager makes one. A complaint's photo is a customer's, and only the people who may read the
-complaint may see it.
-
-- Migration `<ts>_private_media.sql`: `media_uploads.visibility` (`PUBLIC` by default, or `PRIVATE`);
-  `complaints.photo_upload_id`; `attach_complaint_photo(…)`, which takes the caller's own `UPLOADED` private
-  upload, once, while the complaint is open.
-- Storage: private keys live under `private/` (`MEDIA_KEY` gains the prefix; the API still makes every key).
-  `publicPath()` refuses a private key, and the local store's static route does not serve the prefix.
-- Terraform (`modules/cdn`): the bucket policy lets CloudFront read `stores/*` instead of `/*`, and the edge
-  function answers 404 for `/media/private/`. The host's role already reads and writes the whole bucket.
-- The image pipeline turns a private original into one resized WebP with its metadata removed (a phone's photo
-  carries where it was taken), stored private too.
-- Server: `POST /api/complaints/:id/photo-uploads` and its `complete` (`requireAuth`, who wrote the complaint: an order can
-  have one with its store and one with the officer; `uploadLimiter`, the existing type and size bounds); `GET /api/complaints/:id/photo` streams the bytes
-  (`private, no-store`) to the complainant, to a holder of `complaints.decide` at the complaint's store, and to an
-  admin. Anyone else gets 404. The media sweep removes a private upload never attached, and a photo 90 days after
-  its complaint closes.
-
-Tests: a private key is refused by `publicPath()` and by the local static route; the photo route for the
-complainant, the store's manager, a STAFF member (404), another store's manager (404), another customer (404),
-signed out (401); an upload attached twice, or to someone else's complaint, is refused; the stored variant has no
-EXIF block; the sweep; `csp-sources.test.mjs` and `e2e/hosts.spec.ts` find no new host. A `terraform validate`
-and a plan against no state for `modules/cdn`.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PERMISSIONS.md`, `docs/BACKEND_STRUCTURE.md`,
-`docs/DEPLOYMENT.md`, `infra/README.md`, [ADR-006](../docs/adr/006-media-s3-cloudfront.md) (amended: a private
-prefix). Intent: `--server minor`.
-
-**Done when**, on staging after the apply, `https://<host>/media/private/<a real key>` is 404 and the same photo
-opens through the API for its complainant.
+A complaint's photo is private: uploads under `private/`, one WebP without metadata, read only through
+`GET /api/complaints/:id/photo` by the people who may read the complaint; CloudFront reads `stores/*` only and answers 404
+for `/media/private/`. Applied to staging and checked on 18 December 2026; production's `infra.yml` run comes before
+the release that carries it. See `docs/API.md` "Complaints", `docs/DEPLOYMENT.md` "Private photos" and ADR-006.
 
 ### PR 08 — Client: report a problem, a store's complaints, the escalations (P7-B.7)
 
 - [ ] Merged
-
-**First:** staging's infrastructure change from PR 07b is applied and checked (`docs/DEPLOYMENT.md` "Private photos").
 
 An implementer builds it. `services/complaints.ts`; "Report a problem" on the order page (a `Sheet`: what
 happened, the text, an optional photo through `usePhotoUpload`, extended for the private route, and the

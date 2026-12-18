@@ -361,3 +361,65 @@ test('the owner opens a branch, gives it an address and publishes it', async ({ 
   await goLive.getByRole('button', { name: 'Publish' }).click();
   await expect(page.getByText('Customers can find it and order.')).toBeVisible();
 });
+
+test('a manager sees a complaint with its photo, declines it with a reason, and the list empties', async ({
+  page,
+}) => {
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', {
+    memberships: [
+      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
+    ],
+  });
+  const complaint = {
+    id: 'c1',
+    order: { id: 'o1', orderNumber: 12, pickupToken: '482', storeName: store.name },
+    kind: 'WRONG_ITEM',
+    body: 'I got a tea, not a coffee',
+    status: 'OPEN',
+    resolution: null,
+    resolutionNote: null,
+    photo: 'READY',
+    createdAt: new Date(Date.now() - 6 * 3600_000).toISOString(),
+    resolvedAt: null,
+    customerName: 'Asha',
+    escalationReason: null,
+    storeNote: null,
+  };
+  let answered: Record<string, unknown> | null = null;
+  let photoAuth: string | undefined;
+  await page.route('**/api/stores/s1/complaints?status=open', (route) =>
+    route.fulfill({ json: { complaints: answered ? [] : [complaint] } }),
+  );
+  await page.route('**/api/stores/s1/complaints/c1/decide', (route) => {
+    answered = route.request().postDataJSON();
+    return route.fulfill({
+      json: { complaint: { ...complaint, status: 'RESOLVED', resolution: 'DECLINED' } },
+    });
+  });
+  await page.route('**/api/complaints/c1/photo', (route) => {
+    photoAuth = route.request().headers().authorization;
+    return route.fulfill({ contentType: 'image/jpeg', path: SEED_PHOTO });
+  });
+
+  await page.goto('/staff/cafe/manage/complaints');
+  await expect(page.getByText('I got a tea, not a coffee')).toBeVisible();
+  await expect(page.getByText('6 of 48 hours used')).toBeVisible();
+  // The picture is a blob fetched with the session's token, never a URL the page could share.
+  await expect(page.getByRole('img', { name: 'Photo of the problem' })).toHaveAttribute(
+    'src',
+    /^blob:/,
+  );
+  expect(photoAuth).toMatch(/^Bearer /);
+  await noHorizontalOverflow(page);
+
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('button', { name: 'Put it right' }).click();
+  await page.getByRole('option', { name: 'Decline' }).click();
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByText('Tell the customer why.')).toBeVisible();
+  await page.getByLabel('Note for the customer').fill('Checked at the counter');
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByText('No open complaints.')).toBeVisible();
+  expect(answered).toEqual({ decision: 'DECLINED', note: 'Checked at the counter' });
+});

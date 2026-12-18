@@ -25,6 +25,7 @@ import { PickupCard } from '../features/orders/PickupCard';
 import { pickupHeadline } from '../features/orders/pickupRules';
 import { PushAsk } from '../features/notifications/PushAsk';
 import { asksForPushOnOrder } from '../features/notifications/notificationRules';
+import { ReportProblem } from '../features/complaints/ReportProblem';
 import { useOrder } from '../features/orders/useOrder';
 import { APP_TITLE } from '../config/app';
 import { buzz } from '../lib/buzz';
@@ -183,6 +184,8 @@ export function OrderPage() {
           </div>
         )}
       </Card>
+
+      {order.status === 'COLLECTED' && <ReportProblem order={order} />}
 
       <p className="wrap-anywhere pb-2 text-center text-caption text-muted">
         Placed <TimeText iso={order.createdAt} withDay /> · Picking up as{' '}
