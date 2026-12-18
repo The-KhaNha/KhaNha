@@ -293,6 +293,34 @@ sequenceDiagram
   end
 ```
 
+### 3.3b Forgot password
+
+A code, not a link (P15 PR 02): it works when the email is read on another device, and a mail scanner opening links
+cannot spend it. Supabase Auth makes, sends, expires and checks the code; the API is not involved.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as Customer or staff
+  participant Page as ForgotPassword.tsx
+  participant Auth as Supabase Auth
+  U->>Page: email (handed over from Login)
+  Page->>Auth: resetPasswordForEmail(email)
+  Auth-->>U: the recovery email with a 6-digit code (sent or not, the page says the same)
+  U->>Page: code + new password
+  Page->>Auth: verifyOtp(email, code, type recovery)
+  alt wrong or expired code
+    Auth-->>Page: otp_expired, shown on the code field
+  else code accepted
+    Page->>Auth: updateUser(password), which ends every other session
+    alt password refused (same as before, weak, an authenticator needed)
+      Page->>Auth: signOut(local), dropping the code's session
+    else password set
+      Page->>Page: authStore.login(email, password), see 3.3, then ?next
+    end
+  end
+```
+
 ### 3.4 An authenticated API call
 
 Every call to a protected route follows this path, on the client and then on the server.

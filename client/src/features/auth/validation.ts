@@ -90,6 +90,13 @@ export function validateNote(value: string): string | undefined {
   return undefined;
 }
 
+/** An emailed code: digits only. Its length is Supabase Auth's setting, so the server judges that. */
+export function validateCode(value: string): string | undefined {
+  if (!value.trim()) return 'Please enter the code from the email.';
+  if (!/^\d+$/.test(value.trim())) return 'The code is digits only.';
+  return undefined;
+}
+
 type FieldErrors<K extends string> = Partial<Record<K, string>>;
 
 /**
