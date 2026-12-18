@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { User } from '../types/api';
 
 vi.mock('../lib/supabase', () => ({
   getSupabase: () => new Promise(() => {}),
@@ -49,7 +50,7 @@ const customer = {
   createdAt: '2026-12-18T00:00:00Z',
   memberships: [],
   ownedBrands: [],
-};
+} satisfies User;
 
 async function sendCodeTo(email: string) {
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } });
@@ -121,5 +122,33 @@ describe('forgot password', () => {
     await waitFor(() => expect(screen.getByText('at /checkout')).toBeInTheDocument());
     expect(resetPassword).toHaveBeenCalledWith('ravi@example.com', '123456', 'newpass1');
     expect(signIn).toHaveBeenCalledWith('ravi@example.com', 'newpass1');
+  });
+
+  // The code is spent by then: sending it again could only fail, while the password it set waits unused.
+  it('a sign-in that fails after the password is set is retried alone', async () => {
+    resetPassword.mockResolvedValue(undefined);
+    signIn
+      .mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', "We couldn't reach the server."))
+      .mockResolvedValue({ access_token: 'token' });
+    fetchMe.mockResolvedValue({ user: customer });
+    at('/forgot-password?next=%2Fcheckout');
+    await sendCodeTo('ravi@example.com');
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newpass1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+    expect(
+      await screen.findByText(/Your new password is set, but signing in failed/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(screen.getByText('at /checkout')).toBeInTheDocument());
+    expect(resetPassword).toHaveBeenCalledTimes(1);
+    expect(signIn).toHaveBeenCalledTimes(2);
+  });
+
+  // The "your password was changed" email links here, and the device that reads it may still be signed in.
+  it('a signed-in person can still reset their password', () => {
+    useAuthStore.setState({ user: customer, token: 'token' });
+    at('/forgot-password');
+    expect(screen.getByText('Forgot your password?')).toBeInTheDocument();
   });
 });

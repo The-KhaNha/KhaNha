@@ -16,6 +16,11 @@ export function getSupabase(): Promise<SupabaseClient> {
   return client;
 }
 
+/** A fresh client that keeps its session in memory (supabaseClient.ts isolatedClient), loaded like getSupabase's. */
+export function isolatedSupabase(): Promise<SupabaseClient> {
+  return import('./supabaseClient').then((module) => module.isolatedClient());
+}
+
 // supabase-js's own storage key for the session: `sb-<project ref>-auth-token` (plus `-code-verifier` for PKCE).
 const SESSION_KEY = /^sb-.+-auth-token$/;
 

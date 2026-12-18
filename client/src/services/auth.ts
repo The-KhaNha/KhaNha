@@ -1,6 +1,6 @@
 import type { AuthError, Session } from '@supabase/supabase-js';
 import type { User } from '../types/api';
-import { clearStoredSession } from '../lib/supabase';
+import { clearStoredSession, isolatedSupabase } from '../lib/supabase';
 import { ApiError, loadSupabase, request } from './api';
 
 export interface RegisterInput {
@@ -60,17 +60,21 @@ export async function requestPasswordReset(email: string): Promise<void> {
 /**
  * Proves the inbox with the emailed code and sets the new password. Supabase Auth ends every other session of the
  * account when its password changes (checked against the local stack), so a reset also locks out whoever knew the old
- * one. The code's session is dropped again when the password cannot be set, so a failed reset never leaves this device
- * signed in without one; the caller then signs in with the new password.
+ * one. It runs on a client of its own whose session is in memory: the password is set on the account the code proved,
+ * whatever another tab signs in meanwhile, and the code's session never signs this device in. That session is ended
+ * either way; the caller then signs in with the new password.
  */
 export async function resetPassword(email: string, code: string, password: string): Promise<void> {
-  const supabase = await loadSupabase();
+  // Loads supabase-js, or fails as every sign-in does; the client of its own then comes from the loaded module.
+  await loadSupabase();
+  const supabase = await isolatedSupabase();
   const verified = await supabase.auth.verifyOtp({ email, token: code, type: 'recovery' });
   if (verified.error) throw describeAuthError(verified.error);
-  const updated = await supabase.auth.updateUser({ password });
-  if (updated.error) {
+  try {
+    const updated = await supabase.auth.updateUser({ password });
+    if (updated.error) throw describeAuthError(updated.error);
+  } finally {
     await supabase.auth.signOut({ scope: 'local' });
-    throw describeAuthError(updated.error);
   }
 }
 

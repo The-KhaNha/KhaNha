@@ -296,27 +296,34 @@ sequenceDiagram
 ### 3.3b Forgot password
 
 A code, not a link (P15 PR 02): it works when the email is read on another device, and a mail scanner opening links
-cannot spend it. Supabase Auth makes, sends, expires and checks the code; the API is not involved.
+cannot spend it. Supabase Auth makes, sends, expires and checks the code; the API is not involved. The code is used on
+a supabase-js client of its own whose session lives in memory (`isolatedSupabase`), so the password is set on the
+account the code proved even if another tab signs in meanwhile, and the code never signs this device in. The page is
+open to a signed-in person too: the "your password was changed" email links to it.
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor U as Customer or staff
   participant Page as ForgotPassword.tsx
+  participant Iso as Reset client (in memory)
   participant Auth as Supabase Auth
   U->>Page: email (handed over from Login)
   Page->>Auth: resetPasswordForEmail(email)
   Auth-->>U: the recovery email with a 6-digit code (sent or not, the page says the same)
   U->>Page: code + new password
-  Page->>Auth: verifyOtp(email, code, type recovery)
+  Page->>Iso: verifyOtp(email, code, type recovery)
+  Iso->>Auth: verify
   alt wrong or expired code
     Auth-->>Page: otp_expired, shown on the code field
   else code accepted
-    Page->>Auth: updateUser(password), which ends every other session
+    Iso->>Auth: updateUser(password), which ends every other session
+    Iso->>Auth: signOut(local): the code's session ends, set or refused
     alt password refused (same as before, weak, an authenticator needed)
-      Page->>Auth: signOut(local), dropping the code's session
+      Auth-->>Page: the reason, on the page
     else password set
       Page->>Page: authStore.login(email, password), see 3.3, then ?next
+      Note over Page: if that sign-in fails, "Sign in" retries it alone: the code is spent
     end
   end
 ```

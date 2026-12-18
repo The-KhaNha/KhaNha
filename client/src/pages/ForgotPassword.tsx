@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '../components/Button';
 import { IconButton } from '../components/IconButton';
 import { Input } from '../components/Input';
 import { AuthCard } from '../features/auth/AuthCard';
-import { selectUser, useAuthStore } from '../features/auth/authStore';
-import { homeHere, useAuthRedirect } from '../features/auth/useAuthRedirect';
+import { useAuthStore } from '../features/auth/authStore';
+import { useAuthRedirect } from '../features/auth/useAuthRedirect';
 import {
   errorOnBlur,
   errorOnChange,
@@ -22,10 +22,9 @@ const message = (err: unknown) => (err instanceof ApiError ? err.message : 'Some
 /**
  * Forgot password (P15 PR 02): the email, then the emailed code with a new password, on one page. A code rather than
  * a link, so it works when the mail is read on another device. Login hands over the typed email in router state,
- * never the URL.
+ * never the URL. Open to a signed-in person too: the "your password was changed" email links here.
  */
 export function ForgotPasswordPage() {
-  const user = useAuthStore(selectUser);
   const login = useAuthStore((s) => s.login);
   const redirectAfterAuth = useAuthRedirect();
   const location = useLocation();
@@ -39,9 +38,8 @@ export function ForgotPasswordPage() {
   const [errors, setErrors] = useState<{ email?: string; code?: string; password?: string }>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  // Signed in already (or just now, by the reset itself, before the redirect runs).
-  if (user && !submitting) return <Navigate to={homeHere(user)} replace />;
+  // The code is spent once the password is set: a sign-in that fails after it is retried alone.
+  const [passwordSet, setPasswordSet] = useState(false);
 
   async function sendCode(event?: FormEvent) {
     event?.preventDefault();
@@ -69,11 +67,18 @@ export function ForgotPasswordPage() {
     if (nextErrors.code || nextErrors.password) return;
     setSubmitting(true);
     setServerError(null);
+    let set = passwordSet;
     try {
-      await resetPassword(sentTo, code.trim(), password);
+      if (!set) {
+        await resetPassword(sentTo, code.trim(), password);
+        set = true;
+        setPasswordSet(true);
+      }
       redirectAfterAuth(await login(sentTo, password));
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'CODE_INVALID') setErrors({ code: err.message });
+      if (set) setServerError(`Your new password is set, but signing in failed. ${message(err)}`);
+      else if (err instanceof ApiError && err.code === 'CODE_INVALID')
+        setErrors({ code: err.message });
       else setServerError(message(err));
       setSubmitting(false);
     }
@@ -134,6 +139,7 @@ export function ForgotPasswordPage() {
           }}
           onBlur={() => setErrors(errorOnBlur('code', validateCode(code)))}
           error={errors.code}
+          disabled={passwordSet}
         />
         <div className="relative">
           <Input
@@ -148,6 +154,7 @@ export function ForgotPasswordPage() {
             }}
             onBlur={() => setErrors(errorOnBlur('password', validatePassword(password)))}
             error={errors.password}
+            disabled={passwordSet}
             className="[&_input]:pr-12"
           />
           <IconButton
@@ -164,13 +171,13 @@ export function ForgotPasswordPage() {
           />
         </div>
         <Button type="submit" size="lg" fullWidth loading={submitting} className="mt-2">
-          Set password and sign in
+          {passwordSet ? 'Sign in' : 'Set password and sign in'}
         </Button>
         <Button
           type="button"
           variant="ghost"
           fullWidth
-          disabled={submitting}
+          disabled={submitting || passwordSet}
           onClick={() => {
             setSentTo(null);
             setServerError(null);
