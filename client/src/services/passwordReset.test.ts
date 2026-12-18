@@ -60,6 +60,11 @@ describe('password reset (P15 PR 02)', () => {
   });
 
   // Left open after a refused password, the code's session would still be live on the server.
+  it('a sign-out that never answers does not hold the reset', async () => {
+    auth.signOut.mockReturnValue(new Promise(() => {}));
+    await expect(resetPassword('a@b.co', '123456', 'newpass1')).resolves.toBeUndefined();
+  });
+
   it('a password that cannot be set still ends the code session', async () => {
     auth.updateUser.mockResolvedValue(authError('same_password'));
     await expect(resetPassword('a@b.co', '123456', 'oldpass1')).rejects.toMatchObject({

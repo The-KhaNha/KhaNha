@@ -151,4 +151,16 @@ describe('forgot password', () => {
     at('/forgot-password');
     expect(screen.getByText('Forgot your password?')).toBeInTheDocument();
   });
+
+  // What was sent is what the reset uses: an edit meanwhile would make a later sign-in try other values.
+  it('locks the code and the password while the reset is on its way', async () => {
+    resetPassword.mockReturnValue(new Promise(() => {}));
+    at('/forgot-password');
+    await sendCodeTo('ravi@example.com');
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newpass1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+    await waitFor(() => expect(screen.getByLabelText('Code')).toBeDisabled());
+    expect(screen.getByLabelText('New password')).toBeDisabled();
+  });
 });

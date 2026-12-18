@@ -74,7 +74,8 @@ export async function resetPassword(email: string, code: string, password: strin
     const updated = await supabase.auth.updateUser({ password });
     if (updated.error) throw describeAuthError(updated.error);
   } finally {
-    await supabase.auth.signOut({ scope: 'local' });
+    // Not awaited: the outcome is already decided, and a /logout that never answers must not hold the page.
+    void supabase.auth.signOut({ scope: 'local' });
   }
 }
 

@@ -62,7 +62,11 @@ export function ForgotPasswordPage() {
   async function handleReset(event: FormEvent) {
     event.preventDefault();
     if (!sentTo) return;
-    const nextErrors = { code: validateCode(code), password: validatePassword(password) };
+    // Once the password is set the code is spent: a retry signs in, so only the password matters.
+    const nextErrors = {
+      code: passwordSet ? undefined : validateCode(code),
+      password: validatePassword(password),
+    };
     setErrors(nextErrors);
     if (nextErrors.code || nextErrors.password) return;
     setSubmitting(true);
@@ -139,7 +143,7 @@ export function ForgotPasswordPage() {
           }}
           onBlur={() => setErrors(errorOnBlur('code', validateCode(code)))}
           error={errors.code}
-          disabled={passwordSet}
+          disabled={submitting || passwordSet}
         />
         <div className="relative">
           <Input
@@ -154,7 +158,7 @@ export function ForgotPasswordPage() {
             }}
             onBlur={() => setErrors(errorOnBlur('password', validatePassword(password)))}
             error={errors.password}
-            disabled={passwordSet}
+            disabled={submitting || passwordSet}
             className="[&_input]:pr-12"
           />
           <IconButton
