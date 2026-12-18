@@ -249,7 +249,7 @@ carries the done mark and what it left for a later phase.
 | P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
 | P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)               |
 | P7    | The onboarding slice of P7.4 and admin MFA are built (#184); the rest is planned and starts after P5's PR 21 | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
-| P7-B  | Planned 15 December 2026, not started; built before the rest of P7, beside P5 and not after it               | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
+| P7-B  | PRs 01–08 merged; the rest grouped into six PRs (G1–G6) on 18 December 2026; G5–G6 wait for P5               | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
 | P8    | Every PR merged; five closing checks are open (the way back, an alarm, the proxy hops, the CSP, the bill)    | [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md)                   |
 | P14   | The staff section is in Hindi (#260, ADR-012); the customer app is not started                               | none yet                                                       |
 | P15   | Planned 18 December 2026, not started; before P9, its phone PRs after P7-B PR 19                             | [P15_ACCOUNT_VERIFICATION.md](P15_ACCOUNT_VERIFICATION.md)     |

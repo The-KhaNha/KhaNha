@@ -96,6 +96,24 @@ Read from `dev` on 15 December 2026 (`ab2aff9`), and from the P5 plan for what i
 
 ## Build order
 
+> **Grouped on 18 December 2026** (the user: the rest of P7-B in a few PRs, within the size limit of 70 files or
+> 5000 lines). PRs 01–08 are merged (03b aside). The rest ship as **six pull requests**, each carrying the parts the
+> table below names; every part keeps its own section, tick and "Done when", and the table after this one is now the
+> order of the parts. Branches `feat/p7b-g<N>-<slug>`, titles `P7-B PR G<N> — <title>`. One session builds them, one
+> at a time.
+>
+> | PR  | Parts                                                 | Waits for                                | Merge | Size (lines) |
+> | --- | ----------------------------------------------------- | ---------------------------------------- | ----- | ------------ |
+> | G1  | Pre-orders, the café's side: 09, 10                   | –                                        | agent | ~1650        |
+> | G2  | The store banner and announcements: 15, 16, 17, 18    | G1 (16 reads 09's runs)                  | agent | ~2750        |
+> | G3  | WhatsApp core: 19, 20, 21                             | Meta's approval to go live, not to merge | user  | ~2300        |
+> | G4  | WhatsApp in the chat: 22, 23, 24, 25                  | G3                                       | agent | ~3000        |
+> | G5  | Pre-orders, the customer's side: 11, 12, 13, 14       | G1, P5 PRs 09 and 12                     | user  | ~3250        |
+> | G6  | Cancelling a pre-order, and the cart handoff: 14b, 26 | G4, G5, P5 PRs 12 and 16                 | user  | ~1600        |
+>
+> 03b rides with the first group that opens after staging counts no profile without a phone (its own precondition).
+> G1–G4 need nothing from P5 and go first; G5 and G6 wait for P5's paid path, which is paused.
+
 "Built by" and "Merge" follow [How the team works P7-B](#how-the-team-works-p7-b). Sizes are files / lines, tests
 included.
 
@@ -395,25 +413,10 @@ the release that carries it. See `docs/API.md` "Complaints", `docs/DEPLOYMENT.md
 
 ### PR 08 — Client: report a problem, a store's complaints, the escalations (P7-B.7)
 
-- [ ] Merged
+- [x] Merged ([#308](https://github.com/The-KhaNha/KhaNha/pull/308), 18 December 2026)
 
-An implementer builds it. `services/complaints.ts`; "Report a problem" on the order page (a `Sheet`: what
-happened, the text, an optional photo through `usePhotoUpload`, extended for the private route, and the
-counter-first hint), with the complaint's state shown there afterwards; a Complaints tab in Manage
-(`/staff/:storeSlug/manage/complaints`, `complaints.decide`) with each one's age against the 48 hours and its
-photo; an "Escalated complaints" section in `Admin.tsx`; "Contact the grievance officer" on `/policies` for a
-complaint about no single order, which also lists the caller's own there with their answers (the notification about one
-leads to `/policies`). The photo is drawn from a blob the service fetched with the session's token,
-never from a URL in the page.
-
-Tests: units for the sheet, the tab and the section (each state, the empty and error states, a failed upload
-keeps the typed text); `manage.spec.ts` gains the tab; the Hindi coverage test. Visual gate at 390px throttled and
-1280px.
-
-Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client minor`.
-
-**Done when** a customer reports a wrong item with a photo from a collected order and sees "Received", the
-manager sees the photo and declines it with a reason, and the customer sees the reason.
+A customer reports a problem with a photo from the order page; a store's managers answer it on the Complaints tab of Manage; an
+admin decides the escalations on the admin page. See `docs/COMPONENTS.md` and `docs/FRONTEND_STRUCTURE.md`.
 
 ### PR 09 — Order windows: the rows, the runs, the Manage API (P7-B.5)
 
