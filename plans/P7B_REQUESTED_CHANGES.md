@@ -474,7 +474,7 @@ integrity check) and a `claude-security` scan of its diff. It starts only when P
 
 Migration `<ts>_preorder_checkout.sql`:
 
-- `orders.window_run_id`, `pickup_from`, `pickup_until`; `order_items.note` (bounded by `LIMITS.noteMax`);
+- `orders.pickup_from`, `pickup_until` (`orders.window_run_id` came with PR 09, so an edit could already keep the runs that have orders); `order_items.note` (bounded by `LIMITS.noteMax`);
   `stores.allow_order_notes` (default true).
 - `create_checkout`, re-created once from the body on `dev`, gains inside its transaction:
   1. every line whose item is in a live window must be in a run open at `p_now` (not skipped), else
