@@ -42,6 +42,8 @@ interface RequestOptions {
   blob?: Blob;
   /** Longer than REQUEST_TIMEOUT_MS for a request that carries a file on a slow connection. */
   timeoutMs?: number;
+  /** Read a 2xx body as bytes, not JSON (a private photo); errors are still the JSON envelope. */
+  asBlob?: boolean;
 }
 
 function isErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
@@ -101,7 +103,7 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, auth = true, signal, keepalive, blob, timeoutMs } = options;
+  const { method = 'GET', body, auth = true, signal, keepalive, blob, timeoutMs, asBlob } = options;
   // supabase-js hands out the current access token, refreshing it first when it has expired. Public requests
   // (auth: false) never load it.
   const token = auth ? await currentAccessToken() : undefined;
@@ -110,7 +112,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   // Same origin (Vite proxy, nginx), so the custom header costs no CORS preflight.
   const headers: Record<string, string> = {
-    Accept: 'application/json',
+    Accept: asBlob ? 'image/*, application/json' : 'application/json',
     'X-Client-Version': APP_VERSION,
   };
   if (blob) headers['Content-Type'] = blob.type;
@@ -137,14 +139,19 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     });
     // A body that dies mid-read on an error status still has its status: read it as empty so the 401/426 handlers
     // run. On a 2xx it is unreachable. Our timeout and the caller's abort are rethrown by the check below.
-    let text = '';
-    try {
-      text = await response.text();
-    } catch (readErr) {
-      if (response.ok) throw readErr;
+    if (asBlob && response.ok) {
+      payload = await response.blob();
+      if (controller.signal.aborted) throw controller.signal.reason;
+    } else {
+      let text = '';
+      try {
+        text = await response.text();
+      } catch (readErr) {
+        if (response.ok) throw readErr;
+      }
+      if (controller.signal.aborted) throw controller.signal.reason;
+      payload = parseBody(text, response.ok);
     }
-    if (controller.signal.aborted) throw controller.signal.reason;
-    payload = parseBody(text, response.ok);
   } catch (err) {
     if (signal?.aborted) throw err;
     // debug only: a polling screen that goes offline would otherwise log every few seconds.

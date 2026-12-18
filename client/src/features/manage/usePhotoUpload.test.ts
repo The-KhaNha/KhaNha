@@ -12,6 +12,11 @@ const media = vi.hoisted(() => ({
   fetchUpload: vi.fn(),
 }));
 vi.mock('../../services/media', () => media);
+const complaints = vi.hoisted(() => ({
+  startComplaintPhoto: vi.fn(),
+  completeComplaintPhoto: vi.fn(),
+}));
+vi.mock('../../services/complaints', () => complaints);
 vi.mock('../config/useConfig', () => ({
   useConfig: () => ({ ...CONFIG_FALLBACK, polling: { ...CONFIG_FALLBACK.polling, orderMs: 10 } }),
 }));
@@ -77,7 +82,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  Object.values(media).forEach((fn) => fn.mockReset());
+  Object.values({ ...media, ...complaints }).forEach((fn) => fn.mockReset());
 });
 
 describe('fitWithin', () => {
@@ -205,5 +210,50 @@ describe('usePhotoUpload', () => {
     expect(createImageBitmap).not.toHaveBeenCalled();
     expect(media.startUpload).not.toHaveBeenCalled();
     expect(result.current.status).toBe('idle');
+  });
+});
+
+describe('usePhotoUpload for a complaint', () => {
+  it('sends the private photo over the complaint routes, with no store upload and no wait', async () => {
+    complaints.startComplaintPhoto.mockResolvedValue({
+      uploadId: 'u9',
+      upload: { method: 'PUT', url: '/api/complaints/c1/photo-uploads/u9/file' },
+    });
+    complaints.completeComplaintPhoto.mockResolvedValue({ id: 'c1' });
+    const { result } = renderHook(() => usePhotoUpload('', 'c1'));
+    await act(() => result.current.upload(file()));
+    expect(result.current).toMatchObject({
+      status: 'ready',
+      uploadId: 'u9',
+      preview: 'blob:preview',
+    });
+    expect(complaints.startComplaintPhoto).toHaveBeenCalledWith(
+      'c1',
+      expect.any(Blob),
+      expect.any(AbortSignal),
+    );
+    expect(complaints.completeComplaintPhoto).toHaveBeenCalledWith(
+      'c1',
+      'u9',
+      expect.any(AbortSignal),
+    );
+    expect(media.startUpload).not.toHaveBeenCalled();
+    expect(media.fetchUpload).not.toHaveBeenCalled();
+  });
+
+  it('a refused photo fails with the reason and can be tried again', async () => {
+    complaints.startComplaintPhoto.mockRejectedValueOnce(
+      new ApiError(400, 'UPLOAD_INVALID', 'No.'),
+    );
+    const { result } = renderHook(() => usePhotoUpload('', 'c1'));
+    await act(() => result.current.upload(file()));
+    expect(result.current).toMatchObject({ status: 'failed', error: 'No.' });
+    complaints.startComplaintPhoto.mockResolvedValue({
+      uploadId: 'u9',
+      upload: { method: 'PUT', url: '/api/complaints/c1/photo-uploads/u9/file' },
+    });
+    complaints.completeComplaintPhoto.mockResolvedValue({ id: 'c1' });
+    await act(async () => result.current.retry());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
   });
 });

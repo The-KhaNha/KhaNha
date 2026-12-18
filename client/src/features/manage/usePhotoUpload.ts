@@ -3,6 +3,7 @@ import { useConfig } from '../config/useConfig';
 import { tr } from '../../lib/i18n';
 import { useResource } from '../../lib/useResource';
 import { ApiError } from '../../services/api';
+import { completeComplaintPhoto, startComplaintPhoto } from '../../services/complaints';
 import { completeUpload, fetchUpload, sendPhoto, startUpload } from '../../services/media';
 import type { MediaUpload } from '../../types/api';
 
@@ -107,8 +108,12 @@ const processingError = (upload: MediaUpload) =>
  * then the upload is read through useResource every `polling.orderMs` (paused while the tab is hidden) until the
  * worker has processed or refused it. Every step shows; a failure keeps the chosen file for `retry`; `cancel` stops
  * whatever is running, including the wait.
+ *
+ * With a `complaintId` it sends the private photo of that complaint instead (P7-B.7): the same steps over the
+ * complaint's own routes, with no wait and no URL (`preview` stays the local copy; the complaint's `photo` says when it
+ * is READY, and it is read with the session's token).
  */
-export function usePhotoUpload(storeId: string) {
+export function usePhotoUpload(storeId: string, complaintId?: string) {
   const { polling } = useConfig();
   const [state, setState] = useState<PhotoUploadState>(IDLE);
   // The completed upload the worker is processing, and when to stop waiting for it.
@@ -177,8 +182,15 @@ export function usePhotoUpload(storeId: string) {
         step('preparing');
         const photo = await asJpeg(chosen, signal);
         step('sending');
-        const { uploadId, upload: target } = await startUpload(storeId, photo, signal);
+        const { uploadId, upload: target } = complaintId
+          ? await startComplaintPhoto(complaintId, photo, signal)
+          : await startUpload(storeId, photo, signal);
         await sendPhoto(target, photo, signal);
+        if (complaintId) {
+          await completeComplaintPhoto(complaintId, uploadId, signal);
+          if (!signal.aborted) setState({ status: 'ready', preview, uploadId, error: null });
+          return;
+        }
         const completed = await completeUpload(storeId, uploadId, signal);
         if (signal.aborted) return;
         if (completed.status === 'PROCESSED')
@@ -191,7 +203,7 @@ export function usePhotoUpload(storeId: string) {
         setState({ status: 'failed', preview, uploadId: null, error: message(err) });
       }
     },
-    [storeId],
+    [storeId, complaintId],
   );
 
   const cancel = useCallback(() => {

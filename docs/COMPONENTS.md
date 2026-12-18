@@ -527,13 +527,15 @@ has no detector or the camera is refused, `scanning` stays false and nothing is 
 `stockRules.ts`: `stockLevel(stock, lowStockThreshold)` → `'untracked' | 'out' | 'low' | 'ok'` (low is at or under the
 threshold), `canSeeStock(membership)` (a MANAGER always, STAFF unless the store turned it off; a membership saved
 without the field reads as on), `describeMovement(m)` ("Set to 12", "+3 → 15", "Wasted 2 → 13", "Stopped counting").
-`usePhotoUpload(storeId)` → `{ status, preview, uploadId, error, upload(file), cancel(), retry() }`
+`usePhotoUpload(storeId, complaintId?)` → `{ status, preview, uploadId, error, upload(file), cancel(), retry() }`
 (`features/manage/usePhotoUpload.ts`): a photo for one of the store's items. It redraws the file on a canvas as a JPEG at
 most 2000px on its longer side (less data, and any format the browser shows becomes one the server takes), starts the
 upload, sends it as the server says (`services/media.ts`), completes it, then reads the upload through `useResource`
 every `polling.orderMs` (paused while the tab is hidden) until the worker has processed it (`ready`, with `uploadId` and the variant as `preview`) or refused it
 (`failed`, with the reason). A failure keeps the file for `retry`; `cancel` stops everything, the wait included.
-`fitWithin(w, h, max)` is the sizing rule.
+`fitWithin(w, h, max)` is the sizing rule. With a `complaintId` it sends that complaint's private photo over the
+complaint's own routes (`services/complaints.ts`): the same steps, then `ready` as soon as it is completed, with no wait
+and no URL (`preview` stays the local copy).
 
 `useStock(store)` → `{ data, isLoading, error, retry, writeError, pendingIds, change(itemId, change, guess?) }`: the
 stock list (polled at `polling.staffBoardMs`, never persisted); a change shows `guess` at once, then the server's
@@ -596,6 +598,41 @@ Site-wide developer/operator dashboard (`/admin`), not a restaurant role — see
 | `FeatureSwitches.tsx`: `FeatureSwitches()`; `flagRules.ts`: `flagName(key)`, `flagLimit(rules)`                                             | the Feature switches section, between Restaurants and Site settings: one row per flag (its plain name, description, who it is limited to, who changed it last) with a `Switch`; off asks through `ConfirmSheet`, on does not. `useResource`, `key: 'admin:flags'`, not persisted; `fetchFeatureFlags`, `setFeatureFlag` (`GET`/`PATCH /api/admin/flags`)                                                                                                                                                                                                                                                                                                                                         |
 | `services/admin.ts`: `fetchAdminBrands()`, `createBrand(body)`, `createOwnerInvite(brandId, email)`, `revokeOwnerInvite(brandId, inviteId)` | `GET`/`POST /api/admin/brands`, `POST`/`DELETE /api/admin/brands/:brandId/invites[/:inviteId]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `pages/Admin.tsx`: `AdminPage`                                                                                                              | the `/admin` page: a `SettingsForm` rendered from `SETTING_FIELDS` (one `Input` per setting, client bounds via `validateSetting`, Save disabled until dirty and valid, the API's message on a failed save)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+### features/complaints
+
+Complaints (P7-B.7), over the API in [API.md](API.md#complaints). Everything is written with `t()`, so it reads in Hindi
+on the staff pages and in English on the customer ones (the Order and Policies pages) and on `/admin`. A complaint is a
+customer's own words, so none of its reads is persisted (`useResource` without `persist`).
+
+- `complaintRules.ts`: `KINDS` / `kindLabel(kind)`, `statusLine(complaint)` (Received, With our team, Put right, Declined:
+  the label, the text and the badge tone), `ageAgainstLimit(complaint, now)` (whole hours against `STORE_ANSWER_HOURS` = 48,
+  the law's number, not a setting), `validateReport(body)`, `validateNote(decision, note)` (a decline needs a reason),
+  `DECISIONS`, `ESCALATION_REASONS`, `BODY_MAX` 1000, `NOTE_MAX` 500.
+- `useComplaints.ts`: `useMyComplaints()`, `useStoreComplaints(storeId, view)`, `useEscalatedComplaints(view)` (`view` is
+  `'open' | 'resolved'`), and `useComplaintPhoto(id, enabled)`: the private photo as an object URL made from a blob that
+  `services/complaints.ts` `fetchComplaintPhoto` read with the session's token (`request(…, { asBlob: true })`); the URL is
+  revoked when the photo is read again or the screen goes.
+- **`ReportSheet({ order | null, onChanged, onClose })`**: a `Sheet` with what happened (`Select`), the words (`Textarea`), an
+  optional photo and the counter-first hint. The complaint is sent first; then the photo, through `ComplaintPhotoSend`, so
+  a failed photo never loses the typed words (the sent complaint stays on the sheet with Try again) and a refused
+  complaint keeps the form as typed. `order: null` writes to the grievance officer (`POST /me/complaints`).
+- **`ComplaintPhotoSend({ complaintId, file?, onSent })`** and **`PickPhotoButton({ label, onPick })`**: sends a complaint's
+  photo with `usePhotoUpload('', complaintId)`; with no `file` it offers a photo to pick (a photo that `FAILED` is sent
+  again here).
+- **`ComplaintPhoto({ complaintId, state })`**: the picture (a skeleton, then the image, or an `ErrorState` with retry),
+  or what a `PROCESSING` / `FAILED` photo is.
+- **`ComplaintCard({ complaint, showOrder?, children? })`**: the customer's view of one: kind, state badge, words, photo,
+  and the answer with its reason.
+- **`ReportProblem({ order })`**: the foot of a collected order's page: the button until there is a complaint about the
+  order, then its `ComplaintCard`.
+- **`OfficerComplaints()`**: on `/policies` for a signed-in customer: "Contact the grievance officer" and every one of
+  their own complaints with its answer.
+- **`HandledComplaints({ read, view, onView, refund, answer })`** with **`AnswerSheet({ refund, onAnswer, onClose })`**: the
+  manager's and the admin's list (Open oldest first with each one's age against its 48 hours and its photo, or Answered)
+  and the sheet that answers it (put right, decline with a reason, and for a café only, ask an admin for a refund).
+  `pages/ManageComplaints.tsx` (the `complaints` Manage tab, `complaints.decide`: owner and MANAGER) and
+  `features/admin/EscalatedComplaints.tsx` (the "Escalated complaints" section of `/admin`) are the two callers.
 
 ### features/notifications
 

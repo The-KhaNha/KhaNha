@@ -15,6 +15,7 @@ import {
   validateSetting,
   type SettingsDraft,
 } from '../features/admin/settingsRules';
+import { EscalatedComplaints } from '../features/admin/EscalatedComplaints';
 import { FeatureSwitches } from '../features/admin/FeatureSwitches';
 import { Restaurants } from '../features/admin/Restaurants';
 import { SecondFactor } from '../features/admin/SecondFactor';
@@ -49,6 +50,7 @@ export function AdminPage() {
 
   return (
     <div className="space-y-4 pt-4 animate-fade-up">
+      <EscalatedComplaints key={`complaints-${verifiedAt}`} />
       <StagingTeam
         key={`team-${verifiedAt}`}
         onOwnerChanged={() => setOwnersChangedAt(Date.now())}

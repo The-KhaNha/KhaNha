@@ -47,6 +47,9 @@ vi.mock('../features/orders/useOrder', () => ({
 vi.mock('../features/cart/useReorder', () => ({
   useReorder: () => ({ reorder: () => {}, reorderingId: null }),
 }));
+vi.mock('../features/complaints/ReportProblem', () => ({
+  ReportProblem: () => <p>report a problem</p>,
+}));
 const { OrderPage } = await import('./Order');
 
 const page = () => (
@@ -169,5 +172,15 @@ describe('OrderPage timeline', () => {
     const list = screen.getByRole('heading', { name: 'Timeline' }).nextElementSibling;
     expect(list?.querySelectorAll('li')[0]).not.toHaveTextContent('·');
     expect(list).not.toHaveTextContent('Asha');
+  });
+
+  it('offers to report a problem on a collected order only', () => {
+    state.order = order('COLLECTED');
+    const view = render(page());
+    expect(screen.getByText('report a problem')).toBeInTheDocument();
+    view.unmount();
+    state.order = order('READY');
+    render(page());
+    expect(screen.queryByText('report a problem')).toBeNull();
   });
 });
