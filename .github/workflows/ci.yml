@@ -65,8 +65,11 @@ jobs:
               - '.github/workflows/ci.yml'
             server:
               - 'server/**'
-              # The parity tests read the client's fallbacks.
+              # The client files server tests read (parity tests); scripts/ci/ci-filters.test.mjs keeps this complete.
               - 'client/src/config/fallbacks.json'
+              - 'client/src/features/auth/validation.ts'
+              - 'client/src/features/orders/orderStatus.ts'
+              - 'client/src/types/api.ts'
               - '.node-version'
               - '.github/actions/setup-pnpm/**'
               - '.github/workflows/ci.yml'
