@@ -15,8 +15,10 @@ beforeEach(() => vi.resetAllMocks());
 
 describe('ManageComplaintsTab', () => {
   it('lists the store open complaints, answers one, and reads the list again', async () => {
-    api.fetchStoreComplaints.mockResolvedValueOnce([handled()]).mockResolvedValue([]);
-    api.decideComplaint.mockResolvedValue(handled({ status: 'RESOLVED' }));
+    // Fresh, so it is always inside the café's 48 hours however late the suite runs.
+    const fresh = handled({ createdAt: new Date(Date.now() - 3_600_000).toISOString() });
+    api.fetchStoreComplaints.mockResolvedValueOnce([fresh]).mockResolvedValue([]);
+    api.decideComplaint.mockResolvedValue(handled({ status: 'RESOLVED', resolution: 'PUT_RIGHT' }));
     render(<ManageComplaintsTab store={{ id: 's1' }} />);
     expect(await screen.findByText('I got a tea, not a coffee')).toBeInTheDocument();
     expect(api.fetchStoreComplaints).toHaveBeenCalledWith('s1', 'open');

@@ -120,6 +120,8 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
   const [waiting, setWaiting] = useState<{ id: string; deadline: number } | null>(null);
   const file = useRef<File | null>(null);
   const run = useRef<AbortController | null>(null);
+  // A complaint photo's upload id once its bytes are sent, until completion succeeds: what `retry` replays.
+  const attached = useRef<string | null>(null);
   const localPreview = useRef<string | null>(null);
 
   const processing = useResource(() => fetchUpload(storeId, waiting?.id ?? ''), {
@@ -172,6 +174,10 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
       const controller = new AbortController();
       run.current = controller;
       const { signal } = controller;
+      // A complaint photo whose bytes went up but whose completion failed: replay only the completion (the server's
+      // attach is idempotent per upload id; a fresh upload would be refused as a second photo).
+      const resumeId = complaintId && chosen === file.current ? attached.current : null;
+      if (!resumeId) attached.current = null;
       file.current = chosen;
       dropPreview();
       localPreview.current = URL.createObjectURL(chosen);
@@ -179,6 +185,14 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
       const step = (status: PhotoUploadStatus) =>
         !signal.aborted && setState({ status, preview, uploadId: null, error: null });
       try {
+        if (complaintId && resumeId) {
+          step('sending');
+          await completeComplaintPhoto(complaintId, resumeId, signal);
+          attached.current = null;
+          if (!signal.aborted)
+            setState({ status: 'ready', preview, uploadId: resumeId, error: null });
+          return;
+        }
         step('preparing');
         const photo = await asJpeg(chosen, signal);
         step('sending');
@@ -187,7 +201,9 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
           : await startUpload(storeId, photo, signal);
         await sendPhoto(target, photo, signal);
         if (complaintId) {
+          attached.current = uploadId;
           await completeComplaintPhoto(complaintId, uploadId, signal);
+          attached.current = null;
           if (!signal.aborted) setState({ status: 'ready', preview, uploadId, error: null });
           return;
         }
@@ -211,6 +227,7 @@ export function usePhotoUpload(storeId: string, complaintId?: string) {
     setWaiting(null);
     dropPreview();
     file.current = null;
+    attached.current = null;
     setState(IDLE);
   }, []);
 

@@ -1,4 +1,5 @@
 import { tr } from '../../lib/i18n';
+import { trimBlank } from '../auth/validation';
 import { VALIDATION } from '../config/fallbacks';
 import type { Complaint, HandledComplaint } from '../../types/api';
 import type { Decision } from '../../services/complaints';
@@ -72,8 +73,8 @@ export function validateReport(body: string): string | null {
 
 /** An answer's note: a decline must say why; any note stays within its bound. */
 export function validateNote(decision: Decision, note: string): string | null {
-  if (decision === 'DECLINED' && !note.trim()) return tr('Tell the customer why.');
-  if (note.trim().length > NOTE_MAX) return tr('Keep the note under 500 characters.');
+  if (decision === 'DECLINED' && !trimBlank(note)) return tr('Tell the customer why.');
+  if (trimBlank(note).length > NOTE_MAX) return tr('Keep the note under 500 characters.');
   return null;
 }
 

@@ -75,6 +75,10 @@ export function ComplaintPhotoSend({
       started.current = true;
       void upload(file);
     }
+    // The hook aborts on cleanup (StrictMode replay), so let the next run start again.
+    return () => {
+      started.current = false;
+    };
   }, [file, upload]);
   useEffect(() => {
     if (photo.status === 'ready' && !reported.current) {

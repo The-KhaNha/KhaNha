@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { useConfig } from '../config/useConfig';
 import { useResource } from '../../lib/useResource';
 import {
   fetchComplaintPhoto,
@@ -7,39 +8,60 @@ import {
   fetchStoreComplaints,
   type ComplaintView,
 } from '../../services/complaints';
+import type { Complaint } from '../../types/api';
 
 // None of these is persisted: a complaint is a customer's own words, and must not outlive a sign-out.
 
+/** Poll (every `polling.orderMs`, paused while the tab is hidden) only while a photo is still being checked. */
+const usePhotoPoll = () => {
+  const { polling } = useConfig();
+  return (list: Pick<Complaint, 'photo'>[]) =>
+    list.some((c) => c.photo === 'PROCESSING') ? polling.orderMs : null;
+};
+
 /** The caller's own complaints, newest first. */
 export const useMyComplaints = (enabled = true) =>
-  useResource(fetchMyComplaints, { key: 'complaints:mine', enabled });
+  useResource(fetchMyComplaints, {
+    key: 'complaints:mine',
+    enabled,
+    pollInterval: usePhotoPoll(),
+  });
 
 export const useStoreComplaints = (storeId: string, view: ComplaintView) =>
   useResource(() => fetchStoreComplaints(storeId, view), {
     key: `complaints:store:${storeId}:${view}`,
+    pollInterval: usePhotoPoll(),
   });
 
 export const useEscalatedComplaints = (view: ComplaintView) =>
-  useResource(() => fetchEscalated(view), { key: `complaints:escalated:${view}` });
+  useResource(() => fetchEscalated(view), {
+    key: `complaints:escalated:${view}`,
+    pollInterval: usePhotoPoll(),
+  });
 
 /**
- * A complaint's private photo as a local object URL, fetched with the session's token. The URL is revoked when the photo
- * is read again or the screen goes, so a blob never outlives what shows it.
+ * A complaint's private photo as a local object URL, fetched with the session's token. The read returns the Blob; the
+ * URL is made for the accepted Blob and revoked when it changes or the screen goes, so a read that useResource
+ * discards never leaks one.
  */
 export function useComplaintPhoto(complaintId: string, enabled: boolean) {
-  const photo = useResource(
-    async () => URL.createObjectURL(await fetchComplaintPhoto(complaintId)),
-    {
-      key: `complaint-photo:${complaintId}`,
-      enabled,
-    },
-  );
-  const url = photo.data;
-  useEffect(
-    () => () => {
-      if (url) URL.revokeObjectURL(url);
-    },
-    [url],
-  );
+  const photo = useResource(() => fetchComplaintPhoto(complaintId), {
+    key: `complaint-photo:${complaintId}`,
+    enabled,
+  });
+  const blob = photo.data;
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!blob) return;
+    const made = URL.createObjectURL(blob);
+    let live = true;
+    // Handed to state a tick later, so an effect that is torn down at once (StrictMode) never shows a revoked URL.
+    void Promise.resolve().then(() => live && setUrl(made));
+    return () => {
+      live = false;
+      URL.revokeObjectURL(made);
+      setUrl(null);
+    };
+  }, [blob]);
   return { url, isLoading: photo.isLoading, error: photo.error, retry: photo.reload };
 }

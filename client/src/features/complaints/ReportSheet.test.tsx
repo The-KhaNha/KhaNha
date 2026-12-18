@@ -66,6 +66,12 @@ describe('ReportSheet', () => {
     });
   });
 
+  it('offers no photo on a letter to the grievance officer', () => {
+    show(null);
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /photo/i })).not.toBeInTheDocument();
+  });
+
   it('a refused complaint keeps what was typed and says why', async () => {
     api.reportOrder.mockRejectedValue(new ApiError(409, 'COMPLAINT_EXISTS', 'Already reported.'));
     show();

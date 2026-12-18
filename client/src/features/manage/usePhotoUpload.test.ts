@@ -256,4 +256,41 @@ describe('usePhotoUpload for a complaint', () => {
     await act(async () => result.current.retry());
     await waitFor(() => expect(result.current.status).toBe('ready'));
   });
+
+  it('a lost completion response is retried as the completion alone, not a second upload', async () => {
+    complaints.startComplaintPhoto.mockResolvedValue({
+      uploadId: 'u9',
+      upload: { method: 'PUT', url: '/api/complaints/c1/photo-uploads/u9/file' },
+    });
+    complaints.completeComplaintPhoto
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValue({ id: 'c1' });
+    const { result } = renderHook(() => usePhotoUpload('', 'c1'));
+    await act(() => result.current.upload(file()));
+    expect(result.current.status).toBe('failed');
+    await act(async () => result.current.retry());
+    await waitFor(() => expect(result.current).toMatchObject({ status: 'ready', uploadId: 'u9' }));
+    expect(complaints.startComplaintPhoto).toHaveBeenCalledTimes(1);
+    expect(media.sendPhoto).toHaveBeenCalledTimes(1);
+    expect(complaints.completeComplaintPhoto).toHaveBeenCalledTimes(2);
+    expect(complaints.completeComplaintPhoto).toHaveBeenLastCalledWith(
+      'c1',
+      'u9',
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('choosing another file after a failed completion starts a new upload', async () => {
+    complaints.startComplaintPhoto.mockResolvedValue({
+      uploadId: 'u9',
+      upload: { method: 'PUT', url: '/api/complaints/c1/photo-uploads/u9/file' },
+    });
+    complaints.completeComplaintPhoto
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValue({ id: 'c1' });
+    const { result } = renderHook(() => usePhotoUpload('', 'c1'));
+    await act(() => result.current.upload(file()));
+    await act(() => result.current.upload(file()));
+    expect(complaints.startComplaintPhoto).toHaveBeenCalledTimes(2);
+  });
 });

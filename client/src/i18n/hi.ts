@@ -577,6 +577,7 @@ const hi: Record<string, string> = {
   'Tell us what happened.': 'बताएँ कि क्या हुआ।',
   'Keep it under 1000 characters.': 'इसे 1000 अक्षरों के भीतर रखें।',
   'Tell the customer why.': 'ग्राहक को कारण बताएँ।',
+  'This complaint was already answered.': 'इस शिकायत का जवाब पहले ही दिया जा चुका है।',
   'Keep the note under 500 characters.': 'नोट 500 अक्षरों के भीतर रखें।',
   'Put it right': 'ठीक करें',
   Decline: 'अस्वीकार करें',

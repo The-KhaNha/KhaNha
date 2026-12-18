@@ -112,30 +112,33 @@ export function ReportSheet({ order, onChanged, onClose }: ReportSheetProps) {
             onChange={(e) => setBody(e.target.value)}
             error={touched && problem ? t(problem) : undefined}
           />
-          <div className="space-y-2">
-            {photo && (
-              <p className="wrap-anywhere text-caption text-muted">
-                <bdi>{photo.name}</bdi>
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <PickPhotoButton
-                label={photo ? t('Change photo') : t('Add a photo (optional)')}
-                onPick={setPhoto}
-                disabled={busy}
-              />
+          {/* Only a complaint about an order can have a photo; the server refuses one on a letter to the officer. */}
+          {order && (
+            <div className="space-y-2">
               {photo && (
-                <Button
-                  type="button"
-                  variant="ghost-danger"
-                  disabled={busy}
-                  onClick={() => setPhoto(null)}
-                >
-                  {t('Remove')}
-                </Button>
+                <p className="wrap-anywhere text-caption text-muted">
+                  <bdi>{photo.name}</bdi>
+                </p>
               )}
+              <div className="flex flex-wrap gap-2">
+                <PickPhotoButton
+                  label={photo ? t('Change photo') : t('Add a photo (optional)')}
+                  onPick={setPhoto}
+                  disabled={busy}
+                />
+                {photo && (
+                  <Button
+                    type="button"
+                    variant="ghost-danger"
+                    disabled={busy}
+                    onClick={() => setPhoto(null)}
+                  >
+                    {t('Remove')}
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
           {error && (
             <p role="alert" className="text-sm font-semibold text-brand-700">
               {t(error)}

@@ -39,8 +39,14 @@ const show = (
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // Ages are measured to the live clock: pin it (only Date, so waitFor and the timers still run).
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('HandledComplaints', () => {
   it('shows each open complaint against its 48 hours, with its photo fetched as a blob', async () => {
@@ -94,7 +100,13 @@ describe('HandledComplaints', () => {
   });
 
   it('a decline needs a reason, then sends it and reloads the list', async () => {
-    answer.mockResolvedValue(undefined);
+    answer.mockResolvedValue(
+      handled({
+        status: 'RESOLVED',
+        resolution: 'DECLINED',
+        resolutionNote: 'Checked at the counter',
+      }),
+    );
     show([handled()]);
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     fireEvent.click(screen.getByRole('button', { name: /Put it right/ }));
@@ -103,7 +115,8 @@ describe('HandledComplaints', () => {
     expect(screen.getByText('Tell the customer why.')).toBeInTheDocument();
     expect(answer).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Note for the customer'), {
-      target: { value: ' Checked at the counter ' },
+      // An invisible character at the end, which the API trims too: what is saved is what was sent.
+      target: { value: ' Checked at the counter\u200b ' },
     });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send answer' })));
     await waitFor(() => expect(reload).toHaveBeenCalled());
@@ -112,6 +125,39 @@ describe('HandledComplaints', () => {
       'DECLINED',
       'Checked at the counter',
     );
+  });
+
+  it('an answer the API did not take (someone answered first) keeps the sheet, says so, and reloads', async () => {
+    answer.mockResolvedValue(
+      handled({ status: 'RESOLVED', resolution: 'PUT_RIGHT', resolutionNote: 'First reply' }),
+    );
+    show([handled()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    fireEvent.change(screen.getByLabelText('Note for the customer'), {
+      target: { value: 'My reply' },
+    });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send answer' })));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This complaint was already answered.',
+    );
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it('a refund hand-over is saved when the complaint comes back ESCALATED with the note', async () => {
+    answer.mockResolvedValue(handled({ status: 'ESCALATED', storeNote: 'Refund' }));
+    show([handled()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    fireEvent.click(screen.getByRole('button', { name: /Put it right/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Ask an admin for a refund' }));
+    fireEvent.change(screen.getByLabelText('Note for the admin'), { target: { value: 'Refund' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send answer' })));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('measures age to the live clock, not to when the list was read', () => {
+    show([handled({ createdAt: new Date(NOW - 49 * 3_600_000).toISOString() })]);
+    expect(screen.getByText('Past 48 hours: an admin takes it over.')).toBeInTheDocument();
   });
 
   it('a refused answer keeps the sheet and the note, with the reason', async () => {

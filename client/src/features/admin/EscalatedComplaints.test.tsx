@@ -20,7 +20,9 @@ describe('EscalatedComplaints', () => {
         handled({ status: 'ESCALATED', escalationReason: 'GRIEVANCE_OFFICER' }),
       ])
       .mockResolvedValue([]);
-    api.resolveComplaint.mockResolvedValue(handled({ status: 'RESOLVED' }));
+    api.resolveComplaint.mockResolvedValue(
+      handled({ status: 'RESOLVED', resolution: 'DECLINED', resolutionNote: 'No' }),
+    );
     render(<EscalatedComplaints />);
     expect(await screen.findByText('Written to the grievance officer')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));

@@ -61,6 +61,7 @@ describe('ReportProblem', () => {
     ['OPEN', 'FAILED', true],
     ['OPEN', 'READY', false],
     ['RESOLVED', null, false],
+    ['RESOLVED', 'FAILED', false],
   ] as const)('a %s complaint whose photo is %s offers one: %s', async (status, photo, offered) => {
     api.fetchMyComplaints.mockResolvedValue([
       complaint({ status, photo, resolution: status === 'RESOLVED' ? 'DECLINED' : null }),

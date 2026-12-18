@@ -7,9 +7,10 @@ import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { TimeText } from '../../components/TimeText';
 import { cn } from '../../lib/cn';
-import { useT } from '../../lib/i18n';
+import { tr, useT } from '../../lib/i18n';
+import { useNow } from '../../lib/useNow';
 import type { ComplaintView, Decision } from '../../services/complaints';
-import type { ApiError } from '../../services/api';
+import { ApiError } from '../../services/api';
 import type { HandledComplaint } from '../../types/api';
 import { AnswerSheet } from './AnswerSheet';
 import { ComplaintPhoto } from './ComplaintPhoto';
@@ -27,7 +28,7 @@ export interface ComplaintsRead {
   isLoading: boolean;
   error: ApiError | null;
   reload: () => void;
-  /** When it was last read: a complaint's age is measured to this moment, so the card is pure. */
+  /** When it was last read. */
   updatedAt: number | null;
 }
 
@@ -146,14 +147,26 @@ export function HandledComplaints({
   view: ComplaintView;
   onView: (view: ComplaintView) => void;
   refund: boolean;
-  answer: (complaint: HandledComplaint, decision: Decision, note: string) => Promise<unknown>;
+  answer: (
+    complaint: HandledComplaint,
+    decision: Decision,
+    note: string,
+  ) => Promise<HandledComplaint>;
 }) {
   const t = useT();
-  const { data, isLoading, error, reload, updatedAt } = read;
-  const now = updatedAt ?? 0;
+  const { data, isLoading, error, reload } = read;
+  // A complaint's age is measured to the live clock (a minute is finer than the hours it shows).
+  const now = useNow(60_000).getTime();
   const onAnswer = async (complaint: HandledComplaint, decision: Decision, note: string) => {
-    await answer(complaint, decision, note);
+    const saved = await answer(complaint, decision, note);
     reload();
+    // The API keeps the FIRST answer: a second reviewer, or a retry with another note, gets it back unchanged.
+    const same =
+      decision === 'REFUND_ASKED'
+        ? saved.status === 'ESCALATED' && (saved.storeNote ?? '') === note
+        : saved.resolution === decision && (saved.resolutionNote ?? '') === note;
+    if (!same)
+      throw new ApiError(409, 'ALREADY_ANSWERED', tr('This complaint was already answered.'));
   };
   return (
     <div className="space-y-3">

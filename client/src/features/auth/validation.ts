@@ -26,8 +26,8 @@ const SILENT_MARKS = String.raw`\p{Variation_Selector}|\u034F|\u17B4|\u17B5`;
 const BLANK_CHARACTER = new RegExp(`^(?![\\u{E0020}-\\u{E007F}])[\\s${INVISIBLE}]$`, 'u');
 const DRAWS_NOTHING = new RegExp(`[\\s${INVISIBLE}]|${SILENT_MARKS}`, 'gu');
 
-/** Trimmed of blank and invisible characters at the ends; a joiner inside an emoji or a word stays. */
-function trimBlank(value: string): string {
+/** Trimmed of blank and invisible characters at the ends; a joiner inside an emoji or a word stays (as the API trims). */
+export function trimBlank(value: string): string {
   const chars = Array.from(value);
   let start = 0;
   let end = chars.length;

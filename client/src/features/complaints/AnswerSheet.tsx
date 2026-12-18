@@ -4,6 +4,7 @@ import { Select } from '../../components/Select';
 import { Sheet } from '../../components/Sheet';
 import { Textarea } from '../../components/Input';
 import { errorText } from '../../lib/errorText';
+import { trimBlank } from '../auth/validation';
 import { useT } from '../../lib/i18n';
 import type { Decision } from '../../services/complaints';
 import { DECISIONS, NOTE_MAX, validateNote } from './complaintRules';
@@ -38,7 +39,8 @@ export function AnswerSheet({
     setBusy(true);
     setError(null);
     try {
-      await onAnswer(decision, note.trim());
+      // Trimmed as the API trims, so the saved answer can be compared with what was sent.
+      await onAnswer(decision, trimBlank(note));
       onClose();
     } catch (err) {
       setError(errorText(err));
@@ -47,7 +49,12 @@ export function AnswerSheet({
   }
 
   return (
-    <Sheet labelledBy="answer-title" onClose={onClose} locked={busy}>
+    <Sheet
+      labelledBy="answer-title"
+      onClose={onClose}
+      locked={busy}
+      className="max-h-[90dvh] overflow-y-auto"
+    >
       <h2 id="answer-title" className="text-title font-extrabold leading-tight">
         {t('Answer this complaint')}
       </h2>

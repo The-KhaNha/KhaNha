@@ -34,15 +34,17 @@ export function ComplaintPhoto({
     );
   if (isLoading || !url)
     return (
-      <div aria-busy aria-label={t('Loading the photo')}>
-        <Skeleton className="h-40 w-full rounded-control" />
+      <div aria-busy aria-label={t('Loading the photo')} className="aspect-4/3 w-full">
+        <Skeleton className="h-full w-full rounded-control" />
       </div>
     );
   return (
-    <img
-      src={url}
-      alt={t('Photo of the problem')}
-      className="max-h-72 w-full rounded-control bg-surface-2 object-contain"
-    />
+    <div className="aspect-4/3 w-full">
+      <img
+        src={url}
+        alt={t('Photo of the problem')}
+        className="h-full w-full rounded-control bg-surface-2 object-contain"
+      />
+    </div>
   );
 }

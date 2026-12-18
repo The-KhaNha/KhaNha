@@ -47,10 +47,10 @@ export function ReportProblem({ order }: { order: { id: string; orderNumber: num
         about.map((complaint) => (
           <ComplaintCard key={complaint.id} complaint={complaint}>
             {/* One that failed, or never went (the sheet closed while it was sending), can still go until it is answered. */}
-            {(complaint.photo === 'FAILED' ||
-              (complaint.photo === null && complaint.status !== 'RESOLVED')) && (
-              <ComplaintPhotoSend complaintId={complaint.id} onSent={mine.reload} />
-            )}
+            {(complaint.photo === 'FAILED' || complaint.photo === null) &&
+              complaint.status !== 'RESOLVED' && (
+                <ComplaintPhotoSend complaintId={complaint.id} onSent={mine.reload} />
+              )}
             {complaint.status === 'RESOLVED' && (
               <Link
                 to="/policies"
