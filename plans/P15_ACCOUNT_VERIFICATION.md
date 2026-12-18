@@ -68,6 +68,11 @@ Emails, phone numbers, codes and tokens are never logged (CLAUDE.md §19); each 
 - **A verified phone belongs to one account.** `auth.users.phone` is unique in Supabase. A number already verified
   on another account is refused with 409 `PHONE_TAKEN`. The user decided (18 December 2026) that one person has one
   phone and two people do not share one, so this is the rule, not a limit to work around.
+- **Admins are exempt from the one-phone rule** (the user, 18 December 2026). An `ADMIN` profile never verifies
+  through Supabase: its number lives in `profiles.phone` only (not unique), set by `PATCH /api/me`. So an admin may
+  hold a number another account holds, and an admin's number never makes a customer's verification `PHONE_TAKEN`.
+  The phone change flow refuses `updateUser({ phone })` for an admin (the client hides it; the Send SMS hook sends
+  nothing for one), and `verify_phone_to_order` skips admins.
 
 ## Build order
 
@@ -226,9 +231,11 @@ log line. **Done when** a number is changed and verified end to end through the 
 - [ ] Merged (the user merges: checkout)
 
 - Flag `verify_phone_to_order` (off); the same 403 with `details.phone = true`; checkout opens the phone sheet's
-  code step. The order's `customerPhone` is the verified number.
+  code step. The order's `customerPhone` is the verified number. An `ADMIN` is not asked (the exemption in
+  [Cross-cutting decisions](#cross-cutting-decisions)).
 
-Tests: as PR 06, for the phone, and both missing at once (email first, then phone). **Done when** that walk is
+Tests: as PR 06, for the phone, and both missing at once (email first, then phone); an admin with an unverified
+number that a customer also holds orders. **Done when** that walk is
 green.
 
 ## User steps (cannot be done from the repository)
