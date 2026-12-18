@@ -1,14 +1,35 @@
+import { runtimeEnv } from './runtimeEnv';
+
 /**
  * supabase-js's fetch, with each issued token's `expires_at` restated on this device's clock. supabase-js compares the
  * server's `expires_at` with `Date.now()`, so a phone clock an hour or more fast saw every token as expired: it
  * refreshed on every call, and one refused refresh signed the user out. Measured from `expires_in` on the device's own
  * clock instead, the token lives its real length here; the API's JWKS check still enforces the true expiry.
+ *
+ * Every request also gets the API's deadline (`requestTimeoutMs`): supabase-js sets none, so a sign-in or a password
+ * reset that never got an answer left its page loading for good. Aborted, it fails as supabase-js's retryable fetch
+ * error, which the pages show as "couldn't reach the server".
  */
 export async function deviceClockFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
-  const response = await fetch(input, init);
+  const controller = new AbortController();
+  const caller = init?.signal;
+  const follow = () => controller.abort(caller?.reason);
+  if (caller?.aborted) follow();
+  else caller?.addEventListener('abort', follow, { once: true });
+  const timer = setTimeout(
+    () => controller.abort(new DOMException('The request took too long.', 'TimeoutError')),
+    runtimeEnv.requestTimeoutMs,
+  );
+  let response: Response;
+  try {
+    response = await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    caller?.removeEventListener('abort', follow);
+  }
   const url = input instanceof Request ? input.url : String(input);
   if (!response.ok || !new URL(url, window.location.href).pathname.endsWith('/auth/v1/token')) {
     return response;
