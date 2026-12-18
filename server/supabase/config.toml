@@ -239,7 +239,7 @@ otp_expiry = 3600
 # Amazon SES, set in their dashboards (docs/DEPLOYMENT.md "Email"), with these same templates pasted in.
 # scripts/ci/check-email-templates.test.mjs checks each one exists and carries its link or code.
 
-# Forgot password (P15 PR 02).
+# Forgot password (P15 PR 02): a code, typed on the page that asked for it, not a link.
 [auth.email.template.recovery]
 subject = "Reset your Food Pickup password"
 content_path = "./supabase/templates/recovery.html"

@@ -12,7 +12,7 @@ const config = readFileSync(join(server, 'supabase/config.toml'), 'utf8');
 
 // What each email cannot do without. A template config.toml names but this list does not is only checked to exist.
 const REQUIRED = {
-  'template.recovery': '{{ .ConfirmationURL }}',
+  'template.recovery': '{{ .Token }}',
   'template.magic_link': '{{ .Token }}',
   'template.email_change': '{{ .ConfirmationURL }}',
 };

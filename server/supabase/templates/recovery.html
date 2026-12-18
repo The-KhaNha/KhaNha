@@ -1,13 +1,14 @@
 <!doctype html>
 <html>
   <body style="margin: 0; padding: 24px; font-family: Arial, sans-serif; font-size: 16px; line-height: 1.5; color: #1f2937">
-    <p>Someone asked to reset the password of the Food Pickup account for {{ .Email }}.</p>
-    <p><a href="{{ .ConfirmationURL }}" style="display: inline-block; padding: 12px 20px; background: #b45309; color: #ffffff; text-decoration: none; border-radius: 8px">Set a new password</a></p>
+    <p>Someone asked to reset the password of the Food Pickup account for {{ .Email }}. Your code:</p>
+    <p style="font-size: 28px; font-weight: bold; letter-spacing: 6px">{{ .Token }}</p>
+    <p>Enter it on the "Forgot password" page to choose a new password. Never share it with anyone, the café included.</p>
     <p>If it wasn't you, ignore this email: your password stays the same.</p>
     <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 24px 0" />
     <div lang="hi">
-      <p>{{ .Email }} के Food Pickup खाते का पासवर्ड बदलने का अनुरोध किया गया है।</p>
-      <p><a href="{{ .ConfirmationURL }}">नया पासवर्ड सेट करें</a></p>
+      <p>{{ .Email }} के Food Pickup खाते का पासवर्ड बदलने का अनुरोध किया गया है। आपका कोड: <strong>{{ .Token }}</strong></p>
+      <p>नया पासवर्ड चुनने के लिए इसे "पासवर्ड भूल गए" पेज पर डालें। इसे किसी के साथ साझा न करें, कैफ़े के साथ भी नहीं।</p>
       <p>अगर यह आपने नहीं किया, तो इस ईमेल को अनदेखा करें: आपका पासवर्ड नहीं बदलेगा।</p>
     </div>
   </body>

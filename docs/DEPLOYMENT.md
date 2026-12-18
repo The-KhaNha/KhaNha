@@ -428,7 +428,7 @@ Run by the user, once.
    unchecked accounts out.
 7. Required in the dashboard (Authentication → URL Configuration): Site URL `https://khanha.in`, and
    `https://<host>/**` as a redirect URL for `khanha.in`, `staff.khanha.in` and `admin.khanha.in`. The app passes no
-   `redirectTo`, so every link Supabase emails (confirmation, password reset) goes to the Site URL.
+   `redirectTo`, so every link Supabase emails (an email change) goes to the Site URL; a password reset sends a code.
 8. Recommended in the dashboard (Authentication → Sessions): set the same idle-session limit as local
    (see [Hosted session timeout](#hosted-session-timeout) below).
 9. Required before anyone can reset a password: the project's mailer and templates ([Email](#email)).
