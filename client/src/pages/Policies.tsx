@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Card } from '../components/Card';
 import { ErrorState } from '../components/ErrorState';
 import { Skeleton } from '../components/Skeleton';
+import { useAuthStore } from '../features/auth/authStore';
+import { OfficerComplaints } from '../features/complaints/OfficerComplaints';
 import { useConfigState } from '../features/config/useConfig';
 
 /**
@@ -11,6 +13,7 @@ import { useConfigState } from '../features/config/useConfig';
  */
 export function PoliciesPage() {
   const { legal, isLoading, error, retry } = useConfigState();
+  const signedIn = useAuthStore((s) => s.user !== null);
 
   if (isLoading)
     return (
@@ -116,6 +119,8 @@ export function PoliciesPage() {
           )}
         </Section>
       )}
+
+      {signedIn && <OfficerComplaints />}
 
       {(legal.sellerName || legal.sellerAddress || legal.supportEmail) && (
         <Section title="Who runs this service">

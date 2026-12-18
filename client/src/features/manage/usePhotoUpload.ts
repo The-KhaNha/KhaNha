@@ -3,6 +3,7 @@ import { useConfig } from '../config/useConfig';
 import { tr } from '../../lib/i18n';
 import { useResource } from '../../lib/useResource';
 import { ApiError } from '../../services/api';
+import { completeComplaintPhoto, startComplaintPhoto } from '../../services/complaints';
 import { completeUpload, fetchUpload, sendPhoto, startUpload } from '../../services/media';
 import type { MediaUpload } from '../../types/api';
 
@@ -107,14 +108,20 @@ const processingError = (upload: MediaUpload) =>
  * then the upload is read through useResource every `polling.orderMs` (paused while the tab is hidden) until the
  * worker has processed or refused it. Every step shows; a failure keeps the chosen file for `retry`; `cancel` stops
  * whatever is running, including the wait.
+ *
+ * With a `complaintId` it sends the private photo of that complaint instead (P7-B.7): the same steps over the
+ * complaint's own routes, with no wait and no URL (`preview` stays the local copy; the complaint's `photo` says when it
+ * is READY, and it is read with the session's token).
  */
-export function usePhotoUpload(storeId: string) {
+export function usePhotoUpload(storeId: string, complaintId?: string) {
   const { polling } = useConfig();
   const [state, setState] = useState<PhotoUploadState>(IDLE);
   // The completed upload the worker is processing, and when to stop waiting for it.
   const [waiting, setWaiting] = useState<{ id: string; deadline: number } | null>(null);
   const file = useRef<File | null>(null);
   const run = useRef<AbortController | null>(null);
+  // A complaint photo's upload id once its bytes are sent, until completion succeeds: what `retry` replays.
+  const attached = useRef<string | null>(null);
   const localPreview = useRef<string | null>(null);
 
   const processing = useResource(() => fetchUpload(storeId, waiting?.id ?? ''), {
@@ -167,6 +174,10 @@ export function usePhotoUpload(storeId: string) {
       const controller = new AbortController();
       run.current = controller;
       const { signal } = controller;
+      // A complaint photo whose bytes went up but whose completion failed: replay only the completion (the server's
+      // attach is idempotent per upload id; a fresh upload would be refused as a second photo).
+      const resumeId = complaintId && chosen === file.current ? attached.current : null;
+      if (!resumeId) attached.current = null;
       file.current = chosen;
       dropPreview();
       localPreview.current = URL.createObjectURL(chosen);
@@ -174,11 +185,28 @@ export function usePhotoUpload(storeId: string) {
       const step = (status: PhotoUploadStatus) =>
         !signal.aborted && setState({ status, preview, uploadId: null, error: null });
       try {
+        if (complaintId && resumeId) {
+          step('sending');
+          await completeComplaintPhoto(complaintId, resumeId, signal);
+          attached.current = null;
+          if (!signal.aborted)
+            setState({ status: 'ready', preview, uploadId: resumeId, error: null });
+          return;
+        }
         step('preparing');
         const photo = await asJpeg(chosen, signal);
         step('sending');
-        const { uploadId, upload: target } = await startUpload(storeId, photo, signal);
+        const { uploadId, upload: target } = complaintId
+          ? await startComplaintPhoto(complaintId, photo, signal)
+          : await startUpload(storeId, photo, signal);
         await sendPhoto(target, photo, signal);
+        if (complaintId) {
+          attached.current = uploadId;
+          await completeComplaintPhoto(complaintId, uploadId, signal);
+          attached.current = null;
+          if (!signal.aborted) setState({ status: 'ready', preview, uploadId, error: null });
+          return;
+        }
         const completed = await completeUpload(storeId, uploadId, signal);
         if (signal.aborted) return;
         if (completed.status === 'PROCESSED')
@@ -188,10 +216,13 @@ export function usePhotoUpload(storeId: string) {
         setWaiting({ id: uploadId, deadline: Date.now() + PROCESS_WAIT_MS });
       } catch (err) {
         if (signal.aborted) return;
+        // Replay the completion only when its outcome is unknown; a refusal (too old, a photo already there) is final.
+        if (err instanceof ApiError && !err.isUnreachable && err.status < 500)
+          attached.current = null;
         setState({ status: 'failed', preview, uploadId: null, error: message(err) });
       }
     },
-    [storeId],
+    [storeId, complaintId],
   );
 
   const cancel = useCallback(() => {
@@ -199,6 +230,7 @@ export function usePhotoUpload(storeId: string) {
     setWaiting(null);
     dropPreview();
     file.current = null;
+    attached.current = null;
     setState(IDLE);
   }, []);
 

@@ -10,7 +10,11 @@ const state = vi.hoisted(() => ({
   retry: () => {},
 }));
 vi.mock('../features/config/useConfig', () => ({ useConfigState: () => state }));
+vi.mock('../features/complaints/OfficerComplaints', () => ({
+  OfficerComplaints: () => <p>your complaints</p>,
+}));
 const { PoliciesPage } = await import('./Policies');
+const { useAuthStore } = await import('../features/auth/authStore');
 
 const withLegal = (legal: Partial<Config['legal']>): Config['legal'] => ({
   ...CONFIG_FALLBACK.legal,
@@ -105,5 +109,16 @@ describe('PoliciesPage', () => {
     expect(screen.queryByText('Cancelling an order')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
     expect(state.retry).toHaveBeenCalled();
+  });
+
+  it('offers the grievance officer form and the own complaints to a signed-in customer only', () => {
+    state.legal = withLegal({});
+    const view = render(<PoliciesPage />);
+    expect(screen.queryByText('your complaints')).toBeNull();
+    view.unmount();
+    useAuthStore.setState({ user: { id: 'u1' } as never });
+    render(<PoliciesPage />);
+    expect(screen.getByText('your complaints')).toBeInTheDocument();
+    useAuthStore.setState({ user: null });
   });
 });

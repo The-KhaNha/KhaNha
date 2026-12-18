@@ -290,3 +290,21 @@ describe('supabase-js loading', () => {
     }
   });
 });
+
+describe('request asBlob', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads a 2xx body as bytes, and an error as the JSON envelope', async () => {
+    const photo = new Blob(['webp'], { type: 'image/webp' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(photo, { status: 200 })));
+    const blob = await request<Blob>('/complaints/c1/photo', { asBlob: true });
+    expect(await blob.text()).toBe('webp');
+
+    const refused = JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found.' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(refused, { status: 404 })));
+    await expect(request('/complaints/c1/photo', { asBlob: true })).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+  });
+});
