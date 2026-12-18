@@ -23,28 +23,41 @@ export async function deviceClockFetch(
     () => controller.abort(new DOMException('The request took too long.', 'TimeoutError')),
     runtimeEnv.requestTimeoutMs,
   );
+  // Raced as well as passed on: a body that stalls after its headers must hit the deadline too.
+  const aborted = new Promise<never>((_resolve, reject) =>
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), {
+      once: true,
+    }),
+  );
+  aborted.catch(() => {});
   let response: Response;
+  let text: string;
   try {
-    response = await fetch(input, { ...init, signal: controller.signal });
+    response = await Promise.race([fetch(input, { ...init, signal: controller.signal }), aborted]);
+    // Auth answers are small JSON: read whole here, inside the deadline, and handed on rebuilt.
+    text = await Promise.race([response.text(), aborted]);
   } finally {
     clearTimeout(timer);
     caller?.removeEventListener('abort', follow);
   }
+  const answer = (content: string) =>
+    new Response(content === '' ? null : content, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
   const url = input instanceof Request ? input.url : String(input);
   if (!response.ok || !new URL(url, window.location.href).pathname.endsWith('/auth/v1/token')) {
-    return response;
+    return answer(text);
   }
   let body: unknown;
   try {
-    body = await response.clone().json();
+    body = JSON.parse(text);
   } catch {
-    return response;
+    return answer(text);
   }
-  if (typeof body !== 'object' || body === null) return response;
+  if (typeof body !== 'object' || body === null) return answer(text);
   const { expires_in: expiresIn } = body as { expires_in?: unknown };
-  if (typeof expiresIn !== 'number') return response;
-  return new Response(
-    JSON.stringify({ ...body, expires_at: Math.floor(Date.now() / 1000) + expiresIn }),
-    { status: response.status, statusText: response.statusText, headers: response.headers },
-  );
+  if (typeof expiresIn !== 'number') return answer(text);
+  return answer(JSON.stringify({ ...body, expires_at: Math.floor(Date.now() / 1000) + expiresIn }));
 }

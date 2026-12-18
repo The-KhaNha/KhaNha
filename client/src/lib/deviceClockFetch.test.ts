@@ -92,4 +92,34 @@ describe('deviceClockFetch', () => {
       vi.useRealTimers();
     }
   });
+
+  // fetch resolves at the headers: a body that never finishes would hang its reader past the deadline.
+  it('gives up on a body that stalls after its headers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          const never = () => new Promise<never>(() => {});
+          // Headers in, body never: what a stalled connection looks like to the reader.
+          const stalled = {
+            ok: true,
+            status: 200,
+            statusText: '',
+            headers: new Headers(),
+            text: never,
+            json: never,
+          };
+          return { ...stalled, clone: () => stalled } as unknown as Response;
+        }),
+      );
+      const pending = expect(deviceClockFetch(TOKEN_URL)).rejects.toMatchObject({
+        name: 'TimeoutError',
+      });
+      await vi.advanceTimersByTimeAsync(runtimeEnv.requestTimeoutMs);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
