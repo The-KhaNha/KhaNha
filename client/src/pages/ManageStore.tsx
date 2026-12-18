@@ -31,6 +31,7 @@ import { ManageMenuTab } from './ManageMenu';
 import { ManageProfileTab } from './ManageProfile';
 import { ManageComplaintsTab } from './ManageComplaints';
 import { ManageStockTab } from './ManageStock';
+import { ManagePreOrdersTab } from './ManagePreOrders';
 
 const ComingNext = () => {
   const t = useT();
@@ -122,8 +123,8 @@ export function ManageStorePage() {
 
   const allowed = (path: string) =>
     (!view.isTemplate || TEMPLATE_TABS.includes(path)) &&
-    // `complaints.decide` is the same two roles as `settings.edit`.
-    ((path !== 'settings' && path !== 'team' && path !== 'complaints') ||
+    // `complaints.decide` and `preorders.manage` are the same two roles as `settings.edit`.
+    ((path !== 'settings' && path !== 'team' && path !== 'complaints' && path !== 'pre-orders') ||
       canEditSettings(user, view)) &&
     ((path !== 'stock' && path !== 'profile') || canEditMenu(user, view));
   const tabs = MANAGE_TABS.filter((tab) => allowed(tab.path));
@@ -135,6 +136,7 @@ export function ManageStorePage() {
     settings: <ManageSettingsTab storeId={view.id} />,
     team: <ManageTeamTab store={view} user={user} />,
     complaints: <ManageComplaintsTab store={view} />,
+    'pre-orders': <ManagePreOrdersTab store={view} />,
   };
 
   return (

@@ -305,6 +305,8 @@ export interface SiteSettingsDto {
   complaintWindowHours: number;
   /** Upheld complaints in 30 days (0–20) above which a customer's next ones go to an admin. */
   complaintReviewLimit: number;
+  /** How many weeks ahead each pre-order's runs are made (1–12). */
+  orderWindowHorizonWeeks: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
@@ -581,4 +583,47 @@ export interface MediaUploadDto {
   variants: { width: number; height: number; url: string }[] | null;
   failure: string | null;
   createdAt: string;
+}
+
+/** One dated occurrence of a pre-order (P7-B.5); instants are ISO, the day is the store's. */
+export interface OrderWindowRunDto {
+  id: string;
+  pickupOn: string;
+  opensAt: string;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  skipped: boolean;
+  /** A manager moved or skipped this run alone; editing the pre-order leaves it as it is. */
+  changed: boolean;
+  orderCount: number;
+}
+
+export interface OrderWindowItemDto {
+  menuItemId: string;
+  /** The most portions per run; null for no limit. */
+  maxQty: number | null;
+  /** The choice the batch is cooked with when customers may not pick options. */
+  fixedOptionIds: string[];
+}
+
+/** A store's pre-order as Manage edits it: store-local days and times (HH:MM), its items and its next runs. */
+export interface OrderWindowDto {
+  id: string;
+  name: string;
+  /** ISO weekdays (1 = Monday) it repeats on; empty for a one-off on `onceOn`. */
+  repeatWeekdays: number[];
+  onceOn: string | null;
+  opensDaysBefore: number;
+  /** Null for a one-off that took orders from the moment it was saved. */
+  opensAt: string | null;
+  cutoffDaysBefore: number;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  maxOrders: number | null;
+  allowModifiers: boolean;
+  allowNotes: boolean;
+  items: OrderWindowItemDto[];
+  runs: OrderWindowRunDto[];
 }

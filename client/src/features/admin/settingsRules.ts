@@ -109,6 +109,13 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 0,
     max: 20,
   },
+  orderWindowHorizonWeeks: {
+    kind: 'integer',
+    label: 'Pre-order weeks ahead',
+    hint: 'How many weeks of a repeating pre-order customers can see and order ahead (1 to 12)',
+    min: 1,
+    max: 12,
+  },
   grievanceOfficerName: {
     kind: 'text',
     label: 'Grievance officer: name',

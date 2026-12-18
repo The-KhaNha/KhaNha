@@ -20,6 +20,7 @@ const COLUMN: { [K in keyof UpdateSettingsInput]-?: keyof SettingsUpdate } = {
   holdTtlSeconds: 'hold_ttl_seconds',
   complaintWindowHours: 'complaint_window_hours',
   complaintReviewLimit: 'complaint_review_limit',
+  orderWindowHorizonWeeks: 'order_window_horizon_weeks',
   grievanceOfficerName: 'grievance_officer_name',
   grievanceOfficerDesignation: 'grievance_officer_designation',
   grievanceOfficerEmail: 'grievance_officer_email',

@@ -28,11 +28,13 @@ import type {
   SiteSettingsDto,
   StoreDto,
   StoreSettingsDto,
+  OrderWindowDto,
   StockMovementDto,
   StoreSummaryDto,
   UserDto,
 } from '../types/api';
 import type { ComplaintRow } from '../services/complaint.service';
+import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
 import { supabaseAdmin } from './supabase';
@@ -226,6 +228,7 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     holdTtlSeconds: settings.hold_ttl_seconds,
     complaintWindowHours: settings.complaint_window_hours,
     complaintReviewLimit: settings.complaint_review_limit,
+    orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
     grievanceOfficerName: settings.grievance_officer_name,
     grievanceOfficerDesignation: settings.grievance_officer_designation,
     grievanceOfficerEmail: settings.grievance_officer_email,
@@ -586,5 +589,41 @@ export function toHandledComplaintDto(row: ComplaintRow): HandledComplaintDto {
     customerName: row.customer.name,
     escalationReason: row.escalation_reason as HandledComplaintDto['escalationReason'],
     storeNote: row.store_note,
+  };
+}
+
+const hhmm = (time: string): string => time.slice(0, 5);
+
+export function toOrderWindowDto(row: OrderWindowRow): OrderWindowDto {
+  return {
+    id: row.id,
+    name: row.name,
+    repeatWeekdays: row.repeat_weekdays,
+    onceOn: row.once_on,
+    opensDaysBefore: row.opens_days_before,
+    opensAt: row.opens_at === null ? null : hhmm(row.opens_at),
+    cutoffDaysBefore: row.cutoff_days_before,
+    cutoffAt: hhmm(row.cutoff_at),
+    pickupFrom: hhmm(row.pickup_from),
+    pickupUntil: hhmm(row.pickup_until),
+    maxOrders: row.max_orders,
+    allowModifiers: row.allow_modifiers,
+    allowNotes: row.allow_notes,
+    items: row.order_window_items.map((item) => ({
+      menuItemId: item.menu_item_id,
+      maxQty: item.max_qty,
+      fixedOptionIds: item.fixed_modifier_option_ids,
+    })),
+    runs: row.order_window_runs.map((run) => ({
+      id: run.id,
+      pickupOn: run.pickup_on,
+      opensAt: toIso(run.opens_at),
+      cutoffAt: toIso(run.cutoff_at),
+      pickupFrom: toIso(run.pickup_from),
+      pickupUntil: toIso(run.pickup_until),
+      skipped: run.skipped,
+      changed: run.changed_at !== null,
+      orderCount: run.orders[0]?.count ?? 0,
+    })),
   };
 }
