@@ -999,6 +999,9 @@ Not pull requests yet; each is written out when the P5 PR it names is in `dev`.
 
 ## Later: a one-time code by SMS, as an outline
 
+> **Superseded on 18 December 2026** by [P15](P15_ACCOUNT_VERIFICATION.md): the user chose a code sent on WhatsApp,
+> not SMS (P15 PR 07). Both plans share `profiles.phone_verified_at`; whichever PR merges first adds it.
+
 The user wants this planned, not built now (15 December 2026). Until then a number is checked for shape, and
 linking a WhatsApp chat (PR 20) is the only thing that proves one.
 
