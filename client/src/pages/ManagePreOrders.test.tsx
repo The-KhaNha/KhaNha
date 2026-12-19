@@ -254,6 +254,25 @@ describe('ManagePreOrdersTab', () => {
     });
   });
 
+  it('checks a moved pickup against the opening it keeps, not against its old offset', async () => {
+    api.fetchOrderWindows.mockResolvedValue([saved()]);
+    api.changeOrderWindowRun.mockResolvedValue(saved());
+    render(<ManagePreOrdersTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Friday ramen night' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change this one' }));
+    // Opens 2 days before the 25th (the 23rd, 10:00). Moved to the 27th, closing 3 days before (the 24th) is after it.
+    const dates = screen.getAllByLabelText('Pickup date');
+    fireEvent.change(dates[dates.length - 1]!, { target: { value: '2026-12-27' } });
+    const closes = screen.getAllByRole('button', { name: /^Orders close (?!at )/ });
+    fireEvent.click(closes[closes.length - 1]!);
+    fireEvent.click(screen.getByRole('option', { name: '3 days before' }));
+    const save = screen.getByRole('button', { name: 'Save this pickup' });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(api.changeOrderWindowRun).toHaveBeenCalled());
+    expect(api.changeOrderWindowRun.mock.calls[0]?.[3]).not.toHaveProperty('opensAt');
+  });
+
   it('waits for the option groups before opening the form, with a retry when they fail', async () => {
     api.fetchModifierGroups
       .mockRejectedValueOnce(new Error('x'))

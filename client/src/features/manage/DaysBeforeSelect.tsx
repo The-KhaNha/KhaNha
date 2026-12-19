@@ -15,19 +15,19 @@ export function DaysBeforeSelect({
   disabled?: boolean;
 }) {
   const t = useT();
-  // A run that opened "now" can sit further out than a manager may pick: it is shown as it is, not as another day.
-  const options = Array.from(
-    { length: Math.max(PRE_ORDER_LIMITS.daysBeforeMax, value) + 1 },
-    (_, n) => ({
-      value: String(n),
-      label:
-        n === 0
-          ? t('The same day')
-          : n === 1
-            ? t('1 day before')
-            : t('{count} days before', { count: n }),
-    }),
-  );
+  // 0 to the limit, plus a stored value beyond it (a run that opened "now"), shown as it is: never one between, which
+  // the API would refuse.
+  const days = Array.from({ length: PRE_ORDER_LIMITS.daysBeforeMax + 1 }, (_, n) => n);
+  if (value > PRE_ORDER_LIMITS.daysBeforeMax) days.push(value);
+  const options = days.map((n) => ({
+    value: String(n),
+    label:
+      n === 0
+        ? t('The same day')
+        : n === 1
+          ? t('1 day before')
+          : t('{count} days before', { count: n }),
+  }));
   return (
     <Select
       label={label}

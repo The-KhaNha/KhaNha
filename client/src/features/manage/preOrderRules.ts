@@ -140,6 +140,12 @@ export function timesProblem(r: RunTimes): { key: string; vars?: Vars } | null {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Whole days from one YYYY-MM-DD to another (negative when `to` is earlier). */
+export const daysFrom = (from: string, to: string): number =>
+  Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / (24 * 60 * 60 * 1000),
+  );
+
 /** The first thing wrong with the form, as a text for `t(key, vars)`; null when it can be saved. */
 export function draftProblem(d: PreOrderDraft): { key: string; vars?: Vars } | null {
   const L = PRE_ORDER_LIMITS;

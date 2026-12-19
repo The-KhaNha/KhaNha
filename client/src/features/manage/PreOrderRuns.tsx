@@ -7,7 +7,7 @@ import { useT } from '../../lib/i18n';
 import { changeOrderWindowRun, type RunChange } from '../../services/preOrders';
 import type { OrderWindow, OrderWindowRun } from '../../types/api';
 import { DaysBeforeSelect } from './DaysBeforeSelect';
-import { timesProblem } from './preOrderRules';
+import { daysFrom, timesProblem } from './preOrderRules';
 import { TimeSelect } from './TimeSelect';
 
 /** How many runs the form lists: "the next four". */
@@ -121,7 +121,14 @@ function RunEditor({
   // From the run as it stands (a run moved before keeps its own times), never the pre-order's defaults.
   const [v, setV] = useState({ pickupOn: run.pickupOn, ...run.local });
   const set = (patch: Partial<typeof v>) => setV((s) => ({ ...s, ...patch }));
-  const problem = timesProblem(v);
+  const opening =
+    v.opensDaysBefore !== run.local.opensDaysBefore || v.opensAt !== run.local.opensAt;
+  // Left out, the opening stays the instant it is: from a moved pickup day it is that many more days before.
+  const problem = timesProblem(
+    opening
+      ? v
+      : { ...v, opensDaysBefore: run.local.opensDaysBefore + daysFrom(run.pickupOn, v.pickupOn) },
+  );
   return (
     <div className="mt-3 space-y-3">
       <Input
@@ -174,9 +181,7 @@ function RunEditor({
           disabled={!!problem || v.pickupOn === ''}
           onClick={() => {
             // The opening goes only when changed: left out, the run keeps its own, to the second and however far ahead.
-            const { opensDaysBefore, opensAt, ...rest } = v;
-            const opening =
-              opensDaysBefore !== run.local.opensDaysBefore || opensAt !== run.local.opensAt;
+            const { opensDaysBefore: _days, opensAt: _at, ...rest } = v;
             onSave(opening ? v : rest);
           }}
         >
