@@ -603,6 +603,8 @@ const hi: Record<string, string> = {
   'Choice for {item}, {group}': '{item} के लिए चुनाव, {group}',
   'Unable to load the item options.': 'आइटम के विकल्प लोड नहीं हो सके।',
   'Loading the item options': 'आइटम के विकल्प लोड हो रहे हैं',
+  'Orders can open at most {max} days before pickup.':
+    'ऑर्डर पिकअप से अधिकतम {max} दिन पहले खुल सकते हैं।',
   'An item can have at most {max} fixed choices.': 'एक आइटम के अधिकतम {max} तय विकल्प हो सकते हैं।',
   'Choose one': 'एक चुनें',
   'No choice': 'कोई चुनाव नहीं',

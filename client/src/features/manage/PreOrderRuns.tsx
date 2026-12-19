@@ -7,7 +7,7 @@ import { useT } from '../../lib/i18n';
 import { changeOrderWindowRun, type RunChange } from '../../services/preOrders';
 import type { OrderWindow, OrderWindowRun } from '../../types/api';
 import { DaysBeforeSelect } from './DaysBeforeSelect';
-import { daysFrom, timesProblem } from './preOrderRules';
+import { keptOpening, openingProblem, timesProblem, type RunOpening } from './preOrderRules';
 import { TimeSelect } from './TimeSelect';
 
 /** How many runs the form lists: "the next four". */
@@ -119,16 +119,15 @@ function RunEditor({
 }) {
   const t = useT();
   // From the run as it stands (a run moved before keeps its own times), never the pre-order's defaults.
-  const [v, setV] = useState({ pickupOn: run.pickupOn, ...run.local });
+  const { opensDaysBefore: _days, opensAt: _at, ...times } = run.local;
+  const [v, setV] = useState({ pickupOn: run.pickupOn, ...times });
   const set = (patch: Partial<typeof v>) => setV((s) => ({ ...s, ...patch }));
-  const opening =
-    v.opensDaysBefore !== run.local.opensDaysBefore || v.opensAt !== run.local.opensAt;
-  // Left out, the opening stays the instant it is: from a moved pickup day it is that many more days before.
-  const problem = timesProblem(
-    opening
-      ? v
-      : { ...v, opensDaysBefore: run.local.opensDaysBefore + daysFrom(run.pickupOn, v.pickupOn) },
-  );
+  // Null until the manager touches the opening: then it is left out of the change and the run keeps its own, to the
+  // second and however far ahead (read from the live run, which is what the server keeps).
+  const [opening, setOpening] = useState<RunOpening | null>(null);
+  const shown = opening ?? keptOpening(run, v.pickupOn);
+  const setOpen = (patch: Partial<RunOpening>) => setOpening({ ...shown, ...patch });
+  const problem = (opening && openingProblem(opening)) ?? timesProblem({ ...v, ...shown });
   return (
     <div className="mt-3 space-y-3">
       <Input
@@ -152,13 +151,13 @@ function RunEditor({
       <div className="flex flex-wrap gap-3">
         <DaysBeforeSelect
           label={t('Orders open')}
-          value={v.opensDaysBefore}
-          onChange={(opensDaysBefore) => set({ opensDaysBefore })}
+          value={shown.opensDaysBefore}
+          onChange={(opensDaysBefore) => setOpen({ opensDaysBefore })}
         />
         <TimeSelect
           label={t('Orders open at')}
-          value={v.opensAt}
-          onChange={(opensAt) => set({ opensAt })}
+          value={shown.opensAt}
+          onChange={(opensAt) => setOpen({ opensAt })}
         />
       </div>
       <div className="flex flex-wrap gap-3">
@@ -179,11 +178,7 @@ function RunEditor({
           wrap
           loading={busy}
           disabled={!!problem || v.pickupOn === ''}
-          onClick={() => {
-            // The opening goes only when changed: left out, the run keeps its own, to the second and however far ahead.
-            const { opensDaysBefore: _days, opensAt: _at, ...rest } = v;
-            onSave(opening ? v : rest);
-          }}
+          onClick={() => onSave(opening ? { ...v, ...opening } : v)}
         >
           {t('Save this pickup')}
         </Button>

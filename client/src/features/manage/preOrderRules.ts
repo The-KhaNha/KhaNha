@@ -140,6 +140,33 @@ export function timesProblem(r: RunTimes): { key: string; vars?: Vars } | null {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** A run's opening as the store's clock reads it: days before its pickup, and the time. */
+export interface RunOpening {
+  opensDaysBefore: number;
+  opensAt: string;
+}
+
+/**
+ * The opening a run keeps when its change leaves the opening out: the same instant, so from a pickup moved to
+ * `pickupOn` it is that many more (or fewer) days before.
+ */
+export const keptOpening = (
+  run: { pickupOn: string; local: RunOpening },
+  pickupOn: string,
+): RunOpening => ({
+  opensDaysBefore: run.local.opensDaysBefore + (daysFrom(run.pickupOn, pickupOn) || 0),
+  opensAt: run.local.opensAt,
+});
+
+/** An opening the manager set: the API takes at most daysBeforeMax days before pickup. */
+export const openingProblem = (o: RunOpening): { key: string; vars?: Vars } | null =>
+  o.opensDaysBefore > PRE_ORDER_LIMITS.daysBeforeMax
+    ? {
+        key: tr('Orders can open at most {max} days before pickup.'),
+        vars: { max: PRE_ORDER_LIMITS.daysBeforeMax },
+      }
+    : null;
+
 /** Whole days from one YYYY-MM-DD to another (negative when `to` is earlier). */
 export const daysFrom = (from: string, to: string): number =>
   Math.round(

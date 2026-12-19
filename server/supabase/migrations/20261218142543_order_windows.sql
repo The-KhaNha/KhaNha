@@ -163,12 +163,8 @@ as $$
 declare
   v_count integer;
 begin
-  -- Waits for a save or delete of these windows to commit, so the insert below reads their committed schedule. Stores
-  -- first, then windows: the order a save takes them in.
-  perform 1 from public.stores s
-   where s.id in (select w.store_id from public.order_windows w
-                   where w.deleted_at is null and (p_window_id is null or w.id = p_window_id))
-   order by s.id for share;
+  -- Waits for a save or delete of these windows to commit (each writes its window row), so the insert below reads their
+  -- committed schedule. The windows alone: a store row held for the whole batch would hold up another store's pause.
   perform 1 from public.order_windows w
    where w.deleted_at is null and (p_window_id is null or w.id = p_window_id)
    order by w.id for share;
