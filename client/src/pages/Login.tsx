@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '../components/Button';
 import { IconButton } from '../components/IconButton';
@@ -16,6 +16,7 @@ export function LoginPage() {
   const login = useAuthStore((s) => s.login);
   const redirectAfterAuth = useAuthRedirect();
   const [params] = useSearchParams();
+  const location = useLocation();
   // next may carry its own query (`/checkout?…`), so compare the path only.
   const forCheckout = params.get('next')?.split('?')[0] === '/checkout';
 
@@ -111,6 +112,16 @@ export function LoginPage() {
               )
             }
           />
+        </div>
+        <div className="flex justify-end">
+          {/* ?next survives the reset; the typed email goes in router state, never the URL. */}
+          <Link
+            to={{ pathname: '/forgot-password', search: location.search }}
+            state={{ email: email.trim() }}
+            className="-my-2 inline-flex min-h-11 items-center rounded-full px-2 text-sm font-semibold text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            Forgot password?
+          </Link>
         </div>
         <Button type="submit" size="lg" fullWidth loading={submitting} className="mt-2">
           Sign in

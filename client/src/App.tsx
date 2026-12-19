@@ -46,6 +46,9 @@ const LoginPage = lazy(() => import('./pages/Login').then((m) => ({ default: m.L
 const RegisterPage = lazy(() =>
   import('./pages/Register').then((m) => ({ default: m.RegisterPage })),
 );
+const ForgotPasswordPage = lazy(() =>
+  import('./pages/ForgotPassword').then((m) => ({ default: m.ForgotPasswordPage })),
+);
 const NotificationsPage = lazy(() =>
   import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })),
 );
@@ -175,6 +178,7 @@ function AppShell() {
             <Route path="/policies" element={<PoliciesPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/join" element={<JoinPage />} />
             <Route path="/join/owner" element={<JoinPage kind="owner" />} />
             <Route

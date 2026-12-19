@@ -1,0 +1,47 @@
+# Mail that fails DKIM, SPF or DMARC lands in spam, and a password reset in spam is an account nobody can recover.
+# Mocked provider, no AWS.
+
+mock_provider "aws" {
+  override_resource {
+    target = aws_sesv2_email_identity.this
+    values = {
+      dkim_signing_attributes = { tokens = ["tok1", "tok2", "tok3"] }
+    }
+  }
+}
+
+variables {
+  domain  = "example.test"
+  zone_id = "Z123"
+  region  = "ap-south-1"
+}
+
+run "dkim_mail_from_and_dmarc_are_published" {
+  command = apply
+
+  assert {
+    condition = toset([for r in aws_route53_record.dkim : r.name]) == toset([
+      "tok1._domainkey.example.test", "tok2._domainkey.example.test", "tok3._domainkey.example.test",
+    ])
+    error_message = "Each DKIM token needs its <token>._domainkey CNAME."
+  }
+
+  assert {
+    condition     = aws_route53_record.dkim[0].records == toset(["tok1.dkim.amazonses.com"])
+    error_message = "A DKIM CNAME points at <token>.dkim.amazonses.com."
+  }
+
+  assert {
+    condition = (
+      aws_sesv2_email_identity_mail_from_attributes.this.mail_from_domain == "mail.example.test" &&
+      aws_route53_record.mail_from_mx.records == toset(["10 feedback-smtp.ap-south-1.amazonses.com"]) &&
+      aws_route53_record.mail_from_spf.name == "mail.example.test"
+    )
+    error_message = "The MAIL FROM subdomain needs SES's regional bounce MX and an SPF record on the same name."
+  }
+
+  assert {
+    condition     = aws_route53_record.dmarc.name == "_dmarc.example.test"
+    error_message = "DMARC is published at _dmarc.<domain>."
+  }
+}

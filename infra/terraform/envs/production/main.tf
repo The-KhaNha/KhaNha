@@ -124,3 +124,11 @@ module "observability" {
   domain_live      = var.domain_live
   certificate_arn  = module.cdn.certificate_arn
 }
+
+# Production's root only: staging's hosts sit under the same domain and send through this identity (P15 PR 01).
+module "email" {
+  source  = "../../modules/email"
+  domain  = local.domain
+  zone_id = module.cdn.zone_id
+  region  = var.region
+}
