@@ -1,6 +1,7 @@
 import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
 import * as complaint from '../controllers/complaint.controller';
+import * as orderWindow from '../controllers/orderWindow.controller';
 import { getStoreFeatures } from '../controllers/config.controller';
 import * as media from '../controllers/media.controller';
 import * as menu from '../controllers/menu.controller';
@@ -36,6 +37,7 @@ import {
   updateStoreProfileSchema,
 } from '../schemas/store.schema';
 import { createExceptionSchema, setStoreHoursSchema } from '../schemas/storeHours.schema';
+import { changeOrderWindowRunSchema, saveOrderWindowSchema } from '../schemas/orderWindow.schema';
 import { adjustStockSchema, stockMovementsQuerySchema } from '../schemas/stock.schema';
 import { createInviteSchema } from '../schemas/team.schema';
 import { pauseStoreSchema } from '../schemas/storePause.schema';
@@ -158,6 +160,50 @@ storesRouter.post(
   writeLimiter,
   validate(decideComplaintSchema),
   complaint.decideComplaint,
+);
+// Pre-orders (P7-B.5): a store's order windows and their dated runs, for its managers and owner.
+storesRouter.get(
+  '/:storeId/order-windows',
+  requireAuth,
+  requireStore('preorders.manage'),
+  orderWindow.listOrderWindows,
+);
+storesRouter.get(
+  '/:storeId/order-windows/:windowId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  orderWindow.getOrderWindow,
+);
+storesRouter.post(
+  '/:storeId/order-windows',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  validate(saveOrderWindowSchema),
+  orderWindow.createOrderWindow,
+);
+storesRouter.patch(
+  '/:storeId/order-windows/:windowId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  validate(saveOrderWindowSchema),
+  orderWindow.updateOrderWindow,
+);
+storesRouter.delete(
+  '/:storeId/order-windows/:windowId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  orderWindow.deleteOrderWindow,
+);
+storesRouter.patch(
+  '/:storeId/order-windows/:windowId/runs/:runId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  validate(changeOrderWindowRunSchema),
+  orderWindow.changeOrderWindowRun,
 );
 // Opening hours (P2.4): the week is replaced whole; exceptions are added and removed one at a time.
 storesRouter.put(

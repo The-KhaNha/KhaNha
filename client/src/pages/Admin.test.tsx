@@ -55,6 +55,7 @@ const saved: SiteSettings = {
   holdTtlSeconds: 600,
   complaintWindowHours: 24,
   complaintReviewLimit: 2,
+  orderWindowHorizonWeeks: 4,
   grievanceOfficerName: '',
   grievanceOfficerDesignation: '',
   grievanceOfficerEmail: '',

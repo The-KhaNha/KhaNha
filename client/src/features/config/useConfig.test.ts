@@ -80,6 +80,7 @@ describe('useConfig', () => {
       modifiers: false,
       pickup_qr: false,
       notifications_push: false,
+      order_windows: false,
       multi_store_ui: true,
     });
   });

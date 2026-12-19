@@ -103,6 +103,12 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | PUT    | `/stores/:storeId/cancellation-policy`                      | user + `policy.edit`                     | body: [`setCancellationPolicySchema`](#put-storesstoreidcancellation-policy) | 200 `{ cancellationPolicy }`                                   |
 | GET    | `/stores/:storeId/complaints`                               | user + `complaints.decide`               | query: [`listComplaintsQuerySchema`](#complaints)                            | 200 `{ complaints: HandledComplaintDto[] }`                    |
 | POST   | `/stores/:storeId/complaints/:complaintId/decide`           | user + `complaints.decide`               | body: [`decideComplaintSchema`](#complaints)                                 | 200 `{ complaint: HandledComplaintDto }`                       |
+| GET    | `/stores/:storeId/order-windows`                            | user + `preorders.manage`                | none                                                                         | 200 `{ orderWindows: OrderWindowDto[] }`                       |
+| GET    | `/stores/:storeId/order-windows/:windowId`                  | user + `preorders.manage`                | path: `windowId`                                                             | 200 `{ orderWindow: OrderWindowDto }`                          |
+| POST   | `/stores/:storeId/order-windows`                            | user + `preorders.manage`                | body: [`saveOrderWindowSchema`](#pre-orders)                                 | 201 `{ orderWindow: OrderWindowDto }`                          |
+| PATCH  | `/stores/:storeId/order-windows/:windowId`                  | user + `preorders.manage`                | body: [`saveOrderWindowSchema`](#pre-orders)                                 | 200 `{ orderWindow: OrderWindowDto }`                          |
+| DELETE | `/stores/:storeId/order-windows/:windowId`                  | user + `preorders.manage`                | path: `windowId`                                                             | 204                                                            |
+| PATCH  | `/stores/:storeId/order-windows/:windowId/runs/:runId`      | user + `preorders.manage`                | body: [`changeOrderWindowRunSchema`](#pre-orders)                            | 200 `{ orderWindow: OrderWindowDto }`                          |
 | PUT    | `/stores/:storeId/hours`                                    | user + `hours.edit`                      | body: [`setStoreHoursSchema`](#put-storesstoreidhours)                       | 200 `StoreScheduleResponse`                                    |
 | POST   | `/stores/:storeId/schedule-exceptions`                      | user + `hours.edit`                      | body: [`createExceptionSchema`](#post-storesstoreidschedule-exceptions)      | 201 `{ exception: ScheduleExceptionDto }`                      |
 | DELETE | `/stores/:storeId/schedule-exceptions/:exceptionId`         | user + `hours.edit`                      | path: `exceptionId`                                                          | 204                                                            |
@@ -590,6 +596,63 @@ answer is `Cache-Control: no-store`: it holds a customer's own words. The list o
 - **`GET /complaints/:complaintId/photo`** is the picture itself (`private, no-store`): for who wrote the complaint, its store's
   `complaints.decide`, and an admin once it was escalated. Anyone else, and a photo not `READY`, is 404 `NOT_FOUND`. There is no
   URL that works without the token. It is deleted 90 days after the complaint closed.
+
+### Pre-orders
+
+Code: `requireAuth` → `requireStore('preorders.manage')` (MANAGER and OWNER; STAFF and ADMIN get 403,
+[PERMISSIONS.md](PERMISSIONS.md)) → `writeLimiter` and `validate(…)` on the writes → `orderWindow.controller` →
+`orderWindow.service` → the `save_order_window`, `change_order_window_run` and `delete_order_window` RPCs (P7-B PR 09,
+[SCHEMA.md](SCHEMA.md#order-window-functions)). A pre-order (an "order window") is a store's rule for selling chosen items
+until a cutoff and handing them over at a set time; each dated occurrence is a run. Placing an order against a run comes
+with P7-B PR 11, and the `order_windows` flag stays off until then. A pre-order of another store, a deleted one or an
+unknown or malformed id is 404 `NOT_FOUND` "Pre-order not found.".
+
+- **`GET /stores/:storeId/order-windows`** lists the store's live pre-orders, oldest first, at most 50
+  (`ORDER_WINDOW_LIMITS.perStore`), each with its items and its next 4 runs whose pickup is not over.
+  **`GET …/:windowId`** is one of them.
+- **`POST /stores/:storeId/order-windows`** creates one (201) and **`PATCH …/:windowId`** replaces it whole, as the form holds
+  it (200). Body, all fields required (`null` where it says so):
+
+  | Field                                   | Type           | Rules                                                                                                                    |
+  | --------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+  | `name`                                  | string         | trimmed, 1–40 characters                                                                                                 |
+  | `repeatWeekdays`                        | number[]       | ISO weekdays 1 (Monday) to 7, no repeats; `[]` for a one-off                                                             |
+  | `onceOn`                                | string \| null | `YYYY-MM-DD`; set exactly when `repeatWeekdays` is empty                                                                 |
+  | `opensDaysBefore`, `cutoffDaysBefore`   | number         | whole number, 0–13: days before the pickup day                                                                           |
+  | `opensAt`                               | string \| null | `HH:MM`, store-local; null only for a one-off, which then takes orders from the moment it is saved                       |
+  | `cutoffAt`, `pickupFrom`, `pickupUntil` | string         | `HH:MM`, store-local                                                                                                     |
+  | `maxOrders`                             | number \| null | whole number, 1–10000, orders per run; null for no limit                                                                 |
+  | `allowModifiers`, `allowNotes`          | boolean        | whether customers may pick options and write a note                                                                      |
+  | `items`                                 | object[]       | 1–50 distinct `{ menuItemId, maxQty, fixedOptionIds }`; `maxQty` 1–10000 or null; `fixedOptionIds` at most 20 option ids |
+
+  Times must be in order: orders open before they close, close by the time pickup starts, and pickup ends after it starts
+  (`opensAt` compared with `opensDaysBefore`, `cutoffAt` with `cutoffDaysBefore`). A store holds at most 50 live pre-orders.
+  With `allowModifiers` on, `fixedOptionIds` are ignored (stored empty). With it off, each item's `fixedOptionIds` must be a
+  choice a customer could make for every one of the item's option groups (its group's minimum to maximum selection): the choice
+  its batch is cooked with. A save brings the future runs in line: a run still before its cutoff, with no orders and not
+  moved by hand takes the new times (and keeps its id), one on a day that is no longer a pickup day goes, missing ones are
+  added up to `orderWindowHorizonWeeks` ahead. Saving the same pre-order again is 200 and leaves no event; a change emits
+  `order_window.saved` and one `order_window.changed` audit row (two when both the pre-order and its items changed: the
+  items' row is `{ items: [old, new] }`).
+  - 400 `VALIDATION_ERROR`: a bound or the time order above; an item that is not on this store's menu any more or archived
+    (`details.field` `items`); a fixed choice that is not one of the item's options (`items`); more than 50 pre-orders.
+  - 400 `MODIFIER_CHOICE_REQUIRED` (`details: { field: 'items' }`): options off, and an item's group has fewer or more fixed
+    choices than it allows. "Customers may not choose options here, so pick the choice each item is made with."
+  - 404 `NOT_FOUND` on a `PATCH` of a pre-order that is not this store's or is deleted.
+
+- **`DELETE /stores/:storeId/order-windows/:windowId`** ends a pre-order: 204, a repeat too. Its future runs without orders
+  go; a run with orders stays so its customers can collect. Emits `order_window.deleted`. Another store's or an unknown id is 404.
+- **`PATCH /stores/:storeId/order-windows/:windowId/runs/:runId`** changes one run alone ("Change this one", "Skip") and
+  answers 200 with the whole pre-order. Body, one of two shapes (extra fields are 400): `{ skipped: boolean }`, or
+  `{ pickupOn, opensAt, opensDaysBefore, cutoffAt, cutoffDaysBefore, pickupFrom, pickupUntil }` (the same field rules and
+  time order as above). `opensAt` and `opensDaysBefore` come together or not at all: left out, the run keeps its opening as
+  stored (an opens-now one-off's, to the second, even further out than 13 days); the rest are required. The run is then `changed`, and a later edit of the pre-order
+  leaves it as it is. A change that alters nothing is 200 with no event; a newly skipped run emits `order_window.run_skipped`,
+  any other change `order_window.run_changed`.
+  - 400 `VALIDATION_ERROR`: times out of order, or the new pickup already over; `details.field` `pickupOn` when another run of
+    this pre-order is already on that day.
+  - 409 `INVALID_STATUS_TRANSITION` "This pickup is over and can no longer be changed.": the run's pickup has ended.
+  - 404 `NOT_FOUND`: no such run in this pre-order.
 
 ### POST /orders/:id/abandon
 
@@ -1226,6 +1289,7 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | `holdTtlSeconds`                                      | number | whole number, 120–1800 ("Checkout hold must be …")                                                   |
 | `complaintWindowHours`                                | number | whole number, 1–168 ("Complaint window must be …")                                                   |
 | `complaintReviewLimit`                                | number | whole number, 0–20 ("Complaint review limit must be …")                                              |
+| `orderWindowHorizonWeeks`                             | number | whole number, 1–12 ("Pre-order weeks ahead must be …")                                               |
 | `minClientVersion`                                    | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                   |
 
 - An out-of-range or non-integer value is 400 `VALIDATION_ERROR` ("Customer order history limit must be at least
@@ -1489,6 +1553,7 @@ nothing changes for clients. A new money field carries paise and says so in its 
 | `holdTtlSeconds`                                                                                        | number            | 120–1800, default 600; how long a checkout holds its stock ([PAYMENTS.md](PAYMENTS.md#holds)) |
 | `complaintWindowHours`                                                                                  | number            | 1–168, default 24; how long after collection an order may be reported to its store            |
 | `complaintReviewLimit`                                                                                  | number            | 0–20, default 2; a customer with more upheld complaints in 30 days goes to an admin           |
+| `orderWindowHorizonWeeks`                                                                               | number            | 1–12, default 4; how many weeks ahead each pre-order's runs are made                          |
 | `minClientVersion`                                                                                      | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate))    |
 | `updatedAt`                                                                                             | string (ISO 8601) | set whenever a setting is saved                                                               |
 
@@ -1663,6 +1728,28 @@ required and nothing is chosen.
 | `escalationReason`        | string \| null         | `HandledComplaintDto` only: `GRIEVANCE_OFFICER`, `REVIEW_LIMIT`, `REFUND_ASKED` or `STORE_TIMEOUT` (only ever an admin's) |
 | `storeNote`               | string \| null         | `HandledComplaintDto` only: what the store told the admin when it asked for a refund                                      |
 
+### OrderWindowDto
+
+A store's pre-order as Manage edits it ([Pre-orders](#pre-orders)): store-local days and times, its items and its next runs.
+
+| Field                                   | Type           | Notes                                                                                      |
+| --------------------------------------- | -------------- | ------------------------------------------------------------------------------------------ |
+| `id`, `name`                            | string         |                                                                                            |
+| `repeatWeekdays`                        | number[]       | ISO weekdays (1 = Monday) it repeats on; `[]` for a one-off on `onceOn`                    |
+| `onceOn`                                | string \| null | `YYYY-MM-DD`                                                                               |
+| `opensDaysBefore`, `cutoffDaysBefore`   | number         | 0–13                                                                                       |
+| `opensAt`                               | string \| null | `HH:MM`; null for a one-off that took orders from the moment it was saved                  |
+| `cutoffAt`, `pickupFrom`, `pickupUntil` | string         | `HH:MM`, store-local                                                                       |
+| `maxOrders`                             | number \| null | orders per run; null for no limit                                                          |
+| `allowModifiers`, `allowNotes`          | boolean        |                                                                                            |
+| `items`                                 | object[]       | `OrderWindowItemDto`: `{ menuItemId, maxQty (number \| null), fixedOptionIds (string[]) }` |
+| `runs`                                  | object[]       | `OrderWindowRunDto`, the next 4 whose pickup is not over, by pickup time                   |
+
+`OrderWindowRunDto`: `{ id, pickupOn (YYYY-MM-DD, the store's day), opensAt, cutoffAt, pickupFrom, pickupUntil (ISO 8601),
+skipped, changed (a manager moved or skipped it alone), orderCount, local }`. `local` is the run as it stands in the store's
+clock, in the pre-order's own terms: `{ opensDaysBefore, opensAt, cutoffDaysBefore, cutoffAt, pickupFrom, pickupUntil }`
+(HH:MM), so a run moved before is edited from its own times.
+
 ## Shared field rules
 
 From `server/src/schemas/common.ts` and `server/src/middleware/validate.ts`:
@@ -1746,10 +1833,11 @@ shape carries a `kind`, and the client narrows on it.
 | 409    | `MENU_FULL`                 | `POST /stores/:storeId/menu-items`, `POST /brands/:brandId/stores` (a template past the cap) and `POST /brands/:brandId/template/push` (a branch the new copies would pass it): the store already has `MENU_ITEMS_MAX` (500) live items; nothing is created (a push is refused whole); `details: { kind: 'menuFull', max }`                                                                                                        |
 | 409    | `STORE_NOT_READY`           | `POST /stores/:storeId/publish`: no address, no weekly hours or no orderable item; `PUT /stores/:storeId/hours` with `[]` at a published store (`missing: ['hours']`); `details: { kind: 'storeNotReady', missing }`                                                                                                                                                                                                               |
 | 400    | `UPLOAD_INVALID`            | a photo upload refused: the bytes are not the declared type, size or format, the upload is not finished, or it is already done; `details: { kind: 'uploadInvalid', reason }`                                                                                                                                                                                                                                                       |
-| 409    | `INVALID_STATUS_TRANSITION` | the board's commands and `collect` (from `update_order_status`, `collect_order`); `POST /stores/:storeId/publish` and `/unpublish` on a `SUSPENDED` or `ARCHIVED` store (from `set_store_status`)                                                                                                                                                                                                                                  |
+| 409    | `INVALID_STATUS_TRANSITION` | the board's commands and `collect` (from `update_order_status`, `collect_order`); `POST /stores/:storeId/publish` and `/unpublish` on a `SUSPENDED` or `ARCHIVED` store (from `set_store_status`); `PATCH /stores/:storeId/order-windows/:windowId/runs/:runId` on a run whose pickup is over (from `change_order_window_run`)                                                                                                     |
 | 409    | `IDEMPOTENCY_KEY_REUSED`    | `POST /orders`: the `idempotencyKey` already placed an order that differs from this request. "Your earlier order #<n> already went through. Place the order again to get what is in your cart now." with `details: { orderId, orderNumber }` (`ReplayedOrderDetails`)                                                                                                                                                              |
 | 400    | `MODIFIER_REQUIRED`         | `POST /orders`: a required option group was left empty and has no default. "Choose your <group> for <name>.", `details: { kind: 'modifier', menuItemId, name, group }`; nothing is placed                                                                                                                                                                                                                                          |
 | 400    | `MODIFIER_INVALID`          | `POST /orders`: the options chosen for a line cannot be ordered (not the item's, unavailable, twice, too many in a group, a price below zero, or any option while the store's `modifiers` flag is off). Same `details`; nothing is placed                                                                                                                                                                                          |
+| 400    | `MODIFIER_CHOICE_REQUIRED`  | `POST` and `PATCH /stores/:storeId/order-windows…`: customers may not pick options, and an item's option group has fewer or more fixed choices than it allows. "Customers may not choose options here, so pick the choice each item is made with.", `details: { field: 'items' }`                                                                                                                                                  |
 | 409    | `PRICE_CHANGED`             | `POST /orders`: an `expectedUnitPrice` is not the item's current price, or (from `place_order`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                                   |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
@@ -1775,25 +1863,28 @@ The database functions report expected failures with `raise exception`: the mess
 detail is a JSON object. `raisedByDatabase(err, code)` in `server/src/utils/supabase.ts` matches PostgREST errors with
 SQLSTATE `P0001` and that message. `order.service.ts` and `team.service.ts` map them:
 
-| Function                 | Message                                                                       | Detail                            | API response                                                                                                                          |
-| ------------------------ | ----------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `place_order`            | `INSUFFICIENT_STOCK`                                                          | `{ menuItemId, name, available }` | 400 `INSUFFICIENT_STOCK` + details                                                                                                    |
-| `place_order`            | `PRICE_CHANGED`                                                               | `{ menuItemId, name, price }`     | 409 `PRICE_CHANGED`, no details                                                                                                       |
-| `place_order`            | `ITEM_UNAVAILABLE`                                                            | `{ menuItemId, name, available }` | 400 `ITEM_UNAVAILABLE` + details                                                                                                      |
-| `place_order`            | `STORE_CLOSED`                                                                | `{ storeId }`                     | 400 `STORE_CLOSED`, no details                                                                                                        |
-| `place_order`            | `STORE_PAUSED`                                                                | `{ storeId, pausedUntil }`        | 409 `STORE_PAUSED` + details                                                                                                          |
-| `create_checkout`        | `POLICY_CHANGED`                                                              | `{ storeId, version }`            | 409 `POLICY_CHANGED` + the policy now in force (`POST /checkout`; `place_order` passes no version, so `POST /orders` never raises it) |
-| `attach_payment`         | `CHECKOUT_EXPIRED`                                                            | `{ orderId, orderNumber }`        | 409 `CHECKOUT_EXPIRED` + details (`POST /checkout`)                                                                                   |
-| `abandon_checkout`       | `INVALID_STATUS_TRANSITION`                                                   | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION` (`POST /orders/:id/abandon`)                                                                          |
-| `place_order`            | `NOT_FOUND`                                                                   | none                              | 404 `NOT_FOUND` "Store not found." (the store stopped trading)                                                                        |
-| `update_order_status`    | `NOT_FOUND`                                                                   | none                              | 404 `NOT_FOUND` "Order not found."                                                                                                    |
-| `accept_store_invite`    | `NOT_FOUND`                                                                   | none                              | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`)                                                              |
-| `update_order_status`    | `INVALID_STATUS_TRANSITION`                                                   | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION`; `NOT_CANCELLABLE` on `POST /orders/:id/cancel`                                                       |
-| `open_complaint`         | `NOT_FOUND`, `COMPLAINT_WINDOW_CLOSED`, `COMPLAINT_EXISTS`, `COMPLAINT_LIMIT` | none                              | 404 `NOT_FOUND`; 409 `COMPLAINT_WINDOW_CLOSED`; 409 `COMPLAINT_EXISTS` for both `COMPLAINT_EXISTS` and `COMPLAINT_LIMIT`              |
-| `answer_complaint`       | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`                                      | none                              | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`                                                                                      |
-| `attach_complaint_photo` | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`, `PHOTO_EXISTS`, `UPLOAD_INVALID`    | none                              | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`; 400 `UPLOAD_INVALID` for the last two                                               |
-| `set_store_status`       | `INVALID_STATUS_TRANSITION`                                                   | none                              | 409 `INVALID_STATUS_TRANSITION` (suspended or archived store)                                                                         |
-| `set_store_status`       | `NOT_FOUND`                                                                   | none                              | 404 `NOT_FOUND` "Store not found." (unknown store or a template)                                                                      |
+| Function                  | Message                                                                                               | Detail                            | API response                                                                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `place_order`             | `INSUFFICIENT_STOCK`                                                                                  | `{ menuItemId, name, available }` | 400 `INSUFFICIENT_STOCK` + details                                                                                                    |
+| `place_order`             | `PRICE_CHANGED`                                                                                       | `{ menuItemId, name, price }`     | 409 `PRICE_CHANGED`, no details                                                                                                       |
+| `place_order`             | `ITEM_UNAVAILABLE`                                                                                    | `{ menuItemId, name, available }` | 400 `ITEM_UNAVAILABLE` + details                                                                                                      |
+| `place_order`             | `STORE_CLOSED`                                                                                        | `{ storeId }`                     | 400 `STORE_CLOSED`, no details                                                                                                        |
+| `place_order`             | `STORE_PAUSED`                                                                                        | `{ storeId, pausedUntil }`        | 409 `STORE_PAUSED` + details                                                                                                          |
+| `create_checkout`         | `POLICY_CHANGED`                                                                                      | `{ storeId, version }`            | 409 `POLICY_CHANGED` + the policy now in force (`POST /checkout`; `place_order` passes no version, so `POST /orders` never raises it) |
+| `attach_payment`          | `CHECKOUT_EXPIRED`                                                                                    | `{ orderId, orderNumber }`        | 409 `CHECKOUT_EXPIRED` + details (`POST /checkout`)                                                                                   |
+| `abandon_checkout`        | `INVALID_STATUS_TRANSITION`                                                                           | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION` (`POST /orders/:id/abandon`)                                                                          |
+| `place_order`             | `NOT_FOUND`                                                                                           | none                              | 404 `NOT_FOUND` "Store not found." (the store stopped trading)                                                                        |
+| `update_order_status`     | `NOT_FOUND`                                                                                           | none                              | 404 `NOT_FOUND` "Order not found."                                                                                                    |
+| `accept_store_invite`     | `NOT_FOUND`                                                                                           | none                              | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`)                                                              |
+| `update_order_status`     | `INVALID_STATUS_TRANSITION`                                                                           | `{ orderNumber, status }`         | 409 `INVALID_STATUS_TRANSITION`; `NOT_CANCELLABLE` on `POST /orders/:id/cancel`                                                       |
+| `open_complaint`          | `NOT_FOUND`, `COMPLAINT_WINDOW_CLOSED`, `COMPLAINT_EXISTS`, `COMPLAINT_LIMIT`                         | none                              | 404 `NOT_FOUND`; 409 `COMPLAINT_WINDOW_CLOSED`; 409 `COMPLAINT_EXISTS` for both `COMPLAINT_EXISTS` and `COMPLAINT_LIMIT`              |
+| `answer_complaint`        | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`                                                              | none                              | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`                                                                                      |
+| `attach_complaint_photo`  | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`, `PHOTO_EXISTS`, `UPLOAD_INVALID`                            | none                              | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`; 400 `UPLOAD_INVALID` for the last two                                               |
+| `save_order_window`       | `NOT_FOUND`, `ORDER_WINDOW_LIMIT`, `ITEM_NOT_FOUND`, `MODIFIER_NOT_FOUND`, `MODIFIER_CHOICE_REQUIRED` | none                              | 404 `NOT_FOUND`; 400 `VALIDATION_ERROR` for the limit and the two not-found items; 400 `MODIFIER_CHOICE_REQUIRED`                     |
+| `change_order_window_run` | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`, `VALIDATION_ERROR`, `ORDER_WINDOW_RUN_EXISTS`               | none                              | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`; 400 `VALIDATION_ERROR` for the last two                                             |
+| `delete_order_window`     | `NOT_FOUND`                                                                                           | none                              | 404 `NOT_FOUND`                                                                                                                       |
+| `set_store_status`        | `INVALID_STATUS_TRANSITION`                                                                           | none                              | 409 `INVALID_STATUS_TRANSITION` (suspended or archived store)                                                                         |
+| `set_store_status`        | `NOT_FOUND`                                                                                           | none                              | 404 `NOT_FOUND` "Store not found." (unknown store or a template)                                                                      |
 
 Any other `P0001` or database error is a 500.
 

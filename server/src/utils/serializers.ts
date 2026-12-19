@@ -28,11 +28,14 @@ import type {
   SiteSettingsDto,
   StoreDto,
   StoreSettingsDto,
+  OrderWindowDto,
+  OrderWindowRunLocalDto,
   StockMovementDto,
   StoreSummaryDto,
   UserDto,
 } from '../types/api';
 import type { ComplaintRow } from '../services/complaint.service';
+import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
 import { supabaseAdmin } from './supabase';
@@ -226,6 +229,7 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     holdTtlSeconds: settings.hold_ttl_seconds,
     complaintWindowHours: settings.complaint_window_hours,
     complaintReviewLimit: settings.complaint_review_limit,
+    orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
     grievanceOfficerName: settings.grievance_officer_name,
     grievanceOfficerDesignation: settings.grievance_officer_designation,
     grievanceOfficerEmail: settings.grievance_officer_email,
@@ -586,5 +590,83 @@ export function toHandledComplaintDto(row: ComplaintRow): HandledComplaintDto {
     customerName: row.customer.name,
     escalationReason: row.escalation_reason as HandledComplaintDto['escalationReason'],
     storeNote: row.store_note,
+  };
+}
+
+const hhmm = (time: string): string => time.slice(0, 5);
+
+/** An instant's store-local day (YYYY-MM-DD) and time (HH:MM). */
+function localDayTime(iso: string, timeZone: string): { day: string; time: string } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(iso))
+      .map((p) => [p.type, p.value]),
+  );
+  return {
+    day: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+const daysBetween = (later: string, earlier: string): number =>
+  Math.round((Date.parse(later) - Date.parse(earlier)) / (24 * 60 * 60 * 1000));
+
+/** A run's times in the window's own terms, so a manager's editor starts from this run as it stands. */
+function runLocal(
+  run: OrderWindowRow['order_window_runs'][number],
+  timeZone: string,
+): OrderWindowRunLocalDto {
+  const opens = localDayTime(run.opens_at, timeZone);
+  const cutoff = localDayTime(run.cutoff_at, timeZone);
+  return {
+    opensDaysBefore: daysBetween(run.pickup_on, opens.day),
+    opensAt: opens.time,
+    cutoffDaysBefore: daysBetween(run.pickup_on, cutoff.day),
+    cutoffAt: cutoff.time,
+    pickupFrom: localDayTime(run.pickup_from, timeZone).time,
+    pickupUntil: localDayTime(run.pickup_until, timeZone).time,
+  };
+}
+
+export function toOrderWindowDto(row: OrderWindowRow): OrderWindowDto {
+  return {
+    id: row.id,
+    name: row.name,
+    repeatWeekdays: row.repeat_weekdays,
+    onceOn: row.once_on,
+    opensDaysBefore: row.opens_days_before,
+    opensAt: row.opens_at === null ? null : hhmm(row.opens_at),
+    cutoffDaysBefore: row.cutoff_days_before,
+    cutoffAt: hhmm(row.cutoff_at),
+    pickupFrom: hhmm(row.pickup_from),
+    pickupUntil: hhmm(row.pickup_until),
+    maxOrders: row.max_orders,
+    allowModifiers: row.allow_modifiers,
+    allowNotes: row.allow_notes,
+    items: row.order_window_items.map((item) => ({
+      menuItemId: item.menu_item_id,
+      maxQty: item.max_qty,
+      fixedOptionIds: item.fixed_modifier_option_ids,
+    })),
+    runs: row.order_window_runs.map((run) => ({
+      id: run.id,
+      pickupOn: run.pickup_on,
+      opensAt: toIso(run.opens_at),
+      cutoffAt: toIso(run.cutoff_at),
+      pickupFrom: toIso(run.pickup_from),
+      pickupUntil: toIso(run.pickup_until),
+      skipped: run.skipped,
+      changed: run.changed_at !== null,
+      orderCount: run.orders[0]?.count ?? 0,
+      local: runLocal(run, row.stores.timezone),
+    })),
   };
 }

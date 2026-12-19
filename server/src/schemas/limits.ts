@@ -58,6 +58,21 @@ export const STORE_LIST_MAX = 200;
 export const HOURS_LIMITS = { intervalsPerDay: 6, upcomingExceptions: 50 } as const;
 
 /**
+ * Pre-orders (docs/CONFIGURATION.md, platform constants; the order_windows checks hold the same numbers): a name's
+ * length, the live pre-orders a store may have, the items in one, how many days before pickup orders may open or close,
+ * and the most orders per run and portions per item.
+ */
+export const ORDER_WINDOW_LIMITS = {
+  nameMax: 40,
+  perStore: 50,
+  items: 50,
+  daysBeforeMax: 13,
+  maxOrders: 10_000,
+  maxQty: 10_000,
+  fixedChoices: 20,
+} as const;
+
+/**
  * Most items the menu editor's list returns, and most a bulk edit or a reorder may name (docs/CONFIGURATION.md,
  * platform constant): archived items stay in the list, so it may run past MENU_ITEMS_MAX. PostgREST's own row cap
  * (1000) would cut it silently anyway.

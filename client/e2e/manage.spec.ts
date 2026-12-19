@@ -423,3 +423,52 @@ test('a manager sees a complaint with its photo, declines it with a reason, and 
   await expect(page.getByText('No open complaints.')).toBeVisible();
   expect(answered).toEqual({ decision: 'DECLINED', note: 'Checked at the counter' });
 });
+
+test('a manager sets up a weekly pre-order at 360px without typing a time', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', {
+    memberships: [
+      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
+    ],
+  });
+  const posted: unknown[] = [];
+  const saved: unknown[] = [];
+  await page.route('**/api/stores/s1/order-windows', (route) => {
+    if (route.request().method() === 'POST') {
+      posted.push(route.request().postDataJSON());
+      saved.push({ id: 'w1', runs: [], ...(posted[0] as object) });
+      return route.fulfill({ status: 201, json: { orderWindow: saved[0] } });
+    }
+    return route.fulfill({ json: { orderWindows: saved } });
+  });
+
+  await page.goto('/staff/cafe/manage/pre-orders');
+  await expect(page.getByText(/customers cannot order these yet/)).toBeVisible();
+  await page.getByRole('button', { name: 'New pre-order' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Friday coffee night');
+  const first = menu.categories[0]!.items[0]!.name;
+  await page.getByRole('button', { name: new RegExp(first) }).click();
+  await page.getByRole('button', { name: 'Every week' }).click();
+  await page.getByRole('button', { name: 'Friday' }).click();
+  const opensAt = page.getByRole('button', { name: /^Orders open at / });
+  // Opened by key: under Playwright a click on this picker lands with the page scrolling under it, which closes the list.
+  await opensAt.focus();
+  await opensAt.press('ArrowDown');
+  await page.getByRole('option', { name: '10:00 AM' }).click();
+  await expect(page.getByTestId('preorder-sentence')).toContainText(
+    `Customers can order ${first} from Tuesday 10:00 until Friday 17:00 and collect it on Friday between 19:30 and 20:30.`,
+  );
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Save pre-order' }).click();
+  await expect(page.getByText('Friday coffee night')).toBeVisible();
+  expect(posted[0]).toMatchObject({
+    name: 'Friday coffee night',
+    repeatWeekdays: [5],
+    opensDaysBefore: 3,
+    opensAt: '10:00',
+    cutoffAt: '17:00',
+    pickupFrom: '19:30',
+    pickupUntil: '20:30',
+  });
+});

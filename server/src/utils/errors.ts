@@ -17,6 +17,7 @@ export type ErrorCode =
   | 'PRICE_CHANGED'
   | 'MODIFIER_REQUIRED'
   | 'MODIFIER_INVALID'
+  | 'MODIFIER_CHOICE_REQUIRED'
   | 'SLUG_TAKEN'
   | 'BRAND_HAS_OWNER'
   | 'MFA_REQUIRED'
@@ -398,6 +399,23 @@ export const modifierInvalid = (menuItemId: string, name: string, group: string 
       ? `The ${group} chosen for ${name} can't be ordered. Please choose again.`
       : `The options chosen for ${name} can't be ordered. Please choose again.`,
     { kind: 'modifier', menuItemId, name, group },
+  );
+
+/** A pre-order without options needs, for each of an item's option groups, the choice its batch is cooked with. */
+export const modifierChoiceRequired = (): AppError =>
+  new AppError(
+    400,
+    'MODIFIER_CHOICE_REQUIRED',
+    'Customers may not choose options here, so pick the choice each item is made with.',
+    { field: 'items' },
+  );
+
+/** A pre-order's run whose pickup has ended: there is nothing left to move or skip. */
+export const pickupOver = (): AppError =>
+  new AppError(
+    409,
+    'INVALID_STATUS_TRANSITION',
+    'This pickup is over and can no longer be changed.',
   );
 
 /** An item switched off, by the API's check or by place_order's when it was switched off in between. */

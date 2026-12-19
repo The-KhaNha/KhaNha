@@ -1080,6 +1080,173 @@ export type Database = {
           },
         ];
       };
+      order_window_items: {
+        Row: {
+          fixed_modifier_option_ids: string[];
+          max_qty: number | null;
+          menu_item_id: string;
+          window_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          fixed_modifier_option_ids?: string[];
+          max_qty?: number | null;
+          menu_item_id: string;
+          window_id: string;
+        };
+        Update: {
+          fixed_modifier_option_ids?: string[];
+          max_qty?: number | null;
+          menu_item_id?: string;
+          window_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'order_window_items_menu_item_id_fkey';
+            columns: ['menu_item_id'];
+            isOneToOne: false;
+            referencedRelation: 'menu_items';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'order_window_items_window_id_fkey';
+            columns: ['window_id'];
+            isOneToOne: false;
+            referencedRelation: 'order_windows';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      order_window_runs: {
+        Row: {
+          changed_at: string | null;
+          closed_at: string | null;
+          cutoff_at: string;
+          id: string;
+          occurrence_on: string;
+          opens_at: string;
+          pickup_from: string;
+          pickup_on: string;
+          pickup_until: string;
+          reminded_at: string | null;
+          skipped: boolean;
+          store_id: string;
+          window_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          changed_at?: string | null;
+          closed_at?: string | null;
+          cutoff_at: string;
+          id?: string;
+          occurrence_on: string;
+          opens_at: string;
+          pickup_from: string;
+          pickup_on: string;
+          pickup_until: string;
+          reminded_at?: string | null;
+          skipped?: boolean;
+          store_id: string;
+          window_id: string;
+        };
+        Update: {
+          changed_at?: string | null;
+          closed_at?: string | null;
+          cutoff_at?: string;
+          id?: string;
+          occurrence_on?: string;
+          opens_at?: string;
+          pickup_from?: string;
+          pickup_on?: string;
+          pickup_until?: string;
+          reminded_at?: string | null;
+          skipped?: boolean;
+          store_id?: string;
+          window_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'order_window_runs_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'order_window_runs_window_id_fkey';
+            columns: ['window_id'];
+            isOneToOne: false;
+            referencedRelation: 'order_windows';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      order_windows: {
+        Row: {
+          allow_modifiers: boolean;
+          allow_notes: boolean;
+          created_at: string;
+          cutoff_at: string;
+          cutoff_days_before: number;
+          deleted_at: string | null;
+          id: string;
+          max_orders: number | null;
+          name: string;
+          once_on: string | null;
+          opens_at: string | null;
+          opens_days_before: number;
+          pickup_from: string;
+          pickup_until: string;
+          repeat_weekdays: number[];
+          store_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          allow_modifiers?: boolean;
+          allow_notes?: boolean;
+          created_at?: string;
+          cutoff_at: string;
+          cutoff_days_before?: number;
+          deleted_at?: string | null;
+          id?: string;
+          max_orders?: number | null;
+          name: string;
+          once_on?: string | null;
+          opens_at?: string | null;
+          opens_days_before?: number;
+          pickup_from: string;
+          pickup_until: string;
+          repeat_weekdays?: number[];
+          store_id: string;
+        };
+        Update: {
+          allow_modifiers?: boolean;
+          allow_notes?: boolean;
+          created_at?: string;
+          cutoff_at?: string;
+          cutoff_days_before?: number;
+          deleted_at?: string | null;
+          id?: string;
+          max_orders?: number | null;
+          name?: string;
+          once_on?: string | null;
+          opens_at?: string | null;
+          opens_days_before?: number;
+          pickup_from?: string;
+          pickup_until?: string;
+          repeat_weekdays?: number[];
+          store_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'order_windows_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       orders: {
         Row: {
           business_date: string | null;
@@ -1105,6 +1272,7 @@ export type Database = {
           total_paise: number;
           updated_at: string;
           user_id: string;
+          window_run_id: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -1131,6 +1299,7 @@ export type Database = {
           total_paise: number;
           updated_at?: string;
           user_id: string;
+          window_run_id?: string | null;
         };
         Update: {
           business_date?: string | null;
@@ -1156,6 +1325,7 @@ export type Database = {
           total_paise?: number;
           updated_at?: string;
           user_id?: string;
+          window_run_id?: string | null;
         };
         Relationships: [
           {
@@ -1177,6 +1347,13 @@ export type Database = {
             columns: ['user_id'];
             isOneToOne: false;
             referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'orders_window_run_id_fkey';
+            columns: ['window_run_id'];
+            isOneToOne: false;
+            referencedRelation: 'order_window_runs';
             referencedColumns: ['id'];
           },
         ];
@@ -1348,6 +1525,7 @@ export type Database = {
           max_lines_per_order: number;
           min_client_version: string;
           order_poll_ms: number;
+          order_window_horizon_weeks: number;
           orders_poll_ms: number;
           seller_address: string;
           seller_legal_name: string;
@@ -1373,6 +1551,7 @@ export type Database = {
           max_lines_per_order?: number;
           min_client_version?: string;
           order_poll_ms?: number;
+          order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
           seller_address?: string;
           seller_legal_name?: string;
@@ -1397,6 +1576,7 @@ export type Database = {
           max_lines_per_order?: number;
           min_client_version?: string;
           order_poll_ms?: number;
+          order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
           seller_address?: string;
           seller_legal_name?: string;
@@ -1973,6 +2153,18 @@ export type Database = {
       };
       bundled_photo_row_count: { Args: Record<PropertyKey, never>; Returns: number };
       business_date: { Args: { p_at: string; p_timezone: string }; Returns: string };
+      change_order_window_run: {
+        Args: {
+          p_actor?: Json;
+          p_change: Json;
+          p_now?: string;
+          p_request_id?: string;
+          p_run_id: string;
+          p_store_id: string;
+          p_window_id: string;
+        };
+        Returns: boolean;
+      };
       collect_order: {
         Args: {
           p_actor?: Json;
@@ -2070,6 +2262,16 @@ export type Database = {
         };
         Returns: string;
       };
+      delete_order_window: {
+        Args: {
+          p_actor?: Json;
+          p_now?: string;
+          p_request_id?: string;
+          p_store_id: string;
+          p_window_id: string;
+        };
+        Returns: boolean;
+      };
       emit_event: {
         Args: {
           p_actor: Json;
@@ -2092,6 +2294,7 @@ export type Database = {
         Args: { p_amount_paise: number; p_id: string; p_refund_id: string };
         Returns: Json;
       };
+      fill_order_window_runs: { Args: { p_now?: string; p_window_id?: string }; Returns: number };
       finish_media_upload: {
         Args: {
           p_actor?: Json;
@@ -2147,6 +2350,22 @@ export type Database = {
         };
         Returns: string;
       };
+      order_window_instant: {
+        Args: { p_at: string; p_day: string; p_days_before: number; p_tz: string };
+        Returns: string;
+      };
+      order_window_minute: { Args: { p_at: string; p_days_before: number }; Returns: number };
+      order_window_schedule: {
+        Args: { p_now: string; p_window_id: string };
+        Returns: {
+          cutoff_at: string;
+          opens_at: string;
+          pickup_from: string;
+          pickup_on: string;
+          pickup_until: string;
+        }[];
+      };
+      order_window_snapshot: { Args: { p_window_id: string }; Returns: Json };
       pause_store: {
         Args: {
           p_actor?: Json;
@@ -2275,6 +2494,19 @@ export type Database = {
           p_options: Json;
           p_request_id?: string;
           p_store_id: string;
+        };
+        Returns: string;
+      };
+      save_order_window: {
+        Args: {
+          p_actor?: Json;
+          p_items: Json;
+          p_max_windows?: number;
+          p_now?: string;
+          p_request_id?: string;
+          p_store_id: string;
+          p_window: Json;
+          p_window_id: string;
         };
         Returns: string;
       };
