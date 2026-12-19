@@ -15,15 +15,19 @@ export function DaysBeforeSelect({
   disabled?: boolean;
 }) {
   const t = useT();
-  const options = Array.from({ length: PRE_ORDER_LIMITS.daysBeforeMax + 1 }, (_, n) => ({
-    value: String(n),
-    label:
-      n === 0
-        ? t('The same day')
-        : n === 1
-          ? t('1 day before')
-          : t('{count} days before', { count: n }),
-  }));
+  // A run that opened "now" can sit further out than a manager may pick: it is shown as it is, not as another day.
+  const options = Array.from(
+    { length: Math.max(PRE_ORDER_LIMITS.daysBeforeMax, value) + 1 },
+    (_, n) => ({
+      value: String(n),
+      label:
+        n === 0
+          ? t('The same day')
+          : n === 1
+            ? t('1 day before')
+            : t('{count} days before', { count: n }),
+    }),
+  );
   return (
     <Select
       label={label}

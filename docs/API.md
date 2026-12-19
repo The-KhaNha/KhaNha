@@ -645,7 +645,8 @@ unknown or malformed id is 404 `NOT_FOUND` "Pre-order not found.".
 - **`PATCH /stores/:storeId/order-windows/:windowId/runs/:runId`** changes one run alone ("Change this one", "Skip") and
   answers 200 with the whole pre-order. Body, one of two shapes (extra fields are 400): `{ skipped: boolean }`, or
   `{ pickupOn, opensAt, opensDaysBefore, cutoffAt, cutoffDaysBefore, pickupFrom, pickupUntil }` (the same field rules and
-  time order as above; all required, `opensAt` not null). The run is then `changed`, and a later edit of the pre-order
+  time order as above). `opensAt` and `opensDaysBefore` come together or not at all: left out, the run keeps its opening as
+  stored (an opens-now one-off's, to the second, even further out than 13 days); the rest are required. The run is then `changed`, and a later edit of the pre-order
   leaves it as it is. A change that alters nothing is 200 with no event; a newly skipped run emits `order_window.run_skipped`,
   any other change `order_window.run_changed`.
   - 400 `VALIDATION_ERROR`: times out of order, or the new pickup already over; `details.field` `pickupOn` when another run of

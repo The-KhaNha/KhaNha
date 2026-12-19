@@ -392,25 +392,78 @@ describe('PATCH /api/stores/:storeId/order-windows/:id/runs/:runId', () => {
   });
 
   it('a run moved to another day still stands for its own: neither the daily job nor an edit makes it again', async () => {
-    const window = (await create()).body.orderWindow;
-    const before = await runsOf(window.id);
-    const first = window.runs[0] as { id: string; pickupOn: string; local: object };
-    const saturday = new Date(`${first.pickupOn}T00:00:00Z`);
-    saturday.setUTCDate(saturday.getUTCDate() + 1);
-    const moved = await changeRun(window.id, first.id, {
-      ...first.local,
-      pickupOn: saturday.toISOString().slice(0, 10),
-    });
-    expect(moved.status).toBe(200);
+    // One clock throughout (Thursday 7 January 2027, 10:00 IST), so the horizon cannot move between the calls.
+    const now = '2027-01-07T04:30:00Z';
+    const id = await saveAt(now);
+    const before = await runsOf(id);
+    expect(before[0]?.pickup_on).toBe('2027-01-08');
+    const { data: moved } = await supabaseAdmin
+      .rpc('change_order_window_run', {
+        p_store_id: storeId,
+        p_window_id: id,
+        p_run_id: before[0]?.id ?? '',
+        p_change: {
+          pickupOn: '2027-01-09',
+          cutoffDaysBefore: 0,
+          cutoffAt: '17:00',
+          pickupFrom: '19:30',
+          pickupUntil: '20:30',
+        },
+        p_now: now,
+      })
+      .throwOnError();
+    expect(moved).toBe(true);
 
     const { data: added } = await supabaseAdmin
-      .rpc('fill_order_window_runs', { p_window_id: window.id })
+      .rpc('fill_order_window_runs', { p_now: now, p_window_id: id })
       .throwOnError();
     expect(added).toBe(0);
-    expect((await update(window.id, ramen({ pickupUntil: '21:00' }))).status).toBe(200);
-    const after = await runsOf(window.id);
+    const { items: windowItems, ...window } = ramen({ pickupUntil: '21:00' });
+    await supabaseAdmin
+      .rpc('save_order_window', {
+        p_store_id: storeId,
+        p_window_id: id,
+        p_window: window,
+        p_items: windowItems,
+        p_now: now,
+      })
+      .throwOnError();
+    const after = await runsOf(id);
     expect(after).toHaveLength(before.length);
-    expect(after.some((run) => run.pickup_on === first.pickupOn)).toBe(false);
+    expect(after.some((run) => run.pickup_on === '2027-01-08')).toBe(false);
+  });
+
+  it('a change that leaves the opening out keeps it as stored: an opens-now run weeks ahead, to the second', async () => {
+    const day = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+    const window = (await create(ramen({ repeatWeekdays: [], onceOn: day, opensAt: null }))).body
+      .orderWindow;
+    const run = window.runs[0] as {
+      id: string;
+      pickupOn: string;
+      opensAt: string;
+      local: { opensDaysBefore: number };
+    };
+    expect(run.local.opensDaysBefore).toBeGreaterThan(ORDER_WINDOW_LIMITS.daysBeforeMax);
+    const { opensDaysBefore: _days, opensAt: _at, ...rest } = run.local as Record<string, unknown>;
+    const same = await changeRun(window.id, run.id, { ...rest, pickupOn: run.pickupOn });
+    expect(same.status).toBe(200);
+    expect(same.body.orderWindow.runs[0].changed).toBe(false);
+    expect(same.body.orderWindow.runs[0].opensAt).toBe(run.opensAt);
+    expect(await eventTypes(run.id)).toEqual([]);
+
+    const later = await changeRun(window.id, run.id, {
+      ...rest,
+      pickupOn: run.pickupOn,
+      pickupUntil: '21:00',
+    });
+    expect(later.status).toBe(200);
+    expect(later.body.orderWindow.runs[0].opensAt).toBe(run.opensAt);
+    // Half an opening is refused: both or neither.
+    expectError(
+      await changeRun(window.id, run.id, { ...rest, pickupOn: run.pickupOn, opensAt: '09:00' }),
+      400,
+      'VALIDATION_ERROR',
+    );
   });
 
   it("onto another run's day is 400, and times out of order are 400", async () => {

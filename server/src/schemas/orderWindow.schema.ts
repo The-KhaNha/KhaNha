@@ -22,7 +22,6 @@ const cap = (name: string, max: number) =>
 
 /** The day and times of one run, store-local, in the window's own terms; the window's form reuses them. */
 const runTimes = {
-  opensDaysBefore: daysBefore,
   cutoffDaysBefore: daysBefore,
   cutoffAt: time,
   pickupFrom: time,
@@ -30,8 +29,9 @@ const runTimes = {
 };
 
 type Times = {
-  opensDaysBefore: number;
-  opensAt: string | null;
+  // A run's change may leave its opening out: the run keeps the one it has.
+  opensDaysBefore?: number;
+  opensAt?: string | null;
   cutoffDaysBefore: number;
   cutoffAt: string;
   pickupFrom: string;
@@ -50,15 +50,17 @@ const timesInOrder = <T extends z.ZodType<Times>>(schema: T) =>
     })
     .refine(
       (t) =>
-        t.opensAt === null ||
-        minuteOf(t.opensDaysBefore, t.opensAt) < minuteOf(t.cutoffDaysBefore, t.cutoffAt),
+        t.opensAt == null ||
+        minuteOf(t.opensDaysBefore ?? 0, t.opensAt) < minuteOf(t.cutoffDaysBefore, t.cutoffAt),
       { message: 'Orders must open before they close.', path: ['opensAt'] },
     );
 
 const item = z.object({
   menuItemId: z.uuid('menuItemId must be an id.'),
   maxQty: cap('The limit per run', L.maxQty).nullable(),
-  fixedOptionIds: z.array(z.uuid('fixedOptionIds must be ids.')).max(20, 'Too many fixed choices.'),
+  fixedOptionIds: z
+    .array(z.uuid('fixedOptionIds must be ids.'))
+    .max(L.fixedChoices, 'Too many fixed choices.'),
 });
 
 export const saveOrderWindowSchema = timesInOrder(
@@ -75,6 +77,7 @@ export const saveOrderWindowSchema = timesInOrder(
         .max(7, 'A week has seven days.')
         .refine((days) => new Set(days).size === days.length, 'A day is listed twice.'),
       onceOn: date.nullable(),
+      opensDaysBefore: daysBefore,
       opensAt: time.nullable(),
       ...runTimes,
       maxOrders: cap('The most orders per pickup', L.maxOrders).nullable(),
@@ -102,6 +105,20 @@ export type SaveOrderWindowInput = z.infer<typeof saveOrderWindowSchema>;
 
 export const changeOrderWindowRunSchema = z.union([
   z.object({ skipped: z.boolean() }).strict(),
-  timesInOrder(z.object({ pickupOn: date, opensAt: time, ...runTimes }).strict()),
+  timesInOrder(
+    z
+      .object({
+        pickupOn: date,
+        // Both or neither: left out, the run keeps its opening as stored (an opens-now one-off's, to the second).
+        opensDaysBefore: daysBefore.optional(),
+        opensAt: time.optional(),
+        ...runTimes,
+      })
+      .strict()
+      .refine((t) => (t.opensAt === undefined) === (t.opensDaysBefore === undefined), {
+        message: 'Give both the day and the time orders open, or neither.',
+        path: ['opensAt'],
+      }),
+  ),
 ]);
 export type ChangeOrderWindowRunInput = z.infer<typeof changeOrderWindowRunSchema>;

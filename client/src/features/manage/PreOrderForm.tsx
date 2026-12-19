@@ -180,7 +180,10 @@ export function PreOrderForm({
                               <input
                                 type="checkbox"
                                 checked={on}
-                                disabled={!on && full}
+                                disabled={
+                                  !on &&
+                                  (full || i.fixedOptionIds.length >= PRE_ORDER_LIMITS.fixedChoices)
+                                }
                                 onChange={(e) =>
                                   setItem(i.menuItemId, {
                                     fixedOptionIds: e.target.checked

@@ -26,8 +26,9 @@ export type RunChange =
   | { skipped: boolean }
   | {
       pickupOn: string;
-      opensDaysBefore: number;
-      opensAt: string;
+      /** Both or neither: left out, the run keeps its opening. */
+      opensDaysBefore?: number;
+      opensAt?: string;
       cutoffDaysBefore: number;
       cutoffAt: string;
       pickupFrom: string;

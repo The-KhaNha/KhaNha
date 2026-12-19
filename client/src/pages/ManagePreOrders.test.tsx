@@ -241,10 +241,12 @@ describe('ManagePreOrdersTab', () => {
     fireEvent.change(dates[dates.length - 1]!, { target: { value: '2026-12-26' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save this pickup' }));
     await waitFor(() => expect(api.changeOrderWindowRun).toHaveBeenCalled());
-    expect(api.changeOrderWindowRun.mock.calls[0]?.[3]).toMatchObject({
+    const body = api.changeOrderWindowRun.mock.calls[0]?.[3];
+    // The opening was not touched: it is left out, so the run keeps its own.
+    expect(body).not.toHaveProperty('opensAt');
+    expect(body).not.toHaveProperty('opensDaysBefore');
+    expect(body).toMatchObject({
       pickupOn: '2026-12-26',
-      opensDaysBefore: 2,
-      opensAt: '10:00',
       cutoffDaysBefore: 1,
       cutoffAt: '16:00',
       pickupFrom: '18:00',

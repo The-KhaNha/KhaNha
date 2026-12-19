@@ -78,6 +78,15 @@ describe('draftProblem', () => {
       draftProblem(ramen({ maxOrders: String(PRE_ORDER_LIMITS.maxOrders + 1) })),
     ).not.toBeNull();
     expect(draftProblem(ramen({ name: 'x'.repeat(PRE_ORDER_LIMITS.nameMax + 1) }))).not.toBeNull();
+    const many = Array.from({ length: PRE_ORDER_LIMITS.fixedChoices + 1 }, (_, n) => `o${n}`);
+    expect(
+      draftProblem(
+        ramen({
+          allowModifiers: false,
+          items: [{ menuItemId: 'a', maxQty: '', fixedOptionIds: many }],
+        }),
+      ),
+    ).toMatchObject({ vars: { max: PRE_ORDER_LIMITS.fixedChoices } });
     // Counted as the API counts (UTF-16 units): 21 emoji are 42 units, over a 40 limit.
     expect(
       draftProblem(ramen({ name: '🍜'.repeat(PRE_ORDER_LIMITS.nameMax / 2 + 1) })),

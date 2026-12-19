@@ -364,9 +364,10 @@ $$;
 
 -- "Change this one" or "Skip" on one run of this store's live pre-order. `p_change` is either {"skipped": bool} or the
 -- run's day and times, store-local, in the window's own terms (pickupOn, opensDaysBefore, opensAt, cutoffDaysBefore,
--- cutoffAt, pickupFrom, pickupUntil). Returns false when it changes nothing (no event). Raises NOT_FOUND,
--- INVALID_STATUS_TRANSITION (the run's pickup is over), VALIDATION_ERROR (times out of order, or the pickup over) and
--- ORDER_WINDOW_RUN_EXISTS (another run of this pre-order is on that day).
+-- cutoffAt, pickupFrom, pickupUntil; the two opening fields may be left out to keep the run's opening). Returns false
+-- when it changes nothing (no event). Raises NOT_FOUND, INVALID_STATUS_TRANSITION (the run's pickup is over),
+-- VALIDATION_ERROR (times out of order, or the pickup over) and ORDER_WINDOW_RUN_EXISTS (another run of this pre-order
+-- is on that day).
 create function public.change_order_window_run(
   p_store_id uuid,
   p_window_id uuid,
@@ -408,8 +409,11 @@ begin
     select timezone into v_tz from public.stores where id = p_store_id;
     v_day := (p_change ->> 'pickupOn')::date;
     v_new.pickup_on := v_day;
-    v_new.opens_at := public.order_window_instant(v_day, (p_change ->> 'opensDaysBefore')::integer,
-                                                  (p_change ->> 'opensAt')::time, v_tz);
+    -- Left out, the opening stays as stored (an opens-now one-off's to the second), so an unchanged save is no change.
+    if p_change ? 'opensAt' then
+      v_new.opens_at := public.order_window_instant(v_day, (p_change ->> 'opensDaysBefore')::integer,
+                                                    (p_change ->> 'opensAt')::time, v_tz);
+    end if;
     v_new.cutoff_at := public.order_window_instant(v_day, (p_change ->> 'cutoffDaysBefore')::integer,
                                                    (p_change ->> 'cutoffAt')::time, v_tz);
     v_new.pickup_from := public.order_window_instant(v_day, 0, (p_change ->> 'pickupFrom')::time, v_tz);

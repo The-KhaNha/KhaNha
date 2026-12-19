@@ -69,6 +69,7 @@ export const ORDER_WINDOW_LIMITS = {
   daysBeforeMax: 13,
   maxOrders: 10_000,
   maxQty: 10_000,
+  fixedChoices: 20,
 } as const;
 
 /**

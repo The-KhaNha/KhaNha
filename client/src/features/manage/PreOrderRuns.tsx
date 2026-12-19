@@ -172,7 +172,13 @@ function RunEditor({
           wrap
           loading={busy}
           disabled={!!problem || v.pickupOn === ''}
-          onClick={() => onSave(v)}
+          onClick={() => {
+            // The opening goes only when changed: left out, the run keeps its own, to the second and however far ahead.
+            const { opensDaysBefore, opensAt, ...rest } = v;
+            const opening =
+              opensDaysBefore !== run.local.opensDaysBefore || opensAt !== run.local.opensAt;
+            onSave(opening ? v : rest);
+          }}
         >
           {t('Save this pickup')}
         </Button>

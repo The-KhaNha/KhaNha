@@ -14,6 +14,7 @@ export const PRE_ORDER_LIMITS = {
   daysBeforeMax: 13,
   maxOrders: 10000,
   maxQty: 10000,
+  fixedChoices: 20,
 } as const;
 
 /** One item of the form: the limit is typed, so it is text until the form is saved. */
@@ -152,6 +153,12 @@ export function draftProblem(d: PreOrderDraft): { key: string; vars?: Vars } | n
   if (d.repeat ? d.weekdays.length === 0 : !DATE.test(d.onceOn))
     return { key: d.repeat ? tr('Choose the days it repeats on.') : tr('Choose the pickup date.') };
   for (const i of d.items) {
+    // Every group's bounds can allow more in total than the API takes for one item.
+    if (!d.allowModifiers && i.fixedOptionIds.length > L.fixedChoices)
+      return {
+        key: tr('An item can have at most {max} fixed choices.'),
+        vars: { max: L.fixedChoices },
+      };
     const n = cap(i.maxQty);
     if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= L.maxQty))
       return {
