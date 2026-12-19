@@ -12,6 +12,9 @@ if (!url || !publishableKey) {
     'VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY must be set. See client/.env.example.',
   );
 }
+// Checked above; kept as strings so the functions below need no check of their own.
+const projectUrl: string = url;
+const key: string = publishableKey;
 
 /**
  * Load through getSupabase() in lib/supabase.ts, never import directly: this module pulls in supabase-js (~59 KB gzip),
@@ -19,4 +22,20 @@ if (!url || !publishableKey) {
  * before it expires (by the device's clock: deviceClockFetch). All data comes from the API; the publishable key cannot
  * read or write any table (RLS).
  */
-export const supabase = createClient(url, publishableKey, { global: { fetch: deviceClockFetch } });
+export const supabase = createClient(projectUrl, key, { global: { fetch: deviceClockFetch } });
+
+/**
+ * A client whose session lives in memory only, for one password reset: the code's session never replaces the one this
+ * browser stores, and a session another tab stores meanwhile is never the one whose password is set.
+ */
+export function isolatedClient() {
+  return createClient(projectUrl, key, {
+    global: { fetch: deviceClockFetch },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'fp-password-reset',
+    },
+  });
+}

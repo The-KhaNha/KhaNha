@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deviceClockFetch } from './deviceClockFetch';
+import { runtimeEnv } from './runtimeEnv';
 
 const TOKEN_URL = 'http://127.0.0.1:54321/auth/v1/token?grant_type=refresh_token';
 // The server's clock, five and a half hours behind this device's (a phone set wrong).
@@ -67,5 +68,58 @@ describe('deviceClockFetch', () => {
     expect(await (await deviceClockFetch(TOKEN_URL)).json()).toBeNull();
     answer([1]);
     expect(await (await deviceClockFetch(TOKEN_URL)).json()).toEqual([1]);
+  });
+
+  // supabase-js sets no deadline: a request that never answers would leave a sign-in or a reset loading for good.
+  it('gives up on a request that never answers, after the API deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_input: RequestInfo | URL, init?: RequestInit) =>
+            new Promise((_resolve, reject) =>
+              init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
+            ),
+        ),
+      );
+      const pending = expect(deviceClockFetch(TOKEN_URL)).rejects.toMatchObject({
+        name: 'TimeoutError',
+      });
+      await vi.advanceTimersByTimeAsync(runtimeEnv.requestTimeoutMs);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // fetch resolves at the headers: a body that never finishes would hang its reader past the deadline.
+  it('gives up on a body that stalls after its headers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          const never = () => new Promise<never>(() => {});
+          // Headers in, body never: what a stalled connection looks like to the reader.
+          const stalled = {
+            ok: true,
+            status: 200,
+            statusText: '',
+            headers: new Headers(),
+            text: never,
+            json: never,
+          };
+          return { ...stalled, clone: () => stalled } as unknown as Response;
+        }),
+      );
+      const pending = expect(deviceClockFetch(TOKEN_URL)).rejects.toMatchObject({
+        name: 'TimeoutError',
+      });
+      await vi.advanceTimersByTimeAsync(runtimeEnv.requestTimeoutMs);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -65,8 +65,10 @@ jobs:
               - '.github/workflows/ci.yml'
             server:
               - 'server/**'
-              # The parity tests read the client's fallbacks.
-              - 'client/src/config/fallbacks.json'
+              # What server tests read of the client: parity tests read its files, and retired-routes scans all of
+              # client/src. scripts/ci/ci-filters.test.mjs keeps this complete.
+              - 'client/src/**'
+              - 'client/perf-budget.json'
               - '.node-version'
               - '.github/actions/setup-pnpm/**'
               - '.github/workflows/ci.yml'

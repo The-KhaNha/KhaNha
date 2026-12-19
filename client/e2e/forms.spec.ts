@@ -41,6 +41,13 @@ const FORMS: {
     field: { label: 'Email', bad: 'anishka@', good: 'anishka@example.com' },
     fill: { Password: 'test1234' },
   },
+  {
+    path: '/forgot-password',
+    submit: 'Send code',
+    sends: '**/auth/v1/recover**',
+    field: { label: 'Email', bad: 'anishka@', good: 'anishka@example.com' },
+    fill: {},
+  },
 ];
 
 /** Opens the form with every field valid; the returned list grows by one per request a press sends. */

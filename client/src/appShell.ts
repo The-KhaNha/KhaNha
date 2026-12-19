@@ -129,6 +129,7 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
   },
   { pattern: '/login', config: { ...fullScreen, title: 'Sign in' } },
   { pattern: '/register', config: { ...fullScreen, title: 'Create your account' } },
+  { pattern: '/forgot-password', config: { ...fullScreen, title: 'Forgot password' } },
   { pattern: '/join', config: { ...fullScreen, title: 'Join the team' } },
   { pattern: '/join/owner', config: { ...fullScreen, title: 'Set up your restaurant' } },
   // A TV on the wall: no top bar, tabs or cart.
