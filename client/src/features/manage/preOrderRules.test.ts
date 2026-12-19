@@ -78,6 +78,10 @@ describe('draftProblem', () => {
       draftProblem(ramen({ maxOrders: String(PRE_ORDER_LIMITS.maxOrders + 1) })),
     ).not.toBeNull();
     expect(draftProblem(ramen({ name: 'x'.repeat(PRE_ORDER_LIMITS.nameMax + 1) }))).not.toBeNull();
+    // Counted as the API counts (UTF-16 units): 21 emoji are 42 units, over a 40 limit.
+    expect(
+      draftProblem(ramen({ name: '🍜'.repeat(PRE_ORDER_LIMITS.nameMax / 2 + 1) })),
+    ).not.toBeNull();
   });
 
   it('keeps the times in the order the server checks', () => {
@@ -142,5 +146,22 @@ describe('choiceMissing', () => {
       ),
     ).toBe(false);
     expect(choiceMissing({ ...d, allowModifiers: true }, () => [group])).toBe(false);
+  });
+  it('refuses more fixed choices than a group allows', () => {
+    const two = {
+      ...group,
+      options: [...group.options, { ...group.options[0]!, id: 'o2', name: 'Shoyu' }],
+    };
+    const d = ramen({
+      allowModifiers: false,
+      items: [{ menuItemId: 'a', maxQty: '', fixedOptionIds: ['o1', 'o2'] }],
+    });
+    expect(choiceMissing(d, () => [two])).toBe(true);
+    expect(choiceMissing(d, () => [{ ...two, maxSelect: 2 }])).toBe(false);
+    expect(
+      choiceMissing({ ...d, items: [{ ...d.items[0]!, fixedOptionIds: [] }] }, () => [
+        { ...two, minSelect: 0 },
+      ]),
+    ).toBe(false);
   });
 });

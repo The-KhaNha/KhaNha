@@ -632,7 +632,8 @@ unknown or malformed id is 404 `NOT_FOUND` "Pre-order not found.".
   its batch is cooked with. A save brings the future runs in line: a run still before its cutoff, with no orders and not
   moved by hand takes the new times (and keeps its id), one on a day that is no longer a pickup day goes, missing ones are
   added up to `orderWindowHorizonWeeks` ahead. Saving the same pre-order again is 200 and leaves no event; a change emits
-  `order_window.saved` and one `order_window.changed` audit row.
+  `order_window.saved` and one `order_window.changed` audit row (two when both the pre-order and its items changed: the
+  items' row is `{ items: [old, new] }`).
   - 400 `VALIDATION_ERROR`: a bound or the time order above; an item that is not on this store's menu any more or archived
     (`details.field` `items`); a fixed choice that is not one of the item's options (`items`); more than 50 pre-orders.
   - 400 `MODIFIER_CHOICE_REQUIRED` (`details: { field: 'items' }`): options off, and an item's group has fewer or more fixed
@@ -1744,7 +1745,9 @@ A store's pre-order as Manage edits it ([Pre-orders](#pre-orders)): store-local 
 | `runs`                                  | object[]       | `OrderWindowRunDto`, the next 4 whose pickup is not over, by pickup time                   |
 
 `OrderWindowRunDto`: `{ id, pickupOn (YYYY-MM-DD, the store's day), opensAt, cutoffAt, pickupFrom, pickupUntil (ISO 8601),
-skipped, changed (a manager moved or skipped it alone), orderCount }`.
+skipped, changed (a manager moved or skipped it alone), orderCount, local }`. `local` is the run as it stands in the store's
+clock, in the pre-order's own terms: `{ opensDaysBefore, opensAt, cutoffDaysBefore, cutoffAt, pickupFrom, pickupUntil }`
+(HH:MM), so a run moved before is edited from its own times.
 
 ## Shared field rules
 

@@ -412,7 +412,11 @@ export const modifierChoiceRequired = (): AppError =>
 
 /** A pre-order's run whose pickup has ended: there is nothing left to move or skip. */
 export const pickupOver = (): AppError =>
-  new AppError(409, 'INVALID_STATUS_TRANSITION', 'This pickup is over and can no longer be changed.');
+  new AppError(
+    409,
+    'INVALID_STATUS_TRANSITION',
+    'This pickup is over and can no longer be changed.',
+  );
 
 /** An item switched off, by the API's check or by place_order's when it was switched off in between. */
 export const itemUnavailable = (menuItemId: string, name: string): AppError =>

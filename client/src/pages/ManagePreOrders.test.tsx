@@ -51,6 +51,15 @@ const saved = (over: Partial<OrderWindow> = {}): OrderWindow => ({
       skipped: false,
       changed: false,
       orderCount: 2,
+      // Moved by hand before: its own times, not the pre-order's.
+      local: {
+        opensDaysBefore: 2,
+        opensAt: '10:00',
+        cutoffDaysBefore: 1,
+        cutoffAt: '16:00',
+        pickupFrom: '18:00',
+        pickupUntil: '19:00',
+      },
     },
   ],
   ...over,
@@ -168,6 +177,48 @@ describe('ManagePreOrdersTab', () => {
     });
   });
 
+  it('lets a multi-select group fix several options, up to its maximum', async () => {
+    const opt = (id: string, name: string) => ({
+      id,
+      name,
+      priceDelta: 0,
+      isDefault: false,
+      isAvailable: true,
+    });
+    api.fetchModifierGroups.mockResolvedValue({
+      groups: [
+        {
+          id: 'g1',
+          name: 'Toppings',
+          minSelect: 1,
+          maxSelect: 2,
+          options: [opt('o1', 'Egg'), opt('o2', 'Corn'), opt('o3', 'Nori')],
+        },
+      ],
+      itemGroupIds: { i1: ['g1'] },
+    });
+    render(<ManagePreOrdersTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New pre-order' }));
+    fireEvent.click(screen.getByRole('button', { name: /Ramen/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Egg' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Corn' }));
+    expect(screen.getByRole('checkbox', { name: 'Egg' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Corn' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Nori' })).toBeDisabled();
+  });
+
+  it('stops adding items at the limit', async () => {
+    api.fetchManagedMenu.mockResolvedValue(
+      Array.from({ length: 51 }, (_, n) => item(`m${n}`, `Dish ${n}`)),
+    );
+    render(<ManagePreOrdersTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New pre-order' }));
+    for (let n = 0; n < 50; n++) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Dish ${n}\\s*Add$`) }));
+    }
+    expect(screen.getByRole('button', { name: /^Dish 50\s*Add$/ })).toBeDisabled();
+  });
+
   it('skips one run and reads the pre-order again', async () => {
     api.fetchOrderWindows.mockResolvedValue([saved()]);
     api.changeOrderWindowRun.mockResolvedValue(saved());
@@ -180,7 +231,7 @@ describe('ManagePreOrdersTab', () => {
     await waitFor(() => expect(api.fetchOrderWindows).toHaveBeenCalledTimes(2));
   });
 
-  it('moves one run alone with its own date', async () => {
+  it('moves one run alone with its own date, keeping the times it already has', async () => {
     api.fetchOrderWindows.mockResolvedValue([saved()]);
     api.changeOrderWindowRun.mockResolvedValue(saved());
     render(<ManagePreOrdersTab store={store} />);
@@ -192,10 +243,41 @@ describe('ManagePreOrdersTab', () => {
     await waitFor(() => expect(api.changeOrderWindowRun).toHaveBeenCalled());
     expect(api.changeOrderWindowRun.mock.calls[0]?.[3]).toMatchObject({
       pickupOn: '2026-12-26',
-      opensDaysBefore: 3,
-      opensAt: '09:00',
-      cutoffAt: '17:00',
+      opensDaysBefore: 2,
+      opensAt: '10:00',
+      cutoffDaysBefore: 1,
+      cutoffAt: '16:00',
+      pickupFrom: '18:00',
+      pickupUntil: '19:00',
     });
+  });
+
+  it('waits for the option groups before opening the form, with a retry when they fail', async () => {
+    api.fetchModifierGroups
+      .mockRejectedValueOnce(new Error('x'))
+      .mockResolvedValue({ groups: [], itemGroupIds: {} });
+    render(<ManagePreOrdersTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New pre-order' }));
+    fireEvent.click(await screen.findByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByLabelText('Name')).toBeInTheDocument();
+  });
+
+  it('shows a loading state, not the form, while the option groups are still coming', async () => {
+    api.fetchModifierGroups.mockReturnValue(new Promise(() => {}));
+    render(<ManagePreOrdersTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New pre-order' }));
+    expect(screen.getByLabelText('Loading the item options')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Name')).toBeNull();
+  });
+
+  it('keeps showing the refresh error with Retry while the form is open', async () => {
+    api.fetchOrderWindows.mockResolvedValueOnce([saved()]).mockRejectedValue(new Error('x'));
+    api.changeOrderWindowRun.mockResolvedValue(saved());
+    render(<ManagePreOrdersTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Friday ramen night' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+    expect(await screen.findByText('Showing the saved pre-orders')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('offers a retry when the list fails to load', async () => {

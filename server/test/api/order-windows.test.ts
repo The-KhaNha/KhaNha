@@ -13,7 +13,15 @@ import {
   testStoreIsolation,
   type TestUser,
 } from '../setup/helpers';
-import { auth, customer1, items, placeOrder, staff, storeId, useOrdersFixture } from '../setup/orders';
+import {
+  auth,
+  customer1,
+  items,
+  placeOrder,
+  staff,
+  storeId,
+  useOrdersFixture,
+} from '../setup/orders';
 
 useOrdersFixture();
 
@@ -196,7 +204,11 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
 
     const res = await update(window.id, ramen({ pickupFrom: '20:00', pickupUntil: '21:00' }));
     expect(res.status).toBe(200);
-    const runs = res.body.orderWindow.runs as { id: string; pickupFrom: string; orderCount: number }[];
+    const runs = res.body.orderWindow.runs as {
+      id: string;
+      pickupFrom: string;
+      orderCount: number;
+    }[];
     expect(runs[0]).toMatchObject({ id: first?.id, pickupFrom: first?.pickupFrom, orderCount: 1 });
     expect(runs[1]?.id).toBe(second?.id);
     expect(new Date(runs[1]?.pickupFrom ?? '').getTime()).toBe(
@@ -225,6 +237,19 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
     expect(res.body.error.message).toContain(message);
   });
 
+  it("the same item listed twice is 400, whatever the id's letter case", async () => {
+    const res = await create(
+      ramen({
+        items: [
+          { menuItemId: itemId, maxQty: null, fixedOptionIds: [] },
+          { menuItemId: itemId.toUpperCase(), maxQty: null, fixedOptionIds: [] },
+        ],
+      }),
+    );
+    expectError(res, 400, 'VALIDATION_ERROR');
+    expect(res.body.error.message).toContain('An item is listed twice');
+  });
+
   it("an item from another store's menu, or none at all, is 400", async () => {
     const { data: other } = await supabaseAdmin
       .from('menu_items')
@@ -234,7 +259,9 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
       .single()
       .throwOnError();
     for (const menuItemId of [other.id, '00000000-0000-4000-8000-000000000000']) {
-      const res = await create(ramen({ items: [{ menuItemId, maxQty: null, fixedOptionIds: [] }] }));
+      const res = await create(
+        ramen({ items: [{ menuItemId, maxQty: null, fixedOptionIds: [] }] }),
+      );
       expectError(res, 400, 'VALIDATION_ERROR');
     }
   });
@@ -260,7 +287,10 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
         .insert({ menu_item_id: itemId, group_id: group.id })
         .throwOnError();
       const withChoice = (fixedOptionIds: string[]) =>
-        ramen({ allowModifiers: false, items: [{ menuItemId: itemId, maxQty: null, fixedOptionIds }] });
+        ramen({
+          allowModifiers: false,
+          items: [{ menuItemId: itemId, maxQty: null, fixedOptionIds }],
+        });
       const ids = options.map((option) => option.id);
 
       expectError(await create(withChoice([])), 400, 'MODIFIER_CHOICE_REQUIRED');
@@ -279,6 +309,34 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
   it('an unknown or deleted pre-order is 404', async () => {
     expectError(await update('00000000-0000-4000-8000-000000000000', ramen()), 404, 'NOT_FOUND');
     expectError(await update('not-an-id', ramen()), 404, 'NOT_FOUND');
+  });
+});
+
+describe('the audit of a pre-order', () => {
+  it('an edit of its items alone is audited with the old and new items; the same save again is not', async () => {
+    const window = (await create()).body.orderWindow;
+    const audited = async () => {
+      const { data } = await supabaseAdmin
+        .from('audit_log')
+        .select('action, store_id, changes')
+        .eq('entity_type', 'order_window')
+        .eq('entity_id', window.id)
+        .order('id')
+        .throwOnError();
+      return data.filter((row) => (row.changes as Record<string, unknown>).items !== undefined);
+    };
+    const fewer = ramen({ items: [{ menuItemId: itemId, maxQty: 20, fixedOptionIds: [] }] });
+    const before = (await audited()).length;
+    expect((await update(window.id, fewer)).status).toBe(200);
+    expect((await update(window.id, fewer)).status).toBe(200);
+    const rows = await audited();
+    expect(rows).toHaveLength(before + 1);
+    const last = rows[rows.length - 1];
+    expect(last?.action).toBe('order_window.changed');
+    expect(last?.store_id).toBe(storeId);
+    const [oldItems, newItems] = (last?.changes as { items: { max_qty: number }[][] }).items;
+    expect(oldItems?.[0]?.max_qty).toBe(40);
+    expect(newItems?.[0]?.max_qty).toBe(20);
   });
 });
 
@@ -322,6 +380,37 @@ describe('PATCH /api/stores/:storeId/order-windows/:id/runs/:runId', () => {
       new Date(second?.pickupFrom ?? '').getTime() - 90 * 60_000,
     );
     expect(await eventTypes(second?.id ?? '')).toEqual(['order_window.run_changed']);
+    // The editor starts from this run as it now stands, in the store's clock.
+    expect(res.body.orderWindow.runs[1].local).toEqual({
+      opensDaysBefore: 3,
+      opensAt: '09:00',
+      cutoffDaysBefore: 0,
+      cutoffAt: '16:00',
+      pickupFrom: '18:00',
+      pickupUntil: '19:00',
+    });
+  });
+
+  it('a run moved to another day still stands for its own: neither the daily job nor an edit makes it again', async () => {
+    const window = (await create()).body.orderWindow;
+    const before = await runsOf(window.id);
+    const first = window.runs[0] as { id: string; pickupOn: string; local: object };
+    const saturday = new Date(`${first.pickupOn}T00:00:00Z`);
+    saturday.setUTCDate(saturday.getUTCDate() + 1);
+    const moved = await changeRun(window.id, first.id, {
+      ...first.local,
+      pickupOn: saturday.toISOString().slice(0, 10),
+    });
+    expect(moved.status).toBe(200);
+
+    const { data: added } = await supabaseAdmin
+      .rpc('fill_order_window_runs', { p_window_id: window.id })
+      .throwOnError();
+    expect(added).toBe(0);
+    expect((await update(window.id, ramen({ pickupUntil: '21:00' }))).status).toBe(200);
+    const after = await runsOf(window.id);
+    expect(after).toHaveLength(before.length);
+    expect(after.some((run) => run.pickup_on === first.pickupOn)).toBe(false);
   });
 
   it("onto another run's day is 400, and times out of order are 400", async () => {
@@ -335,11 +424,18 @@ describe('PATCH /api/stores/:storeId/order-windows/:id/runs/:runId', () => {
       pickupFrom: '19:30',
       pickupUntil: '20:30',
     };
-    const res = await changeRun(window.id, second?.id ?? '', { ...times, pickupOn: first?.pickupOn });
+    const res = await changeRun(window.id, second?.id ?? '', {
+      ...times,
+      pickupOn: first?.pickupOn,
+    });
     expectError(res, 400, 'VALIDATION_ERROR');
     expect(res.body.error.message).toContain('already has a pickup on that day');
     expectError(
-      await changeRun(window.id, second?.id ?? '', { ...times, pickupOn: second?.pickupOn, cutoffAt: '21:00' }),
+      await changeRun(window.id, second?.id ?? '', {
+        ...times,
+        pickupOn: second?.pickupOn,
+        cutoffAt: '21:00',
+      }),
       400,
       'VALIDATION_ERROR',
     );
@@ -347,18 +443,37 @@ describe('PATCH /api/stores/:storeId/order-windows/:id/runs/:runId', () => {
 
   it("another pre-order's run, or an unknown one, is 404", async () => {
     const a = (await create()).body.orderWindow;
-    const b = (await create(ramen({ name: 'Saturday momos', repeatWeekdays: [6] }))).body.orderWindow;
+    const b = (await create(ramen({ name: 'Saturday momos', repeatWeekdays: [6] }))).body
+      .orderWindow;
     expectError(await changeRun(a.id, b.runs[0].id, { skipped: true }), 404, 'NOT_FOUND');
     expectError(await changeRun(a.id, 'nope', { skipped: true }), 404, 'NOT_FOUND');
   });
 });
 
 describe('DELETE /api/stores/:storeId/order-windows/:id', () => {
+  it('after orders close, a run without orders still goes: its pickup is not over', async () => {
+    // Thursday 7 January 2027, 10:00 IST; then Friday 18:00 IST, after the 17:00 cutoff, before the 19:30 pickup.
+    const id = await saveAt('2027-01-07T04:30:00Z');
+    expect((await runsOf(id))[0]?.pickup_on).toBe('2027-01-08');
+    await supabaseAdmin
+      .rpc('delete_order_window', {
+        p_store_id: storeId,
+        p_window_id: id,
+        p_now: '2027-01-08T12:30:00Z',
+      })
+      .throwOnError();
+    expect(await runsOf(id)).toEqual([]);
+  });
+
   it('ends the pre-order; its runs with orders stay; a repeat changes nothing', async () => {
     const window = (await create()).body.orderWindow;
     const kept = window.runs[0].id as string;
     const order = (await placeOrder(customer1)).body.order.id as string;
-    await supabaseAdmin.from('orders').update({ window_run_id: kept }).eq('id', order).throwOnError();
+    await supabaseAdmin
+      .from('orders')
+      .update({ window_run_id: kept })
+      .eq('id', order)
+      .throwOnError();
 
     const del = () =>
       api().delete(`${base}${storeId}/order-windows/${window.id}`).set(auth(manager.token));
@@ -397,7 +512,12 @@ testStoreIsolation(
   async (store) => {
     const { data: item } = await supabaseAdmin
       .from('menu_items')
-      .insert({ store_id: store, name: 'Ramen', description: 'A bowl of ramen', price_paise: 25000 })
+      .insert({
+        store_id: store,
+        name: 'Ramen',
+        description: 'A bowl of ramen',
+        price_paise: 25000,
+      })
       .select('id')
       .single()
       .throwOnError();

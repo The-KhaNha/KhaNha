@@ -29,6 +29,7 @@ import type {
   StoreDto,
   StoreSettingsDto,
   OrderWindowDto,
+  OrderWindowRunLocalDto,
   StockMovementDto,
   StoreSummaryDto,
   UserDto,
@@ -594,6 +595,47 @@ export function toHandledComplaintDto(row: ComplaintRow): HandledComplaintDto {
 
 const hhmm = (time: string): string => time.slice(0, 5);
 
+/** An instant's store-local day (YYYY-MM-DD) and time (HH:MM). */
+function localDayTime(iso: string, timeZone: string): { day: string; time: string } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(iso))
+      .map((p) => [p.type, p.value]),
+  );
+  return {
+    day: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+const daysBetween = (later: string, earlier: string): number =>
+  Math.round((Date.parse(later) - Date.parse(earlier)) / (24 * 60 * 60 * 1000));
+
+/** A run's times in the window's own terms, so a manager's editor starts from this run as it stands. */
+function runLocal(
+  run: OrderWindowRow['order_window_runs'][number],
+  timeZone: string,
+): OrderWindowRunLocalDto {
+  const opens = localDayTime(run.opens_at, timeZone);
+  const cutoff = localDayTime(run.cutoff_at, timeZone);
+  return {
+    opensDaysBefore: daysBetween(run.pickup_on, opens.day),
+    opensAt: opens.time,
+    cutoffDaysBefore: daysBetween(run.pickup_on, cutoff.day),
+    cutoffAt: cutoff.time,
+    pickupFrom: localDayTime(run.pickup_from, timeZone).time,
+    pickupUntil: localDayTime(run.pickup_until, timeZone).time,
+  };
+}
+
 export function toOrderWindowDto(row: OrderWindowRow): OrderWindowDto {
   return {
     id: row.id,
@@ -624,6 +666,7 @@ export function toOrderWindowDto(row: OrderWindowRow): OrderWindowDto {
       skipped: run.skipped,
       changed: run.changed_at !== null,
       orderCount: run.orders[0]?.count ?? 0,
+      local: runLocal(run, row.stores.timezone),
     })),
   };
 }

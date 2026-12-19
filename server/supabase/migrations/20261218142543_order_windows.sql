@@ -63,6 +63,9 @@ create table public.order_window_runs (
   window_id uuid not null references public.order_windows (id) on delete cascade,
   -- The window's store, kept on the run so its audit rows reach the store's managers and a store's open runs are one read.
   store_id uuid not null references public.stores (id) on delete cascade,
+  -- The schedule's day this run stands for. It stays when a manager moves the pickup to another day, so the daily
+  -- job still knows that day's run exists and never makes it again.
+  occurrence_on date not null,
   pickup_on date not null,
   opens_at timestamptz not null,
   cutoff_at timestamptz not null,
@@ -74,6 +77,7 @@ create table public.order_window_runs (
   -- Set by the cutoff job (P7-B PR 13) and the pickup reminder.
   closed_at timestamptz,
   reminded_at timestamptz,
+  unique (window_id, occurrence_on),
   unique (window_id, pickup_on),
   check (opens_at < cutoff_at and cutoff_at <= pickup_from and pickup_from < pickup_until)
 );
@@ -149,7 +153,8 @@ as $$
 $$;
 
 -- Keeps every live window's runs filled to the horizon (daily, from pg_cron), or one window's when `p_window_id` is set.
--- A run that exists is left alone, so running it twice adds nothing. Returns how many runs it added.
+-- A run that exists is left alone, so running it twice adds nothing; so is a day another run was moved to. Returns how
+-- many runs it added.
 create function public.fill_order_window_runs(p_now timestamptz default now(), p_window_id uuid default null)
 returns integer
 language plpgsql
@@ -158,12 +163,24 @@ as $$
 declare
   v_count integer;
 begin
-  insert into public.order_window_runs (window_id, store_id, pickup_on, opens_at, cutoff_at, pickup_from, pickup_until)
-  select w.id, w.store_id, r.pickup_on, r.opens_at, r.cutoff_at, r.pickup_from, r.pickup_until
+  -- Waits for a save or delete of these windows to commit, so the insert below reads their committed schedule. Stores
+  -- first, then windows: the order a save takes them in.
+  perform 1 from public.stores s
+   where s.id in (select w.store_id from public.order_windows w
+                   where w.deleted_at is null and (p_window_id is null or w.id = p_window_id))
+   order by s.id for share;
+  perform 1 from public.order_windows w
+   where w.deleted_at is null and (p_window_id is null or w.id = p_window_id)
+   order by w.id for share;
+
+  insert into public.order_window_runs (
+    window_id, store_id, occurrence_on, pickup_on, opens_at, cutoff_at, pickup_from, pickup_until
+  )
+  select w.id, w.store_id, r.pickup_on, r.pickup_on, r.opens_at, r.cutoff_at, r.pickup_from, r.pickup_until
     from public.order_windows w
    cross join lateral public.order_window_schedule(w.id, p_now) r
    where w.deleted_at is null and (p_window_id is null or w.id = p_window_id)
-  on conflict (window_id, pickup_on) do nothing;
+  on conflict do nothing;
   get diagnostics v_count = row_count;
   return v_count;
 end;
@@ -202,11 +219,14 @@ create function public.save_order_window(
 )
 returns uuid
 language plpgsql
+-- Writes the items' audit row itself, as set_store_hours does; only service_role may run it (grants below).
+security definer
 set search_path = ''
 as $$
 declare
   v_id uuid := p_window_id;
   v_before jsonb;
+  v_after jsonb;
   v_weekdays smallint[] := coalesce(
     (select array_agg(d::smallint order by d::smallint) from jsonb_array_elements_text(p_window -> 'repeatWeekdays') d),
     '{}'
@@ -299,19 +319,39 @@ begin
   on conflict (window_id, menu_item_id) do update
     set max_qty = excluded.max_qty, fixed_modifier_option_ids = excluded.fixed_modifier_option_ids;
 
-  if v_before is not null and v_before = public.order_window_snapshot(v_id) then
+  v_after := public.order_window_snapshot(v_id);
+  if v_before is not null and v_before = v_after then
     return v_id;
+  end if;
+
+  -- The window's own columns are audited by its trigger; its items live in another table, so their change is
+  -- written here, in the same transaction (as set_store_hours does).
+  if coalesce(v_before -> 'items', '[]'::jsonb) is distinct from v_after -> 'items' then
+    insert into public.audit_log (
+      actor_type, actor_id, actor_role, store_id, action, entity_type, entity_id, changes, request_id
+    )
+    values (
+      coalesce(p_actor ->> 'type', 'SYSTEM')::public.actor_type,
+      (p_actor ->> 'id')::uuid,
+      coalesce(p_actor ->> 'storeRole', p_actor ->> 'role'),
+      p_store_id,
+      'order_window.changed',
+      'order_window',
+      v_id::text,
+      jsonb_build_object('items', jsonb_build_array(v_before -> 'items', v_after -> 'items')),
+      nullif(p_request_id, '')
+    );
   end if;
 
   -- Runs in place, so a run keeps its id (a customer's cart names it) while its times follow the window.
   delete from public.order_window_runs r
    where r.window_id = v_id and r.cutoff_at > p_now and r.changed_at is null
      and not exists (select 1 from public.orders o where o.window_run_id = r.id)
-     and not exists (select 1 from public.order_window_schedule(v_id, p_now) s where s.pickup_on = r.pickup_on);
+     and not exists (select 1 from public.order_window_schedule(v_id, p_now) s where s.pickup_on = r.occurrence_on);
   update public.order_window_runs r
      set opens_at = s.opens_at, cutoff_at = s.cutoff_at, pickup_from = s.pickup_from, pickup_until = s.pickup_until
     from public.order_window_schedule(v_id, p_now) s
-   where r.window_id = v_id and r.pickup_on = s.pickup_on and r.cutoff_at > p_now and r.changed_at is null
+   where r.window_id = v_id and r.occurrence_on = s.pickup_on and r.cutoff_at > p_now and r.changed_at is null
      and not exists (select 1 from public.orders o where o.window_run_id = r.id)
      and (r.opens_at, r.cutoff_at, r.pickup_from, r.pickup_until)
          is distinct from (s.opens_at, s.cutoff_at, s.pickup_from, s.pickup_until);
@@ -431,8 +471,9 @@ begin
   end if;
 
   update public.order_windows set deleted_at = p_now where id = p_window_id;
+  -- Every run whose pickup is not over, orders closed or not: one without orders has no one to serve.
   delete from public.order_window_runs r
-   where r.window_id = p_window_id and r.cutoff_at > p_now
+   where r.window_id = p_window_id and r.pickup_until > p_now
      and not exists (select 1 from public.orders o where o.window_run_id = r.id);
 
   perform public.emit_event('order_window.deleted', 'order_window', p_window_id, p_store_id, '{}'::jsonb, p_actor,

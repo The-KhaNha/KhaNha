@@ -25,7 +25,11 @@ export interface OrderWindowRow {
   max_orders: number | null;
   allow_modifiers: boolean;
   allow_notes: boolean;
-  order_window_items: { menu_item_id: string; max_qty: number | null; fixed_modifier_option_ids: string[] }[];
+  order_window_items: {
+    menu_item_id: string;
+    max_qty: number | null;
+    fixed_modifier_option_ids: string[];
+  }[];
   order_window_runs: {
     id: string;
     pickup_on: string;
@@ -37,6 +41,8 @@ export interface OrderWindowRow {
     changed_at: string | null;
     orders: { count: number }[];
   }[];
+  /** Its runs' days and times are shown to managers in the store's own clock. */
+  stores: { timezone: string };
 }
 
 /** The runs a manager sees under each pre-order: the next ones whose pickup is not over. */
@@ -44,7 +50,7 @@ const RUNS_SHOWN = 4;
 
 const SELECT =
   'id, name, repeat_weekdays, once_on, opens_days_before, opens_at, cutoff_days_before, cutoff_at, pickup_from, ' +
-  'pickup_until, max_orders, allow_modifiers, allow_notes, ' +
+  'pickup_until, max_orders, allow_modifiers, allow_notes, stores (timezone), ' +
   'order_window_items (menu_item_id, max_qty, fixed_modifier_option_ids), ' +
   'order_window_runs (id, pickup_on, opens_at, cutoff_at, pickup_from, pickup_until, skipped, changed_at, orders (count))';
 
@@ -99,8 +105,7 @@ function mapped(err: unknown): unknown {
     );
   if (raisedByDatabase(err, 'ORDER_WINDOW_RUN_EXISTS'))
     return validationError('This pre-order already has a pickup on that day.', 'pickupOn');
-  if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION'))
-    return pickupOver();
+  if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION')) return pickupOver();
   return err;
 }
 

@@ -69,7 +69,9 @@ export const saveOrderWindowSchema = timesInOrder(
         'Give the pre-order a name.',
       ),
       repeatWeekdays: z
-        .array(z.number().int().min(1, 'Days are 1 (Monday) to 7.').max(7, 'Days are 1 (Monday) to 7.'))
+        .array(
+          z.number().int().min(1, 'Days are 1 (Monday) to 7.').max(7, 'Days are 1 (Monday) to 7.'),
+        )
         .max(7, 'A week has seven days.')
         .refine((days) => new Set(days).size === days.length, 'A day is listed twice.'),
       onceOn: date.nullable(),
@@ -83,7 +85,7 @@ export const saveOrderWindowSchema = timesInOrder(
         .min(1, 'Pick at least one item.')
         .max(L.items, `A pre-order can have at most ${L.items} items.`)
         .refine(
-          (items) => new Set(items.map((i) => i.menuItemId)).size === items.length,
+          (items) => new Set(items.map((i) => i.menuItemId.toLowerCase())).size === items.length,
           'An item is listed twice.',
         ),
     })

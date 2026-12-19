@@ -68,6 +68,7 @@ export function PreOrderForm({
   const set = (patch: Partial<PreOrderDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const byId = useMemo(() => new Map(menu.map((i) => [i.id, i])), [menu]);
   const names = useMemo(() => Object.fromEntries(menu.map((i) => [i.id, i.name])), [menu]);
+  const atLimit = draft.items.length >= PRE_ORDER_LIMITS.items;
   const chosen = new Set(draft.items.map((i) => i.menuItemId));
   const matches = menu
     .filter((i) => !i.archivedAt && !chosen.has(i.id))
@@ -158,6 +159,44 @@ export function PreOrderForm({
               {!draft.allowModifiers &&
                 groups.map((g) => {
                   const current = g.options.find((o) => i.fixedOptionIds.includes(o.id))?.id ?? '';
+                  if (g.maxSelect > 1) {
+                    const picked = g.options.filter((o) => i.fixedOptionIds.includes(o.id));
+                    const full = picked.length >= g.maxSelect;
+                    return (
+                      <fieldset key={g.id} className="mt-2">
+                        <legend className="mb-1 text-sm font-semibold">
+                          {t('Choice for {item}, {group}', {
+                            item: item?.name ?? '',
+                            group: g.name,
+                          })}
+                        </legend>
+                        {g.options.map((o) => {
+                          const on = i.fixedOptionIds.includes(o.id);
+                          return (
+                            <label
+                              key={o.id}
+                              className="flex min-h-11 items-center gap-3 text-sm font-semibold"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={on}
+                                disabled={!on && full}
+                                onChange={(e) =>
+                                  setItem(i.menuItemId, {
+                                    fixedOptionIds: e.target.checked
+                                      ? [...i.fixedOptionIds, o.id]
+                                      : i.fixedOptionIds.filter((x) => x !== o.id),
+                                  })
+                                }
+                                className="h-5 w-5 accent-brand-600"
+                              />
+                              {o.name}
+                            </label>
+                          );
+                        })}
+                      </fieldset>
+                    );
+                  }
                   return (
                     <Select
                       key={g.id}
@@ -191,15 +230,17 @@ export function PreOrderForm({
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          disabled={draft.items.length >= PRE_ORDER_LIMITS.items}
+          disabled={atLimit}
         />
         <ul className="max-h-60 divide-y divide-line/70 overflow-y-auto rounded-xl border border-line">
           {matches.map((i) => (
             <li key={i.id}>
               <button
                 type="button"
-                className="flex min-h-11 w-full items-center gap-2 px-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+                disabled={atLimit}
+                className="flex min-h-11 w-full items-center gap-2 px-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:opacity-50"
                 onClick={() =>
+                  atLimit ||
                   set({
                     items: [...draft.items, { menuItemId: i.id, maxQty: '', fixedOptionIds: [] }],
                   })

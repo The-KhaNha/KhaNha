@@ -957,25 +957,27 @@ orders open before they close (when `opens_at` is set), and close by the time pi
 | `max_qty`                   | integer | yes  |         | `check (between 1 and 10000)`: the most portions per run; null for no limit |
 | `fixed_modifier_option_ids` | uuid[]  | no   | `'{}'`  | the choice cooked when customers may not pick options; empty when they may  |
 
-`order_window_runs` (unique `window_id`, `pickup_on`):
+`order_window_runs` (unique `window_id`, `occurrence_on` and unique `window_id`, `pickup_on`):
 
-| Column         | Type        | Null | Default             | Constraints                                                                                                  |
-| -------------- | ----------- | ---- | ------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `id`           | uuid        | no   | `gen_random_uuid()` | primary key                                                                                                  |
-| `window_id`    | uuid        | no   |                     | references `order_windows (id)` on delete cascade                                                            |
-| `store_id`     | uuid        | no   |                     | references `stores (id)` on delete cascade; the window's store, so its audit rows reach the store's managers |
-| `pickup_on`    | date        | no   |                     | the store's pickup day                                                                                       |
-| `opens_at`     | timestamptz | no   |                     | `check (opens_at < cutoff_at and cutoff_at <= pickup_from and pickup_from < pickup_until)`                   |
-| `cutoff_at`    | timestamptz | no   |                     |                                                                                                              |
-| `pickup_from`  | timestamptz | no   |                     |                                                                                                              |
-| `pickup_until` | timestamptz | no   |                     |                                                                                                              |
-| `skipped`      | boolean     | no   | `false`             | a skipped run takes no orders                                                                                |
-| `changed_at`   | timestamptz | yes  |                     | set when a manager moved or skipped this run alone: editing the window leaves it as they made it             |
-| `closed_at`    | timestamptz | yes  |                     | for the cutoff job (P7-B PR 13); nothing sets it yet                                                         |
-| `reminded_at`  | timestamptz | yes  |                     | for the pickup reminder; nothing sets it yet                                                                 |
+| Column          | Type        | Null | Default             | Constraints                                                                                                                   |
+| --------------- | ----------- | ---- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | uuid        | no   | `gen_random_uuid()` | primary key                                                                                                                   |
+| `window_id`     | uuid        | no   |                     | references `order_windows (id)` on delete cascade                                                                             |
+| `store_id`      | uuid        | no   |                     | references `stores (id)` on delete cascade; the window's store, so its audit rows reach the store's managers                  |
+| `occurrence_on` | date        | no   |                     | the schedule's day this run stands for; it stays when a manager moves the pickup, so the daily job never makes that day again |
+| `pickup_on`     | date        | no   |                     | the store's pickup day                                                                                                        |
+| `opens_at`      | timestamptz | no   |                     | `check (opens_at < cutoff_at and cutoff_at <= pickup_from and pickup_from < pickup_until)`                                    |
+| `cutoff_at`     | timestamptz | no   |                     |                                                                                                                               |
+| `pickup_from`   | timestamptz | no   |                     |                                                                                                                               |
+| `pickup_until`  | timestamptz | no   |                     |                                                                                                                               |
+| `skipped`       | boolean     | no   | `false`             | a skipped run takes no orders                                                                                                 |
+| `changed_at`    | timestamptz | yes  |                     | set when a manager moved or skipped this run alone: editing the window leaves it as they made it                              |
+| `closed_at`     | timestamptz | yes  |                     | for the cutoff job (P7-B PR 13); nothing sets it yet                                                                          |
+| `reminded_at`   | timestamptz | yes  |                     | for the pickup reminder; nothing sets it yet                                                                                  |
 
 Audit: `order_windows_audit` (insert and update) writes `order_window.changed`; `order_window_runs_audit` (update only: the
-daily job inserts runs, a manager's own change is an update) writes `order_window_run.changed`.
+daily job inserts runs, a manager's own change is an update) writes `order_window_run.changed`. A save that changes the
+items writes its own `order_window.changed` row with `{ items: [old, new] }` (`save_order_window`).
 
 ### store_token_counters
 
@@ -1115,7 +1117,7 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `open_complaint(...)`, `answer_complaint(...)`                                                                      | plpgsql  | invoker  | uuid, boolean                      | `complaint.service`                                                                                           | `service_role`       |
 | `escalate_complaints(...)`                                                                                          | plpgsql  | invoker  | integer                            | pg_cron `escalate-complaints`                                                                                 | `service_role`       |
 | `attach_complaint_photo(...)`                                                                                       | plpgsql  | invoker  | boolean                            | `complaint.service.completePhotoUpload`                                                                       | `service_role`       |
-| `save_order_window(...)`                                                                                            | plpgsql  | invoker  | uuid                               | `orderWindow.service.saveOrderWindow`                                                                         | `service_role`       |
+| `save_order_window(...)`                                                                                            | plpgsql  | definer  | uuid                               | `orderWindow.service.saveOrderWindow`                                                                         | `service_role`       |
 | `change_order_window_run(...)`                                                                                      | plpgsql  | invoker  | boolean                            | `orderWindow.service.changeOrderWindowRun`                                                                    | `service_role`       |
 | `delete_order_window(...)`                                                                                          | plpgsql  | invoker  | boolean                            | `orderWindow.service.deleteOrderWindow`                                                                       | `service_role`       |
 | `fill_order_window_runs(...)`                                                                                       | plpgsql  | invoker  | integer                            | pg_cron `fill-order-window-runs`; `save_order_window`                                                         | `service_role`       |
@@ -1551,7 +1553,7 @@ writers set `app.actor` and `app.request_id` and emit their event in the same tr
   this pre-order is on that day). Emits `order_window.run_skipped` (a run newly skipped) or `order_window.run_changed`,
   with `{ windowId }` as its payload.
 - `delete_order_window(p_store_id, p_window_id, p_actor, p_request_id, p_now) returns boolean`. Sets `deleted_at` and deletes
-  the future runs without orders; a run with orders stays, so its customers still collect. False when it was already
+  the runs without orders whose pickup is not over (orders closed or not); a run with orders stays, so its customers still collect. False when it was already
   deleted (no event). Raises `NOT_FOUND` (another store's, or an unknown id). Emits `order_window.deleted`.
 - `fill_order_window_runs(p_now, p_window_id default null) returns integer`: adds the runs every live window (or the one
   given) should have from the store's today for `site_settings.order_window_horizon_weeks` weeks, those still before their

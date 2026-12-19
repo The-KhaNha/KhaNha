@@ -143,7 +143,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export function draftProblem(d: PreOrderDraft): { key: string; vars?: Vars } | null {
   const L = PRE_ORDER_LIMITS;
   if (d.name.trim() === '') return { key: tr('Give the pre-order a name.') };
-  if ([...d.name.trim()].length > L.nameMax)
+  // UTF-16 units, as the API's typedText counts: an emoji is two.
+  if (d.name.trim().length > L.nameMax)
     return { key: tr('The name can be at most {max} characters.'), vars: { max: L.nameMax } };
   if (d.items.length === 0) return { key: tr('Pick at least one item.') };
   if (d.items.length > L.items)
@@ -168,7 +169,7 @@ export function draftProblem(d: PreOrderDraft): { key: string; vars?: Vars } | n
 }
 
 /**
- * Whether options are off and an item that needs a choice (a group with a minimum) has none fixed: the server refuses
+ * Whether options are off and an item has a group whose fixed choices fall outside its minimum and maximum: the server refuses
  * it (MODIFIER_CHOICE_REQUIRED), so the form holds Save back.
  */
 export const choiceMissing = (
@@ -177,9 +178,10 @@ export const choiceMissing = (
 ): boolean =>
   !d.allowModifiers &&
   d.items.some((i) =>
-    groupsOf(i.menuItemId).some(
-      (g) => g.minSelect > 0 && !g.options.some((o) => i.fixedOptionIds.includes(o.id)),
-    ),
+    groupsOf(i.menuItemId).some((g) => {
+      const n = g.options.filter((o) => i.fixedOptionIds.includes(o.id)).length;
+      return n < g.minSelect || n > g.maxSelect;
+    }),
   );
 
 const weekdayOf = (date: string): number | null => {

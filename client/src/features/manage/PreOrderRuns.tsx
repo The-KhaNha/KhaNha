@@ -65,7 +65,6 @@ export function PreOrderRuns({ storeId, window: w, onChanged }: PreOrderRunsProp
             </p>
             {editing === run.id ? (
               <RunEditor
-                window={w}
                 run={run}
                 busy={busy === run.id}
                 onCancel={() => setEditing(null)}
@@ -106,30 +105,21 @@ export function PreOrderRuns({ storeId, window: w, onChanged }: PreOrderRunsProp
   );
 }
 
-/** One run's own day and times, starting from the pre-order's. */
+/** One run's own day and times, starting from the run's. */
 function RunEditor({
-  window: w,
   run,
   busy,
   onSave,
   onCancel,
 }: {
-  window: OrderWindow;
   run: OrderWindowRun;
   busy: boolean;
   onSave: (body: RunChange) => void;
   onCancel: () => void;
 }) {
   const t = useT();
-  const [v, setV] = useState({
-    pickupOn: run.pickupOn,
-    opensDaysBefore: w.opensDaysBefore,
-    opensAt: w.opensAt ?? '09:00',
-    cutoffDaysBefore: w.cutoffDaysBefore,
-    cutoffAt: w.cutoffAt,
-    pickupFrom: w.pickupFrom,
-    pickupUntil: w.pickupUntil,
-  });
+  // From the run as it stands (a run moved before keeps its own times), never the pre-order's defaults.
+  const [v, setV] = useState({ pickupOn: run.pickupOn, ...run.local });
   const set = (patch: Partial<typeof v>) => setV((s) => ({ ...s, ...patch }));
   const problem = timesProblem(v);
   return (

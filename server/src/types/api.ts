@@ -597,6 +597,18 @@ export interface OrderWindowRunDto {
   /** A manager moved or skipped this run alone; editing the pre-order leaves it as it is. */
   changed: boolean;
   orderCount: number;
+  /** The run as it stands, store-local: where its editor starts. */
+  local: OrderWindowRunLocalDto;
+}
+
+/** A run's opening, cutoff and pickup in the store's clock, in the pre-order's own terms (days before its pickup day). */
+export interface OrderWindowRunLocalDto {
+  opensDaysBefore: number;
+  opensAt: string;
+  cutoffDaysBefore: number;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
 }
 
 export interface OrderWindowItemDto {

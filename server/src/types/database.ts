@@ -1123,6 +1123,7 @@ export type Database = {
           closed_at: string | null;
           cutoff_at: string;
           id: string;
+          occurrence_on: string;
           opens_at: string;
           pickup_from: string;
           pickup_on: string;
@@ -1138,6 +1139,7 @@ export type Database = {
           closed_at?: string | null;
           cutoff_at: string;
           id?: string;
+          occurrence_on: string;
           opens_at: string;
           pickup_from: string;
           pickup_on: string;
@@ -1152,6 +1154,7 @@ export type Database = {
           closed_at?: string | null;
           cutoff_at?: string;
           id?: string;
+          occurrence_on?: string;
           opens_at?: string;
           pickup_from?: string;
           pickup_on?: string;

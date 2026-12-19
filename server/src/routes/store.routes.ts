@@ -37,10 +37,7 @@ import {
   updateStoreProfileSchema,
 } from '../schemas/store.schema';
 import { createExceptionSchema, setStoreHoursSchema } from '../schemas/storeHours.schema';
-import {
-  changeOrderWindowRunSchema,
-  saveOrderWindowSchema,
-} from '../schemas/orderWindow.schema';
+import { changeOrderWindowRunSchema, saveOrderWindowSchema } from '../schemas/orderWindow.schema';
 import { adjustStockSchema, stockMovementsQuerySchema } from '../schemas/stock.schema';
 import { createInviteSchema } from '../schemas/team.schema';
 import { pauseStoreSchema } from '../schemas/storePause.schema';

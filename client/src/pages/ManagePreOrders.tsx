@@ -66,23 +66,54 @@ export function ManagePreOrdersTab({ store }: { store: Pick<StoreSummary, 'id' |
   const groupsOf = (itemId: string) =>
     (modifiers.itemGroupIds[itemId] ?? []).flatMap((id) => groupsById.get(id) ?? []);
 
+  const refreshError = error && (
+    <ErrorState
+      compact
+      className="mb-3"
+      title={t('Showing the saved pre-orders')}
+      message={t("We couldn't refresh them just now.")}
+      retryLabel={t('Retry')}
+      onRetry={reload}
+      unreachable={error.isUnreachable}
+    />
+  );
+
   if (open) {
+    // The form reads each item's option groups: opening it before they arrive would hide required choices.
+    if (!modifiers.groups)
+      return modifiers.error ? (
+        <ErrorState
+          compact
+          title={t('Unable to load the item options.')}
+          message={modifiers.error.message}
+          onRetry={modifiers.retry}
+          unreachable={modifiers.error.isUnreachable}
+        />
+      ) : (
+        <div className="space-y-3 pt-4" aria-busy aria-label={t('Loading the item options')}>
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+        </div>
+      );
     const saved = open.id ? (data.find((w) => w.id === open.id) ?? null) : null;
     return (
-      <PreOrderForm
-        // A new key per pre-order: the form starts from it, and never carries another's edits.
-        key={open.id ?? 'new'}
-        storeId={store.id}
-        window={saved}
-        menu={menu.data}
-        groupsOf={groupsOf}
-        onCancel={() => setOpen(null)}
-        onDone={() => {
-          setOpen(null);
-          reload();
-        }}
-        onRunChanged={reload}
-      />
+      <>
+        {refreshError}
+        <PreOrderForm
+          // A new key per pre-order: the form starts from it, and never carries another's edits.
+          key={open.id ?? 'new'}
+          storeId={store.id}
+          window={saved}
+          menu={menu.data}
+          groupsOf={groupsOf}
+          onCancel={() => setOpen(null)}
+          onDone={() => {
+            setOpen(null);
+            reload();
+          }}
+          onRunChanged={reload}
+        />
+      </>
     );
   }
 
@@ -94,17 +125,7 @@ export function ManagePreOrdersTab({ store }: { store: Pick<StoreSummary, 'id' |
           {t('Pre-orders are not switched on yet: customers cannot order these yet.')}
         </p>
       )}
-      {error && (
-        <ErrorState
-          compact
-          className="mb-3"
-          title={t('Showing the saved pre-orders')}
-          message={t("We couldn't refresh them just now.")}
-          retryLabel={t('Retry')}
-          onRetry={reload}
-          unreachable={error.isUnreachable}
-        />
-      )}
+      {refreshError}
       <Button
         fullWidth
         disabled={data.length >= PRE_ORDER_LIMITS.perStore}

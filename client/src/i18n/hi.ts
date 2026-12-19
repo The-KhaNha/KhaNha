@@ -601,6 +601,8 @@ const hi: Record<string, string> = {
   'An item no longer on the menu': 'ऐसा आइटम जो अब मेन्यू में नहीं है',
   'Most per pickup (optional)': 'हर पिकअप में अधिकतम (वैकल्पिक)',
   'Choice for {item}, {group}': '{item} के लिए चुनाव, {group}',
+  'Unable to load the item options.': 'आइटम के विकल्प लोड नहीं हो सके।',
+  'Loading the item options': 'आइटम के विकल्प लोड हो रहे हैं',
   'Choose one': 'एक चुनें',
   'No choice': 'कोई चुनाव नहीं',
   'Find an item on the menu': 'मेन्यू में आइटम खोजें',
