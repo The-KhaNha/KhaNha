@@ -232,8 +232,10 @@ begin
   perform set_config('app.actor', coalesce(p_actor::text, ''), true);
   perform set_config('app.request_id', coalesce(p_request_id, ''), true);
 
-  -- One writer per store at a time: the count below and the runs are decided against what is there.
-  perform 1 from public.stores where id = p_store_id for update;
+  -- One writer per store at a time: the count below and the runs are decided against what is there. NO KEY UPDATE, not
+  -- UPDATE: a run's insert (the nightly fill, holding this store's window) takes a key-share lock on the store for its
+  -- foreign key, and UPDATE would block it while this save waits on that window: a deadlock.
+  perform 1 from public.stores where id = p_store_id for no key update;
   if not found then
     raise exception using message = 'NOT_FOUND';
   end if;
