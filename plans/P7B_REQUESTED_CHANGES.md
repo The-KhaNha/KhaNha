@@ -96,6 +96,24 @@ Read from `dev` on 15 December 2026 (`ab2aff9`), and from the P5 plan for what i
 
 ## Build order
 
+> **Grouped on 18 December 2026** (the user: the rest of P7-B in a few PRs, within the size limit of 70 files or
+> 5000 lines). PRs 01–08 are merged (03b aside). The rest ship as **six pull requests**, each carrying the parts the
+> table below names; every part keeps its own section, tick and "Done when", and the table after this one is now the
+> order of the parts. Branches `feat/p7b-g<N>-<slug>`, titles `P7-B PR G<N> — <title>`. One session builds them, one
+> at a time.
+>
+> | PR  | Parts                                                 | Waits for                                | Merge | Size (lines) |
+> | --- | ----------------------------------------------------- | ---------------------------------------- | ----- | ------------ |
+> | G1  | Pre-orders, the café's side: 09, 10                   | –                                        | agent | ~1650        |
+> | G2  | The store banner and announcements: 15, 16, 17, 18    | G1 (16 reads 09's runs)                  | agent | ~2750        |
+> | G3  | WhatsApp core: 19, 20, 21                             | Meta's approval to go live, not to merge | user  | ~2300        |
+> | G4  | WhatsApp in the chat: 22, 23, 24, 25                  | G3                                       | agent | ~3000        |
+> | G5  | Pre-orders, the customer's side: 11, 12, 13, 14       | G1, P5 PRs 09 and 12                     | user  | ~3250        |
+> | G6  | Cancelling a pre-order, and the cart handoff: 14b, 26 | G4, G5, P5 PRs 12 and 16                 | user  | ~1600        |
+>
+> 03b rides with the first group that opens after staging counts no profile without a phone (its own precondition).
+> G1–G4 need nothing from P5 and go first; G5 and G6 wait for P5's paid path, which is paused.
+
 "Built by" and "Merge" follow [How the team works P7-B](#how-the-team-works-p7-b). Sizes are files / lines, tests
 included.
 
@@ -395,25 +413,10 @@ the release that carries it. See `docs/API.md` "Complaints", `docs/DEPLOYMENT.md
 
 ### PR 08 — Client: report a problem, a store's complaints, the escalations (P7-B.7)
 
-- [ ] Merged
+- [x] Merged ([#308](https://github.com/The-KhaNha/KhaNha/pull/308), 18 December 2026)
 
-An implementer builds it. `services/complaints.ts`; "Report a problem" on the order page (a `Sheet`: what
-happened, the text, an optional photo through `usePhotoUpload`, extended for the private route, and the
-counter-first hint), with the complaint's state shown there afterwards; a Complaints tab in Manage
-(`/staff/:storeSlug/manage/complaints`, `complaints.decide`) with each one's age against the 48 hours and its
-photo; an "Escalated complaints" section in `Admin.tsx`; "Contact the grievance officer" on `/policies` for a
-complaint about no single order, which also lists the caller's own there with their answers (the notification about one
-leads to `/policies`). The photo is drawn from a blob the service fetched with the session's token,
-never from a URL in the page.
-
-Tests: units for the sheet, the tab and the section (each state, the empty and error states, a failed upload
-keeps the typed text); `manage.spec.ts` gains the tab; the Hindi coverage test. Visual gate at 390px throttled and
-1280px.
-
-Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client minor`.
-
-**Done when** a customer reports a wrong item with a photo from a collected order and sees "Received", the
-manager sees the photo and declines it with a reason, and the customer sees the reason.
+A customer reports a problem with a photo from the order page; a store's managers answer it on the Complaints tab of Manage; an
+admin decides the escalations on the admin page. See `docs/COMPONENTS.md` and `docs/FRONTEND_STRUCTURE.md`.
 
 ### PR 09 — Order windows: the rows, the runs, the Manage API (P7-B.5)
 
@@ -425,8 +428,10 @@ manager sees the photo and declines it with a reason, and the customer sees the 
   RLS on with no policy; the audit trigger. `save_order_window(…)` writes a window and its items and rewrites its
   future runs that have no orders; `fill_order_window_runs(p_now)` keeps `order_window_horizon_weeks` of runs,
   daily from pg_cron, working each run's four times out in the store's timezone; `change_order_window_run(…)`
-  moves or skips one run. An item may belong to one live window per store (a unique index), so "which run is this
-  item's" has one answer. The `order_windows` flag; the setting.
+  moves or skips one run. **An item may be in several live windows at once** (the user, 18 December 2026: ramen on
+  Friday and on Saturday as two pre-orders), so nothing makes it unique; "which run is this item's" then has more
+  than one answer, and the customer picks the pickup when adding it (PR 12, group G5). The `order_windows` flag; the
+  setting.
 - Server: `GET/POST/PATCH/DELETE /api/stores/:storeId/order-windows[/:id]` and
   `PATCH …/order-windows/:id/runs/:runId` (`preorders.manage`); zod with the table's bounds; an item whose option
   group is required needs its fixed choice when options are off (`MODIFIER_CHOICE_REQUIRED`, 400).
@@ -469,7 +474,7 @@ integrity check) and a `claude-security` scan of its diff. It starts only when P
 
 Migration `<ts>_preorder_checkout.sql`:
 
-- `orders.window_run_id`, `pickup_from`, `pickup_until`; `order_items.note` (bounded by `LIMITS.noteMax`);
+- `orders.pickup_from`, `pickup_until` (`orders.window_run_id` came with PR 09, so an edit could already keep the runs that have orders); `order_items.note` (bounded by `LIMITS.noteMax`);
   `stores.allow_order_notes` (default true).
 - `create_checkout`, re-created once from the body on `dev`, gains inside its transaction:
   1. every line whose item is in a live window must be in a run open at `p_now` (not skipped), else
@@ -520,7 +525,9 @@ The main agent builds it (it drives checkout), after P5's PR 12 has rewritten `C
 
 - Menu: a pre-order item's chip ("Pre-order · Fri 19:30") and line ("Order by Fri 17:00 · pickup 19:30–20:30",
   or "Orders open Tue 09:00"), through `TimeText`; the option picker and the note field follow the window's and
-  the store's switches; the item sheet says what is fixed.
+  the store's switches; the item sheet says what is fixed. An item in more than one open pre-order (the user, 18
+  December 2026) shows the soonest pickup on its chip, and its sheet asks which pickup before it is added; the
+  public menu's additive `preorder` field is then a list of runs, not one.
 - Cart (`cartRules.ts`, `cartStore.ts`): a cart is ASAP or one run. Adding an item that does not fit explains it
   and offers to place the current cart first or to clear it (`ReplaceCartSheet`, extended); nothing moves
   silently. A persisted cart whose run has closed says so.
@@ -964,6 +971,9 @@ Not pull requests yet; each is written out when the P5 PR it names is in `dev`.
    `pickup_window_minutes`, next to the cancellation line P5's PR 12 adds, with "View policy" opening `/policies`.
 
 ## Later: a one-time code by SMS, as an outline
+
+> **Superseded on 18 December 2026** by [P15](P15_ACCOUNT_VERIFICATION.md): the user chose a code sent on WhatsApp,
+> not SMS (P15 PR 07). Both plans share `profiles.phone_verified_at`; whichever PR merges first adds it.
 
 The user wants this planned, not built now (15 December 2026). Until then a number is checked for shape, and
 linking a WhatsApp chat (PR 20) is the only thing that proves one.

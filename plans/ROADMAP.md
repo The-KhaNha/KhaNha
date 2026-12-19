@@ -189,6 +189,7 @@ Every roadmap item, and the steps that deliver it.
 | R42    | Sign-up easy to find: a "Create an account" button beside "Sign in", and a failed sign-in offers sign-up                                                                           | [P7-B.6](#p7-b6-sign-up-that-is-easy-to-find)                                                                                                                                                                                                                                                                                                |
 | R43    | Order policies: cancellation, refunds, no-shows, food that cannot be made, complaints and the grievance officer, researched and decided                                            | [P7-B.7](#p7-b7-order-policies-cancellation-refunds-no-shows-and-complaints)                                                                                                                                                                                                                                                                 |
 | R44    | Orders placed less than a store-set number of minutes apart (default 5) are prepared same item first, then same category, then FIFO                                                | [P7-B.8](#p7-b8-prep-order-group-orders-that-arrive-close-together)                                                                                                                                                                                                                                                                          |
+| R45    | Email and phone verification, forgot password, changing email and phone with verification, sign in with Google                                                                     | [P15](#p15--account-verification-recovery-and-google-sign-in)                                                                                                                                                                                                                                                                                |
 
 ## Phases and milestones
 
@@ -211,6 +212,7 @@ flowchart LR
   P8 --> P9
   P8 --> P14["P14 Hindi and i18n"]
   P14 --> P9
+  P15["P15 Verification and recovery"] --> P9
   P9 --> P10["P10 Scale after the pilot"]
   P6 --> P11["P11 QR ordering and dine-in"]
   P7 --> P12["P12 Discovery and My restaurants"]
@@ -247,9 +249,10 @@ carries the done mark and what it left for a later phase.
 | P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
 | P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)               |
 | P7    | The onboarding slice of P7.4 and admin MFA are built (#184); the rest is planned and starts after P5's PR 21 | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
-| P7-B  | Planned 15 December 2026, not started; built before the rest of P7, beside P5 and not after it               | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
+| P7-B  | PRs 01–08 merged; the rest grouped into six PRs (G1–G6) on 18 December 2026; G5–G6 wait for P5               | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
 | P8    | Every PR merged; five closing checks are open (the way back, an alarm, the proxy hops, the CSP, the bill)    | [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md)                   |
 | P14   | The staff section is in Hindi (#260, ADR-012); the customer app is not started                               | none yet                                                       |
+| P15   | Planned 18 December 2026, not started; before P9, its phone PRs after P7-B PR 19                             | [P15_ACCOUNT_VERIFICATION.md](P15_ACCOUNT_VERIFICATION.md)     |
 | P9–13 | Not started                                                                                                  | none yet                                                       |
 
 ## Design principles
@@ -5336,6 +5339,18 @@ Each pass:
 
 **Done when** every machine found has been removed, merged, converted and tested, or left as it is with the reason
 written down.
+
+## P15 — Account verification, recovery and Google sign-in
+
+> **Added on 18 December 2026.** It runs before P9 (the pilot needs real people to recover their accounts); its
+> phone PRs wait for P7-B's WhatsApp port. Plan: [P15_ACCOUNT_VERIFICATION.md](P15_ACCOUNT_VERIFICATION.md).
+
+**Goal:** a person proves their email and phone, recovers a forgotten password, changes their email or phone from the
+profile with a fresh proof, and may sign in with Google. Email goes out through Amazon SES as Supabase Auth's
+mailer; the phone code goes out on WhatsApp. An unverified email or phone may browse and sign in, not order (two
+flags). **Size:** L.
+
+**Done when** each P15 PR's "Done when" holds on staging, and both flags are on there.
 
 ## Testing strategy
 
