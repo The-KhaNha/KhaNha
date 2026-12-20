@@ -100,7 +100,7 @@ test('a manager adds an item and a customer sees it', async ({ page }) => {
   await expect(page.getByText('Masala Chai').first()).toBeVisible();
 });
 
-test('an item saved with no category is listed last under "More items" and can be added at 360px', async ({
+test('the editor sends a blank category as null, and an item in "Others" can be added at 360px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 740 });
@@ -110,7 +110,12 @@ test('an item saved with no category is listed last under "More items" and can b
       { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
     ],
   });
-  const added = { ...menu.categories[0]!.items[0]!, id: 'i8', name: 'Loose Tea', category: '' };
+  const added = {
+    ...menu.categories[0]!.items[0]!,
+    id: 'i8',
+    name: 'Loose Tea',
+    category: 'Others',
+  };
   let sent: { category?: string | null } | null = null;
   await page.route('**/api/stores/s1/menu-items', (route) => {
     if (route.request().method() === 'POST') {
@@ -127,7 +132,7 @@ test('an item saved with no category is listed last under "More items" and can b
       json: sent
         ? {
             ...menu,
-            categories: [...menu.categories, { name: '', uncategorised: true, items: [added] }],
+            categories: [...menu.categories, { name: 'Others', items: [added] }],
           }
         : menu,
     }),
@@ -143,7 +148,7 @@ test('an item saved with no category is listed last under "More items" and can b
   expect(sent).toMatchObject({ category: null });
 
   await page.goto('/s/cafe/menu');
-  await expect(page.getByRole('heading', { name: 'More items' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Others' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Loose Tea to cart' })).toBeVisible();
   await noHorizontalOverflow(page);
 });
@@ -355,4 +360,115 @@ test('the owner opens a branch, gives it an address and publishes it', async ({ 
   await noHorizontalOverflow(page);
   await goLive.getByRole('button', { name: 'Publish' }).click();
   await expect(page.getByText('Customers can find it and order.')).toBeVisible();
+});
+
+test('a manager sees a complaint with its photo, declines it with a reason, and the list empties', async ({
+  page,
+}) => {
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', {
+    memberships: [
+      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
+    ],
+  });
+  const complaint = {
+    id: 'c1',
+    order: { id: 'o1', orderNumber: 12, pickupToken: '482', storeName: store.name },
+    kind: 'WRONG_ITEM',
+    body: 'I got a tea, not a coffee',
+    status: 'OPEN',
+    resolution: null,
+    resolutionNote: null,
+    photo: 'READY',
+    createdAt: new Date(Date.now() - 6 * 3600_000).toISOString(),
+    resolvedAt: null,
+    customerName: 'Asha',
+    escalationReason: null,
+    storeNote: null,
+  };
+  let answered: Record<string, unknown> | null = null;
+  let photoAuth: string | undefined;
+  await page.route('**/api/stores/s1/complaints?status=open', (route) =>
+    route.fulfill({ json: { complaints: answered ? [] : [complaint] } }),
+  );
+  await page.route('**/api/stores/s1/complaints/c1/decide', (route) => {
+    answered = route.request().postDataJSON();
+    return route.fulfill({
+      json: { complaint: { ...complaint, status: 'RESOLVED', resolution: 'DECLINED' } },
+    });
+  });
+  await page.route('**/api/complaints/c1/photo', (route) => {
+    photoAuth = route.request().headers().authorization;
+    return route.fulfill({ contentType: 'image/jpeg', path: SEED_PHOTO });
+  });
+
+  await page.goto('/staff/cafe/manage/complaints');
+  await expect(page.getByText('I got a tea, not a coffee')).toBeVisible();
+  await expect(page.getByText('6 of 48 hours used')).toBeVisible();
+  // The picture is a blob fetched with the session's token, never a URL the page could share.
+  await expect(page.getByRole('img', { name: 'Photo of the problem' })).toHaveAttribute(
+    'src',
+    /^blob:/,
+  );
+  expect(photoAuth).toMatch(/^Bearer /);
+  await noHorizontalOverflow(page);
+
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await page.getByRole('button', { name: 'Put it right' }).click();
+  await page.getByRole('option', { name: 'Decline' }).click();
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByText('Tell the customer why.')).toBeVisible();
+  await page.getByLabel('Note for the customer').fill('Checked at the counter');
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByText('No open complaints.')).toBeVisible();
+  expect(answered).toEqual({ decision: 'DECLINED', note: 'Checked at the counter' });
+});
+
+test('a manager sets up a weekly pre-order at 360px without typing a time', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', {
+    memberships: [
+      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
+    ],
+  });
+  const posted: unknown[] = [];
+  const saved: unknown[] = [];
+  await page.route('**/api/stores/s1/order-windows', (route) => {
+    if (route.request().method() === 'POST') {
+      posted.push(route.request().postDataJSON());
+      saved.push({ id: 'w1', runs: [], ...(posted[0] as object) });
+      return route.fulfill({ status: 201, json: { orderWindow: saved[0] } });
+    }
+    return route.fulfill({ json: { orderWindows: saved } });
+  });
+
+  await page.goto('/staff/cafe/manage/pre-orders');
+  await expect(page.getByText(/customers cannot order these yet/)).toBeVisible();
+  await page.getByRole('button', { name: 'New pre-order' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Friday coffee night');
+  const first = menu.categories[0]!.items[0]!.name;
+  await page.getByRole('button', { name: new RegExp(first) }).click();
+  await page.getByRole('button', { name: 'Every week' }).click();
+  await page.getByRole('button', { name: 'Friday' }).click();
+  const opensAt = page.getByRole('button', { name: /^Orders open at / });
+  // Opened by key: under Playwright a click on this picker lands with the page scrolling under it, which closes the list.
+  await opensAt.focus();
+  await opensAt.press('ArrowDown');
+  await page.getByRole('option', { name: '10:00 AM' }).click();
+  await expect(page.getByTestId('preorder-sentence')).toContainText(
+    `Customers can order ${first} from Tuesday 10:00 until Friday 17:00 and collect it on Friday between 19:30 and 20:30.`,
+  );
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Save pre-order' }).click();
+  await expect(page.getByText('Friday coffee night')).toBeVisible();
+  expect(posted[0]).toMatchObject({
+    name: 'Friday coffee night',
+    repeatWeekdays: [5],
+    opensDaysBefore: 3,
+    opensAt: '10:00',
+    cutoffAt: '17:00',
+    pickupFrom: '19:30',
+    pickupUntil: '20:30',
+  });
 });

@@ -8,7 +8,7 @@ import { ErrorState } from '../components/ErrorState';
 import { Input, Textarea } from '../components/Input';
 import { Price } from '../components/Price';
 import { Skeleton } from '../components/Skeleton';
-import { selectUser, useAuthStore } from '../features/auth/authStore';
+import { currentSessionEpoch, selectUser, useAuthStore } from '../features/auth/authStore';
 import {
   NAME_MAX_LENGTH,
   NOTE_MAX_LENGTH,
@@ -50,6 +50,10 @@ import { optionsLabel } from '../features/menu/modifierRules';
 /** The API's field names for the pickup inputs, which carry the same names, mapped to this form's error keys. */
 const FORM_FIELD = { customerName: 'name', customerPhone: 'phone', note: 'note' } as const;
 
+function focusField(name: string) {
+  document.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
+}
+
 /**
  * Refusals the server gives only after its replay check (server checkout.service.ts createCheckout, create_checkout
  * under the key's lock): the key started no checkout that can still be paid, so the next Pay is a new attempt.
@@ -78,6 +82,7 @@ export function CheckoutPage() {
   const storeName = useCartStore(selectStoreName);
   const user = useAuthStore(selectUser);
   const provider = useConfig().payment?.provider ?? null;
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const navigate = useNavigate();
   // Refreshes each line's stock limit from the live menu on arrival. Prices are left alone, except on the load a
   // PRICE_CHANGED refusal asks for: then the cart takes the new price, so the next Pay shows what it will charge.
@@ -210,12 +215,17 @@ export function CheckoutPage() {
       note: validateNote(note),
     };
     setErrors(nextErrors);
-    if (nextErrors.name || nextErrors.phone || nextErrors.note) return;
+    const [firstInvalid] = Object.entries(FORM_FIELD).find(([, key]) => nextErrors[key]) ?? [];
+    if (firstInvalid) {
+      // Pay can be a screen below the form: take the customer to the field that stopped it.
+      focusField(firstInvalid);
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
+    const epoch = currentSessionEpoch();
     try {
-      const trimmedPhone = phone.trim();
       const trimmedNote = note.trim();
       // The same key on every retry of this attempt, from any tab: a lost answer never becomes a second checkout.
       const { order, payment } = await createCheckout({
@@ -224,7 +234,7 @@ export function CheckoutPage() {
         items: orderItems(lines),
         ...(storeId ? { storeId } : {}),
         customerName: name.trim(),
-        ...(trimmedPhone ? { customerPhone: trimmedPhone } : {}),
+        customerPhone: phone.trim(),
         ...(trimmedNote ? { note: trimmedNote } : {}),
         idempotencyKey: attempt.ensureKey(attemptCart(lines)),
         // The policy shown beside Pay; the default (version 0) only when the quote route is missing (mid-deploy).
@@ -232,6 +242,9 @@ export function CheckoutPage() {
       });
       // The cart stays until the order page sees the order paid: a payment that fails or is abandoned comes back to it.
       attempt.setOrder(order.id);
+      // The checkout saves this number to a profile that had none, best effort: read the profile back (never assume the
+      // save worked) so the next checkout is filled in only with what the server kept.
+      if (!user?.phone) void refreshProfile(epoch);
       if (payment) {
         setLeaving(true);
         leavePage(payment.session.url);
@@ -261,7 +274,7 @@ export function CheckoutPage() {
         const key = FORM_FIELD[apiField as keyof typeof FORM_FIELD];
         setErrors((prev) => ({ ...prev, [key]: apiError.message }));
         setSubmitting(false);
-        document.querySelector<HTMLElement>(`[name="${apiField}"]`)?.focus();
+        focusField(apiField);
         return;
       }
       setError(apiError);
@@ -366,7 +379,6 @@ export function CheckoutPage() {
         />
         <Input
           label="Phone"
-          hint="Optional"
           type="tel"
           name="customerPhone"
           autoComplete="tel"

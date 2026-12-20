@@ -79,6 +79,16 @@ const DONE: string[] = [
   '/src/components/TimeText.tsx',
   '/src/components/TopBar.tsx',
   '/src/features/auth/RequireMembership.tsx',
+  '/src/features/complaints/AnswerSheet.tsx',
+  '/src/features/complaints/ComplaintCard.tsx',
+  '/src/features/complaints/ComplaintPhoto.tsx',
+  '/src/features/complaints/ComplaintPhotoSend.tsx',
+  '/src/features/complaints/HandledComplaints.tsx',
+  '/src/features/complaints/OfficerComplaints.tsx',
+  '/src/features/complaints/ReportProblem.tsx',
+  '/src/features/complaints/ReportSheet.tsx',
+  '/src/features/complaints/complaintRules.ts',
+  '/src/features/complaints/useComplaints.ts',
   '/src/features/manage/CopyDaysSheet.tsx',
   '/src/features/manage/ExceptionList.tsx',
   '/src/features/manage/GoLive.tsx',
@@ -90,6 +100,10 @@ const DONE: string[] = [
   '/src/features/manage/StaffShellNav.tsx',
   '/src/features/manage/TimeSelect.tsx',
   '/src/features/manage/WeekGrid.tsx',
+  '/src/features/manage/DaysBeforeSelect.tsx',
+  '/src/features/manage/PreOrderForm.tsx',
+  '/src/features/manage/PreOrderRuns.tsx',
+  '/src/features/manage/preOrderRules.ts',
   '/src/features/manage/etaRules.ts',
   '/src/features/manage/hoursRules.ts',
   '/src/features/manage/manageRules.ts',
@@ -123,7 +137,9 @@ const DONE: string[] = [
   '/src/features/stock/useStock.ts',
   '/src/lib/format.ts',
   '/src/pages/Manage.tsx',
+  '/src/pages/ManageComplaints.tsx',
   '/src/pages/ManageHours.tsx',
+  '/src/pages/ManagePreOrders.tsx',
   '/src/pages/ManageMenu.tsx',
   '/src/pages/ManageProfile.tsx',
   '/src/pages/ManageSettings.tsx',
@@ -144,6 +160,10 @@ const ALLOWED_ENGLISH: Record<string, string> = {
     "embeds the server's own English reason, which this build cannot translate",
   '/src/features/orders/PauseControl.tsx|Taking orders in person only for now':
     "the message customers see during an outage, sent as typed: it must stay in the customers' language",
+  '/src/features/complaints/HandledComplaints.tsx|open':
+    "a view id (it picks the list), never shown: the label is t('Open')",
+  '/src/features/complaints/HandledComplaints.tsx|resolved':
+    "a view id (it picks the list), never shown: the label is t('Answered')",
   '/src/pages/StaffDashboard.tsx|orders':
     "a view id (it picks the tab), never shown: the label is t('Orders')",
   '/src/pages/StaffDashboard.tsx|stock':

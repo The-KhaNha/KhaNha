@@ -5,9 +5,17 @@ import {
   LISTED_STATUSES,
   exitsOf,
 } from '../domain/orderMachine';
+import {
+  cancellableUntil,
+  evaluateCancellation,
+  type PolicySnapshot,
+} from '../domain/cancellation';
+import { prepOrder } from '../domain/prepOrder';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
-import { type CartInput, type PickupInput } from '../schemas/order.schema';
+import { OTHERS_CATEGORY } from '../schemas/menuItem.schema';
+import { type PickupInput, type QuoteInput } from '../schemas/order.schema';
+import type { OrderPrepDto } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
 import { ORDER_STATUSES, type OrderStatus } from '../types/enums';
@@ -17,6 +25,7 @@ import {
   itemUnavailable,
   modifierInvalid,
   modifierRequired,
+  notCancellable,
   notFound,
   pickupCodeInvalid,
   pickupCodesOff,
@@ -105,7 +114,7 @@ type OrderReads = Awaited<ReturnType<typeof readOrderInputs>>;
  * The reads createCheckout and quoteCheckout start from. None depends on another, so they go out together: one round
  * trip to the database instead of one each (test/api/order-reads.test.ts).
  */
-export async function readOrderInputs(user: AuthUser, input: CartInput) {
+export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
   // Ids that are not UUIDs (e.g. a cart saved before the move to Supabase) cannot exist, so they are not queried.
   const ids = input.items.map((line) => line.menuItemId).filter(isUuid);
   const [existing, settings, store, schedule, customerName, menuItems, modifiersOn] =
@@ -143,7 +152,7 @@ export async function readOrderInputs(user: AuthUser, input: CartInput) {
  * not paused, each item on this store's menu, its options, and any price the customer saw. The database checks the
  * store, availability and prices again under its own locks.
  */
-export async function priceOrder(reads: OrderReads, input: CartInput) {
+export async function priceOrder(reads: OrderReads, input: QuoteInput) {
   const { settings, store, schedule, menuItems, modifiersOn } = reads;
   const maxLines = settings.max_lines_per_order;
   if (input.lineCount > maxLines)
@@ -210,7 +219,7 @@ export function placementError(err: unknown, store: { name: string; timezone: st
 }
 
 /** The wait for this cart at its store now (P6.1): each line's item's extra time, from the items already read. */
-export function cartEta(reads: OrderReads, input: CartInput) {
+export function cartEta(reads: OrderReads, input: QuoteInput) {
   const offsets = new Map(reads.menuItems.map((item) => [item.id, item.prep_offset_minutes]));
   return estimateFor(
     reads.store,
@@ -255,7 +264,7 @@ function pausedBack(until: Date | null, now: Date, timeZone: string) {
  */
 export function matchesRequest(
   order: OrderWithDetails,
-  input: CartInput,
+  input: QuoteInput,
   customerName = input.customerName,
 ): boolean {
   // Line by line: each requested line has its own stored line of the same item, quantity and requested options (as the
@@ -277,7 +286,7 @@ export function matchesRequest(
   return (
     sameItems &&
     (customerName === undefined || customerName === order.customer_name) &&
-    (input.customerPhone ?? null) === order.customer_phone &&
+    input.customerPhone === order.customer_phone &&
     (input.note ?? null) === order.note
   );
 }
@@ -306,22 +315,24 @@ export async function listOrders(
  * The kitchen board of `storeIds` (the caller was admitted to each): every active order, and the newest
  * store's `staff_order_list_limit` finished ones (FINISHED_STATUSES) as history. One limit over every status used to cut the
  * orders that had waited longest as soon as enough newer orders existed, collected ones included, with nothing on the
- * board to say so. Newest first, as before; the board sorts.
+ * board to say so. Newest first, as before; the board sorts, by each PLACED order's `prep` (P7-B.8).
  */
 export async function listStoreOrders(
   storeIds: string[],
   status?: OrderStatus,
-): Promise<OrderWithDetails[]> {
+): Promise<StoreOrder[]> {
   if (storeIds.length === 0 || (status && HIDDEN_STATUSES.includes(status))) return [];
   const active = async (statuses: OrderStatus[]) =>
-    (
-      await selectOrders()
-        .in('store_id', storeIds)
-        .in('status', statuses)
-        .order('created_at', { ascending: true })
-        .limit(ACTIVE_ORDERS_HARD_MAX)
-        .throwOnError()
-    ).data;
+    withPrep(
+      (
+        await selectOrders()
+          .in('store_id', storeIds)
+          .in('status', statuses)
+          .order('created_at', { ascending: true })
+          .limit(ACTIVE_ORDERS_HARD_MAX)
+          .throwOnError()
+      ).data,
+    );
   const finished = async (statuses: OrderStatus[]) =>
     // Each store keeps its own number of finished orders (its settings), so one query per store.
     // ponytail: N queries per poll for a caller at N stores; one windowed RPC if owners run many stores.
@@ -336,7 +347,7 @@ export async function listStoreOrders(
             .throwOnError(),
         ),
       )
-    ).flatMap(({ data }) => data);
+    ).flatMap(({ data }) => data.map((order) => ({ ...order, prep: null })));
 
   if (status)
     return ACTIVE_STATUSES.includes(status)
@@ -344,6 +355,33 @@ export async function listStoreOrders(
       : (await finished([status])).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const [open, done] = await Promise.all([active(ACTIVE_STATUSES), finished(FINISHED_STATUSES)]);
   return [...open, ...done].sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+type StoreOrder = OrderWithDetails & { prep: OrderPrepDto | null };
+
+/** Each PLACED order's place in its own store's line, by that store's `prep_group_minutes`; null for the others. */
+async function withPrep(orders: OrderWithDetails[]): Promise<StoreOrder[]> {
+  const placed = orders.filter((order) => order.status === 'PLACED');
+  const places = new Map<string, OrderPrepDto>();
+  for (const storeId of new Set(placed.map((order) => order.store_id))) {
+    const queue = placed.filter((order) => order.store_id === storeId);
+    const lined = prepOrder(
+      queue.map((order) => ({
+        id: order.id,
+        createdAt: order.created_at,
+        lines: order.order_items.map((line) => ({
+          menuItemId: line.menu_item_id,
+          name: line.name,
+          // "Others" is where items with no category go: two of them have nothing in common to cook together.
+          category: line.category === OTHERS_CATEGORY ? null : line.category,
+          quantity: line.quantity,
+        })),
+      })),
+      (await getStoreSettings(storeId)).prep_group_minutes,
+    );
+    for (const [id, prep] of lined) places.set(id, prep);
+  }
+  return orders.map((order) => ({ ...order, prep: places.get(order.id) ?? null }));
 }
 
 /**
@@ -362,7 +400,67 @@ export async function getOrder(user: AuthUser, id: string): Promise<OrderWithDet
 export async function getOrderDetail(user: AuthUser, id: string) {
   const order = await getOrder(user, id);
   const forOwner = order.user_id === user.id;
-  return { order, forOwner, timeline: await loadTimeline(order, forOwner) };
+  const [timeline, cancel] = await Promise.all([
+    loadTimeline(order, forOwner),
+    forOwner ? customerCancel(order) : null,
+  ]);
+  return { order, forOwner, timeline, cancel };
+}
+
+/**
+ * Whether the order's customer may cancel it now, under the terms it was placed with, and until when; null when they
+ * may not. The minutes count from placing, which is when POST /orders pays.
+ */
+async function customerCancel(order: OrderWithDetails): Promise<{ until: Date | null } | null> {
+  if (!statusesLeadingTo('CANCELLED').includes(order.status)) return null;
+  const [{ data: kept }, settings] = await Promise.all([
+    supabaseAdmin
+      .from('orders')
+      .select('policy_snapshot, paid_at')
+      .eq('id', order.id)
+      .single()
+      .throwOnError(),
+    getSettings(),
+  ]);
+  // Placed before orders kept their terms.
+  if (kept.policy_snapshot === null) return null;
+  // Written only by create_checkout (and place_order, before it was dropped), from the policy this API computed.
+  const terms = kept.policy_snapshot as unknown as PolicySnapshot;
+  // The minutes count from paying (cancel_order refunds the payment); an order from before P5 was paid as it was placed.
+  const judged = { status: order.status, paidAt: new Date(kept.paid_at ?? order.created_at) };
+  const { allowed } = evaluateCancellation(
+    terms,
+    judged,
+    { by: 'CUSTOMER' },
+    new Date(),
+    settings.max_cancellation_fee_percent,
+  );
+  return allowed ? { until: cancellableUntil(terms, judged) } : null;
+}
+
+/**
+ * The customer cancels their own order: refused once its terms no longer allow it, and by update_order_status when
+ * the café moved it after this read (it may leave only the status judged here). A repeat answers the cancelled order.
+ */
+export async function cancelOwnOrder(
+  user: AuthUser,
+  id: string,
+  ctx: RequestContext,
+): Promise<UpdatedOrder> {
+  const order = await getOrder(user, id);
+  // Someone who works at the store can read the order, but only its customer cancels it here.
+  if (order.user_id !== user.id) throw notFound('Order not found.');
+  if (order.status === 'CANCELLED') return { order, repeated: true };
+  if (!(await customerCancel(order))) throw notCancellable();
+
+  let changed: boolean;
+  try {
+    changed = await transition(id, 'CANCELLED', ctx, [order.status], 'CUSTOMER_CANCELLED');
+  } catch (err) {
+    if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION')) throw notCancellable();
+    throw err;
+  }
+  return finishMove(id, order.store_id, 'CANCELLED', changed);
 }
 
 /**
@@ -506,11 +604,21 @@ export async function updateOrderStatus(
     }
     throw err;
   }
+  return finishMove(id, placed.store_id, nextStatus, changed);
+}
+
+/** After a move: drops the cached reads it made stale, and reads the order again. */
+async function finishMove(
+  id: string,
+  storeId: string,
+  nextStatus: OrderStatus,
+  changed: boolean,
+): Promise<UpdatedOrder> {
   // The queue the store's wait counts (PLACED, PREPARING) and the counter screen's READY tokens changed with any move;
   // before the re-read, which may fail.
   if (changed) {
-    invalidateStoreEta(placed.store_id);
-    invalidateStoreDisplay(placed.store_id);
+    invalidateStoreEta(storeId);
+    invalidateStoreDisplay(storeId);
   }
   // Cancelling puts the items back in stock (a repeated cancel moved nothing, so a retry would not get here again).
   const restocked = changed && nextStatus === 'CANCELLED';
@@ -532,12 +640,27 @@ async function transition(
   id: string,
   nextStatus: OrderStatus,
   ctx: RequestContext,
+  from: OrderStatus[] = statusesLeadingTo(nextStatus),
+  /** Who is at fault for a cancel: its refund's reason (cancel_order refunds what was paid). */
+  cancelledBy: 'STORE_CANCELLED' | 'CUSTOMER_CANCELLED' = 'STORE_CANCELLED',
 ): Promise<boolean> {
+  if (nextStatus === 'CANCELLED') {
+    const { data: cancelled } = await supabaseAdmin
+      .rpc('cancel_order', {
+        p_order_id: id,
+        p_from_statuses: from,
+        p_reason: cancelledBy,
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId,
+      })
+      .throwOnError();
+    return cancelled;
+  }
   const { data: changed } = await supabaseAdmin
     .rpc('update_order_status', {
       p_order_id: id,
       p_next_status: nextStatus,
-      p_from_statuses: statusesLeadingTo(nextStatus),
+      p_from_statuses: from,
       p_actor: ctx.actor,
       p_request_id: ctx.requestId,
     })
@@ -578,7 +701,7 @@ function statusesLeadingTo(target: OrderStatus): OrderStatus[] {
  * plus its options' (domain/pricing.ts; with `modifiers` null, the store offers none and options sent are refused).
  */
 function priceLines(
-  requested: CartInput['items'],
+  requested: QuoteInput['items'],
   byId: Map<string, MenuItem>,
   storeId: string,
   maxQuantity: number,

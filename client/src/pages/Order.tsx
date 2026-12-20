@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { MessageSquareText } from 'lucide-react';
 import type { Order, OrderStatus } from '../types/api';
+import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { ErrorState } from '../components/ErrorState';
 import { Price } from '../components/Price';
@@ -11,13 +12,20 @@ import { StatusTracker } from '../components/StatusTracker';
 import { TimeText } from '../components/TimeText';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
+import { CancelOrder } from '../features/orders/CancelOrder';
 import { OrderHero } from '../features/orders/OrderHero';
-import { amountLabel, timelineEntries, timelineLabel } from '../features/orders/orderStatus';
+import {
+  amountLabel,
+  isTerminal,
+  timelineEntries,
+  timelineLabel,
+} from '../features/orders/orderStatus';
 import { OrderTimeline } from '../features/orders/OrderTimeline';
 import { PickupCard } from '../features/orders/PickupCard';
 import { pickupHeadline } from '../features/orders/pickupRules';
 import { PushAsk } from '../features/notifications/PushAsk';
 import { asksForPushOnOrder } from '../features/notifications/notificationRules';
+import { ReportProblem } from '../features/complaints/ReportProblem';
 import { useOrder } from '../features/orders/useOrder';
 import { PaymentStep } from '../features/checkout/PaymentStep';
 import { isAwaitingPayment } from '../features/checkout/paymentRules';
@@ -78,6 +86,10 @@ export function OrderPage() {
 
   return (
     <div className="space-y-4 pt-4">
+      {/* The sheet and its button leave with the cancel, so a screen reader would hear nothing of it. */}
+      <p role="status" className="sr-only">
+        {order.status === 'CANCELLED' && firstStatus !== 'CANCELLED' && 'Order cancelled'}
+      </p>
       {/* Keyed on status so each state plays its entrance once when a poll changes it. */}
       <OrderHero
         key={order.status}
@@ -87,18 +99,38 @@ export function OrderPage() {
         reordering={reorderingId === order.id}
       />
 
-      {error && (
-        <p
-          role="status"
-          className="rounded-2xl bg-gold-50 px-4 py-2.5 text-center text-caption font-semibold text-gold-700 animate-fade-in"
-        >
-          Live updates paused — reconnecting…
-        </p>
+      {error && isTerminal(order.status) ? (
+        // A finished order is not polled, so nothing but this would read it again.
+        <div role="status" className="text-center text-caption text-muted">
+          We couldn&rsquo;t refresh this order.{' '}
+          <Button variant="ghost" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        error && (
+          <p
+            role="status"
+            className="rounded-2xl bg-gold-50 px-4 py-2.5 text-center text-caption font-semibold text-gold-700 animate-fade-in"
+          >
+            Live updates paused — reconnecting…
+          </p>
+        )
       )}
 
       {isAwaitingPayment(order.status) && <PaymentStep order={order} onOrder={showOrder} />}
 
       <PickupCard order={order} />
+
+      <CancelOrder
+        order={order}
+        onCancelled={(cancelled) => {
+          mutate((held) => ({ ...held, ...cancelled, cancel: null }));
+          // For the timeline's "Cancelled" line, which the answer does not carry.
+          retry();
+        }}
+        onRefused={retry}
+      />
 
       {asksForPushOnOrder(order.status) && <PushAsk />}
 
@@ -159,6 +191,8 @@ export function OrderPage() {
           </div>
         )}
       </Card>
+
+      {order.status === 'COLLECTED' && <ReportProblem order={order} />}
 
       <p className="wrap-anywhere pb-2 text-center text-caption text-muted">
         Placed <TimeText iso={order.createdAt} withDay /> · Picking up as{' '}

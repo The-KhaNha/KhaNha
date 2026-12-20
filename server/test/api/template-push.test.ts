@@ -376,26 +376,3 @@ describe('a push', () => {
     }
   });
 });
-
-describe('an item with no category (P7-B.1)', () => {
-  it('a pushed category that is none clears the copy; an unchanged none stays untouched', async () => {
-    await supabaseAdmin.from('menu_items').update({ category: null }).eq('id', chai).throwOnError();
-    const body = { itemIds: [chai], storeIds: [northId], fields: ['category'] };
-    try {
-      const first = await push(body);
-      expect(first.status).toBe(200);
-      expect((await copyOf(northId, chai))[0]?.category).toBeNull();
-      // The copy and the template now agree (null is not distinct from null), so the push has nothing to change.
-      expect((await push(body)).status).toBe(200);
-      expect((await copyOf(northId, chai))[0]?.category).toBeNull();
-    } finally {
-      // The shared fixture and its copy get their category back even when an assertion above failed.
-      await supabaseAdmin
-        .from('menu_items')
-        .update({ category: 'Hot' })
-        .eq('id', chai)
-        .throwOnError();
-      await push(body);
-    }
-  });
-});

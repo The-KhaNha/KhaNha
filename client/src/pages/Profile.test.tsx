@@ -12,8 +12,13 @@ const { leaveStore } = vi.hoisted(() => ({
 }));
 vi.mock('../services/manage', () => ({ leaveStore }));
 // The sign-out the store starts needs no supabase-js here.
+const { updateMe, fetchMe } = vi.hoisted(() => ({
+  updateMe: vi.fn<(input: { phone: string }) => Promise<{ user: User }>>(),
+  fetchMe: vi.fn<() => Promise<{ user: User }>>(),
+}));
 vi.mock('../services/auth', () => ({
-  fetchMe: vi.fn(),
+  updateMe,
+  fetchMe,
   signIn: vi.fn(),
   signOut: vi.fn(async () => {}),
   register: vi.fn(),
@@ -22,8 +27,8 @@ const { ApiError } = await import('../services/api');
 const { useAuthStore } = await import('../features/auth/authStore');
 const { ProfilePage } = await import('./Profile');
 
-// The page shows the account, the stores it works at (each can be left) and signs out; it has no form, so there is
-// nothing to validate or save here (editable account fields would be a new feature with their own rules).
+// The page shows the account, the stores it works at (each can be left) and signs out; the phone number is the one
+// field that can be changed here.
 const user = (over: Partial<User> = {}): User => ({
   id: 'u1',
   name: 'Anishka Rao',
@@ -117,6 +122,112 @@ describe('the profile page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
     expect(logout).toHaveBeenCalledOnce();
     expect(await screen.findByText('Home page')).toBeInTheDocument();
+  });
+});
+
+describe('changing the phone number', () => {
+  const openSheet = (name: string) => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name }));
+    return within(screen.getByRole('dialog', { name }));
+  };
+  beforeEach(() => {
+    updateMe.mockReset();
+    fetchMe.mockReset();
+  });
+
+  it('saves it, shows what the server stored and closes', async () => {
+    useAuthStore.setState({ user: user({ phone: '9876543210' }) });
+    updateMe.mockResolvedValue({ user: user({ phone: '9123456780' }) });
+    const sheet = openSheet('Change phone number');
+    expect(sheet.getByLabelText('Phone')).toHaveValue('9876543210');
+    fireEvent.change(sheet.getByLabelText('Phone'), { target: { value: ' 91234 56780 ' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('9123456780')).toBeInTheDocument();
+    expect(updateMe).toHaveBeenCalledWith({ phone: '91234 56780' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('refuses a blank one without asking the server', () => {
+    useAuthStore.setState({ user: user() });
+    const sheet = openSheet('Add a phone number');
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(sheet.getByText('Please enter your phone number.')).toBeInTheDocument();
+    expect(updateMe).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sheet, the typing and a way to try again when the save fails', async () => {
+    useAuthStore.setState({ user: user() });
+    updateMe.mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', "We couldn't reach the server."));
+    const sheet = openSheet('Add a phone number');
+    fireEvent.change(sheet.getByLabelText('Phone'), { target: { value: '9876543210' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(await sheet.findByRole('alert')).toHaveTextContent("We couldn't reach the server.");
+    expect(sheet.getByLabelText('Phone')).not.toHaveAttribute('aria-invalid', 'true');
+    expect(sheet.getByLabelText('Phone')).toHaveValue('9876543210');
+    updateMe.mockResolvedValueOnce({ user: user({ phone: '9876543210' }) });
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('puts an error the server tags with the phone field on that field, not in the alert', async () => {
+    useAuthStore.setState({ user: user() });
+    updateMe.mockRejectedValueOnce(
+      new ApiError(400, 'VALIDATION_ERROR', 'That phone number is not valid.', { field: 'phone' }),
+    );
+    const sheet = openSheet('Add a phone number');
+    fireEvent.change(sheet.getByLabelText('Phone'), { target: { value: '9876543210' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(await sheet.findByText('That phone number is not valid.')).toBeInTheDocument();
+    expect(sheet.getByLabelText('Phone')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('a save that lands after Back closed the sheet does not close a newer one', async () => {
+    useAuthStore.setState({ user: user() });
+    // Let the earlier tests' own history pops land, or the popstate below is taken for one of them.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    let land: (value: { user: User }) => void = () => {};
+    updateMe.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    const first = openSheet('Add a phone number');
+    fireEvent.change(first.getByLabelText('Phone'), { target: { value: '9876543210' } });
+    fireEvent.click(first.getByRole('button', { name: 'Save' }));
+    // Android Back closes the sheet even while it is saving.
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate', { state: null })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Add a phone number' }));
+    const second = within(screen.getByRole('dialog', { name: 'Add a phone number' }));
+    fireEvent.change(second.getByLabelText('Phone'), { target: { value: '9123456780' } });
+    // With no newer save, the late answer still reaches the profile, through a fresh read.
+    fetchMe.mockResolvedValueOnce({ user: user({ phone: '9876543210' }) });
+    await act(async () => land({ user: user({ phone: '9876543210' }) }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(second.getByLabelText('Phone')).toHaveValue('9123456780');
+    await waitFor(() => expect(useAuthStore.getState().user?.phone).toBe('9876543210'));
+    expect(fetchMe).toHaveBeenCalledOnce();
+  });
+
+  it('an earlier save that lands after a newer one does not replace it', async () => {
+    useAuthStore.setState({ user: user() });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    let landA: (value: { user: User }) => void = () => {};
+    updateMe.mockReturnValueOnce(new Promise((resolve) => (landA = resolve)));
+    const first = openSheet('Add a phone number');
+    fireEvent.change(first.getByLabelText('Phone'), { target: { value: '9876543210' } });
+    fireEvent.click(first.getByRole('button', { name: 'Save' }));
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate', { state: null })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    updateMe.mockResolvedValueOnce({ user: user({ phone: '9123456780' }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a phone number' }));
+    const second = within(screen.getByRole('dialog', { name: 'Add a phone number' }));
+    fireEvent.change(second.getByLabelText('Phone'), { target: { value: '9123456780' } });
+    fireEvent.click(second.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('9123456780')).toBeInTheDocument();
+    // The server holds B, so a read answers B whatever order the saves resolved in.
+    fetchMe.mockResolvedValue({ user: user({ phone: '9123456780' }) });
+    await act(async () => landA({ user: user({ phone: '9876543210' }) }));
+    expect(useAuthStore.getState().user?.phone).toBe('9123456780');
+    expect(screen.getByText('9123456780')).toBeInTheDocument();
+    expect(screen.queryByText('9876543210')).not.toBeInTheDocument();
   });
 });
 

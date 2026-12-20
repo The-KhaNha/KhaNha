@@ -224,7 +224,7 @@ sequenceDiagram
   participant DB as Postgres
   participant SB as supabase-js
 
-  U->>Page: name, email, phone (optional), password
+  U->>Page: name, email, phone, password
   Page->>Page: client validation (name 2-60, email, phone 10-15 digits, password 6-72)
   Page->>Store: register(input)
   Store->>API: POST /api/auth/register (no token)
@@ -289,6 +289,41 @@ sequenceDiagram
     else profile could not be loaded
       Store->>Store: clearSession() so no half-signed-in state remains
       Store-->>Page: error message
+    end
+  end
+```
+
+### 3.3b Forgot password
+
+A code, not a link (P15 PR 02): it works when the email is read on another device, and a mail scanner opening links
+cannot spend it. Supabase Auth makes, sends, expires and checks the code; the API is not involved. The code is used on
+a supabase-js client of its own whose session lives in memory (`isolatedSupabase`), so the password is set on the
+account the code proved even if another tab signs in meanwhile, and the code never signs this device in. The page is
+open to a signed-in person too: the "your password was changed" email links to it.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as Customer or staff
+  participant Page as ForgotPassword.tsx
+  participant Iso as Reset client (in memory)
+  participant Auth as Supabase Auth
+  U->>Page: email (handed over from Login)
+  Page->>Auth: resetPasswordForEmail(email)
+  Auth-->>U: the recovery email with a 6-digit code (sent or not, the page says the same)
+  U->>Page: code + new password
+  Page->>Iso: verifyOtp(email, code, type recovery)
+  Iso->>Auth: verify
+  alt wrong or expired code
+    Auth-->>Page: otp_expired, shown on the code field
+  else code accepted
+    Iso->>Auth: updateUser(password), which ends every other session
+    Iso->>Auth: signOut(local): the code's session ends, set or refused
+    alt password refused (same as before, weak, an authenticator needed)
+      Auth-->>Page: the reason, on the page
+    else password set
+      Page->>Page: authStore.login(email, password), see 3.3, then ?next
+      Note over Page: if that sign-in fails, "Sign in" retries it alone: the code is spent
     end
   end
 ```
@@ -962,8 +997,8 @@ stateDiagram-v2
   READY --> COLLECTED: staff Hand over (pickup code checked, or by name and token, P6.2)
   READY --> EXPIRED: system, pickup window over
   EXPIRED --> COLLECTED: staff, collected late
-  PLACED --> CANCELLED: staff Cancel (customer by policy, P5), stock restored
-  PREPARING --> CANCELLED: staff Cancel (customer by policy, P5), stock restored
+  PLACED --> CANCELLED: staff Cancel, or the customer by policy (unpaid online; paid in P5), stock restored
+  PREPARING --> CANCELLED: staff Cancel, or the customer by policy (unpaid online; paid in P5), stock restored
   COLLECTED --> [*]
   CANCELLED --> [*]
   REJECTED --> [*]
@@ -1166,7 +1201,7 @@ erDiagram
   MENU_ITEMS {
     uuid id PK
     uuid store_id FK
-    text category "nullable"
+    text category
     text name
     text description
     bigint price_paise "whole rupees in paise, more than 0"
@@ -1202,7 +1237,7 @@ erDiagram
     int quantity "at least 1"
     bigint line_total_paise
     text image_url "snapshot"
-    text category "snapshot, nullable, not sent"
+    text category "snapshot, not sent"
     int reserved_quantity "0 or quantity: what create_checkout took"
   }
 ```

@@ -18,9 +18,17 @@ interface Place {
 }
 
 const SECTION_HOME: Record<Section, string> = { customer: '/', staff: '/staff', admin: '/admin' };
-// Signing in, registering and the profile (with its sign-out) work on every host.
-// Notifications too: staff and admin reach them from their profile, and the customer host must not claim them.
-const SHARED = ['/login', '/register', '/profile', '/notifications'];
+// Signing in, registering, a forgotten password and the profile (with its sign-out) work on every host.
+// Notifications and the policies too: staff and admin reach them from their profile, and the customer host must not claim
+// them.
+const SHARED = [
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/profile',
+  '/notifications',
+  '/policies',
+];
 
 const under = (pathname: string, prefix: string) =>
   pathname === prefix || pathname.startsWith(`${prefix}/`);

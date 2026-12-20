@@ -100,7 +100,7 @@ const publicStock = async () => {
 const placeOrder = (customer: TestUser) =>
   paidOrderRequest()
     .set(auth(customer))
-    .send({ storeId, items: [{ menuItemId: itemId, quantity: 1 }] });
+    .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId: itemId, quantity: 1 }] });
 
 beforeAll(async () => {
   const { data: brand } = await supabaseAdmin

@@ -41,13 +41,36 @@ export const LIMITS = {
     // What staff tell customers when they pause (P6 follow-up), as stores.pause_reason's CHECK.
     pauseReasonMax: 120,
   },
+  // Who answers for the platform on /policies (P7-B.7), as the CHECK constraints on public.site_settings. A phone is
+  // kept as typed, so its bound leaves room for spaces and brackets around phoneDigits.
+  legal: { nameMax: 80, emailMax: 254, phoneMax: 30, sellerNameMax: 120, addressMax: 300 },
+  // A complaint's text and the answer to it (P7-B.7), as the CHECK constraints on public.complaints.
+  complaint: { bodyMax: 1000, noteMax: 500 },
 } as const;
+
+/** Most unanswered complaints one customer may have with the grievance officer (docs/CONFIGURATION.md, platform constant). */
+export const OPEN_COMPLAINTS_MAX = 5;
 
 /** Most stores `GET /api/stores` returns (docs/CONFIGURATION.md, platform constant); the list is not paginated. */
 export const STORE_LIST_MAX = 200;
 
 /** Opening hours (docs/CONFIGURATION.md, platform constants): most intervals a day, most upcoming exceptions a store holds. */
 export const HOURS_LIMITS = { intervalsPerDay: 6, upcomingExceptions: 50 } as const;
+
+/**
+ * Pre-orders (docs/CONFIGURATION.md, platform constants; the order_windows checks hold the same numbers): a name's
+ * length, the live pre-orders a store may have, the items in one, how many days before pickup orders may open or close,
+ * and the most orders per run and portions per item.
+ */
+export const ORDER_WINDOW_LIMITS = {
+  nameMax: 40,
+  perStore: 50,
+  items: 50,
+  daysBeforeMax: 13,
+  maxOrders: 10_000,
+  maxQty: 10_000,
+  fixedChoices: 20,
+} as const;
 
 /**
  * Most items the menu editor's list returns, and most a bulk edit or a reorder may name (docs/CONFIGURATION.md,
@@ -76,10 +99,12 @@ export type MediaContentType = keyof typeof MEDIA_UPLOAD.types;
 
 /**
  * What the worker makes of an uploaded photo (P3.3): WebP at these widths (never enlarged), from an original no wider
- * or taller than `maxSide`. 400w is the menu card's thumbnail, 900w the item sheet's photo.
+ * or taller than `maxSide`. 400w is the menu card's thumbnail, 900w the item sheet's photo. A private photo (a
+ * complaint's) is one picture, wide enough to see what is wrong.
  */
 export const MEDIA_VARIANTS = {
   widths: [400, 900],
+  privateWidth: 1200,
   maxSide: 6000,
   webpQuality: 80,
 } as const;

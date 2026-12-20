@@ -2,7 +2,7 @@
 // cache, the audit row and the event, immutability, the site maximum, and the copy a new branch starts with.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { templateRules } from '../../src/domain/cancellation';
+import { customRules, summarise, templateRules } from '../../src/domain/cancellation';
 import type { CancellationPolicyDto, StoreDto } from '../../src/types/api';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -120,10 +120,12 @@ beforeAll(async () => {
   staff = await createStoreMember(storeId, 'STAFF');
   owner = await createBrandOwner(brandId);
   admin = await createTestUser('ADMIN');
+  // Most cases here need a fee to exist; the last block runs at the site's real maximum, 0.
+  await setMaximum(50);
 }, 60_000);
 
 afterAll(async () => {
-  await setMaximum(50);
+  await setMaximum(0);
   await deleteTestStores(storeIds, [brandId], [manager, staff, owner]);
   await deleteTestUser(admin);
 });
@@ -142,7 +144,7 @@ describe('PUT /api/stores/:storeId/cancellation-policy', () => {
   it('a store with no policy shows STANDARD as version 0, on the store and the menu', async () => {
     const policy = await shown();
     expect(policy).toMatchObject({ version: 0, template: 'STANDARD' });
-    expect(policy.rules).toEqual(templateRules('STANDARD', 50));
+    expect(policy.rules).toEqual(templateRules('STANDARD', 1));
     expect(await shown('/menu')).toEqual(policy);
   });
 
@@ -278,7 +280,7 @@ describe('PUT /api/stores/:storeId/cancellation-policy', () => {
   });
 
   it('a lower site maximum raises the refund shown on the next store and menu read, and refuses a policy above it', async () => {
-    expect((await put({ template: 'STANDARD' })).status).toBe(200);
+    expect((await put(custom)).status).toBe(200);
     await shown(); // warm the store and menu caches
     await shown('/menu');
     await setMaximum(20);
@@ -365,5 +367,56 @@ describe('a new branch', () => {
     storeIds.push(branchId, template.template_store_id!);
     expect(await versions(branchId)).toEqual([]);
     await deleteTestStores([source.id, branchId, template.template_store_id!], [brand.id], []);
+  });
+});
+
+describe('the site settings behind the Standard policy', () => {
+  const setMinutes = (minutes: number) =>
+    api()
+      .patch('/api/admin/settings')
+      .set(as(admin))
+      .send({ standardCancelMinutes: minutes })
+      .expect(200);
+
+  it('changing the free minutes shows on the next store and menu read, whatever the saved version holds', async () => {
+    // Saved before the 50% went: straight through the writer, as an old API would have.
+    const rules = customRules([
+      { stage: 'PLACED', withinMinutesOfPayment: 2, customerMayCancel: true, refundPercent: 100 },
+      { stage: 'PLACED', customerMayCancel: true, refundPercent: 50 },
+      { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+    ]);
+    await supabaseAdmin
+      .rpc('set_cancellation_policy', {
+        p_store_id: storeId,
+        p_template: 'STANDARD',
+        p_rules: rules,
+        p_summary: summarise(rules),
+      })
+      .throwOnError();
+    await setMinutes(1); // also drops the cached store: the rpc went past the API
+    try {
+      expect((await shown()).rules).toEqual(templateRules('STANDARD', 1));
+      await shown('/menu'); // warm
+      await setMinutes(5);
+      expect((await shown()).summary).toContain('within 5 minutes of paying, then no cancellation');
+      expect((await shown('/menu')).rules).toEqual(templateRules('STANDARD', 5));
+      // Saved again, it is the same policy: no new version, whatever the saved row's minutes were.
+      const count = (await versions()).length;
+      expect((await put({ template: 'STANDARD' })).status).toBe(200);
+      expect(await versions()).toHaveLength(count);
+      // Only Standard follows the setting.
+      expect((await put({ template: 'FLEXIBLE' })).body.cancellationPolicy.rules).toEqual(
+        templateRules('FLEXIBLE', 5),
+      );
+      expect((await shown()).summary).not.toContain('5 minutes');
+    } finally {
+      await setMinutes(1);
+    }
+  });
+
+  it('at the maximum fee of 0 a policy that keeps a fee is refused', async () => {
+    await setMaximum(0);
+    expectError(await put(custom), 400, 'VALIDATION_ERROR');
+    expect((await put({ template: 'STANDARD' })).status).toBe(200);
   });
 });

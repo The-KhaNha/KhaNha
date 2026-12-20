@@ -16,9 +16,20 @@ const saved: SiteSettings = {
   ordersPollMs: 8000,
   staffBoardPollMs: 4000,
   clientErrorSamplePercent: 100,
-  maxCancellationFeePercent: 50,
+  maxCancellationFeePercent: 0,
+  standardCancelMinutes: 1,
   holdTtlSeconds: 600,
   defaultCommissionBps: 0,
+  complaintWindowHours: 24,
+  complaintReviewLimit: 2,
+  orderWindowHorizonWeeks: 4,
+  grievanceOfficerName: '',
+  grievanceOfficerDesignation: '',
+  grievanceOfficerEmail: '',
+  grievanceOfficerPhone: '',
+  sellerLegalName: '',
+  sellerAddress: '',
+  supportEmail: '',
   minClientVersion: '0.0.0',
   updatedAt: '2026-09-27T00:00:00Z',
 };
@@ -38,8 +49,12 @@ describe('SETTING_FIELDS', () => {
     expect(SETTING_FIELDS.minClientVersion.kind).toBe('semver');
     expect(SETTING_FIELDS.clientErrorSamplePercent).toMatchObject({ min: 0, max: 100 });
     expect(SETTING_FIELDS.maxCancellationFeePercent).toMatchObject({ min: 0, max: 100 });
+    expect(SETTING_FIELDS.standardCancelMinutes).toMatchObject({ min: 1, max: 60 });
     expect(SETTING_FIELDS.holdTtlSeconds).toMatchObject({ min: 120, max: 1800 });
     expect(SETTING_FIELDS.defaultCommissionBps).toMatchObject({ min: 0, max: 5000 });
+    expect(SETTING_FIELDS.complaintWindowHours).toMatchObject({ min: 1, max: 168 });
+    expect(SETTING_FIELDS.complaintReviewLimit).toMatchObject({ min: 0, max: 20 });
+    expect(SETTING_FIELDS.orderWindowHorizonWeeks).toMatchObject({ min: 1, max: 12 });
   });
 });
 
@@ -78,6 +93,34 @@ describe('validateSetting', () => {
     for (const raw of ['1.2', '1.2.3-beta', 'v1.2.3', '']) {
       expect(validateSetting('minClientVersion', raw)).toBe('Enter a version like 1.2.3.');
     }
+  });
+});
+
+describe('the Policies page details', () => {
+  it('missing from an older API are blank, so the other settings still save', () => {
+    const { supportEmail: _missing, ...older } = saved;
+    const draft = toDraft(older as typeof saved);
+    expect(draft.supportEmail).toBe('');
+    expect(validateSetting('supportEmail', draft.supportEmail)).toBeNull();
+    expect(changedSettings(older as typeof saved, draft)).toEqual({});
+  });
+
+  it('may be empty, and are otherwise checked as the API does', () => {
+    expect(validateSetting('grievanceOfficerEmail', ' ')).toBeNull();
+    expect(validateSetting('grievanceOfficerEmail', 'a@b.in')).toBeNull();
+    expect(validateSetting('grievanceOfficerEmail', 'a@b')).not.toBeNull();
+    expect(validateSetting('grievanceOfficerPhone', '')).toBeNull();
+    expect(validateSetting('grievanceOfficerPhone', '+91 80 4567 8900')).toBeNull();
+    expect(validateSetting('grievanceOfficerPhone', '12345')).not.toBeNull();
+    expect(validateSetting('sellerAddress', 'x'.repeat(300))).toBeNull();
+    expect(validateSetting('sellerAddress', 'x'.repeat(301))).toBe('Use at most 300 characters.');
+  });
+
+  it('are sent trimmed, as text, and an emptied one as ""', () => {
+    const before = { ...saved, sellerAddress: '12 Library Road' };
+    expect(
+      changedSettings(before, { ...toDraft(before), sellerAddress: '', supportEmail: ' a@b.in ' }),
+    ).toEqual({ sellerAddress: '', supportEmail: 'a@b.in' });
   });
 });
 

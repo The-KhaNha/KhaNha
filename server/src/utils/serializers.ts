@@ -1,13 +1,17 @@
 import type { PricingGroup } from '../domain/pricing';
 import { mediaStore } from '../integrations/media';
 import type { QueryData } from '@supabase/supabase-js';
+import { flagRulesSchema } from '../schemas/admin.schema';
 import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
 import type {
   AuditEntryDto,
   CancellationPolicyDto,
+  ComplaintDto,
   FeatureFlagDto,
+  HandledComplaintDto,
   AdminBrandDto,
+  StagingTeamDto,
   BrandInviteDto,
   InviteDto,
   MemberDto,
@@ -24,10 +28,14 @@ import type {
   SiteSettingsDto,
   StoreDto,
   StoreSettingsDto,
+  OrderWindowDto,
+  OrderWindowRunLocalDto,
   StockMovementDto,
   StoreSummaryDto,
   UserDto,
 } from '../types/api';
+import type { ComplaintRow } from '../services/complaint.service';
+import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
 import { supabaseAdmin } from './supabase';
@@ -48,7 +56,7 @@ export function selectOrders() {
        store:stores!inner (slug, brand_id),
        payment:payments (state, provider),
        refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
-       order_items (id, line_number, menu_item_id, name, unit_price_paise, base_unit_price_paise, quantity,
+       order_items (id, line_number, menu_item_id, name, category, unit_price_paise, base_unit_price_paise, quantity,
          line_total_paise, image_url, requested_modifier_option_ids,
          order_item_modifiers (modifier_option_id, group_name, option_name, price_delta_paise, position))`,
     )
@@ -106,6 +114,7 @@ export type StoreSettings = Pick<
   | 'eta_queue_minutes'
   | 'eta_buffer_minutes'
   | 'eta_max_minutes'
+  | 'prep_group_minutes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -121,6 +130,7 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     etaQueueMinutes: settings.eta_queue_minutes,
     etaBufferMinutes: settings.eta_buffer_minutes,
     etaMaxMinutes: settings.eta_max_minutes,
+    prepGroupMinutes: settings.prep_group_minutes,
   };
 }
 
@@ -187,6 +197,15 @@ export function toAdminBrandDto(
   };
 }
 
+/** A store row with its brand's name embedded (stagingTeam.service's select). */
+export const toStagingStoreDto = (
+  store: Pick<Tables<'stores'>, 'id' | 'name'> & { brand: { name: string } },
+): StagingTeamDto['stores'][number] => ({
+  id: store.id,
+  name: store.name,
+  brandName: store.brand.name,
+});
+
 export function toInviteDto(
   invite: Pick<Tables<'store_invites'>, 'id' | 'email' | 'role' | 'expires_at' | 'created_at'>,
 ): InviteDto {
@@ -208,8 +227,19 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     staffBoardPollMs: settings.staff_board_poll_ms,
     clientErrorSamplePercent: settings.client_error_sample_percent,
     maxCancellationFeePercent: settings.max_cancellation_fee_percent,
+    standardCancelMinutes: settings.standard_cancel_minutes,
     holdTtlSeconds: settings.hold_ttl_seconds,
     defaultCommissionBps: settings.default_commission_bps,
+    complaintWindowHours: settings.complaint_window_hours,
+    complaintReviewLimit: settings.complaint_review_limit,
+    orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
+    grievanceOfficerName: settings.grievance_officer_name,
+    grievanceOfficerDesignation: settings.grievance_officer_designation,
+    grievanceOfficerEmail: settings.grievance_officer_email,
+    grievanceOfficerPhone: settings.grievance_officer_phone,
+    sellerLegalName: settings.seller_legal_name,
+    sellerAddress: settings.seller_address,
+    supportEmail: settings.support_email,
     minClientVersion: settings.min_client_version,
     updatedAt: settings.updated_at,
   };
@@ -301,7 +331,7 @@ function srcSet(variants: Tables<'menu_items'>['image_variants']): string | null
 export function toMenuItemDto(item: Tables<'menu_items'>): MenuItemDto {
   return {
     id: item.id,
-    category: item.category ?? '',
+    category: item.category,
     name: item.name,
     description: item.description,
     price: paiseToRupees(item.price_paise),
@@ -409,6 +439,8 @@ export function toOrderDetailDto(
   forOwner: boolean,
   /** The owner at a store that checks pickup codes: the pickup code rides along (toOrderDto). */
   showCode = forOwner,
+  /** Until when the owner may cancel (order.service customerCancel); null when they may not. */
+  cancel: { until: Date | null } | null = null,
 ): OrderDetailDto {
   const by = (actor: Json): string => {
     const id = actorUserId(actor);
@@ -423,6 +455,7 @@ export function toOrderDetailDto(
       at: toIso(event.occurred_at),
       by: by(event.actor),
     })),
+    cancel: cancel && { until: cancel.until?.toISOString() ?? null },
   };
 }
 
@@ -471,16 +504,22 @@ export function toNotificationDto(
   };
 }
 
-export function toFeatureFlagDto(flag: Tables<'feature_flags'>): FeatureFlagDto {
+/** A feature_flags row with the admin who last changed it embedded (flags.service). */
+export type FeatureFlagRow = Tables<'feature_flags'> & {
+  updater: Pick<Tables<'profiles'>, 'name'> | null;
+};
+
+export function toFeatureFlagDto(flag: FeatureFlagRow): FeatureFlagDto {
   return {
     key: flag.key,
     description: flag.description,
     enabled: flag.enabled,
     clientVisible: flag.client_visible,
-    // As stored: written through flagRulesSchema, but a hand edit may not parse, and the admin should see what is there.
-    rules: flag.rules as FeatureFlagDto['rules'],
+    // Written through flagRulesSchema, but a hand edit may not parse; flags.service.toFlag then evaluates it as off.
+    rules: flagRulesSchema.safeParse(flag.rules).data ?? null,
     updatedAt: toIso(flag.updated_at),
     updatedBy: flag.updated_by,
+    updatedByName: flag.updater?.name ?? null,
   };
 }
 
@@ -522,6 +561,123 @@ export function toModifierGroupDto(group: PricingGroup): ModifierGroupDto {
       priceDelta: paiseToRupees(o.priceDeltaPaise),
       isDefault: o.isDefault,
       isAvailable: o.isAvailable,
+    })),
+  };
+}
+
+const COMPLAINT_PHOTO = {
+  PENDING: 'PROCESSING',
+  UPLOADED: 'PROCESSING',
+  PROCESSED: 'READY',
+  FAILED: 'FAILED',
+} as const;
+
+/** A complaint for the customer who wrote it: not who handles it, nor what the store told the admin. */
+export function toComplaintDto(row: ComplaintRow): ComplaintDto {
+  return {
+    id: row.id,
+    order: row.order && {
+      id: row.order.id,
+      orderNumber: row.order.order_number,
+      pickupToken: row.order.pickup_token,
+      storeName: row.order.store_name,
+    },
+    // Text with a CHECK in the database, so the generated types say string.
+    kind: row.kind as ComplaintDto['kind'],
+    body: row.body,
+    status: row.status as ComplaintDto['status'],
+    resolution: row.resolution as ComplaintDto['resolution'],
+    resolutionNote: row.resolution_note,
+    photo: row.photo && COMPLAINT_PHOTO[row.photo.status],
+    createdAt: toIso(row.created_at),
+    resolvedAt: row.resolved_at && toIso(row.resolved_at),
+  };
+}
+
+/** For who answers it: the store's managers and owner, or an admin. */
+export function toHandledComplaintDto(row: ComplaintRow): HandledComplaintDto {
+  return {
+    ...toComplaintDto(row),
+    customerName: row.customer.name,
+    escalationReason: row.escalation_reason as HandledComplaintDto['escalationReason'],
+    storeNote: row.store_note,
+  };
+}
+
+const hhmm = (time: string): string => time.slice(0, 5);
+
+/** An instant's store-local day (YYYY-MM-DD) and time (HH:MM). */
+function localDayTime(iso: string, timeZone: string): { day: string; time: string } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(iso))
+      .map((p) => [p.type, p.value]),
+  );
+  return {
+    day: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+const daysBetween = (later: string, earlier: string): number =>
+  Math.round((Date.parse(later) - Date.parse(earlier)) / (24 * 60 * 60 * 1000));
+
+/** A run's times in the window's own terms, so a manager's editor starts from this run as it stands. */
+function runLocal(
+  run: OrderWindowRow['order_window_runs'][number],
+  timeZone: string,
+): OrderWindowRunLocalDto {
+  const opens = localDayTime(run.opens_at, timeZone);
+  const cutoff = localDayTime(run.cutoff_at, timeZone);
+  return {
+    opensDaysBefore: daysBetween(run.pickup_on, opens.day),
+    opensAt: opens.time,
+    cutoffDaysBefore: daysBetween(run.pickup_on, cutoff.day),
+    cutoffAt: cutoff.time,
+    pickupFrom: localDayTime(run.pickup_from, timeZone).time,
+    pickupUntil: localDayTime(run.pickup_until, timeZone).time,
+  };
+}
+
+export function toOrderWindowDto(row: OrderWindowRow): OrderWindowDto {
+  return {
+    id: row.id,
+    name: row.name,
+    repeatWeekdays: row.repeat_weekdays,
+    onceOn: row.once_on,
+    opensDaysBefore: row.opens_days_before,
+    opensAt: row.opens_at === null ? null : hhmm(row.opens_at),
+    cutoffDaysBefore: row.cutoff_days_before,
+    cutoffAt: hhmm(row.cutoff_at),
+    pickupFrom: hhmm(row.pickup_from),
+    pickupUntil: hhmm(row.pickup_until),
+    maxOrders: row.max_orders,
+    allowModifiers: row.allow_modifiers,
+    allowNotes: row.allow_notes,
+    items: row.order_window_items.map((item) => ({
+      menuItemId: item.menu_item_id,
+      maxQty: item.max_qty,
+      fixedOptionIds: item.fixed_modifier_option_ids,
+    })),
+    runs: row.order_window_runs.map((run) => ({
+      id: run.id,
+      pickupOn: run.pickup_on,
+      opensAt: toIso(run.opens_at),
+      cutoffAt: toIso(run.cutoff_at),
+      pickupFrom: toIso(run.pickup_from),
+      pickupUntil: toIso(run.pickup_until),
+      skipped: run.skipped,
+      changed: run.changed_at !== null,
+      orderCount: run.orders[0]?.count ?? 0,
+      local: runLocal(run, row.stores.timezone),
     })),
   };
 }

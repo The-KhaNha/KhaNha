@@ -18,6 +18,7 @@ terraform/
     media/            the media bucket: private, versioned, CORS for the upload form, lifecycle rules
     cdn/              CloudFront (VPC origin to the host, the bucket at /media/*), the zone (or an existing one), the certificate
     observability/    log groups, metric filters, 9 alarms, the dashboard, saved log queries
+    email/            SES for khanha.in (production's root only): DKIM, MAIL FROM and DMARC records; Supabase Auth's mailer
 host/                 what the deploy document writes to the host and runs
   compose.prod.yml    web, api, worker from ECR, with memory limits (scripts/ci/compose-parity.test.mjs)
   render-env.sh       parameters and the secret -> env files on tmpfs, root only
@@ -204,7 +205,7 @@ it does nothing.
 ## The edge and the domain
 
 One CloudFront distribution (`modules/cdn`): the app from the host, `/api/*` never cached, `/media/*` from the
-bucket (a CloudFront Function strips `/media`, since the keys are `stores/…`), `www.` answered with a 301 to the apex.
+bucket (`stores/*` only: `private/`, a complaint's photo, is a 404 here and refused by the bucket policy; a CloudFront Function strips `/media`, since the keys are `stores/…`), `www.` answered with a 301 to the apex.
 The domain goes live in two applies (the user, 19 November 2026):
 
 1. With `domain_live = false` (`envs/production/variables.tf`) the Route 53 zone exists and the app answers at
@@ -222,7 +223,7 @@ The certificate is not requested earlier: before the delegation it would fail va
 
 **Media.** `khanha-media-production-<account>`: private, read by CloudFront through origin access control, written
 by the host's role and by browsers through the API's presigned form (CORS for the three hosts and the CloudFront
-name). Old object versions expire after 30 days; an object tagged `stage=original` (an upload never processed or
+name). Old object versions expire after 30 days, those under `private/` (a complaint's photo) after 1; an object tagged `stage=original` (an upload never processed or
 swept) after a day; the API's presigned form adds the tag.
 
 ## Staging

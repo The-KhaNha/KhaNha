@@ -41,6 +41,7 @@ const settings = vi.hoisted(() => ({
   etaQueueMinutes: 3,
   etaBufferMinutes: 3,
   etaMaxMinutes: 90,
+  prepGroupMinutes: 5,
 }));
 vi.mock('../services/manage', () => ({
   fetchStoreSettings: vi.fn().mockResolvedValue(settings),

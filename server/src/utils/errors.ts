@@ -17,6 +17,7 @@ export type ErrorCode =
   | 'PRICE_CHANGED'
   | 'MODIFIER_REQUIRED'
   | 'MODIFIER_INVALID'
+  | 'MODIFIER_CHOICE_REQUIRED'
   | 'SLUG_TAKEN'
   | 'BRAND_HAS_OWNER'
   | 'MFA_REQUIRED'
@@ -31,6 +32,9 @@ export type ErrorCode =
   | 'POLICY_CHANGED'
   | 'CHECKOUT_EXPIRED'
   | 'PAYMENT_NOT_COMPLETED'
+  | 'NOT_CANCELLABLE'
+  | 'COMPLAINT_WINDOW_CLOSED'
+  | 'COMPLAINT_EXISTS'
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
@@ -225,6 +229,42 @@ export const policyChanged = (policy: { version: number; summary: string }): App
     { kind: 'policyChanged', version: policy.version, summary: policy.summary },
   );
 
+/** The customer may not cancel (any more): the free minutes are over, or the café has started the order. */
+export const notCancellable = (): AppError =>
+  new AppError(
+    409,
+    'NOT_CANCELLABLE',
+    'This order can no longer be cancelled here. Please ask at the counter.',
+  );
+
+/** The café takes complaints about a collected order for complaint_window_hours; after that the officer does. */
+export const complaintWindowClosed = (): AppError =>
+  new AppError(
+    409,
+    'COMPLAINT_WINDOW_CLOSED',
+    'This order can no longer be reported to the café here. Please write to the grievance officer.',
+  );
+
+/** The order was already reported to the café, or already has an open complaint with the grievance officer. */
+export const complaintExists = (): AppError =>
+  new AppError(409, 'COMPLAINT_EXISTS', 'You have already reported a problem with this order.');
+
+/** The customer already has the most unanswered complaints the grievance officer takes from one person. */
+export const tooManyComplaints = (max: number): AppError =>
+  new AppError(
+    409,
+    'COMPLAINT_EXISTS',
+    `You already have ${max} complaints waiting for an answer. Please wait for one of them first.`,
+  );
+
+/** Someone else answered it first, or it is no longer (or not yet) the caller's to answer. */
+export const complaintAnswered = (): AppError =>
+  new AppError(
+    409,
+    'INVALID_STATUS_TRANSITION',
+    'This complaint has already been answered or handed over. Refresh to see it.',
+  );
+
 /** The checkout is no longer waiting for payment (its hold ran out, or it was let go): start a new one. */
 export const checkoutExpired = (orderId: string, orderNumber: number): AppError =>
   new AppError(
@@ -373,6 +413,23 @@ export const modifierInvalid = (menuItemId: string, name: string, group: string 
       ? `The ${group} chosen for ${name} can't be ordered. Please choose again.`
       : `The options chosen for ${name} can't be ordered. Please choose again.`,
     { kind: 'modifier', menuItemId, name, group },
+  );
+
+/** A pre-order without options needs, for each of an item's option groups, the choice its batch is cooked with. */
+export const modifierChoiceRequired = (): AppError =>
+  new AppError(
+    400,
+    'MODIFIER_CHOICE_REQUIRED',
+    'Customers may not choose options here, so pick the choice each item is made with.',
+    { field: 'items' },
+  );
+
+/** A pre-order's run whose pickup has ended: there is nothing left to move or skip. */
+export const pickupOver = (): AppError =>
+  new AppError(
+    409,
+    'INVALID_STATUS_TRANSITION',
+    'This pickup is over and can no longer be changed.',
   );
 
 /** An item switched off, by the API's check or by create_checkout's when it was switched off in between. */

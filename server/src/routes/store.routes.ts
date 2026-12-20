@@ -1,5 +1,7 @@
 import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as complaint from '../controllers/complaint.controller';
+import * as orderWindow from '../controllers/orderWindow.controller';
 import { getStoreFeatures } from '../controllers/config.controller';
 import * as media from '../controllers/media.controller';
 import * as menu from '../controllers/menu.controller';
@@ -12,6 +14,7 @@ import { requireAuth, requireStore } from '../middleware/auth';
 import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { auditQuerySchema } from '../schemas/admin.schema';
+import { decideComplaintSchema, listComplaintsQuerySchema } from '../schemas/complaint.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
 import { createUploadSchema } from '../schemas/media.schema';
 import { saveModifierGroupSchema, setItemModifierGroupsSchema } from '../schemas/modifier.schema';
@@ -34,6 +37,7 @@ import {
   updateStoreProfileSchema,
 } from '../schemas/store.schema';
 import { createExceptionSchema, setStoreHoursSchema } from '../schemas/storeHours.schema';
+import { changeOrderWindowRunSchema, saveOrderWindowSchema } from '../schemas/orderWindow.schema';
 import { adjustStockSchema, stockMovementsQuerySchema } from '../schemas/stock.schema';
 import { createInviteSchema } from '../schemas/team.schema';
 import { pauseStoreSchema } from '../schemas/storePause.schema';
@@ -140,6 +144,66 @@ storesRouter.put(
   writeLimiter,
   validate(setCancellationPolicySchema),
   store.setCancellationPolicy,
+);
+// Complaints about the store's collected orders (P7-B.7).
+storesRouter.get(
+  '/:storeId/complaints',
+  requireAuth,
+  requireStore('complaints.decide'),
+  validate(listComplaintsQuerySchema, 'query'),
+  complaint.listStoreComplaints,
+);
+storesRouter.post(
+  '/:storeId/complaints/:complaintId/decide',
+  requireAuth,
+  requireStore('complaints.decide'),
+  writeLimiter,
+  validate(decideComplaintSchema),
+  complaint.decideComplaint,
+);
+// Pre-orders (P7-B.5): a store's order windows and their dated runs, for its managers and owner.
+storesRouter.get(
+  '/:storeId/order-windows',
+  requireAuth,
+  requireStore('preorders.manage'),
+  orderWindow.listOrderWindows,
+);
+storesRouter.get(
+  '/:storeId/order-windows/:windowId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  orderWindow.getOrderWindow,
+);
+storesRouter.post(
+  '/:storeId/order-windows',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  validate(saveOrderWindowSchema),
+  orderWindow.createOrderWindow,
+);
+storesRouter.patch(
+  '/:storeId/order-windows/:windowId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  validate(saveOrderWindowSchema),
+  orderWindow.updateOrderWindow,
+);
+storesRouter.delete(
+  '/:storeId/order-windows/:windowId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  orderWindow.deleteOrderWindow,
+);
+storesRouter.patch(
+  '/:storeId/order-windows/:windowId/runs/:runId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  validate(changeOrderWindowRunSchema),
+  orderWindow.changeOrderWindowRun,
 );
 // Opening hours (P2.4): the week is replaced whole; exceptions are added and removed one at a time.
 storesRouter.put(

@@ -24,7 +24,7 @@ export const createUpload: BodyHandler<CreateUploadInput> = async (req, res) => 
 export const putFile: RequestHandler = async (req, res) => {
   const body: unknown = req.body;
   await mediaService.putLocalFile(
-    currentStore(req).id,
+    { storeId: currentStore(req).id },
     String(req.params.uploadId),
     Buffer.isBuffer(body) ? body : Buffer.alloc(0),
     req.headers['content-type'],
@@ -35,7 +35,7 @@ export const putFile: RequestHandler = async (req, res) => {
 /** POST /api/stores/:storeId/media/uploads/:uploadId/complete. */
 export const completeUpload: RequestHandler = async (req, res) => {
   const row = await mediaService.completeUpload(
-    currentStore(req).id,
+    { storeId: currentStore(req).id },
     String(req.params.uploadId),
     requestContext(req),
   );
@@ -45,6 +45,8 @@ export const completeUpload: RequestHandler = async (req, res) => {
 /** GET /api/stores/:storeId/media/uploads/:uploadId. */
 export const getUpload: RequestHandler = async (req, res) => {
   res.json({
-    upload: dto(await mediaService.getUpload(currentStore(req).id, String(req.params.uploadId))),
+    upload: dto(
+      await mediaService.getUpload({ storeId: currentStore(req).id }, String(req.params.uploadId)),
+    ),
   });
 };

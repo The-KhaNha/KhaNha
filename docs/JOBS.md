@@ -47,7 +47,7 @@ the change: a transition that raises (a stock refusal, an invalid move) leaves n
   `RequestContext` from `server/src/types/auth.ts`) and passed down as `p_actor`. `requestId` is the request's `x-request-id`. An API deployed before this change calls
   the functions without them, and its events carry neither.
 - `expire_holds`, run by the every-minute sweep, passes `{ type: 'SCHEDULER' }` and no request ID instead, so its `order.abandoned` events carry that actor and a null `requestId`.
-- `order.*` and `refund.processed` are subscribed to `q_notifications`, consumed by `notifyHandler` ([Notifications](#notifications)). `refund.processed` writes the customer's push "₹X refunded" (`refundOf` reads the refund's order and amount; the template applies whatever the order's status).
+- `order.*`, `complaint.*` and `refund.processed` are subscribed to `q_notifications`, consumed by `notifyHandler` ([Notifications](#notifications)). `refund.processed` writes the customer's push "₹X refunded" (`refundOf` reads the refund's order and amount; the template applies whatever the order's status).
 - `payment.webhook_received` and `refund.requested` are subscribed to `q_payments` ([Payments](#payments)).
 - An idempotent replay of `POST /checkout`, a second confirmation of a paid order and a repeated status change ([API.md](API.md#patch-ordersidstatus)) emit
   nothing.
@@ -59,7 +59,7 @@ Code: `server/src/jobs/notify.ts` → `services/notification.service.ts` (events
 tables and `create_notification` are in [SCHEMA.md](SCHEMA.md#notifications). The inbox API is
 [API.md](API.md#notifications-me). The flow is a diagram in [ARCHITECTURE.md](ARCHITECTURE.md#86-notifications).
 
-`notifyHandler` reads two kinds of message from `q_notifications`:
+`notifyHandler` reads three kinds of message from `q_notifications`:
 
 - **An `order.*` event.** `notifyOrderEvent` looks up the templates for the event type (`templatesFor`). A type with no
   template writes nothing. For each template it reads the order, skips the template when it is **stale** (the event is
@@ -70,6 +70,19 @@ tables and `create_notification` are in [SCHEMA.md](SCHEMA.md#notifications). Th
   and, when the template pushes and `pushOn` holds (VAPID keys set and the `notifications_push` flag on for that user and
   store), queues one `push.send` per live subscription, in the same transaction.
 - **A `push.send`.** `sendPush` sends one notification to one device.
+- **A `complaint.*` event** (P7-B PR 07). `notifyComplaintEvent` writes inbox rows only, never a push, and nothing goes
+  stale: a store has 48 hours and the platform 30 days. `complaintNotices` (`domain/notifications.ts`) picks them by the
+  complaint as it stands, so a late event about one already answered tells its handlers nothing. No row quotes it.
+  A person gets one row per event, so the admins' comes first, then the managers', then the customer's.
+
+  | Event                                     | Template (`type`)        | Audience                                  | While          |
+  | ----------------------------------------- | ------------------------ | ----------------------------------------- | -------------- |
+  | `complaint.opened`                        | `complaint.acknowledged` | the customer                              | always         |
+  | `complaint.opened`                        | `complaint.new`          | the store's managers and owner, not staff | `OPEN`         |
+  | `complaint.opened`, `complaint.escalated` | `complaint.admin`        | every admin                               | `ESCALATED`    |
+  | `complaint.escalated`                     | `complaint.escalated`    | the store's managers and owner            | `ESCALATED`    |
+  | `complaint.decided`, `complaint.resolved` | `complaint.answered`     | the customer                              | always         |
+  | `complaint.overdue`                       | `complaint.overdue`      | every admin                               | not `RESOLVED` |
 
 Only events that fire today have a template. The rest (acceptance and rejection, the SLA, the pickup reminder, expiry,
 refunds) come with the P5 PRs that emit them ([the P5 plan](../plans/P5_PAYMENTS.md)).
@@ -182,6 +195,10 @@ removes a variant first checks that nothing still points at it (the sweep, PR 10
 `sharp` runs with its cache off and one thread, one photo at a time: the production host has 1 GB. The test drives a
 6000×6000 photo through it under a 400 MB peak.
 
+A `PRIVATE` upload (a complaint's photo) becomes one WebP 1200 px wide at `private/<complaint id>/variants/<upload id>.webp`: named
+by the upload, so no other upload shares it. It loses its metadata like every other, a phone's location included. The sweep keeps it
+until 90 days after its complaint closed, and takes one never attached after 24 hours, its picture included even when the job died before recording it.
+
 `media.sweep` (nightly, from the `media-sweep` schedule, actor `SCHEDULER`) goes to the same handler, because only the
 worker can reach the store: `media_sweep_candidates(p_now)` names the uploads to delete, each with the variant keys it
 may remove, and `sweepMedia` checks once more that nothing shows the upload (`media_upload_shown`: an item may have
@@ -189,9 +206,10 @@ taken it since the batch was read), removes those keys and the original, then de
 is logged (`warn` "Media sweep skipped an upload") and leaves its row for the next night; the others go on. It reads
 batches of 50 while full ones come back, for at most 60 seconds (inside the 120 s visibility timeout) and until
 shutdown; what is left waits for the next night. `p_now` is the event's `occurredAt`, so a late delivery sweeps by the time it was asked for
-(tests pass their own). Swept: an upload `PENDING`, `UPLOADED` or `FAILED` started more than 24 hours earlier, and a
-`PROCESSED` one older than 24 hours that no menu item and no order line shows. A processed upload stays while anything
-shows it, so a photo replaced later is swept the night after the 24 hours run out. A variant key is removed only when
+(tests pass their own). Swept, unless something shows it: an upload `PENDING`, `UPLOADED` or `FAILED` started more than 24 hours earlier, a
+public one `PROCESSED` more than 24 hours earlier, and a private one `PROCESSED` and started more than 24 hours earlier.
+A menu item, an order line or a store shows a processed upload; a complaint shows its photo whatever the status, until 90
+days after it closed. An upload stays while anything shows it, so a photo replaced later is swept the night after the 24 hours run out. A variant key is removed only when
 no upload that stays lists it (two uploads of one photo share keys), checked again for each key just before it
 goes, since one of a batch may be kept that night. On S3 the bucket's lifecycle rule (originals
 expire after a day, P8) is the backstop. Log line: `info` "Media swept" with `uploads` and `failed`.
@@ -221,8 +239,8 @@ Backoff runs 300 s → 21600 s over the eight attempts, about a day.
 
 | Queue             | Subscribed to                                                                                                         | Consumer                               | Added by                            |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ----------------------------------- |
-| `q_notifications` | `order.*`                                                                                                             | `notifyHandler` (`jobs/notify.ts`)     | `20261024181904_outbox.sql`         |
-| `q_payments`      | `payment.webhook_received`, `refund.requested`                                                                        | `paymentsHandler` (`jobs/payments.ts`) | `20261215120300_payment_events.sql` |
+| `q_notifications` | `order.*`, `complaint.*`                                                                                              | `notifyHandler` (`jobs/notify.ts`)     | `20261024181904_outbox.sql`         |
+| `q_payments`      | `payment.webhook_received`, `refund.requested`                                                                        | `paymentsHandler` (`jobs/payments.ts`) | `20261220100300_payment_events.sql` |
 | `q_media`         | `media.uploaded`, `media.sweep` (not `media.*`: the handler's own `media.processed` / `media.failed` would come back) | `mediaHandler` (`jobs/media.ts`)       | `20261113170333_media_pipeline.sql` |
 
 A queue is created with its first consumer, never ahead of it, in one migration: `select pgmq.create('q_<name>')`,
@@ -267,11 +285,11 @@ would stay hidden for its whole visibility timeout with no one to handle it. A f
 message simply comes back. A message never read, or one that is not a domain event, is an `InvariantError`:
 dead-lettered, logged with `invariant: true`. Log lines: [LOGGING.md](LOGGING.md#jobs).
 
-| Handler           | Queue             | Concurrency | Visibility | Attempts | Backoff         | Does                                                                                                                                       |
-| ----------------- | ----------------- | ----------- | ---------- | -------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `notifyHandler`   | `q_notifications` | 4           | 30 s       | 5        | 5 s → 900 s     | `order.*`: logs `info` "Order event" with `orderId`, writes the notifications; `push.send`: one Web Push ([Notifications](#notifications)) |
-| `paymentsHandler` | `q_payments`      | 2           | 60 s       | 8        | 300 s → 21600 s | `payment.webhook_received`: `handlePaymentEvent`; `refund.requested`: `processRefund` ([Payments](#payments))                              |
-| `mediaHandler`    | `q_media`         | 1           | 120 s      | 5        | 10 s → 900 s    | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`       |
+| Handler           | Queue             | Concurrency | Visibility | Attempts | Backoff         | Does                                                                                                                                                                                                      |
+| ----------------- | ----------------- | ----------- | ---------- | -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notifyHandler`   | `q_notifications` | 4           | 30 s       | 5        | 5 s → 900 s     | `order.*`: logs `info` "Order event" with `orderId`, writes the notifications; `complaint.*`: the same, "Complaint event" with `complaintId`; `push.send`: one Web Push ([Notifications](#notifications)) |
+| `paymentsHandler` | `q_payments`      | 2           | 60 s       | 8        | 300 s → 21600 s | `payment.webhook_received`: `handlePaymentEvent`; `refund.requested`: `processRefund` ([Payments](#payments))                                                                                             |
+| `mediaHandler`    | `q_media`         | 1           | 120 s      | 5        | 10 s → 900 s    | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`                                                                      |
 
 ## The worker process
 
@@ -305,16 +323,18 @@ Deployment: [DEPLOYMENT.md](DEPLOYMENT.md#local-compose). Log lines: [LOGGING.md
 Registered by migrations with `cron.schedule(name, schedule, command)`. Scheduling an existing name replaces it. A
 schedule that purges by age calls a SQL function that takes `p_now timestamptz default now()`, so tests choose the time.
 
-| Job                         | Schedule (UTC)             | Runs                                                                                      | Added by                              |
-| --------------------------- | -------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------- |
-| `purge-domain-events`       | `17 21 * * *` (02:47 IST)  | `public.purge_domain_events()`                                                            | `20261024181904_outbox.sql`           |
-| `purge-notifications`       | `22 21 * * *` (02:52 IST)  | `public.purge_notifications()`: keeps 30 days (P6.3)                                      | `20261203044412_notifications.sql`    |
-| `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                         | `20261102110929_session_activity.sql` |
-| `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))         | `20261113174022_media_sweep.sql`      |
-| `purge-payment-events`      | `32 21 * * *` (03:02 IST)  | `public.purge_payment_events()`: keeps 30 days (P5.4)                                     | `20261215120300_payment_events.sql`   |
-| `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                               | `20261119151656_fake_gateway.sql`     |
-| `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds)) | `20261201094709_checkout_holds.sql`   |
-| `purge-cron-history`        | `57 21 * * *` (03:27 IST)  | `public.purge_cron_history()`: keeps 2 days of `cron.job_run_details`                     | `20261201094709_checkout_holds.sql`   |
+| Job                         | Schedule (UTC)             | Runs                                                                                                                                                                                          | Added by                              |
+| --------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `purge-domain-events`       | `17 21 * * *` (02:47 IST)  | `public.purge_domain_events()`                                                                                                                                                                | `20261024181904_outbox.sql`           |
+| `purge-notifications`       | `22 21 * * *` (02:52 IST)  | `public.purge_notifications()`: keeps 30 days (P6.3)                                                                                                                                          | `20261203044412_notifications.sql`    |
+| `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                                                                                                                             | `20261102110929_session_activity.sql` |
+| `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))                                                                                                             | `20261113174022_media_sweep.sql`      |
+| `fill-order-window-runs`    | `45 21 * * *` (03:15 IST)  | `public.fill_order_window_runs()`: makes each live pre-order's runs up to `order_window_horizon_weeks` ahead; a run that exists is left alone ([SCHEMA.md](SCHEMA.md#order-window-functions)) | `20261218142543_order_windows.sql`    |
+| `purge-payment-events`      | `32 21 * * *` (03:02 IST)  | `public.purge_payment_events()`: keeps 30 days (P5.4)                                                                                                                                         | `20261220100300_payment_events.sql`   |
+| `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                                                                                                                                   | `20261119151656_fake_gateway.sql`     |
+| `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds))                                                                                                     | `20261201094709_checkout_holds.sql`   |
+| `escalate-complaints`       | `*/10 * * * *`             | `public.escalate_complaints()`: a store's complaint open 48 hours goes to an admin, and admins are warned at 25 days ([SCHEMA.md](SCHEMA.md#complaints))                                      | `20261217115654_complaints.sql`       |
+| `purge-cron-history`        | `57 21 * * *` (03:27 IST)  | `public.purge_cron_history()`: keeps 2 days of `cron.job_run_details`                                                                                                                         | `20261201094709_checkout_holds.sql`   |
 
 - Supabase recommends at most 8 jobs running at once, each under 10 minutes.
 - A paused Free project runs nothing; staging's schedules resume after a restore (ADR-002).

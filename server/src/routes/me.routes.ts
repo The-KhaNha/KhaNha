@@ -1,9 +1,13 @@
 import { Router } from 'express';
+import * as auth from '../controllers/auth.controller';
+import * as complaint from '../controllers/complaint.controller';
 import * as notification from '../controllers/notification.controller';
 import * as team from '../controllers/team.controller';
 import { requireAuth } from '../middleware/auth';
-import { inviteAcceptLimiter } from '../middleware/rateLimit';
+import { complaintLimiter, inviteAcceptLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
+import { updateMeSchema } from '../schemas/auth.schema';
+import { officerComplaintSchema } from '../schemas/complaint.schema';
 import {
   listNotificationsSchema,
   pushSubscriptionParamsSchema,
@@ -12,6 +16,8 @@ import {
 import { acceptInviteSchema } from '../schemas/team.schema';
 
 export const meRouter = Router();
+
+meRouter.patch('/', requireAuth, writeLimiter, validate(updateMeSchema), auth.updateMe);
 
 // The token travels in the body: the access log keeps the path, and field redaction (REDACT_PATHS) covers the body.
 meRouter.post(
@@ -28,6 +34,16 @@ meRouter.post(
   inviteAcceptLimiter,
   validate(acceptInviteSchema),
   team.acceptOwnerInvite,
+);
+
+// Complaints (P7-B.7): the caller's own, and a new one to the grievance officer.
+meRouter.get('/complaints', requireAuth, complaint.listOwnComplaints);
+meRouter.post(
+  '/complaints',
+  requireAuth,
+  complaintLimiter,
+  validate(officerComplaintSchema),
+  complaint.writeToOfficer,
 );
 
 // Notifications (P6.3): the caller's own rows and devices, never cached (app.ts sends no-cache on every /api).

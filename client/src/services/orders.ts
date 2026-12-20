@@ -20,6 +20,14 @@ export async function fetchOrder(id: string): Promise<OrderDetail> {
   return order;
 }
 
+/** The customer cancels their own order; a repeat is a 200, too late (or started) a 409 `NOT_CANCELLABLE`. */
+export async function cancelOrder(id: string): Promise<Order> {
+  const { order } = await request<{ order: Order }>(`/orders/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+  });
+  return order;
+}
+
 const storeOrders = (storeId: string, tail = '') =>
   `/stores/${encodeURIComponent(storeId)}/orders${tail}`;
 

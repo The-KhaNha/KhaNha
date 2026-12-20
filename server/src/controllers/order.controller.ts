@@ -21,16 +21,31 @@ export const listOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
 export const listStoreOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
   const orders = await orderService.listStoreOrders([currentStore(req).id], req.query.status);
   // Staff never see a pickup code, even on an order they placed themselves.
-  res.json({ orders: orders.map((order) => toOrderDto(order)) });
+  res.json({ orders: orders.map((order) => ({ ...toOrderDto(order), prep: order.prep })) });
 };
 
 export const getOrder: RequestHandler<OrderParams> = async (req, res) => {
-  const { order, forOwner, timeline } = await orderService.getOrderDetail(
+  const { order, forOwner, timeline, cancel } = await orderService.getOrderDetail(
     currentUser(req),
     req.params.id,
   );
   const showCode = forOwner && (await pickupService.pickupCodeStores([order.store_id])).size > 0;
-  res.json({ order: toOrderDetailDto(order, timeline, forOwner, showCode) });
+  res.json({ order: toOrderDetailDto(order, timeline, forOwner, showCode, cancel) });
+};
+
+/** POST /api/orders/:id/cancel: the customer cancels their own order, under the terms it was placed with. */
+export const cancelOrder: RequestHandler<OrderParams> = async (req, res) => {
+  const { order: updated, repeated } = await orderService.cancelOwnOrder(
+    currentUser(req),
+    req.params.id,
+    requestContext(req),
+  );
+  const order = toOrderDto(updated);
+  req.log.info(
+    { orderId: order.id, orderNumber: order.orderNumber, storeId: order.store.id },
+    repeated ? 'Order cancellation repeated' : 'Order cancelled by its customer',
+  );
+  res.json({ order });
 };
 
 /** GET /api/stores/:storeId/orders/:orderId, after requireStore('orders.view'): the detail sheet (P6.4). */

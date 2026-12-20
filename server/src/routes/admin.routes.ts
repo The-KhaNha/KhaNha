@@ -1,15 +1,20 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as complaint from '../controllers/complaint.controller';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
+import { env } from '../utils/env';
+import { notFound } from '../utils/errors';
 import {
   auditQuerySchema,
   createBrandInviteSchema,
   createBrandSchema,
+  stagingTeamAssignSchema,
   updateFlagSchema,
   updateSettingsSchema,
 } from '../schemas/admin.schema';
+import { listComplaintsQuerySchema, resolveComplaintSchema } from '../schemas/complaint.schema';
 
 export const adminRouter = Router();
 
@@ -18,7 +23,20 @@ adminRouter.use(requireAuth, requireAdmin);
 adminRouter.get('/settings', admin.getSettings);
 adminRouter.patch('/settings', writeLimiter, validate(updateSettingsSchema), admin.updateSettings);
 adminRouter.get('/audit', validate(auditQuerySchema, 'query'), admin.listAudit);
+adminRouter.get('/flags', admin.listFlags);
 adminRouter.patch('/flags/:key', writeLimiter, validate(updateFlagSchema), admin.updateFlag);
+// Complaints that reached the platform (P7-B.7): written to the grievance officer, or escalated from a store.
+adminRouter.get(
+  '/complaints',
+  validate(listComplaintsQuerySchema, 'query'),
+  complaint.listEscalatedComplaints,
+);
+adminRouter.post(
+  '/complaints/:complaintId/resolve',
+  writeLimiter,
+  validate(resolveComplaintSchema),
+  complaint.resolveComplaint,
+);
 // Restaurant onboarding (P7.4a): brands and their owner invites; accepting one is /api/me (PR 02).
 adminRouter.get('/brands', admin.listBrands);
 adminRouter.post('/brands', writeLimiter, validate(createBrandSchema), admin.createBrand);
@@ -29,3 +47,16 @@ adminRouter.post(
   admin.createOwnerInvite,
 );
 adminRouter.delete('/brands/:brandId/invites/:inviteId', writeLimiter, admin.revokeOwnerInvite);
+
+// Test tooling for staging (and local): put any account on any store's team with no invite, an admin included. In
+// production the routes do not exist, so the 404 says nothing about them.
+const notInProduction: RequestHandler = (_req, _res, next) =>
+  next(env.APP_ENV === 'production' ? notFound() : undefined);
+adminRouter.get('/staging/team', notInProduction, admin.listStagingTeam);
+adminRouter.put(
+  '/staging/team',
+  notInProduction,
+  writeLimiter,
+  validate(stagingTeamAssignSchema),
+  admin.assignStagingTeam,
+);

@@ -25,6 +25,7 @@ const TRACKED = 'Blueberry Muffin';
 function checkoutBody(overrides: Record<string, unknown> = {}) {
   return {
     storeId,
+    customerPhone: '9876543210',
     items: [{ menuItemId: menuItem(TRACKED).id, quantity: 1 }],
     idempotencyKey: randomUUID(),
     // The demo store has no policy of its own: the default, version 0.
@@ -102,8 +103,11 @@ describe('POST /api/checkout — the request', () => {
     ['no policyVersion', { policyVersion: undefined }, 'policyVersion is required'],
     ['a fractional policyVersion', { policyVersion: 1.5 }, 'whole number'],
     ['a negative policyVersion', { policyVersion: -1 }, 'must not be negative'],
+    ['a policySummary that is not text', { policySummary: 1 }, 'must be text'],
     ['no storeId', { storeId: undefined }, 'storeId is required'],
     ['no items', { items: [] }, 'at least one item'],
+    ['no phone', { customerPhone: undefined }, 'Please enter your phone number'],
+    ['a blank phone', { customerPhone: '  ' }, 'Please enter your phone number'],
   ])('%s → 400 VALIDATION_ERROR', async (_label, overrides, message) => {
     const res = await checkout(customer1, checkoutBody(overrides));
     expectError(res, 400, 'VALIDATION_ERROR');
@@ -155,24 +159,34 @@ describe('POST /api/checkout', () => {
     expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
   });
 
-  it('409 POLICY_CHANGED, holding nothing, when the café changed its policy since the customer saw it', async () => {
-    await setStock(5);
-    const body = checkoutBody({ policyVersion: 1 });
-    const res = await checkout(customer1, body);
-    expectError(res, 409, 'POLICY_CHANGED');
-    expect(res.body.error.details).toEqual({
-      kind: 'policyChanged',
-      version: 0,
-      summary: expect.any(String),
-    });
-    expect(await stock()).toBe(5);
-    const { count } = await supabaseAdmin
-      .from('orders')
-      .select('id', { count: 'exact', head: true })
-      .eq('idempotency_key', body.idempotencyKey)
-      .throwOnError();
-    expect(count).toBe(0);
-  });
+  it.each([
+    ['the café changed its policy', { policyVersion: 1 }],
+    // An admin changed the Standard policy's free minutes: new terms under the same version.
+    [
+      'the terms changed under the same version',
+      { policySummary: 'A full refund for 10 minutes.' },
+    ],
+  ])(
+    '409 POLICY_CHANGED, holding nothing, when %s since the customer saw it',
+    async (_label, seen) => {
+      await setStock(5);
+      const body = checkoutBody(seen);
+      const res = await checkout(customer1, body);
+      expectError(res, 409, 'POLICY_CHANGED');
+      expect(res.body.error.details).toEqual({
+        kind: 'policyChanged',
+        version: 0,
+        summary: expect.any(String),
+      });
+      expect(await stock()).toBe(5);
+      const { count } = await supabaseAdmin
+        .from('orders')
+        .select('id', { count: 'exact', head: true })
+        .eq('idempotency_key', body.idempotencyKey)
+        .throwOnError();
+      expect(count).toBe(0);
+    },
+  );
 
   it('409 PAYMENTS_NOT_ENABLED, before any stock is held, when no provider is configured', async () => {
     await setStock(5);

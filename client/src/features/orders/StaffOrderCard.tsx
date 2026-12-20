@@ -1,6 +1,6 @@
 import { orderLineOptions } from '../menu/modifierRules';
 import { memo, useState, type AnimationEvent } from 'react';
-import { CircleAlert, MessageSquareText, UserRound } from 'lucide-react';
+import { CircleAlert, CookingPot, MessageSquareText, UserRound } from 'lucide-react';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -61,6 +61,7 @@ function OrderCard({
   const verifying = onVerify !== undefined && order.status === 'READY';
   const Head = onOpen ? 'button' : 'div';
   const late = now !== undefined && isLate(order, now);
+  const batch = order.prep?.batch;
 
   function handleAnimationEnd(event: AnimationEvent<HTMLElement>) {
     if (event.target === event.currentTarget && event.animationName === 'ring-flash')
@@ -130,6 +131,25 @@ function OrderCard({
             )}
           </div>
         </div>
+
+        {batch && (
+          <p
+            className={cn(
+              'mt-2 flex items-start gap-2 rounded-xl border px-3 py-2 text-sm',
+              batch.kind === 'ITEM'
+                ? 'border-transparent bg-success-50 font-bold text-success-700'
+                : 'border-line font-semibold text-muted',
+            )}
+          >
+            <CookingPot className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span className="min-w-0 wrap-anywhere">
+              {t('Cook together · {label} × {quantity}', {
+                label: batch.label,
+                quantity: batch.quantity,
+              })}
+            </span>
+          </p>
+        )}
 
         <p className="mt-2 flex items-start gap-1.5 text-sm font-semibold text-ink">
           <UserRound className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden />
@@ -242,7 +262,8 @@ function OrderCard({
 /**
  * Re-renders only when what it shows changed: a poll that finds any change parses the whole list into new objects,
  * and a board scrolled through keeps hundreds of cards mounted (LazyGroup), so re-rendering them all on every poll
- * cost 160-245 ms long tasks on a cheap phone (/break re-run, P3 close). `updatedAt` moves with every server change.
+ * cost 160-245 ms long tasks on a cheap phone (/break re-run, P3 close). `updatedAt` moves with every change to the
+ * order itself; its batch also changes when a neighbour comes or goes, so that is compared on its own.
  */
 export const StaffOrderCard = memo(
   OrderCard,
@@ -251,6 +272,9 @@ export const StaffOrderCard = memo(
     a.order.status === b.order.status &&
     a.order.updatedAt === b.order.updatedAt &&
     a.order.estimatedReadyAt === b.order.estimatedReadyAt &&
+    a.order.prep?.batch?.kind === b.order.prep?.batch?.kind &&
+    a.order.prep?.batch?.label === b.order.prep?.batch?.label &&
+    a.order.prep?.batch?.quantity === b.order.prep?.batch?.quantity &&
     a.pending === b.pending &&
     a.error === b.error &&
     a.fresh === b.fresh &&

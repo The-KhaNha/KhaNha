@@ -83,6 +83,16 @@ export async function getConfig(): Promise<ConfigDto> {
     },
     session: { idleDays: env.SESSION_IDLE_DAYS },
     clientErrors: { samplePercent: settings.client_error_sample_percent },
+    legal: {
+      standardCancelMinutes: settings.standard_cancel_minutes,
+      officerName: settings.grievance_officer_name,
+      officerDesignation: settings.grievance_officer_designation,
+      officerEmail: settings.grievance_officer_email,
+      officerPhone: settings.grievance_officer_phone,
+      sellerName: settings.seller_legal_name,
+      sellerAddress: settings.seller_address,
+      supportEmail: settings.support_email,
+    },
     // All three keys or none (utils/env.ts); only the public one ever leaves the server.
     push:
       env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY ? { publicKey: env.VAPID_PUBLIC_KEY } : null,

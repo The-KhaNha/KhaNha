@@ -1,11 +1,12 @@
-import { notifyOrderEvent } from '../services/notification.service';
+import { notifyComplaintEvent, notifyOrderEvent } from '../services/notification.service';
 import { sendPush } from '../services/push.service';
 import type { DomainEvent, JobHandler } from './runner';
 
 type PushSend = { notificationId: string; subscriptionId: string };
 
 /**
- * `q_notifications` (docs/JOBS.md "Notifications"): order events (`order.*`) become notifications, and each
+ * `q_notifications` (docs/JOBS.md "Notifications"): order events (`order.*`) and complaint events
+ * (`complaint.*`) become notifications, and each
  * `push.send` that create_notification queues becomes one Web Push to one device. Both are idempotent: a repeated
  * event writes nothing (the row's unique key), and a repeated push carries the same Topic, so it replaces the first.
  */
@@ -19,6 +20,11 @@ export const notifyHandler: JobHandler<unknown> = {
     if (event.type === 'push.send') {
       const { payload, occurredAt } = event as DomainEvent<PushSend>;
       await sendPush(payload, occurredAt, log);
+      return;
+    }
+    if (event.type.startsWith('complaint.')) {
+      log.info({ complaintId: event.aggregateId }, 'Complaint event');
+      await notifyComplaintEvent(event);
       return;
     }
     log.info({ orderId: event.aggregateId }, 'Order event');

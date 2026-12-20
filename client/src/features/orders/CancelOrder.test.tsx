@@ -1,0 +1,96 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Order, OrderCancel, OrderStatus } from '../../types/api';
+import { ApiError } from '../../services/api';
+
+const cancelOrder = vi.hoisted(() => vi.fn());
+vi.mock('../../services/orders', () => ({ cancelOrder }));
+const dropPersisted = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/useResource', () => ({ dropPersisted }));
+const { CancelOrder } = await import('./CancelOrder');
+
+const onCancelled = vi.fn();
+const onRefused = vi.fn();
+const view = (cancel: OrderCancel | null | undefined, status: OrderStatus = 'PLACED') => (
+  <CancelOrder
+    order={
+      {
+        id: 'o1',
+        status,
+        store: { id: 's1', name: 'Campus Cafe', slug: 'cafe' },
+        cancel,
+      } as unknown as Order
+    }
+    onCancelled={onCancelled}
+    onRefused={onRefused}
+  />
+);
+const tap = (button: HTMLElement) => act(async () => void fireEvent.click(button));
+const open = () => tap(screen.getByRole('button', { name: 'Cancel order' }));
+const confirm = () => tap(screen.getAllByRole('button', { name: 'Cancel order' }).at(-1)!);
+
+beforeEach(() => vi.clearAllMocks());
+
+describe('CancelOrder', () => {
+  it.each([null, undefined])('shows nothing when the server offers no cancel (%s)', (cancel) => {
+    const { container } = render(view(cancel));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('says until when, or that only the café starting it ends it', () => {
+    const { rerender, container } = render(view({ until: '2026-12-16T10:00:00.000Z' }));
+    expect(container.querySelector('time')).toHaveAttribute('datetime', '2026-12-16T10:00:00.000Z');
+    rerender(view({ until: null }));
+    expect(screen.getByText('Free until the café starts it.')).toBeInTheDocument();
+  });
+
+  it('asks first, and hands the cancelled order over', async () => {
+    const cancelled = { id: 'o1', status: 'CANCELLED' };
+    cancelOrder.mockResolvedValue(cancelled);
+    render(view({ until: null }));
+    await open();
+    expect(cancelOrder).not.toHaveBeenCalled();
+    await confirm();
+    expect(cancelOrder).toHaveBeenCalledExactlyOnceWith('o1');
+    expect(onCancelled).toHaveBeenCalledExactlyOnceWith(cancelled);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the reason on screen after a refusal, though the offer is gone', async () => {
+    cancelOrder.mockRejectedValue(new ApiError(409, 'NOT_CANCELLABLE', 'Too late.'));
+    const { rerender } = render(view({ until: null }));
+    await open();
+    await confirm();
+    expect(onRefused).toHaveBeenCalledOnce();
+    expect(onCancelled).not.toHaveBeenCalled();
+    rerender(view(null));
+    expect(screen.getByRole('alert')).toHaveTextContent('Too late.');
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
+  });
+
+  it('a lost answer leaves no error once the order turns out cancelled', async () => {
+    cancelOrder.mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'No connection.'));
+    const { rerender, container } = render(view({ until: null }));
+    await open();
+    await confirm();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    // It may have landed, so the saved menu may be wrong about stock.
+    expect(dropPersisted.mock.calls).toEqual([['menu:cafe'], ['menu:s1']]);
+    rerender(view(null, 'CANCELLED'));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('never says "until the café starts it" about an order it has started', () => {
+    const { container, rerender } = render(view({ until: null }, 'PREPARING'));
+    expect(container).not.toHaveTextContent('starts it');
+    rerender(view({ until: '2026-12-16T10:00:00.000Z' }, 'PREPARING'));
+    expect(container).not.toHaveTextContent('starts it');
+  });
+
+  it('a poll that ends the offer does not close an open question', async () => {
+    const { rerender } = render(view({ until: null }));
+    await open();
+    await act(async () => rerender(view(null)));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});

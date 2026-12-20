@@ -11,7 +11,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { IntegrationError } from '../../utils/errors';
-import { MEDIA_KEY, type MediaStore } from './port';
+import { isPrivateKey, MEDIA_KEY, publicPath, type MediaStore } from './port';
 
 export interface S3MediaConfig {
   bucket: string;
@@ -116,7 +116,9 @@ export function s3MediaStore(config: S3MediaConfig): MediaStore {
             Body: bytes,
             ContentType: contentType,
             // Write-once keys never change, so whatever serves them may keep them for good.
-            CacheControl: 'public, max-age=31536000, immutable',
+            CacheControl: isPrivateKey(key)
+              ? 'private, no-store'
+              : 'public, max-age=31536000, immutable',
             IfNoneMatch: '*',
           }),
         );
@@ -131,7 +133,7 @@ export function s3MediaStore(config: S3MediaConfig): MediaStore {
       const Key = checked(key);
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key })).catch(failed('remove'));
     },
-    publicPath: (key) => `/media/${key}`,
+    publicPath,
   };
 }
 

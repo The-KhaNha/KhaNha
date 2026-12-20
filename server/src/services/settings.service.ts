@@ -16,8 +16,19 @@ const COLUMN: { [K in keyof UpdateSettingsInput]-?: keyof SettingsUpdate } = {
   staffBoardPollMs: 'staff_board_poll_ms',
   clientErrorSamplePercent: 'client_error_sample_percent',
   maxCancellationFeePercent: 'max_cancellation_fee_percent',
+  standardCancelMinutes: 'standard_cancel_minutes',
   holdTtlSeconds: 'hold_ttl_seconds',
   defaultCommissionBps: 'default_commission_bps',
+  complaintWindowHours: 'complaint_window_hours',
+  complaintReviewLimit: 'complaint_review_limit',
+  orderWindowHorizonWeeks: 'order_window_horizon_weeks',
+  grievanceOfficerName: 'grievance_officer_name',
+  grievanceOfficerDesignation: 'grievance_officer_designation',
+  grievanceOfficerEmail: 'grievance_officer_email',
+  grievanceOfficerPhone: 'grievance_officer_phone',
+  sellerLegalName: 'seller_legal_name',
+  sellerAddress: 'seller_address',
+  supportEmail: 'support_email',
   minClientVersion: 'min_client_version',
 };
 
@@ -56,7 +67,7 @@ export async function updateSettings(
     .setHeader('x-request-id', ctx.requestId)
     .throwOnError();
   // Everything, not just site_settings: cached store and menu payloads carry values derived from these (the
-  // cancellation policy's refunds under max_cancellation_fee_percent). Settings change rarely.
+  // cancellation policy's refunds under max_cancellation_fee_percent and its free minutes). Settings change rarely.
   invalidate();
   return data;
 }

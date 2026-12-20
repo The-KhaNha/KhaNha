@@ -448,7 +448,11 @@ describe('publish and unpublish', () => {
     const itemId = menu.categories[0].items[0].id as string;
     const order = (await paidOrderRequest()
       .set(auth(customer))
-      .send({ storeId: branchId, items: [{ menuItemId: itemId, quantity: 1 }] })) as {
+      .send({
+        customerPhone: '9876543210',
+        storeId: branchId,
+        items: [{ menuItemId: itemId, quantity: 1 }],
+      })) as {
       status: number;
       body: { order: { id: string } };
     };
@@ -466,7 +470,11 @@ describe('publish and unpublish', () => {
 
     const refused = await paidOrderRequest()
       .set(auth(customer))
-      .send({ storeId: branchId, items: [{ menuItemId: itemId, quantity: 1 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId: branchId,
+        items: [{ menuItemId: itemId, quantity: 1 }],
+      });
     expectError(refused, 404, 'NOT_FOUND');
 
     for (const status of ['PREPARING', 'READY', 'COLLECTED'] as const) {

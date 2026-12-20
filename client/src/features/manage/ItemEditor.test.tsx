@@ -249,7 +249,7 @@ describe('the choices an item offers (P3.2)', () => {
     expect(onSave.mock.calls[0]?.[1]).toEqual(['size', 'add']);
   });
 
-  it('saves an empty category as null, so the item is listed under "More items"', async () => {
+  it('saves an empty category as null, so the server files it under "Others"', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     render(
       <ItemEditor storeId="s1" item={null} categories={[]} onSave={onSave} onClose={vi.fn()} />,

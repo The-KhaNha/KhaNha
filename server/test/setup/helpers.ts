@@ -321,11 +321,12 @@ export async function deleteTestStores(
   users: TestUser[],
 ): Promise<void> {
   await supabaseAdmin.from('domain_events').delete().in('store_id', storeIds).throwOnError();
+  const userIds = users.map((user) => user.id);
+  // Complaints point at orders: they go first.
+  await supabaseAdmin.from('complaints').delete().in('store_id', storeIds).throwOnError();
+  await supabaseAdmin.from('complaints').delete().in('user_id', userIds).throwOnError();
   deleteOrders('store_id', storeIds);
-  deleteOrders(
-    'user_id',
-    users.map((user) => user.id),
-  );
+  deleteOrders('user_id', userIds);
   await supabaseAdmin.from('stock_movements').delete().in('store_id', storeIds).throwOnError();
   await supabaseAdmin.from('media_uploads').delete().in('store_id', storeIds).throwOnError();
   // After the orders and movements: both point at the items. Nothing cascades from a store to its menu.

@@ -15,8 +15,11 @@ import {
   validateSetting,
   type SettingsDraft,
 } from '../features/admin/settingsRules';
+import { EscalatedComplaints } from '../features/admin/EscalatedComplaints';
+import { FeatureSwitches } from '../features/admin/FeatureSwitches';
 import { Restaurants } from '../features/admin/Restaurants';
 import { SecondFactor } from '../features/admin/SecondFactor';
+import { StagingTeam } from '../features/admin/StagingTeam';
 import { useSiteSettings } from '../features/admin/useSiteSettings';
 import { ApiError } from '../services/api';
 import { updateSiteSettings } from '../services/admin';
@@ -29,6 +32,8 @@ export function AdminPage() {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   // Bumped after the second factor: the Restaurants section mounts afresh with the upgraded session.
   const [verifiedAt, setVerifiedAt] = useState(0);
+  // Bumped when StagingTeam changes a brand's owner, which the Restaurants list shows.
+  const [ownersChangedAt, setOwnersChangedAt] = useState(0);
 
   // The settings read is the check: the API refuses every admin route until this sign-in has a TOTP code.
   if (error?.code === 'MFA_REQUIRED')
@@ -45,7 +50,13 @@ export function AdminPage() {
 
   return (
     <div className="space-y-4 pt-4 animate-fade-up">
-      <Restaurants key={verifiedAt} />
+      <EscalatedComplaints key={`complaints-${verifiedAt}`} />
+      <StagingTeam
+        key={`team-${verifiedAt}`}
+        onOwnerChanged={() => setOwnersChangedAt(Date.now())}
+      />
+      <Restaurants key={verifiedAt} reloadSignal={ownersChangedAt} />
+      <FeatureSwitches key={`flags-${verifiedAt}`} />
       <div>
         <h2 className="text-xl font-extrabold">Site settings</h2>
         <p className="mt-1 text-sm text-muted">
@@ -85,6 +96,14 @@ export function AdminPage() {
     </div>
   );
 }
+
+const INPUT_MODE = {
+  integer: 'numeric',
+  semver: 'decimal',
+  text: 'text',
+  email: 'email',
+  tel: 'tel',
+} as const;
 
 function SettingsForm({
   settings,
@@ -137,7 +156,7 @@ function SettingsForm({
             label={SETTING_FIELDS[key].label}
             hint={settingHint(key)}
             hintPlacement="below"
-            inputMode={SETTING_FIELDS[key].kind === 'integer' ? 'numeric' : 'decimal'}
+            inputMode={INPUT_MODE[SETTING_FIELDS[key].kind]}
             value={draft[key]}
             error={fieldErrors[key] ?? undefined}
             onChange={(event) => {

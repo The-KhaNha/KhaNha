@@ -144,6 +144,7 @@ describe('a price that changed after the API charged for it', () => {
       const res = await paidOrderRequest()
         .set('Authorization', `Bearer ${customer.token}`)
         .send({
+          customerPhone: '9876543210',
           storeId: await oldestStoreId(),
           idempotencyKey: randomUUID(),
           items: [{ menuItemId: item.id, quantity: 1 }],
@@ -231,6 +232,7 @@ describe('the API still speaks whole rupees', () => {
     const quantityOf = (i: number) => 2 * i + 1;
     const body = {
       storeId: await oldestStoreId(),
+      customerPhone: '9876543210',
       idempotencyKey: randomUUID(),
       items: rows.map((row, i) => ({ menuItemId: row.id, quantity: quantityOf(i) })),
     };
@@ -317,6 +319,7 @@ describe('every read path derives rupees from paise (PR 16)', () => {
     const res = await paidOrderRequest()
       .set('Authorization', `Bearer ${customer.token}`)
       .send({
+        customerPhone: '9876543210',
         storeId: await oldestStoreId(),
         idempotencyKey: randomUUID(),
         items: [{ menuItemId: row.id, quantity: 3 }],

@@ -1,6 +1,6 @@
 import { paymentGateway } from '../integrations/payments';
 import type { CheckoutSession, PaymentGateway } from '../integrations/payments/port';
-import type { CreateCheckoutInput, CartInput } from '../schemas/order.schema';
+import type { CreateCheckoutInput, QuoteInput } from '../schemas/order.schema';
 import type { CheckoutQuoteDto } from '../types/api';
 import { paiseToRupees } from '../utils/money';
 import type { AuthUser, RequestContext } from '../types/auth';
@@ -17,6 +17,7 @@ import {
 import { isUuid } from '../utils/ids';
 import { selectOrders, type OrderWithDetails } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
+import { saveFirstPhone } from './auth.service';
 import { invalidateMenus } from './menu.service';
 import { confirmPaidOrder, gatewayOf, type PaymentContext } from './payment.service';
 import {
@@ -42,10 +43,7 @@ interface Checkout {
  * saw), with this cart's wait and the policy now. Takes no stock and writes nothing: stock is only settled when the
  * order is placed. An idempotency key is ignored (a quote is never a replay).
  */
-export async function quoteCheckout(
-  user: AuthUser,
-  input: CartInput,
-): Promise<CheckoutQuoteDto> {
+export async function quoteCheckout(user: AuthUser, input: QuoteInput): Promise<CheckoutQuoteDto> {
   // No key (a quote is never a replay) and no profile read for a name the quote does not use.
   const reads = await readOrderInputs(user, {
     ...input,
@@ -87,7 +85,11 @@ export async function createCheckout(
 
   // The policy the customer is shown now (the site's maximum fee applied): the snapshot the order keeps.
   const policy = await storePolicy(store);
-  if (policy.version !== input.policyVersion) throw policyChanged(policy);
+  if (
+    policy.version !== input.policyVersion ||
+    (input.policySummary !== undefined && input.policySummary !== policy.summary)
+  )
+    throw policyChanged(policy);
   const { lines } = await priceOrder(reads, input);
 
   let orderId: string;
@@ -124,7 +126,11 @@ export async function createCheckout(
   // which must be the order this request asked for.
   if (!matchesRequest(order, input, customerName))
     throw idempotencyKeyReused(order.id, order.order_number);
-  return { ...(await pay(order, gateway, user, ctx)), replayed: false };
+  // Only now, and after the provider accepted: a request refused above or by the provider must not leave its number on
+  // the profile.
+  const paying = await pay(order, gateway, user, ctx);
+  await saveFirstPhone(user.id, input.customerPhone, ctx);
+  return { ...paying, replayed: false };
 }
 
 /**

@@ -143,3 +143,11 @@ export const webhookLimiter = createRateLimiter({
   limit: env.RATE_LIMIT_WEBHOOK_MAX,
   keyBy: 'ip',
 });
+
+/** Complaints written, per signed-in account (RATE_LIMIT_COMPLAINT_MAX), to a store and to the officer together. */
+export const complaintLimiter = createRateLimiter({
+  name: 'complaint',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_COMPLAINT_MAX,
+  keyBy: 'user',
+});

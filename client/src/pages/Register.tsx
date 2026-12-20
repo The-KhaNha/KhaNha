@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { AuthCard } from '../features/auth/AuthCard';
@@ -74,12 +74,11 @@ export function RegisterPage() {
     setSubmitting(true);
     setServerError(null);
     try {
-      const phone = values.phone.trim();
       const created = await register({
         name: values.name.trim(),
         email: values.email.trim(),
         password: values.password,
-        ...(phone ? { phone } : {}),
+        phone: values.phone.trim(),
       });
       redirectAfterAuth(created);
     } catch (err) {
@@ -101,7 +100,7 @@ export function RegisterPage() {
       subtitle="Order ahead and skip the queue in seconds."
       error={serverError}
       backTo={`/login${location.search}`}
-      footer={{ prompt: 'Already have an account?', to: '/login', label: 'Sign in' }}
+      secondary={{ label: 'Already have an account? Sign in', to: '/login' }}
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <Input
@@ -129,7 +128,6 @@ export function RegisterPage() {
         />
         <Input
           label="Phone"
-          hint="Optional"
           type="tel"
           name="phone"
           autoComplete="tel"
@@ -155,6 +153,18 @@ export function RegisterPage() {
         <Button type="submit" size="lg" fullWidth loading={submitting} className="mt-2">
           Create account
         </Button>
+        {/* A sentence, never a ticked box: pressing the button is the consent (rule 4(9)). A new tab keeps the form. */}
+        <p className="text-center text-caption text-muted">
+          By signing up, you agree to our{' '}
+          <Link
+            to="/policies"
+            target="_blank"
+            className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            policies
+          </Link>
+          .
+        </p>
       </form>
     </AuthCard>
   );

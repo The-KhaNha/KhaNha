@@ -26,14 +26,20 @@ const SILENT_MARKS = String.raw`\p{Variation_Selector}|\u034F|\u17B4|\u17B5`;
 const BLANK_CHARACTER = new RegExp(`^(?![\\u{E0020}-\\u{E007F}])[\\s${INVISIBLE}]$`, 'u');
 const DRAWS_NOTHING = new RegExp(`[\\s${INVISIBLE}]|${SILENT_MARKS}`, 'gu');
 
-/** Trimmed of blank and invisible characters at the ends; a joiner inside an emoji or a word stays. */
-function trimBlank(value: string): string {
+/** Trimmed of blank and invisible characters at the ends; a joiner inside an emoji or a word stays (as the API trims). */
+export function trimBlank(value: string): string {
   const chars = Array.from(value);
   let start = 0;
   let end = chars.length;
   while (start < end && BLANK_CHARACTER.test(chars[start] ?? '')) start++;
   while (end > start && BLANK_CHARACTER.test(chars[end - 1] ?? '')) end--;
   return chars.slice(start, end).join('');
+}
+
+/** An optional text as the API keeps it: trimmed like trimBlank, and empty when nothing in it draws (its optionalField). */
+export function optionalText(value: string): string {
+  const trimmed = trimBlank(value);
+  return trimmed.replace(DRAWS_NOTHING, '').length > 0 ? trimmed : '';
 }
 
 export function validateName(value: string): string | undefined {
@@ -63,12 +69,12 @@ export function validatePassword(value: string): string | undefined {
 }
 
 /**
- * Optional. Mirrors the server's phoneField: spaces, dashes and parentheses are stripped first,
+ * Required. Mirrors the server's requiredPhoneField: spaces, dashes and parentheses are stripped first,
  * then what remains must be an optional leading + followed by 10–15 digits.
  */
 export function validatePhone(value: string): string | undefined {
   const trimmed = value.trim();
-  if (!trimmed) return undefined;
+  if (!trimmed) return 'Please enter your phone number.';
   const compact = trimmed.replace(/[\s\-()]/g, '');
   const digits = compact.startsWith('+') ? compact.slice(1) : compact;
   if (!/^\d+$/.test(digits)) return 'Use digits only (spaces, dashes and brackets are fine).';
@@ -81,6 +87,13 @@ export function validatePhone(value: string): string | undefined {
 export function validateNote(value: string): string | undefined {
   if (trimBlank(value).length > NOTE_MAX_LENGTH)
     return `Keep the note to ${NOTE_MAX_LENGTH} characters or fewer.`;
+  return undefined;
+}
+
+/** An emailed code: digits only. Its length is Supabase Auth's setting, so the server judges that. */
+export function validateCode(value: string): string | undefined {
+  if (!value.trim()) return 'Please enter the code from the email.';
+  if (!/^\d+$/.test(value.trim())) return 'The code is digits only.';
   return undefined;
 }
 

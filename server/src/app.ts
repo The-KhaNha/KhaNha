@@ -24,8 +24,9 @@ const REQUEST_ID = /^[\w.-]{1,64}$/;
 /** Largest JSON body accepted (docs/API.md "Headers and limits"); the web image's nginx enforces the same. */
 export const JSON_BODY_LIMIT_BYTES = 100 * 1024;
 
-// The local-mode photo upload route under /api (store.routes MEDIA_FILE_ROUTE).
-const MEDIA_FILE_PATH = /^\/stores\/[^/]+\/media\/uploads\/[^/]+\/file\/?$/i;
+// The local-mode photo upload routes under /api (store.routes MEDIA_FILE_ROUTE, complaint.routes).
+const MEDIA_FILE_PATH =
+  /^\/(stores\/[^/]+\/media\/uploads|complaints\/[^/]+\/photo-uploads)\/[^/]+\/file\/?$/i;
 
 // An upload refused for its declared size is read and thrown away before the 413, up to these bounds. Answering with it
 // unread made the OS reset the connection, and a client still sending could lose the 413 to the reset (nginx in front
@@ -171,15 +172,16 @@ export function createApp(): Express {
   app.use(express.json({ limit: JSON_BODY_LIMIT_BYTES }));
   app.use('/api', apiRouter);
   // Local media (development): the uploaded photos, by their keys. Off unless MEDIA_STORAGE=local; in production a CDN
-  // serves them. Keys never change once written, so they are cached for good.
-  const localMedia = express.static(resolve(env.MEDIA_LOCAL_DIR), {
+  // serves them. Keys never change once written, so they are cached for good. Only stores/ is mounted, as CloudFront may
+  // read only stores/: no spelling of a private/ path reaches a file.
+  const localMedia = express.static(resolve(env.MEDIA_LOCAL_DIR, 'stores'), {
     index: false,
     dotfiles: 'deny',
     fallthrough: true,
     immutable: true,
     maxAge: '365d',
   });
-  app.use('/media', (req, res, next) =>
+  app.use('/media/stores', (req, res, next) =>
     env.MEDIA_STORAGE === 'local' ? localMedia(req, res, next) : next(),
   );
 

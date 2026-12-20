@@ -20,16 +20,18 @@ const saved: StoreSettings = {
   etaQueueMinutes: 3,
   etaBufferMinutes: 3,
   etaMaxMinutes: 90,
+  prepGroupMinutes: 5,
   staffCanEditStock: false,
 };
 
 describe('STORE_SETTING_FIELDS', () => {
-  it('words the four settings, in display order', () => {
+  it('words the five settings, in display order', () => {
     expect(STORE_SETTING_KEYS).toEqual([
       'maxQuantityPerItem',
       'lowStockThreshold',
       'staffOrderListLimit',
       'lastOrderMinutesBeforeClose',
+      'prepGroupMinutes',
     ]);
     expect(STORE_SETTING_FIELDS).toEqual({
       maxQuantityPerItem: {
@@ -47,6 +49,10 @@ describe('STORE_SETTING_FIELDS', () => {
       lastOrderMinutesBeforeClose: {
         label: 'Stop orders before closing (minutes)',
         hint: '0 takes orders until the store closes',
+      },
+      prepGroupMinutes: {
+        label: 'Cook alike orders together (minutes)',
+        hint: 'Orders placed this close together are lined up by dish; 0 keeps oldest first',
       },
     });
   });
@@ -69,6 +75,7 @@ describe('toStoreDraft / changedStoreSettings', () => {
       lowStockThreshold: '5',
       staffOrderListLimit: '50',
       lastOrderMinutesBeforeClose: '0',
+      prepGroupMinutes: '5',
       etaBaseMinutes: '15',
       etaExtraItemMinutes: '1',
       etaParallelOrders: '2',

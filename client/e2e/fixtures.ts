@@ -68,8 +68,8 @@ export const menu: MenuResponse = {
   store,
   popular: items.filter((i) => i.isPopular),
   categories: [
-    { name: 'Coffee', uncategorised: false, items: [items[0]!] },
-    { name: 'Snacks', uncategorised: false, items: [items[1]!] },
+    { name: 'Coffee', items: [items[0]!] },
+    { name: 'Snacks', items: [items[1]!] },
   ],
 };
 
@@ -147,6 +147,7 @@ export async function mockApi(page: Page): Promise<void> {
           etaQueueMinutes: 3,
           etaBufferMinutes: 3,
           etaMaxMinutes: 90,
+          prepGroupMinutes: 5,
           staffCanEditStock: true,
         },
       },

@@ -13,6 +13,8 @@ export const STORE_SETTING_BOUNDS = {
   etaQueueMinutes: { min: 0, max: 20 },
   etaBufferMinutes: { min: 0, max: 30 },
   etaMaxMinutes: { min: 10, max: 240 },
+  // P7-B.8, domain/prepOrder.ts; 0 = off.
+  prepGroupMinutes: { min: 0, max: 30 },
 } as const;
 
 const setting = (name: string, { min, max }: { min: number; max: number }) =>
@@ -41,6 +43,10 @@ export const updateStoreSettingsSchema = z
     etaQueueMinutes: setting('Each order ahead', STORE_SETTING_BOUNDS.etaQueueMinutes),
     etaBufferMinutes: setting('Safety margin', STORE_SETTING_BOUNDS.etaBufferMinutes),
     etaMaxMinutes: setting('Longest wait', STORE_SETTING_BOUNDS.etaMaxMinutes),
+    prepGroupMinutes: setting(
+      'Minutes to group alike orders',
+      STORE_SETTING_BOUNDS.prepGroupMinutes,
+    ),
     staffCanEditStock: z.boolean('staffCanEditStock must be true or false.').optional(),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {

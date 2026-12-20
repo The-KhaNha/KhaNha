@@ -216,7 +216,7 @@ export function ItemEditor({
           />
           <Input
             label={t('Category')}
-            hint={t('Optional. Pick one or type a new one')}
+            hint={t('Pick one, type a new one, or leave it blank for Others')}
             list={listId}
             value={form.category}
             maxLength={categoryMax}

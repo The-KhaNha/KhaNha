@@ -9,7 +9,7 @@ export interface MenuItemInput {
   name: string;
   description: string;
   price: number;
-  /** null clears it: the item is then listed last, under "More items". */
+  /** null (left blank): the server files the item under the category "Others". */
   category: string | null;
   diet: Diet | null;
   isPopular: boolean;

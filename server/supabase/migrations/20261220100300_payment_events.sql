@@ -80,7 +80,7 @@ grant execute on function public.purge_payment_events(timestamptz, interval) to 
 -- 21:32 UTC is 03:02 IST, between purge-session-activity and purge-fake-gateway-orders.
 select cron.schedule('purge-payment-events', '32 21 * * *', $$select public.purge_payment_events()$$);
 
--- From the body in 20261201115901_payments.sql; new: refunds go with the payments they belong to. The inbox is not an
+-- From the body in 20261217115654_complaints.sql; new: refunds go with the payments they belong to. The inbox is not an
 -- order's table and stays.
 create or replace function public.reset_demo_orders()
 returns void
@@ -96,7 +96,7 @@ begin
   -- The only way past the ledger's truncate guards: as their owner, inside this one transaction.
   alter table public.ledger_entries disable trigger ledger_entries_no_truncate;
   alter table public.ledger_transactions disable trigger ledger_transactions_no_truncate;
-  truncate public.ledger_entries, public.ledger_transactions, public.ledger_accounts,
+  truncate public.ledger_entries, public.ledger_transactions, public.ledger_accounts, public.complaints,
     public.refunds, public.payments, public.order_item_modifiers, public.order_items, public.orders restart identity;
   insert into public.ledger_accounts (type)
   select t from unnest(enum_range(null::public.ledger_account_type)) as t where t <> 'VENDOR_PAYABLE';

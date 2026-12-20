@@ -2,6 +2,7 @@ import { Navigate } from 'react-router-dom';
 import { Store as StoreIcon } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
+import { PoliciesLink } from '../components/PoliciesLink';
 import { StoreCard, StoreCardSkeleton } from '../components/StoreCard';
 import { HomeHero } from '../features/stores/HomeHero';
 import { groupByArea } from '../features/stores/storeRules';
@@ -77,6 +78,7 @@ export function StoreListPage() {
           )
         )}
       </div>
+      <PoliciesLink />
     </div>
   );
 }

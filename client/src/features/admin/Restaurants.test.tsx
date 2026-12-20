@@ -222,4 +222,45 @@ describe('Restaurants', () => {
     expect(screen.getAllByRole('button', { name: 'New link' })[1]).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Create and get link' })).toBeEnabled();
   });
+
+  // StagingTeam assigning an OWNER revokes that brand's open invite on the server; the page then bumps reloadSignal.
+  describe('after an owner is assigned elsewhere', () => {
+    const owner = { id: 'u', name: 'Olive', email: 'olive@x.test' };
+    const two = (ownerOf?: 'a' | 'b') => [
+      brand({ id: 'a', name: 'A', invite, owner: ownerOf === 'a' ? owner : null }),
+      brand({
+        id: 'b',
+        name: 'B',
+        invite: { ...invite, id: 'i2', email: 'p@x.test' },
+        owner: ownerOf === 'b' ? owner : null,
+      }),
+    ];
+
+    async function showLinkForA() {
+      svc.fetchAdminBrands.mockResolvedValue(two());
+      svc.createOwnerInvite.mockResolvedValue({ invite, token: 'dead' });
+      const view = render(<Restaurants reloadSignal={0} />);
+      fireEvent.click((await screen.findAllByRole('button', { name: 'New link' }))[0]!);
+      expect(await screen.findByText(url('dead'))).toBeInTheDocument();
+      return view;
+    }
+
+    it('hides the link of that brand and unlocks the invite buttons', async () => {
+      const view = await showLinkForA();
+      svc.fetchAdminBrands.mockResolvedValue(two('a'));
+      view.rerender(<Restaurants reloadSignal={1} />);
+      await waitFor(() => expect(screen.queryByText(url('dead'))).toBeNull());
+      expect(screen.getByRole('button', { name: 'New link' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Create and get link' })).toBeEnabled();
+    });
+
+    it("keeps another brand's link", async () => {
+      const view = await showLinkForA();
+      svc.fetchAdminBrands.mockResolvedValue(two('b'));
+      view.rerender(<Restaurants reloadSignal={1} />);
+      expect(await screen.findByText(/Owner: Olive/)).toBeInTheDocument();
+      expect(screen.getByText(url('dead'))).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Create and get link' })).toBeDisabled();
+    });
+  });
 });

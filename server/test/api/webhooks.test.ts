@@ -25,6 +25,7 @@ async function checkedOut() {
       items: [{ menuItemId: menuItem('Cold Coffee').id, quantity: 1 }],
       idempotencyKey: randomUUID(),
       policyVersion: 0,
+      customerPhone: '9876543210',
     });
   expect(res.status).toBe(201);
   const orderId = res.body.order.id as string;

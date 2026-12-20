@@ -22,7 +22,7 @@ import { errorText } from '../lib/errorText';
 import { tr, useT } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
 
-/** `/manage/:storeSlug/settings`: the store's four limits and its wait time. Not persisted: it is the manager's own data. */
+/** `/manage/:storeSlug/settings`: the store's limits, its prep grouping and its wait time. Not persisted: it is the manager's own data. */
 export function ManageSettingsTab({ storeId }: { storeId: string }) {
   const t = useT();
   const { data, isLoading, error, reload, mutate } = useStoreSettings(storeId);

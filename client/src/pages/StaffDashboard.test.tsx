@@ -24,7 +24,7 @@ const settingsRead = vi.hoisted(() => ({
     retry: () => {},
   },
 }));
-const noOrders = vi.hoisted(() => [] as never[]);
+const board = vi.hoisted(() => ({ orders: [] as never[], mutate: vi.fn(), retry: vi.fn() }));
 const updatedAt = vi.hoisted(() => Date.now());
 vi.mock('../features/orders/StaffBoard', () => ({
   StaffBoard: ({
@@ -72,11 +72,11 @@ vi.mock('../features/orders/useOrders', () => ({
   useOrders: (options: unknown) => {
     ordersFor(options);
     return {
-      orders: noOrders,
+      orders: board.orders,
       isLoading: false,
       error: null,
-      retry: () => {},
-      mutate: () => {},
+      retry: board.retry,
+      mutate: board.mutate,
       updatedAt,
     };
   },
@@ -466,5 +466,46 @@ describe('a failed status change', () => {
         o1: 'Order not found.',
       }),
     );
+  });
+});
+
+describe('starting an order from a batch (P7-B.8)', () => {
+  afterEach(() => {
+    board.orders = [];
+    vi.useRealTimers();
+  });
+
+  const start = async (prep: unknown) => {
+    vi.useFakeTimers();
+    board.mutate.mockClear();
+    board.retry.mockClear();
+    board.orders = [{ id: 'o1', status: 'PLACED', store: { id: 's1' }, prep }] as never[];
+    command.mockResolvedValueOnce({ id: 'o1', status: 'PREPARING' });
+    signInAt('cafe');
+    render(
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start' })));
+    return board.mutate.mock.calls[0]?.[0](board.orders) as unknown;
+  };
+
+  it('keeps its slot while it fades, then reloads the line its neighbours are counted in', async () => {
+    const batch = { kind: 'ITEM', label: 'Cold Coffee', quantity: 2 };
+    expect(await start({ position: 1, batch })).toEqual([
+      { id: 'o1', status: 'PREPARING', prep: { position: 1, batch: null } },
+    ]);
+    expect(board.retry).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(300));
+    expect(board.retry).toHaveBeenCalledOnce();
+  });
+
+  it('reloads nothing for an order outside the line', async () => {
+    await start(null);
+    act(() => vi.advanceTimersByTime(300));
+    expect(board.retry).not.toHaveBeenCalled();
   });
 });

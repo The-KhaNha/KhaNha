@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Order } from '../../types/api';
 
@@ -64,5 +64,23 @@ describe('StaffOrderCard on a polled board', () => {
       />,
     );
     expect(badgeRenders.count).toBeGreaterThan(first);
+  });
+
+  // A neighbour joining or leaving the batch does not touch this order, so its updatedAt stays.
+  it('re-renders when only its batch changed', () => {
+    const onChange = () => {};
+    const card = (quantity: number) => (
+      <StaffOrderCard
+        order={{
+          ...order(),
+          prep: { position: 0, batch: { kind: 'ITEM', label: 'Cold Coffee', quantity } },
+        }}
+        pending={false}
+        onChangeStatus={onChange}
+      />
+    );
+    const { rerender } = render(card(2));
+    rerender(card(3));
+    expect(screen.getByText('Cook together · Cold Coffee × 3')).toBeInTheDocument();
   });
 });

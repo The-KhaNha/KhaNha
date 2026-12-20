@@ -25,16 +25,12 @@ useOrdersFixture();
 
 const log = pino({ level: 'silent' });
 
-/**
- * A paid order the store then cancelled: what a refund is for. The cancel itself asks for no refund until P5 PR 16, so
- * each test asks for the whole amount itself, and the ledger ends each one holding nothing for the order.
- */
-async function paidOrder() {
+/** A paid order, placed and still live: its id and total. */
+async function placedOrder() {
   const res = await placeOrder(customer1, {
     items: [{ menuItemId: menuItem('Cold Coffee').id, quantity: 2 }],
   });
   expect(res.status).toBe(201);
-  expect((await moveStatus(res.body.order.id, 'CANCELLED')).status).toBe(200);
   const { data } = await supabaseAdmin
     .from('orders')
     .select('id, total_paise')
@@ -42,6 +38,23 @@ async function paidOrder() {
     .single()
     .throwOnError();
   return data;
+}
+
+/**
+ * A paid order the store then cancelled: what a refund is for. cancel_order asked for all of it (STORE_CANCELLED);
+ * returns the order and that refund's id, the job's to carry out.
+ */
+async function paidOrder() {
+  const order = await placedOrder();
+  expect((await moveStatus(order.id, 'CANCELLED')).status).toBe(200);
+  const { data: refund } = await supabaseAdmin
+    .from('refunds')
+    .select('id, amount_paise, reason')
+    .eq('order_id', order.id)
+    .single()
+    .throwOnError();
+  expect(refund).toMatchObject({ amount_paise: order.total_paise, reason: 'STORE_CANCELLED' });
+  return { ...order, refundId: refund.id };
 }
 
 const requestRefund = (orderId: string, amountPaise: number) =>
@@ -110,19 +123,30 @@ afterAll(async () => {
 });
 
 describe('request_refund', () => {
-  it('two requests that together exceed the payment: one is refused, and the ledger balances', async () => {
-    const order = await paidOrder();
+  it('two requests that together exceed the payment: one is refused; the cancel refunds exactly the rest', async () => {
+    const order = await placedOrder();
+    const part = Math.ceil(order.total_paise * 0.6);
     const results = await Promise.all([
-      requestRefund(order.id, order.total_paise),
-      requestRefund(order.id, order.total_paise),
+      requestRefund(order.id, part),
+      requestRefund(order.id, part),
     ]);
     const refused = results.filter((r) => r.error);
     expect(results.filter((r) => !r.error)).toHaveLength(1);
     expect(refused).toHaveLength(1);
     expect(refused[0]?.error).toMatchObject({ code: 'P0001', message: 'REFUND_EXCEEDS_PAYMENT' });
     expect(JSON.parse(refused[0]?.error?.details ?? '{}')).toMatchObject({
-      refundablePaise: 0,
+      refundablePaise: order.total_paise - part,
     });
+    // The store cancels: cancel_order asks for what is left, never more.
+    expect((await moveStatus(order.id, 'CANCELLED')).status).toBe(200);
+    const { data: asked } = await supabaseAdmin
+      .from('refunds')
+      .select('amount_paise')
+      .eq('order_id', order.id)
+      .throwOnError();
+    expect(asked.map((r) => r.amount_paise).sort((x, y) => x - y)).toEqual(
+      [order.total_paise - part, part].sort((x, y) => x - y),
+    );
     const { data } = await supabaseAdmin.rpc('ledger_integrity').throwOnError();
     expect(data).toEqual([]);
   });
@@ -136,6 +160,7 @@ describe('request_refund', () => {
         items: [{ menuItemId: menuItem('Cold Coffee').id, quantity: 1 }],
         idempotencyKey: randomUUID(),
         policyVersion: 0,
+        customerPhone: '9876543210',
       });
     const { error } = await requestRefund(res.body.order.id, 100);
     expect(error).toMatchObject({ code: 'P0001', message: 'PAYMENT_NOT_PAID' });
@@ -151,7 +176,7 @@ describe('request_refund', () => {
 describe('the refund job', () => {
   it('refunds once, however often it runs, and the owner sees it with its reference', async () => {
     const order = await paidOrder();
-    const { data: refundId } = await requestRefund(order.id, order.total_paise).throwOnError();
+    const { refundId } = order;
     const payableBefore = await balance('REFUNDS_PAYABLE');
     await runRefundJob(refundId);
     await runRefundJob(refundId, 2);
@@ -190,7 +215,7 @@ describe('the refund job', () => {
 
   it('the provider refuses twice, then accepts: retried with backoff, one refund at the provider', async () => {
     const order = await paidOrder();
-    const { data: refundId } = await requestRefund(order.id, order.total_paise).throwOnError();
+    const { refundId } = order;
     const gateway = gatewayFor('fake');
     const real = gateway.refund.bind(gateway);
     const refund = vi
@@ -219,7 +244,7 @@ describe('the refund job', () => {
 
   it('the last attempt gives up: MANUAL_REVIEW, and the money is still owed in REFUNDS_PAYABLE', async () => {
     const order = await paidOrder();
-    const { data: refundId } = await requestRefund(order.id, order.total_paise).throwOnError();
+    const { refundId } = order;
     const payable = await balance('REFUNDS_PAYABLE');
     vi.spyOn(gatewayFor('fake'), 'refund').mockRejectedValue(
       new IntegrationError('fake', 'refund', true, { cause: new Error('timeout') }),

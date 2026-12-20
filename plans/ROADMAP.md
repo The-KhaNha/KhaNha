@@ -189,6 +189,7 @@ Every roadmap item, and the steps that deliver it.
 | R42    | Sign-up easy to find: a "Create an account" button beside "Sign in", and a failed sign-in offers sign-up                                                                           | [P7-B.6](#p7-b6-sign-up-that-is-easy-to-find)                                                                                                                                                                                                                                                                                                |
 | R43    | Order policies: cancellation, refunds, no-shows, food that cannot be made, complaints and the grievance officer, researched and decided                                            | [P7-B.7](#p7-b7-order-policies-cancellation-refunds-no-shows-and-complaints)                                                                                                                                                                                                                                                                 |
 | R44    | Orders placed less than a store-set number of minutes apart (default 5) are prepared same item first, then same category, then FIFO                                                | [P7-B.8](#p7-b8-prep-order-group-orders-that-arrive-close-together)                                                                                                                                                                                                                                                                          |
+| R45    | Email and phone verification, forgot password, changing email and phone with verification, sign in with Google                                                                     | [P15](#p15--account-verification-recovery-and-google-sign-in)                                                                                                                                                                                                                                                                                |
 
 ## Phases and milestones
 
@@ -211,6 +212,7 @@ flowchart LR
   P8 --> P9
   P8 --> P14["P14 Hindi and i18n"]
   P14 --> P9
+  P15["P15 Verification and recovery"] --> P9
   P9 --> P10["P10 Scale after the pilot"]
   P6 --> P11["P11 QR ordering and dine-in"]
   P7 --> P12["P12 Discovery and My restaurants"]
@@ -247,9 +249,10 @@ carries the done mark and what it left for a later phase.
 | P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
 | P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)               |
 | P7    | The onboarding slice of P7.4 and admin MFA are built (#184); the rest is planned and starts after P5's PR 21 | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
-| P7-B  | Planned 15 December 2026, not started; built before the rest of P7, beside P5 and not after it               | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
+| P7-B  | PRs 01–08 merged; the rest grouped into six PRs (G1–G6) on 18 December 2026; G5–G6 wait for P5               | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
 | P8    | Every PR merged; five closing checks are open (the way back, an alarm, the proxy hops, the CSP, the bill)    | [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md)                   |
 | P14   | The staff section is in Hindi (#260, ADR-012); the customer app is not started                               | none yet                                                       |
+| P15   | Planned 18 December 2026, not started; before P9, its phone PRs after P7-B PR 19                             | [P15_ACCOUNT_VERIFICATION.md](P15_ACCOUNT_VERIFICATION.md)     |
 | P9–13 | Not started                                                                                                  | none yet                                                       |
 
 ## Design principles
@@ -3762,19 +3765,19 @@ R37: an item can be saved with no category, for a café whose menu is one short 
 - **Today.** `menu_items.category text not null` (the init migration) is required by `createMenuItemSchema`
   (`server/src/schemas/menuItem.schema.ts`), copied into the order snapshot `order_items.category` (also `not null`),
   and grouped by `groupByCategory` in `server/src/services/menu.service.ts`.
-- **Migration.** Drop `not null` on `menu_items.category` and `order_items.category`, and check that a category, when
-  present, is not blank, so an empty string and null never become two different "no category" values.
-- **API.** `category` becomes optional on create, and `null` clears it on update. The deployed client reads
-  `MenuItem.category` as a string, so the DTO keeps it one: uncategorised items go out with `category: ""` in a single
-  group placed last, and an additive `uncategorised: true` on that group lets new clients label it. The bulk "Sold out:
-  all juices" switch takes named categories only. Bump `CACHE_PREFIX`, because the persisted menu's shape changes.
-- **UI.** The item editor in `/manage` marks Category optional. The menu shows uncategorised items last, under a
-  heading such as "More items" (copy to confirm). When no item has a category, `CategoryChips` is hidden and the menu is
-  one list. The stock list, the item sheet and reorder all handle a missing category.
-- **Tests.** Create, edit and clear a category; an order of an uncategorised item keeps a null snapshot; a menu with no
-  categories at all; the DTO parity check.
-- **Done when** an item saved with no category appears last on the menu and can be ordered, and an older client still
-  renders the menu.
+- **Decision (the user, 15 December 2026).** An item saved without a category goes in a real category, "Others",
+  rather than having none. "Others" is an ordinary category: its own chip, placed by its first item like any other,
+  renamable, and reachable by "Sold out: all of a category". This replaced the first build (PR 01, #290), which stored
+  null and listed such items last under "More items".
+- **Migration.** Every null becomes `'Others'`; `menu_items.category` and `order_items.category` are `not null`, and
+  `menu_items.category` defaults to `'Others'`. The blank checks stay, so a blank string is never a category.
+- **API.** `category` is optional on create; absent or `null` files the item under `OTHERS_CATEGORY` (`"Others"`,
+  `menuItem.schema.ts`), and `null` on an edit moves it there. A blank string is 400. The DTO is unchanged.
+- **UI.** The item editor in `/manage` marks Category optional ("leave it blank for Others") and sends `null` when it is
+  empty. The menu needs nothing new: "Others" is a category like the rest.
+- **Tests.** Create with no category and with `null`, edit to `null`, a blank string refused; the column's default
+  equals `OTHERS_CATEGORY`; the editor sends `null`; one e2e case at 360px.
+- **Done when** an item saved with no category appears under "Others" on the menu and can be ordered.
 
 #### P7-B.2 Required phone number
 
@@ -4180,7 +4183,7 @@ the complaints, the grievance officer, the abuse limits and the policy page.
 | Payment debited, no order created                                    | reconciliation refunds it automatically (P5.10)                                                                                                                                                                           | 100%                                               |
 
 - **When self-cancel ends** is the only thing a store's policy chooses (P5.8): **Flexible**, until the order is
-  PREPARING; **Standard** (the default), until the store accepts or 2 minutes after paying, whichever is later;
+  PREPARING; **Standard** (the default), until the store accepts or 1 minute after paying (an admin sets it), whichever is later, and never once preparing starts;
   **Strict**, until the store accepts. Every allowed customer cancellation refunds 100%:
   `max_cancellation_fee_percent`
   becomes 0 (a one-row migration in P7-B.7's first PR), so the fee path built in P5 PR 04 takes nothing. Raising it later needs the
@@ -4206,22 +4209,7 @@ the complaints, the grievance officer, the abuse limits and the policy page.
 
 **Complaints and the grievance officer**
 
-```sql
-create table public.complaints (
-  id uuid primary key default gen_random_uuid(),
-  order_id uuid references public.orders (id) on delete set null,   -- null for a complaint about no single order
-  user_id uuid not null references public.profiles (id),
-  store_id uuid references public.stores (id),
-  kind text not null check (kind in ('WRONG_ITEM', 'MISSING_ITEM', 'QUALITY', 'LATE', 'REFUND', 'OTHER')),
-  body text not null check (char_length(body) between 1 and 1000),
-  photo_url text,                                                   -- the media pipeline (P3.3)
-  status text not null default 'OPEN' check (status in ('OPEN', 'ACKNOWLEDGED', 'RESOLVED', 'ESCALATED')),
-  resolution text,
-  created_at timestamptz not null default now(),
-  acknowledged_at timestamptz,
-  resolved_at timestamptz
-);
-```
+The table and its functions are in [SCHEMA.md](../docs/SCHEMA.md#complaints).
 
 - **Customers** report from the order page ("Report a problem"), or from WhatsApp (P7-B.3). An order complaint is
   accepted until `complaint_window_hours` after collection; anything else, and anything later, goes to the grievance
@@ -5351,6 +5339,18 @@ Each pass:
 
 **Done when** every machine found has been removed, merged, converted and tested, or left as it is with the reason
 written down.
+
+## P15 — Account verification, recovery and Google sign-in
+
+> **Added on 18 December 2026.** It runs before P9 (the pilot needs real people to recover their accounts); its
+> phone PRs wait for P7-B's WhatsApp port. Plan: [P15_ACCOUNT_VERIFICATION.md](P15_ACCOUNT_VERIFICATION.md).
+
+**Goal:** a person proves their email and phone, recovers a forgotten password, changes their email or phone from the
+profile with a fresh proof, and may sign in with Google. Email goes out through Amazon SES as Supabase Auth's
+mailer; the phone code goes out on WhatsApp. An unverified email or phone may browse and sign in, not order (two
+flags). **Size:** L.
+
+**Done when** each P15 PR's "Done when" holds on staging, and both flags are on there.
 
 ## Testing strategy
 

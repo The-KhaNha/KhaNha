@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ORDER_STATUSES } from '../types/enums';
-import { optionalField, phoneField, typedText } from './common';
+import { optionalField, phoneField, requiredPhoneField, typedText } from './common';
 import { LIMITS } from './limits';
 import { QR_PAYLOAD_PATTERN } from '../utils/pickupCode';
 import { STORE_SETTING_BOUNDS } from './storeSettings.schema';
@@ -118,21 +118,26 @@ const mergeLines = <T extends { items: OrderItemInput[] }>({
   items: mergeDuplicateItems(items),
 });
 
-export const cartSchema = orderFields.transform(mergeLines);
+/** POST /api/checkout/quote: prices a cart, so the pickup details may still be missing. */
+export const quoteSchema = orderFields.transform(mergeLines);
 
-export type CartInput = z.infer<typeof cartSchema>;
+export type QuoteInput = z.infer<typeof quoteSchema>;
+
 
 /**
  * POST /api/checkout (P5.3): an order's fields, with the idempotency key required (a checkout is retried, and a retry
- * must find its own payment) and the cancellation policy version the customer was shown and agreed to.
+ * must find its own payment) and the cancellation policy version the customer was shown and agreed to. The summary they
+ * read is optional: a site setting can change a policy's terms without a new version, and only the text shows that.
  */
 export const createCheckoutSchema = orderFields
   .extend({
+    customerPhone: requiredPhoneField,
     idempotencyKey: z.string('idempotencyKey is required.').uuid('idempotencyKey must be a UUID.'),
     policyVersion: z
       .number('policyVersion is required.')
       .int('policyVersion must be a whole number.')
       .min(0, 'policyVersion must not be negative.'),
+    policySummary: z.string('policySummary must be text.').max(1000).optional(),
   })
   .transform(mergeLines);
 

@@ -15,9 +15,12 @@ const MATRIX = {
   // team: an admin who could invite would make itself STAFF or MANAGER anywhere (/break, P3 close).
   'store.pause': ['STAFF', 'MANAGER', 'OWNER', 'ADMIN'],
   'hours.edit': ['MANAGER', 'OWNER'],
+  'preorders.manage': ['MANAGER', 'OWNER'],
   'settings.edit': ['MANAGER', 'OWNER'],
   // What a customer gets back on cancelling (P5.8): a manager's call like the menu's prices.
   'policy.edit': ['MANAGER', 'OWNER'],
+  // A customer's complaint about a collected order (P7-B.7). An admin answers the escalated ones through /api/admin.
+  'complaints.decide': ['MANAGER', 'OWNER'],
   'menu.edit': ['MANAGER', 'OWNER'],
   'store.profile': ['MANAGER', 'OWNER'],
   // Making a store public (P3.1, D6) is the brand's call: its owner, not a manager or an operator.

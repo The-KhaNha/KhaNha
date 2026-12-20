@@ -29,6 +29,8 @@ export const MANAGE_TABS = [
   { path: 'hours', label: tr('Hours') },
   { path: 'settings', label: tr('Settings') },
   { path: 'team', label: tr('Team') },
+  { path: 'complaints', label: tr('Complaints') },
+  { path: 'pre-orders', label: tr('Pre-orders') },
 ] as const;
 
 /**

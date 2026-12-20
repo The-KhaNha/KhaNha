@@ -75,7 +75,7 @@ Read from `dev` on 15 December 2026 (`ab2aff9`), and from the P5 plan for what i
 
 | Area             | Today                                                                                                                                                                                                                | P7-B                                                                                                                                       |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Menu category    | `menu_items.category` and `order_items.category` are `not null`; `createMenuItemSchema` requires it; `groupByCategory` (`menu.service.ts`) builds the menu; 17 client files read it                                  | Optional; uncategorised items last, in one group                                                                                           |
+| Menu category    | `menu_items.category` and `order_items.category` are `not null`; `createMenuItemSchema` requires it; `groupByCategory` (`menu.service.ts`) builds the menu; 17 client files read it                                  | Optional; a blank one is the category "Others"                                                                                             |
 | Phone            | `phoneField` (`schemas/common.ts`) is optional in `registerSchema`, the order's `customerPhone` and a store's `contactPhone`. The profile shows the number and has no edit route. Checkout already has a phone field | Required to sign up and to order; `PATCH /api/me` changes it                                                                               |
 | Sign-up          | `Login.tsx` offers it as `AuthCard`'s footer link; `Register.tsx` keeps name, email and phone in a session draft (`lib/sessionDraft.ts`); both keep `?next=`                                                         | A button of equal weight, and a way on from a failed sign-in                                                                               |
 | Placing an order | `create_checkout` holds stock and makes the order `PENDING_PAYMENT`; `place_order` wraps it. P5's PR 08 adds `confirm_payment` (the promise, the token, acceptance) and its PR 09 deletes `place_order`              | `create_checkout` and `confirm_payment` learn order windows, once (PR 11)                                                                  |
@@ -96,6 +96,24 @@ Read from `dev` on 15 December 2026 (`ab2aff9`), and from the P5 plan for what i
 
 ## Build order
 
+> **Grouped on 18 December 2026** (the user: the rest of P7-B in a few PRs, within the size limit of 70 files or
+> 5000 lines). PRs 01–08 are merged (03b aside). The rest ship as **six pull requests**, each carrying the parts the
+> table below names; every part keeps its own section, tick and "Done when", and the table after this one is now the
+> order of the parts. Branches `feat/p7b-g<N>-<slug>`, titles `P7-B PR G<N> — <title>`. One session builds them, one
+> at a time.
+>
+> | PR  | Parts                                                 | Waits for                                | Merge | Size (lines) |
+> | --- | ----------------------------------------------------- | ---------------------------------------- | ----- | ------------ |
+> | G1  | Pre-orders, the café's side: 09, 10                   | –                                        | agent | ~1650        |
+> | G2  | The store banner and announcements: 15, 16, 17, 18    | G1 (16 reads 09's runs)                  | agent | ~2750        |
+> | G3  | WhatsApp core: 19, 20, 21                             | Meta's approval to go live, not to merge | user  | ~2300        |
+> | G4  | WhatsApp in the chat: 22, 23, 24, 25                  | G3                                       | agent | ~3000        |
+> | G5  | Pre-orders, the customer's side: 11, 12, 13, 14       | G1, P5 PRs 09 and 12                     | user  | ~3250        |
+> | G6  | Cancelling a pre-order, and the cart handoff: 14b, 26 | G4, G5, P5 PRs 12 and 16                 | user  | ~1600        |
+>
+> 03b rides with the first group that opens after staging counts no profile without a phone (its own precondition).
+> G1–G4 need nothing from P5 and go first; G5 and G6 wait for P5's paid path, which is paused.
+
 "Built by" and "Merge" follow [How the team works P7-B](#how-the-team-works-p7-b). Sizes are files / lines, tests
 included.
 
@@ -108,6 +126,7 @@ included.
 | 04  | Prep order: alike dishes together                                              | P7-B.8     | –                | main        | agent | 16 / 800  |
 | 04b | Admin: feature switches                                                        | P1.7, P7.4 | –                | main        | agent | 10 / 400  |
 | 05  | No cancellation fees                                                           | P7-B.7     | –                | main        | user  | 8 / 350   |
+| 05b | The customer cancels their own order                                           | P7-B.7     | 05               | main        | user  | 24 / 750  |
 | 06  | The policies page and the grievance officer                                    | P7-B.7     | –                | main        | agent | 16 / 600  |
 | 07  | Complaints: the rows, the report, the decision, the escalation                 | P7-B.7     | –                | main        | agent | 18 / 950  |
 | 07b | Private media, and a photo on a complaint                                      | P7-B.7     | 07               | main        | user  | 18 / 800  |
@@ -282,89 +301,34 @@ verdict is named where the plan already knows it.
 
 ### PR 01 — Optional menu category (P7-B.1)
 
-- [ ] Merged
+- [x] Merged ([#290](https://github.com/The-KhaNha/KhaNha/pull/290), 15 December 2026)
+- [x] PR 01b merged: "Others" instead of none ([#291](https://github.com/The-KhaNha/KhaNha/pull/291), 15 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (two constraints, no table); reuse-scout, expected REUSE.
-
-- Migration `<ts>_optional_category.sql`: drop `not null` on `menu_items.category` and `order_items.category`;
-  check `category is null or btrim(category) <> ''` on both, so blank and null are never two kinds of "none".
-  Every SQL function that compares a category is read and, where it uses `=`, moved to `is not distinct from`
-  (`reorder_menu`, `push_template_items`, the bulk availability switch); `create_checkout` copies the snapshot
-  as it is.
-- Server: `category` optional on create and `null` on update clears it (`menuItem.schema.ts`); the bulk "sold
-  out: all juices" switch still takes a named category only. `groupByCategory` puts uncategorised items in one
-  last group, `{ name: '', uncategorised: true }`; `MenuItemDto.category` and the order line's stay strings (`''`),
-  because the deployed client reads them as one (`utils/serializers.ts`, both `types/api.ts`, `check:dto-parity`).
-- Client: `ItemEditor` marks Category optional; `Menu.tsx` heads the last group "More items" (D19) and hides
-  `CategoryChips` when no item has a category; `StockList`, `ItemDetailSheet`, `useReorder`, `pushRules.ts` and
-  `menuRules.ts` handle the empty string; `CACHE_PREFIX` goes to `v6` (the persisted menu's shape changed). New
-  staff texts in `hi.ts`.
-
-Tests: `menu-items.test.ts` (create without, edit, clear, a blank string is refused); an order of an uncategorised
-item keeps a null snapshot (`order-snapshots.test.ts`); a menu with no categories at all; reorder and template push
-with a null category; the DTO parity check; client units for the editor, the menu and the stock list; one e2e case
-in `manage.spec.ts`.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/COMPONENTS.md`. Intent: `--server minor --client minor`.
-
-**Done when** an item saved with no category appears last on the menu and can be ordered at 360px, and the
-previous client build, pointed at this API, still renders the menu.
+PR 01 made `category` nullable and listed such items last under "More items". The same day the user decided an item
+saved without a category goes in a real category, "Others" (D19), so **PR 01b** (`20261215110244_others_category.sql`)
+turns every null into `'Others'`, makes both columns `not null` again with `'Others'` as the default
+(`OTHERS_CATEGORY`, `menuItem.schema.ts`, with a test that the two agree), and drops the "More items" group and the
+DTO's `uncategorised` flag, which never reached production. What stays from PR 01: `category` optional on create,
+`null` on an edit (now "move to Others"), the editor's optional field, the blank checks, and the blank-safe labels; `CACHE_PREFIX` goes to `v7`, as the menu shape changed back.
+See [ROADMAP P7-B.1](ROADMAP.md#p7-b1-optional-menu-category), `docs/API.md` and `docs/SCHEMA.md`.
 
 ### PR 02 — Sign-up that is easy to find (P7-B.6)
 
-- [ ] Merged
+- [x] Merged ([#293](https://github.com/The-KhaNha/KhaNha/pull/293), 15 December 2026)
 
-`/before-write`: reuse-scout, expected EXTEND (`AuthCard` gains a secondary action; no new component).
-
-- `AuthCard`: an optional `secondary` action drawn as a full-width secondary `ButtonLink` under the submit, at
-  the same height (≥ 44px). `Login.tsx` uses it for "Create an account" and drops the footer link; `Register.tsx`
-  uses it for "Already have an account? Sign in".
-- Opened with `?next=/checkout`, the login heading is "Sign in or create an account to place your order".
-- After "Wrong email or password.", a button "New here? Create an account" writes the typed email into the
-  register session draft (`lib/sessionDraft.ts`, which `Register.tsx` already reads) and opens `/register` with
-  `?next=` kept. The email never goes into the URL, and the server is never asked whether it exists.
-
-Tests: units for both pages (the button, the heading, the draft, `?next=` kept); an e2e case in `forms.spec.ts`:
-an unknown email, the button, the email filled in, sign up, back on checkout with the cart whole, at 360px and
-1280px.
-
-Docs: `docs/COMPONENTS.md`. Intent: `--client minor`.
-
-**Done when** that e2e case passes and the login page answers a wrong password and an unknown email with the same
-words and the same button.
+The sign-in and sign-up pages offer each other as a full-width button (`AuthCard`'s `secondary`), and a wrong sign-in
+carries the typed email into the sign-up draft, never into the URL. See `docs/COMPONENTS.md` (`AuthCard`) and the e2e
+case in `forms.spec.ts`.
 
 ### PR 03 — Required phone number (P7-B.2)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#295](https://github.com/The-KhaNha/KhaNha/pull/295), 16 December 2026)
 
-`/before-write`: reuse-scout, expected EXTEND (`phoneField` gains a required twin); schema-guard, expected REUSE.
-Skill: `/new-endpoint` for the one route.
-
-- Server: `requiredPhoneField` beside `phoneField` (`schemas/common.ts`), used by `registerSchema.phone` and by
-  `customerPhone` where an order is created (`createCheckoutSchema` and, while it lives, `createOrderSchema` on
-  `POST /api/orders`). `POST /api/checkout/quote` validates the same `orderFields` today and only prices a cart,
-  so the requirement sits on the two creating schemas, not on the shared fields. A store's `contactPhone` stays
-  optional. When the order is created and the profile has no number, the service saves this one to the profile
-  (never over an existing one), in the same request, audited.
-- `PATCH /api/me` (`requireAuth`, `writeLimiter`): `{ phone }`, required, so it changes a number and cannot clear
-  one. It writes `profiles` with the `x-actor` and `x-request-id` headers (CLAUDE.md §10).
-- Client: Register and Checkout mark Phone required (`validatePhone` gains the required case; the session and
-  checkout drafts are untouched); Profile gets "Change" beside the number, in a `Sheet`.
-- A staff or owner invite (`Join.tsx`) sends a new person to the same `/register`, so they are asked too
-  (decision 22). `server/scripts/seed.ts` gives every seeded account a number.
-- Accounts made before this PR: production has none. A staging account with no number is asked for it by
-  checkout's phone field at its next order, which is all the handling they get (the user, 15 December 2026).
-
-Tests: sign-up without a phone is 400 on `phone`; checkout without one is 400 `VALIDATION_ERROR` with
-`details.field = 'customerPhone'`, and a quote without one still answers; the first order saves the number and
-the second does not overwrite it; `PATCH /api/me` with a blank phone is 400, with another account's token changes
-only its own row; no phone in any log line (`logging.safe.test.ts`); the previous client build shows the server's
-sentence on its phone field. The lifecycle walk (CLAUDE.md §14) for an account that had no number.
-
-Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/COMPONENTS.md`. Intent: `--server minor --client minor`.
-
-**Done when** sign-up without a phone fails, a staging account with no number types it once at checkout and then
-orders normally, and the deployed client is not locked out.
+A phone number is required to sign up and to place an order, not to price a cart. `PATCH /api/me` changes it from a
+sheet on the profile, and a profile with none takes the number its next order is placed with, never over an existing
+one. Production had no accounts; a staging account without a number is asked at checkout. A phone change writes no audit
+row, so no number lands in an append-only table. See `docs/API.md` (`PATCH /me`), `docs/LOGGING.md` and
+`docs/COMPONENTS.md` (`PhoneSheet`).
 
 ### PR 03b — `profiles.phone` is `not null` (P7-B.2)
 
@@ -390,211 +354,69 @@ green.
 
 ### PR 04 — Prep order: alike dishes together (P7-B.8)
 
-- [ ] Merged
+- [x] Merged ([#300](https://github.com/The-KhaNha/KhaNha/pull/300), 16 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (`stores.prep_group_minutes`); reuse-scout, expected EXTEND
-(`queueOrder`, `StaffOrderCard`).
-
-- Migration `<ts>_prep_group_minutes.sql`: the column (default 5, check 0–30), copied by
-  `create_store_from_template`, audited with the other store settings.
-- `server/src/domain/prepOrder.ts`: the roadmap's rule as a pure function over `PLACED` orders (id, `created_at`,
-  each line's `menu_item_id`, category and quantity) and the gap. It returns each order's place and, for a run of
-  neighbours sharing a dish or a category, the batch: `{ kind: 'ITEM' | 'CATEGORY', label, quantity }`.
-- `listStoreOrders` runs it per store and the staff order DTO gains `prep: { position, batch } | null` (null for
-  any other status, and for an order of an open pre-order run once PR 11 exists). The setting joins
-  `storeSettings.service.ts`, its schema and the Manage settings form.
-- Client: `queueOrder` sorts the New lane by `prep.position` when both orders have one, else by `createdAt` as
-  today; `StaffOrderCard` shows "Cook together · Fried rice × 2" on a batch's cards, lighter for a category batch.
-  Staff still move each order on its own.
-
-Tests: `prepOrder.safe.test.ts` with `fast-check` (the output is a permutation; at 0, or with every gap at least
-the setting, it is exactly FIFO; no order is placed behind one that arrived more than the gap after it), and
-example cases on generated items: same item beats same category beats FIFO, ties go to the older order, an item
-with no category matches on items only. `staffBoardRules.test.ts`; `storeSettingsRules.test.ts`; store isolation
-on the list.
-
-Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/CONFIGURATION.md`, `docs/COMPONENTS.md`.
-Intent: `--server minor --client minor`.
-
-**Done when** three orders placed within the gap (A, B, A) show as A, A, B with "A × 2"; the same three placed
-further apart stay FIFO; and a store with the setting at 0 sees no change.
+Orders placed within a store's `prep_group_minutes` (default 5, 0 = off) are lined up same dish, then same category, then
+oldest; the board follows that line and marks each batch "Cook together". "Others" counts as no category. PR 11 leaves
+an order of an open pre-order run out of the line (`prep: null`). See `docs/API.md` ("The prep order"),
+`docs/CONFIGURATION.md` and `docs/COMPONENTS.md`.
 
 ### PR 04b — Admin: feature switches (P1.7, P7.4)
 
-- [ ] Merged
+- [x] Merged ([#301](https://github.com/The-KhaNha/KhaNha/pull/301), 16 December 2026)
 
-`/before-write`: reuse-scout, expected EXTEND (`flags.service.ts`, `Switch`, `ConfirmSheet`); schema-guard,
-expected REUSE (`feature_flags` already holds everything). The switch itself exists: `PATCH /api/admin/flags/:key`
-is audited and behind `aal2`. What is missing is a way to see the flags and a screen to flip one (the user, 15
-December 2026); P7's PR 18 planned both for its console, and they are brought forward.
-
-- Server: `GET /api/admin/flags` (`requireAdmin`): every flag's key, description, state, whether the client sees
-  it, its rules, and who changed it last and when. Never cached.
-- Client: a "Feature switches" section on `Admin.tsx` (`features/admin/`): one row per flag with its description
-  in plain words and a `Switch`; turning one **off** asks first through a `ConfirmSheet` that says what stops
-  ("Customers can no longer pre-order. Orders already placed are kept."); the row shows who flipped it last. A
-  flag limited to some cafés says so and is still switched as a whole.
-- Each flag's migration writes a description a person can act on; this PR rewrites the existing three (P5's).
-
-Tests: the list for an admin, and 403 or 404 as the other admin routes answer for anyone else and without `aal2`;
-a flip leaves its audit row naming the admin; the section's units (the list, off asks first, on does not, the
-error and retry states); `e2e/onboarding.spec.ts` or its neighbour flips one. Visual gate.
-
-Docs: `docs/API.md`, `docs/COMPONENTS.md`, `docs/CONFIGURATION.md` (how a flag is switched). Intent:
-`--server minor --client minor`.
-
-**Done when** an admin switches a flag off on a 360px phone and the public config stops carrying it, with the
-audit row to show for it.
+`/admin` has a "Feature switches" section over `GET /api/admin/flags`: each flag in plain words, who changed it last, and
+a switch that asks before turning one off. A new flag's migration writes its description as "… When off, …", which the
+confirm sheet shows. See `docs/API.md` ("GET /admin/flags"), `docs/COMPONENTS.md` and `docs/CONFIGURATION.md`.
 
 ### PR 05 — No cancellation fees (P7-B.7)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#302](https://github.com/The-KhaNha/KhaNha/pull/302), 17 December 2026)
 
-`/before-write`: schema-guard, expected REUSE (one setting's value). It decides what a customer gets back, so it
-is a money PR.
+Every cancellation refunds everything or is refused: the maximum fee is 0, and the Standard policy is free for
+`standard_cancel_minutes` (1 by default, an admin's site setting), then not offered; preparing ends it early. See
+`docs/PAYMENTS.md` "Cancellation policies" and `docs/CONFIGURATION.md`.
 
-- Migration `<ts>_no_cancellation_fee.sql`: `max_cancellation_fee_percent` becomes 0, as the column default too;
-  each store whose active policy is STANDARD gets a new version with the new rules, through
-  `set_cancellation_policy`, so the change is versioned, audited and announced. An order already placed keeps the
-  snapshot it was placed under.
-- `domain/cancellation.ts`: STANDARD becomes "free until the store accepts, or for 2 minutes after paying,
-  whichever is later; then not offered" (today its second rule is a 50% refund). FLEXIBLE and STRICT already
-  refund all or refuse. A CUSTOM rule that refunds less than 100% fails `validateRules` while the maximum fee is 0.
-- The admin settings form keeps the field and says why it is 0 (rule 4(8); a lawyer's yes comes first).
+### PR 05b — The customer cancels their own order (P7-B.7)
 
-Tests: a property test over every template and every valid CUSTOM policy: `evaluateCancellation` for a customer
-either refuses or refunds 100%; `cancellation-policy.test.ts` for the migration (a STANDARD store gets one new
-version, a FLEXIBLE one none; an old order's snapshot is unchanged).
+- [x] Merged ([#303](https://github.com/The-KhaNha/KhaNha/pull/303), 17 December 2026)
 
-Docs: `docs/PAYMENTS.md`, `docs/CONFIGURATION.md`; the P5 plan's PR 16 and 17 gain a line (the fee's ledger
-posting stays, dormant; the editor hides the refund percentage while the maximum fee is 0). Intent:
-`--server minor`.
-
-**Done when** the setting is 0 and the property test finds no customer cancellation that refunds less than 100%.
+**Cancel order** on the order page and `POST /orders/:id/cancel`, the customer only, judged by the policy the order was
+placed under; the minutes count from placing, and preparing ends them. An order with an online payment is refused: its
+refund is P5 PR 16. See `docs/API.md` and `docs/PAYMENTS.md` "Cancellation policies".
 
 ### PR 06 — The policies page and the grievance officer (P7-B.7)
 
-- [ ] Merged
+- [x] Merged ([#304](https://github.com/The-KhaNha/KhaNha/pull/304), 17 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (`site_settings`); reuse-scout, expected NO MATCH for the page.
-
-- Migration `<ts>_policy_page_settings.sql`: the seven text settings, each bounded, empty by default.
-- Server: the admin settings schema and form; `GET /api/config` gains an additive `legal` block (the officer, the
-  seller's legal name and address, the support contact), public and cached as the config already is, invalidated
-  by the settings write.
-- Client: a lazy public route `/policies` (`pages/Policies.tsx`): cancellation, refunds, no-shows, complaints and
-  the grievance officer, the roadmap's table in plain words, with the numbers read from the config and never
-  typed into the copy. Linked from Profile, under the sign-up form ("By creating an account you agree to …", a
-  sentence, never a ticked box) and from the store list's foot.
-
-Tests: the config's parity and its invalidation (the test fails without it); the page at 360px and at 200% text;
-an empty officer renders no empty labels; `e2e/hosts.spec.ts` still finds no new runtime host.
-
-Docs: `docs/API.md`, `docs/CONFIGURATION.md`, `docs/FRONTEND_STRUCTURE.md`, `docs/COMPONENTS.md`.
-Intent: `--server minor --client minor`.
-
-**Done when** the page shows the rules and the officer an admin just typed in, on a throttled 360px phone, signed
-out.
+`/policies` is public: cancellation, refunds, no-shows, complaints, the grievance officer and the seller, with the numbers
+and the names read from `legal` in `GET /api/config` (seven site settings, empty until an admin types them in). **The user
+fills them in on `/admin` right after the release that carries this deploys.** See `docs/API.md` and
+`docs/CONFIGURATION.md`.
 
 ### PR 07 — Complaints: the rows, the report, the decision, the escalation (P7-B.7)
 
-- [ ] Merged
+- [x] Merged ([#305](https://github.com/The-KhaNha/KhaNha/pull/305), 17 December 2026)
 
-`/before-write`: schema-guard, expected NEW TABLE (`complaints`). Skills: `/db-migration`, `/new-endpoint`,
-`agent-skills:security-and-hardening` (free text from a customer, read by staff).
-
-- Migration `<ts>_complaints.sql`: the table as the roadmap draws it, without `photo_url` (PR 07b adds the
-  photo), plus `decided_by` and `escalated_at`; RLS on with no policy, grants to `service_role`, the audit
-  trigger. Functions, each setting `app.actor` and `app.request_id` and emitting its event:
-  - `open_complaint(…)`: an order complaint needs the caller's own `COLLECTED` order inside
-    `complaint_window_hours` of `pickup_verified_at`; anything else, or later, is a complaint to the grievance
-    officer (no store decides it). `acknowledged_at` is set in the same statement, so the 48-hour duty is met by
-    construction. A customer past `complaint_review_limit` upheld complaints in 30 days opens straight to admin
-    review. Emits `complaint.opened`.
-  - `decide_complaint(…)`: `PUT_RIGHT` or `DECLINED` with a reason, by the store's MANAGER or OWNER (the user,
-    15 December 2026); `REFUND_ASKED` escalates.
-  - `resolve_complaint(…)`: the admin's.
-  - `escalate_complaints(p_now, p_limit)` in `run_order_deadlines()`: an order complaint open 48 hours goes to
-    `ESCALATED`; one open 25 days emits `complaint.overdue`.
-- Server: `POST /api/orders/:id/complaints` and `POST /api/me/complaints` (`requireAuth`, a new
-  `complaintLimiter`), `GET /api/me/complaints`; `GET /api/stores/:storeId/complaints` and
-  `POST …/complaints/:id/decide` (`complaints.decide`); `GET /api/admin/complaints` and
-  `POST /api/admin/complaints/:id/resolve`. Codes `COMPLAINT_WINDOW_CLOSED` and `COMPLAINT_EXISTS` (409).
-- Notifications (`domain/notifications.ts`): acknowledged and decided to the customer, new and escalated to the
-  store's managers, overdue to admins.
-
-Tests: `complaints.test.ts` on an injected clock: acknowledged at once; decided by the store, or escalated at 48
-hours; overdue at 25 days; the window's edge; the review limit; a STAFF member and another store's manager cannot
-decide (`testStoreIsolation`); another customer's order is 404; one event per change and none on a repeat; the
-rate limit; the text never logged.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PERMISSIONS.md`, `docs/JOBS.md`, `docs/CONFIGURATION.md`.
-Intent: `--server minor`.
-
-**Done when** the walk in `.claude/rules/backend.md` §14 for the new routes leaves one `domain_events` row per
-change, and a complaint nobody touches is escalated and then flagged on the fake clock.
+A customer reports a collected order to its store, or writes to the grievance officer; the store answers within 48 hours or
+an admin does. A customer past the review limit goes straight to an admin, and the store never learns of it. API only: the
+screens are PR 08. See `docs/API.md` "Complaints", `docs/SCHEMA.md` and `docs/JOBS.md`.
 
 ### PR 07b — Private media, and a photo on a complaint (P7-B.7)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#306](https://github.com/The-KhaNha/KhaNha/pull/306), 18 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (`media_uploads`, `complaints`); reuse-scout, expected EXTEND (the
-media port, `media.service.ts`, the image pipeline). Skills: `agent-skills:security-and-hardening`. It takes a
-file from a customer and changes the bucket's policy in Terraform, so the main agent builds it, the user merges
-it, and the user's `infra.yml` run applies it. A `claude-security` scan of its diff.
-
-Today every stored photo is public: CloudFront may read the whole bucket under `/media/*`, uploads belong to a
-store and only a manager makes one. A complaint's photo is a customer's, and only the people who may read the
-complaint may see it.
-
-- Migration `<ts>_private_media.sql`: `media_uploads.visibility` (`PUBLIC` by default, or `PRIVATE`);
-  `complaints.photo_upload_id`; `attach_complaint_photo(…)`, which takes the caller's own `UPLOADED` private
-  upload, once, while the complaint is open.
-- Storage: private keys live under `private/` (`MEDIA_KEY` gains the prefix; the API still makes every key).
-  `publicPath()` refuses a private key, and the local store's static route does not serve the prefix.
-- Terraform (`modules/cdn`): the bucket policy lets CloudFront read `stores/*` instead of `/*`, and the edge
-  function answers 404 for `/media/private/`. The host's role already reads and writes the whole bucket.
-- The image pipeline turns a private original into one resized WebP with its metadata removed (a phone's photo
-  carries where it was taken), stored private too.
-- Server: `POST /api/orders/:id/complaints/photo-uploads` and its `complete` (`requireAuth`, the order's owner,
-  `uploadLimiter`, the existing type and size bounds); `GET /api/complaints/:id/photo` streams the bytes
-  (`private, no-store`) to the complainant, to a holder of `complaints.decide` at the complaint's store, and to an
-  admin. Anyone else gets 404. The media sweep removes a private upload never attached, and a photo 90 days after
-  its complaint closes.
-
-Tests: a private key is refused by `publicPath()` and by the local static route; the photo route for the
-complainant, the store's manager, a STAFF member (404), another store's manager (404), another customer (404),
-signed out (401); an upload attached twice, or to someone else's complaint, is refused; the stored variant has no
-EXIF block; the sweep; `csp-sources.test.mjs` and `e2e/hosts.spec.ts` find no new host. A `terraform validate`
-and a plan against no state for `modules/cdn`.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PERMISSIONS.md`, `docs/BACKEND_STRUCTURE.md`,
-`docs/DEPLOYMENT.md`, `infra/README.md`, [ADR-006](../docs/adr/006-media-s3-cloudfront.md) (amended: a private
-prefix). Intent: `--server minor`.
-
-**Done when**, on staging after the apply, `https://<host>/media/private/<a real key>` is 404 and the same photo
-opens through the API for its complainant.
+A complaint's photo is private: uploads under `private/`, one WebP without metadata, read only through
+`GET /api/complaints/:id/photo` by the people who may read the complaint; CloudFront reads `stores/*` only and answers 404
+for `/media/private/`. Applied to staging and checked on 18 December 2026; production's `infra.yml` run comes before
+the release that carries it. See `docs/API.md` "Complaints", `docs/DEPLOYMENT.md` "Private photos" and ADR-006.
 
 ### PR 08 — Client: report a problem, a store's complaints, the escalations (P7-B.7)
 
-- [ ] Merged
+- [x] Merged ([#308](https://github.com/The-KhaNha/KhaNha/pull/308), 18 December 2026)
 
-An implementer builds it. `services/complaints.ts`; "Report a problem" on the order page (a `Sheet`: what
-happened, the text, an optional photo through `usePhotoUpload`, extended for the private route, and the
-counter-first hint), with the complaint's state shown there afterwards; a Complaints tab in Manage
-(`/staff/:storeSlug/manage/complaints`, `complaints.decide`) with each one's age against the 48 hours and its
-photo; an "Escalated complaints" section in `Admin.tsx`; "Contact the grievance officer" on `/policies` for a
-complaint about no single order. The photo is drawn from a blob the service fetched with the session's token,
-never from a URL in the page.
-
-Tests: units for the sheet, the tab and the section (each state, the empty and error states, a failed upload
-keeps the typed text); `manage.spec.ts` gains the tab; the Hindi coverage test. Visual gate at 390px throttled and
-1280px.
-
-Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client minor`.
-
-**Done when** a customer reports a wrong item with a photo from a collected order and sees "Received", the
-manager sees the photo and declines it with a reason, and the customer sees the reason.
+A customer reports a problem with a photo from the order page; a store's managers answer it on the Complaints tab of Manage; an
+admin decides the escalations on the admin page. See `docs/COMPONENTS.md` and `docs/FRONTEND_STRUCTURE.md`.
 
 ### PR 09 — Order windows: the rows, the runs, the Manage API (P7-B.5)
 
@@ -606,8 +428,10 @@ manager sees the photo and declines it with a reason, and the customer sees the 
   RLS on with no policy; the audit trigger. `save_order_window(…)` writes a window and its items and rewrites its
   future runs that have no orders; `fill_order_window_runs(p_now)` keeps `order_window_horizon_weeks` of runs,
   daily from pg_cron, working each run's four times out in the store's timezone; `change_order_window_run(…)`
-  moves or skips one run. An item may belong to one live window per store (a unique index), so "which run is this
-  item's" has one answer. The `order_windows` flag; the setting.
+  moves or skips one run. **An item may be in several live windows at once** (the user, 18 December 2026: ramen on
+  Friday and on Saturday as two pre-orders), so nothing makes it unique; "which run is this item's" then has more
+  than one answer, and the customer picks the pickup when adding it (PR 12, group G5). The `order_windows` flag; the
+  setting.
 - Server: `GET/POST/PATCH/DELETE /api/stores/:storeId/order-windows[/:id]` and
   `PATCH …/order-windows/:id/runs/:runId` (`preorders.manage`); zod with the table's bounds; an item whose option
   group is required needs its fixed choice when options are off (`MODIFIER_CHOICE_REQUIRED`, 400).
@@ -650,7 +474,7 @@ integrity check) and a `claude-security` scan of its diff. It starts only when P
 
 Migration `<ts>_preorder_checkout.sql`:
 
-- `orders.window_run_id`, `pickup_from`, `pickup_until`; `order_items.note` (bounded by `LIMITS.noteMax`);
+- `orders.pickup_from`, `pickup_until` (`orders.window_run_id` came with PR 09, so an edit could already keep the runs that have orders); `order_items.note` (bounded by `LIMITS.noteMax`);
   `stores.allow_order_notes` (default true).
 - `create_checkout`, re-created once from the body on `dev`, gains inside its transaction:
   1. every line whose item is in a live window must be in a run open at `p_now` (not skipped), else
@@ -701,7 +525,9 @@ The main agent builds it (it drives checkout), after P5's PR 12 has rewritten `C
 
 - Menu: a pre-order item's chip ("Pre-order · Fri 19:30") and line ("Order by Fri 17:00 · pickup 19:30–20:30",
   or "Orders open Tue 09:00"), through `TimeText`; the option picker and the note field follow the window's and
-  the store's switches; the item sheet says what is fixed.
+  the store's switches; the item sheet says what is fixed. An item in more than one open pre-order (the user, 18
+  December 2026) shows the soonest pickup on its chip, and its sheet asks which pickup before it is added; the
+  public menu's additive `preorder` field is then a list of runs, not one.
 - Cart (`cartRules.ts`, `cartStore.ts`): a cart is ASAP or one run. Adding an item that does not fit explains it
   and offers to place the current cart first or to clear it (`ReplaceCartSheet`, extended); nothing moves
   silently. A persisted cart whose run has closed says so.
@@ -1146,6 +972,9 @@ Not pull requests yet; each is written out when the P5 PR it names is in `dev`.
 
 ## Later: a one-time code by SMS, as an outline
 
+> **Superseded on 18 December 2026** by [P15](P15_ACCOUNT_VERIFICATION.md): the user chose a code sent on WhatsApp,
+> not SMS (P15 PR 07). Both plans share `profiles.phone_verified_at`; whichever PR merges first adds it.
+
 The user wants this planned, not built now (15 December 2026). Until then a number is checked for shape, and
 linking a WhatsApp chat (PR 20) is the only thing that proves one.
 
@@ -1191,7 +1020,7 @@ written for, put to the user the same day and left as they are; a different answ
 | D2  | P7-B and P5                                     | **answered:** side by side; a PR here waits only for the P5 PR it names                                                                                                                                                                                                                                                                                                                                      | 11, 12, 14b, 26                                              |
 | D3  | Existing accounts with no phone                 | **answered:** production has none; staging's are asked at checkout; the column becomes `not null`                                                                                                                                                                                                                                                                                                            | 03, 03b                                                      |
 | D4  | Verifying a phone number                        | **answered:** shape only now, a linked chat verifies; an SMS code is planned for later (roadmap 22)                                                                                                                                                                                                                                                                                                          | 03, 20, [Later](#later-a-one-time-code-by-sms-as-an-outline) |
-| D5  | The STANDARD policy without a fee               | **answered:** free until acceptance or 2 minutes after paying, then not offered                                                                                                                                                                                                                                                                                                                              | 05                                                           |
+| D5  | The STANDARD policy without a fee               | **answered:** free until acceptance or 1 minute after paying (an admin sets it), then not offered; preparing ends it early                                                                                                                                                                                                                                                                                   | 05                                                           |
 | D6  | Who decides a complaint at a store              | **answered:** MANAGER and OWNER                                                                                                                                                                                                                                                                                                                                                                              | 07, 08                                                       |
 | D7  | A photo with a complaint                        | **answered:** yes, through a private media path built now                                                                                                                                                                                                                                                                                                                                                    | 07b, 08                                                      |
 | D8  | A pre-order while the store is closed or paused | **answered:** allowed; the window is the rule                                                                                                                                                                                                                                                                                                                                                                | 11                                                           |
@@ -1205,7 +1034,7 @@ written for, put to the user the same day and left as they are; a different answ
 | D16 | Whose Meta account holds a café's number        | a default, and the plan's recommendation for the pilot: the platform's business account (one verification, one token, one webhook, templates approved once, nothing for a café to do). A café's own account, through Meta's embedded sign-up, is worth its cost once the account's number limit is near, a café wants to own or pay for its number, or Meta refuses a café's display name under the platform | 19                                                           |
 | D17 | Branch model                                    | a default: straight into `dev`, no `feat/P7B`                                                                                                                                                                                                                                                                                                                                                                | all                                                          |
 | D18 | Phone for staff and admin accounts              | a default: required for everyone who signs up (roadmap 22)                                                                                                                                                                                                                                                                                                                                                   | 03                                                           |
-| D19 | The heading over uncategorised items            | a default: "More items"                                                                                                                                                                                                                                                                                                                                                                                      | 01                                                           |
+| D19 | An item saved without a category                | **answered:** it goes in the real category "Others" (PR 01b)                                                                                                                                                                                                                                                                                                                                                 | 01                                                           |
 | D20 | The customer's ETA under the prep order         | a default: it keeps counting from placement (roadmap 29)                                                                                                                                                                                                                                                                                                                                                     | 04                                                           |
 | D21 | What the banner may advertise                   | a default: a store's own promotions and platform notices; no paid placement, no ad network (roadmap 23)                                                                                                                                                                                                                                                                                                      | 15–18                                                        |
 | D22 | Admin screens before the console exists         | a default: sections of `Admin.tsx`                                                                                                                                                                                                                                                                                                                                                                           | 04b, 08, 18, 19                                              |
@@ -1260,7 +1089,7 @@ changed by [Where P7-B differs](#where-p7-b-differs-from-the-roadmap), less the 
 - Review and merge PRs 03, 05, 07b, 11, 14b, 19, 20 and 26.
 - Before PR 03b: run its count on staging and say when it is zero.
 - After PR 07b merges: approve its `infra.yml` apply for staging, then production (the CloudFront policy).
-- Before the release that carries PR 06: type the grievance officer and the seller's legal name and address into
+- Right after the release that carries PR 06 is deployed (the fields do not exist before it): type the grievance officer and the seller's legal name and address into
   the admin settings, on staging and then production.
 - Before PR 19's release: set the WhatsApp secrets on staging, then production (`docs/DEPLOYMENT.md`), and point
   Meta's webhook at each.

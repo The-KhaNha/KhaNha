@@ -65,6 +65,7 @@ it('checking out reads the key, store, name and prices together, not one after a
     .post('/api/checkout')
     .set('Authorization', `Bearer ${customer.token}`)
     .send({
+      customerPhone: '9876543210',
       storeId,
       items: [{ menuItemId, quantity: 1 }],
       idempotencyKey: randomUUID(),

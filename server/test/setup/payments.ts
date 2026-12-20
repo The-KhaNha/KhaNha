@@ -23,7 +23,7 @@ export async function activePolicyVersion(storeId: unknown): Promise<number> {
 /**
  * Places a paid order the one way there is (P5.3): POST /api/checkout, the fake provider marks the payment paid (as its
  * page's Pay button does, without the webhook), then POST /api/orders/:id/payment/confirm. The body is a checkout's;
- * a missing `idempotencyKey` or `policyVersion` is filled in (a fresh key, the store's policy now). Any refusal from
+ * a missing `idempotencyKey`, `policyVersion` or `customerPhone` is filled in (a fresh key, the store's policy now, a phone). Any refusal from
  * the checkout comes back as it is, so a test of what checkout refuses reads the same as before.
  */
 export async function placePaidOrder(
@@ -34,6 +34,8 @@ export async function placePaidOrder(
   const sent = {
     idempotencyKey: randomUUID(),
     policyVersion: await activePolicyVersion((body as { storeId?: unknown }).storeId),
+    // Checkout requires the pickup phone (P15); a test about phones sends its own.
+    customerPhone: '9876543210',
     ...body,
   };
   const checkout = await agent.post('/api/checkout').set(headers).send(sent);

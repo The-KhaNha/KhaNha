@@ -521,7 +521,9 @@ describe('ledger_balances sign', () => {
 });
 
 describe('ledger_integrity for a finished order', () => {
-  it("flags a cancelled order that still holds the customer's money, until it is reversed", async () => {
+  // A cancel asks for the refund of what was paid in its own transaction (cancel_order), so the order is never left
+  // holding the customer's money: it sits in REFUNDS_PAYABLE until the provider pays it back.
+  it('a cancelled paid order holds nothing: its refund moved the money to REFUNDS_PAYABLE', async () => {
     const { body } = await placeOrder(customer1);
     const { data: order } = await supabaseAdmin
       .from('orders')
@@ -529,21 +531,12 @@ describe('ledger_integrity for a finished order', () => {
       .eq('id', body.order.id)
       .single()
       .throwOnError();
-    const total = Number(order.total_paise);
-    // Paid through confirm_payment, which posted PAYMENT_CONFIRMED; a staff cancel refunds nothing until P5 PR 16.
+    const payableBefore = (await balances()).REFUNDS_PAYABLE ?? 0;
     await moveStatus(order.id, 'CANCELLED').expect(200);
-    expect(await integrity()).toEqual([
-      {
-        violation: 'ORDER_FUNDS_MISMATCH',
-        ref_id: order.id,
-        detail: { status: 'CANCELLED', heldPaise: total, expectedPaise: 0 },
-      },
-    ]);
-    await post('TEST_REVERSAL', order.id, [
-      dr('CUSTOMER_FUNDS', total),
-      cr('GATEWAY_CLEARING', total),
-    ]).throwOnError();
     expect(await integrity()).toEqual([]);
+    expect(((await balances()).REFUNDS_PAYABLE ?? 0) - payableBefore).toBe(
+      Number(order.total_paise),
+    );
   });
 });
 

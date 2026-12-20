@@ -1,7 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import budget from '../perf-budget.json' with { type: 'json' };
 import type { OrderStatus, Role, User } from '../src/types/api';
-import { mockApi, noHorizontalOverflow, seedCart, signIn, store, summary } from './fixtures';
+import {
+  config,
+  mockApi,
+  noHorizontalOverflow,
+  seedCart,
+  signIn,
+  store,
+  summary,
+} from './fixtures';
 
 // Every route fits a 320px screen and 200% text with 44px controls, and loading or a late web font moves nothing.
 
@@ -212,6 +220,29 @@ const LAYOUT_ROUTES: {
   { path: '/cart' },
   { path: '/login' },
   { path: '/register' },
+  // With every detail an admin can type in, the long ones unbroken.
+  {
+    path: '/policies',
+    setup: (page) =>
+      page.route('**/api/config', (route) =>
+        route.fulfill({
+          json: {
+            ...config,
+            legal: {
+              ...config.legal,
+              officerName: 'Asha Raghunathan Venkataraman',
+              officerDesignation: 'Grievance officer and operations manager',
+              officerEmail: 'grievance.officer.north-gate@campus-canteen-services.example.com',
+              officerPhone: '+91 80 4567 8900',
+              sellerName: 'Campus Canteen Services Private Limited',
+              sellerAddress: '12 Library Road, North Gate, Bengaluru 560001',
+              supportEmail: 'support@campus-canteen-services.example.com',
+            },
+          },
+        }),
+      ),
+    ready: (page) => expect(page.getByText('Asha Raghunathan Venkataraman')).toBeVisible(),
+  },
   { path: '/orders', role: 'CUSTOMER' },
   { path: '/profile', role: 'CUSTOMER' },
   // "Your stores", with a name long enough to wrap beside its Leave button.
@@ -762,4 +793,35 @@ test("a store page's View Menu is on the first screen of a 640px phone", async (
       }),
     )
     .toBe(true);
+});
+
+// The sheet stood 894px tall in a 640px viewport at 200% text and did not scroll: its title and input were cut off.
+test('the phone number sheet at 200% text: all of it can be reached, and it saves', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER');
+  let saves = 0;
+  await page.route('**/api/me', (route) =>
+    ++saves === 1 ? route.abort() : route.fulfill({ json: { user: { phone: '9876543210' } } }),
+  );
+  await page.goto('/profile');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.getByRole('button', { name: 'Add a phone number' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add a phone number' });
+  // Saved empty first: the error line makes the sheet as tall as it gets.
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet.getByText('Please enter your phone number.')).toBeVisible();
+  await expect.poll(async () => (await sheet.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
+  await sheet.getByLabel('Phone').fill('98765 43210');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  // The save that never reached the server: its message fits the sheet, above a Save that still works.
+  const failure = sheet.getByRole('alert');
+  await failure.scrollIntoViewIfNeeded();
+  await expect(failure).toBeInViewport({ ratio: 1 });
+  expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText('9876543210')).toBeVisible();
 });

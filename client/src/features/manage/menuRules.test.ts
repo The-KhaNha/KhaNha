@@ -11,7 +11,7 @@ describe('menuRules with items that have no category', () => {
     ).toEqual(['Hot', 'Cold']);
   });
 
-  it('shows every item when no category is chosen, uncategorised ones too', () => {
+  it('shows every item when no category is chosen, even one with a blank category', () => {
     expect(filterItems([item('a', ''), item('b', 'Hot')], '', null)).toHaveLength(2);
   });
 

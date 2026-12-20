@@ -150,9 +150,11 @@ asserts it is empty at its end, and the reconciler runs it nightly (P5 PR 21).
 ## Cancellation policies
 
 What a customer gets back when they cancel (P5.8, P5 PR 04). Each store has versions of a policy, one active; a store
-with none uses `STANDARD` as version 0 (decision D15). Checkout snapshots the active version onto the order (PR 05),
-and a cancellation is always judged on that snapshot, never on the store's policy of the day. No route cancels by
-policy yet: the customer's cancel arrives in PR 16.
+with none uses `STANDARD` as version 0 (decision D15). Every order keeps the policy it was placed under
+(`orders.policy_snapshot`), and a cancellation is always judged on that snapshot, never on the store's policy of the
+day. The customer cancels with [`POST /api/orders/:id/cancel`](API.md#post-ordersidcancel) (P7-B PR 05b) for an order
+with no online payment, the only kind the app places today: there is nothing to refund, and the minutes count from
+placing. Cancelling a paid order, with its refund, arrives in PR 16.
 
 Code: `server/src/domain/cancellation.ts` (pure: the templates, the guardrails, the sentence, the evaluator),
 `server/src/services/policy.service.ts`, `server/src/schemas/cancellationPolicy.schema.ts`; the table and
@@ -163,12 +165,23 @@ Code: `server/src/domain/cancellation.ts` (pure: the templates, the guardrails, 
 whether the customer may cancel, the refund in whole percent, and optionally `withinMinutesOfPayment`. For the
 order's stage, the first rule that matches wins; a stage ends with a rule without a window, which always matches.
 
-| Template | Before acceptance | Placed                      | Preparing   | Ready      |
-| -------- | ----------------- | --------------------------- | ----------- | ---------- |
-| Flexible | 100%              | 100%                        | no          | no         |
-| Standard | 100%              | 100% within 2 min, then 50% | no          | no         |
-| Strict   | 100%              | no                          | no          | no         |
-| Custom   | 100% (fixed)      | the store's rules           | the store's | no (fixed) |
+| Template | Before acceptance | Placed                    | Preparing   | Ready      |
+| -------- | ----------------- | ------------------------- | ----------- | ---------- |
+| Flexible | 100%              | 100%                      | no          | no         |
+| Standard | 100%              | 100% for 1 min\*, then no | no          | no         |
+| Strict   | 100%              | no                        | no          | no         |
+| Custom   | 100% (fixed)      | the store's rules         | the store's | no (fixed) |
+
+**No fees** (P7-B.7). A store may charge for a cancellation only if it pays the same when it cancels (Consumer
+Protection (E-Commerce) Rules 2020, rule 4(8)). So no template keeps a fee, and the site's maximum is 0 until a lawyer
+agrees to another number: a customer's cancellation is refused or refunds everything. The fee's ledger lines above
+stay, unused. A saved Custom policy that keeps a fee refunds everything for every cancellation it allows, until the store
+saves another.
+
+\* **Standard's free time** is the site setting `standard_cancel_minutes` (1 to 60, default 1;
+[CONFIGURATION.md](CONFIGURATION.md)), edited in the admin's Site settings. A named template's rules are worked out on
+every read, never taken from the store's saved row, so a change reaches every store on Standard at once. An order keeps the minutes it was placed with in its snapshot. The free time ends early when the store starts preparing. The policy's `version` does not change with the setting, so a checkout
+also sends the summary the customer read (`policySummary`), and a different one today is 409 `POLICY_CHANGED`.
 
 **Guardrails** no policy can override. `validateRules` checks a policy when it is saved (a 400 naming each problem);
 `evaluateCancellation` enforces only the first four below on every evaluation, so a bad snapshot still cannot refund
@@ -181,15 +194,15 @@ evaluator takes the first matching rule and does not recheck it, so a malformed 
   (a late payment is refunded by `confirm_payment` itself, not through `evaluateCancellation`);
 - before acceptance the customer may always cancel, for 100%;
 - at `READY` the customer may not cancel (the pickup window applies, PR 18);
-- the fee is never above the site setting `max_cancellation_fee_percent` (default 50,
-  [CONFIGURATION.md](CONFIGURATION.md)). A template above it is lowered to it; a maximum lowered after a policy was
+- the fee is never above the site setting `max_cancellation_fee_percent` (0,
+  [CONFIGURATION.md](CONFIGURATION.md)): a custom rule that keeps more is refused when saved; a maximum lowered after a policy was
   saved raises the refunds the store shows and the refunds evaluated alike, so the sentence and the refund agree;
 - save-time only: a refund never grows as the order moves on: within a stage the windows only shrink it, and a stage's
   worst outcome is at least the next stage's best.
 
 **The sentence.** `summarise(rules)` writes what the customer reads at checkout, from the rules; a store never types
 it. Flexible: "Before preparing starts: a full refund. No cancellation once preparing starts." Standard: "Before
-preparing starts: a full refund within 2 minutes of paying, then 50% back. No cancellation once preparing starts."
+preparing starts: a full refund within 1 minute of paying, then no cancellation."
 Strict: "No cancellation once your order is placed."
 
 **Versions.** `set_cancellation_policy` writes the next version and retires the last in one transaction under the
@@ -232,7 +245,8 @@ that calls `create_checkout` is `POST /api/checkout` ([Checkout](#checkout)); `p
 - **The policy snapshot.** With a policy version, `create_checkout` refuses with `POLICY_CHANGED` when the store's
   active version is no longer the one the customer was shown, and otherwise stores the policy as shown
   (`orders.policy_snapshot`, the site's maximum fee applied) and its id. Every later cancellation is judged by that
-  snapshot ([Cancellation policies](#cancellation-policies)). Orders from before P5 have none.
+  snapshot ([Cancellation policies](#cancellation-policies)). `place_order` stored it too from P7-B PR 05b, without the
+  version check (the old route asked for no consent); orders from before that have none and their customers cannot cancel.
 - **The old route.** `place_order` and `POST /api/orders` were dropped in P5 PR 13 ([SCHEMA.md](SCHEMA.md#place_order)):
   an order is `PLACED` only when [`confirm_payment`](#confirming-a-payment) moves it there.
 

@@ -8,6 +8,7 @@ import {
   Mail,
   Phone,
   ReceiptText,
+  ScrollText,
   Settings,
   UserRound,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import { initialOf } from '../lib/format';
 import { currentSection, hrefFor } from '../lib/hosts';
 import { runtimeEnv } from '../lib/runtimeEnv';
 import { APP_TITLE } from '../config/app';
+import { PhoneSheet } from '../features/auth/PhoneSheet';
 import { PushSwitch } from '../features/notifications/PushSwitch';
 
 export function ProfilePage() {
@@ -37,6 +39,7 @@ export function ProfilePage() {
   const customer = currentSection(pathname, window.location, runtimeEnv.hosts) === 'customer';
   // Lives here, not in YourStores: a refusal's re-read can leave no stores, and the message must outlive the list.
   const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [editingPhone, setEditingPhone] = useState(false);
 
   if (!user) {
     return (
@@ -93,11 +96,24 @@ export function ProfilePage() {
               <Phone className="h-4 w-4" aria-hidden />
               <span className="sr-only">Phone</span>
             </dt>
-            <dd className={user.phone ? 'tabular-nums' : 'text-muted'}>
+            <dd
+              className={cn(
+                'flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3',
+                user.phone ? 'tabular-nums' : 'text-muted',
+              )}
+            >
               {user.phone ?? 'No phone added'}
+              <Button
+                variant="ghost"
+                aria-label={user.phone ? 'Change phone number' : 'Add a phone number'}
+                onClick={() => setEditingPhone(true)}
+              >
+                {user.phone ? 'Change' : 'Add'}
+              </Button>
             </dd>
           </div>
         </dl>
+        {editingPhone && <PhoneSheet phone={user.phone} onClose={() => setEditingPhone(false)} />}
       </Card>
 
       {(user.memberships.length > 0 || leaveError) && (
@@ -119,6 +135,12 @@ export function ProfilePage() {
           className={customer ? 'border-t border-line/70' : undefined}
         />
         <PushSwitch />
+        <ProfileRow
+          to="/policies"
+          icon={<ScrollText className="h-5 w-5" aria-hidden />}
+          label="Policies and contact"
+          className="border-t border-line/70"
+        />
         {worksAStore(user) && (
           <ProfileRow
             to={hrefFor('/staff', window.location, runtimeEnv.hosts)}

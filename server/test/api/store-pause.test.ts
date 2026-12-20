@@ -32,7 +32,7 @@ const resume = (user: TestUser = staff, id = store.a) =>
 const order = (menuItemId = itemA) =>
   paidOrderRequest()
     .set(auth(customer))
-    .send({ storeId: store.a, items: [{ menuItemId, quantity: 1 }] });
+    .send({ customerPhone: '9876543210', storeId: store.a, items: [{ menuItemId, quantity: 1 }] });
 const events = async (type: string) =>
   (
     await supabaseAdmin

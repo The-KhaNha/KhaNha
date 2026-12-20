@@ -26,7 +26,13 @@ const checkout = async (user: TestUser, items: { menuItemId: string; quantity: n
   const res = await api()
     .post('/api/checkout')
     .set(auth(user.token))
-    .send({ storeId, items, idempotencyKey: randomUUID(), policyVersion: 0 });
+    .send({
+      storeId,
+      items,
+      idempotencyKey: randomUUID(),
+      policyVersion: 0,
+      customerPhone: '9876543210',
+    });
   expect(res.status).toBe(201);
   return res.body.order as { id: string; orderNumber: number };
 };
@@ -400,7 +406,13 @@ describe('the paid lifecycle', () => {
       .post('/api/checkout')
       .set(auth(customer1.token))
       .set('x-request-id', requestId)
-      .send({ storeId, items: one(UNTRACKED), idempotencyKey: randomUUID(), policyVersion: 0 });
+      .send({
+        storeId,
+        items: one(UNTRACKED),
+        idempotencyKey: randomUUID(),
+        policyVersion: 0,
+        customerPhone: '9876543210',
+      });
     const orderId = res.body.order.id as string;
     // The fake's own page, as the customer's browser posts it: 303 back to the order.
     const gatewayOrderId = (await paymentOf(orderId)).gateway_order_id;

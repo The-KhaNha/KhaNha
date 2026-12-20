@@ -12,9 +12,11 @@ const source = readFileSync(
 const start = source.indexOf('\nconst INVISIBLE');
 const end = source.indexOf('\nexport function validateName');
 if (start < 0 || end < start) throw new Error('client blank-character block not found');
+// Every function in the block loses its export and its annotations, however many the block grows to hold.
 const body = source
   .slice(start, end)
-  .replace('(value: string): string', '(value)')
+  .replace(/^export /gm, '')
+  .replace(/\(value: string\): string/g, '(value)')
   .replace('function trimBlank', 'function clientTrimBlank');
 const client = new Function(
   `${body}; return { trimBlank: clientTrimBlank, visibleLength: (v) => v.replace(DRAWS_NOTHING, '').length };`,

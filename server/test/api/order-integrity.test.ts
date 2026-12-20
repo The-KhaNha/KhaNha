@@ -45,7 +45,7 @@ const price = () => item.price_paise / 100;
 const place = async (items: object[], idempotencyKey = randomUUID()) =>
   paidOrderRequest()
     .set('Authorization', `Bearer ${customer.token}`)
-    .send({ storeId: await oldestStoreId(), idempotencyKey, items });
+    .send({ customerPhone: '9876543210', storeId: await oldestStoreId(), idempotencyKey, items });
 
 async function ordersWithKey(key: string) {
   const { data } = await supabaseAdmin

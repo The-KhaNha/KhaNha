@@ -26,7 +26,7 @@ const isoDay = (ms: number) => ((new Date(ms).getUTCDay() + 6) % 7) + 1;
 const order = (storeId: string, menuItemId: string) =>
   paidOrderRequest()
     .set({ Authorization: `Bearer ${customer.token}` })
-    .send({ storeId, items: [{ menuItemId, quantity: 1 }] });
+    .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId, quantity: 1 }] });
 
 beforeAll(async () => {
   const { data: brand } = await supabaseAdmin

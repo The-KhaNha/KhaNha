@@ -1,26 +1,31 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { registerSchema } from '../../src/schemas/auth.schema';
-import { phoneField } from '../../src/schemas/common';
-import { cartSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
+import { phoneField, requiredPhoneField } from '../../src/schemas/common';
+import { quoteSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
 
 const validOrder = {
   storeId: '11111111-1111-4111-8111-111111111111',
   items: [{ menuItemId: 'item-1', quantity: 1 }],
-  customerPhone: undefined,
+  customerPhone: '9876543210',
   note: undefined,
 };
 
 describe('registerSchema', () => {
   it('refuses a password of only spaces, and keeps spaces inside one', () => {
-    const base = { name: 'Ravi Kumar', email: 'ravi@example.com' };
+    const base = { name: 'Ravi Kumar', email: 'ravi@example.com', phone: '9876543210' };
     const spaces = registerSchema.safeParse({ ...base, password: '        ' });
     expect(spaces.success).toBe(false);
     expect(spaces.error?.issues[0]?.message).toBe('Password cannot be only spaces.');
     expect(registerSchema.safeParse({ ...base, password: 'open sesame' }).success).toBe(true);
   });
 
-  const base = { name: 'Ann', email: 'ann@example.test', password: 'pw123456' };
+  const base = {
+    name: 'Ann',
+    email: 'ann@example.test',
+    password: 'pw123456',
+    phone: '9876543210',
+  };
 
   it.each([
     ['1 char', 1, false],
@@ -57,17 +62,27 @@ describe('registerSchema', () => {
     expect(registerSchema.safeParse({ ...base, name }).success).toBe(true);
   });
 
-  it('trims the name and treats a blank phone as not provided', () => {
-    const result = registerSchema.safeParse({ ...base, name: '  Ann  ', phone: '   ' });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.name).toBe('Ann');
-      expect(result.data.phone).toBeUndefined();
-    }
+  it('trims the name', () => {
+    const result = registerSchema.safeParse({ ...base, name: '  Ann  ' });
+    expect(result.data?.name).toBe('Ann');
   });
 });
 
-describe('phoneField (shared by register and orders)', () => {
+describe('requiredPhoneField (sign-up, orders, PATCH /api/me)', () => {
+  it.each([undefined, null, '', '   ', '\u200B', 9876543210])(
+    'refuses %j, asking for a number',
+    (value) => {
+      const result = requiredPhoneField.safeParse(value);
+      expect(result.error?.issues[0]?.message).toBe('Please enter your phone number.');
+    },
+  );
+
+  it('stores the same value as the optional field', () => {
+    expect(requiredPhoneField.parse('+91 98765-43210')).toBe('+919876543210');
+  });
+});
+
+describe('phoneField (a store contact, a quote)', () => {
   it.each([
     ['blank -> undefined', '', true],
     ['normalises spaces/dashes/parens', '98765 43210', true],
@@ -88,7 +103,7 @@ describe('phoneField (shared by register and orders)', () => {
   });
 });
 
-describe('cartSchema', () => {
+describe('quoteSchema', () => {
   it.each([
     ['0 lines', 0, false],
     ['30 lines', 30, true],
@@ -99,7 +114,7 @@ describe('cartSchema', () => {
       menuItemId: `item-${i}`,
       quantity: 1,
     }));
-    expect(cartSchema.safeParse({ ...validOrder, items }).success).toBe(ok as boolean);
+    expect(quoteSchema.safeParse({ ...validOrder, items }).success).toBe(ok as boolean);
   });
 
   it.each<[string, unknown]>([
@@ -107,7 +122,7 @@ describe('cartSchema', () => {
     ['quantity 1.5 (not an integer)', 1.5],
     ['quantity "2" (string, not a number)', '2'],
   ])('%s is rejected', (_label, quantity) => {
-    const result = cartSchema.safeParse({
+    const result = quoteSchema.safeParse({
       ...validOrder,
       items: [{ menuItemId: 'item-1', quantity }],
     });
@@ -115,7 +130,7 @@ describe('cartSchema', () => {
   });
 
   it('merges duplicate menuItemId lines by summing quantity', () => {
-    const result = cartSchema.safeParse({
+    const result = quoteSchema.safeParse({
       ...validOrder,
       items: [
         { menuItemId: 'item-1', quantity: 10, expectedUnitPrice: 120 },
@@ -141,7 +156,8 @@ describe('cartSchema', () => {
 
   it('merges a line by its item and options: the same options in another order merge, others stay apart', () => {
     const [a, b] = [randomUUID(), randomUUID()];
-    const result = cartSchema.safeParse({
+    const result = quoteSchema.safeParse({
+      ...validOrder,
       storeId: randomUUID(),
       items: [
         { menuItemId: 'item-1', quantity: 1, modifierOptionIds: [a, b] },
@@ -162,7 +178,7 @@ describe('cartSchema', () => {
     ['note at 201 chars', 201, false],
   ])('%s', (_label, length, ok) => {
     const note = 'a'.repeat(length as number);
-    expect(cartSchema.safeParse({ ...validOrder, note }).success).toBe(ok as boolean);
+    expect(quoteSchema.safeParse({ ...validOrder, note }).success).toBe(ok as boolean);
   });
 
   it.each([
@@ -170,15 +186,15 @@ describe('cartSchema', () => {
     ['customerName at 61 chars', 61, false],
   ])('%s', (_label, length, ok) => {
     const customerName = 'a'.repeat(length as number);
-    expect(cartSchema.safeParse({ ...validOrder, customerName }).success).toBe(
+    expect(quoteSchema.safeParse({ ...validOrder, customerName }).success).toBe(
       ok as boolean,
     );
   });
 
   it('rejects wrong types outright: items as a string, quantity null', () => {
-    expect(cartSchema.safeParse({ ...validOrder, items: 'x' }).success).toBe(false);
+    expect(quoteSchema.safeParse({ ...validOrder, items: 'x' }).success).toBe(false);
     expect(
-      cartSchema.safeParse({
+      quoteSchema.safeParse({
         ...validOrder,
         items: [{ menuItemId: 'item-1', quantity: null }],
       }).success,
@@ -186,11 +202,11 @@ describe('cartSchema', () => {
   });
 
   it('rejects an empty body', () => {
-    expect(cartSchema.safeParse({}).success).toBe(false);
+    expect(quoteSchema.safeParse({}).success).toBe(false);
   });
 
   it('strips unknown keys (price, unitPrice, total) instead of rejecting them', () => {
-    const result = cartSchema.safeParse({
+    const result = quoteSchema.safeParse({
       ...validOrder,
       price: 1,
       unitPrice: 1,
@@ -206,7 +222,7 @@ describe('cartSchema', () => {
 
   it('a NUL byte in note is validation input, not something the schema strips itself (that is validate.ts)', () => {
     // The schema alone accepts a NUL byte; stripping happens in middleware/validate.ts before safeParse.
-    expect(cartSchema.safeParse({ ...validOrder, note: 'a\u0000b' }).success).toBe(true);
+    expect(quoteSchema.safeParse({ ...validOrder, note: 'a\u0000b' }).success).toBe(true);
   });
 });
 
@@ -224,7 +240,7 @@ describe('listOrdersQuerySchema', () => {
 // Typed text (a name, a note) is checked as the browser counts it, so the API never refuses what a form accepted and
 // never stores what a form would refuse (client/src/features/auth/validation.ts mirrors these rules).
 describe('typed text: characters and length', () => {
-  const register = { email: 'ann@example.test', password: 'pw123456' };
+  const register = { email: 'ann@example.test', password: 'pw123456', phone: '9876543210' };
   const firstMessage = (result: { error?: { issues: { message: string }[] } }) =>
     result.error?.issues[0]?.message;
 
@@ -234,7 +250,7 @@ describe('typed text: characters and length', () => {
     ['customerName (low surrogate)', { customerName: 'x\udfff' }],
     ['note', { note: 'x\ud800y' }],
   ])('refuses a lone surrogate in an order %s', (_label, fields) => {
-    const result = cartSchema.safeParse({ ...validOrder, ...fields });
+    const result = quoteSchema.safeParse({ ...validOrder, ...fields });
     expect(result.success).toBe(false);
     expect(firstMessage(result)).toBe('Invalid characters in input.');
   });
@@ -249,7 +265,7 @@ describe('typed text: characters and length', () => {
   });
 
   it('keeps a whole surrogate pair: an emoji is well formed', () => {
-    expect(cartSchema.safeParse({ ...validOrder, customerName: 'Ann 🍔' }).success).toBe(
+    expect(quoteSchema.safeParse({ ...validOrder, customerName: 'Ann 🍔' }).success).toBe(
       true,
     );
   });
@@ -278,7 +294,7 @@ describe('typed text: characters and length', () => {
   it.each(invisibleOnly)(
     'treats an order customerName of %s as not sent',
     (_label, customerName) => {
-      const result = cartSchema.safeParse({
+      const result = quoteSchema.safeParse({
         ...validOrder,
         customerName,
         note: customerName,
@@ -304,7 +320,7 @@ describe('typed text: characters and length', () => {
   ])('keeps %s at the end of a name or note intact', (_label, text) => {
     const registered = registerSchema.safeParse({ ...register, name: text });
     expect(registered.success && registered.data.name).toBe(text);
-    const ordered = cartSchema.safeParse({ ...validOrder, customerName: text, note: text });
+    const ordered = quoteSchema.safeParse({ ...validOrder, customerName: text, note: text });
     expect(ordered.success && [ordered.data.customerName, ordered.data.note]).toEqual([text, text]);
   });
 
@@ -325,7 +341,7 @@ describe('typed text: characters and length', () => {
     ['note of 100 emoji (200 units)', { note: '🍔'.repeat(100) }, true],
     ['note of 101 emoji (202 units)', { note: '🍔'.repeat(101) }, false],
   ])('limits an order %s by UTF-16 units -> ok=%s', (_label, fields, ok) => {
-    expect(cartSchema.safeParse({ ...validOrder, ...fields }).success).toBe(ok);
+    expect(quoteSchema.safeParse({ ...validOrder, ...fields }).success).toBe(ok);
   });
 
   it.each([

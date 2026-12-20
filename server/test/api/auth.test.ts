@@ -77,10 +77,17 @@ describe('POST /api/auth/register', () => {
   });
 
   describe('phone', () => {
-    it('a blank phone becomes undefined and passes', async () => {
-      const res = await register(payload({ phone: '' }));
-      expect(res.status).toBe(201);
-      expect(res.body.user.phone).toBeNull();
+    it.each([
+      ['missing', undefined],
+      ['blank', '  '],
+    ])('a %s phone is 400 on phone', async (_label, phone) => {
+      const res = await register(payload({ phone }));
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: 'Please enter your phone number.',
+        details: { field: 'phone' },
+      });
     });
 
     it('normalises spaces before storing', async () => {

@@ -15,3 +15,10 @@ test('graphify-hint self-test', () => {
     stdio: 'pipe',
   });
 });
+
+// The PR-opening reminder only matches a command line; its self-test pins which commands it fires on.
+test('coderabbit-pr-reminder self-test', () => {
+  execFileSync(process.execPath, ['.claude/hooks/coderabbit-pr-reminder.js', '--self-test'], {
+    stdio: 'pipe',
+  });
+});

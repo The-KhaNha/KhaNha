@@ -136,6 +136,8 @@ The Vite dev server proxies `/api/*` to `http://localhost:8000`. The only client
 | Owner (Campus Cafe)                   | `owner@campuscafe.local`                                             | `owner123`               |
 | Owner (Brew Lane)                     | `owner@brewlane.local`                                               | `owner123`               |
 
+Every seeded account has a phone number, because signing up and ordering need one (the customer's is `9876543210`).
+
 Store team accounts (staff and manager) have the `STAFF` profile role until P2 PR 16, so the current `/staff` board admits them; their store role is a membership ([PERMISSIONS.md](docs/PERMISSIONS.md#store-roles)).
 
 These passwords work on the local stack only. Shared staging uses deployment-provided passwords

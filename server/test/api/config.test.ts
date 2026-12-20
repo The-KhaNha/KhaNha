@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { LIMITS } from '../../src/schemas/limits';
 import { invalidate } from '../../src/utils/cache';
-import type { Database } from '../../src/types/database';
+import type { Database, TablesUpdate } from '../../src/types/database';
 import { logger } from '../../src/utils/logger';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { createTestUser, deleteTestUser, resetDemoData, type TestUser } from '../setup/helpers';
@@ -77,6 +78,73 @@ describe('GET /api/config', () => {
     const res = await api().get('/api/config');
     expect(res.headers['cache-control']).toBe('no-cache');
     expect(res.headers.etag).toBeDefined();
+  });
+});
+
+describe('GET /api/config legal', () => {
+  let admin: TestUser;
+  beforeAll(async () => {
+    admin = await createTestUser('ADMIN');
+  }, 30_000);
+  afterAll(() => deleteTestUser(admin));
+
+  const save = (body: object) =>
+    api()
+      .patch('/api/admin/settings')
+      .set({ Authorization: `Bearer ${admin.token}` })
+      .send(body);
+
+  it('carries what an admin just typed in, on the very next read, to nobody signed in; "" clears it', async () => {
+    // Read first, so the settings are cached: only the write's invalidation can bring the new ones.
+    expect((await api().get('/api/config')).body.legal.officerName).toBe('');
+    const saved = await save({
+      grievanceOfficerName: '  Asha Rao ',
+      grievanceOfficerDesignation: 'Grievance Officer',
+      grievanceOfficerEmail: 'grievance@example.com',
+      grievanceOfficerPhone: '+91 80 4567 8900',
+      sellerLegalName: 'Example Foods Pvt Ltd',
+      sellerAddress: '12 Library Road, Bengaluru 560001',
+      supportEmail: 'help@example.com',
+      standardCancelMinutes: 3,
+    });
+    expect(saved.status).toBe(200);
+    expect((await api().get('/api/config')).body.legal).toEqual({
+      standardCancelMinutes: 3,
+      officerName: 'Asha Rao',
+      officerDesignation: 'Grievance Officer',
+      officerEmail: 'grievance@example.com',
+      officerPhone: '+91 80 4567 8900',
+      sellerName: 'Example Foods Pvt Ltd',
+      sellerAddress: '12 Library Road, Bengaluru 560001',
+      supportEmail: 'help@example.com',
+    });
+    // Saving one setting leaves the others; a blank one is cleared.
+    expect((await save({ grievanceOfficerPhone: ' ' })).status).toBe(200);
+    expect((await api().get('/api/config')).body.legal).toMatchObject({
+      officerPhone: '',
+      officerName: 'Asha Rao',
+    });
+  });
+
+  it('has the bounds of the table', async () => {
+    const { legal } = LIMITS;
+    for (const [column, max] of [
+      ['grievance_officer_name', legal.nameMax],
+      ['grievance_officer_designation', legal.nameMax],
+      ['grievance_officer_email', legal.emailMax],
+      ['grievance_officer_phone', legal.phoneMax],
+      ['seller_legal_name', legal.sellerNameMax],
+      ['seller_address', legal.addressMax],
+      ['support_email', legal.emailMax],
+    ] as const) {
+      const write = (length: number) =>
+        supabaseAdmin
+          .from('site_settings')
+          .update({ [column]: 'x'.repeat(length) } as TablesUpdate<'site_settings'>)
+          .eq('id', true);
+      expect((await write(max)).error, column).toBeNull();
+      expect((await write(max + 1)).error?.code, column).toBe('23514');
+    }
   });
 });
 
