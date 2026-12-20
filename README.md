@@ -35,7 +35,7 @@ Repository workflow setup for Codex: [docs/CODEX.md](docs/CODEX.md). Run `node s
 project skill entry files and role adapters, and `node scripts/codex/sync.mjs --plugins` to expose locally installed plugin
 prompts. The existing shared instructions and tooling remain authoritative.
 
-- **Node 24.15 or later 24.x** with any installer (`.nvmrc` / `.node-version` pin it; `pnpm install` refuses any other version with `ERR_PNPM_UNSUPPORTED_ENGINE`)
+- **Node 24.24 or later 24.x** with any installer (`.nvmrc` / `.node-version` pin it; `pnpm install` refuses any other version with `ERR_PNPM_UNSUPPORTED_ENGINE`)
 - **pnpm**, through the corepack that ships with Node 24: run `corepack enable` once. It then gives every root the pnpm
   that `packageManager` in its `package.json` pins. The three roots (`.`, `client/`, `server/`) are independent: install
   in each one you use. Scripts run as `pnpm run <script> <args>`, with no `--` before the arguments: pnpm passes a `--`

@@ -690,10 +690,10 @@ docker build -t fp-api --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) serv
 docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) client
 ```
 
-| Image    | Base                                                                                                    | Runs                                       | Port   | Health check                 | Size budget |
-| -------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------ | ---------------------------- | ----------- |
-| `fp-api` | `alpine:3.24` + the `node` binary from `node:24-alpine3.24` (deps → build → prod-deps → runtime stages) | `node dist/src/server.js` as `node`, PID 1 | `8000` | `GET /api/health` on `$PORT` | 300 MB      |
-| `fp-web` | `nginxinc/nginx-unprivileged:1.31-alpine-slim` (mainline, uid 101)                                      | nginx serving `dist/` and proxying `/api/` | `8080` | `GET /healthz`               | 50 MB       |
+| Image    | Base                                                                                                       | Runs                                       | Port   | Health check                 | Size budget |
+| -------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------ | ---------------------------- | ----------- |
+| `fp-api` | `alpine:3.24` + the `node` binary from `node:24.24-alpine3.24` (deps → build → prod-deps → runtime stages) | `node dist/src/server.js` as `node`, PID 1 | `8000` | `GET /api/health` on `$PORT` | 300 MB      |
+| `fp-web` | `nginxinc/nginx-unprivileged:1.31-alpine-slim` (mainline, uid 101)                                         | nginx serving `dist/` and proxying `/api/` | `8080` | `GET /healthz`               | 50 MB       |
 
 - **Both** run `apk upgrade` in their final stage: an upstream image can lag Alpine's security releases by weeks
   (`nginx-unprivileged:1.31-alpine-slim` shipped 3 fixable CVEs the upgrade removes; the full `-alpine` image shipped
@@ -705,7 +705,7 @@ docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) clie
   `APP_ENV=production`), and sets `NODE_ENV=production` and
   `GIT_COMMIT` from the build arg. Its runtime is plain Alpine with `libstdc++` and the `node` binary copied from the
   Node image, so npm, npx, corepack, pnpm and yarn never ship (260 MB instead of 309 MB, and their advisories with them);
-  every `node:24-alpine3.24` and `alpine:3.24` in the Dockerfile must name the same Alpine release. Its environment is
+  every `node:24.24-alpine3.24` and `alpine:3.24` in the Dockerfile must name the same Alpine release. Its environment is
   the [server table above](#server-environment-variables).
 - **`fp-web`** builds with `pnpm run build:container` (`vite build --mode container`, placeholders from the committed
   `client/.env.container`; `vite.config.ts` skips its required-env check in that mode). At start the image's
