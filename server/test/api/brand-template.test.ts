@@ -10,7 +10,9 @@ import {
   createTestUser,
   deleteTestStores,
   type TestUser,
-  expectError, deleteOrders } from '../setup/helpers';
+  expectError,
+  deleteOrders,
+} from '../setup/helpers';
 import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);

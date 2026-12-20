@@ -186,9 +186,7 @@ describe('quoteSchema', () => {
     ['customerName at 61 chars', 61, false],
   ])('%s', (_label, length, ok) => {
     const customerName = 'a'.repeat(length as number);
-    expect(quoteSchema.safeParse({ ...validOrder, customerName }).success).toBe(
-      ok as boolean,
-    );
+    expect(quoteSchema.safeParse({ ...validOrder, customerName }).success).toBe(ok as boolean);
   });
 
   it('rejects wrong types outright: items as a string, quantity null', () => {
@@ -265,9 +263,7 @@ describe('typed text: characters and length', () => {
   });
 
   it('keeps a whole surrogate pair: an emoji is well formed', () => {
-    expect(quoteSchema.safeParse({ ...validOrder, customerName: 'Ann 🍔' }).success).toBe(
-      true,
-    );
+    expect(quoteSchema.safeParse({ ...validOrder, customerName: 'Ann 🍔' }).success).toBe(true);
   });
 
   // trim() leaves format characters, the Braille blank and the Hangul fillers, so a name of them looked filled in.

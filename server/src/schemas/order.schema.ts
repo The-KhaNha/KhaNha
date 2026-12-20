@@ -123,7 +123,6 @@ export const quoteSchema = orderFields.transform(mergeLines);
 
 export type QuoteInput = z.infer<typeof quoteSchema>;
 
-
 /**
  * POST /api/checkout (P5.3): an order's fields, with the idempotency key required (a checkout is retried, and a retry
  * must find its own payment) and the cancellation policy version the customer was shown and agreed to. The summary they

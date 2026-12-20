@@ -7,7 +7,9 @@ import {
   deleteTestUser,
   testAuthMatrix,
   expectError,
-  type TestUser, deleteOrders } from '../setup/helpers';
+  type TestUser,
+  deleteOrders,
+} from '../setup/helpers';
 import { api } from '../setup/api';
 import {
   auth,

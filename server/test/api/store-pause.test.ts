@@ -11,7 +11,9 @@ import {
   deleteTestStores,
   testAuthMatrix,
   testStoreIsolation,
-  type TestUser, deleteOrders } from '../setup/helpers';
+  type TestUser,
+  deleteOrders,
+} from '../setup/helpers';
 import { SEED_CHECKOUT_ARGS, paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);

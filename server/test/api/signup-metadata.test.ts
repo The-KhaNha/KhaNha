@@ -33,8 +33,7 @@ async function accountWith(metadata: Record<string, unknown>) {
 
 afterAll(async () => {
   // Orders hold their customer (no cascade), so they go first; a failed delete must fail the run, not leak rows.
-  if (created.length)
-    deleteOrders('user_id', created);
+  if (created.length) deleteOrders('user_id', created);
   for (const id of created) {
     const { error } = await supabaseAdmin.auth.admin.deleteUser(id);
     if (error) throw error;

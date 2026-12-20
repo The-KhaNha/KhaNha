@@ -547,4 +547,3 @@ describe('holds under lock waits', () => {
     }
   }, 40_000);
 });
-

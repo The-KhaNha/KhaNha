@@ -61,10 +61,7 @@ describe('processRefund', () => {
     await processRefund(id, 2, log);
     const lines = info.mock.calls.filter((call) => call[1] === 'Refund processed');
     expect(lines).toEqual([
-      [
-        { refundId: id, reason: 'STORE_CANCELLED', amountPaise: amount_paise },
-        'Refund processed',
-      ],
+      [{ refundId: id, reason: 'STORE_CANCELLED', amountPaise: amount_paise }, 'Refund processed'],
     ]);
   });
 

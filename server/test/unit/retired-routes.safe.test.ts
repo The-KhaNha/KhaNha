@@ -29,7 +29,8 @@ it('no source names the retired status route', () => {
 // The simulated order route (P5 PR 13): POST /api/orders placed an order as paid with no payment, through
 // simulatePayment and the place_order function. Every order now goes checkout → pay → confirm, so nothing may name them.
 // (A payment gateway's own `createOrder`, the provider's order for a checkout, is not this route and stays.)
-const SIMULATED = /\bplace_order\b|\bsimulatePayment\b|\bCreateOrderInput\b|'\/orders', \{ method: 'POST'/;
+const SIMULATED =
+  /\bplace_order\b|\bsimulatePayment\b|\bCreateOrderInput\b|'\/orders', \{ method: 'POST'/;
 
 it('no source names the simulated order route, its payment or its SQL function', () => {
   const offenders = [...SOURCES, 'server/scripts'].flatMap(sourceFiles).flatMap((file) =>

@@ -9,7 +9,9 @@ import {
   resetDemoData,
   testAuthMatrix,
   type TestUser,
-  expectError, deleteOrders } from '../setup/helpers';
+  expectError,
+  deleteOrders,
+} from '../setup/helpers';
 import { api } from '../setup/api';
 
 let admin: TestUser;

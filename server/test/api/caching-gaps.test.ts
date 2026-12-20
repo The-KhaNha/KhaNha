@@ -9,7 +9,9 @@ import {
   deleteTestUser,
   menuPath,
   resetDemoData,
-  type TestUser, deleteOrders } from '../setup/helpers';
+  type TestUser,
+  deleteOrders,
+} from '../setup/helpers';
 import { api } from '../setup/api';
 import { paidOrderRequest } from '../setup/payments';
 

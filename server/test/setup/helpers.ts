@@ -201,7 +201,8 @@ export function localExec(sql: string): void {
  */
 export function deleteOrders(column: 'id' | 'store_id' | 'user_id', ids: readonly string[]): void {
   if (ids.length === 0) return;
-  if (!ids.every((id) => /^[0-9a-f-]{36}$/i.test(id))) throw new Error('deleteOrders takes uuids only.');
+  if (!ids.every((id) => /^[0-9a-f-]{36}$/i.test(id)))
+    throw new Error('deleteOrders takes uuids only.');
   const orders = `(select id from public.orders where ${column} in (${ids.map((id) => `'${id}'`).join(', ')}))`;
   localExec(`do $$ begin
     alter table public.ledger_entries disable trigger ledger_entries_no_change;
