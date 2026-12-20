@@ -6,7 +6,7 @@ import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Enums } from '../../src/types/database';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { localExec, localSql } from '../setup/helpers';
+import { localExec } from '../setup/helpers';
 import { customer1, moveStatus, placeOrder, storeId, useOrdersFixture } from '../setup/orders';
 
 useOrdersFixture();
@@ -587,11 +587,14 @@ describe('conservation', () => {
         ]))
           expect([k, (after[k] ?? 0) - (before[k] ?? 0)]).toEqual([k, expected.get(k) ?? 0]);
 
-        const [books] = localSql<{ debits: number; credits: number }>(
-          `select coalesce(sum(debit_paise), 0)::bigint as debits, coalesce(sum(credit_paise), 0)::bigint as credits
-             from public.ledger_balances`,
-        );
-        expect(Number(books!.debits)).toBe(Number(books!.credits));
+        // Through the API client, not localSql: a CLI process per run cost ~1.2 s and timed the property out.
+        const { data: rows } = await supabaseAdmin
+          .from('ledger_balances')
+          .select('debit_paise, credit_paise')
+          .throwOnError();
+        const sum = (k: 'debit_paise' | 'credit_paise') =>
+          rows.reduce((t, r) => t + Number(r[k]), 0);
+        expect(sum('debit_paise')).toBe(sum('credit_paise'));
       }),
       { numRuns: 15 },
     );

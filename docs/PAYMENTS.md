@@ -6,9 +6,9 @@ only the fake provider exists. Every order is `POST /api/checkout` ([Checkout](#
 confirmed ([Confirming a payment](#confirming-a-payment)); `POST /api/orders` is gone. Production runs
 `PAYMENT_PROVIDER=none` and refuses a checkout (409 `PAYMENTS_NOT_ENABLED`) until go-live.
 
-**Known gap until the next PR.** A staff cancel of a paid order requests no refund, and collecting a paid order posts no
-settlement, so `ledger_integrity()` flags such orders (`ORDER_FUNDS_MISMATCH`). Acceptance, the SLA, the customer's own
-cancellation and settlement arrive in P5 PRs 14 to 21.
+**Known gap until the next PR.** Collecting a paid order posts no settlement, so `ledger_integrity()` flags such orders
+(`ORDER_FUNDS_MISMATCH`). Settlement, acceptance and the SLA arrive in P5 PRs 14 to 21. Cancels already refund
+([Refunds](#refunds)).
 
 Code: `server/src/integrations/payments/` (`port.ts`, `fake.ts`, `index.ts`), `server/src/routes/fakeGateway.routes.ts`,
 `server/src/controllers/fakeGateway.controller.ts`, `server/src/schemas/fakeGateway.schema.ts`, `server/src/services/payment.service.ts`, `server/src/controllers/webhook.controller.ts`, `server/src/jobs/payments.ts`.
@@ -152,9 +152,8 @@ asserts it is empty at its end, and the reconciler runs it nightly (P5 PR 21).
 What a customer gets back when they cancel (P5.8, P5 PR 04). Each store has versions of a policy, one active; a store
 with none uses `STANDARD` as version 0 (decision D15). Every order keeps the policy it was placed under
 (`orders.policy_snapshot`), and a cancellation is always judged on that snapshot, never on the store's policy of the
-day. The customer cancels with [`POST /api/orders/:id/cancel`](API.md#post-ordersidcancel) (P7-B PR 05b) for an order
-with no online payment, the only kind the app places today: there is nothing to refund, and the minutes count from
-placing. Cancelling a paid order, with its refund, arrives in PR 16.
+day. The customer cancels with [`POST /api/orders/:id/cancel`](API.md#post-ordersidcancel) (P7-B PR 05b) for any
+order placed under terms, paid or not; the minutes count from `orders.paid_at` (`created_at` for an order from before P5).
 
 Code: `server/src/domain/cancellation.ts` (pure: the templates, the guardrails, the sentence, the evaluator),
 `server/src/services/policy.service.ts`, `server/src/schemas/cancellationPolicy.schema.ts`; the table and
@@ -326,8 +325,10 @@ A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only 
 
 1. **Asked.** A transition function calls `request_refund` inside its own transaction ([SCHEMA.md](SCHEMA.md#refund-functions)):
    the `refunds` row `REQUESTED`, the ledger moves the money `CUSTOMER_FUNDS` → `REFUNDS_PAYABLE`, and `refund.requested`
-   is emitted. No route calls it. So far only `confirm_payment` does (the late payment); a staff cancel, a rejection, a
-   timeout and the customer's own cancellation join in the next PRs.
+   is emitted. No route calls it. So far `confirm_payment` does (the late payment) and `cancel_order`: a customer's cancel
+   (`CUSTOMER_CANCELLED`) and a store's (`STORE_CANCELLED`) refund what is left of the payment in the same transaction
+   as the move to `CANCELLED`, always all of it while cancellation fees are 0 ([SCHEMA.md](SCHEMA.md#cancel_order)). A
+   rejection and a timeout join in the next PRs.
 2. **Carried out.** The worker's `q_payments` consumer runs `processRefund` ([JOBS.md](JOBS.md#payments)): it asks the
    payment's own provider for the refund by our id and creates it only if there is none, so a retried job never refunds
    twice. `PROCESSED` marks it (`mark_refund_processed`: the ledger moves `REFUNDS_PAYABLE` → `GATEWAY_CLEARING`,

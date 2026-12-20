@@ -7,6 +7,9 @@ import { apiError, mockApi, seedCart, signIn } from './fixtures';
 
 test.beforeEach(async ({ page }) => mockApi(page));
 
+// A pickup phone is required at checkout (P15); this customer has one on file, so Pay is ready at once.
+const WITH_PHONE = { phone: '9876543210' };
+
 const cartLines = async (page: Page) =>
   page.evaluate(
     () =>
@@ -23,7 +26,7 @@ async function pay(page: Page) {
 test('a payment not completed offers Try again, which pays the same checkout and places the order', async ({
   page,
 }) => {
-  await signIn(page, 'CUSTOMER');
+  await signIn(page, 'CUSTOMER', 'PLACED', WITH_PHONE);
   await seedCart(page);
   let confirms = 0;
   const sessions: string[] = [];
@@ -66,7 +69,7 @@ test('a payment not completed offers Try again, which pays the same checkout and
 test('a hold that ran out goes back to a whole cart, and the next Pay is a new attempt', async ({
   page,
 }) => {
-  await signIn(page, 'CUSTOMER');
+  await signIn(page, 'CUSTOMER', 'PLACED', WITH_PHONE);
   await seedCart(page);
   await page.route('**/api/orders/o1/payment/confirm', (route) =>
     route.fulfill({
@@ -95,7 +98,7 @@ test('a second tab, after the first lost its answer, sends the same key and land
   page,
   context,
 }) => {
-  await signIn(page, 'CUSTOMER');
+  await signIn(page, 'CUSTOMER', 'PLACED', WITH_PHONE);
   await seedCart(page);
   const keys: string[] = [];
   // The first tab's answer never comes back.
@@ -109,7 +112,7 @@ test('a second tab, after the first lost its answer, sends the same key and land
 
   const second = await context.newPage();
   await mockApi(second);
-  await signIn(second, 'CUSTOMER');
+  await signIn(second, 'CUSTOMER', 'PLACED', WITH_PHONE);
   const secondKeys: string[] = [];
   second.on('request', (request) => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/checkout')

@@ -542,17 +542,20 @@ is placed.
 ### POST /orders/:id/cancel
 
 Code: `requireAuth` → `writeLimiter` → `order.controller.cancelOrder` → `order.service.cancelOwnOrder` →
-`update_order_status` RPC. The customer cancels their own order (P7-B PR 05b), judged by the cancellation terms the
-order was placed with ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)). No body. Answers 200 `{ order: OrderDto }`,
-with `status: "CANCELLED"`; the items go back in stock and `order.cancelled` is emitted in the same transaction.
+`cancel_order` RPC. The customer cancels their own order (P7-B PR 05b), judged by the cancellation terms the
+order was placed with ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)), the free minutes counted from payment
+(`orders.paid_at`; `created_at` for an order from before P5). No body. Answers 200 `{ order: OrderDto }`, with
+`status: "CANCELLED"`; the items go back in stock, `order.cancelled` is emitted and a paid order's refund is asked for
+(everything not yet refunded, reason `CUSTOMER_CANCELLED`), all in the same transaction
+([PAYMENTS.md](PAYMENTS.md#refunds)).
 
 - Only the owner: an `id` that is not a UUID, a missing order and someone else's order (its own store's staff included:
   they have the [board's cancel](#post-storesstoreidordersorderidstart-ready-cancel)) are all 404 `NOT_FOUND`.
 - 409 `NOT_CANCELLABLE` when the terms no longer allow it: the free minutes are over, the store has started the order
   (unless its Custom policy still allows cancelling then), or the policy allows no cancellation. Always when the store
   moves the order while this request runs.
-- 409 `NOT_CANCELLABLE` too for an order with an online payment (nothing refunds it until P5 PR 16) and for one placed
-  before orders kept their terms.
+- 409 `NOT_CANCELLABLE` too for an order placed before orders kept their terms. An order with an online payment is
+  cancellable like any other and is refunded.
 - A repeat is 200 with the order as it is, moves no stock and emits no event.
 
 ### Complaints
@@ -835,10 +838,12 @@ payload it carries `hasPhone`; the number itself only comes from [reveal-phone](
 ### POST /stores/:storeId/orders/:orderId/start, /ready, /cancel
 
 Code: `requireAuth` → `requireStore('orders.transition')` → `writeLimiter` → `order.controller.startStoreOrder` /
-`readyStoreOrder` / `cancelStoreOrder` → `order.service.updateOrderStatus` → `update_order_status` RPC.
+`readyStoreOrder` / `cancelStoreOrder` → `order.service.updateOrderStatus` → `update_order_status` RPC (`cancel_order`
+for `cancel`).
 
 The board's commands (P6.4), no body: `start` moves the order to `PREPARING`, `ready` to `READY`, `cancel` to `CANCELLED`
-(its items go back in stock). With [collect](#post-storesstoreidordersorderidcollect) they are the only way an order moves
+(its items go back in stock, and a paid order is refunded in full: everything not yet refunded, reason
+`STORE_CANCELLED`, in the same transaction). With [collect](#post-storesstoreidordersorderidcollect) they are the only way an order moves
 through the API. `requireStore` answers first (404 or 403, as above). An order of another store is 404 through this
 store's route, even for a member of both stores. The caller's standing is recorded as the actor's `storeRole` with the
 event and the audit row.
@@ -1905,7 +1910,7 @@ shape carries a `kind`, and the client narrows on it.
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
-| 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel, or it has an online payment (nothing refunds it until P5 PR 16). "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                          |
+| 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel, or it was placed before orders kept their terms. "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                                          |
 | 409    | `COMPLAINT_WINDOW_CLOSED`   | `POST /orders/:id/complaints`: the order is not collected, or the window is over. "This order can no longer be reported to the café here. Please write to the grievance officer."                                                                                                                                                                                                                                                  |
 | 409    | `COMPLAINT_EXISTS`          | `POST /orders/:id/complaints`, `POST /me/complaints`: "You have already reported a problem with this order.", or "You already have 5 complaints waiting for an answer. …"                                                                                                                                                                                                                                                          |
 | 409    | `CHECKOUT_EXPIRED`          | `POST /checkout`, `POST /orders/:id/payment/confirm` and `/payment/session`: the checkout's hold ran out (counted from `holdExpiresAt`, even before the every-minute sweep abandons it) or it was let go. "This checkout has expired. Nothing was charged. Please check out again.", `details: { orderId, orderNumber }`                                                                                                           |

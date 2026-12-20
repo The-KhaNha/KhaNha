@@ -424,7 +424,7 @@ async function customerCancel(order: OrderWithDetails): Promise<{ until: Date | 
   ]);
   // Placed before orders kept their terms.
   if (kept.policy_snapshot === null) return null;
-  // Written only by create_checkout (and place_order, before it was dropped), from the policy this API computed.
+  // Written only by create_checkout, from the policy this API computed.
   const terms = kept.policy_snapshot as unknown as PolicySnapshot;
   // The minutes count from paying (cancel_order refunds the payment); an order from before P5 was paid as it was placed.
   const judged = { status: order.status, paidAt: new Date(kept.paid_at ?? order.created_at) };

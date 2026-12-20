@@ -624,6 +624,14 @@ Tests: the card's states; the countdown stops at zero and the next poll moves th
 
 - [ ] Merged (the user merges)
 
+**Already landed in PRs 07–13** (`20261220100500_cancel_refunds.sql`): `cancel_order(p_order_id, p_from_statuses,
+p_reason, p_actor, p_request_id)` cancels through `update_order_status` and refunds what is left of a `PAID` /
+`PARTIALLY_REFUNDED` payment through `request_refund`, in the same transaction, for the customer's cancel and the store's
+alike (always in full: fees are 0); the customer's cancel no longer refuses a paid order and counts its minutes from
+`orders.paid_at`. This PR still owns: the expected-status check, stock back only before `PREPARING`, the fee and its ledger
+posting, the store's reason/note route, and `refundPaise` / `refundPercent` in the DTO. Read the signature below as the
+target: it extends the one that landed.
+
 Migration `<ts>_cancel_order.sql`: `cancel_order(p_order_id, p_expected_status, p_actor_kind, p_refund_percent,
 p_reason, p_note, p_actor, p_request_id)`. Under the lock it requires the order to be in `p_expected_status`
 (else `INVALID_STATUS_TRANSITION`: the state moved while the customer was deciding), returns stock only before

@@ -17,7 +17,9 @@ import {
   localExec,
   localSql,
   type TestUser,
-  moveOrder, deleteOrders } from '../setup/helpers';
+  moveOrder,
+  deleteOrders,
+} from '../setup/helpers';
 import { paidOrderRequest } from '../setup/payments';
 
 // The transitions this suite expects, written out: "the table is the service's" below holds the service to it, and
@@ -230,7 +232,19 @@ describe('every transition and refusal, with its side effects', () => {
     // and only a real cancellation gives the stock back (READY → CANCELLED and COLLECTED → CANCELLED must not).
     const changed = result === 'CHANGED';
     expect(await statusOf(id)).toBe(changed ? to : from);
-    expect(await countFor('domain_events', 'request_id', requestId)).toBe(changed ? 1 : 0);
+    // Every order here is paid, so a real cancellation also asks for its refund in the same transaction: one
+    // `refund.requested` beside the order's event, and none for any other move, a repeat or a refusal.
+    const { data: events } = await supabaseAdmin
+      .from('domain_events')
+      .select('type')
+      .eq('request_id', requestId)
+      .throwOnError();
+    const types = events.map((e) => e.type);
+    expect(types.filter((t) => t.startsWith('order.'))).toHaveLength(changed ? 1 : 0);
+    expect(types.filter((t) => t === 'refund.requested')).toHaveLength(
+      changed && to === 'CANCELLED' ? 1 : 0,
+    );
+    expect(types).toHaveLength((changed ? 1 : 0) + (changed && to === 'CANCELLED' ? 1 : 0));
     expect(await countFor('audit_log', 'request_id', requestId)).toBe(changed ? 1 : 0);
     expect(await stockOf(item.T)).toBe(
       (stockBefore ?? 0) + (changed && to === 'CANCELLED' ? 2 : 0),
@@ -240,6 +254,7 @@ describe('every transition and refusal, with its side effects', () => {
         .from('domain_events')
         .select('type, payload')
         .eq('request_id', requestId)
+        .like('type', 'order.%')
         .single()
         .throwOnError();
       expect(event).toEqual({

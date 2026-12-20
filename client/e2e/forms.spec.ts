@@ -266,7 +266,7 @@ for (const width of [360, 1280]) {
       phone: '98765 43210',
     });
     await expect(page.getByText('Cold Coffee')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Place order · ₹240/ })).toBeEnabled();
+    await expect(page.getByRole('button', { name: /^Pay · ₹240/ })).toBeEnabled();
   });
 }
 
