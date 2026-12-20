@@ -331,9 +331,9 @@ describe('the prep order (P7-B.8)', () => {
   });
 });
 
-describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/start|ready|cancel|collect", () => {
-  // Every status, the payment states (P5) included: the staff route neither enters nor leaves them until the PRs that
-  // write them give it those moves, with their refunds.
+describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/accept|reject|start|ready|cancel|collect", () => {
+  // Every status, the payment states (P5) included: accept and reject (P5 PR 14) are the staff's only way out of
+  // AWAITING_ACCEPTANCE; a late collection (EXPIRED) waits for PR 18.
   const ALL = ORDER_STATUSES;
   const NEXT: Record<OrderStatus, OrderStatus[]> = {
     PLACED: ['PREPARING', 'CANCELLED'],
@@ -342,7 +342,7 @@ describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/start|
     COLLECTED: [],
     CANCELLED: [],
     PENDING_PAYMENT: [],
-    AWAITING_ACCEPTANCE: [],
+    AWAITING_ACCEPTANCE: ['PLACED', 'REJECTED'],
     REJECTED: [],
     EXPIRED: [],
     ABANDONED: [],
@@ -351,7 +351,7 @@ describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/start|
   // (PLACED → PLACED is not a transition).
   const ok = (from: OrderStatus, to: OrderStatus) =>
     NEXT[from].includes(to) || (from === to && ALL.some((s) => NEXT[s].includes(to)));
-  // Only the statuses a command moves to: nothing asks for PLACED or a payment state any more (P6 PR 5).
+  // Only the statuses a command moves to (accept's PLACED and reject's REJECTED among them).
   const pairs = ALL.flatMap((from) =>
     MOVE_TARGETS.map((to): [OrderStatus, OrderStatus] => [from, to]),
   );

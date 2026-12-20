@@ -5,6 +5,8 @@ import {
   laneOf,
   laneOrders,
   matchesSearch,
+  REJECT_NOTE_MAX,
+  rejectBody,
   newPlacedOrders,
   queueOrder,
   visibleActionErrors,
@@ -78,11 +80,19 @@ describe('countByFilter', () => {
   const o = (status: Order['status']) => ({ status }) as Order;
 
   it('is all zeros for no orders', () => {
-    expect(countByFilter([])).toEqual({ ALL: 0, NEW: 0, PREPARING: 0, READY: 0, COLLECTED: 0 });
+    expect(countByFilter([])).toEqual({
+      ALL: 0,
+      ACCEPT: 0,
+      NEW: 0,
+      PREPARING: 0,
+      READY: 0,
+      COLLECTED: 0,
+    });
   });
 
   it('counts each status in its chip, and collected plus cancelled together under Done', () => {
     const orders = [
+      o('AWAITING_ACCEPTANCE'),
       o('PLACED'),
       o('PLACED'),
       o('PREPARING'),
@@ -91,7 +101,8 @@ describe('countByFilter', () => {
       o('CANCELLED'),
     ];
     expect(countByFilter(orders)).toEqual({
-      ALL: 6,
+      ALL: 7,
+      ACCEPT: 1,
       NEW: 2,
       PREPARING: 1,
       READY: 1,
@@ -118,6 +129,7 @@ describe('lanes', () => {
     }) as Order;
 
   it('puts each status in its lane and leaves hidden statuses out', () => {
+    expect(laneOf('AWAITING_ACCEPTANCE')).toBe('ACCEPT');
     expect(laneOf('PLACED')).toBe('NEW');
     expect(laneOf('PREPARING')).toBe('PREPARING');
     expect(laneOf('READY')).toBe('READY');
@@ -162,5 +174,15 @@ describe('lanes', () => {
     const c = order('c', 'PREPARING', '2026-01-01T09:00:00Z');
     expect(newPlacedOrders(null, [a, b])).toEqual([]);
     expect(newPlacedOrders(new Set(['a']), [a, b, c])).toEqual([b]);
+  });
+});
+
+describe('rejectBody', () => {
+  it('needs a reason, trims the note, drops an empty one and refuses one over the bound', () => {
+    expect(rejectBody(null, 'x')).toBeNull();
+    expect(rejectBody('TOO_BUSY', '  ')).toEqual({ reason: 'TOO_BUSY' });
+    expect(rejectBody('OTHER', '  sorry ')).toEqual({ reason: 'OTHER', note: 'sorry' });
+    expect(rejectBody('OTHER', 'a'.repeat(REJECT_NOTE_MAX))).not.toBeNull();
+    expect(rejectBody('OTHER', 'a'.repeat(REJECT_NOTE_MAX + 1))).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import type {
   Order,
   OrderDetail,
   OrderStatus,
+  RejectReason,
   RevealPhone,
 } from '../types/api';
 import { request } from './api';
@@ -80,9 +81,9 @@ export async function fetchStoreOrder(storeId: string, orderId: string): Promise
   return order;
 }
 
-export type OrderCommand = 'start' | 'ready' | 'cancel';
+export type OrderCommand = 'accept' | 'start' | 'ready' | 'cancel';
 
-/** Moves an order one step (`start`, `ready`, `cancel`); a repeat is a 200, an impossible move a 409. */
+/** Moves an order one step (`accept`, `start`, `ready`, `cancel`); a repeat is a 200, an impossible move a 409. */
 export async function commandOrder(
   storeId: string,
   orderId: string,
@@ -91,6 +92,19 @@ export async function commandOrder(
   const { order } = await request<{ order: Order }>(
     storeOrders(storeId, `/${encodeURIComponent(orderId)}/${command}`),
     { method: 'POST' },
+  );
+  return order;
+}
+
+/** Turns an order down (`orders.transition`): the customer is refunded in full and the stock returns. A repeat is a 200. */
+export async function rejectOrder(
+  storeId: string,
+  orderId: string,
+  body: { reason: RejectReason; note?: string },
+): Promise<Order> {
+  const { order } = await request<{ order: Order }>(
+    storeOrders(storeId, `/${encodeURIComponent(orderId)}/reject`),
+    { method: 'POST', body },
   );
   return order;
 }

@@ -58,12 +58,43 @@ export function describeRefund(refund: Refund): string {
   return `${REFUND_STATE[refund.state]} · ${formatPrice(refund.amountPaise / 100)}`;
 }
 
+/** The store's reason on a rejected order, in the customer's words. */
+const REJECT_REASON_WORDS: Record<NonNullable<Order['statusReason']>, string> = {
+  OUT_OF_STOCK: 'Out of stock',
+  TOO_BUSY: 'Too busy right now',
+  CLOSING: 'Closing soon',
+  OTHER: "Couldn't be made",
+  ACCEPTANCE_TIMEOUT: "Didn't confirm in time",
+};
+
+/** Whole seconds until `iso` (never below 0): the countdown stops at 0:00. */
+export function secondsLeft(iso: string, now: number): number {
+  return Math.max(0, Math.ceil((Date.parse(iso) - now) / 1000));
+}
+
+/** 151 seconds as "2:31". */
+export function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** What the customer reads while the store has not answered yet; `left` is the seconds to its deadline, if known. */
+export function awaitingCopy(storeName: string, left: number | null): string {
+  const time = left === null ? '' : ` (${formatCountdown(left)} left)`;
+  return `Waiting for ${storeName} to confirm${time}… you get a full refund automatically if they can't`;
+}
+
 /**
  * The status copy for this order: a cancelled order that was paid says its money is coming back, never that nothing
- * was charged (the CANCELLED copy is for an order cancelled before payment existed).
+ * was charged (the CANCELLED copy is for an order cancelled before payment existed); a rejected one says why.
  */
-export function customerCopyFor(order: Pick<Order, 'status' | 'refunds'>): string {
+export function customerCopyFor(
+  order: Pick<Order, 'status' | 'refunds'> & Partial<Pick<Order, 'statusReason'>>,
+): string {
   if (order.status === 'CANCELLED' && order.refunds.length > 0)
     return 'This order was cancelled. Your payment goes back to the account you paid from.';
+  const reason = order.statusReason ? REJECT_REASON_WORDS[order.statusReason] : undefined;
+  if (order.status === 'REJECTED' && reason)
+    return `${reason}. You'll get a full refund to the account you paid from.`;
   return statusMeta(order.status).customerCopy;
 }

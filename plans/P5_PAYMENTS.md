@@ -581,6 +581,11 @@ Migration `<ts>_acceptance.sql`: `orders.status_reason`, `status_note`; `accept_
 `REJECTED_BY_STORE`); `expire_acceptance(p_now, p_limit)` (the same rejection with `ACCEPTANCE_TIMEOUT`), added to
 `run_order_deadlines()`.
 
+**Built (20 December 2026):** `expire_acceptance` runs as its own pg_cron job (`acceptance-deadlines`), not inside
+`run_order_deadlines()`: in one transaction a failure would undo the minute's expired holds, and two id-ordered
+batches of item locks could deadlock with a cancel (complaint escalation set the precedent). Accepting emits
+`order.accepted`, not `order.placed`.
+
 Server: `POST /api/stores/:storeId/orders/:orderId/accept` and `/reject` (`requireStore('orders.transition')`,
 `writeLimiter`; reject takes `reason` in `OUT_OF_STOCK | TOO_BUSY | CLOSING | OTHER` and a note of at most 200
 characters); the API reads `acceptance_flow` and passes it to `confirm_payment`; the three acceptance settings

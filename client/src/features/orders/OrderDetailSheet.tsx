@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleAlert, MessageSquareText, Phone, UserRound, X } from 'lucide-react';
+import type { RejectChoice } from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button, buttonClasses } from '../../components/Button';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
@@ -15,7 +16,9 @@ import { revealCustomerPhone } from '../../services/orders';
 import { orderLineOptions } from '../menu/modifierRules';
 import { OrderTimeline } from './OrderTimeline';
 import { statusMeta, timelineEntries } from './orderStatus';
-import { orderNumberRef, pickupHeadline } from './pickupRules';
+import { describeRefund, orderNumberRef, pickupHeadline } from './pickupRules';
+import { StaffAcceptCountdown } from './StaffAcceptCountdown';
+import { StaffRejectSheet } from './StaffRejectSheet';
 import { useStoreOrder } from './useOrder';
 
 interface OrderDetailSheetProps {
@@ -27,6 +30,8 @@ interface OrderDetailSheetProps {
   error?: string;
   offline: boolean;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
+  /** Turns an order that waits for the store down; Accept is `onChangeStatus(order, 'PLACED')`. */
+  onReject?: (order: Order, choice: RejectChoice) => void;
   /** Where the pickup code is checked: Hand over opens that check (and this sheet gives way to it). */
   onVerify?: (order: Order) => void;
   onClose: () => void;
@@ -50,6 +55,7 @@ export function OrderDetailSheet({
   error,
   offline,
   onChangeStatus,
+  onReject,
   onVerify,
   onClose,
 }: OrderDetailSheetProps) {
@@ -57,6 +63,7 @@ export function OrderDetailSheet({
   const meta = statusMeta(order.status);
   const { detail, isLoading, error: timelineError, retry } = useStoreOrder(storeId, order.id);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
   const [reveal, setReveal] = useState<Reveal>({ state: 'idle' });
   // A ref, not the state: two taps in one frame both see "idle" in a render's closure.
   const asked = useRef(false);
@@ -176,6 +183,17 @@ export function OrderDetailSheet({
         <Price value={order.total} className="text-lg font-extrabold" />
       </div>
 
+      {order.status === 'AWAITING_ACCEPTANCE' && (
+        <StaffAcceptCountdown deadline={order.acceptanceDeadline} />
+      )}
+      {order.status === 'REJECTED' && order.refunds.length > 0 && (
+        <ul className="mt-3 space-y-1 text-body font-semibold">
+          {order.refunds.map((refund, index) => (
+            <li key={index}>{describeRefund(refund)}</li>
+          ))}
+        </ul>
+      )}
+
       <h3 className="eyebrow mt-5 text-muted">{t('History')}</h3>
       <div className="mt-3">
         {isLoading ? (
@@ -209,6 +227,38 @@ export function OrderDetailSheet({
         </p>
       )}
 
+      {order.status === 'AWAITING_ACCEPTANCE' && onReject && (
+        <div className="mt-5 space-y-2 pb-2">
+          <Button
+            size="lg"
+            fullWidth
+            loading={pending}
+            disabled={offline}
+            onClick={() => onChangeStatus(order, 'PLACED')}
+          >
+            {t('Accept')}
+          </Button>
+          <Button
+            variant="ghost-danger"
+            fullWidth
+            disabled={pending || offline}
+            onClick={() => setRejecting(true)}
+          >
+            {t('Reject')}
+          </Button>
+        </div>
+      )}
+      {rejecting && onReject && (
+        <StaffRejectSheet
+          order={order}
+          busy={pending}
+          onCancel={() => setRejecting(false)}
+          onConfirm={(choice) => {
+            onReject(order, choice);
+            setRejecting(false);
+          }}
+        />
+      )}
       {next && meta.actionLabel && (
         <div className="mt-5 space-y-2 pb-2">
           <Button

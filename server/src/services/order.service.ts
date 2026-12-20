@@ -14,7 +14,7 @@ import { prepOrder } from '../domain/prepOrder';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
 import { OTHERS_CATEGORY } from '../schemas/menuItem.schema';
-import { type PickupInput, type QuoteInput } from '../schemas/order.schema';
+import { type PickupInput, type QuoteInput, type RejectOrderInput } from '../schemas/order.schema';
 import type { OrderPrepDto } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
@@ -60,10 +60,12 @@ import { getStore } from './store.service';
 import { getStoreSettings } from './storeSettings.service';
 
 /**
- * The states the staff status route moves between. Accepting and rejecting (P5 PR 14) and a late collection (PR 18)
- * get their own moves when they ship, with the refund and settlement that go with them.
+ * The states the staff commands move between: accepting and rejecting (P5 PR 14, accept_order and reject_order) and the
+ * board's moves. A late collection (PR 18) joins when it ships, with the settlement that goes with it.
  */
 const STAFF_ROUTE_STATUSES: readonly OrderStatus[] = [
+  'AWAITING_ACCEPTANCE',
+  'REJECTED',
   'PLACED',
   'PREPARING',
   'READY',
@@ -572,6 +574,8 @@ export async function updateOrderStatus(
   storeId: string,
   /** How a collection was verified (P6.2); without one, a hand-over checked by name (MANUAL). */
   pickup?: PickupInput,
+  /** Why the store rejects (P5.5); required for REJECTED. */
+  rejection?: RejectOrderInput,
 ): Promise<UpdatedOrder> {
   if (!isUuid(id)) throw notFound('Order not found.');
   // The order's store decides who may move it. Its store never changes, so reading it first leaves no race.
@@ -590,7 +594,11 @@ export async function updateOrderStatus(
     changed =
       nextStatus === 'COLLECTED'
         ? await collect(id, pickup ?? { method: 'MANUAL' }, ctx)
-        : await transition(id, nextStatus, ctx);
+        : nextStatus === 'PLACED'
+          ? await accept(id, ctx)
+          : nextStatus === 'REJECTED'
+            ? await reject(id, rejection ?? { reason: 'OTHER' }, ctx)
+            : await transition(id, nextStatus, ctx);
   } catch (err) {
     if (err instanceof AppError) throw err;
     if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Order not found.');
@@ -620,8 +628,8 @@ async function finishMove(
     invalidateStoreEta(storeId);
     invalidateStoreDisplay(storeId);
   }
-  // Cancelling puts the items back in stock (a repeated cancel moved nothing, so a retry would not get here again).
-  const restocked = changed && nextStatus === 'CANCELLED';
+  // Cancelling and rejecting put the items back in stock (a repeat moved nothing, so a retry would not get here again).
+  const restocked = changed && (nextStatus === 'CANCELLED' || nextStatus === 'REJECTED');
   let order: OrderWithDetails;
   try {
     ({ data: order } = await selectOrders().eq('id', id).single().throwOnError());
@@ -666,6 +674,32 @@ async function transition(
     })
     .throwOnError();
   return changed;
+}
+
+/** accept_order (AWAITING_ACCEPTANCE → PLACED): true when accepted now, false for a repeat. */
+async function accept(id: string, ctx: RequestContext): Promise<boolean> {
+  const { data: accepted } = await supabaseAdmin
+    .rpc('accept_order', { p_order_id: id, p_actor: ctx.actor, p_request_id: ctx.requestId })
+    .throwOnError();
+  return accepted;
+}
+
+/** reject_order: the stock back and the whole payment refunded, in one transaction. False for a repeat. */
+async function reject(
+  id: string,
+  rejection: RejectOrderInput,
+  ctx: RequestContext,
+): Promise<boolean> {
+  const { data: rejected } = await supabaseAdmin
+    .rpc('reject_order', {
+      p_order_id: id,
+      p_reason: rejection.reason,
+      p_note: rejection.note,
+      p_actor: ctx.actor,
+      p_request_id: ctx.requestId,
+    })
+    .throwOnError();
+  return rejected;
 }
 
 /**

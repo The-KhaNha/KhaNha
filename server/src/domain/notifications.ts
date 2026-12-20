@@ -3,8 +3,8 @@ import { formatPaise } from '../utils/money';
 
 /**
  * Who is told what about an order (P6.3, docs/JOBS.md "Notifications"). One template per event and audience; the
- * copy lives here, in one place, ready for another language. Only events that fire today have one: acceptance,
- * rejection, the SLA, the pickup reminder and expiry come with the P5 PRs that emit them.
+ * copy lives here, in one place, ready for another language. Only events that fire today have one: the SLA, the
+ * pickup reminder and expiry come with the P5 PRs that emit them.
  */
 
 /** A notification older than this, or overtaken by its order's state, is neither written nor pushed. */
@@ -76,6 +76,57 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       title: `New order ${orderLabel(order)}`,
       body: `${order.storeName}: start it on the board.`,
       path: boardPath(order),
+    }),
+  },
+  // Acceptance (P5.5): with acceptance_flow on, a paid order may wait for the store instead of emitting order.placed.
+  {
+    event: 'order.awaiting_acceptance',
+    id: 'order.to_accept',
+    audience: 'store',
+    while: ['AWAITING_ACCEPTANCE'],
+    push: true,
+    render: (order) => ({
+      title: `Accept order ${orderLabel(order)}`,
+      body: `${order.storeName}: accept or reject it on the board before it times out.`,
+      path: boardPath(order),
+    }),
+  },
+  {
+    event: 'order.awaiting_acceptance',
+    id: 'order.waiting',
+    audience: 'customer',
+    while: ['AWAITING_ACCEPTANCE'],
+    // On the order page, as for order.confirmed.
+    push: false,
+    render: (order) => ({
+      title: `Waiting for ${order.storeName} to confirm`,
+      body: `${orderLabel(order)} is paid. If they can't make it, your money comes back automatically.`,
+      path: orderPath(order),
+    }),
+  },
+  {
+    event: 'order.accepted',
+    id: 'order.accepted',
+    audience: 'customer',
+    while: ['PLACED', 'PREPARING'],
+    // The customer may have left the page while the store decided.
+    push: true,
+    render: (order) => ({
+      title: 'Order confirmed',
+      body: `${order.storeName} accepted ${orderLabel(order)}. We'll tell you when it's ready.`,
+      path: orderPath(order),
+    }),
+  },
+  {
+    event: 'order.rejected',
+    id: 'order.rejected',
+    audience: 'customer',
+    while: ['REJECTED'],
+    push: true,
+    render: (order) => ({
+      title: `Order ${orderLabel(order)} couldn't be made`,
+      body: `${order.storeName} couldn't take it this time. Your refund is on its way.`,
+      path: orderPath(order),
     }),
   },
   {

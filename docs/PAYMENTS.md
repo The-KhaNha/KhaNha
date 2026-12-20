@@ -7,7 +7,7 @@ confirmed ([Confirming a payment](#confirming-a-payment)); `POST /api/orders` is
 `PAYMENT_PROVIDER=none` and refuses a checkout (409 `PAYMENTS_NOT_ENABLED`) until go-live.
 
 **Known gap until the next PR.** Collecting a paid order posts no settlement, so `ledger_integrity()` flags such orders
-(`ORDER_FUNDS_MISMATCH`). Settlement, acceptance and the SLA arrive in P5 PRs 14 to 21. Cancels already refund
+(`ORDER_FUNDS_MISMATCH`). Settlement and the SLA arrive in P5 PRs 15 to 21. Cancels already refund
 ([Refunds](#refunds)).
 
 Code: `server/src/integrations/payments/` (`port.ts`, `fake.ts`, `index.ts`), `server/src/routes/fakeGateway.routes.ts`,
@@ -310,13 +310,42 @@ default), then:
 What `confirm_payment` does to the order: it becomes `PLACED` and paid (`paid_at`, the commission snapshotted from the
 store's `commission_bps` or the site's `default_commission_bps`, the promise `promised_ready_at` = now plus the cart's
 ETA, `sla_deadline` = the promise plus the store's `sla_buffer_minutes`), the ledger posts `PAYMENT_CONFIRMED`, and it
-gets its pickup token. `payment.confirmed`, then `order.placed`, are emitted. Acceptance (`AWAITING_ACCEPTANCE`, the
-store's `acceptance_mode` and timeout) is written into the function but off: the service passes
-`p_acceptance_enabled = false` until it ships, so every paid order is `PLACED`.
+gets its pickup token. `payment.confirmed`, then `order.placed`, are emitted. With the `acceptance_flow` flag on for the store
+(`payment.service` passes it as `p_acceptance_enabled`) and its `acceptance_mode` asking for it, the order is
+`AWAITING_ACCEPTANCE` instead ([Acceptance](#acceptance)), and `order.awaiting_acceptance` is emitted instead of
+`order.placed`; with the flag off every paid order is `PLACED`.
 
 **A late payment.** Money that lands on an `ABANDONED` order (the hold ran out or the customer left) takes the stock
 again, all lines or none. When it cannot, the order is `REJECTED` and the whole total is refunded (`LATE_PAYMENT`) with
 no pickup token: the customer is never charged for an order the kitchen cannot make.
+
+## Acceptance
+
+Acceptance (P5.5, P5 PR 14) lets a store look at a paid order before it commits to it. It is off until the
+`acceptance_flow` flag is on ([CONFIGURATION.md](CONFIGURATION.md#feature-flags)). Code: SQL (`accept_order`,
+`reject_order`, `expire_acceptance`, [SCHEMA.md](SCHEMA.md#accept_order-reject_order-and-expire_acceptance)), the routes
+[`accept` and `reject`](API.md#post-storesstoreidordersorderidaccept-reject), `server/src/services/order.service.ts`.
+
+- **Which orders wait.** The store's `acceptanceMode` ([CONFIGURATION.md](CONFIGURATION.md#store-settings)): `AUTO`
+  none, `LIMITED_ITEMS` those with a stock-tracked item, `ALL` every one. `confirm_payment` then writes
+  `AWAITING_ACCEPTANCE` and `acceptance_deadline` = `paid_at` plus `acceptanceTimeoutSeconds`. The payment is already
+  `PAID` and the money is in `CUSTOMER_FUNDS`; the order keeps its stock and has its pickup token.
+- **Accept.** `PLACED`, event `order.accepted`. The promise (`promised_ready_at`) was made at payment and does not move.
+- **Reject.** `REJECTED` with a reason (`OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING`, `OTHER`) and an optional note of at most
+  200 characters. The stock goes back and the whole payment is refunded (`REJECTED_BY_STORE`) in the same transaction.
+  The board's reject sheet can also mark the order's items sold out, after the rejection succeeds.
+- **Time-out.** The pg_cron job `acceptance-deadlines` runs `expire_acceptance` every minute: an order past its deadline
+  is rejected the same way with `ACCEPTANCE_TIMEOUT` (refund reason `ACCEPTANCE_TIMEOUT`). Release can take a minute
+  past the deadline. An order another transaction holds (the store accepting at that moment) is skipped.
+- **The race.** Everything locks the order row first, so an accept and the time-out are served one after the other: the
+  first wins, and the second finds the new status (an accept after a rejection is 409 `INVALID_STATUS_TRANSITION`).
+  Repeating the winning move is 200 and does nothing.
+- **Who is told.** The store on `order.awaiting_acceptance` (push), the customer in-app, then pushed on `order.accepted`
+  or `order.rejected` ([JOBS.md](JOBS.md#notifications)). The order page shows a countdown to `acceptanceDeadline`.
+
+**Decision.** Context: the plan added the deadline sweep to `run_order_deadlines()`. Decision: a pg_cron job of its own.
+Consequence: see [SCHEMA.md](SCHEMA.md#accept_order-reject_order-and-expire_acceptance); the sweep and the holds fail
+and lock independently.
 
 ## Refunds
 
@@ -325,10 +354,9 @@ A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only 
 
 1. **Asked.** A transition function calls `request_refund` inside its own transaction ([SCHEMA.md](SCHEMA.md#refund-functions)):
    the `refunds` row `REQUESTED`, the ledger moves the money `CUSTOMER_FUNDS` → `REFUNDS_PAYABLE`, and `refund.requested`
-   is emitted. No route calls it. So far `confirm_payment` does (the late payment) and `cancel_order`: a customer's cancel
+   is emitted. No route calls it. So far `confirm_payment` does (the late payment), `reject_order` (a rejection or the acceptance time-out) and `cancel_order`: a customer's cancel
    (`CUSTOMER_CANCELLED`) and a store's (`STORE_CANCELLED`) refund what is left of the payment in the same transaction
-   as the move to `CANCELLED`, always all of it while cancellation fees are 0 ([SCHEMA.md](SCHEMA.md#cancel_order)). A
-   rejection and a timeout join in the next PRs.
+   as the move to `CANCELLED`, always all of it while cancellation fees are 0 ([SCHEMA.md](SCHEMA.md#cancel_order)).
 2. **Carried out.** The worker's `q_payments` consumer runs `processRefund` ([JOBS.md](JOBS.md#payments)): it asks the
    payment's own provider for the refund by our id and creates it only if there is none, so a retried job never refunds
    twice. `PROCESSED` marks it (`mark_refund_processed`: the ledger moves `REFUNDS_PAYABLE` → `GATEWAY_CLEARING`,

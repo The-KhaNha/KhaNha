@@ -4,6 +4,10 @@ import { canEditSettings } from '../features/manage/manageRules';
 import { ApiError } from '../services/api';
 import type { User } from '../types/api';
 
+const flags = vi.hoisted(() => ({ features: null as Record<string, boolean> | null }));
+vi.mock('../features/stores/useStores', () => ({
+  useStoreFeatures: () => ({ features: flags.features }),
+}));
 const svc = vi.hoisted(() => ({ fetchStoreSettings: vi.fn(), updateStoreSettings: vi.fn() }));
 vi.mock('../services/manage', () => svc);
 const { ManageSettingsTab } = await import('./ManageSettings');
@@ -25,6 +29,7 @@ const field = (name: RegExp) => screen.getByLabelText(name);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  flags.features = null;
   svc.fetchStoreSettings.mockResolvedValue(saved);
 });
 
@@ -114,5 +119,39 @@ describe('ManageSettingsTab wait time', () => {
     fireEvent.change(field(/One order takes/), { target: { value: '10' } });
     fireEvent.change(field(/Never promise more than/), { target: { value: '60' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+});
+
+describe('ManageSettingsTab acceptance settings', () => {
+  const withAcceptance = {
+    ...saved,
+    acceptanceMode: 'AUTO',
+    acceptanceTimeoutSeconds: 300,
+    slaBufferMinutes: 10,
+  };
+
+  it('hides them while the flag is off', async () => {
+    svc.fetchStoreSettings.mockResolvedValue(withAcceptance);
+    render(<ManageSettingsTab storeId="s1" />);
+    await screen.findByLabelText(/Low-stock/);
+    expect(screen.queryByText('Accepting orders')).toBeNull();
+  });
+
+  it('saves a changed mode and timeout when the flag is on, and refuses an out-of-bounds one', async () => {
+    flags.features = { acceptance_flow: true };
+    svc.fetchStoreSettings.mockResolvedValue(withAcceptance);
+    svc.updateStoreSettings.mockResolvedValue({ ...withAcceptance, acceptanceMode: 'ALL' });
+    render(<ManageSettingsTab storeId="s1" />);
+    const timeout = await screen.findByLabelText(/Time to answer/);
+    fireEvent.change(timeout, { target: { value: '30' } });
+    expect(screen.getByText(/between 60 and 900/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(timeout, { target: { value: '120' } });
+    fireEvent.click(screen.getByLabelText(/Ask for every order/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(svc.updateStoreSettings).toHaveBeenCalledWith('s1', {
+      acceptanceMode: 'ALL',
+      acceptanceTimeoutSeconds: 120,
+    });
   });
 });

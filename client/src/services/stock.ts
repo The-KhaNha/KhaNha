@@ -9,6 +9,11 @@ export type StockChange =
 
 export const fetchStock = (storeId: string) => request<StockList>(base(storeId, '/stock'));
 
+/** Sets each item's count to 0, one after another: a failure stops at the item that failed. */
+export async function markSoldOut(storeId: string, itemIds: Iterable<string>): Promise<void> {
+  for (const id of new Set(itemIds)) await changeStock(storeId, id, { set: 0 });
+}
+
 /** Answers the stock afterwards (null: no longer counted). */
 export const changeStock = async (storeId: string, itemId: string, change: StockChange) =>
   (

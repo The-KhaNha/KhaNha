@@ -109,7 +109,7 @@ describe('StaffOrderCard on a long board', () => {
 
 describe('StaffOrderCard on the payment states', () => {
   // No staff move leaves these states yet (the status route refuses them), so the card offers no button.
-  it.each(['AWAITING_ACCEPTANCE', 'REJECTED', 'EXPIRED'] as const)(
+  it.each(['REJECTED', 'EXPIRED'] as const)(
     '%s shows its label and no action or cancel button',
     (status) => {
       render(
@@ -160,5 +160,82 @@ describe('StaffOrderCard pickup token', () => {
     render(<StaffOrderCard order={ready} pending={false} onChangeStatus={onChangeStatus} />);
     fireEvent.click(screen.getByRole('button', { name: STATUS_META.READY.actionLabel! }));
     expect(onChangeStatus).toHaveBeenCalledWith(ready, 'COLLECTED');
+  });
+});
+
+describe('StaffOrderCard awaiting the café', () => {
+  const awaiting = {
+    ...order,
+    status: 'AWAITING_ACCEPTANCE' as const,
+    acceptanceDeadline: new Date(Date.now() + 151_000).toISOString(),
+  };
+
+  it('counts down to the deadline and accepts through the status callback', () => {
+    const onChangeStatus = vi.fn();
+    render(
+      <StaffOrderCard
+        order={awaiting}
+        pending={false}
+        onChangeStatus={onChangeStatus}
+        onReject={() => {}}
+      />,
+    );
+    expect(screen.getByRole('timer')).toHaveTextContent(/Answer within 2:[34]\d/);
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(onChangeStatus).toHaveBeenCalledWith(awaiting, 'PLACED');
+  });
+
+  it('stops the countdown at 0:00', () => {
+    render(
+      <StaffOrderCard
+        order={{ ...awaiting, acceptanceDeadline: new Date(Date.now() - 5000).toISOString() }}
+        pending={false}
+        onChangeStatus={() => {}}
+        onReject={() => {}}
+      />,
+    );
+    expect(screen.getByRole('timer')).toHaveTextContent('Answer within 0:00');
+  });
+
+  it('needs a reason before Reject goes out, then sends it with the trimmed note', () => {
+    const onReject = vi.fn();
+    render(
+      <StaffOrderCard
+        order={awaiting}
+        pending={false}
+        onChangeStatus={() => {}}
+        onReject={onReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    const confirm = screen.getByRole('button', { name: 'Reject and refund' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Too busy right now'));
+    fireEvent.change(screen.getByLabelText(/Note for the customer/), {
+      target: { value: ' back in 10 ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reject and refund' }));
+    expect(onReject).toHaveBeenCalledWith(awaiting, {
+      reason: 'TOO_BUSY',
+      note: 'back in 10',
+      soldOut: false,
+    });
+  });
+
+  it('blocks a note over 200 characters', () => {
+    render(
+      <StaffOrderCard
+        order={awaiting}
+        pending={false}
+        onChangeStatus={() => {}}
+        onReject={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    fireEvent.click(screen.getByLabelText('Closing soon'));
+    fireEvent.change(screen.getByLabelText(/Note for the customer/), {
+      target: { value: 'a'.repeat(201) },
+    });
+    expect(screen.getByRole('button', { name: 'Reject and refund' })).toBeDisabled();
   });
 });

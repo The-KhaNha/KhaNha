@@ -28,10 +28,12 @@ import {
   matchesSearch,
   queueOrder,
   visibleActionErrors,
+  type RejectChoice,
   type StaffActionError,
 } from '../features/orders/staffBoardRules';
 import { ApiError } from '../services/api';
-import { collectOrder, commandOrder, type OrderCommand } from '../services/orders';
+import { collectOrder, commandOrder, rejectOrder, type OrderCommand } from '../services/orders';
+import { markSoldOut } from '../services/stock';
 import { StockList } from '../features/stock/StockList';
 import { canSeeStock } from '../features/stock/stockRules';
 import { useMyBrands } from '../features/manage/useManage';
@@ -67,6 +69,7 @@ const LEAVE_MS = 220;
 
 /** The board command for a target status. No entry, no move: an unknown target never falls through to a cancel. */
 const COMMAND_FOR: Partial<Record<OrderStatus, OrderCommand>> = {
+  PLACED: 'accept',
   PREPARING: 'start',
   READY: 'ready',
   CANCELLED: 'cancel',
@@ -193,6 +196,31 @@ export function StaffDashboardPage() {
   }
 
   async function changeStatus(order: Order, status: OrderStatus) {
+    await runAction(order, async (sid) => {
+      // The commands, not the status patch: a hand-over without the code check is a MANUAL collect.
+      const command = COMMAND_FOR[status];
+      if (status !== 'COLLECTED' && !command) throw new Error(`No board command for ${status}`);
+      return command
+        ? commandOrder(sid, order.id, command)
+        : collectOrder(sid, order.id, { method: 'MANUAL' });
+    });
+  }
+
+  async function reject(order: Order, { soldOut, ...body }: RejectChoice) {
+    await runAction(order, async (sid) => {
+      const updated = await rejectOrder(sid, order.id, body);
+      // After the rejection, which puts the order's units back: marking them sold out first would be undone.
+      if (soldOut)
+        await markSoldOut(
+          sid,
+          updated.items.map((item) => item.menuItemId),
+        );
+      return updated;
+    });
+  }
+
+  /** One board action on one order: pending while it runs, its failure shown on that card, the result in place. */
+  async function runAction(order: Order, act: (storeId: string) => Promise<Order>) {
     if (!storeId) return;
     setPendingIds((prev) => new Set(prev).add(order.id));
     setActionErrors((prev) => {
@@ -200,14 +228,7 @@ export function StaffDashboardPage() {
       return rest;
     });
     try {
-      // The commands, not the status patch: a hand-over without the code check is a MANUAL collect.
-      const command = COMMAND_FOR[status];
-      if (status !== 'COLLECTED' && !command) throw new Error(`No board command for ${status}`);
-      applyUpdated(
-        command
-          ? await commandOrder(storeId, order.id, command)
-          : await collectOrder(storeId, order.id, { method: 'MANUAL' }),
-      );
+      applyUpdated(await act(storeId));
     } catch (err) {
       const message = errorText(err, tr('Something went wrong.'));
       const unreachable = err instanceof ApiError && err.isUnreachable;
@@ -233,6 +254,14 @@ export function StaffDashboardPage() {
   });
   const onChangeStatus = useCallback((o: Order, status: OrderStatus) => {
     void changeStatusRef.current(o, status);
+  }, []);
+
+  const rejectRef = useRef(reject);
+  useEffect(() => {
+    rejectRef.current = reject;
+  });
+  const onReject = useCallback((o: Order, choice: RejectChoice) => {
+    void rejectRef.current(o, choice);
   }, []);
 
   const onVerify = useCallback((o: Order) => setVerifying(o), []);
@@ -371,6 +400,7 @@ export function StaffDashboardPage() {
             onRetry={retry}
             onShowAll={() => selectFilter('ALL')}
             onChangeStatus={onChangeStatus}
+            onReject={onReject}
             onVerify={pickupChecked ? onVerify : undefined}
             onOpen={onOpen}
             layout="lanes"
@@ -392,6 +422,7 @@ export function StaffDashboardPage() {
               error={shownErrors[opened.id]}
               offline={error !== null && orders !== null}
               onChangeStatus={onChangeStatus}
+              onReject={onReject}
               onVerify={pickupChecked ? onVerify : undefined}
               onClose={() => setOpenId(null)}
             />

@@ -2,6 +2,36 @@
 const hi: Record<string, string> = {
   // Order status and the board filters
   Placed: 'प्राप्त',
+  // Accepting orders (P5.5)
+  'To accept': 'स्वीकार करने हैं',
+  'Waiting for the café': 'कैफ़े की पुष्टि का इंतज़ार',
+  Accepted: 'स्वीकार किया',
+  Accept: 'स्वीकार करें',
+  Reject: 'अस्वीकार करें',
+  'Answer within {time}': '{time} में जवाब दें',
+  'Reject this order?': 'यह ऑर्डर अस्वीकार करें?',
+  '{token} for {name} will be refunded in full.': '{token} ({name}) का पूरा पैसा लौटाया जाएगा।',
+  'Reject and refund': 'अस्वीकार करें और पैसे लौटाएँ',
+  'Why?': 'क्यों?',
+  'Out of stock': 'स्टॉक में नहीं है',
+  'Too busy right now': 'अभी बहुत व्यस्त हैं',
+  'Closing soon': 'जल्द बंद हो रहा है',
+  'Also mark these items sold out': 'इन आइटम को भी खत्म चिह्नित करें',
+  'Note for the customer (optional)': 'ग्राहक के लिए नोट (वैकल्पिक)',
+  'At most {max} characters.': 'अधिकतम {max} अक्षर।',
+  'Never ask: every paid order starts at once': 'कभी न पूछें: हर भुगतान किया ऑर्डर तुरंत शुरू होता है',
+  'Ask only when an order has a stock-counted item': 'तभी पूछें जब ऑर्डर में स्टॉक गिना जाने वाला आइटम हो',
+  'Ask for every order': 'हर ऑर्डर के लिए पूछें',
+  'Time to answer (seconds)': 'जवाब देने का समय (सेकंड)',
+  'After this the order is rejected and refunded': 'इसके बाद ऑर्डर अस्वीकार होकर पैसे लौटा दिए जाते हैं',
+  'Late after the promise by (minutes)': 'वादे से इतनी देर बाद ऑर्डर लेट माना जाए (मिनट)',
+  'How far past the promised time an order counts as late':
+    'वादे के समय से कितना आगे जाने पर ऑर्डर लेट गिना जाए',
+  'Accepting orders': 'ऑर्डर स्वीकार करना',
+  'Whether the café confirms a paid order before it starts. A refund is automatic if it does not.':
+    'क्या कैफ़े भुगतान किए ऑर्डर को शुरू करने से पहले पुष्टि करता है। न करे तो पैसे अपने आप लौट जाते हैं।',
+  'When to ask': 'कब पूछें',
+
   Preparing: 'बन रहा है',
   Ready: 'तैयार',
   Collected: 'ले लिया गया',

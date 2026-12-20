@@ -3,6 +3,7 @@ import { LazyGroup } from '../../components/LazyGroup';
 import { CARD_GROUP } from '../../lib/chunked';
 import { Inbox, CircleCheck, RefreshCw } from 'lucide-react';
 import type { Order, OrderStatus } from '../../types/api';
+import { cn } from '../../lib/cn';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { Input } from '../../components/Input';
@@ -11,7 +12,7 @@ import type { ApiError } from '../../services/api';
 import type { StaffFilter } from './orderStatus';
 import { useT, type Translate } from '../../lib/i18n';
 import { useMediaQuery } from '../../lib/useMediaQuery';
-import { LANES, LANES_MEDIA, laneOrders } from './staffBoardRules';
+import { LANES, LANES_MEDIA, laneOrders, type RejectChoice } from './staffBoardRules';
 import { StaffOrderCard, StaffOrderCardSkeleton } from './StaffOrderCard';
 
 interface StaffBoardProps {
@@ -29,6 +30,7 @@ interface StaffBoardProps {
   onRetry: () => void;
   onShowAll: () => void;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
+  onReject?: (order: Order, choice: RejectChoice) => void;
   onVerify?: (order: Order) => void;
   /** Opens an order's detail sheet. */
   onOpen?: (order: Order) => void;
@@ -44,6 +46,13 @@ interface StaffBoardProps {
   connectionAction?: ReactNode;
 }
 
+/** Tailwind needs whole class names: the lanes shown, 3 to 5, one column each. */
+const LANE_COLUMNS: Record<number, string> = {
+  3: 'grid-cols-3',
+  4: 'grid-cols-4',
+  5: 'grid-cols-5',
+};
+
 /** The ticket grid with its loading, error and empty states. Rows stretch so ticket actions align. */
 export function StaffBoard({
   orders,
@@ -58,6 +67,7 @@ export function StaffBoard({
   onRetry,
   onShowAll,
   onChangeStatus,
+  onReject,
   onVerify,
   onOpen,
   layout = 'grid',
@@ -102,6 +112,10 @@ export function StaffBoard({
   }
 
   const lanesView = layout === 'lanes' && wide;
+  // The "To accept" lane is there only while an order waits for the store (the flow may be off); Done is asked for.
+  const shownLanes = LANES.filter((lane) =>
+    lane.key === 'COLLECTED' ? showDone : lane.key !== 'ACCEPT' || lanes.ACCEPT.length > 0,
+  );
   // Shown on the empty-search state too, so a failed poll is not mistaken for "no match".
   const connectionWarning = error && (
     <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -162,6 +176,7 @@ export function StaffBoard({
             fresh={freshIds.has(order.id)}
             leaving={leavingIds.has(order.id)}
             onChangeStatus={onChangeStatus}
+            onReject={onReject}
             onVerify={onVerify}
             onOpen={onOpen}
             offline={offline}
@@ -190,8 +205,8 @@ export function StaffBoard({
       )}
       {connectionWarning}
       {lanesView ? (
-        <div className={showDone ? 'grid grid-cols-4 gap-4' : 'grid grid-cols-3 gap-4'}>
-          {LANES.filter((lane) => showDone || lane.key !== 'COLLECTED').map((lane) => {
+        <div className={cn('grid gap-4', LANE_COLUMNS[shownLanes.length])}>
+          {shownLanes.map((lane) => {
             const list = lanes[lane.key as keyof typeof lanes];
             return (
               <section key={lane.key} aria-label={t(lane.label)} className="min-w-0">

@@ -311,6 +311,10 @@ export interface Order {
   holdExpiresAt: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
+  /** Optional: absent from a server before P5.5. While AWAITING_ACCEPTANCE, when the store's time to answer ends (ISO); null otherwise. */
+  acceptanceDeadline?: string | null;
+  /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; null for older rejections. */
+  statusReason?: RejectReason | 'ACCEPTANCE_TIMEOUT' | null;
   /** The order's refunds, oldest first (P5.7); empty for an order never refunded. */
   refunds: Refund[];
   /**
@@ -327,7 +331,15 @@ export interface Order {
  * board; `you`, `store` or `system` for the order's owner. Events are kept 30 days: an older order has none.
  */
 export interface OrderTimelineEntry {
-  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  type:
+    | 'placed'
+    | 'awaiting_acceptance'
+    | 'accepted'
+    | 'rejected'
+    | 'preparing'
+    | 'ready'
+    | 'collected'
+    | 'cancelled';
   at: string;
   by: string;
 }
@@ -489,7 +501,18 @@ export interface StoreSettings {
   prepGroupMinutes: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
+  /** When the store is asked to accept a paid order (P5.5; flag `acceptance_flow`): never, only with a stock-tracked item, or always. */
+  acceptanceMode?: AcceptanceMode;
+  /** Seconds the store has to answer before the order is rejected and refunded: 60 to 900. */
+  acceptanceTimeoutSeconds?: number;
+  /** Minutes past its promise at which an order counts as late: 0 to 60. */
+  slaBufferMinutes?: number;
 }
+
+export type AcceptanceMode = 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
+
+/** Why a store rejected an order (POST …/reject); a rejected order's `statusReason` also holds `ACCEPTANCE_TIMEOUT`. */
+export type RejectReason = 'OUT_OF_STOCK' | 'TOO_BUSY' | 'CLOSING' | 'OTHER';
 
 /** GET /api/stores/:storeId/stock: the live items and the store's low-stock threshold. */
 export interface StockList {

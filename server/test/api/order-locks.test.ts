@@ -15,6 +15,8 @@ const BULK_WRITERS = [
   'abandon_checkout',
   // A late payment takes its stock again (P5 PR 08), its items locked in id order first.
   'confirm_payment',
+  // A rejection gives the order's stock back (P5 PR 14), through return_order_stock.
+  'return_order_stock',
 ];
 // One row per statement: create_checkout's stock loop (already in id order) and
 // adjust_stock (one item).

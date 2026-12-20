@@ -98,6 +98,29 @@ describe('templates', () => {
     );
   });
 
+  // Acceptance (P5.5): with acceptance_flow on a paid order raises order.awaiting_acceptance instead of order.placed,
+  // so the store's push and the customer's confirmation come from these.
+  it('asks the store to accept, tells the customer they wait, then confirms or says it could not be made', () => {
+    expect(
+      templatesFor('order.awaiting_acceptance').map((t) => [t.id, t.audience, t.push, t.while]),
+    ).toEqual([
+      ['order.to_accept', 'store', true, ['AWAITING_ACCEPTANCE']],
+      ['order.waiting', 'customer', false, ['AWAITING_ACCEPTANCE']],
+    ]);
+    expect(templateById('order.to_accept')?.render(order).title).toBe('Accept order A-017');
+    expect(templatesFor('order.accepted').map((t) => [t.id, t.audience, t.push])).toEqual([
+      ['order.accepted', 'customer', true],
+    ]);
+    expect(templateById('order.accepted')?.render(order).title).toBe('Order confirmed');
+    const [rejected] = templatesFor('order.rejected');
+    expect([rejected?.audience, rejected?.while]).toEqual(['customer', ['REJECTED']]);
+    expect(rejected?.render(order)).toMatchObject({
+      title: "Order A-017 couldn't be made",
+      body: expect.stringContaining('refund is on its way'),
+      path: '/orders/o1',
+    });
+  });
+
   it('has nothing for events nobody is told about', () => {
     expect(templatesFor('order.preparing')).toEqual([]);
     expect(templatesFor('order.checkout_started')).toEqual([]);

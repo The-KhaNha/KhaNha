@@ -14,7 +14,16 @@ import {
   validateDraftField,
 } from '../features/manage/storeSettingsRules';
 import { ETA_FIELDS, ETA_KEYS, etaExample } from '../features/manage/etaRules';
+import {
+  ACCEPTANCE_FIELDS,
+  ACCEPTANCE_MODES,
+  ACCEPTANCE_NUMBER_KEYS,
+  changedAcceptance,
+  toAcceptanceDraft,
+  validateAcceptanceField,
+} from '../features/manage/acceptanceRules';
 import { useStoreSettings } from '../features/manage/useManage';
+import { useStoreFeatures } from '../features/stores/useStores';
 import { updateStoreSettings } from '../services/manage';
 import type { StoreSettings } from '../types/api';
 import { formatPrepRange } from '../lib/format';
@@ -26,6 +35,8 @@ import { useLeaveWarning } from '../lib/useLeaveWarning';
 export function ManageSettingsTab({ storeId }: { storeId: string }) {
   const t = useT();
   const { data, isLoading, error, reload, mutate } = useStoreSettings(storeId);
+  // Store-aware, like the board: the acceptance settings show only where the flag is on for this store.
+  const acceptance = useStoreFeatures(storeId).features?.acceptance_flow === true;
   if (isLoading)
     return (
       <Card as="section" padding="lg" className="mt-4" aria-busy aria-label={t('Loading settings')}>
@@ -42,31 +53,54 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
         onRetry={reload}
       />
     );
-  return <SettingsForm storeId={storeId} settings={data} onSaved={(s) => mutate(() => s)} />;
+  return (
+    <SettingsForm
+      storeId={storeId}
+      settings={data}
+      acceptance={acceptance}
+      onSaved={(s) => mutate(() => s)}
+    />
+  );
 }
 
 function SettingsForm({
   storeId,
   settings,
+  acceptance,
   onSaved,
 }: {
   storeId: string;
   settings: StoreSettings;
+  acceptance: boolean;
   onSaved: (s: StoreSettings) => void;
 }) {
   const t = useT();
   const [draft, setDraft] = useState(() => toStoreDraft(settings));
+  const [accDraft, setAccDraft] = useState(() => toAcceptanceDraft(settings));
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const valid = EDITED_SETTING_KEYS.every((k) => validateDraftField(k, draft, t) === null);
-  const changes = valid ? changedStoreSettings(settings, draft) : {};
+  const accValid =
+    !acceptance ||
+    ACCEPTANCE_NUMBER_KEYS.every((k) => validateAcceptanceField(k, accDraft[k], t) === null);
+  const valid =
+    accValid && EDITED_SETTING_KEYS.every((k) => validateDraftField(k, draft, t) === null);
+  const changes = valid
+    ? {
+        ...changedStoreSettings(settings, draft),
+        ...(acceptance ? changedAcceptance(settings, accDraft) : {}),
+      }
+    : {};
   const dirty = Object.keys(changes).length > 0;
   // Unsaved edits are judged on the raw draft, not `changes`: an emptied input makes the draft invalid and `changes`
   // empty, which must not silence the warning for the other edited fields.
   const loaded = toStoreDraft(settings);
-  useLeaveWarning(EDITED_SETTING_KEYS.some((k) => draft[k] !== loaded[k]));
+  const loadedAcc = toAcceptanceDraft(settings);
+  useLeaveWarning(
+    EDITED_SETTING_KEYS.some((k) => draft[k] !== loaded[k]) ||
+      (acceptance && JSON.stringify(accDraft) !== JSON.stringify(loadedAcc)),
+  );
 
   const example = etaExample(draft);
 
@@ -127,6 +161,52 @@ function SettingsForm({
             </p>
           )}
         </fieldset>
+        {acceptance && (
+          <fieldset className="space-y-5 border-t border-line/70 pt-4">
+            <legend className="text-sm font-extrabold text-ink">{t('Accepting orders')}</legend>
+            <p className="text-caption text-muted">
+              {t(
+                'Whether the café confirms a paid order before it starts. A refund is automatic if it does not.',
+              )}
+            </p>
+            <div role="radiogroup" aria-label={t('When to ask')} className="space-y-1">
+              {ACCEPTANCE_MODES.map((m) => (
+                <label key={m.value} className="flex min-h-11 items-center gap-3 text-body">
+                  <input
+                    type="radio"
+                    name="acceptanceMode"
+                    className="h-5 w-5 accent-brand-500"
+                    checked={accDraft.acceptanceMode === m.value}
+                    disabled={saving}
+                    onChange={() => {
+                      setSaved(false);
+                      setSaveError(null);
+                      setAccDraft((d) => ({ ...d, acceptanceMode: m.value }));
+                    }}
+                  />
+                  {t(m.label)}
+                </label>
+              ))}
+            </div>
+            {ACCEPTANCE_NUMBER_KEYS.map((key) => (
+              <Input
+                key={key}
+                label={t(ACCEPTANCE_FIELDS[key].label)}
+                hint={t(ACCEPTANCE_FIELDS[key].hint)}
+                hintPlacement="below"
+                inputMode="numeric"
+                value={accDraft[key]}
+                disabled={saving}
+                error={validateAcceptanceField(key, accDraft[key], t) ?? undefined}
+                onChange={(e) => {
+                  setSaved(false);
+                  setSaveError(null);
+                  setAccDraft((d) => ({ ...d, [key]: e.target.value }));
+                }}
+              />
+            ))}
+          </fieldset>
+        )}
         {saveError && (
           <p role="alert" className="text-sm font-semibold text-brand-700">
             {t(saveError)}
