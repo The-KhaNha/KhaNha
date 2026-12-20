@@ -37,7 +37,15 @@ export function OrderPage() {
   const { id } = useParams<{ id: string }>();
   const { order, isLoading, error, retry, mutate } = useOrder(id);
   useSettleCheckout(order);
-  const showOrder = useCallback((confirmed: Order) => mutate(() => confirmed), [mutate]);
+  // A confirm answers the bare order, without the timeline or `cancel` the page reads: show it at once over what the
+  // page holds, then read the detail, so a paid order's Cancel does not wait for the next poll (its window is short).
+  const showOrder = useCallback(
+    (confirmed: Order) => {
+      mutate((held) => ({ ...held, ...confirmed }));
+      retry();
+    },
+    [mutate, retry],
+  );
   const { reorder, reorderingId, replace } = useReorder();
 
   const status = order?.status;

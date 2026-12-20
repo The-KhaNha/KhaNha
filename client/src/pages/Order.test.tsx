@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   order: null as Order | null,
   error: null as object | null,
   retry: vi.fn(),
+  mutate: vi.fn(),
 }));
 vi.mock('../features/orders/useOrder', () => ({
   useOrder: () => ({
@@ -43,10 +44,18 @@ vi.mock('../features/orders/useOrder', () => ({
     isLoading: false,
     error: state.error,
     retry: state.retry,
+    mutate: state.mutate,
   }),
 }));
 vi.mock('../features/cart/useReorder', () => ({
   useReorder: () => ({ reorder: () => {}, reorderingId: null }),
+}));
+vi.mock('../features/checkout/PaymentStep', () => ({
+  PaymentStep: ({ onOrder }: { onOrder: (order: { id: string }) => void }) => (
+    <button type="button" onClick={() => onOrder({ id: 'o1' })}>
+      payment step
+    </button>
+  ),
 }));
 vi.mock('../features/complaints/ReportProblem', () => ({
   ReportProblem: () => <p>report a problem</p>,
@@ -183,5 +192,29 @@ describe('OrderPage timeline', () => {
     state.order = order('READY');
     render(page());
     expect(screen.queryByText('report a problem')).toBeNull();
+  });
+});
+
+describe('OrderPage payment step', () => {
+  it('offers the payment step while the order waits for payment, and never on a placed one', () => {
+    state.order = order('PENDING_PAYMENT');
+    const view = render(page());
+    expect(screen.getByText('payment step')).toBeInTheDocument();
+    view.unmount();
+    state.order = order('PLACED');
+    render(page());
+    expect(screen.queryByText('payment step')).toBeNull();
+  });
+
+  // A confirm answers the bare order, with no `cancel`: the page must read the detail at once, or a paid order's
+  // Cancel button waits for the next poll and the customer loses part of a short free-cancel window.
+  it('shows a confirmed order at once and reads its detail again', () => {
+    state.order = order('PENDING_PAYMENT');
+    state.retry.mockClear();
+    state.mutate.mockClear();
+    render(page());
+    fireEvent.click(screen.getByText('payment step'));
+    expect(state.mutate).toHaveBeenCalledTimes(1);
+    expect(state.retry).toHaveBeenCalledTimes(1);
   });
 });
