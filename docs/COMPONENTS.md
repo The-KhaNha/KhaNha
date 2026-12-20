@@ -494,7 +494,7 @@ UI (presentational; the pages own the data):
 **`pickupRules.ts`** (P6.2): `pickupHeadline(order)` (the token, or `#number` for an order placed before tokens), `orderTitle(order)`
 (the token, or "Order #17"), `orderNumberRef(order)` ("Order #17" as the quiet support reference, null without a token),
 `codeInPairs(code)` (six digits as `12 34 56`), `cleanCodeInput`, `isCompleteCode` and `codeFromScan(text)` (the code inside
-our QR payload `fp1:<orderId>:<code>`, null for any other QR). **`useQrScanner(active, onScan)`** (`useQrScanner.ts`) → `{ videoRef,
+our QR payload `fp1:<orderId>:<code>`, null for any other QR), and for the customer's order page (outside the staff translation, which is why they are not in `orderStatus.ts`) `customerCopyFor(order)` (a CANCELLED order with refunds says the money goes back to the account paid from; any other, `statusMeta(status).customerCopy`) and `describeRefund(refund)` (`"Refunded · ₹120"`: Refund started / on its way / Refunded / being checked; `OrderHero` lists them). **`useQrScanner(active, onScan)`** (`useQrScanner.ts`) → `{ videoRef,
 scanning }`: opens the rear camera and reads it with the browser's `BarcodeDetector` a few times a second; where the browser
 has no detector or the camera is refused, `scanning` stays false and nothing is said (no decoder library: staff type).
 

@@ -111,7 +111,7 @@ export async function confirmPaidOrder(
 export async function processRefund(refundId: string, attempt: number, log: Logger): Promise<void> {
   const { data: refund } = await supabaseAdmin
     .from('refunds')
-    .select('amount_paise, payment:payments!inner (provider, gateway_order_id)')
+    .select('amount_paise, reason, payment:payments!inner (provider, gateway_order_id)')
     .eq('id', refundId)
     .maybeSingle()
     .throwOnError();
@@ -155,7 +155,14 @@ export async function processRefund(refundId: string, attempt: number, log: Logg
     }
     throw new RetryableError('refund attempt failed', { cause: err });
   }
-  if (result.status === 'PROCESSED') await markRefundProcessed(refundId, result.gatewayRefundId);
+  if (
+    result.status === 'PROCESSED' &&
+    (await markRefundProcessed(refundId, result.gatewayRefundId))
+  )
+    log.info(
+      { refundId, reason: refund.reason, amountPaise: refund.amount_paise },
+      'Refund processed',
+    );
 }
 
 /** true when it was marked now; false for a repeat, or for a refund id that is not ours (a webhook's). */

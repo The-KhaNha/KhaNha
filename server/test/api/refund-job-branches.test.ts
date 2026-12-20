@@ -54,6 +54,20 @@ describe('processRefund', () => {
     expect(await row(id)).toMatchObject({ state: 'PROCESSED', gateway_refund_id: 'rf_existing' });
   });
 
+  it('logs "Refund processed" once with its reason, and nothing for a repeated job', async () => {
+    const { id, amount_paise } = await cancelledPaidOrder();
+    const info = vi.spyOn(log, 'info');
+    await processRefund(id, 1, log);
+    await processRefund(id, 2, log);
+    const lines = info.mock.calls.filter((call) => call[1] === 'Refund processed');
+    expect(lines).toEqual([
+      [
+        { refundId: id, reason: 'STORE_CANCELLED', amountPaise: amount_paise },
+        'Refund processed',
+      ],
+    ]);
+  });
+
   it('PENDING at the provider leaves the refund PROCESSING for the webhook, without failing the job', async () => {
     const { id, amount_paise } = await cancelledPaidOrder();
     vi.spyOn(gatewayFor('fake'), 'getRefund').mockResolvedValue({

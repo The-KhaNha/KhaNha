@@ -1,5 +1,7 @@
+import { formatPrice } from '../../lib/format';
 import { interpolate, type Translate } from '../../lib/i18n';
-import type { Order } from '../../types/api';
+import type { Order, Refund } from '../../types/api';
+import { statusMeta } from './orderStatus';
 
 /** What an order is called at the counter: its pickup token (482; A-017 before December 2026), or `#number` for an order placed before tokens. */
 export function pickupHeadline(order: Pick<Order, 'orderNumber' | 'pickup'>): string {
@@ -42,4 +44,26 @@ export function cleanCodeInput(typed: string): string {
 export function codeFromScan(text: string): { payload: string; code: string } | null {
   const trimmed = text.trim();
   return QR_PAYLOAD.test(trimmed) ? { payload: trimmed, code: trimmed.slice(-6) } : null;
+}
+
+const REFUND_STATE: Record<Refund['state'], string> = {
+  REQUESTED: 'Refund started',
+  PROCESSING: 'Refund on its way',
+  PROCESSED: 'Refunded',
+  MANUAL_REVIEW: 'Refund being checked',
+};
+
+/** One refund as the customer reads it (P5.7): where it stands and how much, e.g. "Refunded · ₹120". */
+export function describeRefund(refund: Refund): string {
+  return `${REFUND_STATE[refund.state]} · ${formatPrice(refund.amountPaise / 100)}`;
+}
+
+/**
+ * The status copy for this order: a cancelled order that was paid says its money is coming back, never that nothing
+ * was charged (the CANCELLED copy is for an order cancelled before payment existed).
+ */
+export function customerCopyFor(order: Pick<Order, 'status' | 'refunds'>): string {
+  if (order.status === 'CANCELLED' && order.refunds.length > 0)
+    return 'This order was cancelled. Your payment goes back to the account you paid from.';
+  return statusMeta(order.status).customerCopy;
 }

@@ -5,7 +5,13 @@ import { Card } from '../../components/Card';
 import { StatusBadge } from '../../components/StatusBadge';
 import { cn } from '../../lib/cn';
 import { statusMeta } from './orderStatus';
-import { orderNumberRef, orderTitle, pickupHeadline } from './pickupRules';
+import {
+  customerCopyFor,
+  describeRefund,
+  orderNumberRef,
+  orderTitle,
+  pickupHeadline,
+} from './pickupRules';
 import { APP_TITLE } from '../../config/app';
 
 interface OrderHeroProps {
@@ -109,7 +115,8 @@ export function OrderHero({ order, entrance = false, onReorder, reordering }: Or
           </div>
           <StatusBadge status={order.status} size="md" className="bg-surface" />
         </div>
-        <p className="mt-4 text-body leading-relaxed text-muted">{meta.customerCopy}</p>
+        <p className="mt-4 text-body leading-relaxed text-muted">{customerCopyFor(order)}</p>
+        <RefundLines order={order} />
         <Button
           variant="secondary"
           fullWidth
@@ -154,6 +161,20 @@ export function OrderHero({ order, entrance = false, onReorder, reordering }: Or
           <p className="text-caption text-muted">{meta.customerCopy}</p>
         </div>
       </div>
+      <RefundLines order={order} />
     </Card>
+  );
+}
+
+/** Each refund of the order with where it stands (a cancelled or rejected paid order); nothing for none. */
+function RefundLines({ order }: { order: Order }) {
+  if (order.refunds.length === 0) return null;
+  return (
+    <ul className="mt-3 space-y-1 text-body font-semibold">
+      {/* Oldest first and only ever appended to, so the index is a stable key (two refunds can share a time). */}
+      {order.refunds.map((refund, index) => (
+        <li key={index}>{describeRefund(refund)}</li>
+      ))}
+    </ul>
   );
 }

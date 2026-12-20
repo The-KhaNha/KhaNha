@@ -29,8 +29,22 @@ const asApiError = (err: unknown) =>
 export function PaymentStep({ order, onOrder }: PaymentStepProps) {
   const navigate = useNavigate();
   const dropKey = useCheckoutKeyStore((s) => s.dropKey);
+  // Only this order's attempt: an old abandoned order opened beside a checkout in progress (its provider page still
+  // open) must not take that checkout's key, or the next Pay holds a second order that can be paid too (code review).
+  const dropOwnKey = useCallback(() => {
+    if (useCheckoutKeyStore.getState().orderId === order.id) dropKey();
+  }, [order.id, dropKey]);
   const [step, setStep] = useState<Step>('confirming');
   const [busy, setBusy] = useState<'retry' | 'cancel' | null>(null);
+  // Back from the payment page Try again opened can restore this page from the back/forward cache as it was left,
+  // mid-"retry": both buttons must work again (Checkout.tsx does the same for Pay).
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(null);
+    };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
 
   const confirm = useCallback(async () => {
     setStep('confirming');
@@ -44,11 +58,11 @@ export function PaymentStep({ order, onOrder }: PaymentStepProps) {
       if (apiError.code === 'PAYMENT_NOT_COMPLETED') setStep('notCompleted');
       else if (apiError.code === 'CHECKOUT_EXPIRED') {
         // That checkout can no longer be paid: the next Pay is a new attempt with a new key.
-        dropKey();
+        dropOwnKey();
         setStep('expired');
       } else setStep(apiError);
     }
-  }, [order.id, onOrder, dropKey]);
+  }, [order.id, onOrder, dropOwnKey]);
 
   // Once per order, StrictMode's second effect included: a confirm is cheap but never needs saying twice.
   const asked = useRef<string | null>(null);
@@ -71,7 +85,7 @@ export function PaymentStep({ order, onOrder }: PaymentStepProps) {
     } catch (err) {
       const apiError = asApiError(err);
       if (apiError.code === 'CHECKOUT_EXPIRED') {
-        dropKey();
+        dropOwnKey();
         setStep('expired');
       } else setStep(apiError);
     }
@@ -82,7 +96,7 @@ export function PaymentStep({ order, onOrder }: PaymentStepProps) {
     setBusy('cancel');
     try {
       await abandonCheckout(order.id);
-      dropKey();
+      dropOwnKey();
       navigate('/cart', { replace: true });
     } catch (err) {
       setStep(asApiError(err));
@@ -92,7 +106,13 @@ export function PaymentStep({ order, onOrder }: PaymentStepProps) {
 
   if (step === 'confirming') {
     return (
-      <Card padding="lg" className="text-center" aria-live="polite">
+      // min-h-52: the room of the "Payment not completed" card that replaces it at 360px, so nothing below jumps
+      // (CLS 0.069 before; e2e/checkout.spec.ts "holds the room").
+      <Card
+        padding="lg"
+        className="flex min-h-52 flex-col justify-center text-center"
+        aria-live="polite"
+      >
         <p role="status" className="text-body font-semibold">
           Confirming your payment…
         </p>
@@ -118,7 +138,7 @@ export function PaymentStep({ order, onOrder }: PaymentStepProps) {
 
   if (step === 'notCompleted') {
     return (
-      <Card padding="lg">
+      <Card padding="lg" className="min-h-52">
         <h2 className="text-body font-extrabold">Payment not completed</h2>
         <p className="mt-1 text-caption text-muted">
           Your items are still held. If money left your account, we'll confirm your order in a few

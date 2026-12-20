@@ -66,6 +66,33 @@ test('a payment not completed offers Try again, which pays the same checkout and
   expect(confirms).toBe(2);
 });
 
+test('the confirming card holds the room of the card that replaces it, so nothing below it jumps', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER', 'PLACED', WITH_PHONE);
+  await seedCart(page);
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/orders/o1/payment/confirm', async (route) => {
+    await answered;
+    await route.fulfill({
+      status: 409,
+      json: apiError('PAYMENT_NOT_COMPLETED', 'Your payment has not gone through yet.'),
+    });
+  });
+
+  await pay(page);
+  const confirming = page.getByText('Confirming your payment…').locator('..');
+  await expect(confirming).toBeVisible();
+  const before = (await confirming.boundingBox())!.height;
+  answer();
+  const notCompleted = page.getByRole('heading', { name: 'Payment not completed' }).locator('..');
+  await expect(notCompleted).toBeVisible();
+  const after = (await notCompleted.boundingBox())!.height;
+  // At 360px (the project's viewport) the swap must not grow the card: the layout shift it caused was CLS 0.069.
+  expect(after, `confirming ${before}px, then ${after}px`).toBeLessThanOrEqual(before + 1);
+});
+
 test('a hold that ran out goes back to a whole cart, and the next Pay is a new attempt', async ({
   page,
 }) => {

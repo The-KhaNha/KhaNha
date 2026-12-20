@@ -263,11 +263,11 @@ A handler (`JobHandler<T>` in `server/src/jobs/runner.ts`) consumes one queue: i
 `backoff` and `handle(message, { log, signal })`. `message.event` is what `emit_event` sent, and `message.attempt` is
 pgmq's read count, 1 on the first delivery.
 
-| `handle` …                                                                       | The runner                                                                       |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| resolves                                                                         | deletes the message                                                              |
-| throws `RetryableError` (or a retryable `IntegrationError`), attempt < max       | hides it for `min(maxSec, baseSec × 2^(attempt−1))` ±20% seconds (`queue_retry`) |
-| throws `PermanentError`, anything else, or a retryable error on the last attempt | dead-letters it (`queue_dead_letter`: a `job_failures` row, the message deleted) |
+| `handle` …                                                                                                                                 | The runner                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| resolves                                                                                                                                   | deletes the message                                                              |
+| throws `RetryableError` (or a retryable `IntegrationError`, or a database call that got no answer: `asDatabaseUnavailable`), attempt < max | hides it for `min(maxSec, baseSec × 2^(attempt−1))` ±20% seconds (`queue_retry`) |
+| throws `PermanentError`, anything else, or a retryable error on the last attempt                                                           | dead-letters it (`queue_dead_letter`: a `job_failures` row, the message deleted) |
 
 Delivery is at least once, so a handler is idempotent by a natural key (one notification per event, user and
 channel): a worker that dies mid-message leaves it to come back after its visibility timeout.

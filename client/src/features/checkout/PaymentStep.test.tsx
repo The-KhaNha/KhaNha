@@ -112,6 +112,27 @@ describe('PaymentStep', () => {
     expect(await screen.findByText('Cart page')).toBeInTheDocument();
   });
 
+  it("an old order's expiry keeps the key of the checkout in progress", async () => {
+    useCheckoutKeyStore.getState().setOrder('o2');
+    confirmPayment.mockRejectedValue(new ApiError(409, 'CHECKOUT_EXPIRED', 'Expired.'));
+    renderStep();
+    expect(await screen.findByText('This checkout has expired.')).toBeInTheDocument();
+    expect(useCheckoutKeyStore.getState().idempotencyKey).not.toBeNull();
+    expect(useCheckoutKeyStore.getState().orderId).toBe('o2');
+  });
+
+  it('Back from the page Try again opened frees both buttons again', async () => {
+    confirmPayment.mockRejectedValue(new ApiError(409, 'PAYMENT_NOT_COMPLETED', 'Not yet.'));
+    newPaymentSession.mockResolvedValue(session(pending));
+    renderStep();
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(leavePage).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
   it('a check that could not reach the server offers a retry, and never a second payment', async () => {
     confirmPayment
       .mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'We could not reach the server.'))

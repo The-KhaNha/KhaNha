@@ -23,16 +23,13 @@ const TRACKED = 'Blueberry Muffin';
 const UNTRACKED = 'Cold Coffee';
 
 const checkout = async (user: TestUser, items: { menuItemId: string; quantity: number }[]) => {
-  const res = await api()
-    .post('/api/checkout')
-    .set(auth(user.token))
-    .send({
-      storeId,
-      items,
-      idempotencyKey: randomUUID(),
-      policyVersion: 0,
-      customerPhone: '9876543210',
-    });
+  const res = await api().post('/api/checkout').set(auth(user.token)).send({
+    storeId,
+    items,
+    idempotencyKey: randomUUID(),
+    policyVersion: 0,
+    customerPhone: '9876543210',
+  });
   expect(res.status).toBe(201);
   return res.body.order as { id: string; orderNumber: number };
 };
@@ -350,6 +347,27 @@ describe('POST /api/orders/:id/payment/confirm', () => {
     const res = await confirmRoute(customer1, order.id);
     expect(res.status).toBe(200);
     expect(res.body.order.status).toBe('PLACED');
+  });
+
+  it('a payment that lands after the store was suspended is still confirmed, never left charged and unplaced', async () => {
+    const order = await checkout(customer1, one(UNTRACKED));
+    await setFake(order.id, 'PAID');
+    await supabaseAdmin
+      .from('stores')
+      .update({ status: 'SUSPENDED' })
+      .eq('id', storeId)
+      .throwOnError();
+    try {
+      const res = await confirmRoute(customer1, order.id);
+      expect(res.status).toBe(200);
+      expect(res.body.order.status).toBe('PLACED');
+    } finally {
+      await supabaseAdmin
+        .from('stores')
+        .update({ status: 'ACTIVE' })
+        .eq('id', storeId)
+        .throwOnError();
+    }
   });
 
   it('races the provider webhook: one confirmation either way', async () => {
