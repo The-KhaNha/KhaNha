@@ -13,6 +13,7 @@ import { securityHeaders } from './middleware/securityHeaders';
 import { MEDIA_UPLOAD } from './schemas/limits';
 import { payloadTooLarge } from './utils/errors';
 import { apiRouter } from './routes/index';
+import { webhookRouter } from './routes/webhook.routes';
 import { env } from './utils/env';
 import { LOG_SERIALIZERS, logger } from './utils/logger';
 import { countRequests } from './utils/processMetrics';
@@ -140,6 +141,10 @@ export function createApp(): Express {
       customProps: (req) => ({ clientVersion: readClientVersion(req) ?? 'none' }),
     }),
   );
+  // Payment providers' webhooks (P5.4): ahead of the flood limiter (their own limiter instead), the body-size check and
+  // express.json() (the signature is over the raw body, read by the route itself up to its own limit), and outside
+  // apiRouter, so the client-version gate never sees them.
+  app.use('/api/webhooks', webhookRouter);
   // Preflights are counted here, before cors() answers them itself and ends the request: a limiter mounted only after
   // it never saw one, so a scripted flood of OPTIONS went uncounted. Every other request is counted below.
   app.use('/api', (req, res, next) =>

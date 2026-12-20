@@ -17,6 +17,7 @@ import {
 } from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
+import { paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 let staff: TestUser;
@@ -51,8 +52,7 @@ afterAll(async () => {
 const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
 
 function place(requestId: string, body: object = {}) {
-  return api()
-    .post('/api/orders')
+  return paidOrderRequest()
     .set(auth(customer))
     .set('x-request-id', requestId)
     .send({ storeId, items: [{ menuItemId: untracked, quantity: 1 }], ...body });

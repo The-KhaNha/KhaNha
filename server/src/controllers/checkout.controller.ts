@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express';
 import { currentUser, requestContext } from '../middleware/auth';
-import type { CreateCheckoutInput, CreateOrderInput } from '../schemas/order.schema';
+import type { CreateCheckoutInput, CartInput } from '../schemas/order.schema';
 import * as checkoutService from '../services/checkout.service';
 import type { CheckoutDto, CheckoutQuoteDto } from '../types/api';
 import type { BodyHandler } from '../types/http';
@@ -30,7 +30,7 @@ export const createCheckout: BodyHandler<CreateCheckoutInput> = async (req, res)
 };
 
 /** POST /api/checkout/quote: what checking this cart out would cost and how long it would take, changing nothing. */
-export const quoteCheckout: BodyHandler<CreateOrderInput> = async (req, res) => {
+export const quoteCheckout: BodyHandler<CartInput> = async (req, res) => {
   const quote: CheckoutQuoteDto = await checkoutService.quoteCheckout(currentUser(req), req.body);
   res.json({ quote });
 };
@@ -47,4 +47,41 @@ export const abandonCheckout: RequestHandler<{ id: string }> = async (req, res) 
     changed ? 'Checkout abandoned' : 'Checkout abandon repeated',
   );
   res.json({ order });
+};
+
+/** POST /api/orders/:id/payment/confirm: back from the payment page; the provider's answer decides (P5.3). */
+export const confirmPayment: RequestHandler<{ id: string }> = async (req, res) => {
+  const row = await checkoutService.confirmCheckoutPayment(
+    currentUser(req),
+    req.params.id,
+    requestContext(req),
+  );
+  const order = toOrderDto(row);
+  req.log.info(
+    {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      storeId: order.store.id,
+      status: order.status,
+      payment: order.payment?.state,
+    },
+    'Payment confirm',
+  );
+  res.json({ order });
+};
+
+/** POST /api/orders/:id/payment/session: a payment page again for the same checkout, while its hold lasts. */
+export const paymentSession: RequestHandler<{ id: string }> = async (req, res) => {
+  const { order: row, payment } = await checkoutService.newPaymentSession(
+    currentUser(req),
+    req.params.id,
+    requestContext(req),
+  );
+  const order = toOrderDto(row);
+  req.log.info(
+    { orderId: order.id, orderNumber: order.orderNumber, provider: payment?.provider },
+    'Payment session renewed',
+  );
+  const body: CheckoutDto = { order, payment };
+  res.json(body);
 };

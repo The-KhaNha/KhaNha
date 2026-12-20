@@ -1,7 +1,16 @@
 // Response shapes shared with the client. Keep these in sync with the API contract.
 import type { PolicySnapshot } from '../domain/cancellation';
 import type { OpenStateName } from '../domain/schedule';
-import type { ActorType, OrderStatus, PaymentState, PaymentStatus, Role, StoreRole } from './enums';
+import type {
+  ActorType,
+  OrderStatus,
+  PaymentState,
+  PaymentStatus,
+  RefundReason,
+  RefundState,
+  Role,
+  StoreRole,
+} from './enums';
 
 export interface UserDto {
   id: string;
@@ -280,7 +289,7 @@ export interface AdminBrandDto {
 /** Site-wide limits edited on the admin dashboard (the site_settings row). */
 export interface SiteSettingsDto {
   customerOrderHistoryLimit: number;
-  /** Most lines one order may have (enforced by createOrder). */
+  /** Most lines one order may have (enforced by createCheckout). */
   maxLinesPerOrder: number;
   /** Client poll intervals in ms: one order's page, the customer's order list, the staff board. */
   orderPollMs: number;
@@ -292,6 +301,8 @@ export interface SiteSettingsDto {
   maxCancellationFeePercent: number;
   /** How long a checkout keeps its stock while the customer pays, in seconds (120–1800). */
   holdTtlSeconds: number;
+  /** The platform's share of an order, in basis points (0–5000), unless the operator sets the store's own. */
+  defaultCommissionBps: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   updatedAt: string;
@@ -320,6 +331,15 @@ export interface OrderItemDto {
   }[];
 }
 
+export interface RefundDto {
+  amountPaise: number;
+  state: RefundState;
+  reason: RefundReason;
+  reference: string | null;
+  requestedAt: string;
+  processedAt: string | null;
+}
+
 export interface OrderDto {
   id: string;
   orderNumber: number;
@@ -343,6 +363,11 @@ export interface OrderDto {
   holdExpiresAt: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
+  /**
+   * The order's refunds, oldest first (P5.7): empty for an order never refunded. `reference` is the provider's, for
+   * the customer's bank, once the refund is processed. Amounts in paise (new money fields are, ADR-004).
+   */
+  refunds: RefundDto[];
   /**
    * The order's pickup (P6.2), from the moment it is placed; null for an order not placed yet or placed before tokens.
    * `token` (482) is public: called out and shown on the counter screen. `code` and `qrPayload` prove the order
@@ -412,7 +437,7 @@ export interface ConfigDto {
   minClientVersion: string;
   /** Feature flags by name; empty until P1.7. */
   features: Record<string, boolean>;
-  /** The payment provider's public details; null until P5. */
+  /** The provider a new checkout uses (`fake` outside production); null where checkout is off (no provider). */
   payment: { provider: string; publicKey: string | null } | null;
   limits: { maxLinesPerOrder: number };
   /** Poll intervals in ms: one order's page, the customer's order list, the staff board. */

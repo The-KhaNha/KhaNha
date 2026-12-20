@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LIMITS } from '../../src/schemas/limits';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { api } from '../setup/api';
-import { throwawayClient, oldestStoreId } from '../setup/helpers';
+import { throwawayClient, oldestStoreId, deleteOrders } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 // An account can be made without POST /api/auth/register (a direct Auth signup with the bundled publishable key, the
 // dashboard), so its metadata never met the API's zod rules. handle_new_user is the one door every account passes:
@@ -34,7 +34,7 @@ async function accountWith(metadata: Record<string, unknown>) {
 afterAll(async () => {
   // Orders hold their customer (no cascade), so they go first; a failed delete must fail the run, not leak rows.
   if (created.length)
-    await supabaseAdmin.from('orders').delete().in('user_id', created).throwOnError();
+    deleteOrders('user_id', created);
   for (const id of created) {
     const { error } = await supabaseAdmin.auth.admin.deleteUser(id);
     if (error) throw error;
@@ -98,8 +98,7 @@ describe('profiles made from Auth metadata keep the API bounds', () => {
       .single()
       .throwOnError();
 
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set('Authorization', `Bearer ${session.session.access_token}`)
       .send({ storeId: await oldestStoreId(), items: [{ menuItemId: item.id, quantity: 1 }] });
     expect(res.status).toBe(201);

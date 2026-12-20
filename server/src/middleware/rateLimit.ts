@@ -131,3 +131,15 @@ export const pickupVerifyLimiter = createRateLimiter({
   limit: env.RATE_LIMIT_PICKUP_VERIFY_MAX,
   keyBy: 'user',
 });
+
+/**
+ * Payment webhooks, per address (RATE_LIMIT_WEBHOOK_MAX): mounted ahead of the flood limiter, which a provider's
+ * deliveries must never share with the app's own traffic. A refused delivery is retried by the provider, and the
+ * reconciler covers one that never arrives.
+ */
+export const webhookLimiter = createRateLimiter({
+  name: 'webhook',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_WEBHOOK_MAX,
+  keyBy: 'ip',
+});

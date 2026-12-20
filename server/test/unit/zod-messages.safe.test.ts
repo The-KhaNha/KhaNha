@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { describeIssue } from '../../src/middleware/validate';
 import { registerSchema } from '../../src/schemas/auth.schema';
-import { createOrderSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
+import { cartSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
 
 function message(schema: z.ZodType, input: unknown, source: 'body' | 'query' = 'body'): string {
   const result = schema.safeParse(input);
@@ -22,7 +22,7 @@ describe('user-facing validation wording', () => {
   });
 
   it('keeps the idempotencyKey UUID message', () => {
-    expect(message(createOrderSchema, { items, idempotencyKey: 'nope' })).toBe(
+    expect(message(cartSchema, { items, idempotencyKey: 'nope' })).toBe(
       'idempotencyKey must be a UUID.',
     );
   });
@@ -37,7 +37,7 @@ describe('user-facing validation wording', () => {
   });
 
   it('missing vs wrong-typed fields', () => {
-    expect(message(createOrderSchema, {})).toBe('Items is required.');
-    expect(message(createOrderSchema, { items: 'x' })).toBe('Items is invalid.');
+    expect(message(cartSchema, {})).toBe('Items is required.');
+    expect(message(cartSchema, { items: 'x' })).toBe('Items is invalid.');
   });
 });

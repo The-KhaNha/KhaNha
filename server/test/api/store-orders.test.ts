@@ -18,6 +18,7 @@ import {
   MOVE_TARGETS,
   moveOrder,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const store = { x: '', y: '', draft: '' };
@@ -324,8 +325,7 @@ describe('POST /api/orders with a storeId', () => {
     item = data;
   });
   const place = (storeId: unknown) =>
-    api()
-      .post('/api/orders')
+    paidOrderRequest()
       .set(auth(customer))
       .send({ storeId, items: [{ menuItemId: item.id, quantity: 1 }] });
 
@@ -355,8 +355,7 @@ describe('POST /api/orders with a storeId', () => {
   it('the same idempotencyKey at another store is 409 IDEMPOTENCY_KEY_REUSED, never a replay', async () => {
     const idempotencyKey = randomUUID();
     const send = (storeId: string) =>
-      api()
-        .post('/api/orders')
+      paidOrderRequest()
         .set(auth(customer))
         .send({ storeId, idempotencyKey, items: [{ menuItemId: item.id, quantity: 1 }] });
     expect((await send(await oldestStoreId())).status).toBe(201);
@@ -379,16 +378,12 @@ describe('POST /api/orders with a storeId', () => {
     }));
     const idempotencyKey = randomUUID();
     const reuse = (storeId: string) =>
-      api()
-        .post('/api/orders')
+      paidOrderRequest()
         .set(auth(customer))
         .send({ storeId, idempotencyKey, items: [{ menuItemId: item.id, quantity: 1 }] });
     expect((await reuse(await oldestStoreId())).status).toBe(201);
     const answer = async (storeId: string) => {
-      const many = await api()
-        .post('/api/orders')
-        .set(auth(customer))
-        .send({ storeId, items: lines });
+      const many = await paidOrderRequest().set(auth(customer)).send({ storeId, items: lines });
       const key = await reuse(storeId);
       for (const res of [many, key]) {
         expectError(res, 404, 'NOT_FOUND');

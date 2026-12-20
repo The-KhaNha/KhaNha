@@ -1,8 +1,8 @@
 import { orderLineOptions } from '../features/menu/modifierRules';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { MessageSquareText } from 'lucide-react';
-import type { OrderStatus } from '../types/api';
+import type { Order, OrderStatus } from '../types/api';
 import { Card } from '../components/Card';
 import { ErrorState } from '../components/ErrorState';
 import { Price } from '../components/Price';
@@ -19,12 +19,17 @@ import { pickupHeadline } from '../features/orders/pickupRules';
 import { PushAsk } from '../features/notifications/PushAsk';
 import { asksForPushOnOrder } from '../features/notifications/notificationRules';
 import { useOrder } from '../features/orders/useOrder';
+import { PaymentStep } from '../features/checkout/PaymentStep';
+import { isAwaitingPayment } from '../features/checkout/paymentRules';
+import { useSettleCheckout } from '../features/checkout/useSettleCheckout';
 import { APP_TITLE } from '../config/app';
 import { buzz } from '../lib/buzz';
 
 export function OrderPage() {
   const { id } = useParams<{ id: string }>();
-  const { order, isLoading, error, retry } = useOrder(id);
+  const { order, isLoading, error, retry, mutate } = useOrder(id);
+  useSettleCheckout(order);
+  const showOrder = useCallback((confirmed: Order) => mutate(() => confirmed), [mutate]);
   const { reorder, reorderingId, replace } = useReorder();
 
   const status = order?.status;
@@ -90,6 +95,8 @@ export function OrderPage() {
           Live updates paused — reconnecting…
         </p>
       )}
+
+      {isAwaitingPayment(order.status) && <PaymentStep order={order} onOrder={showOrder} />}
 
       <PickupCard order={order} />
 

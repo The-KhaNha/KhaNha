@@ -548,18 +548,3 @@ describe('holds under lock waits', () => {
   }, 40_000);
 });
 
-describe('the old route on create_checkout', () => {
-  it('still places a paid order at once, with no hold, through the checkout', async () => {
-    const placed = await placeOrder(customer1);
-    expect(placed.status).toBe(201);
-    const orderId = placed.body.order.id as string;
-    expect(placed.body.order.status).toBe('PLACED');
-    expect(await order(orderId)).toMatchObject({
-      status: 'PLACED',
-      payment_status: 'PAID',
-      hold_expires_at: null,
-      policy_snapshot: null,
-    });
-    expect(await eventTypes(orderId)).toEqual(['order.checkout_started', 'order.placed']);
-  });
-});

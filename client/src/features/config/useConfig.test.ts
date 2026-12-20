@@ -56,12 +56,8 @@ describe('useConfig', () => {
     expect(result.current.clientErrors).toEqual(CONFIG_FALLBACK.clientErrors);
     expect(result.current.polling).toEqual({ ...CONFIG_FALLBACK.polling, orderMs: 6000 });
     expect(result.current.session).toEqual(CONFIG_FALLBACK.session);
-    expect(result.current.features).toEqual({
-      modifiers: false,
-      pickup_qr: false,
-      notifications_push: false,
-      multi_store_ui: true,
-    });
+    // Every fallback flag stays, and a flag the fallback lacks passes through.
+    expect(result.current.features).toEqual({ ...CONFIG_FALLBACK.features, multi_store_ui: true });
   });
 });
 

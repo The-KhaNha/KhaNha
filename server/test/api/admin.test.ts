@@ -9,8 +9,7 @@ import {
   resetDemoData,
   testAuthMatrix,
   type TestUser,
-  expectError,
-} from '../setup/helpers';
+  expectError, deleteOrders } from '../setup/helpers';
 import { api } from '../setup/api';
 
 let admin: TestUser;
@@ -31,7 +30,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (insertedOrderIds.length > 0) {
-    await supabaseAdmin.from('orders').delete().in('id', insertedOrderIds).throwOnError();
+    deleteOrders('id', insertedOrderIds);
   }
   await Promise.all([deleteTestUser(admin), deleteTestUser(staff), deleteTestUser(customer)]);
   resetDemoData();
@@ -79,6 +78,7 @@ describe('admin settings: read and validate', () => {
         clientErrorSamplePercent: 100,
         maxCancellationFeePercent: 50,
         holdTtlSeconds: 600,
+        defaultCommissionBps: 0,
         minClientVersion: '0.0.0',
         updatedAt: expect.any(String),
       },
@@ -104,6 +104,8 @@ describe('admin settings: read and validate', () => {
     [{ maxCancellationFeePercent: 101 }, 'Maximum cancellation fee must be at most 100'],
     [{ holdTtlSeconds: 119 }, 'Checkout hold must be at least 120'],
     [{ holdTtlSeconds: 1801 }, 'Checkout hold must be at most 1800'],
+    [{ defaultCommissionBps: -1 }, 'Default commission must be at least 0'],
+    [{ defaultCommissionBps: 5001 }, 'Default commission must be at most 5000'],
     [{ minClientVersion: '1.2' }, 'must look like 1.2.3'],
     [{ minClientVersion: '1.2.3-beta' }, 'must look like 1.2.3'],
     [{ minClientVersion: 123 }, 'must be text'],

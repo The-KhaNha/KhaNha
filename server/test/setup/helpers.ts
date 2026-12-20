@@ -194,6 +194,29 @@ export function localExec(sql: string): void {
   });
 }
 
+/**
+ * Deletes orders a test made, with what points at them since P5: their ledger postings, refunds and payment. The
+ * ledger is append-only, so this switches its guards off for the one transaction, as reset_demo_orders does. Local
+ * only (localExec). `column` picks the orders: by id, by store or by customer.
+ */
+export function deleteOrders(column: 'id' | 'store_id' | 'user_id', ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  if (!ids.every((id) => /^[0-9a-f-]{36}$/i.test(id))) throw new Error('deleteOrders takes uuids only.');
+  const orders = `(select id from public.orders where ${column} in (${ids.map((id) => `'${id}'`).join(', ')}))`;
+  localExec(`do $$ begin
+    alter table public.ledger_entries disable trigger ledger_entries_no_change;
+    alter table public.ledger_transactions disable trigger ledger_transactions_no_change;
+    delete from public.ledger_entries
+     where transaction_id in (select id from public.ledger_transactions where order_id in ${orders});
+    delete from public.ledger_transactions where order_id in ${orders};
+    alter table public.ledger_entries enable trigger ledger_entries_no_change;
+    alter table public.ledger_transactions enable trigger ledger_transactions_no_change;
+    delete from public.refunds where order_id in ${orders};
+    delete from public.payments where order_id in ${orders};
+    delete from public.orders where id in ${orders};
+  end $$`);
+}
+
 /** Deletes an account created through `POST /api/auth/register` (not `createTestUser`), by email. */
 export async function deleteAccountByEmail(email: string): Promise<void> {
   const { data: profile } = await supabaseAdmin
@@ -298,9 +321,11 @@ export async function deleteTestStores(
   users: TestUser[],
 ): Promise<void> {
   await supabaseAdmin.from('domain_events').delete().in('store_id', storeIds).throwOnError();
-  await supabaseAdmin.from('orders').delete().in('store_id', storeIds).throwOnError();
-  const userIds = users.map((user) => user.id);
-  await supabaseAdmin.from('orders').delete().in('user_id', userIds).throwOnError();
+  deleteOrders('store_id', storeIds);
+  deleteOrders(
+    'user_id',
+    users.map((user) => user.id),
+  );
   await supabaseAdmin.from('stock_movements').delete().in('store_id', storeIds).throwOnError();
   await supabaseAdmin.from('media_uploads').delete().in('store_id', storeIds).throwOnError();
   // After the orders and movements: both point at the items. Nothing cascades from a store to its menu.

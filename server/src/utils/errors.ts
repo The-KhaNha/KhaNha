@@ -30,6 +30,7 @@ export type ErrorCode =
   | 'PAYMENT_UNAVAILABLE'
   | 'POLICY_CHANGED'
   | 'CHECKOUT_EXPIRED'
+  | 'PAYMENT_NOT_COMPLETED'
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
@@ -234,6 +235,18 @@ export const checkoutExpired = (orderId: string, orderNumber: number): AppError 
   );
 
 /**
+ * The customer came back from the payment page, but the provider has not been paid yet (still pending). The order keeps
+ * waiting while its hold lasts: asking again, or the provider's webhook, confirms it once the money lands.
+ */
+export const paymentNotCompleted = (orderId: string, orderNumber: number): AppError =>
+  new AppError(
+    409,
+    'PAYMENT_NOT_COMPLETED',
+    'Your payment has not gone through yet. If money left your account, we will confirm the order shortly.',
+    { orderId, orderNumber },
+  );
+
+/**
  * A pickup code that matches nothing collectable at this store (P6.2). One answer whether the code is wrong, the
  * order is another store's or it was already collected, so a guess learns nothing but "no".
  */
@@ -260,6 +273,7 @@ export const pickupCodesOff = (): AppError =>
 export const validationError = (message: string, field?: string): AppError =>
   new AppError(400, 'VALIDATION_ERROR', message, field ? { field } : undefined);
 
+export const badRequest = (message: string): AppError => new AppError(400, 'BAD_REQUEST', message);
 export const unauthorized = (message = 'Please sign in to continue.'): AppError =>
   new AppError(401, 'UNAUTHORIZED', message);
 
@@ -361,7 +375,7 @@ export const modifierInvalid = (menuItemId: string, name: string, group: string 
     { kind: 'modifier', menuItemId, name, group },
   );
 
-/** An item switched off, by the API's check or by place_order's when it was switched off in between. */
+/** An item switched off, by the API's check or by create_checkout's when it was switched off in between. */
 export const itemUnavailable = (menuItemId: string, name: string): AppError =>
   new AppError(
     400,
@@ -421,7 +435,7 @@ export const membershipExists = (): AppError =>
   );
 
 /**
- * The store is closed, by the API's check or by place_order's when it closed in between. `opening` is the next
+ * The store is closed, by the API's check or by create_checkout's when it closed in between. `opening` is the next
  * opening when the schedule knows it: the message names it ("Campus Cafe opens at 9:00 AM") and the details carry it.
  */
 export const storeClosed = (
@@ -455,7 +469,7 @@ export const storePaused = (
 
 /**
  * An item's price is not the one the customer saw (a cart line's `expectedUnitPrice`), or it changed between the API's
- * read (the amount charged) and place_order's, which refuses to store any other price. No `details`: the message
+ * read (the amount charged) and create_checkout's, which refuses to store any other price. No `details`: the message
  * names the item and its new price, and the cart reprices on the next menu read.
  */
 export const priceChanged = (menuItemId: string, name: string, price: number): AppError =>

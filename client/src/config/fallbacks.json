@@ -1,6 +1,8 @@
 {
   "minClientVersion": "0.0.0",
   "features": {
+    "acceptance_flow": false,
+    "cancellation_by_customer": false,
     "modifiers": false,
     "notifications_push": false,
     "pickup_qr": false

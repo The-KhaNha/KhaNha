@@ -13,6 +13,7 @@ import {
   type TestUser,
   moveOrder,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 let staff: TestUser;
@@ -103,8 +104,7 @@ describe('menu:<storeId> stays in step with orders', () => {
       .flatMap((c) => c.items)
       .find((i) => i.name === 'Blueberry Muffin')!;
 
-    const placed = await api()
-      .post('/api/orders')
+    const placed = await paidOrderRequest()
       .set('Authorization', `Bearer ${customer.token}`)
       .send({ storeId, items: [{ menuItemId: muffin.id, quantity: 5 }] });
     expect(placed.status).toBe(201);
@@ -126,8 +126,7 @@ describe('menu:<storeId> stays in step with orders', () => {
     const muffin = (await menuOf()).categories
       .flatMap((c) => c.items)
       .find((i) => i.name === 'Blueberry Muffin')!;
-    const placed = await api()
-      .post('/api/orders')
+    const placed = await paidOrderRequest()
       .set('Authorization', `Bearer ${customer.token}`)
       .send({ storeId, items: [{ menuItemId: muffin.id, quantity: 5 }] });
     expect(placed.status).toBe(201);

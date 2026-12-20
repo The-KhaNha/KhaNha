@@ -216,7 +216,7 @@ describe('the fake webhook edge cases', () => {
 
   it('answers null when no secret is set, and refuses to sign', () => {
     const { rawBody, headers } = sign(
-      JSON.stringify({ kind: 'payment', gatewayOrderId: randomUUID(), status: 'PAID' }),
+      JSON.stringify({ kind: 'payment', eventId: randomUUID(), gatewayOrderId: randomUUID(), status: 'PAID' }),
     );
     env.FAKE_GATEWAY_SECRET = undefined;
     expect(gatewayFor('fake').verifyWebhook(rawBody, headers)).toBeNull();
@@ -229,9 +229,13 @@ describe('the fake webhook edge cases', () => {
     ['an unknown kind', JSON.stringify({ kind: 'dispute', gatewayOrderId: randomUUID() })],
     [
       'a bad status',
-      JSON.stringify({ kind: 'payment', gatewayOrderId: randomUUID(), status: 'X' }),
+      JSON.stringify({ kind: 'payment', eventId: randomUUID(), gatewayOrderId: randomUUID(), status: 'X' }),
     ],
-    ['a non-uuid id', JSON.stringify({ kind: 'payment', gatewayOrderId: '1', status: 'PAID' })],
+    ['a non-uuid id', JSON.stringify({ kind: 'payment', eventId: randomUUID(), gatewayOrderId: '1', status: 'PAID' })],
+    [
+      'an event with no id (a retried delivery could not be told apart)',
+      JSON.stringify({ kind: 'payment', gatewayOrderId: randomUUID(), status: 'PAID' }),
+    ],
     ['an array', '[]'],
   ])('answers null for a correctly signed body that is %s', (_name, body) => {
     const { rawBody, headers } = sign(body);

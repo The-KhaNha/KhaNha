@@ -15,6 +15,7 @@ import {
   expectError,
   moveOrder,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 let brandId = '';
@@ -445,8 +446,7 @@ describe('publish and unpublish', () => {
     await setHours(branchId, []);
     const { body: menu } = await api().get(`/api/stores/${branchId}/menu`);
     const itemId = menu.categories[0].items[0].id as string;
-    const order = (await api()
-      .post('/api/orders')
+    const order = (await paidOrderRequest()
       .set(auth(customer))
       .send({ storeId: branchId, items: [{ menuItemId: itemId, quantity: 1 }] })) as {
       status: number;
@@ -464,8 +464,7 @@ describe('publish and unpublish', () => {
     expect((await unpublish(owner)).status).toBe(200);
     expect(await changes()).toHaveLength(before + 1);
 
-    const refused = await api()
-      .post('/api/orders')
+    const refused = await paidOrderRequest()
       .set(auth(customer))
       .send({ storeId: branchId, items: [{ menuItemId: itemId, quantity: 1 }] });
     expectError(refused, 404, 'NOT_FOUND');

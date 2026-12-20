@@ -27,6 +27,7 @@ import {
   type TestUser,
   moveOrder,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const store = { a: '', b: '' };
@@ -43,8 +44,7 @@ let fake: FakePushSender;
 
 const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
 const place = async (key: 'a' | 'b' = 'a') => {
-  const res = await api()
-    .post('/api/orders')
+  const res = await paidOrderRequest()
     .set(auth(customer))
     .send({ storeId: store[key], items: [{ menuItemId: item[key], quantity: 1 }] });
   expect(res.status).toBe(201);

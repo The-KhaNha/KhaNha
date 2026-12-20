@@ -861,6 +861,7 @@ provider is real.
 | D18 | What production runs before a provider is live       | a default: `PAYMENT_PROVIDER=none`; checkout answers 409 `PAYMENTS_NOT_ENABLED` until G3                                          | 01, 06     |
 | D19 | If four containers do not fit the 1 GB host          | **answered (the user, 17 November 2026):** the host goes to `t4g.small`; the reconciler is never folded into the worker (ADR-005) | 20         |
 | D20 | The spike's three sandbox adapters                   | **answered (the user, 17 November 2026):** merged into `dev`, dark, by P4; the two that lose are deleted after ADR-003            | G1         |
+| D21 | How PRs 07–21 ship                                   | **answered (the user, 14 December 2026):** in two PRs, A (07–13) then B (14–21), each over the size limit on the user's word      | 07–21      |
 
 ## Closing P5
 

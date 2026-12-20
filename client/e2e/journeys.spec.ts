@@ -22,6 +22,7 @@ const orderAt = (status: OrderStatus): Order => {
     estimatedReadyAt: now,
     holdExpiresAt: null,
     payment: null,
+    refunds: [],
     pickup: null,
     createdAt: now,
     updatedAt: now,
@@ -45,7 +46,7 @@ const storage = (page: Page) =>
     session: Object.fromEntries(Object.entries(sessionStorage)),
   }));
 
-test('a customer pays and lands on the order, with an empty cart and the body the server expects', async ({
+test('a customer pays and lands on the placed order, the cart emptied only then, with the body the server expects', async ({
   page,
 }) => {
   await signIn(page, 'CUSTOMER');
@@ -54,19 +55,25 @@ test('a customer pays and lands on the order, with an empty cart and the body th
   await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
   const [request] = await Promise.all([
     page.waitForRequest(
-      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/orders',
+      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/checkout',
     ),
-    page.getByRole('button', { name: /^Place order · ₹240/ }).click(),
+    page.getByRole('button', { name: /^Pay · ₹240/ }).click(),
   ]);
 
   expect(request.postDataJSON()).toMatchObject({
     storeId: store.id,
     items: [{ menuItemId: CART_LINE.menuItemId, quantity: CART_LINE.quantity }],
     idempotencyKey: expect.any(String),
+    policyVersion: expect.any(Number),
   });
-  await expect(page).toHaveURL(/\/orders\/o1\/success$/);
+  // The fixture's payment page sends the browser straight back to the order, which asks the server to confirm it.
+  await expect(page).toHaveURL(/\/orders\/o1$/);
+  await expect(page.getByText('#1042').first()).toBeVisible();
+  await expect
+    .poll(async () => JSON.parse((await storage(page)).local.fp_cart ?? '{}').state.lines)
+    .toEqual([]);
   const { local } = await storage(page);
-  expect(JSON.parse(local.fp_cart ?? '{}').state.lines, 'the paid cart is emptied').toEqual([]);
+  expect(JSON.parse(local.fp_checkout_key ?? '{}').state?.idempotencyKey ?? null).toBeNull();
 });
 
 test('staff move an order PLACED, PREPARING, READY, COLLECTED; Cancel is offered only before READY', async ({

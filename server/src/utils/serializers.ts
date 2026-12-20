@@ -34,7 +34,7 @@ import { supabaseAdmin } from './supabase';
 
 /**
  * Every order endpoint returns the order with its lines and a minimal store reference.
- * The store's name and each line's photo are snapshots taken when the order was placed (place_order), so a later menu
+ * The store's name and each line's photo are snapshots taken at checkout (create_checkout), so a later menu
  * or store edit never rewrites a past order. The store join brings its live slug, and its brand for the access check.
  * Amounts are read in paise and sent in rupees (utils/money.ts).
  * Callers add their filters; lines always come back in cart order.
@@ -47,11 +47,13 @@ export function selectOrders() {
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
        store:stores!inner (slug, brand_id),
        payment:payments (state, provider),
+       refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
        order_items (id, line_number, menu_item_id, name, unit_price_paise, base_unit_price_paise, quantity,
          line_total_paise, image_url, requested_modifier_option_ids,
          order_item_modifiers (modifier_option_id, group_name, option_name, price_delta_paise, position))`,
     )
     .order('line_number', { referencedTable: 'order_items' })
+    .order('created_at', { referencedTable: 'refunds' })
     .order('position', { referencedTable: 'order_items.order_item_modifiers' });
 }
 
@@ -207,6 +209,7 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     clientErrorSamplePercent: settings.client_error_sample_percent,
     maxCancellationFeePercent: settings.max_cancellation_fee_percent,
     holdTtlSeconds: settings.hold_ttl_seconds,
+    defaultCommissionBps: settings.default_commission_bps,
     minClientVersion: settings.min_client_version,
     updatedAt: settings.updated_at,
   };
@@ -369,6 +372,14 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
         ? toIso(order.hold_expires_at)
         : null,
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
+    refunds: order.refunds.map((refund) => ({
+      amountPaise: refund.amount_paise,
+      state: refund.state,
+      reason: refund.reason,
+      reference: refund.gateway_refund_id,
+      requestedAt: toIso(refund.created_at),
+      processedAt: refund.processed_at && toIso(refund.processed_at),
+    })),
     pickup: order.pickup_token ? toPickupDto(order, order.pickup_token, forOwner) : null,
   };
 }

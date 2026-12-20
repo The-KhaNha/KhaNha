@@ -187,3 +187,38 @@ describe('the web-push adapter', () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+describe('the refund template (P5 PR 11)', () => {
+  const order = {
+    id: 'o1',
+    orderNumber: 7,
+    pickupToken: '042',
+    storeName: 'Campus Cafe',
+    storeSlug: 'campus-cafe',
+  };
+  const [template] = templatesFor('refund.processed');
+
+  it('is pushed to the customer and is news in any status', () => {
+    expect(template).toMatchObject({ id: 'refund.processed', audience: 'customer', push: true });
+    expect(
+      quietReason(template!, {
+        occurredAt: new Date().toISOString(),
+        status: 'COLLECTED',
+        now: Date.now(),
+      }),
+    ).toBeNull();
+  });
+
+  // A partial refund (a cancellation fee) need not be whole rupees: the copy says so instead of failing the job.
+  it.each([
+    [20000, '₹200 refunded'],
+    [1250, '₹12.50 refunded'],
+    [5, '₹0.05 refunded'],
+  ])('says %i paise as %s, never a fixed time', (refundPaise, title) => {
+    const content = template!.render({ ...order, refundPaise });
+    expect(content.title).toBe(title);
+    expect(content.body).toContain('042');
+    expect(content.body).not.toMatch(/\bwithin \d+ (minutes|hours)\b/);
+    expect(content.path).toBe('/orders/o1');
+  });
+});

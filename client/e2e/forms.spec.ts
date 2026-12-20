@@ -21,8 +21,8 @@ const FORMS: {
   {
     path: '/checkout',
     role: 'CUSTOMER',
-    submit: /^Place order · /,
-    sends: '**/api/orders',
+    submit: /^Pay · /,
+    sends: '**/api/checkout',
     field: { label: 'Phone', name: 'customerPhone', bad: '12', good: '98765 43210' },
     fill: {},
   },
@@ -117,7 +117,7 @@ test('a stale persisted cart: Pay sends the price it shows, and a refusal shows 
   await signIn(page, 'CUSTOMER');
   await seedCart(page, { ...CART_LINE, unitPrice: 100 });
   const bodies: unknown[] = [];
-  await page.route('**/api/orders', (route) => {
+  await page.route('**/api/checkout', (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     bodies.push(route.request().postDataJSON());
     return route.fulfill({
@@ -132,7 +132,7 @@ test('a stale persisted cart: Pay sends the price it shows, and a refusal shows 
   });
   await page.goto('/checkout');
   await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
-  await page.getByRole('button', { name: /^Place order · ₹200/ }).click();
+  await page.getByRole('button', { name: /^Pay · ₹200/ }).click();
 
   await expect(page.getByText('The price of Cold Coffee just changed to ₹120.')).toBeVisible();
   expect(bodies).toEqual([
@@ -140,7 +140,7 @@ test('a stale persisted cart: Pay sends the price it shows, and a refusal shows 
       items: [{ menuItemId: 'i1', quantity: 2, expectedUnitPrice: 100 }],
     }),
   ]);
-  await expect(page.getByRole('button', { name: /^Place order · ₹240/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Pay · ₹240/ })).toBeEnabled();
 });
 
 // Pay waits for the wait quote (P6.1). When the quote cannot be had the page says so and offers a retry in place, and
@@ -171,8 +171,8 @@ test('checkout: a failed wait quote offers a retry, and Pay turns on when it rec
   });
   await page.goto('/checkout');
   await expect(page.getByText("We couldn't check the wait.")).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Place order · / })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Pay · / })).toBeDisabled();
   await page.getByRole('button', { name: 'Try Again' }).click();
   await expect(page.getByText('Ready in ~12–15 min')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Place order · / })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Pay · / })).toBeEnabled();
 });

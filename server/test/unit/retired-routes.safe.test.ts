@@ -26,6 +26,20 @@ it('no source names the retired status route', () => {
   expect(offenders).toEqual([]);
 });
 
+// The simulated order route (P5 PR 13): POST /api/orders placed an order as paid with no payment, through
+// simulatePayment and the place_order function. Every order now goes checkout → pay → confirm, so nothing may name them.
+// (A payment gateway's own `createOrder`, the provider's order for a checkout, is not this route and stays.)
+const SIMULATED = /\bplace_order\b|\bsimulatePayment\b|\bCreateOrderInput\b|'\/orders', \{ method: 'POST'/;
+
+it('no source names the simulated order route, its payment or its SQL function', () => {
+  const offenders = [...SOURCES, 'server/scripts'].flatMap(sourceFiles).flatMap((file) =>
+    readFileSync(join(REPO, file), 'utf8')
+      .split('\n')
+      .flatMap((line, i) => (SIMULATED.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : [])),
+  );
+  expect(offenders).toEqual([]);
+});
+
 it('the scan sees both packages (a wrong root would pass with nothing scanned)', () => {
   const files = SOURCES.flatMap(sourceFiles);
   expect(files).toContain('server/src/routes/store.routes.ts');

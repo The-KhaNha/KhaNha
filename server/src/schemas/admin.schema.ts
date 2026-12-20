@@ -24,6 +24,7 @@ export const updateSettingsSchema = z
     clientErrorSamplePercent: integer('Error reporting sample', 0, 100).optional(),
     maxCancellationFeePercent: integer('Maximum cancellation fee', 0, 100).optional(),
     holdTtlSeconds: integer('Checkout hold', 120, 1800).optional(),
+    defaultCommissionBps: integer('Default commission', 0, 5000).optional(),
     minClientVersion: z
       .string('Minimum client version must be text.')
       .regex(/^\d+\.\d+\.\d+$/, 'Minimum client version must look like 1.2.3.')

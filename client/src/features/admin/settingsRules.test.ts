@@ -18,6 +18,7 @@ const saved: SiteSettings = {
   clientErrorSamplePercent: 100,
   maxCancellationFeePercent: 50,
   holdTtlSeconds: 600,
+  defaultCommissionBps: 0,
   minClientVersion: '0.0.0',
   updatedAt: '2026-09-27T00:00:00Z',
 };
@@ -38,6 +39,7 @@ describe('SETTING_FIELDS', () => {
     expect(SETTING_FIELDS.clientErrorSamplePercent).toMatchObject({ min: 0, max: 100 });
     expect(SETTING_FIELDS.maxCancellationFeePercent).toMatchObject({ min: 0, max: 100 });
     expect(SETTING_FIELDS.holdTtlSeconds).toMatchObject({ min: 120, max: 1800 });
+    expect(SETTING_FIELDS.defaultCommissionBps).toMatchObject({ min: 0, max: 5000 });
   });
 });
 

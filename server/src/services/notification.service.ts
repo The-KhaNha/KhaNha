@@ -44,12 +44,14 @@ export async function notifyOrderEvent(
 ): Promise<number> {
   const templates = templatesFor(event.type);
   if (templates.length === 0) return 0;
+  const refund = event.type.startsWith('refund.') ? await refundOf(event.aggregateId) : null;
+  const orderId = refund ? refund.order_id : event.aggregateId;
   const { data: order } = await supabaseAdmin
     .from('orders')
     .select(
       'id, user_id, store_id, status, order_number, pickup_token, store_name, store:stores (slug)',
     )
-    .eq('id', event.aggregateId)
+    .eq('id', orderId)
     .maybeSingle()
     .throwOnError();
   if (!order) return 0;
@@ -59,6 +61,7 @@ export async function notifyOrderEvent(
     pickupToken: order.pickup_token,
     storeName: order.store_name,
     storeSlug: order.store?.slug ?? null,
+    ...(refund && { refundPaise: refund.amount_paise }),
   };
 
   let written = 0;
@@ -80,6 +83,16 @@ export async function notifyOrderEvent(
     }
   }
   return written;
+}
+
+async function refundOf(refundId: string) {
+  const { data } = await supabaseAdmin
+    .from('refunds')
+    .select('order_id, amount_paise')
+    .eq('id', refundId)
+    .maybeSingle()
+    .throwOnError();
+  return data;
 }
 
 async function writeNotification(

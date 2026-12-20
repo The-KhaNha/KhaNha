@@ -25,6 +25,7 @@ const order = (n: number): Order => ({
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  refunds: [],
   payment: null,
   pickup: null,
   createdAt: now,

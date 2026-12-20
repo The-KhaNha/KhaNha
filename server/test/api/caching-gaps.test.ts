@@ -9,9 +9,9 @@ import {
   deleteTestUser,
   menuPath,
   resetDemoData,
-  type TestUser,
-} from '../setup/helpers';
+  type TestUser, deleteOrders } from '../setup/helpers';
 import { api } from '../setup/api';
+import { paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 let admin: TestUser;
@@ -63,8 +63,7 @@ describe('menu cache invalidation on an insufficient-stock refusal', () => {
       .eq('id', muffin.id)
       .throwOnError();
 
-    const refused = await api()
-      .post('/api/orders')
+    const refused = await paidOrderRequest()
       .set('Authorization', `Bearer ${customer.token}`)
       .send({ storeId, items: [{ menuItemId: muffin.id, quantity: 3 }] });
     expect(refused.status).toBe(400);
@@ -140,7 +139,7 @@ describe('customer order list is capped by site_settings (default 20)', () => {
 
   afterAll(async () => {
     if (insertedIds.length > 0) {
-      await supabaseAdmin.from('orders').delete().in('id', insertedIds).throwOnError();
+      deleteOrders('id', insertedIds);
     }
   });
 

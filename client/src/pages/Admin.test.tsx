@@ -42,6 +42,7 @@ const saved: SiteSettings = {
   clientErrorSamplePercent: 100,
   maxCancellationFeePercent: 50,
   holdTtlSeconds: 600,
+  defaultCommissionBps: 0,
   minClientVersion: '0.0.0',
   updatedAt: '2026-09-27T00:00:00Z',
 };

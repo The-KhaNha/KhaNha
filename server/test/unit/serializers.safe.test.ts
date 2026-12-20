@@ -58,6 +58,10 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     staff_can_edit_stock: true,
     accepting_orders: true,
     paused_until: null,
+    commission_bps: null,
+    acceptance_mode: 'LIMITED_ITEMS',
+    acceptance_timeout_seconds: 300,
+    sla_buffer_minutes: 10,
     pause_reason: null,
     paused_by: null,
     is_template: false,
@@ -113,6 +117,7 @@ function orderWithDetails(overrides: Partial<OrderWithDetails> = {}): OrderWithD
     pickup_token: null,
     store: { slug: 'campus-cafe', brand_id: 'brand-1' },
     payment: null,
+    refunds: [],
     order_items: [
       {
         id: 'oi-1',
@@ -307,6 +312,50 @@ describe('toOrderDto', () => {
     expect(dto.payment).toEqual({ state: 'CREATED', provider: 'fake' });
   });
 
+  it('carries each refund in paise, with its state, reason, the provider reference and ISO 8601 times', () => {
+    const dto = toOrderDto(
+      orderWithDetails({
+        status: 'REJECTED',
+        refunds: [
+          {
+            amount_paise: 24000,
+            state: 'PROCESSED',
+            reason: 'LATE_PAYMENT',
+            gateway_refund_id: 'rf_1',
+            created_at: '2026-09-25 10:05:00.000+00',
+            processed_at: '2026-09-25 10:06:00.000+00',
+          },
+          {
+            amount_paise: 100,
+            state: 'REQUESTED',
+            reason: 'STORE_CANCELLED',
+            gateway_refund_id: null,
+            created_at: '2026-09-25 10:07:00.000+00',
+            processed_at: null,
+          },
+        ],
+      }),
+    );
+    expect(dto.refunds).toEqual([
+      {
+        amountPaise: 24000,
+        state: 'PROCESSED',
+        reason: 'LATE_PAYMENT',
+        reference: 'rf_1',
+        requestedAt: new Date('2026-09-25 10:05:00.000+00').toISOString(),
+        processedAt: new Date('2026-09-25 10:06:00.000+00').toISOString(),
+      },
+      {
+        amountPaise: 100,
+        state: 'REQUESTED',
+        reason: 'STORE_CANCELLED',
+        reference: null,
+        requestedAt: new Date('2026-09-25 10:07:00.000+00').toISOString(),
+        processedAt: null,
+      },
+    ]);
+  });
+
   it('maps order, store snapshot, and lines with their photo snapshot, converting every timestamp', () => {
     const dto = toOrderDto(orderWithDetails());
     expect(dto).toEqual({
@@ -324,6 +373,7 @@ describe('toOrderDto', () => {
       store: { id: 'store-1', name: 'Campus Cafe', slug: 'campus-cafe' },
       holdExpiresAt: null,
       payment: null,
+      refunds: [],
       pickup: null,
       items: [
         {

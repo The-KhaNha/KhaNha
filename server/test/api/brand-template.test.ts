@@ -10,8 +10,8 @@ import {
   createTestUser,
   deleteTestStores,
   type TestUser,
-  expectError,
-} from '../setup/helpers';
+  expectError, deleteOrders } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const COPIED = [
@@ -166,7 +166,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await supabaseAdmin.from('orders').delete().in('store_id', storeIds);
+  deleteOrders('store_id', storeIds);
   await supabaseAdmin.from('menu_items').delete().in('store_id', storeIds);
   await deleteTestStores(storeIds, [brandId], users);
 });
@@ -281,8 +281,7 @@ describe('the template', () => {
     expectError(await api().get(`/api/stores/${templateId}/menu`), 404, 'NOT_FOUND');
 
     const [item] = await itemsOf(templateId);
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set(auth(customer))
       .send({ storeId: templateId, items: [{ menuItemId: item?.id, quantity: 1 }] });
     expectError(res, 404, 'NOT_FOUND');

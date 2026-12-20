@@ -17,8 +17,8 @@ import {
   localExec,
   localSql,
   type TestUser,
-  moveOrder,
-} from '../setup/helpers';
+  moveOrder, deleteOrders } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 // The transitions this suite expects, written out: "the table is the service's" below holds the service to it, and
 // client orderStatus.test.ts holds the staff board's buttons to the same copy.
@@ -75,8 +75,7 @@ const orderBody = (t: number, u = 0, t2 = 0) => ({
   idempotencyKey: randomUUID(),
   items: lines(t, u, t2),
 });
-const place = (user: TestUser, body: object) =>
-  api().post('/api/orders').set(auth(user)).send(body);
+const place = (user: TestUser, body: object) => paidOrderRequest().set(auth(user)).send(body);
 const move = (
   orderId: string,
   status: OrderStatus,
@@ -810,7 +809,7 @@ const commands = [
 /** A clean store for each run: no orders, events or movements, T back at its starting stock. */
 async function freshRun(): Promise<{ model: Model; real: Real }> {
   await supabaseAdmin.from('domain_events').delete().eq('store_id', store.a).throwOnError();
-  await supabaseAdmin.from('orders').delete().eq('store_id', store.a).throwOnError();
+  deleteOrders('store_id', [store.a]);
   await supabaseAdmin.from('stock_movements').delete().eq('store_id', store.a).throwOnError();
   await setStock(item.T, START_STOCK);
   return { model: { stock: START_STOCK, orders: [] }, real: {} };

@@ -17,6 +17,7 @@ import {
   type TestUser,
   expectError,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const B = LIMITS.menuItem;
@@ -374,8 +375,7 @@ describe('creating, editing and archiving an item', () => {
 
   it('a stock move alone (every order) is not a menu change', async () => {
     const before = (await eventsFor(chai)).length;
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set(auth(customer))
       .send({ storeId, items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }] });
     expect(res.status).toBe(201);
@@ -402,8 +402,7 @@ describe('creating, editing and archiving an item', () => {
     const orders = (await api().get('/api/orders').set(auth(customer))).body.orders;
     expect(orders[0].items[0].menuItemId).toBe(chai);
 
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set(auth(customer))
       .send({ storeId, items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }] });
     expect(res.body.error.code).toBe('ITEM_UNAVAILABLE');

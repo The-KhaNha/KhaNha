@@ -11,8 +11,8 @@ import {
   deleteTestStores,
   testAuthMatrix,
   testStoreIsolation,
-  type TestUser,
-} from '../setup/helpers';
+  type TestUser, deleteOrders } from '../setup/helpers';
+import { SEED_CHECKOUT_ARGS, paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const store = { a: '', b: '' };
@@ -30,8 +30,7 @@ const pause = (body: object, user: TestUser = staff, id = store.a) =>
 const resume = (user: TestUser = staff, id = store.a) =>
   api().post(`/api/stores/${id}/resume`).set(auth(user)).send({});
 const order = (menuItemId = itemA) =>
-  api()
-    .post('/api/orders')
+  paidOrderRequest()
     .set(auth(customer))
     .send({ storeId: store.a, items: [{ menuItemId, quantity: 1 }] });
 const events = async (type: string) =>
@@ -53,11 +52,11 @@ const stockOf = async (id: string) =>
       .throwOnError()
   ).data.stock_quantity ?? 0;
 const placeDirect = (storeId: string, menuItemId: string) =>
-  supabaseAdmin.rpc('place_order', {
+  supabaseAdmin.rpc('create_checkout', {
+    ...SEED_CHECKOUT_ARGS,
     p_user_id: customer.id,
     p_store_id: storeId,
     p_customer_name: 'Pause Test',
-    p_payment_status: 'PAID',
     p_lines: [{ menu_item_id: menuItemId, name: 'x', quantity: 1, unit_price_paise: 1000 }],
   });
 
@@ -113,7 +112,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  await supabaseAdmin.from('orders').delete().in('store_id', Object.values(store));
+  deleteOrders('store_id', Object.values(store));
   await supabaseAdmin.from('menu_items').delete().in('store_id', Object.values(store));
   await deleteTestStores(Object.values(store), [brandId], users);
 });

@@ -17,6 +17,7 @@ const COLUMN: { [K in keyof UpdateSettingsInput]-?: keyof SettingsUpdate } = {
   clientErrorSamplePercent: 'client_error_sample_percent',
   maxCancellationFeePercent: 'max_cancellation_fee_percent',
   holdTtlSeconds: 'hold_ttl_seconds',
+  defaultCommissionBps: 'default_commission_bps',
   minClientVersion: 'min_client_version',
 };
 

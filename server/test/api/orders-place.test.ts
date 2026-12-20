@@ -7,8 +7,7 @@ import {
   deleteTestUser,
   testAuthMatrix,
   expectError,
-  type TestUser,
-} from '../setup/helpers';
+  type TestUser, deleteOrders } from '../setup/helpers';
 import { api } from '../setup/api';
 import {
   auth,
@@ -22,6 +21,7 @@ import {
   storeId,
   useOrdersFixture,
 } from '../setup/orders';
+import { paidOrderRequest } from '../setup/payments';
 
 useOrdersFixture();
 
@@ -31,7 +31,7 @@ const NO_STACK_TRACE = /\bat .*\.(ts|js)|stack|PGRST|SQLSTATE|select |insert |up
 // 1. Auth matrix
 // ---------------------------------------------------------------------------
 
-testAuthMatrix('POST /api/orders', (http) => http.post('/api/orders').send(orderBody()));
+testAuthMatrix('POST /api/checkout', (http) => http.post('/api/checkout').send(orderBody()));
 testAuthMatrix('GET /api/orders', (http) => http.get('/api/orders'));
 testAuthMatrix('GET /api/orders/:id', (http) => http.get(`/api/orders/${randomUUID()}`));
 testAuthMatrix('POST /api/stores/:storeId/orders/:id/start', (http) =>
@@ -220,14 +220,14 @@ describe('validation', () => {
   });
 
   it('an empty body -> 400 VALIDATION_ERROR', async () => {
-    const res = await api().post('/api/orders').set(auth(customer1.token)).send({});
+    const res = await paidOrderRequest().set(auth(customer1.token)).send({});
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('malformed JSON -> 400 VALIDATION_ERROR', async () => {
     const res = await api()
-      .post('/api/orders')
+      .post('/api/checkout')
       .set(auth(customer1.token))
       .set('Content-Type', 'application/json')
       .send('{bad');
@@ -284,7 +284,7 @@ describe('GET /api/orders history', () => {
   });
   afterAll(async () => {
     // Orders reference profiles without ON DELETE CASCADE (see test/setup/orders.ts).
-    await supabaseAdmin.from('orders').delete().in('user_id', [alice.id, bob.id]).throwOnError();
+    deleteOrders('user_id', [alice.id, bob.id]);
     await Promise.all([deleteTestUser(alice), deleteTestUser(bob)]);
   });
 
@@ -489,6 +489,7 @@ describe('envelope and DTO keys', () => {
         'items',
         'holdExpiresAt',
         'payment',
+        'refunds',
         'pickup',
       ].sort(),
     );

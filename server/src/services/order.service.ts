@@ -7,13 +7,12 @@ import {
 } from '../domain/orderMachine';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
-import { type CreateOrderInput, type PickupInput } from '../schemas/order.schema';
+import { type CartInput, type PickupInput } from '../schemas/order.schema';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
 import { ORDER_STATUSES, type OrderStatus } from '../types/enums';
 import {
   AppError,
-  idempotencyKeyReused,
   insufficientStock,
   itemUnavailable,
   modifierInvalid,
@@ -45,7 +44,6 @@ import { estimateFor, invalidateStoreEta } from './eta.service';
 import { invalidateMenus } from './menu.service';
 import { invalidateStoreDisplay } from './pickup.service';
 import { loadItemModifiers, type ItemModifiers } from './modifier.service';
-import { simulatePayment } from './payment.service';
 import { getSettings } from './settings.service';
 import { describeWhen } from '../domain/schedule';
 import { computeOpenState, loadSchedule } from './schedule.service';
@@ -83,8 +81,8 @@ const ACTIVE_ORDERS_HARD_MAX = 500;
 type MenuItem = Tables<'menu_items'>;
 
 /**
- * One checked line, in the shape the place_order database function takes. `unit_price_paise` is the price this request
- * charged for: place_order stores its own read of menu_items and refuses the order (PRICE_CHANGED) if that differs.
+ * One checked line, in the shape the create_checkout database function takes. `unit_price_paise` is the price this request
+ * charged for: create_checkout stores its own read of menu_items and refuses the order (PRICE_CHANGED) if that differs.
  */
 type OrderLine = {
   menu_item_id: string;
@@ -93,12 +91,6 @@ type OrderLine = {
   unit_price_paise: number;
   modifier_option_ids: string[];
 };
-
-/** What createOrder placed, and whether it was placed now or already existed under the same idempotency key. */
-interface PlacedOrder {
-  order: OrderWithDetails;
-  replayed: boolean;
-}
 
 interface UpdatedOrder {
   order: OrderWithDetails;
@@ -110,10 +102,10 @@ interface UpdatedOrder {
 type OrderReads = Awaited<ReturnType<typeof readOrderInputs>>;
 
 /**
- * The reads createOrder and createCheckout start from. None depends on another, so they go out together: one round
+ * The reads createCheckout and quoteCheckout start from. None depends on another, so they go out together: one round
  * trip to the database instead of one each (test/api/order-reads.test.ts).
  */
-export async function readOrderInputs(user: AuthUser, input: CreateOrderInput) {
+export async function readOrderInputs(user: AuthUser, input: CartInput) {
   // Ids that are not UUIDs (e.g. a cart saved before the move to Supabase) cannot exist, so they are not queried.
   const ids = input.items.map((line) => line.menuItemId).filter(isUuid);
   const [existing, settings, store, schedule, customerName, menuItems, modifiersOn] =
@@ -151,7 +143,7 @@ export async function readOrderInputs(user: AuthUser, input: CreateOrderInput) {
  * not paused, each item on this store's menu, its options, and any price the customer saw. The database checks the
  * store, availability and prices again under its own locks.
  */
-export async function priceOrder(reads: OrderReads, input: CreateOrderInput) {
+export async function priceOrder(reads: OrderReads, input: CartInput) {
   const { settings, store, schedule, menuItems, modifiersOn } = reads;
   const maxLines = settings.max_lines_per_order;
   if (input.lineCount > maxLines)
@@ -178,7 +170,7 @@ export async function priceOrder(reads: OrderReads, input: CreateOrderInput) {
 }
 
 /**
- * A refusal from place_order or create_checkout as the customer's error: the same answers the checks before it give.
+ * A refusal from create_checkout as the customer's error: the same answers the checks before it give.
  * Anything else is returned as it is.
  */
 export function placementError(err: unknown, store: { name: string; timezone: string }): unknown {
@@ -217,77 +209,8 @@ export function placementError(err: unknown, store: { name: string; timezone: st
   return err;
 }
 
-/**
- * Places a paid order (the old route, until PR 13). Prices are read from the database, never from the request:
- * store must be open -> validate items -> price lines (and match any price the customer saw) -> total ->
- * simulated payment -> place_order, which checks the store, availability and prices again under its own locks.
- * A repeated `idempotencyKey` returns the order that key already placed (the fast path below; place_order settles
- * the race of two simultaneous repeats), so a retry after a lost response never charges or reserves twice.
- *
- * place_order reserves the stock and writes the order in ONE transaction, so a refused order (sold out, or a price
- * changed since the charge) leaves no order rows and no stock decrements behind.
- */
-export async function createOrder(
-  user: AuthUser,
-  input: CreateOrderInput,
-  ctx: RequestContext,
-): Promise<PlacedOrder> {
-  const reads = await readOrderInputs(user, input);
-  const { existing, store, customerName, modifiersOn } = reads;
-
-  // A replay answers the order the key placed, even at a store that has stopped trading since.
-  if (existing && existing.store_id === store.id && matchesRequest(existing, input))
-    return { order: existing, replayed: true };
-  // A store that is not trading (a draft, suspended, archived) takes no orders and is not there to the public: refused
-  // before any other check, so no answer tells it apart from an unknown id.
-  if (store.status !== 'ACTIVE') throw notFound('Store not found.');
-  // The same key at another store, or for another order, is never a replay.
-  if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
-
-  const { lines, totalPaise } = await priceOrder(reads, input);
-  // The promise for this cart and the queue now (P6.1); place_order bounds it and starts the clock.
-  const eta = await cartEta(reads, input);
-  // A real gateway would be charged here. With one, a refusal from place_order (sold out, price changed) must refund it.
-  const paymentStatus = await simulatePayment(totalPaise);
-
-  let orderId: string;
-  try {
-    ({ data: orderId } = await supabaseAdmin
-      .rpc('place_order', {
-        p_user_id: user.id,
-        p_store_id: store.id,
-        p_customer_name: customerName,
-        p_customer_phone: input.customerPhone,
-        p_note: input.note,
-        p_payment_status: paymentStatus,
-        p_lines: lines,
-        p_idempotency_key: input.idempotencyKey,
-        // Recorded with the order.placed event the function emits in the same transaction.
-        p_actor: ctx.actor,
-        p_request_id: ctx.requestId,
-        p_modifiers_enabled: modifiersOn,
-        p_promised_minutes: eta.high,
-      })
-      .throwOnError());
-  } catch (err) {
-    throw placementError(err, store);
-  } finally {
-    // Placed or refused for stock, the cached menu's stock counts are out of date either way; the queue may have grown.
-    invalidateMenus(store.id);
-    invalidateStoreEta(store.id);
-  }
-
-  const { data: order } = await selectOrders().eq('id', orderId).single().throwOnError();
-  // place_order answers a key it already saw (two requests racing past the check above) with the stored order, which
-  // must be the same order this request asked for.
-  if (input.idempotencyKey && !matchesRequest(order, input, customerName)) {
-    throw idempotencyKeyReused(order.id, order.order_number);
-  }
-  return { order, replayed: false };
-}
-
 /** The wait for this cart at its store now (P6.1): each line's item's extra time, from the items already read. */
-export function cartEta(reads: OrderReads, input: CreateOrderInput) {
+export function cartEta(reads: OrderReads, input: CartInput) {
   const offsets = new Map(reads.menuItems.map((item) => [item.id, item.prep_offset_minutes]));
   return estimateFor(
     reads.store,
@@ -296,6 +219,29 @@ export function cartEta(reads: OrderReads, input: CreateOrderInput) {
       prepOffset: offsets.get(line.menuItemId) ?? 0,
     })),
   );
+}
+
+/**
+ * The promise for a paid order as its money lands (P6.1): its lines at its store, with the queue as it is now; the
+ * high end, as the placement used to pass it. confirmPaidOrder hands it to confirm_payment.
+ */
+export async function paidOrderEtaMinutes(orderId: string, storeId: string): Promise<number> {
+  const [store, { data: lines }] = await Promise.all([
+    getStore(storeId),
+    supabaseAdmin
+      .from('order_items')
+      .select('quantity, item:menu_items (prep_offset_minutes)')
+      .eq('order_id', orderId)
+      .throwOnError(),
+  ]);
+  const eta = await estimateFor(
+    store,
+    lines.map((line) => ({
+      quantity: line.quantity,
+      prepOffset: line.item?.prep_offset_minutes ?? 0,
+    })),
+  );
+  return eta.high;
 }
 
 /** When a pause ends, for STORE_PAUSED's message; null for a pause until resumed. */
@@ -309,11 +255,11 @@ function pausedBack(until: Date | null, now: Date, timeZone: string) {
  */
 export function matchesRequest(
   order: OrderWithDetails,
-  input: CreateOrderInput,
+  input: CartInput,
   customerName = input.customerName,
 ): boolean {
   // Line by line: each requested line has its own stored line of the same item, quantity and requested options (as the
-  // request named them, sorted; the defaults place_order added are not part of the comparison, P3.2).
+  // request named them, sorted; the defaults create_checkout added are not part of the comparison, P3.2).
   const unused = [...order.order_items];
   const sameItems =
     input.items.length === unused.length &&
@@ -632,7 +578,7 @@ function statusesLeadingTo(target: OrderStatus): OrderStatus[] {
  * plus its options' (domain/pricing.ts; with `modifiers` null, the store offers none and options sent are refused).
  */
 function priceLines(
-  requested: CreateOrderInput['items'],
+  requested: CartInput['items'],
   byId: Map<string, MenuItem>,
   storeId: string,
   maxQuantity: number,

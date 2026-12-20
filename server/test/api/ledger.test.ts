@@ -365,7 +365,7 @@ describe('ledger_integrity', () => {
   });
 
   it("checks what an order holds against its state: its total while it is being made, nothing once it's settled", async () => {
-    const { body } = await placeOrder(customer1).expect(201);
+    const { body } = await placeOrder(customer1);
     const { data: order } = await supabaseAdmin
       .from('orders')
       .select('id, total_paise')
@@ -375,7 +375,7 @@ describe('ledger_integrity', () => {
     const total = Number(order.total_paise);
     const commission = total / 10;
 
-    await post('PAYMENT_CONFIRMED', order.id, paid(total)).throwOnError();
+    // Paid through confirm_payment (P5 PR 08), which posted PAYMENT_CONFIRMED for the total.
     expect(await integrity()).toEqual([]);
 
     // A part payment held for an order being made is wrong.
@@ -522,7 +522,7 @@ describe('ledger_balances sign', () => {
 
 describe('ledger_integrity for a finished order', () => {
   it("flags a cancelled order that still holds the customer's money, until it is reversed", async () => {
-    const { body } = await placeOrder(customer1).expect(201);
+    const { body } = await placeOrder(customer1);
     const { data: order } = await supabaseAdmin
       .from('orders')
       .select('id, total_paise')
@@ -530,7 +530,7 @@ describe('ledger_integrity for a finished order', () => {
       .single()
       .throwOnError();
     const total = Number(order.total_paise);
-    await post('PAYMENT_CONFIRMED', order.id, paid(total)).throwOnError();
+    // Paid through confirm_payment, which posted PAYMENT_CONFIRMED; a staff cancel refunds nothing until P5 PR 16.
     await moveStatus(order.id, 'CANCELLED').expect(200);
     expect(await integrity()).toEqual([
       {
@@ -612,7 +612,7 @@ describe('at the end', () => {
 
   it("the demo reset wipes the ledger with the orders, keeping only the platform's five empty accounts", async () => {
     // Its own order and posting to remove, so the case proves something when run alone.
-    const { body } = await placeOrder(customer1).expect(201);
+    const { body } = await placeOrder(customer1);
     await post('TEST_TRANSFER', body.order.id, [
       dr('PLATFORM_REVENUE', 100),
       cr('VENDOR_PAYABLE', 100, storeId),

@@ -18,13 +18,15 @@ beforeAll(() => resetDemoData());
 afterAll(() => resetDemoData());
 
 describe('GET /api/config', () => {
-  it('equals the client fallbacks (minus serverVersion, the validation bounds and the store defaults)', async () => {
+  it('equals the client fallbacks (minus serverVersion, the payment provider, the validation bounds and the store defaults)', async () => {
     const res = await api().get('/api/config');
     expect(res.status).toBe(200);
-    const { serverVersion, ...config } = res.body as Record<string, unknown>;
+    const { serverVersion, payment, ...config } = res.body as Record<string, unknown>;
     const { validation: _validation, storeDefaults: _storeDefaults, ...defaults } = fallbacks;
     expect(serverVersion).toMatch(/^\d+\.\d+\.\d+/);
-    expect(config).toEqual(defaults);
+    // The fallback knows no provider (null) until the config loads; the suite runs on the fake one.
+    expect(payment).toEqual({ provider: 'fake', publicKey: null });
+    expect(config).toEqual({ ...defaults, payment: undefined });
   });
 
   it('needs no token and is never gated by the client version', async () => {
