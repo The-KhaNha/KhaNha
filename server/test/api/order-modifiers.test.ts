@@ -137,7 +137,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await setFlag(false);
-  deleteOrders('store_id', [storeId]);
+  await deleteOrders('store_id', [storeId]);
   await supabaseAdmin.from('modifier_groups').delete().eq('store_id', storeId).throwOnError();
   await deleteTestStores(storeIds, brandIds, users);
 });

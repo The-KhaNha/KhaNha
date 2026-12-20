@@ -118,7 +118,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const ids = Object.values(store).filter(Boolean);
-  deleteOrders('store_id', ids);
+  await deleteOrders('store_id', ids);
   await supabaseAdmin.from('menu_items').delete().in('store_id', ids);
   await deleteTestStores(ids, [brandId], [customer]);
 });

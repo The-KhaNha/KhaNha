@@ -169,7 +169,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  deleteOrders('store_id', storeIds);
+  await deleteOrders('store_id', storeIds);
   await supabaseAdmin.from('menu_items').delete().in('store_id', storeIds);
   await deleteTestStores(storeIds, [brandId], users);
 });

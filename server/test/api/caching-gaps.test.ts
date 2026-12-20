@@ -145,7 +145,7 @@ describe('customer order list is capped by site_settings (default 20)', () => {
 
   afterAll(async () => {
     if (insertedIds.length > 0) {
-      deleteOrders('id', insertedIds);
+      await deleteOrders('id', insertedIds);
     }
   });
 

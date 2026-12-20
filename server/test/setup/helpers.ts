@@ -195,14 +195,25 @@ export function localExec(sql: string): void {
 }
 
 /**
- * Deletes orders a test made, with what points at them since P5: their ledger postings, refunds and payment. The
- * ledger is append-only, so this switches its guards off for the one transaction, as reset_demo_orders does. Local
- * only (localExec). `column` picks the orders: by id, by store or by customer.
+ * Deletes orders a test made, with what points at them since P5: their ledger postings, refunds and payment. `column`
+ * picks the orders: by id, by store or by customer. The service role may only read payments and refunds, and the
+ * ledger is append-only, so the delete runs through `localExec` with the ledger's guards off for the one transaction,
+ * as reset_demo_orders does. That costs a CLI process per call, and most suites' teardown (deleteTestStores) has no
+ * order at all: the Data API checks first, and nothing runs when nothing matches. Local only when an order is found.
  */
-export function deleteOrders(column: 'id' | 'store_id' | 'user_id', ids: readonly string[]): void {
+export async function deleteOrders(
+  column: 'id' | 'store_id' | 'user_id',
+  ids: readonly string[],
+): Promise<void> {
   if (ids.length === 0) return;
   if (!ids.every((id) => /^[0-9a-f-]{36}$/i.test(id)))
     throw new Error('deleteOrders takes uuids only.');
+  const { count } = await supabaseAdmin
+    .from('orders')
+    .select('id', { count: 'exact', head: true })
+    .in(column, ids)
+    .throwOnError();
+  if (!count) return;
   const orders = `(select id from public.orders where ${column} in (${ids.map((id) => `'${id}'`).join(', ')}))`;
   localExec(`do $$ begin
     alter table public.ledger_entries disable trigger ledger_entries_no_change;
@@ -326,8 +337,8 @@ export async function deleteTestStores(
   // Complaints point at orders: they go first.
   await supabaseAdmin.from('complaints').delete().in('store_id', storeIds).throwOnError();
   await supabaseAdmin.from('complaints').delete().in('user_id', userIds).throwOnError();
-  deleteOrders('store_id', storeIds);
-  deleteOrders('user_id', userIds);
+  await deleteOrders('store_id', storeIds);
+  await deleteOrders('user_id', userIds);
   await supabaseAdmin.from('stock_movements').delete().in('store_id', storeIds).throwOnError();
   await supabaseAdmin.from('media_uploads').delete().in('store_id', storeIds).throwOnError();
   // After the orders and movements: both point at the items. Nothing cascades from a store to its menu.

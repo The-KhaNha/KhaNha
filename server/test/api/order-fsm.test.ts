@@ -825,7 +825,7 @@ const commands = [
 /** A clean store for each run: no orders, events or movements, T back at its starting stock. */
 async function freshRun(): Promise<{ model: Model; real: Real }> {
   await supabaseAdmin.from('domain_events').delete().eq('store_id', store.a).throwOnError();
-  deleteOrders('store_id', [store.a]);
+  await deleteOrders('store_id', [store.a]);
   await supabaseAdmin.from('stock_movements').delete().eq('store_id', store.a).throwOnError();
   await setStock(item.T, START_STOCK);
   return { model: { stock: START_STOCK, orders: [] }, real: {} };

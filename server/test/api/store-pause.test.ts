@@ -114,7 +114,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  deleteOrders('store_id', Object.values(store));
+  await deleteOrders('store_id', Object.values(store));
   await supabaseAdmin.from('menu_items').delete().in('store_id', Object.values(store));
   await deleteTestStores(Object.values(store), [brandId], users);
 });

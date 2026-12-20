@@ -286,7 +286,7 @@ describe('GET /api/orders history', () => {
   });
   afterAll(async () => {
     // Orders reference profiles without ON DELETE CASCADE (see test/setup/orders.ts).
-    deleteOrders('user_id', [alice.id, bob.id]);
+    await deleteOrders('user_id', [alice.id, bob.id]);
     await Promise.all([deleteTestUser(alice), deleteTestUser(bob)]);
   });
 

@@ -32,7 +32,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (insertedOrderIds.length > 0) {
-    deleteOrders('id', insertedOrderIds);
+    await deleteOrders('id', insertedOrderIds);
   }
   await Promise.all([deleteTestUser(admin), deleteTestUser(staff), deleteTestUser(customer)]);
   resetDemoData();
