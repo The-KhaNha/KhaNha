@@ -207,6 +207,9 @@ export interface ModifierGroupDto {
 }
 
 /** A store's own limits (GET/PATCH /api/stores/:storeId/settings), edited by its manager or owner. */
+/** Why an order ended where it did (orders.status_reason): a store's rejection reason, or the deadline's. */
+export type StatusReason = 'OUT_OF_STOCK' | 'TOO_BUSY' | 'CLOSING' | 'OTHER' | 'ACCEPTANCE_TIMEOUT';
+
 export interface StoreSettingsDto {
   maxQuantityPerItem: number;
   lowStockThreshold: number;
@@ -406,7 +409,7 @@ export interface OrderDto {
    * Why the order ended where it did: on a REJECTED order OUT_OF_STOCK, TOO_BUSY, CLOSING, OTHER or ACCEPTANCE_TIMEOUT;
    * null when none was recorded (a late payment's rejection, an older order).
    */
-  statusReason: string | null;
+  statusReason: StatusReason | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
   /**

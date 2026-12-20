@@ -17,6 +17,8 @@ const order: Order = {
   note: `Less sugar${RLO}gnirts`,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  acceptanceDeadline: null,
+  statusReason: null,
   refunds: [],
   payment: null,
   pickup: null,

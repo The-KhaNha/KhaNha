@@ -27,6 +27,7 @@ import type {
   OrderTimelineEntryDto,
   SiteSettingsDto,
   StoreDto,
+  StatusReason,
   StoreSettingsDto,
   OrderWindowDto,
   OrderWindowRunLocalDto,
@@ -412,7 +413,8 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
       order.status === 'AWAITING_ACCEPTANCE' && order.acceptance_deadline
         ? toIso(order.acceptance_deadline)
         : null,
-    statusReason: order.status_reason,
+    // Written only by reject_order, which checks its reason against this list.
+    statusReason: order.status_reason as StatusReason | null,
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
     refunds: order.refunds.map((refund) => ({
       amountPaise: refund.amount_paise,

@@ -311,10 +311,10 @@ export interface Order {
   holdExpiresAt: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
-  /** Optional: absent from a server before P5.5. While AWAITING_ACCEPTANCE, when the store's time to answer ends (ISO); null otherwise. */
-  acceptanceDeadline?: string | null;
+  /** While AWAITING_ACCEPTANCE, when the store's time to answer ends (ISO); null otherwise. */
+  acceptanceDeadline: string | null;
   /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; null for older rejections. */
-  statusReason?: RejectReason | 'ACCEPTANCE_TIMEOUT' | null;
+  statusReason: RejectReason | 'ACCEPTANCE_TIMEOUT' | null;
   /** The order's refunds, oldest first (P5.7); empty for an order never refunded. */
   refunds: Refund[];
   /**
@@ -502,11 +502,11 @@ export interface StoreSettings {
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
   /** When the store is asked to accept a paid order (P5.5; flag `acceptance_flow`): never, only with a stock-tracked item, or always. */
-  acceptanceMode?: AcceptanceMode;
+  acceptanceMode: AcceptanceMode;
   /** Seconds the store has to answer before the order is rejected and refunded: 60 to 900. */
-  acceptanceTimeoutSeconds?: number;
+  acceptanceTimeoutSeconds: number;
   /** Minutes past its promise at which an order counts as late: 0 to 60. */
-  slaBufferMinutes?: number;
+  slaBufferMinutes: number;
 }
 
 export type AcceptanceMode = 'AUTO' | 'LIMITED_ITEMS' | 'ALL';

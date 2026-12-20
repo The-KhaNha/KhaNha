@@ -29,6 +29,8 @@ const orderAt = (status: OrderStatus): Order => {
     note: null,
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    acceptanceDeadline: null,
+    statusReason: null,
     payment: null,
     refunds: [],
     pickup: null,
