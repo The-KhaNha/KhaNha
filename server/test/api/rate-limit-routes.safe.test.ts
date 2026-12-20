@@ -83,19 +83,19 @@ describe('POST /api/auth/register limiter', () => {
 });
 
 describe('write limiter is per signed-in account', () => {
-  it('POST /api/orders: the account past its limit gets 429, another account does not', async () => {
+  it('POST /api/checkout: the account past its limit gets 429, another account does not', async () => {
     for (let i = 0; i < WRITE_MAX; i += 1) {
       const res = await request(server)
-        .post('/api/orders')
+        .post('/api/checkout')
         .set('Authorization', bearer(customer))
         .send({});
       expectError(res, 400, 'VALIDATION_ERROR');
     }
     expectRateLimited(
-      await request(server).post('/api/orders').set('Authorization', bearer(customer)).send({}),
+      await request(server).post('/api/checkout').set('Authorization', bearer(customer)).send({}),
     );
     const other = await request(server)
-      .post('/api/orders')
+      .post('/api/checkout')
       .set('Authorization', bearer(staffTwo))
       .send({});
     expectError(other, 400, 'VALIDATION_ERROR');

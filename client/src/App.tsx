@@ -1,5 +1,13 @@
 import { lazy, useEffect, useMemo, useRef } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useParams,
+} from 'react-router-dom';
 import { UserRound } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { CartButton } from './components/CartButton';
@@ -38,9 +46,6 @@ import { ProfilePage } from './pages/Profile';
 const OrderPage = orderPage.Page;
 const CheckoutPage = lazy(() =>
   import('./pages/Checkout').then((m) => ({ default: m.CheckoutPage })),
-);
-const OrderSuccessPage = lazy(() =>
-  import('./pages/OrderSuccess').then((m) => ({ default: m.OrderSuccessPage })),
 );
 const LoginPage = lazy(() => import('./pages/Login').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() =>
@@ -158,14 +163,9 @@ function AppShell() {
                 </RequireAuth>
               }
             />
-            <Route
-              path="/orders/:id/success"
-              element={
-                <RequireAuth>
-                  <OrderSuccessPage />
-                </RequireAuth>
-              }
-            />
+            {/* The old success screen's address (P5 PR 12): the order page now shows the order from payment on. Kept, so a
+                link or a tab from before still lands somewhere (no client major). */}
+            <Route path="/orders/:id/success" element={<OrderSuccessRedirect />} />
             <Route
               path="/notifications"
               element={
@@ -325,4 +325,10 @@ export default function App() {
       </PageBoundary>
     </>
   );
+}
+
+/** /orders/:id/success → /orders/:id. */
+function OrderSuccessRedirect() {
+  const { id = '' } = useParams<{ id: string }>();
+  return <Navigate to={`/orders/${encodeURIComponent(id)}`} replace />;
 }

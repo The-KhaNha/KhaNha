@@ -37,7 +37,7 @@ describe('the per-address limit covers every /api request', () => {
   it('counts CORS preflights', async () => {
     const preflight = () =>
       request(server)
-        .options('/api/orders')
+        .options('/api/checkout')
         .set('X-Forwarded-For', '198.51.100.1')
         .set('Origin', 'http://localhost:5173')
         .set('Access-Control-Request-Method', 'POST');

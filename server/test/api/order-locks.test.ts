@@ -13,8 +13,10 @@ const BULK_WRITERS = [
   'set_menu_availability',
   'update_order_status',
   'abandon_checkout',
+  // A late payment takes its stock again (P5 PR 08), its items locked in id order first.
+  'confirm_payment',
 ];
-// One row per statement: create_checkout's stock loop (already in id order; place_order checks out through it) and
+// One row per statement: create_checkout's stock loop (already in id order) and
 // adjust_stock (one item).
 const SINGLE_ROW_WRITERS = ['adjust_stock', 'create_checkout'];
 

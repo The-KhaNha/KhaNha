@@ -95,6 +95,13 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 120,
     max: 1800,
   },
+  defaultCommissionBps: {
+    kind: 'integer',
+    label: 'Default commission (bps)',
+    hint: "The platform's share of each order in basis points, 100 = 1% (0 to 5000); a paid order keeps the rate it was paid at",
+    min: 0,
+    max: 5000,
+  },
   complaintWindowHours: {
     kind: 'integer',
     label: 'Complaint window (hours)',

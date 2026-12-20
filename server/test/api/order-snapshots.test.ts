@@ -10,6 +10,7 @@ import {
 } from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
+import { SEED_CHECKOUT_ARGS, paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 
@@ -36,8 +37,7 @@ it('an order reads the same after its item and store are edited (P1.5 snapshots)
     .throwOnError();
   const auth = { Authorization: `Bearer ${customer.token}` };
 
-  const placed = await api()
-    .post('/api/orders')
+  const placed = await paidOrderRequest()
     .set(auth)
     .send({
       customerPhone: '9876543210',
@@ -93,8 +93,7 @@ it('the customer list and the staff list read the snapshots too, even after the 
     const auth = { Authorization: `Bearer ${customer.token}` };
     const staffAuth = { Authorization: `Bearer ${staff.token}` };
 
-    const placed = await api()
-      .post('/api/orders')
+    const placed = await paidOrderRequest()
       .set(auth)
       .send({
         customerPhone: '9876543210',
@@ -154,11 +153,11 @@ it("stores the menu item's own name, never the name a caller sends in p_lines", 
     .single()
     .throwOnError();
   const { data: orderId } = await supabaseAdmin
-    .rpc('place_order', {
+    .rpc('create_checkout', {
+      ...SEED_CHECKOUT_ARGS,
       p_user_id: customer.id,
       p_store_id: item.store_id,
       p_customer_name: 'Snapshot Test',
-      p_payment_status: 'PAID',
       p_lines: [
         {
           menu_item_id: item.id,

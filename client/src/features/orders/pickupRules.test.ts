@@ -3,11 +3,14 @@ import {
   cleanCodeInput,
   codeFromScan,
   codeInPairs,
+  customerCopyFor,
+  describeRefund,
   isCompleteCode,
   orderNumberRef,
   orderTitle,
   pickupHeadline,
 } from './pickupRules';
+import { STATUS_META } from './orderStatus';
 
 const withToken = { orderNumber: 17, pickup: { token: 'A-017', code: null, qrPayload: null } };
 const old = { orderNumber: 17, pickup: null };
@@ -41,5 +44,38 @@ describe('pickupRules', () => {
     });
     expect(codeFromScan('https://example.com')).toBeNull();
     expect(codeFromScan('fp1:abc:12345')).toBeNull();
+  });
+});
+
+describe('a cancelled order that was paid', () => {
+  const refund = {
+    amountPaise: 12000,
+    state: 'PROCESSED' as const,
+    reason: 'CUSTOMER_CANCELLED' as const,
+    reference: 'rf_1',
+    requestedAt: '2026-12-20T10:00:00.000Z',
+    processedAt: '2026-12-20T10:01:00.000Z',
+  };
+
+  it('says the money goes back, never that nothing was charged', () => {
+    const copy = customerCopyFor({ status: 'CANCELLED', refunds: [refund] });
+    expect(copy).toMatch(/goes back to the account you paid from/);
+    expect(copy).not.toMatch(/weren't charged/);
+  });
+
+  it('keeps the old copy for a cancelled order with no refund, and the status copy for any other', () => {
+    expect(customerCopyFor({ status: 'CANCELLED', refunds: [] })).toBe(
+      STATUS_META.CANCELLED.customerCopy,
+    );
+    expect(customerCopyFor({ status: 'READY', refunds: [] })).toBe(STATUS_META.READY.customerCopy);
+  });
+
+  it.each([
+    ['REQUESTED', 'Refund started'],
+    ['PROCESSING', 'Refund on its way'],
+    ['PROCESSED', 'Refunded'],
+    ['MANUAL_REVIEW', 'Refund being checked'],
+  ] as const)('reads a %s refund as "%s" with its amount in rupees', (state, label) => {
+    expect(describeRefund({ ...refund, state })).toBe(`${label} · ₹120`);
   });
 });

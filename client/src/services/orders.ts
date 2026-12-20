@@ -1,18 +1,13 @@
 import type {
   CheckoutQuote,
   CollectInput,
-  CreateOrderInput,
+  CheckoutInput,
   Order,
   OrderDetail,
   OrderStatus,
   RevealPhone,
 } from '../types/api';
 import { request } from './api';
-
-export async function createOrder(input: CreateOrderInput): Promise<Order> {
-  const { order } = await request<{ order: Order }>('/orders', { method: 'POST', body: input });
-  return order;
-}
 
 export async function fetchOrders(status?: OrderStatus): Promise<Order[]> {
   const query = status ? `?status=${encodeURIComponent(status)}` : '';
@@ -42,9 +37,9 @@ export async function fetchStoreOrders(storeId: string): Promise<Order[]> {
   return orders;
 }
 
-/** What placing this cart now would cost and promise (P6.1); the same errors as `createOrder`, nothing written. */
+/** What checking this cart out now would cost and promise (P6.1); the same errors as a checkout, nothing written. */
 export async function quoteCheckout(
-  input: Pick<CreateOrderInput, 'items' | 'storeId'>,
+  input: Pick<CheckoutInput, 'items' | 'storeId'>,
   signal?: AbortSignal,
 ): Promise<CheckoutQuote> {
   const { quote } = await request<{ quote: CheckoutQuote }>('/checkout/quote', {

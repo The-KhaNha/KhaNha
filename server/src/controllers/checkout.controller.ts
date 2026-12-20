@@ -48,3 +48,40 @@ export const abandonCheckout: RequestHandler<{ id: string }> = async (req, res) 
   );
   res.json({ order });
 };
+
+/** POST /api/orders/:id/payment/confirm: back from the payment page; the provider's answer decides (P5.3). */
+export const confirmPayment: RequestHandler<{ id: string }> = async (req, res) => {
+  const row = await checkoutService.confirmCheckoutPayment(
+    currentUser(req),
+    req.params.id,
+    requestContext(req),
+  );
+  const order = toOrderDto(row);
+  req.log.info(
+    {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      storeId: order.store.id,
+      status: order.status,
+      payment: order.payment?.state,
+    },
+    'Payment confirm',
+  );
+  res.json({ order });
+};
+
+/** POST /api/orders/:id/payment/session: a payment page again for the same checkout, while its hold lasts. */
+export const paymentSession: RequestHandler<{ id: string }> = async (req, res) => {
+  const { order: row, payment } = await checkoutService.newPaymentSession(
+    currentUser(req),
+    req.params.id,
+    requestContext(req),
+  );
+  const order = toOrderDto(row);
+  req.log.info(
+    { orderId: order.id, orderNumber: order.orderNumber, provider: payment?.provider },
+    'Payment session renewed',
+  );
+  const body: CheckoutDto = { order, payment };
+  res.json(body);
+};

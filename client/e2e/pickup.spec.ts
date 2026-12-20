@@ -24,6 +24,7 @@ const readyOrder: Order = {
   estimatedReadyAt: now,
   holdExpiresAt: null,
   payment: null,
+  refunds: [],
   pickup: { token: 'A-017', code: null, qrPayload: null },
   createdAt: now,
   updatedAt: now,

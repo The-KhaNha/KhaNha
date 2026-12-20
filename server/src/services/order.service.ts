@@ -14,14 +14,13 @@ import { prepOrder } from '../domain/prepOrder';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
 import { OTHERS_CATEGORY } from '../schemas/menuItem.schema';
-import { type CreateOrderInput, type PickupInput, type QuoteInput } from '../schemas/order.schema';
+import { type PickupInput, type QuoteInput } from '../schemas/order.schema';
 import type { OrderPrepDto } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
 import { ORDER_STATUSES, type OrderStatus } from '../types/enums';
 import {
   AppError,
-  idempotencyKeyReused,
   insufficientStock,
   itemUnavailable,
   modifierInvalid,
@@ -49,14 +48,11 @@ import {
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { invalidate } from '../utils/cache';
 import { priceLine } from '../domain/pricing';
-import { saveFirstPhone } from './auth.service';
 import { isEnabled } from './flags.service';
 import { estimateFor, invalidateStoreEta } from './eta.service';
 import { invalidateMenus } from './menu.service';
 import { invalidateStoreDisplay } from './pickup.service';
 import { loadItemModifiers, type ItemModifiers } from './modifier.service';
-import { simulatePayment } from './payment.service';
-import { storePolicy } from './policy.service';
 import { getSettings } from './settings.service';
 import { describeWhen } from '../domain/schedule';
 import { computeOpenState, loadSchedule } from './schedule.service';
@@ -94,8 +90,8 @@ const ACTIVE_ORDERS_HARD_MAX = 500;
 type MenuItem = Tables<'menu_items'>;
 
 /**
- * One checked line, in the shape the place_order database function takes. `unit_price_paise` is the price this request
- * charged for: place_order stores its own read of menu_items and refuses the order (PRICE_CHANGED) if that differs.
+ * One checked line, in the shape the create_checkout database function takes. `unit_price_paise` is the price this request
+ * charged for: create_checkout stores its own read of menu_items and refuses the order (PRICE_CHANGED) if that differs.
  */
 type OrderLine = {
   menu_item_id: string;
@@ -104,12 +100,6 @@ type OrderLine = {
   unit_price_paise: number;
   modifier_option_ids: string[];
 };
-
-/** What createOrder placed, and whether it was placed now or already existed under the same idempotency key. */
-interface PlacedOrder {
-  order: OrderWithDetails;
-  replayed: boolean;
-}
 
 interface UpdatedOrder {
   order: OrderWithDetails;
@@ -121,7 +111,7 @@ interface UpdatedOrder {
 type OrderReads = Awaited<ReturnType<typeof readOrderInputs>>;
 
 /**
- * The reads createOrder and createCheckout start from. None depends on another, so they go out together: one round
+ * The reads createCheckout and quoteCheckout start from. None depends on another, so they go out together: one round
  * trip to the database instead of one each (test/api/order-reads.test.ts).
  */
 export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
@@ -189,7 +179,7 @@ export async function priceOrder(reads: OrderReads, input: QuoteInput) {
 }
 
 /**
- * A refusal from place_order or create_checkout as the customer's error: the same answers the checks before it give.
+ * A refusal from create_checkout as the customer's error: the same answers the checks before it give.
  * Anything else is returned as it is.
  */
 export function placementError(err: unknown, store: { name: string; timezone: string }): unknown {
@@ -228,80 +218,6 @@ export function placementError(err: unknown, store: { name: string; timezone: st
   return err;
 }
 
-/**
- * Places a paid order (the old route, until PR 13). Prices are read from the database, never from the request:
- * store must be open -> validate items -> price lines (and match any price the customer saw) -> total ->
- * simulated payment -> place_order, which checks the store, availability and prices again under its own locks.
- * A repeated `idempotencyKey` returns the order that key already placed (the fast path below; place_order settles
- * the race of two simultaneous repeats), so a retry after a lost response never charges or reserves twice.
- *
- * place_order reserves the stock and writes the order in ONE transaction, so a refused order (sold out, or a price
- * changed since the charge) leaves no order rows and no stock decrements behind.
- */
-export async function createOrder(
-  user: AuthUser,
-  input: CreateOrderInput,
-  ctx: RequestContext,
-): Promise<PlacedOrder> {
-  const reads = await readOrderInputs(user, input);
-  const { existing, store, customerName, modifiersOn } = reads;
-
-  // A replay answers the order the key placed, even at a store that has stopped trading since.
-  if (existing && existing.store_id === store.id && matchesRequest(existing, input))
-    return { order: existing, replayed: true };
-  // A store that is not trading (a draft, suspended, archived) takes no orders and is not there to the public: refused
-  // before any other check, so no answer tells it apart from an unknown id.
-  if (store.status !== 'ACTIVE') throw notFound('Store not found.');
-  // The same key at another store, or for another order, is never a replay.
-  if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
-
-  const { lines, totalPaise } = await priceOrder(reads, input);
-  // The promise for this cart and the queue now (P6.1); place_order bounds it and starts the clock.
-  const eta = await cartEta(reads, input);
-  // The cancellation terms of this moment, which the order keeps whatever the café or an admin changes later.
-  const policy = await storePolicy(store);
-  // A real gateway would be charged here. With one, a refusal from place_order (sold out, price changed) must refund it.
-  const paymentStatus = await simulatePayment(totalPaise);
-
-  let orderId: string;
-  try {
-    ({ data: orderId } = await supabaseAdmin
-      .rpc('place_order', {
-        p_user_id: user.id,
-        p_store_id: store.id,
-        p_customer_name: customerName,
-        p_customer_phone: input.customerPhone,
-        p_note: input.note,
-        p_payment_status: paymentStatus,
-        p_lines: lines,
-        p_idempotency_key: input.idempotencyKey,
-        // Recorded with the order.placed event the function emits in the same transaction.
-        p_actor: ctx.actor,
-        p_request_id: ctx.requestId,
-        p_modifiers_enabled: modifiersOn,
-        p_promised_minutes: eta.high,
-        p_policy_snapshot: { ...policy },
-      })
-      .throwOnError());
-  } catch (err) {
-    throw placementError(err, store);
-  } finally {
-    // Placed or refused for stock, the cached menu's stock counts are out of date either way; the queue may have grown.
-    invalidateMenus(store.id);
-    invalidateStoreEta(store.id);
-  }
-
-  const { data: order } = await selectOrders().eq('id', orderId).single().throwOnError();
-  // place_order answers a key it already saw (two requests racing past the check above) with the stored order, which
-  // must be the same order this request asked for.
-  if (input.idempotencyKey && !matchesRequest(order, input, customerName)) {
-    throw idempotencyKeyReused(order.id, order.order_number);
-  }
-  // Only now: a request refused above must not leave its number on the profile.
-  await saveFirstPhone(user.id, input.customerPhone, ctx);
-  return { order, replayed: false };
-}
-
 /** The wait for this cart at its store now (P6.1): each line's item's extra time, from the items already read. */
 export function cartEta(reads: OrderReads, input: QuoteInput) {
   const offsets = new Map(reads.menuItems.map((item) => [item.id, item.prep_offset_minutes]));
@@ -312,6 +228,29 @@ export function cartEta(reads: OrderReads, input: QuoteInput) {
       prepOffset: offsets.get(line.menuItemId) ?? 0,
     })),
   );
+}
+
+/**
+ * The promise for a paid order as its money lands (P6.1): its lines at its store, with the queue as it is now; the
+ * high end, as the placement used to pass it. confirmPaidOrder hands it to confirm_payment.
+ */
+export async function paidOrderEtaMinutes(orderId: string, storeId: string): Promise<number> {
+  const [store, { data: lines }] = await Promise.all([
+    getStore(storeId),
+    supabaseAdmin
+      .from('order_items')
+      .select('quantity, item:menu_items (prep_offset_minutes)')
+      .eq('order_id', orderId)
+      .throwOnError(),
+  ]);
+  const eta = await estimateFor(
+    store,
+    lines.map((line) => ({
+      quantity: line.quantity,
+      prepOffset: line.item?.prep_offset_minutes ?? 0,
+    })),
+  );
+  return eta.high;
 }
 
 /** When a pause ends, for STORE_PAUSED's message; null for a pause until resumed. */
@@ -325,11 +264,11 @@ function pausedBack(until: Date | null, now: Date, timeZone: string) {
  */
 export function matchesRequest(
   order: OrderWithDetails,
-  input: CreateOrderInput,
+  input: QuoteInput,
   customerName = input.customerName,
 ): boolean {
   // Line by line: each requested line has its own stored line of the same item, quantity and requested options (as the
-  // request named them, sorted; the defaults place_order added are not part of the comparison, P3.2).
+  // request named them, sorted; the defaults create_checkout added are not part of the comparison, P3.2).
   const unused = [...order.order_items];
   const sameItems =
     input.items.length === unused.length &&
@@ -473,12 +412,11 @@ export async function getOrderDetail(user: AuthUser, id: string) {
  * may not. The minutes count from placing, which is when POST /orders pays.
  */
 async function customerCancel(order: OrderWithDetails): Promise<{ until: Date | null } | null> {
-  // shortcut: an order with an online payment is refused, because nothing refunds it yet; P5 PR 16 adds the refund.
-  if (order.payment !== null || !statusesLeadingTo('CANCELLED').includes(order.status)) return null;
+  if (!statusesLeadingTo('CANCELLED').includes(order.status)) return null;
   const [{ data: kept }, settings] = await Promise.all([
     supabaseAdmin
       .from('orders')
-      .select('policy_snapshot')
+      .select('policy_snapshot, paid_at')
       .eq('id', order.id)
       .single()
       .throwOnError(),
@@ -486,9 +424,10 @@ async function customerCancel(order: OrderWithDetails): Promise<{ until: Date | 
   ]);
   // Placed before orders kept their terms.
   if (kept.policy_snapshot === null) return null;
-  // Written only by place_order and create_checkout, from the policy this API computed.
+  // Written only by create_checkout, from the policy this API computed.
   const terms = kept.policy_snapshot as unknown as PolicySnapshot;
-  const judged = { status: order.status, paidAt: new Date(order.created_at) };
+  // The minutes count from paying (cancel_order refunds the payment); an order from before P5 was paid as it was placed.
+  const judged = { status: order.status, paidAt: new Date(kept.paid_at ?? order.created_at) };
   const { allowed } = evaluateCancellation(
     terms,
     judged,
@@ -516,7 +455,7 @@ export async function cancelOwnOrder(
 
   let changed: boolean;
   try {
-    changed = await transition(id, 'CANCELLED', ctx, [order.status]);
+    changed = await transition(id, 'CANCELLED', ctx, [order.status], 'CUSTOMER_CANCELLED');
   } catch (err) {
     if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION')) throw notCancellable();
     throw err;
@@ -702,7 +641,21 @@ async function transition(
   nextStatus: OrderStatus,
   ctx: RequestContext,
   from: OrderStatus[] = statusesLeadingTo(nextStatus),
+  /** Who is at fault for a cancel: its refund's reason (cancel_order refunds what was paid). */
+  cancelledBy: 'STORE_CANCELLED' | 'CUSTOMER_CANCELLED' = 'STORE_CANCELLED',
 ): Promise<boolean> {
+  if (nextStatus === 'CANCELLED') {
+    const { data: cancelled } = await supabaseAdmin
+      .rpc('cancel_order', {
+        p_order_id: id,
+        p_from_statuses: from,
+        p_reason: cancelledBy,
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId,
+      })
+      .throwOnError();
+    return cancelled;
+  }
   const { data: changed } = await supabaseAdmin
     .rpc('update_order_status', {
       p_order_id: id,
@@ -748,7 +701,7 @@ function statusesLeadingTo(target: OrderStatus): OrderStatus[] {
  * plus its options' (domain/pricing.ts; with `modifiers` null, the store offers none and options sent are refused).
  */
 function priceLines(
-  requested: CreateOrderInput['items'],
+  requested: QuoteInput['items'],
   byId: Map<string, MenuItem>,
   storeId: string,
   maxQuantity: number,

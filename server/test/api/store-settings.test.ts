@@ -13,7 +13,9 @@ import {
   testStoreIsolation,
   type TestUser,
   expectError,
+  deleteOrders,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const store = { a: '', b: '' };
@@ -28,8 +30,7 @@ const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
 const patch = (storeId: string, body: object, user = manager) =>
   api().patch(`/api/stores/${storeId}/settings`).set(auth(user)).send(body);
 const order = (storeId: string, menuItemId: string, quantity: number) =>
-  api()
-    .post('/api/orders')
+  paidOrderRequest()
     .set(auth(customer))
     .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId, quantity }] });
 const rulesOf = async (slug: string) =>
@@ -82,7 +83,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  await supabaseAdmin.from('orders').delete().in('store_id', Object.values(store));
+  await deleteOrders('store_id', Object.values(store));
   await supabaseAdmin.from('menu_items').delete().in('store_id', Object.values(store));
   await deleteTestStores(Object.values(store), [brandId], users);
 });

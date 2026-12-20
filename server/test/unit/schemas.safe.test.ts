@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { registerSchema } from '../../src/schemas/auth.schema';
 import { phoneField, requiredPhoneField } from '../../src/schemas/common';
-import { createOrderSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
+import { quoteSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
 
 const validOrder = {
   storeId: '11111111-1111-4111-8111-111111111111',
@@ -103,7 +103,7 @@ describe('phoneField (a store contact, a quote)', () => {
   });
 });
 
-describe('createOrderSchema', () => {
+describe('quoteSchema', () => {
   it.each([
     ['0 lines', 0, false],
     ['30 lines', 30, true],
@@ -114,7 +114,7 @@ describe('createOrderSchema', () => {
       menuItemId: `item-${i}`,
       quantity: 1,
     }));
-    expect(createOrderSchema.safeParse({ ...validOrder, items }).success).toBe(ok as boolean);
+    expect(quoteSchema.safeParse({ ...validOrder, items }).success).toBe(ok as boolean);
   });
 
   it.each<[string, unknown]>([
@@ -122,7 +122,7 @@ describe('createOrderSchema', () => {
     ['quantity 1.5 (not an integer)', 1.5],
     ['quantity "2" (string, not a number)', '2'],
   ])('%s is rejected', (_label, quantity) => {
-    const result = createOrderSchema.safeParse({
+    const result = quoteSchema.safeParse({
       ...validOrder,
       items: [{ menuItemId: 'item-1', quantity }],
     });
@@ -130,7 +130,7 @@ describe('createOrderSchema', () => {
   });
 
   it('merges duplicate menuItemId lines by summing quantity', () => {
-    const result = createOrderSchema.safeParse({
+    const result = quoteSchema.safeParse({
       ...validOrder,
       items: [
         { menuItemId: 'item-1', quantity: 10, expectedUnitPrice: 120 },
@@ -156,7 +156,7 @@ describe('createOrderSchema', () => {
 
   it('merges a line by its item and options: the same options in another order merge, others stay apart', () => {
     const [a, b] = [randomUUID(), randomUUID()];
-    const result = createOrderSchema.safeParse({
+    const result = quoteSchema.safeParse({
       ...validOrder,
       storeId: randomUUID(),
       items: [
@@ -178,7 +178,7 @@ describe('createOrderSchema', () => {
     ['note at 201 chars', 201, false],
   ])('%s', (_label, length, ok) => {
     const note = 'a'.repeat(length as number);
-    expect(createOrderSchema.safeParse({ ...validOrder, note }).success).toBe(ok as boolean);
+    expect(quoteSchema.safeParse({ ...validOrder, note }).success).toBe(ok as boolean);
   });
 
   it.each([
@@ -186,15 +186,13 @@ describe('createOrderSchema', () => {
     ['customerName at 61 chars', 61, false],
   ])('%s', (_label, length, ok) => {
     const customerName = 'a'.repeat(length as number);
-    expect(createOrderSchema.safeParse({ ...validOrder, customerName }).success).toBe(
-      ok as boolean,
-    );
+    expect(quoteSchema.safeParse({ ...validOrder, customerName }).success).toBe(ok as boolean);
   });
 
   it('rejects wrong types outright: items as a string, quantity null', () => {
-    expect(createOrderSchema.safeParse({ ...validOrder, items: 'x' }).success).toBe(false);
+    expect(quoteSchema.safeParse({ ...validOrder, items: 'x' }).success).toBe(false);
     expect(
-      createOrderSchema.safeParse({
+      quoteSchema.safeParse({
         ...validOrder,
         items: [{ menuItemId: 'item-1', quantity: null }],
       }).success,
@@ -202,11 +200,11 @@ describe('createOrderSchema', () => {
   });
 
   it('rejects an empty body', () => {
-    expect(createOrderSchema.safeParse({}).success).toBe(false);
+    expect(quoteSchema.safeParse({}).success).toBe(false);
   });
 
   it('strips unknown keys (price, unitPrice, total) instead of rejecting them', () => {
-    const result = createOrderSchema.safeParse({
+    const result = quoteSchema.safeParse({
       ...validOrder,
       price: 1,
       unitPrice: 1,
@@ -222,7 +220,7 @@ describe('createOrderSchema', () => {
 
   it('a NUL byte in note is validation input, not something the schema strips itself (that is validate.ts)', () => {
     // The schema alone accepts a NUL byte; stripping happens in middleware/validate.ts before safeParse.
-    expect(createOrderSchema.safeParse({ ...validOrder, note: 'a\u0000b' }).success).toBe(true);
+    expect(quoteSchema.safeParse({ ...validOrder, note: 'a\u0000b' }).success).toBe(true);
   });
 });
 
@@ -250,7 +248,7 @@ describe('typed text: characters and length', () => {
     ['customerName (low surrogate)', { customerName: 'x\udfff' }],
     ['note', { note: 'x\ud800y' }],
   ])('refuses a lone surrogate in an order %s', (_label, fields) => {
-    const result = createOrderSchema.safeParse({ ...validOrder, ...fields });
+    const result = quoteSchema.safeParse({ ...validOrder, ...fields });
     expect(result.success).toBe(false);
     expect(firstMessage(result)).toBe('Invalid characters in input.');
   });
@@ -265,9 +263,7 @@ describe('typed text: characters and length', () => {
   });
 
   it('keeps a whole surrogate pair: an emoji is well formed', () => {
-    expect(createOrderSchema.safeParse({ ...validOrder, customerName: 'Ann 🍔' }).success).toBe(
-      true,
-    );
+    expect(quoteSchema.safeParse({ ...validOrder, customerName: 'Ann 🍔' }).success).toBe(true);
   });
 
   // trim() leaves format characters, the Braille blank and the Hangul fillers, so a name of them looked filled in.
@@ -294,7 +290,7 @@ describe('typed text: characters and length', () => {
   it.each(invisibleOnly)(
     'treats an order customerName of %s as not sent',
     (_label, customerName) => {
-      const result = createOrderSchema.safeParse({
+      const result = quoteSchema.safeParse({
         ...validOrder,
         customerName,
         note: customerName,
@@ -320,7 +316,7 @@ describe('typed text: characters and length', () => {
   ])('keeps %s at the end of a name or note intact', (_label, text) => {
     const registered = registerSchema.safeParse({ ...register, name: text });
     expect(registered.success && registered.data.name).toBe(text);
-    const ordered = createOrderSchema.safeParse({ ...validOrder, customerName: text, note: text });
+    const ordered = quoteSchema.safeParse({ ...validOrder, customerName: text, note: text });
     expect(ordered.success && [ordered.data.customerName, ordered.data.note]).toEqual([text, text]);
   });
 
@@ -341,7 +337,7 @@ describe('typed text: characters and length', () => {
     ['note of 100 emoji (200 units)', { note: '🍔'.repeat(100) }, true],
     ['note of 101 emoji (202 units)', { note: '🍔'.repeat(101) }, false],
   ])('limits an order %s by UTF-16 units -> ok=%s', (_label, fields, ok) => {
-    expect(createOrderSchema.safeParse({ ...validOrder, ...fields }).success).toBe(ok);
+    expect(quoteSchema.safeParse({ ...validOrder, ...fields }).success).toBe(ok);
   });
 
   it.each([

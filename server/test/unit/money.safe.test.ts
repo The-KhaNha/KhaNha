@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paiseToRupees, rupeesToPaise } from '../../src/utils/money';
+import { formatPaise, paiseToRupees, rupeesToPaise } from '../../src/utils/money';
 
 describe('paiseToRupees', () => {
   it('converts whole rupees', () => {
@@ -31,4 +31,16 @@ describe('rupeesToPaise', () => {
     expect(() => rupeesToPaise(0.001)).toThrow(RangeError);
     expect(() => rupeesToPaise(Number.MAX_SAFE_INTEGER)).toThrow(RangeError);
   });
+});
+
+describe('formatPaise', () => {
+  it.each([
+    [20000, '₹200'],
+    [1250, '₹12.50'],
+    [1205, '₹12.05'],
+    [5, '₹0.05'],
+    [0, '₹0'],
+  ])('says %i paise as %s', (paise, text) => expect(formatPaise(paise)).toBe(text));
+
+  it('refuses a part of a paisa', () => expect(() => formatPaise(12.5)).toThrow(RangeError));
 });

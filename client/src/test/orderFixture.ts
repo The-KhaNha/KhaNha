@@ -15,6 +15,7 @@ export function makeOrder(overrides: Partial<Order> = {}): Order {
     note: null,
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    refunds: [],
     payment: null,
     pickup: { token: 'A-017', code: null, qrPayload: null },
     createdAt: now,

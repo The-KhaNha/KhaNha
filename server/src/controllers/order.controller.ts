@@ -1,11 +1,6 @@
 import type { RequestHandler, Response } from 'express';
 import { currentStore, currentUser, requestContext } from '../middleware/auth';
-import type {
-  CreateOrderInput,
-  ListOrdersQuery,
-  PickupInput,
-  VerifyPickupInput,
-} from '../schemas/order.schema';
+import type { ListOrdersQuery, PickupInput, VerifyPickupInput } from '../schemas/order.schema';
 import * as orderService from '../services/order.service';
 import * as pickupService from '../services/pickup.service';
 import type { OrderStatus } from '../types/enums';
@@ -14,23 +9,6 @@ import { toOrderDetailDto, toOrderDto } from '../utils/serializers';
 
 type OrderParams = { id: string };
 type StoreOrderParams = { storeId: string; orderId: string };
-
-export const createOrder: BodyHandler<CreateOrderInput> = async (req, res) => {
-  const placed = await orderService.createOrder(currentUser(req), req.body, requestContext(req));
-  const order = toOrderDto(placed.order);
-  req.log.info(
-    {
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      lines: order.items.length,
-      total: order.total,
-    },
-    // A replay is the same order answered again (a retried request): the same shape, so the client's one path
-    // handles both, but a distinct message so a burst of them shows up in the logs.
-    placed.replayed ? 'Order placement replayed' : 'Order placed',
-  );
-  res.status(201).json({ order });
-};
 
 export const listOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
   const orders = await orderService.listOrders(currentUser(req), req.query.status);

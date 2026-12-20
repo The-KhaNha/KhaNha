@@ -20,27 +20,36 @@ that runs it is [below](#the-worker-process).
 
 ## Order events
 
-Emitted by `place_order`, `create_checkout`, `abandon_checkout`, `attach_payment` and `update_order_status` ([SCHEMA.md](SCHEMA.md#place_order)), in the same transaction as
+Emitted by `create_checkout`, `abandon_checkout`, `attach_payment`, `confirm_payment`, `mark_payment_failed`, `request_refund`, `mark_refund_processed`, `mark_refund_retry`, `record_payment_event` and `update_order_status` ([SCHEMA.md](SCHEMA.md#functions)), in the same transaction as
 the change: a transition that raises (a stock refusal, an invalid move) leaves no event.
 
-| Type                     | Emitted when                                                                                                         | Payload                                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `order.placed`           | an order is placed                                                                                                   | `{ orderNumber, pickupToken }`                                                                            |
-| `order.preparing`        | a status changes to `PREPARING`                                                                                      | `{ orderNumber, from, to }`                                                                               |
-| `order.ready`            | a status changes to `READY`                                                                                          | `{ orderNumber, from, to }`                                                                               |
-| `order.collected`        | a status changes to `COLLECTED`                                                                                      | `{ orderNumber, from, to }`                                                                               |
-| `order.cancelled`        | a status changes to `CANCELLED`                                                                                      | `{ orderNumber, from, to }`                                                                               |
-| `order.checkout_started` | a checkout is created, `PENDING_PAYMENT` with a stock hold (`create_checkout`; the old `place_order` leaves one too) | `{ orderNumber }`                                                                                         |
-| `payment.created`        | a provider's order is attached to a checkout (`attach_payment`; aggregate `payment`, `aggregateId` the payment id)   | `{ orderId, provider }` (ids only, never an amount)                                                       |
-| `order.abandoned`        | an unpaid checkout ends: `PENDING_PAYMENT` to `ABANDONED` (`abandon_checkout`)                                       | `{ orderNumber, from, to, reason }`, `reason` is `HOLD_EXPIRED`, `CUSTOMER_CANCELLED` or `PAYMENT_FAILED` |
+| Type                        | Emitted when                                                                                                       | Payload                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `order.placed`              | a paid order is placed (`confirm_payment`; no route places an order any other way since `place_order` was dropped) | `{ orderNumber, pickupToken }`                                                                            |
+| `order.preparing`           | a status changes to `PREPARING`                                                                                    | `{ orderNumber, from, to }`                                                                               |
+| `order.ready`               | a status changes to `READY`                                                                                        | `{ orderNumber, from, to }`                                                                               |
+| `order.collected`           | a status changes to `COLLECTED`                                                                                    | `{ orderNumber, from, to }`                                                                               |
+| `order.cancelled`           | a status changes to `CANCELLED`                                                                                    | `{ orderNumber, from, to }`                                                                               |
+| `order.checkout_started`    | a checkout is created, `PENDING_PAYMENT` with a stock hold (`create_checkout`)                                     | `{ orderNumber }`                                                                                         |
+| `payment.created`           | a provider's order is attached to a checkout (`attach_payment`; aggregate `payment`, `aggregateId` the payment id) | `{ orderId, provider }` (ids only, never an amount)                                                       |
+| `payment.confirmed`         | a payment is marked paid (`confirm_payment`; aggregate `payment`)                                                  | `{ orderId, provider }`                                                                                   |
+| `payment.failed`            | the provider says the payment failed (`mark_payment_failed`; aggregate `payment`)                                  | `{ orderId }`                                                                                             |
+| `order.awaiting_acceptance` | a paid order waits for the store (`confirm_payment` with acceptance on; not emitted until acceptance ships)        | `{ orderNumber, pickupToken }`                                                                            |
+| `order.rejected`            | a payment landed on an abandoned order whose stock was gone (`confirm_payment`)                                    | `{ orderNumber, from, to, reason }`, `reason` is `STOCK_UNAVAILABLE_AFTER_PAYMENT`                        |
+| `refund.requested`          | a refund is asked for (`request_refund`; aggregate `refund`)                                                       | `{ orderId, reason }`                                                                                     |
+| `refund.processed`          | the provider paid a refund (`mark_refund_processed`; aggregate `refund`)                                           | `{ orderId }`                                                                                             |
+| `refund.manual_review`      | the last attempt failed and the refund is `MANUAL_REVIEW` (`mark_refund_retry`)                                    | `{ orderId }`                                                                                             |
+| `payment.webhook_received`  | a webhook was kept (`record_payment_event`; aggregate `payment_event`)                                             | `{ provider, kind }`                                                                                      |
+| `order.abandoned`           | an unpaid checkout ends: `PENDING_PAYMENT` to `ABANDONED` (`abandon_checkout`)                                     | `{ orderNumber, from, to, reason }`, `reason` is `HOLD_EXPIRED`, `CUSTOMER_CANCELLED` or `PAYMENT_FAILED` |
 
 - Payloads are ids and statuses only, never an amount or personal data. `aggregateId` is the order id.
 - `actor` is `{ type: 'USER', id, role }`, built by `requestContext(req)` (`server/src/middleware/auth.ts`, a
   `RequestContext` from `server/src/types/auth.ts`) and passed down as `p_actor`. `requestId` is the request's `x-request-id`. An API deployed before this change calls
   the functions without them, and its events carry neither.
 - `expire_holds`, run by the every-minute sweep, passes `{ type: 'SCHEDULER' }` and no request ID instead, so its `order.abandoned` events carry that actor and a null `requestId`.
-- `order.*` and `complaint.*` are subscribed to `q_notifications`, consumed by `notifyHandler` ([Notifications](#notifications)).
-- An idempotent replay of `POST /orders` and a repeated status change ([API.md](API.md#patch-ordersidstatus)) emit
+- `order.*`, `complaint.*` and `refund.processed` are subscribed to `q_notifications`, consumed by `notifyHandler` ([Notifications](#notifications)). `refund.processed` writes the customer's push "₹X refunded" (`refundOf` reads the refund's order and amount; the template applies whatever the order's status).
+- `payment.webhook_received` and `refund.requested` are subscribed to `q_payments` ([Payments](#payments)).
+- An idempotent replay of `POST /checkout`, a second confirmation of a paid order and a repeated status change ([API.md](API.md#patch-ordersidstatus)) emit
   nothing.
 
 ## Notifications
@@ -205,12 +214,34 @@ no upload that stays lists it (two uploads of one photo share keys), checked aga
 goes, since one of a batch may be kept that night. On S3 the bucket's lifecycle rule (originals
 expire after a day, P8) is the backstop. Log line: `info` "Media swept" with `uploads` and `failed`.
 
+## Payments
+
+Code: `server/src/jobs/payments.ts` → `services/payment.service.ts`. The flow is in [PAYMENTS.md](PAYMENTS.md#webhooks)
+and [PAYMENTS.md](PAYMENTS.md#refunds). `paymentsHandler` reads `q_payments` and handles two kinds of event, both
+idempotent:
+
+- **`payment.webhook_received`** (aggregate: the `payment_events` row). `handlePaymentEvent` reads the event, finds the
+  payment by provider and gateway order id, and acts: a `payment` event goes through `confirmPaidOrder`, which asks the
+  provider again instead of trusting the event; a `refund` event re-reads the refund the same way and marks it
+  processed. It stamps `processed_at` and an `outcome` (`CONFIRMED`, `FAILED`, `PENDING`, `REFUND_PROCESSED`,
+  `UNKNOWN_ORDER`, `IGNORED`) and logs `info` "Payment event handled" with `paymentEventId`, `provider` and `outcome`.
+  An event already processed does nothing.
+- **`refund.requested`** (aggregate: the refund). `processRefund` starts an attempt (`begin_refund_attempt`), asks the
+  provider for the refund by our id first and creates it only if it has none, so a retried job never refunds twice.
+  `PROCESSED` marks it (`mark_refund_processed`); `PENDING` leaves it `PROCESSING` for the provider's webhook; a failure
+  becomes a `RetryableError`. The last attempt (`REFUND_MAX_ATTEMPTS = 8`, the handler's `maxAttempts`) leaves the refund
+  `MANUAL_REVIEW` instead of dead-lettering it, with an `error` line "Refund needs manual review" (`refundId`,
+  `attempts`); the money stays owed in `REFUNDS_PAYABLE` and a person refunds it by hand.
+
+Backoff runs 300 s → 21600 s over the eight attempts, about a day.
+
 ## Queues and subscriptions
 
-| Queue             | Subscribed to                                                                                                         | Consumer                           | Added by                            |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------- |
-| `q_notifications` | `order.*`, `complaint.*`                                                                                              | `notifyHandler` (`jobs/notify.ts`) | `20261024181904_outbox.sql`         |
-| `q_media`         | `media.uploaded`, `media.sweep` (not `media.*`: the handler's own `media.processed` / `media.failed` would come back) | `mediaHandler` (`jobs/media.ts`)   | `20261113170333_media_pipeline.sql` |
+| Queue             | Subscribed to                                                                                                         | Consumer                               | Added by                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ----------------------------------- |
+| `q_notifications` | `order.*`, `complaint.*`                                                                                              | `notifyHandler` (`jobs/notify.ts`)     | `20261024181904_outbox.sql`         |
+| `q_payments`      | `payment.webhook_received`, `refund.requested`                                                                        | `paymentsHandler` (`jobs/payments.ts`) | `20261220100300_payment_events.sql` |
+| `q_media`         | `media.uploaded`, `media.sweep` (not `media.*`: the handler's own `media.processed` / `media.failed` would come back) | `mediaHandler` (`jobs/media.ts`)       | `20261113170333_media_pipeline.sql` |
 
 A queue is created with its first consumer, never ahead of it, in one migration: `select pgmq.create('q_<name>')`,
 then its `event_subscriptions` rows. A subscription naming a queue that does not exist makes `emit_event` raise, and
@@ -232,11 +263,11 @@ A handler (`JobHandler<T>` in `server/src/jobs/runner.ts`) consumes one queue: i
 `backoff` and `handle(message, { log, signal })`. `message.event` is what `emit_event` sent, and `message.attempt` is
 pgmq's read count, 1 on the first delivery.
 
-| `handle` …                                                                       | The runner                                                                       |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| resolves                                                                         | deletes the message                                                              |
-| throws `RetryableError` (or a retryable `IntegrationError`), attempt < max       | hides it for `min(maxSec, baseSec × 2^(attempt−1))` ±20% seconds (`queue_retry`) |
-| throws `PermanentError`, anything else, or a retryable error on the last attempt | dead-letters it (`queue_dead_letter`: a `job_failures` row, the message deleted) |
+| `handle` …                                                                                                                                 | The runner                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| resolves                                                                                                                                   | deletes the message                                                              |
+| throws `RetryableError` (or a retryable `IntegrationError`, or a database call that got no answer: `asDatabaseUnavailable`), attempt < max | hides it for `min(maxSec, baseSec × 2^(attempt−1))` ±20% seconds (`queue_retry`) |
+| throws `PermanentError`, anything else, or a retryable error on the last attempt                                                           | dead-letters it (`queue_dead_letter`: a `job_failures` row, the message deleted) |
 
 Delivery is at least once, so a handler is idempotent by a natural key (one notification per event, user and
 channel): a worker that dies mid-message leaves it to come back after its visibility timeout.
@@ -254,10 +285,11 @@ would stay hidden for its whole visibility timeout with no one to handle it. A f
 message simply comes back. A message never read, or one that is not a domain event, is an `InvariantError`:
 dead-lettered, logged with `invariant: true`. Log lines: [LOGGING.md](LOGGING.md#jobs).
 
-| Handler         | Queue             | Concurrency | Visibility | Attempts | Backoff      | Does                                                                                                                                                                                                      |
-| --------------- | ----------------- | ----------- | ---------- | -------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `notifyHandler` | `q_notifications` | 4           | 30 s       | 5        | 5 s → 900 s  | `order.*`: logs `info` "Order event" with `orderId`, writes the notifications; `complaint.*`: the same, "Complaint event" with `complaintId`; `push.send`: one Web Push ([Notifications](#notifications)) |
-| `mediaHandler`  | `q_media`         | 1           | 120 s      | 5        | 10 s → 900 s | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`                                                                      |
+| Handler           | Queue             | Concurrency | Visibility | Attempts | Backoff         | Does                                                                                                                                                                                                      |
+| ----------------- | ----------------- | ----------- | ---------- | -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notifyHandler`   | `q_notifications` | 4           | 30 s       | 5        | 5 s → 900 s     | `order.*`: logs `info` "Order event" with `orderId`, writes the notifications; `complaint.*`: the same, "Complaint event" with `complaintId`; `push.send`: one Web Push ([Notifications](#notifications)) |
+| `paymentsHandler` | `q_payments`      | 2           | 60 s       | 8        | 300 s → 21600 s | `payment.webhook_received`: `handlePaymentEvent`; `refund.requested`: `processRefund` ([Payments](#payments))                                                                                             |
+| `mediaHandler`    | `q_media`         | 1           | 120 s      | 5        | 10 s → 900 s    | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`                                                                      |
 
 ## The worker process
 
@@ -298,6 +330,7 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                                                                                                                             | `20261102110929_session_activity.sql` |
 | `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))                                                                                                             | `20261113174022_media_sweep.sql`      |
 | `fill-order-window-runs`    | `45 21 * * *` (03:15 IST)  | `public.fill_order_window_runs()`: makes each live pre-order's runs up to `order_window_horizon_weeks` ahead; a run that exists is left alone ([SCHEMA.md](SCHEMA.md#order-window-functions)) | `20261218142543_order_windows.sql`    |
+| `purge-payment-events`      | `32 21 * * *` (03:02 IST)  | `public.purge_payment_events()`: keeps 30 days (P5.4)                                                                                                                                         | `20261220100300_payment_events.sql`   |
 | `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                                                                                                                                   | `20261119151656_fake_gateway.sql`     |
 | `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds))                                                                                                     | `20261201094709_checkout_holds.sql`   |
 | `escalate-complaints`       | `*/10 * * * *`             | `public.escalate_complaints()`: a store's complaint open 48 hours goes to an admin, and admins are warned at 25 days ([SCHEMA.md](SCHEMA.md#complaints))                                      | `20261217115654_complaints.sql`       |
@@ -319,6 +352,7 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `audit_log`             | 13 months; no purge job yet (P9.5)                                                                                           |
 | `session_activity`      | until Supabase Auth removes the session (`purge_session_activity`, nightly)                                                  |
 | `cron.job_run_details`  | 2 days (`purge_cron_history`, nightly)                                                                                       |
+| `payment_events`        | 30 days (`purge_payment_events`, nightly, job `purge-payment-events`)                                                        |
 | `fake_gateway_orders`   | 7 days (`purge_fake_gateway_orders`, nightly, job `purge-fake-gateway-orders`; [PAYMENTS.md](PAYMENTS.md#the-fake-provider)) |
 
 ## Runbook
