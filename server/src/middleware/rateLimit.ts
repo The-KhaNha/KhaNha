@@ -1,5 +1,11 @@
 import type { RequestHandler } from 'express';
-import { ipKeyGenerator, rateLimit, type AugmentedRequest } from 'express-rate-limit';
+import {
+  ipKeyGenerator,
+  MemoryStore,
+  rateLimit,
+  type AugmentedRequest,
+  type Options,
+} from 'express-rate-limit';
 import { env } from '../utils/env';
 import { rateLimited } from '../utils/errors';
 import { verifyBearer } from './auth';
@@ -139,3 +145,18 @@ export const complaintLimiter = createRateLimiter({
   limit: env.RATE_LIMIT_COMPLAINT_MAX,
   keyBy: 'user',
 });
+
+/**
+ * Inbound WhatsApp messages, per sender (RATE_LIMIT_WHATSAPP_INBOUND_MAX). The webhook always answers Meta 200 (any
+ * other answer is retried for days), so this is not a middleware: the webhook asks it per message, after the signature
+ * checked out, and a message over the limit is dropped before it is stored. express-rate-limit's own counter, keyed by
+ * the sender's id.
+ */
+export function whatsappInboundLimiter(limit = env.RATE_LIMIT_WHATSAPP_INBOUND_MAX) {
+  const store = new MemoryStore();
+  store.init({ windowMs: env.RATE_LIMIT_WINDOW_MS } as Options);
+  return async (sender: string): Promise<boolean> =>
+    limit === 0 || (await store.increment(`wa:${sender}`)).totalHits <= limit;
+}
+
+export const whatsappInboundAllowed = whatsappInboundLimiter();

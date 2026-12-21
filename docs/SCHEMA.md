@@ -84,6 +84,9 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20261217144408_private_media.sql`                     | P7-B PR 07b: adds `media_visibility`, `media_uploads.visibility` (tied to the key by a CHECK), `complaints.photo_upload_id` and `attach_complaint_photo()` (`service_role` only); replaces `media_upload_shown()`: a complaint keeps its photo until 90 days after it closed                                                                                                                                                                                                                                                                                                                                                           |
 | `20261217115654_complaints.sql`                        | P7-B PR 07: adds `complaints` (audited, RLS on), `open_complaint`, `answer_complaint`, `escalate_complaints` (its own pg_cron job), two `site_settings` columns and the `complaint.*` subscription; `reset_demo_orders` wipes complaints too                                                                                                                                                                                                                                                                                                                                                                                           |
 | `20261218142543_order_windows.sql`                     | P7-B PR 09: adds `order_windows`, `order_window_items`, `order_window_runs` (audited, RLS on, `service_role` only), `orders.window_run_id`, `site_settings.order_window_horizon_weeks`, `order_window_minute`, `order_window_instant`, `order_window_schedule`, `order_window_snapshot`, `fill_order_window_runs` (its own pg_cron job `fill-order-window-runs`), `save_order_window`, `change_order_window_run`, `delete_order_window` and the `order_windows` flag (off)                                                                                                                                                             |
+| `20261219130000_whatsapp_numbers.sql`                  | P7-B PR 19: adds `stores.whatsapp_phone_number_id`, `whatsapp_number`, `whatsapp_status` (audited by `stores_whatsapp_audit`), `whatsapp_events` (RLS on, `service_role` only), `record_whatsapp_event()`, `purge_whatsapp_events()` (its own pg_cron job `purge-whatsapp-events`), the `q_whatsapp` queue and the `whatsapp.received` subscription                                                                                                                                                                                                                                                                                    |
+| `20261219130100_whatsapp_link.sql`                     | P7-B PR 20: adds `profiles.whatsapp_id`, `phone_verified_at`, `whatsapp_opt_in_at`, `whatsapp_link_codes` (RLS on, `service_role` only) and `link_whatsapp()`                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `20261219130200_whatsapp_updates.sql`                  | P7-B PR 21: adds `site_settings.whatsapp_monthly_template_cap`, `whatsapp_sends` (RLS on, `service_role` only), `claim_whatsapp_send()`, the `p_whatsapp` argument of `create_notification()` (dropped and recreated, grants kept), the pg_cron job `purge-whatsapp-sends` and the `notifications_whatsapp` flag row (on, client-visible)                                                                                                                                                                                                                                                                                              |
 | `20261113183803_bundled_photos.sql`                    | adds `bundled_photo_refs()`, `bundled_photo_row_count()` and `move_bundled_photo()` (`service_role` only): the bundled photos' move to the media store (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `20261113174022_media_sweep.sql`                       | subscribes `media.sweep` to `q_media`, adds `media_upload_shown()` and `media_sweep_candidates()` (`service_role` only), the partial index `order_items_media_image_idx` and the nightly `media-sweep` schedule (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `20261114092236_modifier_editing.sql`                  | `save_modifier_group()`, `archive_modifier_group()`, `set_item_modifier_groups()` (`service_role` only): the modifier editor (P3.2, PR 14)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -124,14 +127,17 @@ The two checks keep the API's name and phone bounds ([`profile_name`](#profile_n
 the account was made. `phone` is null only on an account made before sign-up required one (or outside the API); its
 next order fills it ([API.md](API.md#shared-field-rules)).
 
-| Column       | Type        | Null | Default    | Constraints                                                           |
-| ------------ | ----------- | ---- | ---------- | --------------------------------------------------------------------- |
-| `id`         | uuid        | no   |            | primary key; references `auth.users (id)` on delete cascade           |
-| `name`       | text        | no   |            | `profiles_name_length`: 1 to 60 characters                            |
-| `email`      | text        | no   |            | unique; kept in sync by `on_auth_user_email_changed`                  |
-| `phone`      | text        | yes  |            | `profiles_phone_format`: null, or an optional `+` and 10 to 15 digits |
-| `role`       | `user_role` | no   | `CUSTOMER` | `STAFF` is unused since P2 PR 16 (store roles are memberships)        |
-| `created_at` | timestamptz | no   | `now()`    |                                                                       |
+| Column               | Type        | Null | Default    | Constraints                                                                                                                                                                                                                                          |
+| -------------------- | ----------- | ---- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                 | uuid        | no   |            | primary key; references `auth.users (id)` on delete cascade                                                                                                                                                                                          |
+| `name`               | text        | no   |            | `profiles_name_length`: 1 to 60 characters                                                                                                                                                                                                           |
+| `email`              | text        | no   |            | unique; kept in sync by `on_auth_user_email_changed`                                                                                                                                                                                                 |
+| `phone`              | text        | yes  |            | `profiles_phone_format`: null, or an optional `+` and 10 to 15 digits                                                                                                                                                                                |
+| `role`               | `user_role` | no   | `CUSTOMER` | `STAFF` is unused since P2 PR 16 (store roles are memberships)                                                                                                                                                                                       |
+| `created_at`         | timestamptz | no   | `now()`    |                                                                                                                                                                                                                                                      |
+| `whatsapp_id`        | text        | yes  |            | unique; at most 160 characters; the linked chat: Meta's business-scoped user id (`IN.…`) when it sends one, else the WhatsApp number. Set by `link_whatsapp`; moved from the number to the id the first time the chat arrives with one; never logged |
+| `phone_verified_at`  | timestamptz | yes  |            | set by `link_whatsapp` when the chat's number is `phone`, the profile is not an admin's and no other non-admin account holds it verified; cleared when `PATCH /api/me` changes the number                                                            |
+| `whatsapp_opt_in_at` | timestamptz | yes  |            | order updates on WhatsApp: set by `link_whatsapp` and `PATCH /api/me/whatsapp`; cleared by `STOP`, the switch and unlinking                                                                                                                          |
 
 ### brands
 
@@ -264,6 +270,9 @@ Five rows in the demo seed: Campus Cafe, two branches of Brew Lane, and each bra
 | `pause_reason`                    | text           | yes  |                     | check: at most 120 characters                                                                                                                                                                |
 | `paused_by`                       | uuid           | yes  |                     | FK `profiles(id)`, on delete set null; `stores_paused_by_idx`                                                                                                                                |
 | `is_template`                     | boolean        | no   | `false`             | the brand template; check `stores_template_is_draft`: a template is always `DRAFT`; one per brand (`stores_one_template_per_brand`, partial unique)                                          |
+| `whatsapp_phone_number_id`        | text           | yes  |                     | unique; 1 to 32 digits; Meta's id of the café's number, what the webhook names (P7-B.3a)                                                                                                     |
+| `whatsapp_number`                 | text           | yes  |                     | 10 to 15 digits with the country code; the `wa.me` link and `StoreDto.whatsapp`                                                                                                              |
+| `whatsapp_status`                 | text           | no   | `'OFF'`             | `OFF`, `PENDING` (being registered with Meta) or `LIVE`; `LIVE` needs both columns above (`stores_whatsapp_live_check`). Audited by `stores_whatsapp_audit` (`store_whatsapp.changed`)       |
 
 **Profile checks and publishing** (P3.1 PR 01b; `20261112173552_store_publish.sql`). `stores_name_length` (2–80
 characters; 80 like `brands.name`, since a template takes its brand's name), `stores_address_line_length` (1–200) and
@@ -623,6 +632,7 @@ the minimum client version and `client_error_sample_percent` to anonymous client
 | `complaint_window_hours`        | integer     | no   | `24`      | `check (complaint_window_hours between 1 and 168)`; how long after collection an order may be reported to its store; added by `20261217115654_complaints.sql`                                                                                                                 |
 | `complaint_review_limit`        | integer     | no   | `2`       | `check (complaint_review_limit between 0 and 20)`; more upheld complaints than this in 30 days send a customer's next ones to an admin; added by `20261217115654_complaints.sql`                                                                                              |
 | `order_window_horizon_weeks`    | integer     | no   | `4`       | `check (order_window_horizon_weeks between 1 and 12)`; how many weeks ahead each pre-order's runs are made; added by `20261218142543_order_windows.sql`                                                                                                                       |
+| `whatsapp_monthly_template_cap` | integer     | no   | `0`       | `check (whatsapp_monthly_template_cap between 0 and 1000000)`; WhatsApp order updates a UTC calendar month, all cafés together; 0 sends none; added by `20261219130200_whatsapp_updates.sql`                                                                                  |
 | `updated_at`                    | timestamptz | no   | `now()`   | set on every update by `site_settings_set_updated_at`                                                                                                                                                                                                                         |
 | `updated_by`                    | uuid        | yes  |           | references `profiles (id)` on delete **set null** — never cascade: deleting the admin who last saved must never delete the settings row                                                                                                                                       |
 
@@ -1058,6 +1068,51 @@ ships ([ROADMAP](../plans/ROADMAP.md), P9.5). `site_settings` has no indexes on 
 none either: the API moves it every few minutes per session, and an index would cost each of those updates an index
 write for one small nightly scan.
 
+### whatsapp_events
+
+Added by `20261219130000_whatsapp_numbers.sql` (P7-B PR 19). One row per WhatsApp message Meta delivered to a café's
+number, written only by `record_whatsapp_event`, so a message Meta sends twice is handled once. Purged 14 days after
+it arrived by `purge-whatsapp-events` (21:32 UTC). The sender and the text are personal: never logged.
+
+| Column            | Type        | Null | Default             | Notes                                                                        |
+| ----------------- | ----------- | ---- | ------------------- | ---------------------------------------------------------------------------- |
+| `id`              | uuid        | no   | `gen_random_uuid()` | primary key; the `whatsapp.received` event's aggregate                       |
+| `message_id`      | text        | no   |                     | unique; Meta's `wamid`                                                       |
+| `phone_number_id` | text        | no   |                     | the number it was sent to                                                    |
+| `store_id`        | uuid        | yes  |                     | references `stores (id)` on delete set null; the café that holds that number |
+| `wa_id`           | text        | no   |                     | the sender: business-scoped user id, else number                             |
+| `sender_phone`    | text        | yes  |                     | the sender's number, when Meta sends it                                      |
+| `type`            | text        | no   |                     | `text`, `image`, …                                                           |
+| `body`            | text        | yes  |                     | the text of a `text` message, at most 4096 characters                        |
+| `received_at`     | timestamptz | no   | `now()`             |                                                                              |
+| `handled_at`      | timestamptz | yes  |                     | set by the worker once it acted on the message                               |
+
+### whatsapp_link_codes
+
+Added by `20261219130100_whatsapp_link.sql` (P7-B PR 20). One live code per account (`POST /api/me/whatsapp/link-code`
+replaces it). Only the SHA-256 of the code is kept.
+
+| Column       | Type        | Null | Default | Notes                                                     |
+| ------------ | ----------- | ---- | ------- | --------------------------------------------------------- |
+| `user_id`    | uuid        | no   |         | primary key; references `profiles (id)` on delete cascade |
+| `code_hash`  | text        | no   |         | unique; 64 hex characters                                 |
+| `expires_at` | timestamptz | no   |         | 10 minutes after it was made                              |
+| `used_at`    | timestamptz | yes  |         | set by `link_whatsapp`; a used code links nothing again   |
+| `created_at` | timestamptz | no   | `now()` |                                                           |
+
+### whatsapp_sends
+
+Added by `20261219130200_whatsapp_updates.sql` (P7-B PR 21). One row per WhatsApp order update claimed under the
+month's cap, so a retried job never sends twice and never counts twice. Purged 62 days after the claim by
+`purge-whatsapp-sends` (21:37 UTC).
+
+| Column            | Type        | Null | Default | Notes                                                                                                  |
+| ----------------- | ----------- | ---- | ------- | ------------------------------------------------------------------------------------------------------ |
+| `notification_id` | uuid        | no   |         | primary key; the notification it carries (no foreign key: notifications are purged on their own clock) |
+| `store_id`        | uuid        | yes  |         | the café it was sent from                                                                              |
+| `claimed_at`      | timestamptz | no   |         | when the worker took a place under the cap                                                             |
+| `sent_at`         | timestamptz | yes  |         | set once Meta accepted it                                                                              |
+
 ## Triggers
 
 | Trigger                                                                                  | On                                                                                                                                                                                                                                                             | Function                                                                                                                                                                                                  |
@@ -1159,6 +1214,10 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `purge_fake_gateway_orders(...)`                                                                                    | sql      | invoker  | integer                            | pg_cron `purge-fake-gateway-orders`                                                                           | `service_role`       |
 | `create_notification(...)`                                                                                          | plpgsql  | definer  | boolean                            | `notification.service.notifyOrderEvent`                                                                       | `service_role`       |
 | `purge_notifications(...)`                                                                                          | sql      | invoker  | integer                            | pg_cron `purge-notifications`                                                                                 | `service_role`       |
+| `record_whatsapp_event(...)`                                                                                        | plpgsql  | invoker  | text                               | `whatsapp.service.receiveWebhook`                                                                             | `service_role`       |
+| `purge_whatsapp_events(...)`                                                                                        | sql      | invoker  | integer                            | pg_cron `purge-whatsapp-events`                                                                               | `service_role`       |
+| `link_whatsapp(...)`                                                                                                | plpgsql  | invoker  | text                               | `whatsapp.service.handleInbound` (worker)                                                                     | `service_role`       |
+| `claim_whatsapp_send(...)`                                                                                          | plpgsql  | invoker  | text                               | `whatsapp.service.sendWhatsAppNotification` (worker)                                                          | `service_role`       |
 | `fake_gateway_refund(...)`                                                                                          | plpgsql  | invoker  | jsonb                              | `integrations/payments/fake.ts` (`refund`)                                                                    | `service_role`       |
 | `audit_row_change()`                                                                                                | plpgsql  | definer  | trigger                            | the `*_audit` triggers                                                                                        | nobody               |
 | `audit_log_append_only()`                                                                                           | plpgsql  | invoker  | trigger                            | `audit_log_no_change`, `_no_truncate`                                                                         | nobody               |
@@ -1507,6 +1566,33 @@ returns the payment already attached. Raises:
 | `NOT_FOUND`        | none                       | no such order                                                                                                                                                                           |
 | `CHECKOUT_EXPIRED` | `{ orderId, orderNumber }` | the order is not `PENDING_PAYMENT` (the hold ran out, or the checkout was let go), or its `hold_expires_at` has passed though the sweep has not abandoned it yet, and it has no payment |
 | plain exception    |                            | the order has another payment already, or `p_amount_paise` is not the order's `total_paise`                                                                                             |
+
+### WhatsApp functions (P7-B.3a)
+
+- `record_whatsapp_event(p_message_id, p_phone_number_id, p_wa_id, p_sender_phone, p_type, p_body, p_request_id)`
+  returns `NEW`, `REPEAT` (that `message_id` is already stored; nothing changes) or `UNKNOWN_NUMBER` (no store
+  holds `p_phone_number_id`; nothing is stored). On `NEW` it inserts the row and emits `whatsapp.received`
+  (aggregate `whatsapp_event`, the store, payload `{}`, actor `{ type: 'WEBHOOK' }`), so the worker reads the
+  message from the row and the queue carries no personal data.
+- `link_whatsapp(p_code_hash, p_wa_id, p_sender_phone, p_now default now(), p_request_id)` returns `LINKED`,
+  `INVALID` (no such code, used or expired: one answer for all three) or `TAKEN` (another profile holds the chat
+  under either of its keys, `p_wa_id` or `p_sender_phone`, or links it in a racing transaction: the
+  `unique_violation` is caught). A used code whose profile already holds this chat answers `LINKED` again (a
+  redelivered job). Under the code's row lock it sets the profile's `whatsapp_id` and `whatsapp_opt_in_at`, sets
+  `phone_verified_at` when the profile is not an `ADMIN`'s, the sender's digits are its `phone` (equal, or ending
+  with a number of at least 10 digits) and no other non-`ADMIN` profile holds that number verified
+  (one verified number per account, P15; admins are exempt), marks
+  the code used and emits `whatsapp.linked` (aggregate the profile, payload `{}`). `app.actor` is the profile.
+- `claim_whatsapp_send(p_notification_id, p_store_id, p_now)` returns `CLAIMED`, `SENT` (already sent: do
+  nothing) or `CAPPED` (the UTC month's rows reached `whatsapp_monthly_template_cap`). An advisory transaction lock
+  serializes the count, so two workers cannot both take the last place. A claimed row that was never sent is
+  claimed again by the retry without counting twice; a send that will not be retried (Meta refused it, or the last
+  attempt failed) deletes its unsent row, so a dead letter does not count against the cap.
+- `create_notification(..., p_request_id default null, p_whatsapp boolean default false)`: with `p_whatsapp`, a
+  customer whose profile is linked and opted in, for an order whose store is `LIVE`, also gets one
+  `{ type: 'whatsapp.send', payload: { notificationId } }` on `q_whatsapp`, in the same transaction as the row, so
+  the notification's own `(event_id, user_id)` uniqueness keeps it to one message per order event. The API passes
+  `p_whatsapp` only when the template has a WhatsApp form and `notifications_whatsapp` is on.
 
 ### open_complaint, answer_complaint and escalate_complaints
 

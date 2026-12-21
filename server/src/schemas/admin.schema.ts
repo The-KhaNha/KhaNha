@@ -38,6 +38,7 @@ export const updateSettingsSchema = z
     complaintWindowHours: integer('Complaint window', 1, 168).optional(),
     complaintReviewLimit: integer('Complaint review limit', 0, 20).optional(),
     orderWindowHorizonWeeks: integer('Pre-order weeks ahead', 1, 12).optional(),
+    whatsappMonthlyTemplateCap: integer('WhatsApp messages a month', 0, 1_000_000).optional(),
     grievanceOfficerName: details('Grievance officer name', LIMITS.legal.nameMax).optional(),
     grievanceOfficerDesignation: details(
       'Grievance officer designation',

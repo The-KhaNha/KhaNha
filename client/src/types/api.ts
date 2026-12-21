@@ -37,6 +37,27 @@ export interface User {
   }[];
   /** The brands this account owns: OWNER of every store of each. */
   ownedBrands: { id: string; name: string; slug: string }[];
+  /** The phone number was shown to be this account's (a linked WhatsApp chat from it, P7-B.3a). Absent from a
+   * profile persisted in `fp_auth` before it. */
+  phoneVerified?: boolean;
+  /** A WhatsApp chat is linked, and order updates are on for it (P7-B.3a). Absent as phoneVerified is. */
+  whatsapp?: { linked: boolean; updates: boolean };
+}
+
+/** A store's WhatsApp number as an admin sets it (GET/PATCH /api/admin/stores/.../whatsapp, P7-B.3a). */
+export interface StoreWhatsApp {
+  storeId: string;
+  storeName: string;
+  brandName: string;
+  phoneNumberId: string | null;
+  number: string | null;
+  status: 'OFF' | 'PENDING' | 'LIVE';
+}
+
+/** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
+export interface WhatsAppLink {
+  url: string;
+  expiresAt: string;
 }
 
 /** What a customer sees of a store's hours. `isOpen` is true for OPEN and CLOSING_SOON. */
@@ -64,6 +85,8 @@ export interface Store {
   etaMinutes: { low: number; high: number };
   /** The store's cancellation policy (P5 PR 04); copies cached before it were dropped by the v3 `CACHE_PREFIX`. */
   cancellationPolicy: CancellationPolicy;
+  /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); v9 `CACHE_PREFIX`. */
+  whatsapp: { number: string } | null;
 }
 
 export type PolicyStage = 'AWAITING_ACCEPTANCE' | 'PLACED' | 'PREPARING' | 'READY';
@@ -506,6 +529,8 @@ export interface SiteSettings {
   complaintReviewLimit: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
+  whatsappMonthlyTemplateCap: number;
   /** The oldest client version the API serves; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */

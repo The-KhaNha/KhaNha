@@ -24,6 +24,7 @@ const store: Store = {
   prepTimeMaxMinutes: 15,
   etaMinutes: { low: 10, high: 15 },
   cancellationPolicy: STANDARD_POLICY,
+  whatsapp: null,
 };
 
 describe('StoreCard cover', () => {

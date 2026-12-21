@@ -82,7 +82,22 @@ describe('templates', () => {
     pickupToken: 'A-017',
     storeName: 'Campus Cafe',
     storeSlug: 'campus-cafe',
+    // 11:05 UTC is 4:35 PM in India.
+    estimatedReadyAt: '2026-12-19T11:05:00.000Z',
+    timezone: 'Asia/Kolkata',
   };
+
+  it('gives each customer template, and only those, a WhatsApp template with its values (P7-B.3a)', () => {
+    const whatsapp = ['order.placed', 'order.ready', 'order.cancelled'].flatMap((event) =>
+      templatesFor(event).map((t) => [t.id, t.whatsapp?.name, t.whatsapp?.params(order)]),
+    );
+    expect(whatsapp).toEqual([
+      ['order.confirmed', 'order_confirmed', ['A-017', 'Campus Cafe', '4:35 PM']],
+      ['order.new', undefined, undefined],
+      ['order.ready', 'order_ready', ['A-017', 'Campus Cafe']],
+      ['order.cancelled', 'order_cancelled', ['A-017', 'Campus Cafe']],
+    ]);
+  });
 
   it('tells the customer and the store about a placed order; the customer is not pushed', () => {
     expect(templatesFor('order.placed').map((t) => [t.id, t.audience, t.push])).toEqual([

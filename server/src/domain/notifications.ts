@@ -21,7 +21,22 @@ export interface OrderFacts {
   pickupToken: string | null;
   storeName: string;
   storeSlug: string | null;
+  /** When the order should be ready (the pickup time a WhatsApp confirmation states), and the store's timezone. */
+  estimatedReadyAt: string;
+  timezone: string;
 }
+
+/**
+ * A customer template's WhatsApp side (P7-B.3a): an approved Meta template, shared by every café's number, its body's
+ * positional values, and a "View order" URL button whose suffix is the order id. English first (D13).
+ */
+export interface WhatsAppTemplate {
+  name: string;
+  params(order: OrderFacts): string[];
+}
+
+/** Meta's language code for every template, until P14 adds Hindi. */
+export const WHATSAPP_TEMPLATE_LANGUAGE = 'en';
 
 /** What a notification says, and where a tap leads (an app path, never a phone number or a pickup code). */
 interface NotificationContent {
@@ -41,12 +56,24 @@ export interface OrderTemplate {
   /** Not sent when the recipient caused the event (a customer who cancelled their own order). */
   notByRecipient?: boolean;
   render(order: OrderFacts): NotificationContent;
+  /** Also sent on WhatsApp (customer templates only), when the customer's chat is linked and opted in. */
+  whatsapp?: WhatsAppTemplate;
 }
 
 /** What the counter reads out: the pickup token, or the order number for an order placed before tokens. */
 const orderLabel = (order: OrderFacts) => order.pickupToken ?? `#${order.orderNumber}`;
 
 const orderPath = (order: OrderFacts) => `/orders/${order.id}`;
+/** "4:35 PM" in the store's own timezone. */
+const pickupTime = (order: OrderFacts) =>
+  new Intl.DateTimeFormat('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: order.timezone,
+  })
+    .format(new Date(order.estimatedReadyAt))
+    .toUpperCase();
 const boardPath = (order: OrderFacts) => (order.storeSlug ? `/staff/${order.storeSlug}` : '/staff');
 
 const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
@@ -62,6 +89,11 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       body: `${orderLabel(order)} at ${order.storeName}. We'll tell you when it's ready.`,
       path: orderPath(order),
     }),
+    // "{{1}} at {{2}} is confirmed. Pick it up at about {{3}}."
+    whatsapp: {
+      name: 'order_confirmed',
+      params: (order) => [orderLabel(order), order.storeName, pickupTime(order)],
+    },
   },
   {
     event: 'order.placed',
@@ -86,6 +118,8 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       body: `Collect it from ${order.storeName}.`,
       path: orderPath(order),
     }),
+    // "{{1}} is ready at the counter of {{2}}."
+    whatsapp: { name: 'order_ready', params: (order) => [orderLabel(order), order.storeName] },
   },
   {
     event: 'order.cancelled',
@@ -99,6 +133,8 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       body: `${order.storeName} couldn't make it this time.`,
       path: orderPath(order),
     }),
+    // "Order {{1}} at {{2}} was cancelled."
+    whatsapp: { name: 'order_cancelled', params: (order) => [orderLabel(order), order.storeName] },
   },
 ];
 

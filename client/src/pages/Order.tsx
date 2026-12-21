@@ -27,6 +27,7 @@ import { PushAsk } from '../features/notifications/PushAsk';
 import { asksForPushOnOrder } from '../features/notifications/notificationRules';
 import { ReportProblem } from '../features/complaints/ReportProblem';
 import { useOrder } from '../features/orders/useOrder';
+import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { APP_TITLE } from '../config/app';
 import { buzz } from '../lib/buzz';
 
@@ -126,6 +127,7 @@ export function OrderPage() {
       />
 
       {asksForPushOnOrder(order.status) && <PushAsk />}
+      {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} />}
 
       <Card padding="lg">
         <StatusTracker status={order.status} />

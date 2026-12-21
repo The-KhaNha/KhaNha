@@ -212,6 +212,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         prepTimeMaxMinutes: 10,
         etaMinutes: { low: 5, high: 10 },
         cancellationPolicy: STANDARD_POLICY,
+        whatsapp: null,
       },
       popular: [],
       categories: [{ name: 'Coffee', items: [espresso] }],

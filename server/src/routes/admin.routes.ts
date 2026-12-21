@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import * as admin from '../controllers/admin.controller';
 import * as complaint from '../controllers/complaint.controller';
+import * as whatsapp from '../controllers/whatsapp.controller';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
@@ -15,6 +16,7 @@ import {
   updateSettingsSchema,
 } from '../schemas/admin.schema';
 import { listComplaintsQuerySchema, resolveComplaintSchema } from '../schemas/complaint.schema';
+import { storeIdParamsSchema, storeWhatsAppSchema } from '../schemas/whatsapp.schema';
 
 export const adminRouter = Router();
 
@@ -36,6 +38,15 @@ adminRouter.post(
   writeLimiter,
   validate(resolveComplaintSchema),
   complaint.resolveComplaint,
+);
+// A café's WhatsApp number (P7-B.3a): the one Meta approved, recorded by an admin and set LIVE.
+adminRouter.get('/stores/whatsapp', whatsapp.listStoreWhatsApp);
+adminRouter.patch(
+  '/stores/:storeId/whatsapp',
+  writeLimiter,
+  validate(storeIdParamsSchema, 'params'),
+  validate(storeWhatsAppSchema),
+  whatsapp.setStoreWhatsApp,
 );
 // Restaurant onboarding (P7.4a): brands and their owner invites; accepting one is /api/me (PR 02).
 adminRouter.get('/brands', admin.listBrands);

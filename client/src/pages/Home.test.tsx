@@ -31,6 +31,7 @@ const store: Store = {
   prepTimeMaxMinutes: 15,
   etaMinutes: { low: 10, high: 15 },
   cancellationPolicy: STANDARD_POLICY,
+  whatsapp: null,
 };
 const state = vi.hoisted(() => ({
   error: null as null | { message: string; isUnreachable: boolean },

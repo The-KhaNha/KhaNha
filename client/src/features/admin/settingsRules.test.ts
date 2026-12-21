@@ -22,6 +22,7 @@ const saved: SiteSettings = {
   complaintWindowHours: 24,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
+  whatsappMonthlyTemplateCap: 0,
   grievanceOfficerName: '',
   grievanceOfficerDesignation: '',
   grievanceOfficerEmail: '',
@@ -53,6 +54,7 @@ describe('SETTING_FIELDS', () => {
     expect(SETTING_FIELDS.complaintWindowHours).toMatchObject({ min: 1, max: 168 });
     expect(SETTING_FIELDS.complaintReviewLimit).toMatchObject({ min: 0, max: 20 });
     expect(SETTING_FIELDS.orderWindowHorizonWeeks).toMatchObject({ min: 1, max: 12 });
+    expect(SETTING_FIELDS.whatsappMonthlyTemplateCap).toMatchObject({ min: 0, max: 1000000 });
   });
 });
 

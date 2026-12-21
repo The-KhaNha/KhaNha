@@ -12,6 +12,7 @@ import { brandRouter } from './brand.routes';
 import { checkoutRouter } from './checkout.routes';
 import { complaintRouter } from './complaint.routes';
 import { fakeGatewayRouter } from './fakeGateway.routes';
+import { fakeWhatsAppRouter } from './fakeWhatsApp.routes';
 import { meRouter } from './me.routes';
 import { orderRouter } from './order.routes';
 import { storesRouter } from './store.routes';
@@ -34,6 +35,8 @@ apiRouter.post(
 
 // Before the gate: a browser's form post from the fake provider's page carries no client version.
 apiRouter.use('/fake-gateway', fakeGatewayRouter);
+// Before the gate too: a test tool, not a client (P7-B.3a).
+apiRouter.use('/fake-whatsapp', fakeWhatsAppRouter);
 
 // Everything below answers 426 to a client older than site_settings.min_client_version. The exemptions are the routes
 // above, by mount order, not a path list. No OPTIONS case: cors() answers preflights before the router, and the

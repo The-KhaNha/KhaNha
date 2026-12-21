@@ -69,3 +69,28 @@ describe('the flood limit counts a signed-in caller on their own', () => {
     expectError(await from('198.51.100.3', 'another-forged-token'), 429, 'RATE_LIMITED');
   });
 });
+
+// Meta delivers from a small pool of addresses, and backs off for hours after a 429: the webhook is bounded by its
+// signature and the per-sender limit instead, and spends nothing of the address's budget.
+describe("Meta's WhatsApp webhook is not counted by the flood limit", () => {
+  it('a burst past the limit to the webhook is never 429, and the address keeps its budget for the rest', async () => {
+    const address = '198.51.100.4';
+    for (let i = 0; i < IP_MAX + 2; i += 1) {
+      const res = await request(server)
+        .post('/api/webhooks/whatsapp')
+        .set('X-Forwarded-For', address)
+        .set('Content-Type', 'application/json')
+        .send('{}');
+      expect(res.status).not.toBe(429);
+    }
+    for (let i = 0; i < IP_MAX; i += 1)
+      expect(
+        (await request(server).get('/api/health').set('X-Forwarded-For', address)).status,
+      ).toBe(200);
+    expectError(
+      await request(server).get('/api/health').set('X-Forwarded-For', address),
+      429,
+      'RATE_LIMITED',
+    );
+  });
+});
