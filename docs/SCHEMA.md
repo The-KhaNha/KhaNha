@@ -2123,8 +2123,8 @@ p_capabilities text[]) returns void` (an upsert, `seen_at = now()`), every 30 s 
 - `processes_handle(p_needs text[], p_max_age interval default '2 minutes') returns boolean` (stable): true when every
   need, `'<process>:<capability>'`, has that process's row seen within `p_max_age` and listing the capability.
 - pg_cron: `sla-breaches` and `pickup-windows`, each every minute, jobs of their own rather than lines in
-  `run_order_deadlines()`, each gated on `processes_handle` (`select … where processes_handle(…)`), so neither runs
-  until a worker (and for a breach, an API) that understands it is running
+  `run_order_deadlines()`, each gated on `processes_handle` (`select … where processes_handle(…)`): a breach waits for an API that
+  honours its cancel (`api:cancel.sla_breach`), an expiry for a worker that tells the customer (`worker:order.expired`)
   ([JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)).
 - The `READY` backfill runs with `orders_set_updated_at` off, so `updated_at` keeps when each order last moved.
 

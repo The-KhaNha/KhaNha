@@ -520,12 +520,13 @@ $$;
 revoke execute on function public.processes_handle(text[], interval) from public, anon, authenticated;
 grant execute on function public.processes_handle(text[], interval) to service_role;
 
--- A false WHERE skips the call: the sweep runs only once a worker that tells the customer, and for a breach an API that
--- honours its full-refund cancel, are running (process-heartbeats.test.ts runs these commands as cron.job holds them).
+-- A false WHERE skips the call (process-heartbeats.test.ts runs these commands as cron.job holds them). A breach waits for
+-- the API that honours its full-refund cancel, never for the worker: the breach is the customer's right, and a worker
+-- that is down must not let a late order reach READY unflagged. The order page offers that cancel from sla_breached_at,
+-- so a push lost to an older worker loses no right. An expiry waits for the worker that tells the customer.
 select cron.schedule(
   'sla-breaches', '* * * * *',
-  $$select public.detect_sla_breaches(now())
-     where public.processes_handle(array['worker:order.sla_breached', 'api:cancel.sla_breach'])$$
+  $$select public.detect_sla_breaches(now()) where public.processes_handle(array['api:cancel.sla_breach'])$$
 );
 select cron.schedule(
   'pickup-windows', '* * * * *',

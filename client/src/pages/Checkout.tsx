@@ -516,7 +516,8 @@ export function CheckoutPage() {
                   <p className="text-body font-semibold">
                     Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
                   </p>
-                  {menu && (
+                  {/* An API rolled back to before P5.9 sends no window: then the wait alone. */}
+                  {menu && Number.isFinite(menu.store.pickupWindowMinutes) && (
                     <p className="text-caption text-muted">
                       {pickupWindowLine(menu.store.pickupWindowMinutes)}
                     </p>

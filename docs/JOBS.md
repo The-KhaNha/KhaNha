@@ -427,8 +427,9 @@ not honour a promise the job makes. Such a job waits instead, deployment-aware a
   `processes_handle` is true when each named process beat within two minutes (four beats) with that capability, so the
   job starts on its own once the new containers run, and pauses again within two minutes if a rollback leaves a
   process that never beats. A skipped tick loses nothing; the next one does the work.
-- Gated now: `sla-breaches` (`worker:order.sla_breached`, `api:cancel.sla_breach`) and `pickup-windows`
-  (`worker:order.expired`).
+- Gated now: `sla-breaches` on `api:cancel.sla_breach` only (the breach is the customer's right to cancel, which the
+  order page offers from `sla_breached_at`; a worker that is down must not let a late order reach `READY` unflagged, so
+  a push an older worker drops costs no right) and `pickup-windows` on `worker:order.expired`.
 - `test/api/process-heartbeats.test.ts` runs each gated command as `cron.job` holds it, with and without heartbeats,
   and fails when a job waits for a capability no process advertises (it would never run). A new job that emits a new
   event type, or relies on new API behaviour, gates on it the same way.

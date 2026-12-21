@@ -67,6 +67,16 @@ describe('the deadline jobs wait for their processes', () => {
     },
   );
 
+  // The breach is the customer's right to cancel: a worker that is down (or older) must not hold it back.
+  it('sla-breaches waits for the API only, never for the worker', async () => {
+    const sql = command('sla-breaches');
+    await beat('worker', handledEventTypes());
+    expect(localSql(sql)).toEqual([]);
+    await clear();
+    await beat('api', [...API_CAPABILITIES]);
+    expect(localSql(sql)).toHaveLength(1);
+  });
+
   it('every capability a scheduled job waits for is one a process advertises', () => {
     const jobs = localSql<{ command: string }>(
       `select command from cron.job where command like '%processes_handle%'`,

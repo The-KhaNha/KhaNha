@@ -284,6 +284,15 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     ).toBeInTheDocument();
   });
 
+  it('says nothing of a window when an older API sends none, and still shows the wait', async () => {
+    const menu = menuAt(90);
+    const { pickupWindowMinutes: _dropped, ...older } = menu.store;
+    fetchMenu.mockResolvedValue({ ...menu, store: older as typeof menu.store });
+    await renderReady();
+    expect(await screen.findByText(/^Ready in /)).toBeInTheDocument();
+    expect(screen.queryByText(/Collect within/)).not.toBeInTheDocument();
+  });
+
   it('shows the server message, reloads the menu and shows the new price before the next Pay', async () => {
     fetchMenu.mockResolvedValueOnce(menuAt(90)).mockResolvedValue(menuAt(100));
     const message = 'The price of Espresso just changed to ₹100. Please review your order.';

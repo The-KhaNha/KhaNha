@@ -335,6 +335,13 @@ before the host deploy. `scripts/ci/deploy-migrate.sh` (tested in `scripts/ci/de
 database is ahead of the code. A pg_cron job that needs the new worker or API is gated on their heartbeats and starts by
 itself once they run ([JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)); nothing to switch on by hand.
 
+**Rolling back past P5 PR 18 (the deadlines release).** Known limits until the rollback path is fenced (a follow-up:
+clear `process_heartbeats` before the old containers start, and refuse a rollback below a recorded minimum version):
+the older worker drops pickup reminders already queued and, for up to two minutes, `order.expired` pushes; the older
+API does not offer, and refuses, the full-refund cancel of an order already flagged late (staff can still cancel it,
+and the store's cancel refunds in full). Money and order states stay correct; only these notices and the customer's own
+late cancel are affected.
+
 **Fix forward.** Once migrations are in, nothing rolls them back. If the host deploy or the smoke fails afterwards,
 the undo step puts the previous release's code back, on the new schema; expand and contract (migrations only add,
 the API stays compatible with the deployed client, CLAUDE.md §2) is what makes that safe. A broken migration is
