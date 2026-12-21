@@ -33,6 +33,7 @@ export type ErrorCode =
   | 'CHECKOUT_EXPIRED'
   | 'PAYMENT_NOT_COMPLETED'
   | 'NOT_CANCELLABLE'
+  | 'CANCEL_TERMS_CHANGED'
   | 'COMPLAINT_WINDOW_CLOSED'
   | 'COMPLAINT_EXISTS'
   | 'PICKUP_CODE_INVALID'
@@ -231,6 +232,14 @@ export const policyChanged = (policy: { version: number; summary: string }): App
   );
 
 /** The customer may not cancel (any more): the free minutes are over, or the café has started the order. */
+/** The customer confirmed a refund this cancel would no longer give: they see the new amount and decide again. */
+export const cancelTermsChanged = (): AppError =>
+  new AppError(
+    409,
+    'CANCEL_TERMS_CHANGED',
+    'The refund for cancelling this order has changed. Check the new amount and try again.',
+  );
+
 export const notCancellable = (): AppError =>
   new AppError(
     409,
