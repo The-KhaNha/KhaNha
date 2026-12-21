@@ -274,11 +274,24 @@ const REPLY = {
 export async function handleInbound(eventRowId: string, requestId: string | null, log: Logger) {
   const { data: row } = await supabaseAdmin
     .from('whatsapp_events')
-    .select('id, wa_id, sender_phone, body, handled_at, phone_number_id')
+    .select('id, wa_id, sender_phone, body, handled_at, phone_number_id, received_at')
     .eq('id', eventRowId)
     .maybeSingle()
     .throwOnError();
   if (!row || row.handled_at) return 'skipped';
+
+  // Jobs run concurrently, so a STOP can reach here before the LINK sent ahead of it and be lost on a chat not yet
+  // linked. The chat's older unhandled messages go first, oldest first (each call does the same for its own elders).
+  const { data: older } = await supabaseAdmin
+    .from('whatsapp_events')
+    .select('id')
+    .eq('wa_id', row.wa_id)
+    .is('handled_at', null)
+    .lt('received_at', row.received_at)
+    .order('received_at')
+    .limit(1)
+    .throwOnError();
+  if (older[0]) await handleInbound(older[0].id, requestId, log);
 
   // The chat's two keys: Meta's business-scoped id when it sent one (else the number), and the number. A chat linked
   // while Meta sent only the number moves to the id the first time it arrives with one.
@@ -345,8 +358,8 @@ export async function sendWhatsAppNotification(
   occurredAt: string,
   log: Logger,
   clock: () => number = Date.now,
-  /** No retry follows a retryable failure of this try: the runner dead-letters it. */
-  lastAttempt = false,
+  /** Unused: a retryable failure keeps its place under the cap on every try (jobs/whatsapp.ts may stop passing it). */
+  _lastAttempt = false,
 ): Promise<SendResult> {
   const skipped = (reason: string): SendResult => {
     log.debug({ notificationId, reason }, 'WhatsApp skipped');
@@ -405,8 +418,11 @@ export async function sendWhatsAppNotification(
       urlButtonSuffix: found.facts.id,
     });
   } catch (err) {
-    // A send that will never be tried again gives its place under the month's cap back.
-    if (lastAttempt || !(err instanceof IntegrationError && err.retryable))
+    // Only a refusal Meta confirmed gives its place under the month's cap back. A retryable failure may be an accepted
+    // send whose answer was lost, so its place stays (also after the last try, or after a STOP ends the retries):
+    // the cap can overcount by that place until the 62-day purge, never undercount. shortcut: no "not accepted"
+    // state on whatsapp_sends; add one if the overcount ever matters.
+    if (!(err instanceof IntegrationError && err.retryable))
       await supabaseAdmin
         .from('whatsapp_sends')
         .delete()

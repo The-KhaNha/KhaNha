@@ -163,7 +163,7 @@ function NumberForm({
         options={STATUS_OPTIONS}
         onChange={(value) => setStatus(value as StoreWhatsAppRow['status'])}
       />
-      {failure && !failure.field && (
+      {failure && failure.field !== 'phoneNumberId' && failure.field !== 'number' && (
         <p role="alert" className="text-sm font-semibold text-brand-700">
           {failure.text}
         </p>

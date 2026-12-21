@@ -120,6 +120,19 @@ describe("Meta's WhatsApp webhook has its own per-address ceiling", () => {
   });
 });
 
+describe("Meta's WhatsApp webhook with a trailing slash gets the webhook's ceiling too", () => {
+  it('a burst past the flood limit to /whatsapp/ is never 429', async () => {
+    for (let i = 0; i < IP_MAX + 2; i += 1) {
+      const res = await request(server)
+        .post('/api/webhooks/whatsapp/')
+        .set('X-Forwarded-For', '198.51.100.7')
+        .set('Content-Type', 'application/json')
+        .send('{}');
+      expect(res.status).not.toBe(429);
+    }
+  });
+});
+
 describe("Meta's WhatsApp webhook is not counted by the flood limit", () => {
   it('a burst past the limit to the webhook is never 429, and the address keeps its budget for the rest', async () => {
     const address = '198.51.100.4';

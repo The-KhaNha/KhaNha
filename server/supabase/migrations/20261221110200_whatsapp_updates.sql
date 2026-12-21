@@ -21,7 +21,7 @@ revoke all on table public.whatsapp_sends from anon, authenticated;
 grant select, insert, update, delete on table public.whatsapp_sends to service_role;
 
 -- Claims a place under this calendar month's (UTC) cap for one notification. 'CLAIMED' for a new or an earlier unsent
--- claim (a retry), 'SENT' when it already went, 'CAPPED' when the month is full. One lock serialises the count.
+-- claim (a retry; one from an earlier month is re-admitted under this month's cap), 'SENT' when it already went, 'CAPPED' when the month is full. One lock serialises the count.
 create function public.claim_whatsapp_send(p_notification_id uuid, p_store_id uuid, p_now timestamptz default now())
 returns text
 language plpgsql
@@ -29,13 +29,20 @@ set search_path = ''
 as $$
 declare
   v_sent timestamptz;
+  v_claimed timestamptz;
   v_cap integer;
   v_used integer;
 begin
   perform pg_advisory_xact_lock(hashtext('claim_whatsapp_send'));
-  select sent_at into v_sent from public.whatsapp_sends where notification_id = p_notification_id;
+  select sent_at, claimed_at into v_sent, v_claimed from public.whatsapp_sends where notification_id = p_notification_id;
   if found then
-    return case when v_sent is null then 'CLAIMED' else 'SENT' end;
+    if v_sent is not null then
+      return 'SENT';
+    end if;
+    -- An unsent claim from an earlier month is a place in that month: a retry now takes one in this month's cap.
+    if v_claimed >= date_trunc('month', p_now at time zone 'UTC') at time zone 'UTC' then
+      return 'CLAIMED';
+    end if;
   end if;
   select whatsapp_monthly_template_cap into v_cap from public.site_settings;
   select count(*) into v_used from public.whatsapp_sends
@@ -43,7 +50,8 @@ begin
   if v_used >= coalesce(v_cap, 0) then
     return 'CAPPED';
   end if;
-  insert into public.whatsapp_sends (notification_id, store_id, claimed_at) values (p_notification_id, p_store_id, p_now);
+  insert into public.whatsapp_sends (notification_id, store_id, claimed_at) values (p_notification_id, p_store_id, p_now)
+  on conflict (notification_id) do update set claimed_at = excluded.claimed_at;
   return 'CLAIMED';
 end;
 $$;

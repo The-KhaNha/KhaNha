@@ -1649,8 +1649,10 @@ token. While `WHATSAPP_PROVIDER=none` both methods fall through to the ordinary 
   Meta does not retry it. Each message goes through `record_whatsapp_event` once per message id: a repeat is
   dropped, a message to a number no store has is dropped, and a sender over `RATE_LIMIT_WHATSAPP_INBOUND_MAX` a
   window is dropped. The work (linking, STOP) runs on the worker, never in the request. Not counted by the
-  per-address flood limit: Meta delivers from a small pool of addresses and backs off for hours after a 429; the
-  signature and the per-sender limit bound it instead.
+  per-address flood limit: Meta delivers from a small pool of addresses and backs off for hours after a 429. It has its
+  own per-address ceiling instead, `RATE_LIMIT_WHATSAPP_WEBHOOK_MAX` (default 6000 a window), applied before the
+  signature is checked and so to valid Meta deliveries too: over it, 429 `RATE_LIMITED` with `Retry-After`. The
+  signature and the per-sender limit bound the rest.
 
 **The fake (`POST /api/fake-whatsapp/inbound`, not in production).** Exists only while `WHATSAPP_PROVIDER=fake`
 (production refuses `fake`, so it never exists there), mounted before the client version gate. Body:

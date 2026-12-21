@@ -69,6 +69,20 @@ describe('StoreWhatsApp', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
+  it('shows the message for a field no control displays (status)', async () => {
+    svc.setStoreWhatsApp.mockRejectedValue(
+      new ApiError(400, 'VALIDATION', 'Add the phone number id and number before going live.', {
+        field: 'status',
+      }),
+    );
+    render(<StoreWhatsApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Add the phone number id and number before going live.',
+    );
+  });
+
   it('offers a retry when the list fails to load', async () => {
     svc.fetchStoreWhatsApp.mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Down'));
     render(<StoreWhatsApp />);

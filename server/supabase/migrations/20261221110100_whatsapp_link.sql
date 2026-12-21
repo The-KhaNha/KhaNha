@@ -70,7 +70,9 @@ begin
   perform set_config('app.request_id', coalesce(p_request_id, ''), true);
 
   select regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') into v_phone
-    from public.profiles where id = v_code.user_id;
+    from public.profiles where id = v_code.user_id
+   -- Locked, so a phone edit in flight finishes first and the comparison below uses the number it left.
+   for update;
   begin
     update public.profiles
        set whatsapp_id = p_wa_id,

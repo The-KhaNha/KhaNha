@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { ErrorState } from '../../components/ErrorState';
 import { APP_TITLE } from '../../config/app';
 import { cn } from '../../lib/cn';
 import { errorText } from '../../lib/errorText';
@@ -36,7 +37,20 @@ export function WhatsAppAsk({ storeId, number, className }: WhatsAppAskProps) {
   const live = number === undefined ? (store.data?.whatsapp?.number ?? null) : number;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!wanted || !live) return null;
+  if (!wanted) return null;
+  // An explicit `number={null}` means not on WhatsApp; only a store we had to read can fail to load.
+  if (number === undefined && store.error && !live)
+    return (
+      <ErrorState
+        compact
+        unreachable={store.error.isUnreachable}
+        title="WhatsApp updates didn't load"
+        message={store.error.message}
+        onRetry={store.reload}
+        className={className}
+      />
+    );
+  if (!live) return null;
 
   async function open() {
     setBusy(true);

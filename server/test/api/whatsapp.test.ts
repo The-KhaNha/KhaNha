@@ -2,8 +2,10 @@
 // number it was sent to and queues it; the worker links a chat by code and honours STOP; an order update goes once,
 // from the order's café's number, to a linked and opted-in chat, under the month's cap. Loads its own copy of the app
 // whose logger keeps every line, so the last test can check no number, id, text or code reached one.
+import { execFile } from 'node:child_process';
 import { createHash, createHmac, randomInt, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { promisify } from 'node:util';
 import type { Server } from 'node:http';
 import { pino, type Logger } from 'pino';
 import request from 'supertest';
@@ -17,9 +19,11 @@ import {
   createTestUser,
   deleteTestStores,
   expectError,
+  localSql,
   moveOrder,
   type TestUser,
 } from '../setup/helpers';
+import { placePaidOrder } from '../setup/payments';
 
 const lines: Record<string, unknown>[] = [];
 const tag = randomUUID().slice(0, 8);
@@ -194,14 +198,15 @@ const setFlag = async (enabled: boolean) => {
 };
 /** An order at `key` for `user`, moved by the store's staff to `status`; returns its id. */
 async function order(user: TestUser, key: 'a' | 'b', status?: 'READY') {
-  const res = await request(server)
-    .post('/api/orders')
-    .set(as(user))
-    .send({
+  const res = await placePaidOrder(
+    as(user),
+    {
       customerPhone: '9999999999',
       storeId: store[key],
       items: [{ menuItemId: item[key], quantity: 1 }],
-    });
+    },
+    request(server),
+  );
   expect(res.status).toBe(201);
   const id = res.body.order.id as string;
   if (status) {
@@ -612,6 +617,22 @@ describe('linking a chat (PR 20)', () => {
     expect(await profileOf(other)).toMatchObject({ whatsapp_id: null, whatsapp_opt_in_at: null });
   });
 
+  it('a STOP whose job runs before the LINK sent ahead of it still ends the consent', async () => {
+    const chatY = `91${randomInt(1e9, 9e9)}`;
+    // Its own account: `other` carries links from the tests above.
+    const user = await createTestUser();
+    users.push(user);
+    await inbound(numberId.a, chatY, `LINK ${await seedCode(user)}`);
+    await inbound(numberId.a, chatY, 'STOP');
+    const jobs = await drain();
+    expect(jobs).toHaveLength(2);
+    // Delivered out of order: the worker runs the jobs concurrently.
+    for (const job of jobs.reverse()) await runJob(job);
+    expect(await profileOf(user)).toMatchObject({ whatsapp_id: chatY, whatsapp_opt_in_at: null });
+    expect((await eventsFor(chatY)).every((e) => e.handled_at)).toBe(true);
+    await request(server).delete('/api/me/whatsapp').set(as(user));
+  });
+
   it('a number verified on one account is not verified again on another', async () => {
     const number = `91${randomInt(1e9, 9e9)}`;
     const [first, second] = await Promise.all([createTestUser(), createTestUser()]);
@@ -821,7 +842,7 @@ describe('order updates (PR 21)', () => {
     await setCap(1000);
   });
 
-  it('a send that will not be tried again gives its place under the cap back', async () => {
+  it('a refused send gives its place under the cap back; an unknown outcome keeps it', async () => {
     const { count } = await supabaseAdmin
       .from('whatsapp_sends')
       .select('*', { count: 'exact', head: true })
@@ -859,10 +880,11 @@ describe('order updates (PR 21)', () => {
       expect(failure).toBeInstanceOf(app.IntegrationError);
       app.fake.answer = () => null;
     };
-    // Meta refused it (not retryable), and a retryable failure on the last attempt: both dead-letter.
+    // Meta refused it (not retryable): its place is free again.
     await failOnce(false, 1);
+    // A retryable failure on the last attempt may be an accepted send whose answer was lost: its place stays taken.
     await failOnce(true, app.whatsappHandler.maxAttempts);
-    expect((await notify(await order(customer, 'a', 'READY'), 'order.ready')).sent).toHaveLength(1);
+    expect((await notify(await order(customer, 'a', 'READY'), 'order.ready')).sent).toEqual([]);
     await setCap(1000);
   });
 
@@ -902,4 +924,84 @@ it('no number, WhatsApp id, message text or link code reached a log line', async
   expect(lines.length).toBeGreaterThan(0);
   for (const value of [chat, code, 'my secret order text', '919999999999', APP_SECRET])
     expect(all).not.toContain(value);
+});
+
+describe('SQL guards (review fixes)', () => {
+  it('a phone edit in flight finishes before a link reads the phone: the new number is not verified', async () => {
+    const user = await createTestUser();
+    users.push(user);
+    const oldPhone = String(randomInt(6e9, 9e9));
+    const newPhone = String(randomInt(6e9, 9e9));
+    await supabaseAdmin
+      .from('profiles')
+      .update({ phone: oldPhone, phone_verified_at: null })
+      .eq('id', user.id)
+      .throwOnError();
+    const code = await seedCode(user);
+    // The edit (clearing verification, as PATCH /me does) holds the row for 4 s before it commits.
+    const edit = promisify(execFile)('pnpm', [
+      'exec',
+      'supabase',
+      'db',
+      'query',
+      `/* race-${tag}-${user.id} */ do $$ begin
+        update public.profiles set phone = '${newPhone}', phone_verified_at = null where id = '${user.id}';
+        perform pg_sleep(4);
+      end $$;`,
+    ]);
+    for (let tries = 0; tries < 20; tries++) {
+      const held = localSql<{ n: number }>(
+        `select count(*)::int as n from pg_stat_activity
+          where query like '%race-${tag}-${user.id}%' and query not like '%pg_stat_activity%'`,
+      );
+      if (held[0]?.n) break;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const { data } = await supabaseAdmin
+      .rpc('link_whatsapp', {
+        p_code_hash: hashOf(code),
+        p_wa_id: `91${oldPhone}`,
+        p_sender_phone: `91${oldPhone}`,
+      })
+      .throwOnError();
+    await edit;
+    expect(data).toBe('LINKED');
+    const { data: row } = await supabaseAdmin
+      .from('profiles')
+      .select('phone, phone_verified_at')
+      .eq('id', user.id)
+      .single()
+      .throwOnError();
+    expect(row).toEqual({ phone: newPhone, phone_verified_at: null });
+  }, 60_000);
+
+  it('an unsent claim from an earlier month is re-admitted under the new month cap', async () => {
+    const claim = async (id: string, now: string) => {
+      const { data } = await supabaseAdmin
+        .rpc('claim_whatsapp_send', {
+          p_notification_id: id,
+          p_store_id: store.a,
+          p_now: now,
+        })
+        .throwOnError();
+      return data;
+    };
+    const [a, b] = [randomUUID(), randomUUID()];
+    const january = '2031-01-31T23:59:00Z';
+    const february = '2031-02-01T00:05:00Z';
+    try {
+      await setCap(1);
+      expect(await claim(a, january)).toBe('CLAIMED');
+      // A's retry in February takes February's only place; B then finds the month full.
+      expect(await claim(a, february)).toBe('CLAIMED');
+      expect(await claim(b, february)).toBe('CAPPED');
+      // A again in February is the same place, not a second one.
+      expect(await claim(a, february)).toBe('CLAIMED');
+      expect(await claim(b, february)).toBe('CAPPED');
+    } finally {
+      await supabaseAdmin.from('whatsapp_sends').delete().in('notification_id', [a, b]);
+      await setCap(originalCap);
+    }
+  });
 });

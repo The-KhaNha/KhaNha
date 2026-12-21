@@ -69,6 +69,10 @@ const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : [
 const field = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 
+/** The first `max` code points (the database counts characters, and a cut must not split a surrogate pair). */
+const truncateCodePoints = (text: string, max: number) =>
+  [...text.slice(0, max * 2)].slice(0, max).join('');
+
 /**
  * The messages in a webhook body (`entry[].changes[].value.messages[]`, field `messages`). Status updates and
  * anything malformed are left out; a body that is not Meta's shape is no messages.
@@ -95,7 +99,7 @@ export function parseInbound(body: unknown): InboundMessage[] {
           waId,
           senderPhone,
           type,
-          text: typeof body === 'string' ? body.slice(0, INBOUND_TEXT_MAX) : null,
+          text: typeof body === 'string' ? truncateCodePoints(body, INBOUND_TEXT_MAX) : null,
         });
       }
     }

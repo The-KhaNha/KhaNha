@@ -1787,14 +1787,17 @@ IST). P0001 messages: none.
 
 - `record_whatsapp_event(p_message_id, p_phone_number_id, p_wa_id, p_sender_phone, p_type, p_body, p_request_id)`
   returns `NEW`, `REPEAT` (that `message_id` is already stored; nothing changes) or `UNKNOWN_NUMBER` (no store
-  holds `p_phone_number_id`; nothing is stored). On `NEW` it inserts the row and emits `whatsapp.received`
+  holds `p_phone_number_id`; the row is still kept, with `store_id` null, so the sender and the text of a message to an
+  unknown number are retained until `purge_whatsapp_events()` deletes them after 14 days; no event is emitted). On
+  `NEW` it inserts the row and emits `whatsapp.received`
   (aggregate `whatsapp_event`, the store, payload `{}`, actor `{ type: 'WEBHOOK' }`), so the worker reads the
   message from the row and the queue carries no personal data.
 - `link_whatsapp(p_code_hash, p_wa_id, p_sender_phone, p_now default now(), p_request_id)` returns `LINKED`,
   `INVALID` (no such code, used or expired: one answer for all three) or `TAKEN` (another profile holds the chat
   under either of its keys, `p_wa_id` or `p_sender_phone`, or links it in a racing transaction: the
   `unique_violation` is caught). A used code whose profile already holds this chat answers `LINKED` again (a
-  redelivered job). Under the code's row lock it sets the profile's `whatsapp_id` and `whatsapp_opt_in_at`, sets
+  redelivered job). Under the code's row lock (and a `for update` lock on the profile, so a phone edit in flight finishes first and the
+  comparison uses the number it left) it sets the profile's `whatsapp_id` and `whatsapp_opt_in_at`, sets
   `phone_verified_at` when the profile is not an `ADMIN`'s, the sender's digits are its `phone` (equal, or ending
   with a number of at least 10 digits) and no other non-`ADMIN` profile holds that number verified
   (one verified number per account, P15; admins are exempt), marks
@@ -1802,7 +1805,8 @@ IST). P0001 messages: none.
 - `claim_whatsapp_send(p_notification_id, p_store_id, p_now)` returns `CLAIMED`, `SENT` (already sent: do
   nothing) or `CAPPED` (the UTC month's rows reached `whatsapp_monthly_template_cap`). An advisory transaction lock
   serializes the count, so two workers cannot both take the last place. A claimed row that was never sent is
-  claimed again by the retry without counting twice; a send that will not be retried (Meta refused it, or the last
+  claimed again by the retry without counting twice, unless it was claimed in an earlier UTC month: then the retry is
+  admitted under the current month's cap (or is `CAPPED`) and the row moves to this month; a send that will not be retried (Meta refused it, or the last
   attempt failed) deletes its unsent row, so a dead letter does not count against the cap.
 - `create_notification(..., p_request_id default null, p_whatsapp boolean default false)`: with `p_whatsapp`, a
   customer whose profile is linked and opted in, for an order whose store is `LIVE`, also gets one

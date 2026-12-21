@@ -31,7 +31,7 @@ const MEDIA_FILE_PATH =
 
 /** Meta's delivery to the WhatsApp webhook, seen from a middleware mounted at /api. */
 const isWhatsAppWebhook = (req: express.Request) =>
-  req.method === 'POST' && req.path === '/webhooks/whatsapp';
+  req.method === 'POST' && /^\/webhooks\/whatsapp\/?$/.test(req.path);
 
 // An upload refused for its declared size is read and thrown away before the 413, up to these bounds. Answering with it
 // unread made the OS reset the connection, and a client still sending could lose the 413 to the reset (nginx in front
