@@ -12,9 +12,13 @@ describe('GET /api/stores/:ref/menu', () => {
   it('needs no Authorization header and returns store, popular, categories, rules and modifier groups', async () => {
     const res = await api().get(await menuPath());
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body).sort()).toEqual(
-      ['store', 'popular', 'categories', 'rules', 'modifierGroups'].sort(),
-    );
+    // The banner (P7-B.4) is there only while the announcements flag is on.
+    expect(
+      Object.keys(res.body)
+        .filter((key) => key !== 'banner')
+        .sort(),
+    ).toEqual(['store', 'popular', 'categories', 'rules', 'modifierGroups'].sort());
+    if ('banner' in res.body) expect(Array.isArray(res.body.banner)).toBe(true);
     expect(Array.isArray(res.body.popular)).toBe(true);
     expect(Array.isArray(res.body.categories)).toBe(true);
   });

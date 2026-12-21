@@ -5,15 +5,15 @@ import type {
   StoreDisplay,
   StoreFeatures,
   StoreHours,
+  StoreListResponse,
   StoreScheduleResponse,
-  StoreSummary,
 } from '../types/api';
 import { request } from './api';
 
 const path = (ref: string, tail = '') => `/stores/${encodeURIComponent(ref)}${tail}`;
 
-const requestStores = async () =>
-  (await request<{ stores: StoreSummary[] }>('/stores', { auth: false })).stores;
+/** The stores and the platform's banner, in one answer (P7-B.4). */
+const requestStores = () => request<StoreListResponse>('/stores', { auth: false });
 
 export const fetchStoreByRef = async (ref: string) =>
   (await request<{ store: Store }>(path(ref), { auth: false })).store;
