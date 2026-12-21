@@ -1,0 +1,113 @@
+import { useState } from 'react';
+import { Megaphone } from 'lucide-react';
+import { Button } from '../../components/Button';
+import { Card } from '../../components/Card';
+import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/ErrorState';
+import { Skeleton } from '../../components/Skeleton';
+import { TimeText } from '../../components/TimeText';
+import { dropPersisted, useResource } from '../../lib/useResource';
+import {
+  createAnnouncement,
+  deleteAnnouncement,
+  fetchAnnouncements,
+  updateAnnouncement,
+} from '../../services/announcements';
+import { BannerSlideForm } from '../manage/BannerSlideForm';
+
+/** `/admin`: the platform's notices, the banner over the store list (no photo, no item). */
+export function PlatformNotices() {
+  const { data, isLoading, error, reload } = useResource(() => fetchAnnouncements(null), {
+    key: 'admin:announcements',
+  });
+  const [open, setOpen] = useState<{ id: string | null } | null>(null);
+
+  if (error?.code === 'MFA_REQUIRED') return null;
+
+  // The store list saved on this device carries the old banner: drop it with every change.
+  const changed = () => {
+    setOpen(null);
+    dropPersisted('stores');
+    reload();
+  };
+  const saved = open?.id ? (data?.find((n) => n.id === open.id) ?? null) : null;
+
+  return (
+    <section aria-label="Platform notices" className="space-y-4">
+      <div>
+        <h2 className="text-xl font-extrabold">Platform notices</h2>
+        <p className="mt-1 text-sm text-muted">
+          Slides over the list of cafés, for every customer, from their start to their end.
+        </p>
+      </div>
+      {open ? (
+        <BannerSlideForm
+          key={open.id ?? 'new'}
+          storeId={null}
+          saved={saved}
+          onSave={async (input) => {
+            if (saved) await updateAnnouncement(null, saved.id, input);
+            else await createAnnouncement(null, input);
+            changed();
+          }}
+          onDelete={
+            saved
+              ? async () => {
+                  await deleteAnnouncement(null, saved.id);
+                  changed();
+                }
+              : undefined
+          }
+          onCancel={() => setOpen(null)}
+        />
+      ) : isLoading ? (
+        <Card padding="lg" aria-busy aria-label="Loading notices">
+          <Skeleton className="h-11 w-full rounded-control" />
+        </Card>
+      ) : error || !data ? (
+        <ErrorState
+          compact
+          unreachable={error?.isUnreachable}
+          code={error?.code}
+          title="Notices didn't load"
+          message={error?.message}
+          onRetry={reload}
+        />
+      ) : (
+        <>
+          <Button fullWidth onClick={() => setOpen({ id: null })}>
+            New notice
+          </Button>
+          {data.length === 0 ? (
+            <EmptyState className="py-6" icon={Megaphone} title="No notices" />
+          ) : (
+            <ul className="space-y-2">
+              {data.map((notice) => (
+                <li key={notice.id}>
+                  <Card padding="sm">
+                    <button
+                      type="button"
+                      onClick={() => setOpen({ id: notice.id })}
+                      className="min-h-11 w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                    >
+                      <span className="block truncate font-semibold">{notice.title}</span>
+                      <span className="block truncate text-caption text-muted">
+                        <TimeText iso={notice.startsAt} withDay />
+                        {notice.endsAt && (
+                          <>
+                            {' – '}
+                            <TimeText iso={notice.endsAt} withDay />
+                          </>
+                        )}
+                      </span>
+                    </button>
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

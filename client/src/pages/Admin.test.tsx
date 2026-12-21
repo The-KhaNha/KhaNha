@@ -19,6 +19,7 @@ const admin = vi.hoisted(() => ({
   }),
   assignStagingTeam: vi.fn(),
 }));
+vi.mock('../services/announcements', () => ({ fetchAnnouncements: vi.fn().mockResolvedValue([]) }));
 vi.mock('../services/admin', () => admin);
 const complaints = vi.hoisted(() => ({ fetchEscalated: vi.fn().mockResolvedValue([]) }));
 vi.mock('../services/complaints', () => complaints);
