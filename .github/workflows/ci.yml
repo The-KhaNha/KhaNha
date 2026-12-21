@@ -143,6 +143,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
+    # The suite runs its files one at a time against one database (vitest.config.ts), ~11 minutes in one job by Dec
+    # 2026. Four jobs, each with its own database, run a quarter of the files each (vitest --shard): about 4 minutes
+    # of tests plus 1-2 of setup. Add a shard when the slowest one passes 7 minutes; ci-ok waits for every one.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: server-tests (${{ matrix.shard }}/${{ strategy.job-total }})
     timeout-minutes: 15
     defaults:
       run:
@@ -175,8 +183,11 @@ jobs:
       # server/.env.example holds the local CLI's default keys and URL, so the test-target guard sees APP_ENV=local.
       - run: cp .env.example .env
       - run: pnpm run seed
-      - run: pnpm test
+      # The total comes from the matrix, so a shard added there is never a slice nobody runs (server-shards.test.mjs).
+      - run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # Once: every shard applies the same migrations.
       - name: Generated types match the migrations
+        if: matrix.shard == 1
         # The CLI's warnings go to stderr: a deprecated flag or key fails here too, not only on the v4 upgrade.
         run: |
           # `|| status=$?`: the step runs under bash -e, which would exit before printing the CLI's error.
