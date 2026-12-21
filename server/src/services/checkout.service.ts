@@ -76,9 +76,12 @@ export async function createCheckout(
   const reads = await readOrderInputs(user, input);
   const { existing, store, settings, customerName, modifiersOn } = reads;
 
-  // A replay: the order this key checked out, and a session for it again while it still waits for payment.
-  if (existing && existing.store_id === store.id && matchesRequest(existing, input))
-    return { ...(await pay(existing, gateway, user, ctx)), replayed: true };
+  // A replay: the order this key checked out, and a session for it again while it still waits for payment, through the
+  // provider its payment was made with (the default may have been switched since, as staging does between spikes).
+  if (existing && existing.store_id === store.id && matchesRequest(existing, input)) {
+    const own = existing.payment ? gatewayOf(existing.payment.provider) : gateway;
+    return { ...(await pay(existing, own, user, ctx)), replayed: true };
+  }
   // A store that is not trading is not there to the public; the same key for another order is never a replay.
   if (store.status !== 'ACTIVE') throw notFound('Store not found.');
   if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);

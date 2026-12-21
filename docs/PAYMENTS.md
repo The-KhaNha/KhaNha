@@ -112,6 +112,12 @@ stays `sandbox` until ADR-003 names the provider (G1). Facts are from cashfree.c
   `refund:<cf_refund_id>:<refund_status>`. The event is read from the payload's `data.payment` or `data.refund`, not
   from its `type`. `SUCCESS` is `PAID`; `FAILED`, `USER_DROPPED`, `CANCELLED` and `VOID` are `FAILED`. A refund's
   `SUCCESS` is `PROCESSED`, `CANCELLED` and `REJECTED` are `FAILED`, the rest `PENDING`.
+- **Switching it on.** A client built before the `sdk` session mode only follows `session.url`, so an open tab of it
+  could hold a checkout it cannot pay. Before `PAYMENT_PROVIDER` names an SDK provider on an environment, raise
+  `min_client_version` to the first release with this adapter ([API.md](API.md#client-version-gate)): a user step, as
+  in [DEPLOYMENT.md](DEPLOYMENT.md). A checkout made under the previous provider keeps it, replay included.
+- **Live keys.** `CASHFREE_ENV` accepts only `sandbox`, in every `APP_ENV`, so live keys on staging or a laptop cannot
+  reach Cashfree's live API; the adapter's completion for live keys (G1) adds `production`.
 - **Not yet known.** Whether Cashfree accepts a hold-length `order_expiry_time`, and how the sandbox sets a refund's
   outcome from `refund_note` (its docs say `SUCCESS`, `FAILED`, `PENDING`): the live run on staging records both.
   Create Refund needs the caller's IP whitelisted (403 `ip_not_whitelisted`): staging's egress address goes on
@@ -410,7 +416,8 @@ A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only 
    for the provider's webhook; a failure is retried with backoff.
 3. **Given up.** After `REFUND_MAX_ATTEMPTS` (8, about a day) the refund is `MANUAL_REVIEW`, a `refund.manual_review`
    event is emitted and the worker logs an `error` line. The money stays owed in `REFUNDS_PAYABLE`; a person refunds it
-   by hand.
+   by hand. The same happens at once when a refund the provider accepted as `PENDING` later fails (its webhook, outcome
+   `REFUND_FAILED`): the provider keeps our id as failed, so a retry under it would only read the failure back.
 
 When a refund is `PROCESSED` the customer gets a push "₹X refunded" (`refund.processed`, [JOBS.md](JOBS.md#order-events))
 and the order's `refunds` list shows it ([API.md](API.md#response-dtos)). The copy never promises a time: banks differ.
@@ -427,8 +434,9 @@ a payment or a refund when the customer is not on the page.
 3. `record_payment_event` keeps it once in `payment_events` (the provider's `eventId` is the key, so a redelivery is
    ignored) and emits `payment.webhook_received`; the route answers 200 at once.
 4. The worker's `handlePaymentEvent` acts on it: a payment event runs `confirmPaidOrder`, which asks the provider again;
-   a refund event re-reads the refund and marks it processed. It records an `outcome` (`CONFIRMED`, `FAILED`,
-   `PENDING`, `REFUND_PROCESSED`, `UNKNOWN_ORDER`, `IGNORED`). An event for a payment we do not know is
+   a refund event re-reads the refund and marks it processed, or gives it up to `MANUAL_REVIEW` when the provider failed
+   it. It records an `outcome` (`CONFIRMED`, `FAILED`, `PENDING`, `REFUND_PROCESSED`, `REFUND_FAILED`, `UNKNOWN_ORDER`,
+   `IGNORED`). An event for a payment we do not know is
    `UNKNOWN_ORDER` and dropped.
 
 **Decision.** Context: the signature is over the exact bytes, the provider retries a delivery we refuse, and the work

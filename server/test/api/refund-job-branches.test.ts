@@ -4,7 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gatewayFor } from '../../src/integrations/payments';
-import { processRefund } from '../../src/services/payment.service';
+import {
+  handlePaymentEvent,
+  processRefund,
+  recordPaymentEvent,
+} from '../../src/services/payment.service';
 import { RetryableError } from '../../src/utils/errors';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { menuItem, moveStatus, customer1, placeOrder, useOrdersFixture } from '../setup/orders';
@@ -91,6 +95,55 @@ describe('processRefund', () => {
     });
     await expect(processRefund(id, 1, log)).rejects.toBeInstanceOf(RetryableError);
     expect(await row(id)).toMatchObject({ state: 'REQUESTED', attempts: 1 });
+  });
+
+  it('PENDING at the job, FAILED by the webhook: MANUAL_REVIEW with its event, once', async () => {
+    const { id, amount_paise } = await cancelledPaidOrder();
+    const gateway = gatewayFor('fake');
+    const answer = (status: 'PENDING' | 'FAILED') => ({
+      refundId: id,
+      gatewayRefundId: 'rf_late',
+      status,
+      amountPaise: amount_paise,
+    });
+    vi.spyOn(gateway, 'getRefund').mockResolvedValue(answer('PENDING'));
+    await processRefund(id, 1, log);
+    const { data: refund } = await supabaseAdmin
+      .from('refunds')
+      .select('order_id, payment:payments!inner (gateway_order_id)')
+      .eq('id', id)
+      .single()
+      .throwOnError();
+    vi.spyOn(gateway, 'getRefund').mockResolvedValue(answer('FAILED'));
+    const event = {
+      kind: 'refund' as const,
+      eventId: `late-${id}`,
+      gatewayOrderId: refund.payment.gateway_order_id,
+      refundId: id,
+      status: 'FAILED' as const,
+    };
+    expect(await recordPaymentEvent('fake', event)).toBe(true);
+    const { data: kept } = await supabaseAdmin
+      .from('payment_events')
+      .select('id')
+      .eq('provider_event_id', event.eventId)
+      .single()
+      .throwOnError();
+    await handlePaymentEvent(kept.id, log);
+    expect(await row(id)).toMatchObject({ state: 'MANUAL_REVIEW' });
+    const { data: outcome } = await supabaseAdmin
+      .from('payment_events')
+      .select('outcome')
+      .eq('id', kept.id)
+      .single()
+      .throwOnError();
+    expect(outcome.outcome).toBe('REFUND_FAILED');
+    const { count } = await supabaseAdmin
+      .from('domain_events')
+      .select('id', { count: 'exact', head: true })
+      .eq('type', 'refund.manual_review')
+      .eq('aggregate_id', id);
+    expect(count).toBe(1);
   });
 
   it('a refund id that is not a row is ignored', async () => {

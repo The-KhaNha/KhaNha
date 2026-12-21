@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from 'react';
 import { leavePage } from '../../lib/leavePage';
 import { ApiError } from '../../services/api';
 import type { CheckoutSession } from '../../types/api';
@@ -55,18 +56,41 @@ function loadCashfreeSdk(): Promise<void> {
 /**
  * Sends the customer to pay: a redirect session is a plain navigation; a Cashfree session loads its SDK (only now, so
  * the cost is paid by the customers who use it) and lets it navigate to the provider's page. Rejects with an ApiError
- * when the SDK cannot be loaded, for the screen's own retry.
+ * when the SDK cannot be loaded or reports an error, for the screen's own retry. Nothing opens once `signal` is
+ * aborted: the page that asked was left while the SDK loaded.
  */
-export async function openPaymentSession(session: CheckoutSession): Promise<void> {
+export async function openPaymentSession(
+  session: CheckoutSession,
+  signal?: AbortSignal,
+): Promise<void> {
   if (session.mode === 'redirect') {
     leavePage(session.url);
     return;
   }
   await loadCashfreeSdk();
+  if (signal?.aborted) return;
   const cashfree = window.Cashfree;
   if (!cashfree) throw unavailable();
-  await cashfree({ mode: session.environment }).checkout({
+  // The SDK resolves, not rejects, with { error } when it cannot open the session.
+  const result = await cashfree({ mode: session.environment }).checkout({
     paymentSessionId: session.sessionId,
     redirectTarget: '_self',
   });
+  if (result && typeof result === 'object' && 'error' in result && result.error)
+    throw unavailable();
+}
+
+/**
+ * openPaymentSession bound to the calling page's lifetime: once the page unmounts (Back while the SDK loads), the
+ * launch it started opens nothing. The controller is made in the effect, so StrictMode's rehearsal cannot leave it
+ * aborted.
+ */
+export function usePaymentLauncher(): (session: CheckoutSession) => Promise<void> {
+  const live = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    live.current = controller;
+    return () => controller.abort();
+  }, []);
+  return useCallback((session) => openPaymentSession(session, live.current?.signal), []);
 }

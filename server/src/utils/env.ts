@@ -118,9 +118,15 @@ const envSchema = z
     /** Cashfree's Payment Gateway keys (P4 step 5): its test environment's App ID and Secret Key. Secrets: never logged. */
     CASHFREE_APP_ID: z.string().min(1).optional(),
     CASHFREE_SECRET_KEY: z.string().min(1).optional(),
-    /** Which Cashfree environment the keys belong to; only `sandbox` until G1. */
+    /**
+     * Which Cashfree environment the keys belong to: only `sandbox` until G1, in every APP_ENV, so live keys on staging
+     * or a laptop cannot reach Cashfree's live API. The adapter's completion for live keys adds `production`.
+     */
     CASHFREE_ENV: z
-      .enum(['sandbox', 'production'], 'CASHFREE_ENV must be sandbox or production.')
+      .enum(
+        ['sandbox'],
+        'CASHFREE_ENV must be sandbox until the adapter is completed for live keys (G1).',
+      )
       .default('sandbox'),
     /** Signs the fake provider's webhooks. Unset outside local: the fake signs nothing and accepts no webhook. */
     FAKE_GATEWAY_SECRET: z

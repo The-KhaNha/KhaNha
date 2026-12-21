@@ -159,6 +159,32 @@ describe('POST /api/checkout', () => {
     expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
   });
 
+  it("a replay after the default provider was switched answers through the payment's own provider", async () => {
+    await setStock(5);
+    const body = checkoutBody();
+    const first = await checkout(customer1, body);
+    const saved = {
+      provider: env.PAYMENT_PROVIDER,
+      appId: env.CASHFREE_APP_ID,
+      secret: env.CASHFREE_SECRET_KEY,
+    };
+    env.PAYMENT_PROVIDER = 'cashfree';
+    env.CASHFREE_APP_ID = 'switched-app-id';
+    env.CASHFREE_SECRET_KEY = 'switched-secret';
+    const other = vi.spyOn(gatewayFor('cashfree'), 'createOrder');
+    try {
+      const again = await checkout(customer1, body);
+      expect(again.status).toBe(201);
+      expect(again.body.payment.session).toEqual(first.body.payment.session);
+      expect(other).not.toHaveBeenCalled();
+      expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
+    } finally {
+      env.PAYMENT_PROVIDER = saved.provider;
+      env.CASHFREE_APP_ID = saved.appId;
+      env.CASHFREE_SECRET_KEY = saved.secret;
+    }
+  });
+
   it.each([
     ['the café changed its policy', { policyVersion: 1 }],
     // An admin changed the Standard policy's free minutes: new terms under the same version.

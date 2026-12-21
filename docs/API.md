@@ -521,23 +521,24 @@ the cancellation policy version the customer was shown and agreed to). `storeId`
   `create_checkout` holds the stock and keeps the policy as shown (the site's maximum fee applied).
 - The provider's order is made after that transaction, then attached to the checkout (`attach_payment`).
 - **Replay.** The same `idempotencyKey` with the same request answers the same order and a session for it again, 201,
-  while the order is still `PENDING_PAYMENT`. An order paid since answers `payment: null`. A checkout let go
+  while the order is still `PENDING_PAYMENT`, through the provider its payment was made with (never the default, which
+  may have been switched since). An order paid since answers `payment: null`. A checkout let go
   (`ABANDONED`) or whose hold ran out is 409 `CHECKOUT_EXPIRED`. The key with a different request is 409
   `IDEMPOTENCY_KEY_REUSED`.
 - **Provider failure.** 503 `PAYMENT_UNAVAILABLE`: the checkout is let go (stock back, `idempotencyKey` free), so a
   retry with the same key starts afresh. A checkout another request with the same key has already attached a payment
   to is kept, and stays payable through that request's session.
 
-| Status | Code                                                                                                                                                                                        |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 201    | `CheckoutDto`: `{ order: OrderDto, payment: { provider, session: { mode: 'redirect', url }, expiresAt } \| null }`; `expiresAt` is when the hold ends                                       |
-| 400    | every cart refusal: `VALIDATION_ERROR` (a missing key or `policyVersion` included), `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `STORE_CLOSED`, `MODIFIER_*`, `BAD_REQUEST` |
-| 401    | `UNAUTHORIZED`                                                                                                                                                                              |
-| 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                          |
-| 409    | `PAYMENTS_NOT_ENABLED`, `POLICY_CHANGED`, `CHECKOUT_EXPIRED` (`details: { orderId, orderNumber }`), `IDEMPOTENCY_KEY_REUSED`, `STORE_PAUSED`, `PRICE_CHANGED`                               |
-| 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                         |
-| 429    | `RATE_LIMITED`                                                                                                                                                                              |
-| 503    | `PAYMENT_UNAVAILABLE` (no `details`; the provider's error is logged)                                                                                                                        |
+| Status | Code                                                                                                                                                                                                                                                                                                                   |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 201    | `CheckoutDto`: `{ order: OrderDto, payment: { provider, session, expiresAt } \| null }`; `session` is `{ mode: 'redirect', url }` or, for a provider whose browser script opens the payment, `{ mode: 'sdk', provider, … }` ([PAYMENTS.md](PAYMENTS.md#cashfree-the-sandbox-spike)); `expiresAt` is when the hold ends |
+| 400    | every cart refusal: `VALIDATION_ERROR` (a missing key or `policyVersion` included), `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `STORE_CLOSED`, `MODIFIER_*`, `BAD_REQUEST`                                                                                                                            |
+| 401    | `UNAUTHORIZED`                                                                                                                                                                                                                                                                                                         |
+| 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                                                                                                                                                     |
+| 409    | `PAYMENTS_NOT_ENABLED`, `POLICY_CHANGED`, `CHECKOUT_EXPIRED` (`details: { orderId, orderNumber }`), `IDEMPOTENCY_KEY_REUSED`, `STORE_PAUSED`, `PRICE_CHANGED`                                                                                                                                                          |
+| 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                                                                                                                                                    |
+| 429    | `RATE_LIMITED`                                                                                                                                                                                                                                                                                                         |
+| 503    | `PAYMENT_UNAVAILABLE` (no `details`; the provider's error is logged)                                                                                                                                                                                                                                                   |
 
 ### POST /checkout/quote
 

@@ -226,6 +226,24 @@ describe('the Cashfree adapter', () => {
     expect(calls).toBe(1);
   });
 
+  it('reports a body that breaks off after the headers as retryable, not as a bad shape', async () => {
+    let calls = 0;
+    const broken = (async () => {
+      calls += 1;
+      const body = new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError('terminated'));
+        },
+      });
+      return new Response(body, { status: 200 });
+    }) as typeof fetch;
+    await expect(cashfreeGateway(config(broken)).createOrder(newOrder())).rejects.toMatchObject({
+      provider: 'cashfree',
+      retryable: true,
+    });
+    expect(calls).toBe(1);
+  });
+
   it('reports an unreachable Cashfree as a retryable IntegrationError', async () => {
     const offline = (async () => {
       throw new TypeError('fetch failed');
@@ -316,6 +334,20 @@ describe('Cashfree in the environment', () => {
         CASHFREE_SECRET_KEY: 'b',
       }).ok,
     ).toBe(true);
+  });
+
+  it("refuses Cashfree's live environment in every APP_ENV until G1", () => {
+    for (const APP_ENV of ['local', 'staging'])
+      expect(
+        parseEnv({
+          ...base,
+          APP_ENV,
+          PAYMENT_PROVIDER: 'cashfree',
+          CASHFREE_APP_ID: 'a',
+          CASHFREE_SECRET_KEY: 'b',
+          CASHFREE_ENV: 'production',
+        }).ok,
+      ).toBe(false);
   });
 
   it('is refused in production: the spike runs on staging and nowhere money is real', () => {

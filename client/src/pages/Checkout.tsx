@@ -37,7 +37,7 @@ import {
 import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
 import { attemptCart, useCheckoutKeyStore } from '../features/checkout/checkoutKeyStore';
 import { useConfig } from '../features/config/useConfig';
-import { openPaymentSession } from '../features/checkout/paymentSession';
+import { usePaymentLauncher } from '../features/checkout/paymentSession';
 import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
 import { useMenu } from '../features/menu/useMenu';
 import { ApiError } from '../services/api';
@@ -84,6 +84,7 @@ export function CheckoutPage() {
   const provider = useConfig().payment?.provider ?? null;
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const navigate = useNavigate();
+  const openPaymentSession = usePaymentLauncher();
   // Refreshes each line's stock limit from the live menu on arrival. Prices are left alone, except on the load a
   // PRICE_CHANGED refusal asks for: then the cart takes the new price, so the next Pay shows what it will charge.
   // Until that load lands, Pay stays off: the price on screen is the one the server just refused.

@@ -77,4 +77,24 @@ describe('openPaymentSession', () => {
     await assertion;
     expect(scripts()).toHaveLength(0);
   });
+
+  it('rejects when the SDK answers the checkout with an error', async () => {
+    const pending = openPaymentSession(SDK);
+    window.Cashfree = () => ({
+      checkout: vi.fn().mockResolvedValue({ error: { message: 'session expired' } }),
+    });
+    lastScript().onload?.(new Event('load'));
+    await expect(pending).rejects.toMatchObject({ code: 'PAYMENT_SDK_UNAVAILABLE' });
+  });
+
+  it('opens nothing when the page that asked was left while the SDK loaded', async () => {
+    const controller = new AbortController();
+    const checkout = vi.fn().mockResolvedValue(undefined);
+    const pending = openPaymentSession(SDK, controller.signal);
+    controller.abort();
+    window.Cashfree = () => ({ checkout });
+    lastScript().onload?.(new Event('load'));
+    await expect(pending).resolves.toBeUndefined();
+    expect(checkout).not.toHaveBeenCalled();
+  });
 });
