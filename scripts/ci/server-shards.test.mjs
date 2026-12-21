@@ -25,10 +25,8 @@ test('server-tests shards are 1..N and each runs its own slice of N', () => {
 
 test('a gap in the shard list, or a hard-coded total, is caught', () => {
   const good = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  assert.match(
-    shardProblems(good.replace('shard: [1, 2, 3, 4]', 'shard: [1, 2, 4]')).join(),
-    /1\.\.N/,
-  );
+  // Whatever the shard count, a list missing shard 2 has a gap.
+  assert.match(shardProblems(good.replace(/shard: \[[^\]]*\]/, 'shard: [1, 3]')).join(), /1\.\.N/);
   assert.match(
     shardProblems(
       good.replace('${{ matrix.shard }}/${{ strategy.job-total }}\n', '${{ matrix.shard }}/3\n'),
@@ -37,7 +35,8 @@ test('a gap in the shard list, or a hard-coded total, is caught', () => {
   );
 });
 
-// Each shard keeps outgoing connections above Supabase's ports (an image pull once held 54322 on a fresh runner):
+// Every `*port` key (port, shadow_port, inspector_port; commented ones are not read). Each shard keeps outgoing
+// connections above Supabase's ports (an image pull once held 54322 on a fresh runner):
 // a port moved into the reserved-for-outgoing range would bring the clash back.
 test("every Supabase port is below the shards' outgoing range", () => {
   const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
@@ -47,7 +46,7 @@ test("every Supabase port is below the shards' outgoing range", () => {
     new URL('../../server/supabase/config.toml', import.meta.url),
     'utf8',
   );
-  const ports = [...config.matchAll(/^\s*(?:port|shadow_port) = (\d+)/gm)].map((m) => Number(m[1]));
+  const ports = [...config.matchAll(/^\s*\w*port = (\d+)/gm)].map((m) => Number(m[1]));
   assert.ok(ports.length > 3, 'no ports found in supabase/config.toml');
   assert.ok(Math.max(...ports) < Number(range[1]), `a Supabase port is at or above ${range[1]}`);
 });

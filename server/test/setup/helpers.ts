@@ -11,6 +11,7 @@ import { env } from '../../src/utils/env';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { resolveTestTarget } from './target';
 import { api } from './api';
+import { sqlStatement } from './sqlStatement';
 
 export interface TestUser {
   id: string;
@@ -197,11 +198,8 @@ function psql(sql: string): string {
  * gives none. One statement only: several would hide all but one result. Local only.
  */
 export function localSql<Row>(sql: string): Row[] {
-  const body = sql.trim().replace(/;\s*$/, '');
-  // A `;` in a `--` comment is not a second statement.
-  if (body.replace(/--.*$/gm, '').includes(';'))
-    throw new Error('localSql runs one statement; use localExec for several.');
-  if (!/^(select|with|values|table)\b/i.test(body) && !/\breturning\b/i.test(body)) {
+  const { body, returnsRows } = sqlStatement(sql);
+  if (!returnsRows) {
     psql(body);
     return [];
   }
