@@ -87,6 +87,23 @@ describe('VerifyEmailSheet', () => {
     });
   });
 
+  it('keeps the sheet open when the profile cannot be read, and Retry reads it without a new code', async () => {
+    useAuthStore.setState({ user: user(false) });
+    verifyEmailCode.mockResolvedValueOnce({ user: user(true) });
+    fetchMe.mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'Offline.'));
+    open();
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("couldn't refresh your profile");
+    expect(onVerified).not.toHaveBeenCalled();
+
+    fetchMe.mockResolvedValueOnce({ user: user(true) });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onVerified).toHaveBeenCalled());
+    expect(verifyEmailCode).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().user?.emailVerified).toBe(true);
+  });
+
   it('waits out the countdown before another code can be sent', async () => {
     vi.useFakeTimers();
     open();

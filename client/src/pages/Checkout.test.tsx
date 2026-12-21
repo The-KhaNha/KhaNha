@@ -1046,6 +1046,7 @@ describe('CheckoutPage when ordering needs a verified email', () => {
       }),
     );
     verifyEmailCode.mockResolvedValue({ user: account(true) });
+    fetchMe.mockResolvedValue({ user: account(true) });
     sessionUserId.current = 'someone-else';
     await renderReady();
     fireEvent.click(screen.getByRole('button', { name: /Place order/ }));

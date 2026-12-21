@@ -80,6 +80,28 @@ export function VerifyEmailSheet({
     return () => window.clearTimeout(tick);
   }, [secondsLeft]);
 
+  // The code is spent once it verified: a failed profile read is retried on its own, never with a new code.
+  const verifiedEpoch = useRef<number | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+
+  /** Read again rather than store the answer: a phone saved meanwhile must not be overwritten. */
+  async function readProfileThenFinish() {
+    const ok = await refreshProfile(verifiedEpoch.current ?? currentSessionEpoch());
+    if (!mounted.current) return;
+    if (ok) {
+      onVerified();
+      return;
+    }
+    setRefreshFailed(true);
+    setBusy(false);
+  }
+
+  async function retryRefresh() {
+    if (busy) return;
+    setBusy(true);
+    await readProfileThenFinish();
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -91,9 +113,8 @@ export function VerifyEmailSheet({
     const epoch = currentSessionEpoch();
     try {
       await verifyEmailCode(email, code.trim());
-      // Read again rather than store the answer: a phone saved meanwhile must not be overwritten.
-      await refreshProfile(epoch);
-      if (mounted.current) onVerified();
+      verifiedEpoch.current = epoch;
+      await readProfileThenFinish();
     } catch (err) {
       if (!mounted.current) return;
       if (err instanceof ApiError && err.code === 'CODE_INVALID') setError(err.message);
@@ -118,55 +139,81 @@ export function VerifyEmailSheet({
           ? `We sent a 6-digit code to ${email}. It can take a minute to arrive.`
           : `We'll send a 6-digit code to ${email}.`}
       </p>
-      <form onSubmit={handleSubmit} noValidate className="mt-4">
-        <Input
-          data-autofocus
-          label="Code"
-          name="code"
-          autoComplete="one-time-code"
-          inputMode="numeric"
-          placeholder="123456"
-          value={code}
-          onChange={(e) => {
-            setCode(e.target.value);
-            if (error) setError(validateCode(e.target.value));
-          }}
-          error={error}
-          disabled={busy}
-        />
-        {failure && (
+      {refreshFailed ? (
+        <div className="mt-4">
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2.5 rounded-2xl bg-brand-50 px-4 py-3 text-sm font-medium text-brand-700"
+            className="flex items-start gap-2.5 rounded-2xl bg-brand-50 px-4 py-3 text-sm font-medium text-brand-700"
           >
             <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            <span className="wrap-anywhere">{failure}</span>
+            <span>Your email is verified, but we couldn't refresh your profile.</span>
           </div>
-        )}
-        <div className="mt-5 space-y-2 pb-2">
-          <Button type="submit" size="lg" fullWidth loading={busy}>
-            Verify
-          </Button>
-          <Button
-            variant="ghost"
-            fullWidth
-            loading={sending}
-            disabled={busy || secondsLeft > 0}
-            onClick={() => void send()}
-          >
-            {secondsLeft > 0 ? `Send a new code in ${secondsLeft}s` : 'Send a new code'}
-          </Button>
-          <Button
-            size="lg"
-            fullWidth
-            variant="secondary"
-            aria-disabled={busy || undefined}
-            onClick={busy ? undefined : onClose}
-          >
-            Verify later
-          </Button>
+          <div className="mt-5 space-y-2 pb-2">
+            <Button size="lg" fullWidth loading={busy} onClick={() => void retryRefresh()}>
+              Retry
+            </Button>
+            <Button
+              size="lg"
+              fullWidth
+              variant="secondary"
+              aria-disabled={busy || undefined}
+              onClick={busy ? undefined : onClose}
+            >
+              Close
+            </Button>
+          </div>
         </div>
-      </form>
+      ) : (
+        <form onSubmit={handleSubmit} noValidate className="mt-4">
+          <Input
+            data-autofocus
+            label="Code"
+            name="code"
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            placeholder="123456"
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              if (error) setError(validateCode(e.target.value));
+            }}
+            error={error}
+            disabled={busy}
+          />
+          {failure && (
+            <div
+              role="alert"
+              className="mt-4 flex items-start gap-2.5 rounded-2xl bg-brand-50 px-4 py-3 text-sm font-medium text-brand-700"
+            >
+              <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <span className="wrap-anywhere">{failure}</span>
+            </div>
+          )}
+          <div className="mt-5 space-y-2 pb-2">
+            <Button type="submit" size="lg" fullWidth loading={busy}>
+              Verify
+            </Button>
+            <Button
+              variant="ghost"
+              fullWidth
+              loading={sending}
+              disabled={busy || secondsLeft > 0}
+              onClick={() => void send()}
+            >
+              {secondsLeft > 0 ? `Send a new code in ${secondsLeft}s` : 'Send a new code'}
+            </Button>
+            <Button
+              size="lg"
+              fullWidth
+              variant="secondary"
+              aria-disabled={busy || undefined}
+              onClick={busy ? undefined : onClose}
+            >
+              Verify later
+            </Button>
+          </div>
+        </form>
+      )}
     </Sheet>
   );
 }
