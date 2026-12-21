@@ -465,7 +465,10 @@ describe('the webhook', () => {
   it('refuses an unsigned and a wrongly signed call, and stores nothing', async () => {
     const from = `91${randomInt(1e9, 9e9)}`;
     const raw = payload(numberId.a, from, 'hello');
-    expect((await post(raw)).status).toBe(401);
+    const unsigned = await post(raw);
+    expect(unsigned.status).toBe(401);
+    // Refused before its body is read: the connection goes with the unread bytes.
+    expect(unsigned.headers.connection).toBe('close');
     expect((await post(raw, `sha256=${'0'.repeat(64)}`)).status).toBe(401);
     // Signed over other bytes: the body was changed on the way.
     expect((await post(raw.replace('hello', 'hellO'), sign(raw))).status).toBe(401);

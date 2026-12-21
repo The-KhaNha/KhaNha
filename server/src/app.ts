@@ -8,7 +8,7 @@ import pino from 'pino';
 import { pinoHttp } from 'pino-http';
 import { readClientVersion } from './middleware/clientVersion';
 import { errorHandler, loggedAtDebug, notFoundHandler } from './middleware/errorHandler';
-import { floodLimiter } from './middleware/rateLimit';
+import { floodLimiter, whatsappWebhookLimiter } from './middleware/rateLimit';
 import { securityHeaders } from './middleware/securityHeaders';
 import { MEDIA_UPLOAD } from './schemas/limits';
 import { payloadTooLarge } from './utils/errors';
@@ -154,10 +154,10 @@ export function createApp(): Express {
   app.use(cors({ origin: env.CLIENT_ORIGIN }));
   // After the access log (a refused request still gets its line) and before the body is parsed (a flood is refused
   // before it costs anything). The probes in routes/index.ts count too: they are only cheaper, not exempt. Meta's
-  // webhook is the one exception: its deliveries come from a small pool of addresses, a 429 makes Meta back off for
-  // hours, and the signature check and the per-sender limit (whatsappInboundLimiter) already bound it.
+  // webhook has its own, far higher, per-address ceiling: its deliveries come from a small pool of addresses and a 429
+  // makes Meta back off for hours (whatsappWebhookLimiter).
   app.use('/api', (req, res, next) =>
-    isWhatsAppWebhook(req) ? next() : floodLimiter(req, res, next),
+    isWhatsAppWebhook(req) ? whatsappWebhookLimiter(req, res, next) : floodLimiter(req, res, next),
   );
   // body-parser reads an oversized body to its end, however long, before answering 413. Refusing on the declared
   // length reads at most the drain bounds instead, then answers and closes the connection.

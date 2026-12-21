@@ -81,6 +81,18 @@ export const floodLimiter = createRateLimiter({
   keyBy: 'user',
 });
 
+/**
+ * Meta's WhatsApp webhook, per address (RATE_LIMIT_WHATSAPP_WEBHOOK_MAX): in place of the flood guard, with a ceiling
+ * far above what Meta's small pool of addresses sends (a 429 makes Meta back off for hours), so one address still
+ * cannot push unlimited unsigned bodies at it.
+ */
+export const whatsappWebhookLimiter = createRateLimiter({
+  name: 'whatsapp-webhook',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_WHATSAPP_WEBHOOK_MAX,
+  keyBy: 'ip',
+});
+
 /** Writes by a signed-in account: placing orders, moving them, saving settings (RATE_LIMIT_WRITE_MAX). */
 export const writeLimiter = createRateLimiter({
   name: 'write',

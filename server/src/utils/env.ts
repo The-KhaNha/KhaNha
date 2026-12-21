@@ -134,6 +134,8 @@ const envSchema = z
       .optional(),
     /** Inbound WhatsApp messages handled per sender per window (P7-B.3a); the rest are dropped. */
     RATE_LIMIT_WHATSAPP_INBOUND_MAX: z.coerce.number().int().min(0).default(30),
+    // Per address on Meta's webhook, kept apart from RATE_LIMIT_IP_MAX: Meta delivers from a small pool of addresses.
+    RATE_LIMIT_WHATSAPP_WEBHOOK_MAX: z.coerce.number().int().min(0).default(6000),
     /**
      * The origins CORS allows, comma-separated (P8 PR 05b): production's three hosts each keep their own sign-in, so
      * each is its own origin. One URL is a list of one.
