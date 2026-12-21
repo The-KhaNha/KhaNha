@@ -17,6 +17,7 @@ import {
 } from '../features/admin/settingsRules';
 import { EscalatedComplaints } from '../features/admin/EscalatedComplaints';
 import { FeatureSwitches } from '../features/admin/FeatureSwitches';
+import { PlatformNotices } from '../features/admin/PlatformNotices';
 import { Restaurants } from '../features/admin/Restaurants';
 import { SecondFactor } from '../features/admin/SecondFactor';
 import { StagingTeam } from '../features/admin/StagingTeam';
@@ -57,6 +58,7 @@ export function AdminPage() {
       />
       <Restaurants key={verifiedAt} reloadSignal={ownersChangedAt} />
       <FeatureSwitches key={`flags-${verifiedAt}`} />
+      <PlatformNotices key={`notices-${verifiedAt}`} />
       <div>
         <h2 className="text-xl font-extrabold">Site settings</h2>
         <p className="mt-1 text-sm text-muted">
