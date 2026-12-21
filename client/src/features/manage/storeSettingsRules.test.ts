@@ -25,6 +25,7 @@ const saved: StoreSettings = {
   acceptanceTimeoutSeconds: 300,
   slaBufferMinutes: 10,
   staffCanEditStock: false,
+  bannerAutoOff: [],
 };
 
 describe('STORE_SETTING_FIELDS', () => {

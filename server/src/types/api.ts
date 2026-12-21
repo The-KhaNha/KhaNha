@@ -186,6 +186,56 @@ export interface MenuResponse {
   categories: MenuCategoryDto[];
   /** Every modifier group the menu's items offer, once (items name them by id); empty while `modifiers` is off. */
   modifierGroups: Record<string, ModifierGroupDto>;
+  /** The store banner's slides, built and in display order (P7-B.4); absent while the `announcements` flag is off. */
+  banner?: BannerSlideDto[];
+}
+
+/** GET /api/stores: the active stores, and the platform's notices (absent while the `announcements` flag is off). */
+export interface StoreListResponseDto {
+  stores: StoreSummaryDto[];
+  banner?: BannerSlideDto[];
+}
+
+/** A posted slide's kind (announcements.kind), then the automatic ones (domain/banner.ts). */
+export type BannerSlideKind =
+  | 'SPECIAL'
+  | 'HOLIDAY'
+  | 'ANNOUNCEMENT'
+  | 'PROMOTION'
+  | 'CLOSING_SOON'
+  | 'OPEN_LATE'
+  | 'PREORDER'
+  | 'NEW'
+  | 'TRENDING';
+
+/** One banner slide (P7-B.4). The client applies no rule of its own: it shows what is here, in this order. */
+export interface BannerSlideDto {
+  /** A posted slide's id (what a dismissal remembers); `auto:<KIND>` or `run:<id>` for an automatic one. */
+  id: string;
+  kind: BannerSlideKind;
+  title: string;
+  body: string | null;
+  /** A posted slide's photo (the widest variant); null: a text slide. */
+  imageUrl: string | null;
+  /** The slide's action opens this item of the menu; null: none. */
+  menuItemId: string | null;
+  /** A PREORDER slide's run: its action starts that pre-order. */
+  orderWindowRunId: string | null;
+}
+
+/** A posted slide as its editor reads it (GET …/announcements); only those not yet ended. */
+export interface AnnouncementDto {
+  id: string;
+  kind: 'SPECIAL' | 'HOLIDAY' | 'ANNOUNCEMENT' | 'PROMOTION';
+  title: string;
+  body: string | null;
+  imageUrl: string | null;
+  menuItemId: string | null;
+  position: number;
+  startsAt: string;
+  /** null: until it is taken down. */
+  endsAt: string | null;
+  createdAt: string;
 }
 
 /** A choice on an item (P3.2): "Size" (choose 1), "Add-ons" (up to 3). */
@@ -236,6 +286,8 @@ export interface StoreSettingsDto {
   etaMaxMinutes: number;
   /** Orders placed within this many minutes are lined up alike dishes together (P7-B.8); 0 = oldest first. */
   prepGroupMinutes: number;
+  /** The banner's automatic slides this café switched off (P7-B.4). */
+  bannerAutoOff: ('CLOSING_SOON' | 'OPEN_LATE' | 'PREORDER' | 'NEW' | 'TRENDING')[];
   /** Which paid orders wait for the store to accept them (P5.5, with the acceptance_flow flag): never, those holding a
    * stock-tracked item, or all. */
   acceptanceMode: 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
@@ -332,6 +384,14 @@ export interface SiteSettingsDto {
   complaintReviewLimit: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** The banner (P7-B.4): posted slides not yet ended per store (1–10), and slides on one banner (1–8). */
+  maxActiveAnnouncements: number;
+  maxBannerSlides: number;
+  /** How long an item is "New on the menu", in days (1–30). */
+  newItemDays: number;
+  /** Trending: orders of the last this many minutes (30–720), in at least this many of them (2–100). */
+  trendingWindowMinutes: number;
+  trendingMinOrders: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */

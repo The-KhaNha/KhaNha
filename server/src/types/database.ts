@@ -23,6 +23,77 @@ export type Database = {
   };
   public: {
     Tables: {
+      announcements: {
+        Row: {
+          body: string | null;
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          ends_at: string | null;
+          id: string;
+          image_url: string | null;
+          kind: string;
+          menu_item_id: string | null;
+          position: number;
+          starts_at: string;
+          store_id: string | null;
+          title: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          image_url?: string | null;
+          kind: string;
+          menu_item_id?: string | null;
+          position?: number;
+          starts_at?: string;
+          store_id?: string | null;
+          title: string;
+        };
+        Update: {
+          body?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          image_url?: string | null;
+          kind?: string;
+          menu_item_id?: string | null;
+          position?: number;
+          starts_at?: string;
+          store_id?: string | null;
+          title?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'announcements_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'announcements_menu_item_id_fkey';
+            columns: ['menu_item_id'];
+            isOneToOne: false;
+            referencedRelation: 'menu_items';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'announcements_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       audit_log: {
         Row: {
           action: string;
@@ -742,6 +813,7 @@ export type Database = {
         Row: {
           archived_at: string | null;
           category: string;
+          created_at: string | null;
           description: string;
           diet: Database['public']['Enums']['diet_marker'] | null;
           id: string;
@@ -761,6 +833,7 @@ export type Database = {
         Insert: {
           archived_at?: string | null;
           category?: string;
+          created_at?: string | null;
           description: string;
           diet?: Database['public']['Enums']['diet_marker'] | null;
           id?: string;
@@ -779,6 +852,7 @@ export type Database = {
         Update: {
           archived_at?: string | null;
           category?: string;
+          created_at?: string | null;
           description?: string;
           diet?: Database['public']['Enums']['diet_marker'] | null;
           id?: string;
@@ -1647,9 +1721,12 @@ export type Database = {
           grievance_officer_phone: string;
           hold_ttl_seconds: number;
           id: boolean;
+          max_active_announcements: number;
+          max_banner_slides: number;
           max_cancellation_fee_percent: number;
           max_lines_per_order: number;
           min_client_version: string;
+          new_item_days: number;
           order_poll_ms: number;
           order_window_horizon_weeks: number;
           orders_poll_ms: number;
@@ -1658,6 +1735,8 @@ export type Database = {
           staff_board_poll_ms: number;
           standard_cancel_minutes: number;
           support_email: string;
+          trending_min_orders: number;
+          trending_window_minutes: number;
           updated_at: string;
           updated_by: string | null;
         };
@@ -1674,9 +1753,12 @@ export type Database = {
           grievance_officer_phone?: string;
           hold_ttl_seconds?: number;
           id?: boolean;
+          max_active_announcements?: number;
+          max_banner_slides?: number;
           max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
           min_client_version?: string;
+          new_item_days?: number;
           order_poll_ms?: number;
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
@@ -1685,6 +1767,8 @@ export type Database = {
           staff_board_poll_ms?: number;
           standard_cancel_minutes?: number;
           support_email?: string;
+          trending_min_orders?: number;
+          trending_window_minutes?: number;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -1700,9 +1784,12 @@ export type Database = {
           grievance_officer_phone?: string;
           hold_ttl_seconds?: number;
           id?: boolean;
+          max_active_announcements?: number;
+          max_banner_slides?: number;
           max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
           min_client_version?: string;
+          new_item_days?: number;
           order_poll_ms?: number;
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
@@ -1711,6 +1798,8 @@ export type Database = {
           staff_board_poll_ms?: number;
           standard_cancel_minutes?: number;
           support_email?: string;
+          trending_min_orders?: number;
+          trending_window_minutes?: number;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -2010,6 +2099,7 @@ export type Database = {
           accepting_orders: boolean;
           address_line: string | null;
           area: string | null;
+          banner_auto_off: string[];
           brand_id: string;
           commission_bps: number | null;
           contact_phone: string | null;
@@ -2052,6 +2142,7 @@ export type Database = {
           accepting_orders?: boolean;
           address_line?: string | null;
           area?: string | null;
+          banner_auto_off?: string[];
           brand_id: string;
           commission_bps?: number | null;
           contact_phone?: string | null;
@@ -2093,6 +2184,7 @@ export type Database = {
           accepting_orders?: boolean;
           address_line?: string | null;
           area?: string | null;
+          banner_auto_off?: string[];
           brand_id?: string;
           commission_bps?: number | null;
           contact_phone?: string | null;
@@ -2783,6 +2875,13 @@ export type Database = {
       touch_session: {
         Args: { p_idle: string; p_now?: string; p_session_id: string; p_user_id: string };
         Returns: boolean;
+      };
+      trending_items: {
+        Args: { p_limit: number; p_min_orders: number; p_since: string; p_store_id: string };
+        Returns: {
+          menu_item_id: string;
+          orders: number;
+        }[];
       };
       update_order_status: {
         Args: {

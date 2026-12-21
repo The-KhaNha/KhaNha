@@ -6,7 +6,7 @@ import { ETA_KEYS, validateEtaSetting, type EtaSettingKey } from './etaRules';
 /** The numeric settings this form edits; the staff-stock switch lives with the stock screen (P3 PR 06). */
 export type StoreSettingKey = Exclude<
   keyof StoreSettings,
-  'staffCanEditStock' | AcceptanceKey | EtaSettingKey
+  'staffCanEditStock' | 'bannerAutoOff' | AcceptanceKey | EtaSettingKey
 >;
 
 /**

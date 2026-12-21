@@ -22,6 +22,8 @@ import {
   toStoreDto,
   type StoreWithBrand,
 } from '../utils/serializers';
+import { bannerMaxAge, type BannerSource } from '../domain/banner';
+import { loadBannerSource, storeBanner } from './banner.service';
 import { isEnabled } from './flags.service';
 import { loadItemModifiers } from './modifier.service';
 import { storeEta } from './eta.service';
@@ -36,12 +38,30 @@ import { getOpenFields } from './schedule.service';
  */
 export const MENU_ITEMS_MAX = 500;
 
-/** The menu of one ACTIVE store (the caller resolved it through getActiveStore), cached under `menu:<storeId>`. */
+/** What `menu:<storeId>` holds: the menu, and what its banner is built from (domain/banner.ts). */
+interface CachedMenu {
+  menu: MenuResponse;
+  banner: BannerSource;
+}
+
+/**
+ * The menu of one ACTIVE store (the caller resolved it through getActiveStore), cached under `menu:<storeId>`; for a
+ * shorter time while its banner could show a trending slide, which changes with no write to drop the entry.
+ */
 export async function getStoreMenu(store: StoreWithBrand): Promise<MenuResponse> {
-  const menu = await cached(`menu:${store.id}`, PUBLIC_READ_TTL_MS, () => loadMenu(store));
-  // The flag is evaluated per read, after the cache, so turning it on or off needs no menu invalidation.
-  const offered = await isEnabled('modifiers', { storeId: store.id });
-  return withOpenFields(offered ? menu : withoutModifiers(menu), store);
+  const { menu, banner: source } = await cached(
+    `menu:${store.id}`,
+    (value: CachedMenu) => bannerMaxAge(value.banner, PUBLIC_READ_TTL_MS),
+    () => loadMenu(store),
+  );
+  // The flags are evaluated per read, after the cache, so turning one on or off needs no menu invalidation. The
+  // banner is built per read too: a slide starts and ends on time however old the entry is.
+  const [offered, banner] = await Promise.all([
+    isEnabled('modifiers', { storeId: store.id }),
+    storeBanner(store, source),
+  ]);
+  const shown = await withOpenFields(offered ? menu : withoutModifiers(menu), store);
+  return banner === undefined ? shown : { ...shown, banner };
 }
 
 /** The menu as it is while the store's `modifiers` flag is off: no groups, and no item naming any. */
@@ -65,12 +85,12 @@ async function withOpenFields(menu: MenuResponse, store: StoreWithBrand): Promis
   return { ...menu, store: { ...menu.store, ...open, ...etaFields(eta) } };
 }
 
-/** Drops the store's cached menu: stock changed through this API (an order placed or cancelled). */
+/** Drops the store's cached menu and its banner: stock, an item, an announcement or a pre-order changed through this API. */
 export function invalidateMenus(storeId: string): void {
   invalidate(`menu:${storeId}`);
 }
 
-async function loadMenu(store: StoreWithBrand): Promise<MenuResponse> {
+async function loadMenu(store: StoreWithBrand): Promise<CachedMenu> {
   // id breaks sort_order ties (an import leaves every row at the default 0), so the cut is the same on every load.
   const { data: rows, count } = await supabaseAdmin
     .from('menu_items')
@@ -95,7 +115,8 @@ async function loadMenu(store: StoreWithBrand): Promise<MenuResponse> {
     modifierGroupIds: modifiers.groupIds.get(row.id) ?? [],
   }));
 
-  return {
+  const banner = await loadBannerSource(store, rows);
+  const menu: MenuResponse = {
     // The cart rules the client applies: the store's own cap and "only N left" threshold, off the store row (its
     // cache keys are dropped by updateStoreSettings with the menu's).
     rules: {
@@ -112,6 +133,7 @@ async function loadMenu(store: StoreWithBrand): Promise<MenuResponse> {
       [...modifiers.groups].map(([id, group]) => [id, toModifierGroupDto(group)]),
     ),
   };
+  return { menu, banner };
 }
 
 /** Items arrive sorted by sortOrder, so a category is positioned by its first (lowest) item. */
@@ -123,6 +145,19 @@ function groupByCategory(items: MenuItemDto[]): MenuCategoryDto[] {
     else groups.set(item.category, [item]);
   }
   return [...groups].map(([name, categoryItems]) => ({ name, items: categoryItems }));
+}
+
+/** Whether `itemId` is one of the store's live (not archived) items. Uncached, as a write checks. */
+export async function isLiveItem(storeId: string, itemId: string): Promise<boolean> {
+  const { data } = await supabaseAdmin
+    .from('menu_items')
+    .select('id')
+    .eq('id', itemId)
+    .eq('store_id', storeId)
+    .is('archived_at', null)
+    .maybeSingle()
+    .throwOnError();
+  return data !== null;
 }
 
 /** Every item of the store for the editor, archived ones included. Never cached: the editor must see its own write. */

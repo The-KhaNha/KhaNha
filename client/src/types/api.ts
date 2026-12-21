@@ -221,6 +221,56 @@ export interface MenuResponse {
   categories: MenuCategory[];
   /** Every modifier group the items offer, once. Optional: a menu persisted before the field existed. */
   modifierGroups?: Record<string, ModifierGroup>;
+  /** The store banner's slides, in display order (P7-B.4); absent while the server's `announcements` flag is off. */
+  banner?: BannerSlide[];
+}
+
+/** GET /api/stores: the active stores, and the platform's notices (absent while the flag is off). */
+export interface StoreListResponse {
+  stores: StoreSummary[];
+  banner?: BannerSlide[];
+}
+
+/** A posted slide's kind, then the automatic ones the server works out. */
+export type BannerSlideKind =
+  | 'SPECIAL'
+  | 'HOLIDAY'
+  | 'ANNOUNCEMENT'
+  | 'PROMOTION'
+  | 'CLOSING_SOON'
+  | 'OPEN_LATE'
+  | 'PREORDER'
+  | 'NEW'
+  | 'TRENDING';
+
+/** One banner slide, built by the server: the client shows it as it comes, in this order. */
+export interface BannerSlide {
+  /** A posted slide's id (what a dismissal remembers); `auto:<KIND>` or `run:<id>` for an automatic one. */
+  id: string;
+  kind: BannerSlideKind;
+  title: string;
+  body: string | null;
+  /** A posted slide's photo; null: a text slide. */
+  imageUrl: string | null;
+  /** Its action opens this item of the menu; null: none. */
+  menuItemId: string | null;
+  /** A PREORDER slide's run. */
+  orderWindowRunId: string | null;
+}
+
+/** A posted slide in its editor (GET …/announcements): the ones not yet ended. */
+export interface Announcement {
+  id: string;
+  kind: 'SPECIAL' | 'HOLIDAY' | 'ANNOUNCEMENT' | 'PROMOTION';
+  title: string;
+  body: string | null;
+  imageUrl: string | null;
+  menuItemId: string | null;
+  position: number;
+  startsAt: string;
+  /** null: until it is taken down. */
+  endsAt: string | null;
+  createdAt: string;
 }
 
 /** A choice on an item (server ModifierGroupDto): "Size" (choose 1), "Add-ons" (up to 3). */
@@ -504,6 +554,8 @@ export interface StoreSettings {
   prepGroupMinutes: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
+  /** The banner's automatic slides this café switched off (P7-B.4). */
+  bannerAutoOff: ('CLOSING_SOON' | 'OPEN_LATE' | 'PREORDER' | 'NEW' | 'TRENDING')[];
   /** When the store is asked to accept a paid order (P5.5; flag `acceptance_flow`): never, only with a stock-tracked item, or always. */
   acceptanceMode: AcceptanceMode;
   /** Seconds the store has to answer before the order is rejected and refunded: 60 to 900. */
@@ -562,6 +614,13 @@ export interface SiteSettings {
   complaintReviewLimit: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** The banner (P7-B.4): posted slides per store (1–10), slides on one banner (1–8), "new" for this many days (1–30), and
+   * trending over this many minutes (30–720) from this many orders (2–100). */
+  maxActiveAnnouncements: number;
+  maxBannerSlides: number;
+  newItemDays: number;
+  trendingWindowMinutes: number;
+  trendingMinOrders: number;
   /** The oldest client version the API serves; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
