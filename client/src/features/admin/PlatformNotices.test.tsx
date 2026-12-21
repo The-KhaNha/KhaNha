@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CACHE_PREFIX } from '../../lib/useResource';
 import type { Announcement } from '../../types/api';
 
 const svc = vi.hoisted(() => ({
@@ -40,7 +41,7 @@ describe('PlatformNotices', () => {
   });
 
   it('posts a notice with no photo and no item, and drops the saved store list', async () => {
-    localStorage.setItem('fp_cache:v9:stores', '{}');
+    localStorage.setItem(`${CACHE_PREFIX}stores`, '{}');
     render(<PlatformNotices />);
     fireEvent.click(await screen.findByRole('button', { name: 'New notice' }));
     expect(screen.queryByText('Opens the item')).not.toBeInTheDocument();
@@ -53,7 +54,7 @@ describe('PlatformNotices', () => {
     expect(input).toMatchObject({ title: 'Holiday on Monday' });
     expect(input).not.toHaveProperty('menuItemId');
     expect(input).not.toHaveProperty('imageUploadId');
-    await waitFor(() => expect(localStorage.getItem('fp_cache:v9:stores')).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(`${CACHE_PREFIX}stores`)).toBeNull());
     expect(await screen.findByRole('button', { name: 'New notice' })).toBeInTheDocument();
   });
 
