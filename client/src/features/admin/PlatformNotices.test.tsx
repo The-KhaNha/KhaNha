@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CACHE_PREFIX } from '../../lib/useResource';
 import type { Announcement } from '../../types/api';
@@ -75,9 +75,10 @@ describe('PlatformNotices', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     // The stale row is still listed while the reload runs: reopen it, then the reload drops it.
     fireEvent.click(await screen.findByText('Exams week: cafés close at 6'));
-    finishReload([]);
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: /^(Post|Save)$/ }));
+    await act(async () => finishReload([]));
+    // Still an edit of that notice: its labels, and its update (which the server answers 404).
+    expect(screen.getByRole('heading', { name: 'Change slide' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(svc.updateAnnouncement).toHaveBeenCalled());
     expect(svc.updateAnnouncement.mock.calls[0]![1]).toBe('n1');
     expect(svc.createAnnouncement).not.toHaveBeenCalled();

@@ -13,6 +13,7 @@ import {
   fetchAnnouncements,
   updateAnnouncement,
 } from '../../services/announcements';
+import type { Announcement } from '../../types/api';
 import { BannerSlideForm } from '../manage/BannerSlideForm';
 
 /** `/admin`: the platform's notices, the banner over the store list (no photo, no item). */
@@ -20,7 +21,8 @@ export function PlatformNotices() {
   const { data, isLoading, error, reload } = useResource(() => fetchAnnouncements(null), {
     key: 'admin:announcements',
   });
-  const [open, setOpen] = useState<{ id: string | null } | null>(null);
+  // The notice as it was when opened: a refresh that drops it (deleted meanwhile) leaves the editor an edit.
+  const [open, setOpen] = useState<{ id: string | null; notice: Announcement | null } | null>(null);
 
   if (error?.code === 'MFA_REQUIRED') return null;
 
@@ -30,7 +32,7 @@ export function PlatformNotices() {
     dropPersisted('stores');
     reload();
   };
-  const saved = open?.id ? (data?.find((n) => n.id === open.id) ?? null) : null;
+  const saved = open?.notice ?? null;
 
   return (
     <section aria-label="Platform notices" className="space-y-4">
@@ -76,7 +78,7 @@ export function PlatformNotices() {
         />
       ) : (
         <>
-          <Button fullWidth onClick={() => setOpen({ id: null })}>
+          <Button fullWidth onClick={() => setOpen({ id: null, notice: null })}>
             New notice
           </Button>
           {data.length === 0 ? (
@@ -88,7 +90,7 @@ export function PlatformNotices() {
                   <Card padding="sm">
                     <button
                       type="button"
-                      onClick={() => setOpen({ id: notice.id })}
+                      onClick={() => setOpen({ id: notice.id, notice })}
                       className="min-h-11 w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                     >
                       <span className="block truncate font-semibold">{notice.title}</span>
