@@ -73,7 +73,7 @@ flowchart LR
     GoTrue["Auth (GoTrue)<br/>/auth/v1"]
     JWKS["JWKS<br/>/auth/v1/.well-known/jwks.json"]
     PostgREST["PostgREST<br/>/rest/v1"]
-    PG[("Postgres<br/>tables + RLS<br/>triggers<br/>place_order()<br/>update_order_status()")]
+    PG[("Postgres<br/>tables + RLS<br/>triggers<br/>create_checkout()<br/>confirm_payment()<br/>update_order_status()")]
   end
 
   UI --> AuthStore
@@ -420,7 +420,7 @@ sequenceDiagram
 flowchart TD
   Nav["Navigate to a route"] --> Which{"Route"}
   Which -->|"/ , /s/:storeSlug, /s/:storeSlug/menu, /cart, /profile, /login, /register"| Open["Render (public)"]
-  Which -->|"/checkout, /orders, /orders/:id, /orders/:id/success"| RA{"RequireAuth:<br/>token in authStore?"}
+  Which -->|"/checkout, /orders, /orders/:id"| RA{"RequireAuth:<br/>token in authStore?"}
   RA -->|"no"| ToLogin["Redirect /login?next=current path"]
   RA -->|"yes"| Render["Render page<br/>(API still verifies the token)"]
   Which -->|"/staff"| RS{"RequireRole role=STAFF:<br/>token?"}
@@ -479,7 +479,7 @@ The menu is public and is not polled. The Cart and Checkout pages load it again 
 
 `domain/schedule.ts` (`openState`, pure) turns a store row, its weekly hours, its exceptions, `last_order_minutes_before_close`
 and the clock into `{ state, nextChangeAt, label }`; `schedule.service` loads the schedule (cached `store_hours:<id>`)
-and the store reads, the menu and `createOrder` call it. Intervals belong to the local date they start on, so a
+and the store reads, the menu and `createCheckout` call it. Intervals belong to the local date they start on, so a
 past-midnight interval still counts the next morning. `getSchedules` reads exceptions only from the UTC date two days
 back, since an earlier one can never matter (at UTC-12 the previous local day, whose overnight exception still runs
 into today, can be that date).
@@ -500,7 +500,7 @@ flowchart TD
   Soon -->|"no"| Open["OPEN, nextChangeAt = last order"]
 ```
 
-`createOrder` refuses with `STORE_CLOSED` (naming `nextChangeAt`) unless the state is `OPEN` or `CLOSING_SOON`.
+`createCheckout` refuses with `STORE_CLOSED` (naming `nextChangeAt`) unless the state is `OPEN` or `CLOSING_SOON`.
 
 ## 5. Cart
 
@@ -544,20 +544,20 @@ stateDiagram-v2
   OK --> [*]: removed, cleared, or ordered
 ```
 
-`lineProblem()` computes these states from `quantity` and `maxQuantity`. A flagged line gets a paprika ring and a label, and it blocks the Place order button with a sentence that names the item.
+`lineProblem()` computes these states from `quantity` and `maxQuantity`. A flagged line gets a paprika ring and a label, and it blocks the Pay button with a sentence that names the item.
 
 ---
 
 ## 6. Checkout and placing an order
 
-Code: [client/src/pages/Checkout.tsx](../client/src/pages/Checkout.tsx), [server/src/schemas/order.schema.ts](../server/src/schemas/order.schema.ts), [server/src/services/order.service.ts](../server/src/services/order.service.ts), `place_order` in [the migration](../server/supabase/migrations/20260925120000_init.sql).
+Code: [client/src/pages/Checkout.tsx](../client/src/pages/Checkout.tsx), [client/src/features/checkout/](../client/src/features/checkout/), [server/src/schemas/order.schema.ts](../server/src/schemas/order.schema.ts), [server/src/services/checkout.service.ts](../server/src/services/checkout.service.ts), [server/src/services/payment.service.ts](../server/src/services/payment.service.ts), and `create_checkout` and `confirm_payment` in [the migrations](../server/supabase/migrations/) ([SCHEMA.md](SCHEMA.md#create_checkout)).
 
-**Paying at the counter.** No money changes hands in the app yet: `simulatePayment` marks every order `PAID` so the
-lifecycle runs, and the customer pays when they collect. The client says so for every open order with no online
-payment (`order.payment === null`, `paysAtCounter` in `features/orders/orderStatus.ts`): the checkout button reads
-"Place order · ₹N", the success and order pages say "to pay at pickup", the staff card labels its total "To collect"
-and the hand-over check shows "Collect ₹N". An online checkout (P5) attaches a payment, so its orders drop out of the
-rule on their own.
+Every order is made in three steps (P5): **checkout** holds the stock and starts a payment (`POST /api/checkout`), the
+customer **pays** at the provider's page, then the server **confirms** the payment (`POST /api/orders/:id/payment/confirm`,
+or the provider's webhook) and only then is the order placed. `POST /api/orders` and `place_order` are gone. Production
+runs `PAYMENT_PROVIDER=none` and refuses a checkout until go-live ([PAYMENTS.md](PAYMENTS.md)). Until the next PR, a staff
+cancel of a paid order requests no refund and collecting a paid order posts no settlement: `ledger_integrity()` flags
+such orders ([PAYMENTS.md](PAYMENTS.md#the-ledger)).
 
 ### 6.1 End to end
 
@@ -568,8 +568,7 @@ sequenceDiagram
   participant CO as Checkout page
   participant Cart as cartStore
   participant API as Express API
-  participant Svc as order.service
-  participant Pay as payment.service
+  participant Svc as checkout.service
   participant DB as Postgres
 
   U->>CO: Proceed to Checkout (RequireAuth: signed in)
@@ -577,16 +576,17 @@ sequenceDiagram
   API-->>CO: menu
   CO->>Cart: syncAvailability
   alt some line is flagged
-    CO->>U: Place order blocked, error names the item, Fix cart / Back to cart
+    CO->>U: Pay blocked, error names the item, Fix cart / Back to cart
   end
-  U->>CO: Place order (name, phone, optional note)
-  CO->>CO: validate name, phone, note
-  CO->>API: POST /api/orders { items: [{menuItemId, quantity, expectedUnitPrice}], customerName, customerPhone, note, idempotencyKey }
-  API->>API: requireAuth (3.4)
-  API->>API: validate(createOrderSchema)<br/>1-30 lines, quantity ≥ 1 whole number,<br/>duplicate items merged, unknown keys such as price dropped
-  API->>Svc: createOrder(user, input)
+  U->>CO: Pay (name, optional phone, optional note)
+  CO->>CO: validate name, phone, note; key from checkoutKeyStore (fp_checkout_key)
+  CO->>API: POST /api/checkout { items, customerName, customerPhone, note, idempotencyKey, policyVersion, storeId }
+  API->>API: requireAuth (3.4), writeLimiter
+  API->>API: validate(createCheckoutSchema)<br/>1-30 lines, quantity ≥ 1 whole number,<br/>duplicate items merged, unknown keys such as price dropped
+  API->>Svc: createCheckout(user, input)
+  Svc->>Svc: paymentGateway(): PAYMENTS_NOT_ENABLED under none
   par one round trip: the reads do not depend on each other
-    Svc->>DB: the order this idempotency key already placed, if any
+    Svc->>DB: the checkout this idempotency key already started, if any
   and
     Svc->>DB: stores limit 1
   and
@@ -594,49 +594,78 @@ sequenceDiagram
   and
     Svc->>DB: menu_items where id in (ids that are UUIDs)
   end
-  alt the key already placed an order
-    Svc-->>CO: 201 that order (409 IDEMPOTENCY_KEY_REUSED if the request differs)
-  else store is closed
-    Svc-->>CO: 400 STORE_CLOSED
+  alt the key already started a checkout
+    Svc-->>CO: 201 that checkout and a session again (409 IDEMPOTENCY_KEY_REUSED if the request differs)
+  else store is closed or paused
+    Svc-->>CO: 400 STORE_CLOSED / 409 STORE_PAUSED
   end
   Svc->>Svc: priceLines(): per line, in cart order
-  alt item missing (or a non-UUID id from an old cart)
-    Svc-->>CO: 400 ITEM_NOT_FOUND { menuItemId, available 0 }
-  else is_available = false
-    Svc-->>CO: 400 ITEM_UNAVAILABLE { menuItemId, name, available 0 }
-  else quantity > 10
-    Svc-->>CO: 400 VALIDATION_ERROR "You can order at most 10 of ..."
-  else expectedUnitPrice ≠ the current price (a cart older than a price change)
-    Svc-->>CO: 409 PRICE_CHANGED (nothing charged)
+  alt item missing / unavailable / quantity over the cap / expectedUnitPrice ≠ the current price
+    Svc-->>CO: 400 ITEM_NOT_FOUND, ITEM_UNAVAILABLE, VALIDATION_ERROR or 409 PRICE_CHANGED (nothing held)
   end
-  Svc->>Svc: totalPaise = Σ price_paise × quantity (prices from the database)
-  Svc->>Pay: simulatePayment(totalPaise)
-  Pay-->>Svc: PAID
-  Svc->>DB: rpc place_order(user, store, name, PAID, lines + charged unit_price_paise, phone, note, promised minutes from the cart's ETA), one transaction (6.2)
-  alt not enough stock
-    DB-->>Svc: raise INSUFFICIENT_STOCK { menuItemId, name, available }
-    Svc-->>CO: 400 INSUFFICIENT_STOCK "Only 1 Cheese Toast left..." or "... just sold out."
-  else a price changed since the charge
-    DB-->>Svc: raise PRICE_CHANGED { menuItemId, name, price }
-    Svc-->>CO: 409 PRICE_CHANGED "The price of Cheese Toast just changed to ₹60..."
-  else placed
+  Svc->>DB: rpc create_checkout(user, store, name, lines + charged unit_price_paise, policy version, hold seconds), one transaction (6.2)
+  alt refused
+    DB-->>Svc: raise INSUFFICIENT_STOCK, PRICE_CHANGED, POLICY_CHANGED, STORE_CLOSED...
+    Svc-->>CO: the matching 4xx (nothing held)
+  else held: the order is PENDING_PAYMENT
     DB-->>Svc: order id
-    Svc->>DB: select order + order_items by line_number (store name and photos are order-time snapshots, no joins)
-    Svc-->>API: order row
-    API-->>CO: 201 { order } (order number, PAID, PLACED, estimatedReadyAt = created + the cart's promised wait, domain/eta.ts)
-    CO->>CO: flushSync: show green Order placed state + receipt
-    CO->>U: navigate /orders/:id/success (order passed in router state)
-    CO->>Cart: clear()
+    Svc->>Svc: gateway.createOrder(...), outside any transaction
+    Svc->>DB: rpc attach_payment
+    Svc-->>CO: 201 { order, payment: { provider, session.url, expiresAt } }
+    CO->>U: leavePage(session.url): the provider's page (the cart stays)
   end
 ```
 
-### 6.2 Inside `place_order`
+### 6.2 Paying and confirming
 
-One function call is one Postgres transaction. Any `raise` rolls back every stock decrement and insert made before it.
+The customer pays at the provider's page, which returns to `/orders/:id`. The order page shows `PaymentStep`, which asks
+the server; the provider's webhook may arrive first, or instead. Whichever comes first, `confirm_payment` acts once.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as Customer
+  participant GW as Provider's page
+  participant OP as Order page (PaymentStep)
+  participant API as Express API
+  participant W as Worker (paymentsHandler)
+  participant DB as Postgres
+
+  U->>GW: pay
+  par the return
+    GW->>OP: redirect to /orders/:id
+    OP->>API: POST /api/orders/:id/payment/confirm
+    API->>GW: getOrderStatus (server to server, the payment's own provider)
+    alt paid
+      API->>DB: rpc confirm_payment: PAID, commission and promise set, PAYMENT_CONFIRMED posted, pickup token, order.placed
+      API-->>OP: 200 { order } PLACED
+      OP->>OP: useSettleCheckout: clear cart, key and draft
+    else failed
+      API-->>OP: 200 { order } still PENDING_PAYMENT, payment FAILED: Try again / Cancel
+    else pending
+      API-->>OP: 409 PAYMENT_NOT_COMPLETED: Try again / Cancel
+    end
+  and the webhook
+    GW->>API: POST /api/webhooks/:provider (raw body, signed)
+    API->>DB: record_payment_event (once) + payment.webhook_received
+    API-->>GW: 200 { received: true }
+    DB-->>W: q_payments
+    W->>GW: getOrderStatus again (the event is never trusted)
+    W->>DB: rpc confirm_payment (a second call changes nothing)
+  end
+```
+
+A payment that lands after the hold ended retakes the stock all-or-none; when it cannot, the order is `REJECTED` and the
+whole total is refunded (`LATE_PAYMENT`). Refunds run through `request_refund` and the worker
+([PAYMENTS.md](PAYMENTS.md#refunds)).
+
+### 6.3 Inside `create_checkout`
+
+One function call is one Postgres transaction. Any `raise` rolls back every stock decrement and insert made before it. (It was `place_order`'s body, moved; `place_order` is dropped.)
 
 ```mermaid
 flowchart TD
-  Start(["place_order(p_user_id, p_store_id, p_customer_name,<br/>p_payment_status, p_lines, p_customer_phone, p_note)"]) --> Open{"stores.is_open, read FOR SHARE?"}
+  Start(["create_checkout(p_user_id, p_store_id, p_customer_name,<br/>p_lines, p_hold_seconds, p_policy_version, ...)"]) --> Open{"stores.is_open, read FOR SHARE?"}
   Open -->|"no"| RaiseClosed["RAISE 'STORE_CLOSED'<br/>detail = { storeId }"]
   Open -->|"yes"| Loop["For each line, ordered by menu_item_id<br/>(same lock order for concurrent orders, avoiding deadlocks)"]
   Loop --> Dec["UPDATE menu_items SET stock_quantity = stock_quantity - qty<br/>WHERE id = line AND stock_quantity ≥ qty"]
@@ -652,30 +681,30 @@ flowchart TD
   Avail -->|"no: switched off after the API's check"| RaiseOff["RAISE 'ITEM_UNAVAILABLE'<br/>detail = { menuItemId, name, available: 0 }<br/>→ whole transaction rolled back"]
   Avail -->|"yes"| Same{"Every line sent a unit_price_paise<br/>equal to that price_paise?"}
   Same -->|"no, or one missing"| RaisePrice["RAISE 'PRICE_CHANGED'<br/>detail = { menuItemId, name, price }<br/>→ whole transaction rolled back"]
-  Same -->|"yes"| InsOrder["INSERT orders: store_name snapshot,<br/>total_paise = Σ price_paise × quantity,<br/>status PLACED, payment status,<br/>estimated_ready_at = now() + p_promised_minutes<br/>(null: store.prep_time_max_minutes),<br/>order_number from identity (starts at 1001)"]
+  Same -->|"yes"| InsOrder["INSERT orders: store_name snapshot,<br/>total_paise = Σ price_paise × quantity,<br/>status PENDING_PAYMENT, payment_status PENDING,<br/>hold_expires_at = now() + p_hold_seconds,<br/>policy snapshot (POLICY_CHANGED if not the active version),<br/>order_number from identity (starts at 1001)"]
   InsOrder --> InsItems["INSERT order_items with line_number = cart position,<br/>snapshot name + unit_price_paise + image_url + category,<br/>line_total_paise"]
   InsItems --> Ret(["RETURN order id"])
 ```
 
-### 6.3 Recovering from a refusal in the browser
+### 6.4 Recovering from a refusal in the browser
 
 ```mermaid
 flowchart TD
-  Err["POST /api/orders fails"] --> Kind{"error.code"}
+  Err["POST /api/checkout fails"] --> Kind{"error.code"}
   Kind -->|"INSUFFICIENT_STOCK, ITEM_UNAVAILABLE, ITEM_NOT_FOUND"| Record["cartStore.setAvailability(details.menuItemId, details.available)"]
   Record --> Flag["That line now has a problem:<br/>ringed in paprika, labelled Only N left / Sold out"]
-  Flag --> Banner["Banner names the item, Place order is blocked"]
+  Flag --> Banner["Banner names the item, Pay is blocked"]
   Banner --> Fix{"Customer taps"}
   Fix -->|"Fix cart"| Trim["fix(): trim to what is left, or remove when sold out"]
-  Trim --> Retry["Place order again"]
+  Trim --> Retry["Pay again"]
   Fix -->|"Back to cart"| CartPage["Cart page, same flags"]
-  Kind -->|"PRICE_CHANGED"| Reprice["Show the message, reload the menu,<br/>cartStore.syncPrices(items): the cart shows the new price.<br/>Place order is off until the load lands; if it fails, the same error card gets a Try Again that reloads the menu"]
+  Kind -->|"PRICE_CHANGED"| Reprice["Show the message, reload the menu,<br/>cartStore.syncPrices(items): the cart shows the new price.<br/>Pay is off until the load lands; if it fails, the same error card gets a Try Again that reloads the menu"]
   Reprice --> Retry
-  Kind -->|"STORE_CLOSED, VALIDATION_ERROR, UNREACHABLE, INTERNAL"| Plain["Show the message, cart unchanged, Place order can be retried"]
+  Kind -->|"STORE_CLOSED, VALIDATION_ERROR, UNREACHABLE, INTERNAL"| Plain["Show the message, cart unchanged, Pay can be retried"]
   Kind -->|"401"| Session["Session cleared → redirected to sign in, cart kept"]
 ```
 
-### 6.4 Two customers racing for the last unit
+### 6.5 Two customers racing for the last unit
 
 ```mermaid
 sequenceDiagram
@@ -683,20 +712,20 @@ sequenceDiagram
   actor A as Customer A
   actor B as Customer B
   participant API as Express API
-  participant DB as Postgres (place_order)
+  participant DB as Postgres (create_checkout)
 
   Note over DB: Cheese Toast stock_quantity = 1
   par both pay at the same moment
-    A->>API: POST /api/orders (Cheese Toast × 1)
-    API->>DB: place_order
+    A->>API: POST /api/checkout (Cheese Toast × 1)
+    API->>DB: create_checkout
     DB->>DB: UPDATE ... WHERE stock ≥ 1 → row locked, stock 0
   and
-    B->>API: POST /api/orders (Cheese Toast × 1)
-    API->>DB: place_order
+    B->>API: POST /api/checkout (Cheese Toast × 1)
+    API->>DB: create_checkout
     DB->>DB: UPDATE waits for A's row lock
   end
   DB-->>API: A commits → order id
-  API-->>A: 201 order placed
+  API-->>A: 201 checkout held (A pays next)
   DB->>DB: B's UPDATE re-checks: stock 0 ≥ 1 is false → 0 rows
   DB->>DB: SELECT stock = 0 → RAISE INSUFFICIENT_STOCK (available 0)
   DB-->>API: B rolled back
@@ -706,13 +735,13 @@ sequenceDiagram
 
 ---
 
-### 6.5 Pricing a line with its options (P3.2)
+### 6.6 Pricing a line with its options (P3.2)
 
 An order line's price is the item's plus the options chosen for it ("Large +₹30", "Oat milk +₹20"), decided by one
 set of rules in two places: `server/src/domain/pricing.ts` (`priceLine`, pure) answers early, before the payment,
-with the error the customer can act on, and `place_order` applies the same rules through `price_order_line` under its
+with the error the customer can act on, and `create_checkout` applies the same rules through `price_order_line` under its
 own locks, which is the truth. The shared case table (`server/test/setup/modifierCases.ts`) runs through both, so they
-cannot drift. Both follow the store's `modifiers` flag, evaluated once by `createOrder` and passed to `place_order`:
+cannot drift. Both follow the store's `modifiers` flag, evaluated once by `createCheckout` and passed to `create_checkout`:
 off, a line is the item alone and options are refused. A required group left empty takes its default, so a client that
 sends no options keeps ordering. Lines merge by item and options; stock and the per-item cap are the item's, across
 all its lines. Each stored line keeps its base price and its options as they were (`order_item_modifiers`).
@@ -721,20 +750,19 @@ all its lines. Each stored line keeps its base price and its options as they wer
 
 Code: [client/src/lib/useResource.ts](../client/src/lib/useResource.ts), [client/src/features/orders/useOrder.ts](../client/src/features/orders/useOrder.ts), [client/src/features/orders/useOrders.ts](../client/src/features/orders/useOrders.ts), [client/src/features/cart/useReorder.ts](../client/src/features/cart/useReorder.ts).
 
-### 7.1 Success screen and live tracking
+### 7.1 The order page and live tracking
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor U as Customer
-  participant P as Success / Order page
+  participant P as Order page
   participant R as useOrder → useResource
   participant API as Express API
   participant DB as Postgres
 
-  U->>P: /orders/:id/success (order in router state) or /orders/:id
-  P->>R: useOrder(id, initialData)
-  R-->>P: render the passed order at once (success page)
+  U->>P: /orders/:id (the old /orders/:id/success redirects here)
+  P->>R: useOrder(id)
   R->>API: GET /api/orders/:id
   API->>API: requireAuth, id must be a UUID (else 404)
   API->>DB: order with details, where id AND (user_id = caller unless STAFF)
@@ -935,7 +963,7 @@ The event leaves with the change ([JOBS.md](JOBS.md#order-events)):
 sequenceDiagram
   autonumber
   participant Svc as order.service
-  participant DB as update_order_status / place_order
+  participant DB as update_order_status / confirm_payment
   participant Ev as emit_event
   participant W as Worker (notifyHandler)
 
@@ -954,9 +982,8 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
-  [*] --> PLACED: today, customer pays (place_order), payment PAID
-  [*] --> PENDING_PAYMENT: P5, checkout, stock held
-  PENDING_PAYMENT --> PLACED: system, paid, no acceptance needed
+    [*] --> PENDING_PAYMENT: checkout (create_checkout), stock held
+  PENDING_PAYMENT --> PLACED: system (confirm_payment), paid, no acceptance needed
   PENDING_PAYMENT --> AWAITING_ACCEPTANCE: system, paid, the store must accept
   PENDING_PAYMENT --> ABANDONED: customer or system, cancelled, payment failed or hold expired
   ABANDONED --> PLACED: system, paid late, stock still there
@@ -977,7 +1004,7 @@ stateDiagram-v2
   REJECTED --> [*]
 ```
 
-`ORDER_MACHINE` in [domain/orderMachine.ts](../server/src/domain/orderMachine.ts) is the single source of truth for these transitions and who may make each one (`STAFF`, `CUSTOMER`, `SYSTEM`). Today only the top path and the two cancels happen: nothing writes `PENDING_PAYMENT`, `AWAITING_ACCEPTANCE`, `REJECTED`, `EXPIRED` or `ABANDONED` until the P5 PRs that build checkout, acceptance and the pickup window ([plans/P5_PAYMENTS.md](../plans/P5_PAYMENTS.md)), and the staff status route makes only its moves among the original five states (`ALLOWED_TRANSITIONS` in [order.service.ts](../server/src/services/order.service.ts), read from the machine). Anything else is a 409, except repeating a transition that already happened (200, nothing changes). `PENDING_PAYMENT` and `ABANDONED` orders are never listed (`HIDDEN_STATUSES`): not on a board, not in a customer's history; their owner reads one by id. The client's `STATUS_META` only decides what is shown and which button to offer.
+`ORDER_MACHINE` in [domain/orderMachine.ts](../server/src/domain/orderMachine.ts) is the single source of truth for these transitions and who may make each one (`STAFF`, `CUSTOMER`, `SYSTEM`). Checkout writes `PENDING_PAYMENT`, `ABANDONED` and (late payment) `REJECTED`, and `confirm_payment` writes `PLACED` or, with the `acceptance_flow` flag on and the store's mode asking, `AWAITING_ACCEPTANCE`. From there the store's `accept` and `reject` commands (P5 PR 14) or the `acceptance-deadlines` job (a time-out is a rejection) move the order on ([PAYMENTS.md](PAYMENTS.md#acceptance)); nothing writes `EXPIRED` until the pickup-window PR ([plans/P5_PAYMENTS.md](../plans/P5_PAYMENTS.md)). The board's start, ready, cancel and collect commands move among the original five states (`ALLOWED_TRANSITIONS` in [order.service.ts](../server/src/services/order.service.ts), read from the machine). Anything else is a 409, except repeating a transition that already happened (200, nothing changes). `PENDING_PAYMENT` and `ABANDONED` orders are never listed (`HIDDEN_STATUSES`): not on a board, not in a customer's history; their owner reads one by id. The client's `STATUS_META` only decides what is shown and which button to offer.
 
 ### 8.5 Stock for one tracked item
 
@@ -1049,7 +1076,9 @@ flowchart TD
   Router -->|"POST /auth/register"| ValReg["validate(registerSchema)"] --> RegCtl["auth.controller.register"]
   Router -->|"GET /auth/me"| AuthMe["requireAuth"] --> MeCtl["auth.controller.me"]
   Router -->|"/orders/*"| AuthO["requireAuth (all order routes)"]
-  AuthO -->|"POST /"| ValC["validate(createOrderSchema)"] --> CCtl["createOrder"]
+  AuthO -->|"POST /:id/payment/confirm · /payment/session · /abandon"| PCtl["checkout.controller"]
+  Router -->|"POST /checkout"| ValC["requireAuth → validate(createCheckoutSchema)"] --> CCtl["createCheckout"]
+  Router -->|"POST /webhooks/:provider (before the flood limiter)"| WCtl["webhookLimiter → express.raw → receiveWebhook"]
   AuthO -->|"GET /"| ValQ["validate(listOrdersQuerySchema, query)"] --> LCtl["listOrders"]
   AuthO -->|"GET /:id"| GCtl["getOrder"]
   Router -->|"POST /stores/:storeId/orders/:orderId/start · ready · cancel"| Staff["requireAuth → requireStore('orders.transition')"] --> UCtl["startStoreOrder · readyStoreOrder · cancelStoreOrder"]
@@ -1099,7 +1128,7 @@ Database functions report expected failures as `raise exception` with the API co
 
 | Raised by             | Message                                                  | Becomes                                 |
 | --------------------- | -------------------------------------------------------- | --------------------------------------- |
-| `place_order`         | `INSUFFICIENT_STOCK` + `{ menuItemId, name, available }` | 400 `INSUFFICIENT_STOCK` with `details` |
+| `create_checkout`     | `INSUFFICIENT_STOCK` + `{ menuItemId, name, available }` | 400 `INSUFFICIENT_STOCK` with `details` |
 | `update_order_status` | `NOT_FOUND`                                              | 404 `NOT_FOUND`                         |
 | `update_order_status` | `INVALID_STATUS_TRANSITION` + `{ orderNumber, status }`  | 409 `INVALID_STATUS_TRANSITION`         |
 
@@ -1191,7 +1220,7 @@ erDiagram
     text customer_name
     text customer_phone
     text note
-    bigint total_paise "computed in place_order"
+    bigint total_paise "computed in create_checkout"
     payment_status payment_status "PENDING or PAID"
     order_status status "PLACED to COLLECTED or CANCELLED, and the P5 states"
     timestamptz estimated_ready_at
@@ -1209,7 +1238,7 @@ erDiagram
     bigint line_total_paise
     text image_url "snapshot"
     text category "snapshot, not sent"
-    int reserved_quantity "0 or quantity: what place_order took"
+    int reserved_quantity "0 or quantity: what create_checkout took"
   }
 ```
 
@@ -1227,7 +1256,7 @@ and a copy is found by lineage, so a branch that renamed it still receives a pri
 set in SQL; the API refuses to publish or unpublish them. Every profile or status change emits `store.changed`.
 Details: [SCHEMA.md](SCHEMA.md#stores), [API.md](API.md#post-storesstoreidpublish).
 
-Six tables: `profiles` (one per Auth user, holds the role), `brands` (the business, with its owner) and `stores` (each belongs to a brand; three in the demo seed), `menu_items` (with optional tracked stock), `orders` and `order_items` (name, price, photo and category on each line, and the store name, snapshotted at order time). Columns with their types, defaults and constraints, the indexes, triggers and the `place_order` / `update_order_status` / `reset_demo_orders` functions are in [SCHEMA.md](SCHEMA.md).
+Six tables: `profiles` (one per Auth user, holds the role), `brands` (the business, with its owner) and `stores` (each belongs to a brand; three in the demo seed), `menu_items` (with optional tracked stock), `orders` and `order_items` (name, price, photo and category on each line, and the store name, snapshotted at order time). Columns with their types, defaults and constraints, the indexes, triggers and the `create_checkout` / `confirm_payment` / `update_order_status` / `reset_demo_orders` functions are in [SCHEMA.md](SCHEMA.md).
 
 ---
 

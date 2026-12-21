@@ -220,10 +220,15 @@ export const CART_LINE = {
   maxQuantity: null,
 };
 
-/** Persists a cart holding `line`, as an earlier visit would have left it. */
+/**
+ * Persists a cart holding `line`, as an earlier visit would have left it: once per tab, so a full page load later in
+ * the spec (the trip to the payment page and back, P5.3) finds the cart as the app left it, not seeded again.
+ */
 export async function seedCart(page: Page, line: typeof CART_LINE = CART_LINE): Promise<void> {
   const state = { lines: [line], storeId: store.id, storeSlug: store.slug, storeName: store.name };
   await page.addInitScript((state) => {
+    if (sessionStorage.getItem('e2e_cart_seeded')) return;
+    sessionStorage.setItem('e2e_cart_seeded', '1');
     localStorage.setItem('fp_cart', JSON.stringify({ state, version: 2 }));
   }, state);
 }
@@ -264,11 +269,13 @@ export async function mockSupabaseToken(page: Page, user: User): Promise<string[
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
 /** True for the body of POST /orders as the client builds it: lines of { menuItemId, quantity } and an idempotencyKey. */
-export function isOrderInput(body: unknown): boolean {
+/** What the real server validates first: a body the client never builds is a 400, not a checkout. */
+export function isCheckoutInput(body: unknown): boolean {
   return (
     isRecord(body) &&
     typeof body.idempotencyKey === 'string' &&
     body.idempotencyKey !== '' &&
+    Number.isInteger(body.policyVersion) &&
     Array.isArray(body.items) &&
     body.items.length > 0 &&
     body.items.every(
@@ -325,7 +332,10 @@ export async function signIn(
     note: 'Less sugar, please',
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    acceptanceDeadline: null,
+    statusReason: null,
     payment: null,
+    refunds: [],
     pickup: null,
     createdAt: now,
     updatedAt: now,
@@ -341,22 +351,51 @@ export async function signIn(
       },
     ],
   };
+  // The one order these mocks know, as a checkout moves it (P5.3): GET answers it as it is now.
+  let current = order;
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }));
+  // A checkout waits for payment; its "payment page" is the app's own order page, as if the provider sent the browser
+  // straight back, so the return, the confirm and the cart's clearing run as they do after a real payment page.
+  await page.route('**/api/checkout', (route) => {
+    const body: unknown = route.request().postDataJSON();
+    if (route.request().method() !== 'POST' || !isCheckoutInput(body))
+      return route.fulfill({
+        status: 400,
+        json: apiError('VALIDATION_ERROR', 'The checkout body is not what the client sends.'),
+      });
+    current = {
+      ...order,
+      status: 'PENDING_PAYMENT',
+      paymentStatus: 'PENDING',
+      holdExpiresAt: new Date(Date.now() + 600_000).toISOString(),
+      payment: { state: 'CREATED', provider: 'fake' },
+      pickup: null,
+    };
+    return route.fulfill({
+      status: 201,
+      json: {
+        order: current,
+        payment: {
+          provider: 'fake',
+          session: { mode: 'redirect', url: `/orders/${order.id}` },
+          expiresAt: current.holdExpiresAt,
+        },
+      },
+    });
+  });
   await page.route(/\/api\/(stores\/s1\/)?orders/, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
     if (method === 'GET')
-      return route.fulfill({ json: /\/orders$/.test(path) ? { orders: [order] } : { order } });
-    const body: unknown = request.postDataJSON();
-    if (method === 'POST' && path === '/api/orders')
-      // What the real server validates first: a body the client never builds is a 400, not a placed order.
-      return isOrderInput(body)
-        ? route.fulfill({ status: 201, json: { order } })
-        : route.fulfill({
-            status: 400,
-            json: apiError('VALIDATION_ERROR', 'The order body is not what the client sends.'),
-          });
+      return route.fulfill({
+        json: /\/orders$/.test(path) ? { orders: [current] } : { order: current },
+      });
+    // Back from the payment page: the provider was paid, so the order is placed (a spec routes it otherwise).
+    if (method === 'POST' && path === `/api/orders/${order.id}/payment/confirm`) {
+      current = { ...order, payment: { state: 'PAID', provider: 'fake' } };
+      return route.fulfill({ json: { order: current } });
+    }
     const command = COMMAND_STATUS[path.split('/').pop() ?? ''];
     if (method === 'POST' && command)
       return route.fulfill({ json: { order: { ...order, status: command } } });

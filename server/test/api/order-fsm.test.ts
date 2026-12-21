@@ -18,11 +18,13 @@ import {
   localSql,
   type TestUser,
   moveOrder,
+  deleteOrders,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 // The transitions this suite expects, written out: "the table is the service's" below holds the service to it, and
 // client orderStatus.test.ts holds the staff board's buttons to the same copy.
-// The payment states (P5) have no staff-route moves yet: store-orders.test.ts holds the route to that.
+// The payment states (P5): accept and reject leave AWAITING_ACCEPTANCE (store-orders.test.ts walks every pair).
 const NEXT: Record<OrderStatus, OrderStatus[]> = {
   PLACED: ['PREPARING', 'CANCELLED'],
   PREPARING: ['READY', 'CANCELLED'],
@@ -30,7 +32,7 @@ const NEXT: Record<OrderStatus, OrderStatus[]> = {
   COLLECTED: [],
   CANCELLED: [],
   PENDING_PAYMENT: [],
-  AWAITING_ACCEPTANCE: [],
+  AWAITING_ACCEPTANCE: ['PLACED', 'REJECTED'],
   REJECTED: [],
   EXPIRED: [],
   ABANDONED: [],
@@ -76,8 +78,7 @@ const orderBody = (t: number, u = 0, t2 = 0) => ({
   idempotencyKey: randomUUID(),
   items: lines(t, u, t2),
 });
-const place = (user: TestUser, body: object) =>
-  api().post('/api/orders').set(auth(user)).send(body);
+const place = (user: TestUser, body: object) => paidOrderRequest().set(auth(user)).send(body);
 const move = (
   orderId: string,
   status: OrderStatus,
@@ -231,7 +232,19 @@ describe('every transition and refusal, with its side effects', () => {
     // and only a real cancellation gives the stock back (READY → CANCELLED and COLLECTED → CANCELLED must not).
     const changed = result === 'CHANGED';
     expect(await statusOf(id)).toBe(changed ? to : from);
-    expect(await countFor('domain_events', 'request_id', requestId)).toBe(changed ? 1 : 0);
+    // Every order here is paid, so a real cancellation also asks for its refund in the same transaction: one
+    // `refund.requested` beside the order's event, and none for any other move, a repeat or a refusal.
+    const { data: events } = await supabaseAdmin
+      .from('domain_events')
+      .select('type')
+      .eq('request_id', requestId)
+      .throwOnError();
+    const types = events.map((e) => e.type);
+    expect(types.filter((t) => t.startsWith('order.'))).toHaveLength(changed ? 1 : 0);
+    expect(types.filter((t) => t === 'refund.requested')).toHaveLength(
+      changed && to === 'CANCELLED' ? 1 : 0,
+    );
+    expect(types).toHaveLength((changed ? 1 : 0) + (changed && to === 'CANCELLED' ? 1 : 0));
     expect(await countFor('audit_log', 'request_id', requestId)).toBe(changed ? 1 : 0);
     expect(await stockOf(item.T)).toBe(
       (stockBefore ?? 0) + (changed && to === 'CANCELLED' ? 2 : 0),
@@ -241,6 +254,7 @@ describe('every transition and refusal, with its side effects', () => {
         .from('domain_events')
         .select('type, payload')
         .eq('request_id', requestId)
+        .like('type', 'order.%')
         .single()
         .throwOnError();
       expect(event).toEqual({
@@ -811,7 +825,7 @@ const commands = [
 /** A clean store for each run: no orders, events or movements, T back at its starting stock. */
 async function freshRun(): Promise<{ model: Model; real: Real }> {
   await supabaseAdmin.from('domain_events').delete().eq('store_id', store.a).throwOnError();
-  await supabaseAdmin.from('orders').delete().eq('store_id', store.a).throwOnError();
+  await deleteOrders('store_id', [store.a]);
   await supabaseAdmin.from('stock_movements').delete().eq('store_id', store.a).throwOnError();
   await setStock(item.T, START_STOCK);
   return { model: { stock: START_STOCK, orders: [] }, real: {} };

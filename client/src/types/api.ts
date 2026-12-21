@@ -265,6 +265,23 @@ export interface OrderItem {
   }[];
 }
 
+/** One refund of an order (P5.7). `reference` is the provider's, for the customer's bank, once processed. */
+export interface Refund {
+  amountPaise: number;
+  state: 'REQUESTED' | 'PROCESSING' | 'PROCESSED' | 'MANUAL_REVIEW';
+  reason:
+    | 'REJECTED_BY_STORE'
+    | 'ACCEPTANCE_TIMEOUT'
+    | 'STOCK_UNAVAILABLE'
+    | 'SLA_BREACH'
+    | 'STORE_CANCELLED'
+    | 'CUSTOMER_CANCELLED'
+    | 'LATE_PAYMENT';
+  reference: string | null;
+  requestedAt: string;
+  processedAt: string | null;
+}
+
 /**
  * Where a PLACED order stands in the kitchen's line (P7-B.8): its place, from 0, and the neighbours it is cooked with.
  * `quantity` counts the batch's units of that dish (ITEM) or category (CATEGORY).
@@ -296,6 +313,12 @@ export interface Order {
   holdExpiresAt: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
+  /** While AWAITING_ACCEPTANCE, when the store's time to answer ends (ISO); null otherwise. */
+  acceptanceDeadline: string | null;
+  /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; null for older rejections. */
+  statusReason: RejectReason | 'ACCEPTANCE_TIMEOUT' | null;
+  /** The order's refunds, oldest first (P5.7); empty for an order never refunded. */
+  refunds: Refund[];
   /**
    * The order's pickup (P6.2), from placement; null for an order placed before tokens. `token` (482) is public.
    * `code` and `qrPayload` are the owner's alone, only while READY or EXPIRED and where codes are on.
@@ -310,7 +333,15 @@ export interface Order {
  * board; `you`, `store` or `system` for the order's owner. Events are kept 30 days: an older order has none.
  */
 export interface OrderTimelineEntry {
-  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  type:
+    | 'placed'
+    | 'awaiting_acceptance'
+    | 'accepted'
+    | 'rejected'
+    | 'preparing'
+    | 'ready'
+    | 'collected'
+    | 'cancelled';
   at: string;
   by: string;
 }
@@ -378,7 +409,11 @@ export interface ApiErrorDetails {
     | 'storeNotReady'
     | 'uploadInvalid'
     | 'menuFull'
-    | 'verification';
+    | 'verification'
+    | 'policyChanged';
+  /** POLICY_CHANGED: the store's policy now, which the next Pay agrees to. */
+  version?: number;
+  summary?: string;
   /** MENU_FULL: the most live items a store may have. */
   max?: number;
   /** STORE_CLOSED: when the store next opens, when known. */
@@ -472,7 +507,18 @@ export interface StoreSettings {
   prepGroupMinutes: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
+  /** When the store is asked to accept a paid order (P5.5; flag `acceptance_flow`): never, only with a stock-tracked item, or always. */
+  acceptanceMode: AcceptanceMode;
+  /** Seconds the store has to answer before the order is rejected and refunded: 60 to 900. */
+  acceptanceTimeoutSeconds: number;
+  /** Minutes past its promise at which an order counts as late: 0 to 60. */
+  slaBufferMinutes: number;
 }
+
+export type AcceptanceMode = 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
+
+/** Why a store rejected an order (POST …/reject); a rejected order's `statusReason` also holds `ACCEPTANCE_TIMEOUT`. */
+export type RejectReason = 'OUT_OF_STOCK' | 'TOO_BUSY' | 'CLOSING' | 'OTHER';
 
 /** GET /api/stores/:storeId/stock: the live items and the store's low-stock threshold. */
 export interface StockList {
@@ -511,6 +557,8 @@ export interface SiteSettings {
   standardCancelMinutes: number;
   /** How long a checkout keeps its stock while the customer pays, in seconds (120–1800). */
   holdTtlSeconds: number;
+  /** The platform's share of an order, in basis points (0–5000). */
+  defaultCommissionBps: number;
   /** How long after collection a customer may report an order to its store, in hours (1–168). */
   complaintWindowHours: number;
   /** Upheld complaints in 30 days (0–20) above which a customer's next ones go to an admin. */
@@ -530,7 +578,8 @@ export interface SiteSettings {
   updatedAt: string;
 }
 
-export interface CreateOrderInput {
+/** POST /api/checkout (P5.3): the cart, the pickup details, and the policy version the customer was shown. */
+export interface CheckoutInput {
   /** The store the cart belongs to; without it the API picks the one active store. */
   storeId?: string;
   /** `expectedUnitPrice`: the rupee price the cart shows; a different current price is 409 PRICE_CHANGED. */
@@ -544,8 +593,10 @@ export interface CreateOrderInput {
   customerName: string;
   customerPhone: string;
   note?: string;
-  /** One UUID per checkout attempt, resent on retry: the server returns the order it already placed for it. */
-  idempotencyKey?: string;
+  /** One UUID per checkout attempt, resent on retry: the server answers with the checkout it already started for it. */
+  idempotencyKey: string;
+  /** The version of the store's cancellation policy shown with Pay; another version now is 409 POLICY_CHANGED. */
+  policyVersion: number;
 }
 
 /** POST /api/checkout/quote (P6.1): what placing this cart now would cost and promise; nothing is held. */

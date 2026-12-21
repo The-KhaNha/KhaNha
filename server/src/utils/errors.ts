@@ -31,6 +31,7 @@ export type ErrorCode =
   | 'PAYMENT_UNAVAILABLE'
   | 'POLICY_CHANGED'
   | 'CHECKOUT_EXPIRED'
+  | 'PAYMENT_NOT_COMPLETED'
   | 'NOT_CANCELLABLE'
   | 'COMPLAINT_WINDOW_CLOSED'
   | 'COMPLAINT_EXISTS'
@@ -39,6 +40,7 @@ export type ErrorCode =
   | 'PICKUP_CODES_OFF'
   | 'EMAIL_PROOF_INVALID'
   | 'VERIFICATION_REQUIRED'
+  | 'ACCOUNT_IN_USE'
   | 'INTERNAL';
 
 /**
@@ -284,6 +286,18 @@ export const checkoutExpired = (orderId: string, orderNumber: number): AppError 
   );
 
 /**
+ * The customer came back from the payment page, but the provider has not been paid yet (still pending). The order keeps
+ * waiting while its hold lasts: asking again, or the provider's webhook, confirms it once the money lands.
+ */
+export const paymentNotCompleted = (orderId: string, orderNumber: number): AppError =>
+  new AppError(
+    409,
+    'PAYMENT_NOT_COMPLETED',
+    'Your payment has not gone through yet. If money left your account, we will confirm the order shortly.',
+    { orderId, orderNumber },
+  );
+
+/**
  * A pickup code that matches nothing collectable at this store (P6.2). One answer whether the code is wrong, the
  * order is another store's or it was already collected, so a guess learns nothing but "no".
  */
@@ -306,10 +320,32 @@ export const pickupCodesOff = (): AppError =>
     'Pickup codes are not set up here. Check the name and token to hand it over.',
   );
 
+/** Why delete_own_account refused: each is something that still needs the account. */
+export type AccountInUseReason =
+  'ADMIN' | 'BRAND_OWNER' | 'LIVE_ORDER' | 'MONEY_PENDING' | 'OPEN_COMPLAINT';
+
+const ACCOUNT_IN_USE_MESSAGES: Record<AccountInUseReason, string> = {
+  ADMIN:
+    'An admin account cannot be deleted here. Ask another admin to remove your admin role first.',
+  BRAND_OWNER:
+    'You own a restaurant here. Ask an admin to hand it to someone else before deleting your account.',
+  LIVE_ORDER:
+    'You have an order in progress. You can delete your account once it is collected or cancelled.',
+  MONEY_PENDING:
+    'A payment or refund for one of your orders is still going through. Try again once it has finished.',
+  OPEN_COMPLAINT:
+    'You have an open complaint. You can delete your account once it has been resolved.',
+};
+
+/** DELETE /api/me refused (ROADMAP P9.4): the account is still needed; the message says by what. */
+export const accountInUse = (reason: AccountInUseReason): AppError =>
+  new AppError(409, 'ACCOUNT_IN_USE', ACCOUNT_IN_USE_MESSAGES[reason]);
+
 /** `field` names the top-level request field at fault (`customerPhone`, `email`), when there is one. */
 export const validationError = (message: string, field?: string): AppError =>
   new AppError(400, 'VALIDATION_ERROR', message, field ? { field } : undefined);
 
+export const badRequest = (message: string): AppError => new AppError(400, 'BAD_REQUEST', message);
 export const unauthorized = (message = 'Please sign in to continue.'): AppError =>
   new AppError(401, 'UNAUTHORIZED', message);
 
@@ -428,7 +464,7 @@ export const pickupOver = (): AppError =>
     'This pickup is over and can no longer be changed.',
   );
 
-/** An item switched off, by the API's check or by place_order's when it was switched off in between. */
+/** An item switched off, by the API's check or by create_checkout's when it was switched off in between. */
 export const itemUnavailable = (menuItemId: string, name: string): AppError =>
   new AppError(
     400,
@@ -506,7 +542,7 @@ export const membershipExists = (): AppError =>
   );
 
 /**
- * The store is closed, by the API's check or by place_order's when it closed in between. `opening` is the next
+ * The store is closed, by the API's check or by create_checkout's when it closed in between. `opening` is the next
  * opening when the schedule knows it: the message names it ("Campus Cafe opens at 9:00 AM") and the details carry it.
  */
 export const storeClosed = (
@@ -540,7 +576,7 @@ export const storePaused = (
 
 /**
  * An item's price is not the one the customer saw (a cart line's `expectedUnitPrice`), or it changed between the API's
- * read (the amount charged) and place_order's, which refuses to store any other price. No `details`: the message
+ * read (the amount charged) and create_checkout's, which refuses to store any other price. No `details`: the message
  * names the item and its new price, and the cart reprices on the next menu read.
  */
 export const priceChanged = (menuItemId: string, name: string, price: number): AppError =>

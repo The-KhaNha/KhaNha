@@ -48,6 +48,14 @@ export function updateMe(input: { phone: string }): Promise<{ user: User }> {
 }
 
 /**
+ * Deletes the signed-in account (ROADMAP P9.4): a 204, or 409 ACCOUNT_IN_USE whose message says what still needs it.
+ * The caller signs out locally afterwards; the server has already ended the account's sessions.
+ */
+export async function deleteMe(): Promise<void> {
+  await request<null>('/me', { method: 'DELETE' });
+}
+
+/**
  * Emails a reset code. Supabase answers alike whether or not an account uses the address, so nothing here (or on the
  * page) says which.
  */

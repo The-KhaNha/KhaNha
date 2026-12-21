@@ -1,9 +1,9 @@
 import type { RequestHandler, Response } from 'express';
 import { currentStore, currentUser, requestContext } from '../middleware/auth';
 import type {
-  CreateOrderInput,
   ListOrdersQuery,
   PickupInput,
+  RejectOrderInput,
   VerifyPickupInput,
 } from '../schemas/order.schema';
 import * as orderService from '../services/order.service';
@@ -14,23 +14,6 @@ import { toOrderDetailDto, toOrderDto } from '../utils/serializers';
 
 type OrderParams = { id: string };
 type StoreOrderParams = { storeId: string; orderId: string };
-
-export const createOrder: BodyHandler<CreateOrderInput> = async (req, res) => {
-  const placed = await orderService.createOrder(currentUser(req), req.body, requestContext(req));
-  const order = toOrderDto(placed.order);
-  req.log.info(
-    {
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      lines: order.items.length,
-      total: order.total,
-    },
-    // A replay is the same order answered again (a retried request): the same shape, so the client's one path
-    // handles both, but a distinct message so a burst of them shows up in the logs.
-    placed.replayed ? 'Order placement replayed' : 'Order placed',
-  );
-  res.status(201).json({ order });
-};
 
 export const listOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
   const orders = await orderService.listOrders(currentUser(req), req.query.status);
@@ -86,6 +69,11 @@ export const readyStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
   moveOrder(req, res, req.params.orderId, 'READY');
 export const cancelStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
   moveOrder(req, res, req.params.orderId, 'CANCELLED');
+// Acceptance (P5.5): a paid order waiting in AWAITING_ACCEPTANCE; a rejection refunds it in full.
+export const acceptStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'PLACED');
+export const rejectStoreOrder: BodyHandler<RejectOrderInput, StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'REJECTED', undefined, req.body);
 
 /**
  * POST /api/stores/:storeId/orders/:orderId/reveal-phone, after requireStore('orders.viewCustomerPhone'): the number,
@@ -126,6 +114,7 @@ async function moveOrder(
   orderId: string,
   nextStatus: OrderStatus,
   pickup?: PickupInput,
+  rejection?: RejectOrderInput,
 ): Promise<void> {
   const ctx = requestContext(req);
   const storeId = currentStore(req).id;
@@ -136,6 +125,7 @@ async function moveOrder(
     ctx,
     storeId,
     pickup,
+    rejection,
   );
   const order = toOrderDto(updated);
   req.log.info(
@@ -146,6 +136,7 @@ async function moveOrder(
       storeId: order.store.id,
       by: ctx.actor.id,
       ...(pickup && { pickupMethod: pickup.method }),
+      ...(rejection && { reason: rejection.reason }),
     },
     // A repeat answers the same 200 (a retried request, a second device), but changed nothing: told apart in the logs,
     // like a replayed placement.

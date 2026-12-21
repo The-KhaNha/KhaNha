@@ -27,6 +27,7 @@ import type {
   OrderTimelineEntryDto,
   SiteSettingsDto,
   StoreDto,
+  StatusReason,
   StoreSettingsDto,
   OrderWindowDto,
   OrderWindowRunLocalDto,
@@ -42,7 +43,7 @@ import { supabaseAdmin } from './supabase';
 
 /**
  * Every order endpoint returns the order with its lines and a minimal store reference.
- * The store's name and each line's photo are snapshots taken when the order was placed (place_order), so a later menu
+ * The store's name and each line's photo are snapshots taken at checkout (create_checkout), so a later menu
  * or store edit never rewrites a past order. The store join brings its live slug, and its brand for the access check.
  * Amounts are read in paise and sent in rupees (utils/money.ts).
  * Callers add their filters; lines always come back in cart order.
@@ -53,13 +54,16 @@ export function selectOrders() {
     .select(
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
+       acceptance_deadline, status_reason,
        store:stores!inner (slug, brand_id),
        payment:payments (state, provider),
+       refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
        order_items (id, line_number, menu_item_id, name, category, unit_price_paise, base_unit_price_paise, quantity,
          line_total_paise, image_url, requested_modifier_option_ids,
          order_item_modifiers (modifier_option_id, group_name, option_name, price_delta_paise, position))`,
     )
     .order('line_number', { referencedTable: 'order_items' })
+    .order('created_at', { referencedTable: 'refunds' })
     .order('position', { referencedTable: 'order_items.order_item_modifiers' });
 }
 
@@ -114,6 +118,9 @@ export type StoreSettings = Pick<
   | 'eta_buffer_minutes'
   | 'eta_max_minutes'
   | 'prep_group_minutes'
+  | 'acceptance_mode'
+  | 'acceptance_timeout_seconds'
+  | 'sla_buffer_minutes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -130,6 +137,9 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     etaBufferMinutes: settings.eta_buffer_minutes,
     etaMaxMinutes: settings.eta_max_minutes,
     prepGroupMinutes: settings.prep_group_minutes,
+    acceptanceMode: settings.acceptance_mode,
+    acceptanceTimeoutSeconds: settings.acceptance_timeout_seconds,
+    slaBufferMinutes: settings.sla_buffer_minutes,
   };
 }
 
@@ -228,6 +238,7 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     maxCancellationFeePercent: settings.max_cancellation_fee_percent,
     standardCancelMinutes: settings.standard_cancel_minutes,
     holdTtlSeconds: settings.hold_ttl_seconds,
+    defaultCommissionBps: settings.default_commission_bps,
     complaintWindowHours: settings.complaint_window_hours,
     complaintReviewLimit: settings.complaint_review_limit,
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
@@ -399,13 +410,36 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
       order.status === 'PENDING_PAYMENT' && order.hold_expires_at
         ? toIso(order.hold_expires_at)
         : null,
+    acceptanceDeadline:
+      order.status === 'AWAITING_ACCEPTANCE' && order.acceptance_deadline
+        ? toIso(order.acceptance_deadline)
+        : null,
+    // Written only by reject_order, which checks its reason against this list.
+    statusReason: order.status_reason as StatusReason | null,
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
+    refunds: order.refunds.map((refund) => ({
+      amountPaise: refund.amount_paise,
+      state: refund.state,
+      reason: refund.reason,
+      reference: refund.gateway_refund_id,
+      requestedAt: toIso(refund.created_at),
+      processedAt: refund.processed_at && toIso(refund.processed_at),
+    })),
     pickup: order.pickup_token ? toPickupDto(order, order.pickup_token, forOwner) : null,
   };
 }
 
 /** The moments an order's timeline shows (P6.4), as `order.<type>` domain events. */
-export const TIMELINE_TYPES = ['placed', 'preparing', 'ready', 'collected', 'cancelled'] as const;
+export const TIMELINE_TYPES = [
+  'awaiting_acceptance',
+  'accepted',
+  'rejected',
+  'placed',
+  'preparing',
+  'ready',
+  'collected',
+  'cancelled',
+] as const;
 
 /** One timeline event as read from domain_events, and the first names of the members who caused them. */
 export interface OrderTimeline {

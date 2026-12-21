@@ -92,7 +92,7 @@ test('a customer orders the item with Extra cheese, and Pay sends the option', a
     }),
   );
   const bodies: unknown[] = [];
-  await page.route('**/api/orders', (route) => {
+  await page.route('**/api/checkout', (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     bodies.push(route.request().postDataJSON());
     return route.fulfill({
@@ -123,7 +123,7 @@ test('a customer orders the item with Extra cheese, and Pay sends the option', a
   await page.goto('/checkout');
   await expect(page.getByText('Extra cheese')).toBeVisible();
   await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
-  await page.getByRole('button', { name: /^Place order · / }).click();
+  await page.getByRole('button', { name: /^Pay · / }).click();
   await expect(page.getByText('The store just closed.')).toBeVisible();
   expect(bodies).toEqual([
     expect.objectContaining({
@@ -154,7 +154,10 @@ test('the kitchen ticket names the options at full size', async ({ page }) => {
     note: null,
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    acceptanceDeadline: null,
+    statusReason: null,
     payment: null,
+    refunds: [],
     pickup: null,
     createdAt: now,
     updatedAt: now,

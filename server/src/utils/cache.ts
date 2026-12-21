@@ -4,7 +4,7 @@
 // Staleness is bounded by the TTL. Writes that go through this API call `invalidate()`, so they show up at once.
 // ponytail: per-process. Edits made in the Supabase dashboard, or writes handled by another API instance, show up
 // within the TTL. Move to a shared cache (e.g. Redis) or LISTEN/NOTIFY if that window ever matters.
-// Never cache anything user-specific or anything a write path relies on (createOrder reads the store uncached).
+// Never cache anything user-specific or anything a write path relies on (createCheckout reads the store uncached).
 import { env } from './env';
 
 /** How long public reads (menu, store, site settings) may be served from memory: env PUBLIC_READ_TTL_MS. */
