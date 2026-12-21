@@ -256,7 +256,7 @@ async function seedDemo(): Promise<void> {
   const accounts = ACCOUNTS.map((account) => account.role).join(', ');
 
   logger.info(`
-Seeded Food Pickup (${env.APP_ENV}: ${env.SUPABASE_URL})
+Seeded KhaNha (${env.APP_ENV}: ${env.SUPABASE_URL})
 ${stores.join('\n')}
   Orders    next order number is #1001
 
@@ -282,7 +282,7 @@ async function setUpProduction(): Promise<void> {
   const stores = await seedBrands(BRANDS.slice(0, 1), new Map());
   await seedPhotos(logger);
   logger.info(`
-Set up Food Pickup (production: ${env.SUPABASE_URL})
+Set up KhaNha (production: ${env.SUPABASE_URL})
 ${stores.join('\n')}
 
 No accounts were created. To add a staff member: Supabase dashboard → Authentication → Add user (auto-confirm),

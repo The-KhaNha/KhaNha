@@ -1,6 +1,6 @@
 {
-  "name": "Food Pickup",
-  "short_name": "Food Pickup",
+  "name": "KhaNha",
+  "short_name": "KhaNha",
   "description": "Order ahead from your campus café and pick it up without the queue.",
   "start_url": "/",
   "scope": "/",

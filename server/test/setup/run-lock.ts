@@ -5,7 +5,7 @@ import { closeSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const LOCK = join(tmpdir(), 'food-pickup-server-tests.lock');
+const LOCK = join(tmpdir(), 'khanha-server-tests.lock');
 const WAIT_MS = 5 * 60_000;
 
 /** A sentinel pid: the lock file exists but its pid is not (yet) readable, so treat it as held, not dead. */

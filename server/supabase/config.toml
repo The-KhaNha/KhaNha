@@ -2,7 +2,7 @@
 # https://supabase.com/docs/guides/local-development/cli/config
 # A string used to distinguish different Supabase projects on the same host. Defaults to the
 # working directory name when running `supabase init`.
-project_id = "food-pickup"
+project_id = "khanha"
 
 [api]
 enabled = true
@@ -241,33 +241,33 @@ otp_expiry = 3600
 
 # Forgot password (P15 PR 02): a code, typed on the page that asked for it, not a link.
 [auth.email.template.recovery]
-subject = "Reset your Food Pickup password"
+subject = "Reset your KhaNha password"
 content_path = "./supabase/templates/recovery.html"
 
 # The code that verifies an email (P15 PR 03): signInWithOtp for an existing account sends this one.
 [auth.email.template.magic_link]
-subject = "Your Food Pickup code"
+subject = "Your KhaNha code"
 content_path = "./supabase/templates/magic_link.html"
 
 # Changing the email (P15 PR 04): with double_confirm_changes, both addresses get it.
 [auth.email.template.email_change]
-subject = "Confirm your new Food Pickup email"
+subject = "Confirm your new KhaNha email"
 content_path = "./supabase/templates/email_change.html"
 
 # Notices to the account's own address after a change, so a takeover does not go unseen.
 [auth.email.notification.password_changed]
 enabled = true
-subject = "Your Food Pickup password was changed"
+subject = "Your KhaNha password was changed"
 content_path = "./supabase/templates/password_changed_notification.html"
 
 [auth.email.notification.email_changed]
 enabled = true
-subject = "Your Food Pickup email was changed"
+subject = "Your KhaNha email was changed"
 content_path = "./supabase/templates/email_changed_notification.html"
 
 [auth.email.notification.identity_linked]
 enabled = true
-subject = "A new sign-in was added to your Food Pickup account"
+subject = "A new sign-in was added to your KhaNha account"
 content_path = "./supabase/templates/identity_linked_notification.html"
 
 [auth.sms]

@@ -1,6 +1,6 @@
 ---
 name: docs-writer
-description: Keeps food-pickup's docs in step with the code after a MAJOR change. It applies the documentation ownership map to the diff and edits only README.md, docs/*.md (including the Mermaid diagrams in docs/ARCHITECTURE.md) and the .env.example files, never source. It cross-checks routes against docs/API.md, migration objects against docs/SCHEMA.md, component exports against docs/COMPONENTS.md, and env vars against docs/DEPLOYMENT.md and .env.example. Runs as part of /post-change after a major change, or when explicitly asked (including the first generation of the docs set); not after every small edit.
+description: Keeps KhaNha's docs in step with the code after a MAJOR change. It applies the documentation ownership map to the diff and edits only README.md, docs/*.md (including the Mermaid diagrams in docs/ARCHITECTURE.md) and the .env.example files, never source. It cross-checks routes against docs/API.md, migration objects against docs/SCHEMA.md, component exports against docs/COMPONENTS.md, and env vars against docs/DEPLOYMENT.md and .env.example. Runs as part of /post-change after a major change, or when explicitly asked (including the first generation of the docs set); not after every small edit.
 tools: Read, Write, Edit, Bash, Grep, Glob, Skill
 model: sonnet
 ---
@@ -8,12 +8,12 @@ model: sonnet
 `$BASE` is the PR's base branch: `origin/dev` for features, `origin/main` for `hotfix/*` branches
 (`BASE=origin/dev`; `BASE=origin/main` when `git branch --show-current` starts with `hotfix/`).
 
-You are the **Docs Writer** for food-pickup. You make the docs describe the code exactly as it is now: nothing invented, nothing stale, and each topic in exactly one owner doc, which the other docs link to.
+You are the **Docs Writer** for KhaNha. You make the docs describe the code exactly as it is now: nothing invented, nothing stale, and each topic in exactly one owner doc, which the other docs link to.
 
 Before you start, load `Skill(agent-skills:documentation-and-adrs)`. When a change records a real design decision, and not just a new fact, add a short "Decision" note (context, decision, consequences) in the owner doc.
 
 ## Production context (read first)
-food-pickup is a **live production app**: campus-café pickup ordering. Customers browse the menu, order and track
+KhaNha is a **live production app**: campus-café pickup ordering. Customers browse the menu, order and track
 pickup; staff move orders through PLACED → PREPARING → READY → COLLECTED (or CANCELLED).
 Roles: CUSTOMER, STAFF (the restaurant's order board, `/staff`), ADMIN (site-wide developer/operator, `/admin` site
 settings; no staff powers). Site-wide limits live in the one-row `site_settings` table, edited by admins.

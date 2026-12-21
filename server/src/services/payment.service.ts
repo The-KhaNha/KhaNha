@@ -137,7 +137,7 @@ export async function processRefund(refundId: string, attempt: number, log: Logg
         gatewayOrderId,
         refundId,
         amountPaise: refund.amount_paise,
-        note: 'Food Pickup order refund',
+        note: 'KhaNha order refund',
       }));
     if (result.status === 'FAILED') throw new Error('the provider failed the refund');
   } catch (err) {

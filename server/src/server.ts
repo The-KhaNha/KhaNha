@@ -11,7 +11,7 @@ refuseUnsafeProduction();
 const server = createApp().listen(env.PORT, () => {
   logger.info(
     { port: env.PORT, logLevel: env.LOG_LEVEL, version: APP_VERSION, commit: GIT_COMMIT },
-    'Food Pickup API listening',
+    'KhaNha API listening',
   );
 });
 // Idle keep-alive connections outlive the load balancer's; headersTimeout must stay above keepAliveTimeout or Node

@@ -68,7 +68,7 @@ health.listen(env.WORKER_HEALTH_PORT, () => {
       version: APP_VERSION,
       commit: GIT_COMMIT,
     },
-    'Food Pickup worker running',
+    'KhaNha worker running',
   );
 });
 

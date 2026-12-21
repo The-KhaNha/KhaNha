@@ -162,13 +162,13 @@ A failed send is logged once by the runner as "Job failed, retrying" or "Job dea
 
 ### The worker process
 
-| Line                         | Level   | Fields                                                            | When                                                                                     |
-| ---------------------------- | ------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| "Food Pickup worker running" | `info`  | `healthPort`, `queues`, `logLevel`, `version`, `commit`           | the health port is listening                                                             |
-| "Worker loop crashed"        | `error` | `err`                                                             | a `runQueue` loop threw (it should not); the process then exits 1                        |
-| "Process metrics"            | `info`  | memory and queue totals ([above](#shipping-and-the-metrics-line)) | every `PROCESS_METRICS_LOG_MS`                                                           |
-| "Shutting down"              | `info`  | `signal`                                                          | SIGTERM or SIGINT, once: API and worker alike (`utils/shutdown.ts`); repeats are ignored |
-| "Shutdown failed"            | `error` | `err`                                                             | the stop function rejected; exit 1                                                       |
+| Line                    | Level   | Fields                                                            | When                                                                                     |
+| ----------------------- | ------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| "KhaNha worker running" | `info`  | `healthPort`, `queues`, `logLevel`, `version`, `commit`           | the health port is listening                                                             |
+| "Worker loop crashed"   | `error` | `err`                                                             | a `runQueue` loop threw (it should not); the process then exits 1                        |
+| "Process metrics"       | `info`  | memory and queue totals ([above](#shipping-and-the-metrics-line)) | every `PROCESS_METRICS_LOG_MS`                                                           |
+| "Shutting down"         | `info`  | `signal`                                                          | SIGTERM or SIGINT, once: API and worker alike (`utils/shutdown.ts`); repeats are ignored |
+| "Shutdown failed"       | `error` | `err`                                                             | the stop function rejected; exit 1                                                       |
 
 `GET /health` and a failed `queue_metrics` read are deliberately not logged: it is a polling path, and the depth is
 `null` in the body when the read fails. A handler's own lines (`notifyHandler`'s `info` "Order event" and "Complaint event"; `mediaHandler`'s `info` "Photo processed" with
