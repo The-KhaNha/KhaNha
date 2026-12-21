@@ -33,8 +33,8 @@ interface Resource<T> extends ResourceState<T> {
 
 const CACHE_ROOT = 'fp_cache:';
 // Bump when a persisted response shape changes, so an old cached shape is never rendered by new code. v2: a store
-// gained slug, brand, area and address (P2). v3: a store gained cancellationPolicy (P5 PR 04). v4: a store gained etaMinutes (P6 PR 1). v5: the config gained push (P6 PR 3). v6: a menu group gained uncategorised (P7-B PR 01). v7: it lost it again; a blank category is the category "Others" (PR 01b). v8: the config gained the policy page details (P7-B PR 06). v9: an order gained refundPaise and refundPercent, and the config limits gained maxCancellationFeePercent (P5 PR 16-17). v10: a store gained whatsapp (P7-B.3a).
-export const CACHE_PREFIX = `${CACHE_ROOT}v10:`;
+// gained slug, brand, area and address (P2). v3: a store gained cancellationPolicy (P5 PR 04). v4: a store gained etaMinutes (P6 PR 1). v5: the config gained push (P6 PR 3). v6: a menu group gained uncategorised (P7-B PR 01). v7: it lost it again; a blank category is the category "Others" (PR 01b). v8: the config gained the policy page details (P7-B PR 06). v9: an order gained refundPaise and refundPercent, and the config limits gained maxCancellationFeePercent (P5 PR 16-17). v10: a menu gained banner and the stores list became { stores, banner } (P7-B.4). v11: a store gained whatsapp (P7-B.3a).
+export const CACHE_PREFIX = `${CACHE_ROOT}v11:`;
 // Keys whose storage failure was already logged: writeCache runs on every successful poll.
 const reportedKeys = new Set<string>();
 

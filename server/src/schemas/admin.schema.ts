@@ -40,6 +40,11 @@ export const updateSettingsSchema = z
     complaintReviewLimit: integer('Complaint review limit', 0, 20).optional(),
     orderWindowHorizonWeeks: integer('Pre-order weeks ahead', 1, 12).optional(),
     whatsappMonthlyTemplateCap: integer('WhatsApp messages a month', 0, 1_000_000).optional(),
+    maxActiveAnnouncements: integer('Posted slides per store', 1, 10).optional(),
+    maxBannerSlides: integer('Slides on a banner', 1, 8).optional(),
+    newItemDays: integer('New item days', 1, 30).optional(),
+    trendingWindowMinutes: integer('Trending window', 30, 720).optional(),
+    trendingMinOrders: integer('Trending orders', 2, 100).optional(),
     grievanceOfficerName: details('Grievance officer name', LIMITS.legal.nameMax).optional(),
     grievanceOfficerDesignation: details(
       'Grievance officer designation',
@@ -91,6 +96,7 @@ export const AUDIT_ENTITY_TYPES = [
   'complaint',
   'order_window',
   'order_window_run',
+  'announcement',
 ] as const;
 
 const timestamp = (name: string) =>

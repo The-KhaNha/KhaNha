@@ -89,6 +89,13 @@
       "sellerNameMax": 120,
       "addressMax": 300
     },
-    "complaint": { "bodyMax": 1000, "noteMax": 500 }
+    "complaint": {
+      "bodyMax": 1000,
+      "noteMax": 500
+    },
+    "announcement": {
+      "titleMax": 60,
+      "bodyMax": 200
+    }
   }
 }

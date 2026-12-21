@@ -22,6 +22,7 @@ export type ErrorCode =
   | 'BRAND_HAS_OWNER'
   | 'MFA_REQUIRED'
   | 'MENU_FULL'
+  | 'ANNOUNCEMENT_LIMIT_REACHED'
   | 'STORE_NOT_READY'
   | 'UPLOAD_INVALID'
   | 'CLIENT_OUTDATED'
@@ -488,6 +489,14 @@ export const menuFull = (max: number): AppError =>
     'MENU_FULL',
     `A menu can have at most ${max} items. Archive one before adding another.`,
     { kind: 'menuFull', max },
+  );
+
+/** The store (or the platform) already has max_active_announcements posted slides not yet ended. Nothing changes. */
+export const announcementLimitReached = (max: number): AppError =>
+  new AppError(
+    409,
+    'ANNOUNCEMENT_LIMIT_REACHED',
+    `At most ${max} posted slides can be up or scheduled at once. End or delete one first.`,
   );
 
 /** Another store already has the slug a new branch asked for (or was given from its name). */
