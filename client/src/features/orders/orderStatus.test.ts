@@ -135,12 +135,19 @@ function order(
   overrides: Partial<Order> = {},
 ): Pick<
   Order,
-  'status' | 'paymentStatus' | 'payment' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'
+  | 'status'
+  | 'paymentStatus'
+  | 'payment'
+  | 'estimatedReadyAt'
+  | 'updatedAt'
+  | 'createdAt'
+  | 'readyAt'
 > {
   return {
     status: 'PLACED',
     paymentStatus: 'PAID',
     payment: null,
+    readyAt: null,
     estimatedReadyAt: '2026-09-26T10:15:00.000Z',
     updatedAt: '2026-09-26T10:05:00.000Z',
     createdAt: '2026-09-26T10:00:00.000Z',
@@ -193,7 +200,14 @@ describe('paysAtCounter', () => {
 });
 
 describe('timelineLabel', () => {
-  it('READY -> "Ready since" at updatedAt', () => {
+  it('READY -> "Ready since" at readyAt, not a later updatedAt (a wrong pickup code moves that)', () => {
+    expect(timelineLabel(order({ status: 'READY', readyAt: '2026-09-26T10:02:00.000Z' }))).toEqual({
+      label: 'Ready since',
+      iso: '2026-09-26T10:02:00.000Z',
+    });
+  });
+
+  it('READY with no readyAt (from before P5.9) -> "Ready since" at updatedAt', () => {
     expect(timelineLabel(order({ status: 'READY' }))).toEqual({
       label: 'Ready since',
       iso: '2026-09-26T10:05:00.000Z',

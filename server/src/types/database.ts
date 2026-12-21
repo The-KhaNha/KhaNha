@@ -1553,6 +1553,28 @@ export type Database = {
           },
         ];
       };
+      process_heartbeats: {
+        Row: {
+          capabilities: string[];
+          process: string;
+          seen_at: string;
+          version: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          capabilities?: string[];
+          process: string;
+          seen_at?: string;
+          version: string;
+        };
+        Update: {
+          capabilities?: string[];
+          process?: string;
+          seen_at?: string;
+          version?: string;
+        };
+        Relationships: [];
+      };
       profiles: {
         Row: {
           created_at: string;
@@ -2722,6 +2744,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      processes_handle: { Args: { p_max_age?: string; p_needs: string[] }; Returns: boolean };
       profile_name: { Args: { p_email: string; p_name: string }; Returns: string };
       profile_phone: { Args: { p_phone: string }; Returns: string };
       purge_cron_history: { Args: { p_keep?: string; p_now?: string }; Returns: number };
@@ -2775,6 +2798,10 @@ export type Database = {
       queue_send_delayed: {
         Args: { p_delay_seconds: number; p_message: Json; p_queue: string };
         Returns: number;
+      };
+      record_heartbeat: {
+        Args: { p_capabilities: string[]; p_process: string; p_version: string };
+        Returns: undefined;
       };
       record_payment_event: {
         Args: {

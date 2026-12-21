@@ -18,11 +18,15 @@ alter table public.stores
 -- Orders already READY when this ships get their window from when they were last moved (updated_at: marking READY,
 -- or a wrong pickup code since), so none waits for ever unsettled; one whose window has passed expires on the first
 -- sweep, and the store is paid.
+-- The trigger off for the backfill, as in 20261102183832_money_paise.sql: updated_at is when the order last moved, and a
+-- backfill is not a move.
+alter table public.orders disable trigger orders_set_updated_at;
 update public.orders o
    set ready_at = coalesce(o.ready_at, o.updated_at),
        pickup_deadline = o.updated_at + make_interval(mins => s.pickup_window_minutes)
   from public.stores s
  where s.id = o.store_id and o.status = 'READY' and o.pickup_deadline is null;
+alter table public.orders enable trigger orders_set_updated_at;
 
 -- The two sweeps' scans, the shape of orders_acceptance_deadline_idx: only the rows each one may still act on.
 create index orders_sla_deadline_idx on public.orders (sla_deadline)
@@ -459,8 +463,74 @@ grant execute on function public.expire_pickup_windows(timestamptz, integer) to 
 
 -- Jobs of their own, as acceptance-deadlines is (20261220164500_acceptance.sql): inside run_order_deadlines, one
 -- failing sweep would undo the minute's expired holds with it.
-select cron.schedule('sla-breaches', '* * * * *', $$select public.detect_sla_breaches(now())$$);
-select cron.schedule('pickup-windows', '* * * * *', $$select public.expire_pickup_windows(now())$$);
+-- Deployment-aware activation (docs/JOBS.md "Jobs that wait for their processes"). A release's migrations run before its
+-- containers start (docs/DEPLOYMENT.md), and a rollback leaves the new schema under the old containers: a job that
+-- emits an event the running worker has no template for loses the push (the old worker acknowledges it), and a breach
+-- the running API does not honour is a refund promise it refuses. So each process records what it handles
+-- (process_heartbeats, every PROCESS_HEARTBEAT_SECONDS from server/src/utils/heartbeat.ts), and a job that needs a
+-- newer process skips its tick until one has beaten recently. Nothing is lost by waiting: the next tick picks it up.
+create table public.process_heartbeats (
+  process text primary key constraint process_heartbeats_process_check check (process in ('api', 'worker')),
+  version text not null,
+  -- The worker's are the event types it has notification templates for; the API's are named behaviours
+  -- (utils/heartbeat.ts API_CAPABILITIES).
+  capabilities text[] not null default '{}',
+  seen_at timestamptz not null default now()
+);
+alter table public.process_heartbeats enable row level security;
+revoke all on table public.process_heartbeats from public, anon, authenticated;
+grant select, insert, update, delete on table public.process_heartbeats to service_role;
+
+-- seen_at is the database's clock, not the process's.
+create function public.record_heartbeat(p_process text, p_version text, p_capabilities text[])
+returns void
+language sql
+set search_path = ''
+as $$
+  insert into public.process_heartbeats (process, version, capabilities, seen_at)
+  values (p_process, p_version, p_capabilities, now())
+  on conflict (process) do update
+    set version = excluded.version, capabilities = excluded.capabilities, seen_at = excluded.seen_at;
+$$;
+
+revoke execute on function public.record_heartbeat(text, text, text[]) from public, anon, authenticated;
+grant execute on function public.record_heartbeat(text, text, text[]) to service_role;
+
+-- Whether every need, '<process>:<capability>', is met by that process having beaten within p_max_age (four beats:
+-- one missed beat or a slow restart does not pause a job, a stopped or rolled-back process does within minutes).
+create function public.processes_handle(p_needs text[], p_max_age interval default interval '2 minutes')
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select not exists (
+    select 1
+      from unnest(p_needs) as need
+     where not exists (
+       select 1
+         from public.process_heartbeats h
+        where h.process = split_part(need, ':', 1)
+          and substr(need, strpos(need, ':') + 1) = any (h.capabilities)
+          and h.seen_at > now() - p_max_age
+     )
+  );
+$$;
+
+revoke execute on function public.processes_handle(text[], interval) from public, anon, authenticated;
+grant execute on function public.processes_handle(text[], interval) to service_role;
+
+-- A false WHERE skips the call: the sweep runs only once a worker that tells the customer, and for a breach an API that
+-- honours its full-refund cancel, are running (process-heartbeats.test.ts runs these commands as cron.job holds them).
+select cron.schedule(
+  'sla-breaches', '* * * * *',
+  $$select public.detect_sla_breaches(now())
+     where public.processes_handle(array['worker:order.sla_breached', 'api:cancel.sla_breach'])$$
+);
+select cron.schedule(
+  'pickup-windows', '* * * * *',
+  $$select public.expire_pickup_windows(now()) where public.processes_handle(array['worker:order.expired'])$$
+);
 
 -- A message the worker reads only after p_delay_seconds (the pickup reminder, queued on order.ready for ten minutes
 -- before the window ends). Security definer and granted to service_role only, like the queue_* wrappers
@@ -473,6 +543,11 @@ set search_path = ''
 as $$
 begin
   if p_delay_seconds is null or p_delay_seconds not between 0 and 86400 then
+    raise exception using message = 'VALIDATION_ERROR';
+  end if;
+  -- Only what it exists for: a pickup reminder on the notification queue. Any other queue or message goes through
+  -- emit_event, which records the event and routes it by subscription.
+  if p_queue is distinct from 'q_notifications' or p_message ->> 'type' is distinct from 'pickup.reminder' then
     raise exception using message = 'VALIDATION_ERROR';
   end if;
   return (select pgmq.send(p_queue, p_message, p_delay_seconds));

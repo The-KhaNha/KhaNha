@@ -336,6 +336,16 @@ const COMPLAINT_TEMPLATES: readonly ComplaintTemplate[] = [
   },
 ];
 
+/**
+ * Every event type this worker has a template for: what it advertises in its heartbeat, so a database job that emits
+ * one waits until a worker that can tell people about it is running (utils/heartbeat.ts).
+ */
+export function handledEventTypes(): string[] {
+  return [
+    ...new Set([...TEMPLATES, ...COMPLAINT_TEMPLATES].map((template) => template.event)),
+  ].sort();
+}
+
 /** What a complaint's event tells whom, as the complaint stands now. */
 export function complaintNotices(
   eventType: string,
