@@ -4,6 +4,7 @@ import {
   HIDDEN_STATUSES,
   LISTED_STATUSES,
   exitsOf,
+  sourcesOf,
 } from '../domain/orderMachine';
 import {
   cancellableUntil,
@@ -414,7 +415,8 @@ export async function getOrderDetail(user: AuthUser, id: string) {
  * may not. The minutes count from placing, which is when POST /orders pays.
  */
 async function customerCancel(order: OrderWithDetails): Promise<{ until: Date | null } | null> {
-  if (!statusesLeadingTo('CANCELLED').includes(order.status)) return null;
+  // The order machine's customer moves: AWAITING_ACCEPTANCE among them, always free (the store has not said yes yet).
+  if (!sourcesOf('CANCELLED', 'CUSTOMER').includes(order.status)) return null;
   const [{ data: kept }, settings] = await Promise.all([
     supabaseAdmin
       .from('orders')

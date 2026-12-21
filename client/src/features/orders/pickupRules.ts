@@ -46,16 +46,19 @@ export function codeFromScan(text: string): { payload: string; code: string } | 
   return QR_PAYLOAD.test(trimmed) ? { payload: trimmed, code: trimmed.slice(-6) } : null;
 }
 
-const REFUND_STATE: Record<Refund['state'], string> = {
-  REQUESTED: 'Refund started',
-  PROCESSING: 'Refund on its way',
-  PROCESSED: 'Refunded',
-  MANUAL_REVIEW: 'Refund being checked',
-};
-
-/** One refund as the customer reads it (P5.7): where it stands and how much, e.g. "Refunded · ₹120". */
-export function describeRefund(refund: Refund): string {
-  return `${REFUND_STATE[refund.state]} · ${formatPrice(refund.amountPaise / 100)}`;
+/** One refund as the reader sees it (P5.7): where it stands and how much, e.g. "Refunded · ₹120". Staff pass `t`. */
+export function describeRefund(refund: Refund, t: Translate = interpolate): string {
+  const amount = formatPrice(refund.amountPaise / 100);
+  switch (refund.state) {
+    case 'REQUESTED':
+      return t('Refund started · {amount}', { amount });
+    case 'PROCESSING':
+      return t('Refund on its way · {amount}', { amount });
+    case 'PROCESSED':
+      return t('Refunded · {amount}', { amount });
+    case 'MANUAL_REVIEW':
+      return t('Refund being checked · {amount}', { amount });
+  }
 }
 
 /** The store's reason on a rejected order, in the customer's words. */

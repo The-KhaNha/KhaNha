@@ -32,6 +32,8 @@ interface OrderDetailSheetProps {
   onChangeStatus: (order: Order, status: OrderStatus) => void;
   /** Turns an order that waits for the store down; Accept is `onChangeStatus(order, 'PLACED')`. */
   onReject?: (order: Order, choice: RejectChoice) => void;
+  /** Whether the caller may mark items sold out (stock.update); the reject sheet offers it only then. */
+  canEditStock?: boolean;
   /** Where the pickup code is checked: Hand over opens that check (and this sheet gives way to it). */
   onVerify?: (order: Order) => void;
   onClose: () => void;
@@ -56,6 +58,7 @@ export function OrderDetailSheet({
   offline,
   onChangeStatus,
   onReject,
+  canEditStock = false,
   onVerify,
   onClose,
 }: OrderDetailSheetProps) {
@@ -189,7 +192,7 @@ export function OrderDetailSheet({
       {order.status === 'REJECTED' && order.refunds.length > 0 && (
         <ul className="mt-3 space-y-1 text-body font-semibold">
           {order.refunds.map((refund, index) => (
-            <li key={index}>{describeRefund(refund)}</li>
+            <li key={index}>{describeRefund(refund, t)}</li>
           ))}
         </ul>
       )}
@@ -252,6 +255,7 @@ export function OrderDetailSheet({
         <StaffRejectSheet
           order={order}
           busy={pending}
+          canEditStock={canEditStock}
           onCancel={() => setRejecting(false)}
           onConfirm={(choice) => {
             onReject(order, choice);

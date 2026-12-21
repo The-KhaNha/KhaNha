@@ -206,10 +206,10 @@ export interface ModifierGroupDto {
   }[];
 }
 
-/** A store's own limits (GET/PATCH /api/stores/:storeId/settings), edited by its manager or owner. */
 /** Why an order ended where it did (orders.status_reason): a store's rejection reason, or the deadline's. */
 export type StatusReason = 'OUT_OF_STOCK' | 'TOO_BUSY' | 'CLOSING' | 'OTHER' | 'ACCEPTANCE_TIMEOUT';
 
+/** A store's own limits (GET/PATCH /api/stores/:storeId/settings), edited by its manager or owner. */
 export interface StoreSettingsDto {
   maxQuantityPerItem: number;
   lowStockThreshold: number;

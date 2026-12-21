@@ -207,43 +207,74 @@ export function StaffDashboardPage() {
   }
 
   async function reject(order: Order, { soldOut, ...body }: RejectChoice) {
-    await runAction(order, async (sid) => {
-      const updated = await rejectOrder(sid, order.id, body);
-      // After the rejection, which puts the order's units back: marking them sold out first would be undone.
-      if (soldOut)
-        await markSoldOut(
-          sid,
-          updated.items.map((item) => item.menuItemId),
-        );
-      return updated;
-    });
+    await runAction(
+      order,
+      (sid) => rejectOrder(sid, order.id, body),
+      // After the rejection, which puts the order's units back: marking them sold out first would be undone. The order
+      // is rejected and refunded whatever this does, so its failure gets its own message and the card shows REJECTED.
+      soldOut
+        ? {
+            run: (sid, updated) =>
+              markSoldOut(
+                sid,
+                updated.items.map((item) => item.menuItemId),
+              ),
+            failure: tr("Order rejected, but the items weren't marked sold out."),
+          }
+        : undefined,
+    );
   }
 
   /** One board action on one order: pending while it runs, its failure shown on that card, the result in place. */
-  async function runAction(order: Order, act: (storeId: string) => Promise<Order>) {
+  async function runAction(
+    order: Order,
+    act: (storeId: string) => Promise<Order>,
+    followUp?: {
+      run: (storeId: string, updated: Order) => Promise<unknown>;
+      /** Shown on the card when `run` fails; the order's own change already stands. */
+      failure: string;
+    },
+  ) {
     if (!storeId) return;
     setPendingIds((prev) => new Set(prev).add(order.id));
     setActionErrors((prev) => {
       const { [order.id]: _removed, ...rest } = prev;
       return rest;
     });
+    let updated: Order;
     try {
-      applyUpdated(await act(storeId));
+      updated = await act(storeId);
     } catch (err) {
-      const message = errorText(err, tr('Something went wrong.'));
-      const unreachable = err instanceof ApiError && err.isUnreachable;
-      setActionErrors((prev) => ({
-        ...prev,
-        [order.id]: { message, unreachable, at: Date.now() },
-      }));
+      showActionError(order, errorText(err, tr('Something went wrong.')), err);
       if (err instanceof ApiError && err.code === 'INVALID_STATUS_TRANSITION') retry();
-    } finally {
-      setPendingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(order.id);
-        return next;
-      });
+      leavePending(order);
+      return;
     }
+    applyUpdated(updated);
+    if (followUp) {
+      try {
+        await followUp.run(storeId, updated);
+      } catch (err) {
+        showActionError(order, followUp.failure, err);
+      }
+    }
+    leavePending(order);
+  }
+
+  function showActionError(order: Order, message: string, err: unknown) {
+    const unreachable = err instanceof ApiError && err.isUnreachable;
+    setActionErrors((prev) => ({
+      ...prev,
+      [order.id]: { message, unreachable, at: Date.now() },
+    }));
+  }
+
+  function leavePending(order: Order) {
+    setPendingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(order.id);
+      return next;
+    });
   }
 
   // One function for the board's whole life, so memoised cards are not re-rendered by a new prop on every poll; it
@@ -401,6 +432,7 @@ export function StaffDashboardPage() {
             onShowAll={() => selectFilter('ALL')}
             onChangeStatus={onChangeStatus}
             onReject={onReject}
+            canEditStock={maySeeStock}
             onVerify={pickupChecked ? onVerify : undefined}
             onOpen={onOpen}
             layout="lanes"
@@ -423,6 +455,7 @@ export function StaffDashboardPage() {
               offline={error !== null && orders !== null}
               onChangeStatus={onChangeStatus}
               onReject={onReject}
+              canEditStock={maySeeStock}
               onVerify={pickupChecked ? onVerify : undefined}
               onClose={() => setOpenId(null)}
             />

@@ -255,6 +255,22 @@ describe('POST …/orders/:orderId/reject', () => {
   });
 });
 
+describe("the customer's cancel before the store answers", () => {
+  it('is offered and free: the whole payment back and the stock returned', async () => {
+    const stock = await stockOf(TRACKED);
+    const id = await awaiting(TRACKED, 2);
+    const detail = await api().get(`/api/orders/${id}`).set(auth(customer1.token));
+    expect(detail.body.order.cancel).not.toBeNull();
+    const res = await api().post(`/api/orders/${id}/cancel`).set(auth(customer1.token));
+    expect(res.status).toBe(200);
+    expect(res.body.order.status).toBe('CANCELLED');
+    expect(await refundsOf(id)).toEqual([
+      { amount_paise: await totalOf(id), reason: 'CUSTOMER_CANCELLED', state: 'REQUESTED' },
+    ]);
+    expect(await stockOf(TRACKED)).toBe(stock);
+  });
+});
+
 describe('expire_acceptance', () => {
   it('rejects only orders past their deadline, refunds them as ACCEPTANCE_TIMEOUT, and a second run does nothing', async () => {
     const stock = await stockOf(TRACKED);

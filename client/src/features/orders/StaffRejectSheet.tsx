@@ -9,6 +9,8 @@ import { pickupHeadline } from './pickupRules';
 interface StaffRejectSheetProps {
   order: Order;
   busy: boolean;
+  /** Whether the caller may mark items sold out; without it the option is not offered (the call would be a 403). */
+  canEditStock?: boolean;
   onConfirm: (choice: RejectChoice) => void;
   onCancel: () => void;
 }
@@ -17,7 +19,13 @@ interface StaffRejectSheetProps {
  * "Reject this order?": a reason (required) and an optional note; for a stock reason, whether to mark the items sold
  * out, which the board does after the rejection (it puts the order's units back, so marking first would be undone).
  */
-export function StaffRejectSheet({ order, busy, onConfirm, onCancel }: StaffRejectSheetProps) {
+export function StaffRejectSheet({
+  order,
+  busy,
+  canEditStock = false,
+  onConfirm,
+  onCancel,
+}: StaffRejectSheetProps) {
   const t = useT();
   const [reason, setReason] = useState<RejectReason | null>(null);
   const [note, setNote] = useState('');
@@ -36,7 +44,8 @@ export function StaffRejectSheet({ order, busy, onConfirm, onCancel }: StaffReje
       confirmDisabled={body === null}
       onCancel={onCancel}
       onConfirm={() =>
-        body && onConfirm({ ...body, soldOut: soldOut && reason === 'OUT_OF_STOCK' })
+        body &&
+        onConfirm({ ...body, soldOut: soldOut && canEditStock && reason === 'OUT_OF_STOCK' })
       }
     >
       <fieldset className="mt-4 space-y-1">
@@ -54,7 +63,7 @@ export function StaffRejectSheet({ order, busy, onConfirm, onCancel }: StaffReje
           </label>
         ))}
       </fieldset>
-      {reason === 'OUT_OF_STOCK' && (
+      {reason === 'OUT_OF_STOCK' && canEditStock && (
         <label className="mt-2 flex min-h-11 items-center gap-3 text-body">
           <input
             type="checkbox"
@@ -67,7 +76,7 @@ export function StaffRejectSheet({ order, busy, onConfirm, onCancel }: StaffReje
       )}
       <Textarea
         className="mt-3"
-        label={t('Note for the customer (optional)')}
+        label={t("Note for the café's records (optional)")}
         hint={`${note.trim().length}/${REJECT_NOTE_MAX}`}
         rows={2}
         value={note}
