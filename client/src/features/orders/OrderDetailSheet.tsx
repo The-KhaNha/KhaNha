@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleAlert, MessageSquareText, Phone, UserRound, X } from 'lucide-react';
-import type { RejectChoice } from './staffBoardRules';
+import { hasRefundablePayment, type CancelChoice, type RejectChoice } from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button, buttonClasses } from '../../components/Button';
-import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { ErrorState } from '../../components/ErrorState';
 import { IconButton } from '../../components/IconButton';
 import { Price } from '../../components/Price';
@@ -29,7 +28,8 @@ interface OrderDetailSheetProps {
   /** The last action's failure, from the board, untranslated: this draws it with `t()`. */
   error?: string;
   offline: boolean;
-  onChangeStatus: (order: Order, status: OrderStatus) => void;
+  /** `cancel` rides along with `CANCELLED`: the reason the store picked. */
+  onChangeStatus: (order: Order, status: OrderStatus, cancel?: CancelChoice) => void;
   /** Turns an order that waits for the store down; Accept is `onChangeStatus(order, 'PLACED')`. */
   onReject?: (order: Order, choice: RejectChoice) => void;
   /** Whether the caller may mark items sold out (stock.update); the reject sheet offers it only then. */
@@ -65,7 +65,7 @@ export function OrderDetailSheet({
   const t = useT();
   const meta = statusMeta(order.status);
   const { detail, isLoading, error: timelineError, retry } = useStoreOrder(storeId, order.id);
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reveal, setReveal] = useState<Reveal>({ state: 'idle' });
   // A ref, not the state: two taps in one frame both see "idle" in a render's closure.
@@ -254,6 +254,9 @@ export function OrderDetailSheet({
       {rejecting && onReject && (
         <StaffRejectSheet
           order={order}
+          title={t('Reject this order?')}
+          confirmLabel={t('Reject and refund')}
+          soldOutOption
           busy={pending}
           canEditStock={canEditStock}
           onCancel={() => setRejecting(false)}
@@ -284,7 +287,7 @@ export function OrderDetailSheet({
               variant="ghost-danger"
               fullWidth
               disabled={pending || offline}
-              onClick={() => setConfirmingCancel(true)}
+              onClick={() => setCancelling(true)}
             >
               {t('Cancel order')}
             </Button>
@@ -296,19 +299,17 @@ export function OrderDetailSheet({
           )}
         </div>
       )}
-      {confirmingCancel && (
-        <ConfirmSheet
+      {cancelling && (
+        <StaffRejectSheet
+          order={order}
           title={t('Cancel this order?')}
-          text={t('{token} for {name} will be cancelled.', {
-            token: pickupHeadline(order),
-            name: order.customerName,
-          })}
-          confirmLabel={t('Yes, cancel order')}
+          confirmLabel={hasRefundablePayment(order) ? t('Cancel and refund') : t('Cancel order')}
+          soldOutOption={false}
           busy={pending}
-          onCancel={() => setConfirmingCancel(false)}
-          onConfirm={() => {
-            onChangeStatus(order, 'CANCELLED');
-            setConfirmingCancel(false);
+          onCancel={() => setCancelling(false)}
+          onConfirm={({ reason, note }) => {
+            onChangeStatus(order, 'CANCELLED', { reason, note });
+            setCancelling(false);
           }}
         />
       )}

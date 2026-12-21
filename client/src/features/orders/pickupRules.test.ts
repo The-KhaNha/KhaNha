@@ -4,6 +4,7 @@ import {
   codeFromScan,
   codeInPairs,
   customerCopyFor,
+  refundLine,
   formatCountdown,
   secondsLeft,
   describeRefund,
@@ -88,5 +89,36 @@ describe('countdown', () => {
     expect(formatCountdown(5)).toBe('0:05');
     expect(secondsLeft('2026-12-20T10:00:00Z', Date.parse('2026-12-20T10:00:09Z'))).toBe(0);
     expect(secondsLeft('2026-12-20T10:02:31Z', Date.parse('2026-12-20T10:00:00Z'))).toBe(151);
+  });
+});
+
+describe('a cancel by the store', () => {
+  it.each([
+    ['OUT_OF_STOCK', 'Out of stock'],
+    ['TOO_BUSY', 'Too busy right now'],
+    ['CLOSING', 'Closing soon'],
+    ['OTHER', "Couldn't be made"],
+  ] as const)('says why (%s), with the refund when there is one', (statusReason, words) => {
+    expect(customerCopyFor({ status: 'CANCELLED', refunds: [], statusReason })).toBe(
+      `${words}. The café cancelled this order.`,
+    );
+    const refunds = [{ state: 'PROCESSED' }] as never;
+    expect(customerCopyFor({ status: 'CANCELLED', refunds, statusReason })).toBe(
+      `${words}. The café cancelled this order. You'll get a full refund to the account you paid from.`,
+    );
+  });
+
+  it("keeps the old copy for the customer's own cancel", () => {
+    expect(
+      customerCopyFor({ status: 'CANCELLED', refunds: [], statusReason: 'CUSTOMER_CANCELLED' }),
+    ).toBe(STATUS_META.CANCELLED.customerCopy);
+  });
+});
+
+describe('refundLine', () => {
+  it('states the amount, in whole rupees when it is, to the paisa when not', () => {
+    expect(refundLine(19500)).toBe("You'll get ₹195 back");
+    expect(refundLine(15650)).toBe("You'll get ₹156.50 back");
+    expect(refundLine(0)).toBe('Nothing comes back');
   });
 });

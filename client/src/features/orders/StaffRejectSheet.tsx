@@ -3,11 +3,22 @@ import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { Textarea } from '../../components/Input';
 import { useT } from '../../lib/i18n';
 import type { Order, RejectReason } from '../../types/api';
-import { REJECT_NOTE_MAX, REJECT_REASONS, rejectBody, type RejectChoice } from './staffBoardRules';
+import {
+  REJECT_NOTE_MAX,
+  REJECT_REASONS,
+  hasRefundablePayment,
+  rejectBody,
+  type RejectChoice,
+} from './staffBoardRules';
 import { pickupHeadline } from './pickupRules';
 
 interface StaffRejectSheetProps {
   order: Order;
+  /** "Reject this order?" or "Cancel this order?". */
+  title: string;
+  confirmLabel: string;
+  /** Whether a stock reason may also mark the items sold out: a rejection does, a cancellation does not. */
+  soldOutOption: boolean;
   busy: boolean;
   /** Whether the caller may mark items sold out; without it the option is not offered (the call would be a 403). */
   canEditStock?: boolean;
@@ -16,11 +27,14 @@ interface StaffRejectSheetProps {
 }
 
 /**
- * "Reject this order?": a reason (required) and an optional note; for a stock reason, whether to mark the items sold
+ * "Reject this order?" and "Cancel this order?": a reason (required) and an optional note; for a stock reason, whether to mark the items sold
  * out, which the board does after the rejection (it puts the order's units back, so marking first would be undone).
  */
 export function StaffRejectSheet({
   order,
+  title,
+  confirmLabel,
+  soldOutOption,
   busy,
   canEditStock = false,
   onConfirm,
@@ -31,21 +45,26 @@ export function StaffRejectSheet({
   const [note, setNote] = useState('');
   const [soldOut, setSoldOut] = useState(false);
   const body = rejectBody(reason, note);
+  const fill = { token: pickupHeadline(order), name: order.customerName };
 
   return (
     <ConfirmSheet
-      title={t('Reject this order?')}
-      text={t('{token} for {name} will be refunded in full.', {
-        token: pickupHeadline(order),
-        name: order.customerName,
-      })}
-      confirmLabel={t('Reject and refund')}
+      title={title}
+      text={
+        hasRefundablePayment(order)
+          ? t('{token} for {name} will be refunded in full.', fill)
+          : t('{token} for {name} was not paid online, so nothing will be refunded.', fill)
+      }
+      confirmLabel={confirmLabel}
       busy={busy}
       confirmDisabled={body === null}
       onCancel={onCancel}
       onConfirm={() =>
         body &&
-        onConfirm({ ...body, soldOut: soldOut && canEditStock && reason === 'OUT_OF_STOCK' })
+        onConfirm({
+          ...body,
+          soldOut: soldOutOption && canEditStock && soldOut && reason === 'OUT_OF_STOCK',
+        })
       }
     >
       <fieldset className="mt-4 space-y-1">
@@ -63,7 +82,7 @@ export function StaffRejectSheet({
           </label>
         ))}
       </fieldset>
-      {reason === 'OUT_OF_STOCK' && canEditStock && (
+      {soldOutOption && canEditStock && reason === 'OUT_OF_STOCK' && (
         <label className="mt-2 flex min-h-11 items-center gap-3 text-body">
           <input
             type="checkbox"

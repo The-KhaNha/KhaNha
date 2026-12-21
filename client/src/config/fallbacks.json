@@ -10,7 +10,8 @@
   },
   "payment": null,
   "limits": {
-    "maxLinesPerOrder": 30
+    "maxLinesPerOrder": 30,
+    "maxCancellationFeePercent": 0
   },
   "storeDefaults": {
     "maxQuantityPerItem": 10,
