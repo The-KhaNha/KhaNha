@@ -1214,8 +1214,10 @@ The migration first rewrote legacy rows outside the bounds with these functions,
 
 ### handle_user_email_change
 
-Copies the new email to `profiles.email` for that user, sets `email_verified_at = now()` (Supabase Auth writes the new
-address only after the codes sent to the old and the new inbox are both entered, so the new inbox is proved), sets
+Copies the new email to `profiles.email` for that user. It sets `email_verified_at = now()` only when the update
+completes the pending change (`old.email_change = new.email`): Supabase Auth writes it after the codes sent to the old
+and the new inbox are both entered, so the new inbox is proved. An address set any other way (an admin, or a project
+that applies changes without codes) moves but is left unverified. It sets
 `app.actor` to the user and emits `account.email_changed` (no address in the payload: `domain_events` is kept for
 years).
 

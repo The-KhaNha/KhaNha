@@ -59,7 +59,8 @@ revoke execute on function public.mark_email_verified(uuid, text, text, jsonb, t
 grant execute on function public.mark_email_verified(uuid, text, text, jsonb, text, uuid) to service_role;
 
 -- Supabase Auth writes the new address only once the change is confirmed: with double_confirm_changes, by the codes
--- sent to both the old and the new inbox. That proves the new inbox, so the profile takes it as verified. The person
+-- sent to both the old and the new inbox. That proves the new inbox, so the profile takes it as verified; any other
+-- way of setting it leaves the address unverified. The person
 -- made the change, so they are the actor. No address in the event: domain_events is kept for years.
 create or replace function public.handle_user_email_change()
 returns trigger
@@ -71,7 +72,12 @@ declare
   v_actor jsonb := jsonb_build_object('type', 'USER', 'id', new.id);
 begin
   perform set_config('app.actor', v_actor::text, true);
-  update public.profiles set email = new.email, email_verified_at = now() where id = new.id;
+  -- Proved only when this completes the pending change the codes confirmed (old.email_change). An address set any other
+  -- way (an admin, or a project that applies changes without asking) moves, but is not verified.
+  update public.profiles
+     set email = new.email,
+         email_verified_at = case when old.email_change = new.email then now() end
+   where id = new.id;
   if found then
     perform public.emit_event('account.email_changed', 'profile', new.id, null, '{}'::jsonb, v_actor, null);
   end if;

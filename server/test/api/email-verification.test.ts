@@ -245,6 +245,32 @@ describe('changing the email (part 04)', () => {
   });
 });
 
+describe('an address set without the codes (part 04)', () => {
+  it('moves the profile but leaves it unverified', async () => {
+    const user = await createTestUser();
+    extra.push(user);
+    await supabaseAdmin
+      .from('profiles')
+      .update({ email_verified_at: new Date().toISOString() })
+      .eq('id', user.id)
+      .throwOnError();
+    const newEmail = `direct-${user.email}`;
+    const { error } = await supabaseAdmin.auth.admin.updateUserById(user.id, {
+      email: newEmail,
+      email_confirm: true,
+    });
+    if (error) throw error;
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('email, email_verified_at')
+      .eq('id', user.id)
+      .single()
+      .throwOnError();
+    expect(profile.email).toBe(newEmail);
+    expect(profile.email_verified_at).toBeNull();
+  });
+});
+
 describe('verify_email_to_order (part 06)', () => {
   const setFlag = async (enabled: boolean) => {
     await supabaseAdmin
