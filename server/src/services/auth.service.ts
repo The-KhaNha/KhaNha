@@ -57,7 +57,16 @@ export async function updateMe(
   { phone }: UpdateMeInput,
   ctx: RequestContext,
 ): Promise<ProfileWithStanding> {
-  await audited(supabaseAdmin.from('profiles').update({ phone }).eq('id', id), ctx).throwOnError();
+  // Only a changed number is written, and it is not verified: a linked WhatsApp chat (or P15's code) showed the old
+  // one was theirs, not this one. The same number again changes nothing.
+  await audited(
+    supabaseAdmin
+      .from('profiles')
+      .update({ phone, phone_verified_at: null })
+      .eq('id', id)
+      .or(`phone.is.null,phone.neq."${phone}"`),
+    ctx,
+  ).throwOnError();
   return getProfile(id);
 }
 

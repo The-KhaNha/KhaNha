@@ -21,6 +21,7 @@ import { PlatformNotices } from '../features/admin/PlatformNotices';
 import { Restaurants } from '../features/admin/Restaurants';
 import { SecondFactor } from '../features/admin/SecondFactor';
 import { StagingTeam } from '../features/admin/StagingTeam';
+import { StoreWhatsApp } from '../features/admin/StoreWhatsApp';
 import { useSiteSettings } from '../features/admin/useSiteSettings';
 import { ApiError } from '../services/api';
 import { updateSiteSettings } from '../services/admin';
@@ -57,6 +58,7 @@ export function AdminPage() {
         onOwnerChanged={() => setOwnersChangedAt(Date.now())}
       />
       <Restaurants key={verifiedAt} reloadSignal={ownersChangedAt} />
+      <StoreWhatsApp key={`whatsapp-${verifiedAt}`} />
       <FeatureSwitches key={`flags-${verifiedAt}`} />
       <PlatformNotices key={`notices-${verifiedAt}`} />
       <div>

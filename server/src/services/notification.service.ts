@@ -7,6 +7,7 @@ import {
   type OrderTemplate,
 } from '../domain/notifications';
 import { pushSender } from '../integrations/push';
+import { whatsAppSender } from '../integrations/whatsapp';
 import type { NotificationsPageDto } from '../types/api';
 import type { OrderStatus } from '../types/enums';
 import { toNotificationDto } from '../utils/serializers';
@@ -36,6 +37,39 @@ export async function pushOn(storeId: string | null, userId: string): Promise<bo
 }
 
 /**
+ * Whether order updates may go on WhatsApp to this user: a provider is configured and the flag is on for them. The
+ * chat being linked and opted in and the store's number being LIVE are create_notification's to check, with the row.
+ */
+export async function whatsappOn(storeId: string | null, userId: string): Promise<boolean> {
+  if (!whatsAppSender()) return false;
+  return isEnabled('notifications_whatsapp', { storeId: storeId ?? undefined, userId });
+}
+
+/** An order as a template needs it, with who it belongs to and where it stands; null once it is gone. */
+export async function orderFacts(orderId: string) {
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select(
+      'id, user_id, store_id, status, order_number, pickup_token, store_name, estimated_ready_at, store:stores (slug, timezone)',
+    )
+    .eq('id', orderId)
+    .maybeSingle()
+    .throwOnError();
+  if (!order) return null;
+  const facts: OrderFacts = {
+    id: order.id,
+    orderNumber: order.order_number,
+    pickupToken: order.pickup_token,
+    storeName: order.store_name,
+    storeSlug: order.store?.slug ?? null,
+    estimatedReadyAt: order.estimated_ready_at,
+    // The join is never empty (orders.store_id is a foreign key); the type cannot say so.
+    timezone: order.store?.timezone ?? 'Asia/Kolkata',
+  };
+  return { order, facts };
+}
+
+/**
  * Turns one order event into its notifications (docs/JOBS.md "Notifications"): each template the event raises, unless
  * it is stale or the order has moved on, becomes one row per recipient through create_notification, which also queues
  * the pushes. Idempotent: a repeat of the event writes nothing. Returns how many rows were written.
@@ -48,22 +82,11 @@ export async function notifyOrderEvent(
   const templates = templatesFor(event.type);
   if (templates.length === 0) return 0;
   const refund = event.type.startsWith('refund.') ? await refundOf(event.aggregateId) : null;
-  const orderId = refund ? refund.order_id : event.aggregateId;
-  const { data: order } = await supabaseAdmin
-    .from('orders')
-    .select(
-      'id, user_id, store_id, status, order_number, pickup_token, store_name, store:stores (slug)',
-    )
-    .eq('id', orderId)
-    .maybeSingle()
-    .throwOnError();
-  if (!order) return 0;
+  const found = await orderFacts(refund ? refund.order_id : event.aggregateId);
+  if (!found) return 0;
+  const { order } = found;
   const facts: OrderFacts = {
-    id: order.id,
-    orderNumber: order.order_number,
-    pickupToken: order.pickup_token,
-    storeName: order.store_name,
-    storeSlug: order.store?.slug ?? null,
+    ...found.facts,
     ...(refund && { refundPaise: refund.amount_paise }),
   };
 
@@ -171,6 +194,7 @@ async function writeNotification(
       p_push: template.push && (await pushOn(storeId, userId)),
       p_occurred_at: event.occurredAt,
       p_request_id: event.requestId ?? undefined,
+      p_whatsapp: template.whatsapp !== undefined && (await whatsappOn(storeId, userId)),
     })
     .throwOnError();
   return data;
@@ -211,6 +235,17 @@ export async function markNotificationsRead(userId: string): Promise<void> {
     .eq('user_id', userId)
     .is('read_at', null)
     .throwOnError();
+}
+
+/** One notification as a channel sends it (the WhatsApp handler); null once purged. */
+export async function notificationForSend(id: string) {
+  const { data } = await supabaseAdmin
+    .from('notifications')
+    .select('id, user_id, store_id, type, data')
+    .eq('id', id)
+    .maybeSingle()
+    .throwOnError();
+  return data;
 }
 
 /** An order's status, for the push handler's quiet rule. Null once the order is gone. */

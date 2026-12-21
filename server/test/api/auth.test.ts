@@ -63,6 +63,8 @@ describe('POST /api/auth/register', () => {
         'createdAt',
         'memberships',
         'ownedBrands',
+        'phoneVerified',
+        'whatsapp',
       ].sort(),
     );
   });
@@ -191,6 +193,8 @@ describe('GET /api/auth/me', () => {
           'createdAt',
           'memberships',
           'ownedBrands',
+          'phoneVerified',
+          'whatsapp',
         ].sort(),
       );
     } finally {

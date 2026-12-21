@@ -53,6 +53,14 @@ const cases = [
     message: /SEED_ADMIN_PASSWORD[\s\S]*placeholder values/,
   },
   {
+    name: 'a placeholder WhatsApp app secret',
+    files: {
+      server: server(['WHATSAPP_PROVIDER=meta', 'WHATSAPP_APP_SECRET=REPLACE_ME_12_CHARS_MIN']),
+      client: client(URL_STAGING),
+    },
+    message: /WHATSAPP_APP_SECRET[\s\S]*placeholder values/,
+  },
+  {
     name: 'an API and web on different projects',
     files: { server: server([]), client: client('https://other-ref.supabase.co') },
     message: /different Supabase projects/,

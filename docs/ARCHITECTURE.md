@@ -1030,7 +1030,11 @@ and a phone is offline. **Decision:** the worker turns the event into rows and p
 change, and `create_notification` writes the row and queues every push in one transaction; each push is re-checked
 before it is sent. **Consequences:** a slow or dead push service never slows an order; a stale push (over 10 minutes) is
 dropped rather than shown late; push stays off until VAPID keys exist and the `notifications_push` flag is on. Rules,
-statuses and retry policy: [JOBS.md](JOBS.md#notifications).
+statuses and retry policy: [JOBS.md](JOBS.md#notifications). WhatsApp (P7-B.3a,
+[ADR-013](adr/013-whatsapp-cloud-api.md)) is a third channel on the same path: `create_notification` also queues one
+`whatsapp.send` for a linked, opted-in customer of a café whose number is live, and `whatsappHandler` sends the template
+from that café's number ([JOBS.md](JOBS.md#whatsapp)). Messages in arrive at a signed webhook that only stores them;
+the worker acts on them.
 
 ```mermaid
 sequenceDiagram

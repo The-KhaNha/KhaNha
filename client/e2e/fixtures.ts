@@ -34,6 +34,7 @@ export const store: Store = {
   prepTimeMaxMinutes: 15,
   etaMinutes: { low: 10, high: 15 },
   cancellationPolicy: STANDARD_POLICY,
+  whatsapp: null,
 };
 
 const item = (overrides: Partial<MenuItem>): MenuItem => ({
@@ -125,6 +126,8 @@ export async function mockApi(page: Page): Promise<void> {
       '/api/config': config,
       '/api/stores': { stores: [summary(store)] },
       '/api/stores/cafe': { store },
+      // The order page reads its store by id (WhatsAppAsk).
+      '/api/stores/s1': { store },
       '/api/stores/cafe/menu': menu,
       '/api/stores/s1/stock': {
         items: items.map((i, n) => ({

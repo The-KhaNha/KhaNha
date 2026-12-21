@@ -227,6 +227,7 @@ export async function resetSiteSettings(): Promise<void> {
       seller_address: '',
       support_email: '',
       min_client_version: '0.0.0',
+      whatsapp_monthly_template_cap: 0,
       updated_by: null,
     })
     .eq('id', true)

@@ -33,6 +33,7 @@ import { PhoneSheet } from '../features/auth/PhoneSheet';
 import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { ChangeEmailSheet } from '../features/auth/ChangeEmailSheet';
 import { PushSwitch } from '../features/notifications/PushSwitch';
+import { WhatsAppSwitch } from '../features/whatsapp/WhatsAppSwitch';
 
 export function ProfilePage() {
   const user = useAuthStore(selectUser);
@@ -204,6 +205,7 @@ export function ProfilePage() {
           className={customer ? 'border-t border-line/70' : undefined}
         />
         <PushSwitch />
+        <WhatsAppSwitch />
         <ProfileRow
           to="/policies"
           icon={<ScrollText className="h-5 w-5" aria-hidden />}

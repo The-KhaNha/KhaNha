@@ -40,6 +40,8 @@ export type ErrorCode =
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
+  | 'WHATSAPP_NOT_AVAILABLE'
+  | 'WHATSAPP_NUMBER_TAKEN'
   | 'EMAIL_PROOF_INVALID'
   | 'VERIFICATION_REQUIRED'
   | 'ACCOUNT_IN_USE'
@@ -511,6 +513,16 @@ export const announcementLimitReached = (max: number): AppError =>
 export const slugTaken = (
   message = 'Another store already uses that web address. Choose another.',
 ): AppError => new AppError(409, 'SLUG_TAKEN', message, { field: 'slug' });
+
+/** A WhatsApp link asked for at a store with no live number, or with WhatsApp off (P7-B.3a). */
+export const whatsappNotAvailable = (): AppError =>
+  new AppError(409, 'WHATSAPP_NOT_AVAILABLE', 'This café is not on WhatsApp yet.');
+
+/** A WhatsApp number id another store already holds (P7-B.3a). */
+export const whatsappNumberTaken = (): AppError =>
+  new AppError(409, 'WHATSAPP_NUMBER_TAKEN', 'Another store already has that WhatsApp number.', {
+    field: 'phoneNumberId',
+  });
 
 /** An admin route, from an admin who has not entered a second factor this sign-in (P7.4a PR 04). */
 export const mfaRequired = (): AppError =>

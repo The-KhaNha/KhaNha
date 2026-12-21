@@ -5,6 +5,7 @@ import { healthReport, queueFields, readQueueMetrics } from './jobs/health';
 import { mediaHandler } from './jobs/media';
 import { notifyHandler } from './jobs/notify';
 import { paymentsHandler } from './jobs/payments';
+import { whatsappHandler } from './jobs/whatsapp';
 import { runQueue, type JobHandler } from './jobs/runner';
 import { env, refuseUnsafeProduction } from './utils/env';
 import { logger } from './utils/logger';
@@ -21,6 +22,7 @@ const HANDLERS: JobHandler<unknown>[] = [
   mediaHandler,
   paymentsHandler,
   accountsHandler,
+  whatsappHandler,
 ];
 
 const stop = new AbortController();

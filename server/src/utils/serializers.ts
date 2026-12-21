@@ -101,6 +101,11 @@ export function toUserDto(profile: ProfileWithStanding): UserDto {
       staffCanEditStock: store.staff_can_edit_stock,
     })),
     ownedBrands: profile.brands.map(({ id, name, slug }) => ({ id, name, slug })),
+    phoneVerified: profile.phone_verified_at !== null,
+    whatsapp: {
+      linked: profile.whatsapp_id !== null,
+      updates: profile.whatsapp_id !== null && profile.whatsapp_opt_in_at !== null,
+    },
   };
 }
 
@@ -262,6 +267,7 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     complaintWindowHours: settings.complaint_window_hours,
     complaintReviewLimit: settings.complaint_review_limit,
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
+    whatsappMonthlyTemplateCap: settings.whatsapp_monthly_template_cap,
     maxActiveAnnouncements: settings.max_active_announcements,
     maxBannerSlides: settings.max_banner_slides,
     newItemDays: settings.new_item_days,
@@ -308,6 +314,10 @@ export function toStoreDto(
     ...open,
     ...etaFields(eta),
     cancellationPolicy,
+    whatsapp:
+      store.whatsapp_status === 'LIVE' && store.whatsapp_number
+        ? { number: store.whatsapp_number }
+        : null,
   };
 }
 
