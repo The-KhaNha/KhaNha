@@ -259,7 +259,7 @@ begin
 end;
 $$;
 
--- cancel_order (20261220180000_cancel_order_v2.sql), with one more case of the café's fault: after detect_sla_breaches
+-- cancel_order (20261221051000_cancel_order_v2.sql), with one more case of the café's fault: after detect_sla_breaches
 -- flagged the order late, the customer's cancel refunds 100% whatever p_refund_percent says (the API sends 100 too, and
 -- allows the cancel whatever the policy's window), as an SLA_BREACH refund. Same signature, so the grants stand;
 -- restated below.

@@ -485,14 +485,16 @@ test('a manager picks a cancellation policy at 360px, and the saved one is what 
   });
   const put: unknown[] = [];
   await page.route('**/api/stores/s1/cancellation-policy', (route) => {
-    put.push(route.request().postDataJSON());
+    const body = route.request().postDataJSON() as { rules: unknown[] };
+    put.push(body);
+    // As the API answers: the policy it saved, with the rules it was sent (an empty list is no policy the editor shows).
     return route.fulfill({
       json: {
         cancellationPolicy: {
           version: 2,
           template: 'CUSTOM',
           summary: 'Before preparing starts: a full refund. No cancellation once preparing starts.',
-          rules: [],
+          rules: body.rules,
         },
       },
     });

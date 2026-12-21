@@ -6,12 +6,14 @@ import {
   draftIsValid,
   draftProblems,
   draftRules,
+  isRepresentable,
   policyBody,
   summarise,
   templateRules,
   toPolicyDraft,
   type PolicyDraft,
 } from './policyRules';
+import type { PolicyRule } from '../../types/api';
 
 const t = (key: string, vars?: Record<string, string | number>) =>
   key.replace(/\{(\w+)\}/g, (_, name: string) => String(vars?.[name]));
@@ -124,5 +126,22 @@ describe('the custom form', () => {
         { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
       ],
     });
+  });
+});
+
+describe('isRepresentable', () => {
+  it.each(['FLEXIBLE', 'STANDARD', 'STRICT'] as const)('is true for the %s rules', (key) => {
+    expect(isRepresentable(templateRules(key, 5))).toBe(true);
+  });
+
+  it('is true for what the form writes, and false for rules it would flatten', () => {
+    expect(isRepresentable(draftRules(toPolicyDraft(templateRules('STANDARD', 5)), 0))).toBe(true);
+    const freeThenFull: PolicyRule[] = [
+      { stage: 'PLACED', customerMayCancel: true, refundPercent: 100, withinMinutesOfPayment: 5 },
+      { stage: 'PLACED', customerMayCancel: true, refundPercent: 100 },
+      { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+    ];
+    expect(isRepresentable(freeThenFull)).toBe(false);
+    expect(isRepresentable([])).toBe(false);
   });
 });

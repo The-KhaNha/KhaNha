@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleAlert, MessageSquareText, Phone, UserRound, X } from 'lucide-react';
-import type { CancelChoice, RejectChoice } from './staffBoardRules';
+import { hasRefundablePayment, type CancelChoice, type RejectChoice } from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button, buttonClasses } from '../../components/Button';
 import { ErrorState } from '../../components/ErrorState';
@@ -303,7 +303,7 @@ export function OrderDetailSheet({
         <StaffRejectSheet
           order={order}
           title={t('Cancel this order?')}
-          confirmLabel={t('Cancel and refund')}
+          confirmLabel={hasRefundablePayment(order) ? t('Cancel and refund') : t('Cancel order')}
           soldOutOption={false}
           busy={pending}
           onCancel={() => setCancelling(false)}

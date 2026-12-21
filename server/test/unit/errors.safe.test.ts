@@ -16,6 +16,7 @@ import {
   payloadTooLarge,
   pickupCodeInvalid,
   pickupCodesOff,
+  accountInUse,
   pickupLocked,
   rateLimited,
   unauthorized,
@@ -196,6 +197,8 @@ describe('errorHandler mapping', () => {
     ['pickupLocked', 423, 'warn', pickupLocked()],
     ['pickupCodeInvalid', 400, 'info', pickupCodeInvalid()],
     ['pickupCodesOff', 409, 'info', pickupCodesOff()],
+    // ROADMAP P9.4: a refused account deletion is the customer's own state, not a fault.
+    ['accountInUse', 409, 'info', accountInUse('LIVE_ORDER')],
   ])('%s → %i, logged once at %s without err', (_name, status, level, err) => {
     const result = run(err, { id: 'u1' });
     expect(result.status).toBe(status);

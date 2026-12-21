@@ -32,6 +32,7 @@ import {
   itemUnavailable,
   modifierInvalid,
   modifierRequired,
+  cancelTermsChanged,
   notCancellable,
   notFound,
   pickupCodeInvalid,
@@ -464,8 +465,11 @@ async function customerCancel(order: OrderWithDetails): Promise<CustomerCancel |
   return {
     until: cancellableUntil(terms, judged),
     refundPercent,
-    // cancel_order's own rounding of the same share.
-    refundPaise: percentOfPaise(order.total_paise, refundPercent),
+    // cancel_order's own rounding of the same share; nothing for an order with no paid payment (placed through the
+    // retired simulated order route, paid at the counter), which cancel_order refunds nothing.
+    refundPaise: ['PAID', 'PARTIALLY_REFUNDED'].includes(order.payment?.state ?? '')
+      ? percentOfPaise(order.total_paise, refundPercent)
+      : 0,
   };
 }
 
@@ -477,6 +481,8 @@ export async function cancelOwnOrder(
   user: AuthUser,
   id: string,
   ctx: RequestContext,
+  /** The refund percentage the customer was shown and confirmed; a cancel that would now give less is refused. */
+  shownPercent?: number,
 ): Promise<UpdatedOrder> {
   const order = await getOrder(user, id);
   // Someone who works at the store can read the order, but only its customer cancels it here.
@@ -484,6 +490,9 @@ export async function cancelOwnOrder(
   if (order.status === 'CANCELLED') return { order, repeated: true };
   const terms = await customerCancel(order);
   if (!terms) throw notCancellable();
+  // cancel_order commits exactly this judgement's percentage (or 100), so checking it here binds the refund to what
+  // the customer confirmed.
+  if (shownPercent !== undefined && terms.refundPercent < shownPercent) throw cancelTermsChanged();
 
   let changed: boolean;
   try {

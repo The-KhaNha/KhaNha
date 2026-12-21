@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { createServer } from 'node:http';
+import { accountsHandler } from './jobs/accounts';
 import { healthReport, queueFields, readQueueMetrics } from './jobs/health';
 import { mediaHandler } from './jobs/media';
 import { notifyHandler } from './jobs/notify';
@@ -15,7 +16,12 @@ refuseUnsafeProduction();
 
 // The worker process (ADR-005): one loop per queue consumer, a health endpoint, and a stop that lets jobs finish.
 // A consumer is added to this list (docs/JOBS.md "Handlers and the runner").
-const HANDLERS: JobHandler<unknown>[] = [notifyHandler, mediaHandler, paymentsHandler];
+const HANDLERS: JobHandler<unknown>[] = [
+  notifyHandler,
+  mediaHandler,
+  paymentsHandler,
+  accountsHandler,
+];
 
 const stop = new AbortController();
 const lastActiveAt = new Map(HANDLERS.map((handler) => [handler.queue, Date.now()]));

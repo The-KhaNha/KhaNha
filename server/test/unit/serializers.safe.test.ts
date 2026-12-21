@@ -25,6 +25,7 @@ function profile(overrides: Partial<ProfileWithStanding> = {}): ProfileWithStand
     phone: '9876543210',
     role: 'CUSTOMER',
     created_at: '2026-09-25 10:00:00.123+00',
+    deleted_at: null,
     ...overrides,
   };
 }

@@ -10,6 +10,8 @@ const hi: Record<string, string> = {
   Reject: 'अस्वीकार करें',
   'Answer within {time}': '{time} में जवाब दें',
   'Reject this order?': 'यह ऑर्डर अस्वीकार करें?',
+  '{token} for {name} was not paid online, so nothing will be refunded.':
+    '{token} ({name}) का भुगतान ऑनलाइन नहीं हुआ था, इसलिए कोई पैसा नहीं लौटाया जाएगा।',
   '{token} for {name} will be refunded in full.': '{token} ({name}) का पूरा पैसा लौटाया जाएगा।',
   'Reject and refund': 'अस्वीकार करें और पैसे लौटाएँ',
   'Why?': 'क्यों?',
@@ -143,6 +145,11 @@ const hi: Record<string, string> = {
   Cancellation: 'रद्द करना',
   'Loading the policy': 'पॉलिसी लोड हो रही है',
   "The policy didn't load": 'पॉलिसी लोड नहीं हुई',
+  "Couldn't refresh the policy. This may be out of date.":
+    'पॉलिसी रीफ़्रेश नहीं हो सकी। यह पुरानी हो सकती है।',
+  "This policy has rules the editor can't show.": 'इस पॉलिसी में ऐसे नियम हैं जो एडिटर नहीं दिखा सकता।',
+  'Customers read': 'ग्राहक यह पढ़ते हैं',
+  'Replace with a simpler policy': 'सरल पॉलिसी से बदलें',
   'Before the café accepts an order, the customer always gets everything back. Once it is ready, they cannot cancel.':
     'कैफ़े के ऑर्डर स्वीकार करने से पहले ग्राहक को पूरे पैसे हमेशा वापस मिलते हैं। ऑर्डर तैयार होने के बाद वे रद्द नहीं कर सकते।',
   'Cancellation policy': 'रद्द करने की पॉलिसी',

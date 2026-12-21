@@ -33,11 +33,13 @@ export type ErrorCode =
   | 'CHECKOUT_EXPIRED'
   | 'PAYMENT_NOT_COMPLETED'
   | 'NOT_CANCELLABLE'
+  | 'CANCEL_TERMS_CHANGED'
   | 'COMPLAINT_WINDOW_CLOSED'
   | 'COMPLAINT_EXISTS'
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
+  | 'ACCOUNT_IN_USE'
   | 'INTERNAL';
 
 /**
@@ -230,6 +232,14 @@ export const policyChanged = (policy: { version: number; summary: string }): App
   );
 
 /** The customer may not cancel (any more): the free minutes are over, or the café has started the order. */
+/** The customer confirmed a refund this cancel would no longer give: they see the new amount and decide again. */
+export const cancelTermsChanged = (): AppError =>
+  new AppError(
+    409,
+    'CANCEL_TERMS_CHANGED',
+    'The refund for cancelling this order has changed. Check the new amount and try again.',
+  );
+
 export const notCancellable = (): AppError =>
   new AppError(
     409,
@@ -308,6 +318,27 @@ export const pickupCodesOff = (): AppError =>
     'PICKUP_CODES_OFF',
     'Pickup codes are not set up here. Check the name and token to hand it over.',
   );
+
+/** Why delete_own_account refused: each is something that still needs the account. */
+export type AccountInUseReason =
+  'ADMIN' | 'BRAND_OWNER' | 'LIVE_ORDER' | 'MONEY_PENDING' | 'OPEN_COMPLAINT';
+
+const ACCOUNT_IN_USE_MESSAGES: Record<AccountInUseReason, string> = {
+  ADMIN:
+    'An admin account cannot be deleted here. Ask another admin to remove your admin role first.',
+  BRAND_OWNER:
+    'You own a restaurant here. Ask an admin to hand it to someone else before deleting your account.',
+  LIVE_ORDER:
+    'You have an order in progress. You can delete your account once it is collected or cancelled.',
+  MONEY_PENDING:
+    'A payment or refund for one of your orders is still going through. Try again once it has finished.',
+  OPEN_COMPLAINT:
+    'You have an open complaint. You can delete your account once it has been resolved.',
+};
+
+/** DELETE /api/me refused (ROADMAP P9.4): the account is still needed; the message says by what. */
+export const accountInUse = (reason: AccountInUseReason): AppError =>
+  new AppError(409, 'ACCOUNT_IN_USE', ACCOUNT_IN_USE_MESSAGES[reason]);
 
 /** `field` names the top-level request field at fault (`customerPhone`, `email`), when there is one. */
 export const validationError = (message: string, field?: string): AppError =>

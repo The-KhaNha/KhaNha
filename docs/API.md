@@ -324,6 +324,25 @@ Code: `requireAuth` → `writeLimiter` → `validate(updateMeSchema)` → `auth.
 The write carries the `x-actor` and `x-request-id` headers, but `profiles_audit` watches `role` only, so a phone
 change leaves no `audit_log` row and no number is kept there.
 
+### DELETE /me
+
+Code: `requireAuth` → `writeLimiter` → `auth.controller.deleteMe` → `auth.service.deleteAccount`.
+Deletes the caller's own account (ROADMAP P9.4, the Privacy policy's erasure); no body. First
+[`delete_own_account`](SCHEMA.md#delete_own_account) anonymises the profile and the caller's orders and deletes what was
+kept only for them, then the auth user is soft-deleted (`auth.admin.deleteUser(id, true)`: GoTrue obfuscates its email,
+ends its sessions and frees the address for a new sign-up). From the first step `requireAuth` answers 401 to the
+account's tokens. When Supabase Auth fails on the second, the answer is still 204: the deletion stands, and the worker's
+`q_accounts` finishes the auth user from the `account.deleted` event ([JOBS.md](JOBS.md#account-events)).
+
+| Status | Code             | When                                                                                                                        |
+| ------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 204    |                  | deleted; the client signs out locally                                                                                       |
+| 401    | `UNAUTHORIZED`   | not signed in, or the account is already gone from Supabase Auth                                                            |
+| 409    | `ACCOUNT_IN_USE` | the account is still needed: a live order, a payment or refund not finished, an open complaint, a brand it owns, or `ADMIN` |
+| 429    | `RATE_LIMITED`   | the write limit                                                                                                             |
+
+The message of a 409 names the reason in words for the person; the client shows it as is.
+
 ### GET /stores, /stores/:storeRef, /stores/:storeRef/menu, /stores/:storeRef/hours
 
 Public, cached (see Caching) and ETag'd. Code: `store.controller` → `store.service` (`listStores`,
@@ -547,7 +566,8 @@ is placed.
 Code: `requireAuth` → `writeLimiter` → `order.controller.cancelOrder` → `order.service.cancelOwnOrder` →
 `cancel_order` RPC. The customer cancels their own order (P7-B PR 05b), judged by the cancellation terms the
 order was placed with ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)), the free minutes counted from payment
-(`orders.paid_at`; `created_at` for an order from before P5). No body. It works from `AWAITING_ACCEPTANCE` (always a full
+(`orders.paid_at`; `created_at` for an order from before P5). Body, optional: `{ refundPercent }`, a whole number 0–100,
+the `cancel.refundPercent` the customer was shown and confirmed (a client deployed before it sends no body). It works from `AWAITING_ACCEPTANCE` (always a full
 refund: the store has not said yes), `PLACED` and `PREPARING` (as the terms allow), and refunds the policy's share of the
 total ([PAYMENTS.md](PAYMENTS.md#cancelling)). Answers 200 `{ order: OrderDto }`, with `status: "CANCELLED"` and
 `statusReason: "CUSTOMER_CANCELLED"`; `order.cancelled` is emitted and the refund is asked for, all in the same
@@ -563,6 +583,10 @@ stage's terms. The items go back in stock only before `PREPARING`.
   moves the order while this request runs.
 - 409 `NOT_CANCELLABLE` too for an order placed before orders kept their terms. An order with an online payment is
   cancellable like any other and is refunded.
+- 409 `CANCEL_TERMS_CHANGED` when `refundPercent` was sent and the terms judged now refund less (the café started it, a
+  cheaper window began): nothing is cancelled or refunded, and the client reloads the order to show the new amount.
+  `cancel_order` commits exactly the percentage judged here (or 100), so the refund is never below what was confirmed.
+- 400 `VALIDATION_ERROR` for a `refundPercent` that is not a whole number 0–100, or any other field.
 - A repeat is 200 with the order as it is, moves no stock and emits no event.
 
 ### Complaints
@@ -881,8 +905,8 @@ moves ([PAYMENTS.md](PAYMENTS.md#settlement-and-the-pickup-window)). Expiry itse
 sweep does it ([JOBS.md](JOBS.md#order-deadlines)). Moving an order to `READY` records `readyAt` and `pickupDeadline`.
 
 The service passes every status that may move to the requested one as `p_from_statuses`. The database locks the
-order row, so two staff devices pressing at once are served one after the other. Cancelling puts the order's
-tracked stock back in the same transaction (see [SCHEMA.md](SCHEMA.md#update_order_status)).
+order row, so two staff devices pressing at once are served one after the other. Cancelling before `PREPARING` puts the order's
+tracked stock back in the same transaction; a cancelled `PREPARING` order keeps its reservation (see [SCHEMA.md](SCHEMA.md#cancel_order)).
 
 A repeat is not an error. When the order already has the status a command moves it to, the answer is 200 with the order unchanged: nothing is written, no stock moves and no event is
 emitted. This makes a retry after a lost answer, and two devices pressing the same button, safe. Only a real invalid
@@ -1957,6 +1981,7 @@ shape carries a `kind`, and the client narrows on it.
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
+| 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |
 | 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel, or it was placed before orders kept their terms. "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                                          |
 | 409    | `COMPLAINT_WINDOW_CLOSED`   | `POST /orders/:id/complaints`: the order is not collected, or the window is over. "This order can no longer be reported to the café here. Please write to the grievance officer."                                                                                                                                                                                                                                                  |
 | 409    | `COMPLAINT_EXISTS`          | `POST /orders/:id/complaints`, `POST /me/complaints`: "You have already reported a problem with this order.", or "You already have 5 complaints waiting for an answer. …"                                                                                                                                                                                                                                                          |
@@ -1967,6 +1992,7 @@ shape carries a `kind`, and the client narrows on it.
 | 400    | `PICKUP_CODE_INVALID`       | `POST /stores/:storeId/orders/verify-pickup` and `…/collect`: the code matches no order that can be collected here (one answer for a wrong code, another store's order, a collected order). "That code does not match an order ready here."                                                                                                                                                                                        |
 | 423    | `PICKUP_LOCKED`             | `POST …/collect`: five wrong codes for the order; only `MANUAL` collects it. Logged at `warn`. "Too many wrong codes for this order. Check the name and token to hand it over."                                                                                                                                                                                                                                                    |
 | 409    | `PICKUP_CODES_OFF`          | `verify-pickup`, and `collect` with `QR` or `CODE`: no `PICKUP_CODE_SECRET` in this environment. "Pickup codes are not set up here. Check the name and token to hand it over."                                                                                                                                                                                                                                                     |
+| 409    | `ACCOUNT_IN_USE`            | `DELETE /me`: something still needs the account (a live order, money still moving, an open complaint, a brand it owns, the `ADMIN` role); the message says which                                                                                                                                                                                                                                                                   |
 | 500    | `INTERNAL`                  | anything else ("Something went wrong. Please try again."), logged with its stack                                                                                                                                                                                                                                                                                                                                                   |
 | 503    | `UPSTREAM_UNAVAILABLE`      | any route when the database or Supabase Auth cannot be reached (an `IntegrationError`): "The service is temporarily unavailable. Please try again in a moment.", with `Retry-After: 5`; logged once at `error` with the cause chain                                                                                                                                                                                                |
 
