@@ -48,6 +48,7 @@ export const updateStoreSettingsSchema = z
       STORE_SETTING_BOUNDS.prepGroupMinutes,
     ),
     staffCanEditStock: z.boolean('staffCanEditStock must be true or false.').optional(),
+    whatsappInboxEnabled: z.boolean('whatsappInboxEnabled must be true or false.').optional(),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {
     message: 'Send at least one setting to change.',

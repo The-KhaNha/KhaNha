@@ -1,0 +1,247 @@
+import { ArrowLeft, MessageCircle } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Button } from '../../components/Button';
+import { Card } from '../../components/Card';
+import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/ErrorState';
+import { Textarea } from '../../components/Input';
+import { Skeleton } from '../../components/Skeleton';
+import { TimeText } from '../../components/TimeText';
+import { cn } from '../../lib/cn';
+import { errorText } from '../../lib/errorText';
+import { tr, useT } from '../../lib/i18n';
+import { useNow } from '../../lib/useNow';
+import { releaseChat, sendChatReply } from '../../services/whatsapp';
+import type { WhatsAppChat } from '../../types/api';
+import { useChatThread, type useChats } from './useChats';
+
+/** How often the 24-hour window is looked at again: a minute late is fine, the server refuses a late reply anyway. */
+const WINDOW_TICK_MS = 60 * 1000;
+/** WhatsApp allows 4096 characters in one text (the server's INBOUND_TEXT_MAX). */
+const REPLY_MAX = 4096;
+
+const chatName = (chat: WhatsAppChat, t: ReturnType<typeof useT>) =>
+  chat.customerName ?? t('WhatsApp customer');
+const windowClosed = (chat: WhatsAppChat, now: number) => Date.parse(chat.windowClosesAt) <= now;
+
+/**
+ * The board's WhatsApp tab (P7-B.3b): the chats a customer handed to the café with "Message the café", one thread at
+ * a time, a reply box that says when WhatsApp's 24 hours have closed, and "Hand back to the bot". Customers' words
+ * render as text, never HTML. A lazy chunk: the board loads it only when the tab is opened.
+ */
+export default function WhatsAppInbox({
+  storeId,
+  chats,
+}: {
+  storeId: string;
+  chats: ReturnType<typeof useChats>;
+}) {
+  const t = useT();
+  // The chat as opened: when it leaves the list (handed back, timed out, the inbox switched off), its thread stays,
+  // saying so, with the draft still there, until "All chats" closes it.
+  const [opened, setOpened] = useState<WhatsAppChat | null>(null);
+  const now = useNow(WINDOW_TICK_MS).getTime();
+  const live = opened && chats.data?.chats.find((c) => c.id === opened.id);
+  if (opened)
+    return (
+      <Thread
+        storeId={storeId}
+        chat={live ?? opened}
+        gone={!live && chats.data !== undefined}
+        onBack={() => setOpened(null)}
+        onReleased={() => {
+          setOpened(null);
+          chats.reload();
+        }}
+      />
+    );
+  if (chats.isLoading)
+    return (
+      <div className="space-y-3" aria-busy aria-label={t('Loading chats')}>
+        {Array.from({ length: 3 }, (_, i) => (
+          <Skeleton key={i} className="h-16 rounded-card" />
+        ))}
+      </div>
+    );
+  if (!chats.data)
+    return (
+      <ErrorState
+        title={t("Chats didn't load")}
+        message={chats.error?.message}
+        onRetry={chats.reload}
+        unreachable={chats.error?.isUnreachable}
+      />
+    );
+  if (chats.data.chats.length === 0)
+    return (
+      <EmptyState
+        icon={MessageCircle}
+        tone="neutral"
+        title={t('No one is waiting')}
+        description={t(
+          'When a customer taps “Message the café” on WhatsApp, their chat shows here.',
+        )}
+      />
+    );
+  return (
+    <ul className="space-y-3" aria-label={t('Chats')}>
+      {chats.data.chats.map((chat) => (
+        <li key={chat.id}>
+          <button
+            type="button"
+            onClick={() => setOpened(chat)}
+            className="flex min-h-11 w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold">{chatName(chat, t)}</span>
+              <span className="block text-caption text-muted">
+                <TimeText iso={chat.lastInboundAt} withDay />
+                {chat.orderToken && ` · ${t('Order {token}', { token: chat.orderToken })}`}
+              </span>
+            </span>
+            {windowClosed(chat, now) && (
+              <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-caption text-muted">
+                {t('Closed')}
+              </span>
+            )}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Thread({
+  storeId,
+  chat,
+  gone,
+  onBack,
+  onReleased,
+}: {
+  storeId: string;
+  chat: WhatsAppChat;
+  /** No longer in the inbox: nothing can be sent or handed back. */
+  gone: boolean;
+  onBack: () => void;
+  onReleased: () => void;
+}) {
+  const t = useT();
+  const thread = useChatThread(storeId, chat.id);
+  const now = useNow(WINDOW_TICK_MS).getTime();
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The thread's own copy is the newer one; the list's stands in until it loads.
+  const current = thread.data?.chat ?? chat;
+  const closed = windowClosed(current, now);
+
+  async function act(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(errorText(err, tr('Something went wrong.')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function send(event: FormEvent) {
+    event.preventDefault();
+    const body = draft.trim();
+    if (!body || busy || closed || gone) return;
+    void act(async () => {
+      const message = await sendChatReply(storeId, chat.id, body);
+      setDraft('');
+      thread.mutate((previous) => ({ ...previous, messages: [...previous.messages, message] }));
+    });
+  }
+
+  return (
+    <Card as="section" padding="md" aria-label={chatName(current, t)}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="ghost" onClick={onBack}>
+          <ArrowLeft className="h-4 w-4" aria-hidden /> {t('All chats')}
+        </Button>
+        <h2 className="min-w-0 flex-1 truncate font-bold">{chatName(current, t)}</h2>
+        <Button
+          variant="secondary"
+          disabled={busy || gone}
+          onClick={() =>
+            void act(async () => {
+              await releaseChat(storeId, chat.id);
+              onReleased();
+            })
+          }
+        >
+          {t('Hand back to the bot')}
+        </Button>
+      </div>
+      {current.orderToken && (
+        <p className="mt-1 text-caption text-muted">
+          {t('About order {token}', { token: current.orderToken })}
+        </p>
+      )}
+      <div className="mt-4 space-y-2" aria-live="polite">
+        {thread.isLoading ? (
+          <div aria-busy aria-label={t('Loading messages')}>
+            <Skeleton className="h-24" />
+          </div>
+        ) : !thread.data ? (
+          <ErrorState
+            compact
+            title={t("Messages didn't load")}
+            message={thread.error?.message}
+            onRetry={thread.reload}
+            unreachable={thread.error?.isUnreachable}
+          />
+        ) : (
+          thread.data.messages.map((m) => (
+            <div
+              key={m.id}
+              className={cn(
+                'max-w-[85%] whitespace-pre-wrap break-words rounded-card px-3 py-2 text-body',
+                m.direction === 'IN' ? 'bg-surface-2' : 'ml-auto bg-brand-50',
+              )}
+            >
+              {m.body}
+              <TimeText iso={m.createdAt} className="mt-1 block text-caption text-muted" />
+            </div>
+          ))
+        )}
+      </div>
+      <form onSubmit={send} className="mt-4 space-y-2" noValidate>
+        {gone ? (
+          <p role="status" className="text-caption font-semibold text-gold-700">
+            {t('This chat went back to the bot.')}
+          </p>
+        ) : (
+          closed && (
+            <p role="status" className="text-caption font-semibold text-gold-700">
+              {t(
+                'More than 24 hours since this customer wrote: WhatsApp will not deliver a reply until they write again.',
+              )}
+            </p>
+          )
+        )}
+        <Textarea
+          label={t('Reply')}
+          value={draft}
+          maxLength={REPLY_MAX}
+          disabled={busy || (closed && !gone)}
+          readOnly={gone}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        {error && (
+          <p role="alert" className="text-caption font-semibold text-brand-700">
+            {t(error)}
+          </p>
+        )}
+        <Button type="submit" loading={busy} disabled={closed || gone || draft.trim() === ''}>
+          {t('Send')}
+        </Button>
+      </form>
+    </Card>
+  );
+}

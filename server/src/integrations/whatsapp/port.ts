@@ -25,9 +25,14 @@ export interface WhatsAppSender {
   /** `interactive` is Meta's object as is (reply buttons, a list, a URL button); the bot builds it (P7-B.3b). */
   sendInteractive(from: string, to: string, interactive: Record<string, unknown>): Promise<string>;
   sendTemplate(from: string, to: string, template: TemplateMessage): Promise<string>;
+  /** A contact card: the bot's "Call" (P7-B.3b). `phone` as the café wrote it. */
+  sendContact(from: string, to: string, contact: { name: string; phone: string }): Promise<string>;
 }
 
-/** One inbound message, as the webhook needs it. Text is kept only for `text` messages. */
+/**
+ * One inbound message, as the webhook needs it. Text is kept only for `text` messages; for a tap on one of the bot's
+ * buttons or list rows (`interactive`) it is the reply's id, which the customer's app could forge: the bot trusts none.
+ */
 export interface InboundMessage {
   messageId: string;
   /** The number it was sent to: which café. */
@@ -38,10 +43,14 @@ export interface InboundMessage {
   senderPhone: string | null;
   type: string;
   text: string | null;
+  /** The name WhatsApp shows for the sender (contacts[].profile.name), when Meta sent one. */
+  senderName: string | null;
 }
 
 /** Longest text kept from one message (whatsapp_events.body); WhatsApp allows 4096. */
 export const INBOUND_TEXT_MAX = 4096;
+/** Longest sender name kept (whatsapp_events.sender_name). */
+export const SENDER_NAME_MAX = 100;
 
 /**
  * Checks `X-Hub-Signature-256` (`sha256=<hex HMAC-SHA256 of the raw body with the app secret>`), in constant time.
@@ -81,6 +90,7 @@ export function parseInbound(body: unknown): InboundMessage[] {
       const value = field(change, 'value');
       const phoneNumberId = str(field(field(value, 'metadata'), 'phone_number_id'), 32);
       if (!phoneNumberId || !/^\d+$/.test(phoneNumberId)) continue;
+      const contacts = asArray(field(value, 'contacts'));
       for (const message of asArray(field(value, 'messages'))) {
         const messageId = str(field(message, 'id'), 256);
         const from = str(field(message, 'from'), 20);
@@ -88,7 +98,18 @@ export function parseInbound(body: unknown): InboundMessage[] {
         const waId = str(field(message, 'from_user_id'), 160) ?? senderPhone;
         const type = str(field(message, 'type'), 40);
         if (!messageId || !waId || !type) continue;
-        const body = type === 'text' ? field(field(message, 'text'), 'body') : null;
+        const interactive = field(message, 'interactive');
+        const body =
+          type === 'text'
+            ? field(field(message, 'text'), 'body')
+            : type === 'interactive'
+              ? (field(field(interactive, 'button_reply'), 'id') ??
+                field(field(interactive, 'list_reply'), 'id'))
+              : null;
+        const contact = contacts.find(
+          (c) => field(c, 'user_id') === waId || field(c, 'wa_id') === senderPhone,
+        );
+        const name = field(field(contact, 'profile'), 'name');
         messages.push({
           messageId,
           phoneNumberId,
@@ -96,6 +117,8 @@ export function parseInbound(body: unknown): InboundMessage[] {
           senderPhone,
           type,
           text: typeof body === 'string' ? body.slice(0, INBOUND_TEXT_MAX) : null,
+          senderName:
+            typeof name === 'string' && name.trim() ? name.trim().slice(0, SENDER_NAME_MAX) : null,
         });
       }
     }

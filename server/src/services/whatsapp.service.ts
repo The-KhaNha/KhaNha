@@ -22,6 +22,7 @@ import { supabaseAdmin } from '../utils/supabase';
 import { isEnabled } from './flags.service';
 import { notificationForSend, orderFacts, whatsappOn } from './notification.service';
 import { getActiveStore, invalidateStore } from './store.service';
+import { chatTurn } from './whatsappChat.service';
 import { audited } from './team.service';
 
 // WhatsApp (P7-B.3a, ADR-013, docs/JOBS.md "WhatsApp"). Phone numbers, WhatsApp ids, message texts and link codes
@@ -80,6 +81,7 @@ export async function receiveWebhook(
         p_type: message.type,
         p_body: message.text as string,
         p_request_id: requestId,
+        p_sender_name: message.senderName ?? undefined,
       })
       .throwOnError();
     if (data === 'NEW') counts.stored += 1;
@@ -268,13 +270,15 @@ const REPLY = {
 
 /**
  * One stored inbound message (`whatsapp.received`). `LINK <code>` links the chat, `STOP` clears its consent and
- * nothing else; anything else is marked seen (the bot comes with P7-B.3b). Done once: a redelivered job finds the row
- * handled. The reply goes after the row is marked, so a retry never repeats a link's answer; a failed reply is lost.
+ * nothing else; anything else is the bot's (whatsappChat.service.ts chatTurn). Done once: a redelivered job finds the
+ * row handled. The reply goes after the row is marked, so a retry never repeats an answer; a failed reply is lost.
  */
 export async function handleInbound(eventRowId: string, requestId: string | null, log: Logger) {
   const { data: row } = await supabaseAdmin
     .from('whatsapp_events')
-    .select('id, wa_id, sender_phone, body, handled_at, phone_number_id')
+    .select(
+      'id, store_id, wa_id, sender_phone, sender_name, type, body, handled_at, phone_number_id',
+    )
     .eq('id', eventRowId)
     .maybeSingle()
     .throwOnError();
@@ -292,7 +296,8 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     if (error && error.code !== '23505') throw error;
   }
 
-  const text = (row.body ?? '').trim();
+  // A tap's id is never a command: only typed text is.
+  const text = row.type === 'text' ? (row.body ?? '').trim() : '';
   const link = LINK_COMMAND.exec(text);
   let reply: keyof typeof REPLY | null = null;
   if (link?.[1]) {
@@ -328,8 +333,9 @@ export async function handleInbound(eventRowId: string, requestId: string | null
       log.warn({ err, eventRowId, reply }, 'WhatsApp reply failed');
     });
   }
-  log.info({ eventRowId, command: reply ?? 'none' }, 'WhatsApp message handled');
-  return reply ?? 'seen';
+  const handled = reply ?? (marked.length > 0 ? await chatTurn(row, requestId, log) : 'seen');
+  log.info({ eventRowId, command: reply ?? 'none', handled }, 'WhatsApp message handled');
+  return handled;
 }
 
 type SendResult = 'sent' | 'skipped' | 'capped';

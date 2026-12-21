@@ -2,7 +2,7 @@ import { cn } from '../lib/cn';
 import { LazyGroup } from '../components/LazyGroup';
 import { CARD_GROUP, chunked } from '../lib/chunked';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Clock, UtensilsCrossed } from 'lucide-react';
 import type { MenuItem } from '../types/api';
 import { EmptyState } from '../components/EmptyState';
@@ -47,6 +47,15 @@ export function MenuPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const closeSheet = useCallback(() => setSelected(null), []);
+  // ?item=<id> opens that item once: the WhatsApp bot's link for one whose options are chosen here (P7-B.3c). Adjusted
+  // during render; an unknown or sold-out id just shows the menu.
+  const linkedItem = useSearchParams()[0].get('item');
+  const [openedLink, setOpenedLink] = useState<string | null>(null);
+  if (linkedItem && menu && linkedItem !== openedLink) {
+    setOpenedLink(linkedItem);
+    const found = menu.categories.flatMap((c) => c.items).find((item) => item.id === linkedItem);
+    if (found) setSelected(found);
+  }
 
   const sections = useMemo<Section[]>(() => {
     if (!menu) return [];

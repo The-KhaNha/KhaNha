@@ -1,0 +1,153 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../services/api';
+import type { WhatsAppChat, WhatsAppChatMessage } from '../../types/api';
+import type { useChats } from './useChats';
+
+const svc = vi.hoisted(() => ({ sendChatReply: vi.fn(), releaseChat: vi.fn() }));
+vi.mock('../../services/whatsapp', () => svc);
+const thread = vi.hoisted(() => ({
+  current: {
+    data: null as { chat: WhatsAppChat; messages: WhatsAppChatMessage[] } | null,
+    isLoading: false,
+    error: null as ApiError | null,
+    reload: vi.fn(),
+    mutate: vi.fn(),
+  },
+}));
+vi.mock('./useChats', () => ({ useChatThread: () => thread.current }));
+const { default: WhatsAppInbox } = await import('./WhatsAppInbox');
+
+const hours = (n: number) => new Date(Date.now() + n * 60 * 60 * 1000).toISOString();
+const chat = (over: Partial<WhatsAppChat> = {}): WhatsAppChat => ({
+  id: 'c1',
+  customerName: 'Asha',
+  orderId: null,
+  orderToken: null,
+  mode: 'STAFF',
+  lastInboundAt: hours(-1),
+  handedOverAt: hours(-1),
+  windowClosesAt: hours(23),
+  ...over,
+});
+const list = (over: Partial<ReturnType<typeof useChats>> = {}) =>
+  ({
+    data: { inbox: true, chats: [chat()] },
+    isLoading: false,
+    error: null,
+    updatedAt: 1,
+    reload: vi.fn(),
+    mutate: vi.fn(),
+    ...over,
+  }) as ReturnType<typeof useChats>;
+const message = (body: string, direction: 'IN' | 'OUT' = 'IN'): WhatsAppChatMessage => ({
+  id: body,
+  direction,
+  body,
+  createdAt: hours(-1),
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  thread.current = {
+    data: { chat: chat(), messages: [message('<b>Is it spicy?</b>')] },
+    isLoading: false,
+    error: null,
+    reload: vi.fn(),
+    mutate: vi.fn(),
+  };
+});
+
+describe('WhatsAppInbox', () => {
+  it('lists the waiting chats by name and order token, never a number', () => {
+    render(
+      <WhatsAppInbox
+        storeId="s1"
+        chats={list({
+          data: {
+            inbox: true,
+            chats: [chat({ orderToken: 'A12' }), chat({ id: 'c2', customerName: null })],
+          },
+        })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /Asha.*Order A12/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /WhatsApp customer/ })).toBeInTheDocument();
+  });
+
+  it('says when no one is waiting, shows the loading rows, and offers a retry when the list fails', () => {
+    const { rerender } = render(
+      <WhatsAppInbox storeId="s1" chats={list({ data: { inbox: true, chats: [] } })} />,
+    );
+    expect(screen.getByText('No one is waiting')).toBeInTheDocument();
+    rerender(<WhatsAppInbox storeId="s1" chats={list({ data: null, isLoading: true })} />);
+    expect(screen.getByLabelText('Loading chats')).toBeInTheDocument();
+    const reload = vi.fn();
+    rerender(
+      <WhatsAppInbox
+        storeId="s1"
+        chats={list({ data: null, error: new ApiError(0, 'NETWORK_ERROR', 'offline'), reload })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it('opens a thread whose text renders as text, and sends a reply that joins it', async () => {
+    const sent = message('Yes, a little.', 'OUT');
+    svc.sendChatReply.mockResolvedValue(sent);
+    render(<WhatsAppInbox storeId="s1" chats={list()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    expect(screen.getByText('<b>Is it spicy?</b>')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Reply'), { target: { value: ' Yes, a little. ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() =>
+      expect(svc.sendChatReply).toHaveBeenCalledWith('s1', 'c1', 'Yes, a little.'),
+    );
+    await waitFor(() => expect(thread.current.mutate).toHaveBeenCalled());
+    const append = vi.mocked(thread.current.mutate).mock.calls[0]![0];
+    expect(append({ chat: chat(), messages: [] }).messages).toEqual([sent]);
+  });
+
+  it('once the 24 hours have closed, says so and takes no reply', () => {
+    thread.current.data = { chat: chat({ windowClosesAt: hours(-1) }), messages: [] };
+    render(
+      <WhatsAppInbox
+        storeId="s1"
+        chats={list({ data: { inbox: true, chats: [chat({ windowClosesAt: hours(-1) })] } })}
+      />,
+    );
+    expect(screen.getByText('Closed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    expect(screen.getByText(/WhatsApp will not deliver a reply/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Reply')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('when the open chat leaves the list, says it went back to the bot and keeps the draft until closed', () => {
+    const { rerender } = render(<WhatsAppInbox storeId="s1" chats={list()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'One moment' } });
+    rerender(<WhatsAppInbox storeId="s1" chats={list({ data: { inbox: true, chats: [] } })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('This chat went back to the bot.');
+    expect(screen.getByLabelText('Reply')).toHaveValue('One moment');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Hand back to the bot' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /All chats/ }));
+    expect(screen.getByText('No one is waiting')).toBeInTheDocument();
+  });
+
+  it("shows the server's refusal, and hands the chat back to the bot", async () => {
+    svc.sendChatReply.mockRejectedValue(new ApiError(409, 'CHAT_WINDOW_CLOSED', 'Too late.'));
+    svc.releaseChat.mockResolvedValue(undefined);
+    const chats = list();
+    render(<WhatsAppInbox storeId="s1" chats={chats} />);
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'hi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too late.');
+    fireEvent.click(screen.getByRole('button', { name: 'Hand back to the bot' }));
+    await waitFor(() => expect(svc.releaseChat).toHaveBeenCalledWith('s1', 'c1'));
+    await waitFor(() => expect(chats.reload).toHaveBeenCalled());
+  });
+});

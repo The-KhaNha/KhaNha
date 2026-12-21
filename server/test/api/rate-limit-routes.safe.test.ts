@@ -125,6 +125,21 @@ describe('write limiter is per signed-in account', () => {
     expectError(await start(customer), 403, 'FORBIDDEN');
   });
 
+  it('POST /api/stores/:storeId/chats/:chatId/release: staff past the write limit get 429', async () => {
+    const storeId = await oldestStoreId();
+    const member = await createTestUser('STAFF');
+    try {
+      const release = () =>
+        request(server)
+          .post(`/api/stores/${storeId}/chats/${randomUUID()}/release`)
+          .set('Authorization', bearer(member));
+      for (let i = 0; i < WRITE_MAX; i += 1) expectError(await release(), 404, 'NOT_FOUND');
+      expectRateLimited(await release());
+    } finally {
+      await deleteTestUser(member);
+    }
+  });
+
   it('reads are not counted by the write limiter', async () => {
     for (let i = 0; i < WRITE_MAX + 2; i += 1) {
       const res = await request(server).get('/api/orders').set('Authorization', bearer(customer));

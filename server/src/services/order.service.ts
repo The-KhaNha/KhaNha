@@ -445,6 +445,21 @@ async function withPrep(orders: OrderWithDetails[]): Promise<StoreOrder[]> {
   return orders.map((order) => ({ ...order, prep: places.get(order.id) ?? null }));
 }
 
+/** The pickup tokens of the store's orders among `ids` (the WhatsApp inbox names a chat by its order's token). */
+export async function pickupTokens(
+  storeId: string,
+  ids: string[],
+): Promise<Map<string, string | null>> {
+  if (ids.length === 0) return new Map();
+  const { data } = await supabaseAdmin
+    .from('orders')
+    .select('id, pickup_token')
+    .in('id', ids)
+    .eq('store_id', storeId)
+    .throwOnError();
+  return new Map(data.map((order) => [order.id, order.pickup_token]));
+}
+
 /**
  * The customer who placed it, or a caller whose access at its store holds `orders.view`. Any other order looks exactly
  * like a missing one (404), so ids cannot be probed.

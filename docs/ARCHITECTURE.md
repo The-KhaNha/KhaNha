@@ -1007,7 +1007,7 @@ statuses and retry policy: [JOBS.md](JOBS.md#notifications). WhatsApp (P7-B.3a,
 [ADR-013](adr/013-whatsapp-cloud-api.md)) is a third channel on the same path: `create_notification` also queues one
 `whatsapp.send` for a linked, opted-in customer of a café whose number is live, and `whatsappHandler` sends the template
 from that café's number ([JOBS.md](JOBS.md#whatsapp)). Messages in arrive at a signed webhook that only stores them;
-the worker acts on them.
+the worker acts on them ([WhatsApp chat](#whatsapp-chat)).
 
 ```mermaid
 sequenceDiagram
@@ -1034,6 +1034,33 @@ sequenceDiagram
   Dev-->>WP: 201, or 404 and 410 (revoke), or 429 and 5xx (retry)
   Dev->>SW: push event, shows the notification
 ```
+
+### WhatsApp chat
+
+P7-B.3b/3c (D11, D12). Every message to a café's number is the bot's, a second front door that never has rules of
+its own: it reads the menu the website serves and answers as the linked profile through the website's services.
+The website comes first and keeps coming back: the greeting is the café, its open state and an **Order on the
+website** link button, then **Message the café**, **Call** and **My orders**, then a list with **Order in WhatsApp**
+(`whatsapp_ordering`) and **Help**; every reply about ordering carries the website link.
+
+```mermaid
+flowchart LR
+  M[message to a café number] --> W[worker: handleInbound]
+  W -->|LINK / STOP| L[link_whatsapp / opt-out]
+  W -->|anything else| B[botTurn, pure]
+  B -->|My orders, Report a problem| S[order.service / complaint.service as the linked profile]
+  B -->|Message the café| X{inbox on? own number?}
+  X -->|inbox| I[chat STAFF: the board WhatsApp tab answers]
+  X -->|own number| N[wa.me link to the café own number]
+  B -->|Order in WhatsApp| C[chat cart: items and quantities, no price]
+  C -->|Review and pay| Web[the website prices and takes the order]
+```
+
+With the inbox on and an own number the customer chooses; with neither the button is not offered. While the staff
+have a chat the bot only listens for "Back to the menu"; `hand_back_chats` returns a chat left 24 hours. What the
+chat does not do goes to the website with the item's own link (`/s/<slug>/menu?item=<id>` opens it): an item with a
+required option, options, a note, and every pre-order. Code: `domain/whatsappBot.ts`, `services/whatsappChat.service.ts`;
+the jobs side is [JOBS.md](JOBS.md#whatsapp), the routes [API.md](API.md#whatsapp).
 
 ## 9. Server request pipeline and error handling
 

@@ -1920,10 +1920,12 @@ export type Database = {
           staff_can_edit_stock: boolean;
           staff_order_list_limit: number;
           status: Database['public']['Enums']['store_status'];
+          support_whatsapp_number: string | null;
           tagline: string;
           timezone: string;
           token_prefix: string;
           updated_at: string;
+          whatsapp_inbox_enabled: boolean;
           whatsapp_number: string | null;
           whatsapp_phone_number_id: string | null;
           whatsapp_status: string;
@@ -1961,10 +1963,12 @@ export type Database = {
           staff_can_edit_stock?: boolean;
           staff_order_list_limit?: number;
           status?: Database['public']['Enums']['store_status'];
+          support_whatsapp_number?: string | null;
           tagline: string;
           timezone?: string;
           token_prefix?: string;
           updated_at?: string;
+          whatsapp_inbox_enabled?: boolean;
           whatsapp_number?: string | null;
           whatsapp_phone_number_id?: string | null;
           whatsapp_status?: string;
@@ -2001,10 +2005,12 @@ export type Database = {
           staff_can_edit_stock?: boolean;
           staff_order_list_limit?: number;
           status?: Database['public']['Enums']['store_status'];
+          support_whatsapp_number?: string | null;
           tagline?: string;
           timezone?: string;
           token_prefix?: string;
           updated_at?: string;
+          whatsapp_inbox_enabled?: boolean;
           whatsapp_number?: string | null;
           whatsapp_phone_number_id?: string | null;
           whatsapp_status?: string;
@@ -2034,6 +2040,7 @@ export type Database = {
           message_id: string;
           phone_number_id: string;
           received_at: string;
+          sender_name: string | null;
           sender_phone: string | null;
           store_id: string | null;
           type: string;
@@ -2047,6 +2054,7 @@ export type Database = {
           message_id: string;
           phone_number_id: string;
           received_at?: string;
+          sender_name?: string | null;
           sender_phone?: string | null;
           store_id?: string | null;
           type: string;
@@ -2059,6 +2067,7 @@ export type Database = {
           message_id?: string;
           phone_number_id?: string;
           received_at?: string;
+          sender_name?: string | null;
           sender_phone?: string | null;
           store_id?: string | null;
           type?: string;
@@ -2067,6 +2076,63 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: 'whatsapp_events_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      whatsapp_chats: {
+        Row: {
+          cart: Json;
+          created_at: string;
+          customer_name: string | null;
+          handed_over_at: string | null;
+          id: string;
+          last_inbound_at: string;
+          last_staff_reply_at: string | null;
+          mode: string;
+          order_id: string | null;
+          state: Json;
+          store_id: string;
+          version: number;
+          wa_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cart?: Json;
+          created_at?: string;
+          customer_name?: string | null;
+          handed_over_at?: string | null;
+          id?: string;
+          last_inbound_at?: string;
+          last_staff_reply_at?: string | null;
+          mode?: string;
+          order_id?: string | null;
+          state?: Json;
+          store_id: string;
+          version?: number;
+          wa_id: string;
+        };
+        Update: {
+          cart?: Json;
+          created_at?: string;
+          customer_name?: string | null;
+          handed_over_at?: string | null;
+          id?: string;
+          last_inbound_at?: string;
+          last_staff_reply_at?: string | null;
+          mode?: string;
+          order_id?: string | null;
+          state?: Json;
+          store_id?: string;
+          version?: number;
+          wa_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'whatsapp_chats_store_id_fkey';
             columns: ['store_id'];
             isOneToOne: false;
             referencedRelation: 'stores';
@@ -2103,6 +2169,59 @@ export type Database = {
             columns: ['user_id'];
             isOneToOne: true;
             referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      whatsapp_messages: {
+        Row: {
+          body: string;
+          chat_id: string;
+          created_at: string;
+          direction: string;
+          id: string;
+          sent_by: string | null;
+          store_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body: string;
+          chat_id: string;
+          created_at?: string;
+          direction: string;
+          id?: string;
+          sent_by?: string | null;
+          store_id: string;
+        };
+        Update: {
+          body?: string;
+          chat_id?: string;
+          created_at?: string;
+          direction?: string;
+          id?: string;
+          sent_by?: string | null;
+          store_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'whatsapp_messages_chat_id_fkey';
+            columns: ['chat_id'];
+            isOneToOne: false;
+            referencedRelation: 'whatsapp_chats';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_messages_sent_by_fkey';
+            columns: ['sent_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_messages_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
             referencedColumns: ['id'];
           },
         ];
@@ -2565,12 +2684,14 @@ export type Database = {
       };
       profile_name: { Args: { p_email: string; p_name: string }; Returns: string };
       profile_phone: { Args: { p_phone: string }; Returns: string };
+      hand_back_chats: { Args: { p_now?: string }; Returns: number };
       purge_cron_history: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_domain_events: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_fake_gateway_orders: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_notifications: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_session_activity: { Args: Record<PropertyKey, never>; Returns: number };
       purge_whatsapp_events: { Args: { p_keep?: string; p_now?: string }; Returns: number };
+      purge_whatsapp_messages: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       push_template_items: {
         Args: {
           p_actor?: Json;
@@ -2619,6 +2740,7 @@ export type Database = {
           p_message_id: string;
           p_phone_number_id: string;
           p_request_id?: string;
+          p_sender_name?: string;
           p_sender_phone: string;
           p_type: string;
           p_wa_id: string;

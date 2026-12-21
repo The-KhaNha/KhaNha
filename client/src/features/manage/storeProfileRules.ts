@@ -23,10 +23,25 @@ export const toProfileDraft = (s: ManagedStore) => ({
   area: s.area ?? '',
   addressLine: s.address ?? '',
   contactPhone: s.contactPhone ?? '',
+  supportWhatsappNumber: s.supportWhatsappNumber ?? '',
 });
 export type ProfileDraft = ReturnType<typeof toProfileDraft>;
 
-const KEYS = ['name', 'tagline', 'description', 'area', 'addressLine', 'contactPhone'] as const;
+const KEYS = [
+  'name',
+  'tagline',
+  'description',
+  'area',
+  'addressLine',
+  'contactPhone',
+  'supportWhatsappNumber',
+] as const;
+const CLEARABLE: readonly string[] = [
+  'area',
+  'addressLine',
+  'contactPhone',
+  'supportWhatsappNumber',
+];
 
 /**
  * Only what the person changed since `before` (the store as last loaded or saved, never a later refresh: a field they
@@ -37,8 +52,7 @@ export function profileChanges(before: ProfileDraft, draft: ProfileDraft): Store
   for (const key of KEYS) {
     const value = draft[key].trim();
     if (value === before[key].trim()) continue;
-    const clearable = key === 'area' || key === 'addressLine' || key === 'contactPhone';
-    Object.assign(changes, { [key]: clearable && value === '' ? null : value });
+    Object.assign(changes, { [key]: CLEARABLE.includes(key) && value === '' ? null : value });
   }
   return changes;
 }

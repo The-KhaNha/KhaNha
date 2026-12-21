@@ -78,6 +78,10 @@ local, CI and staging; `WHATSAPP_PROVIDER`, with `fake` refused in production). 
 - The monthly cap is the bill's ceiling; an admin raises it as cafés join.
 - Templates are approved once for all cafés, so a template cannot carry a café's own phone number as a static button;
   a customer who wants the café replies in the same chat (P7-B.3b).
+- The chat (P7-B.3b/3c) sends free-form messages only inside the 24 hours after the customer last wrote, so the bot
+  and the staff inbox cost no template: a staff reply after that is refused (`CHAT_WINDOW_CLOSED`) rather than paid.
+  Bot replies are reply buttons, list messages and URL buttons from Meta's interactive types; a tap comes back as the
+  row's id, which the bot looks up again for this store and this profile, never trusts.
 
 ## Links
 

@@ -39,6 +39,7 @@ import { manageHome, ownedBranch, storeHref } from '../features/manage/manageRul
 import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { ErrorState } from '../components/ErrorState';
 import { PushAsk } from '../features/notifications/PushAsk';
+import { useChats } from '../features/whatsapp/useChats';
 import { rememberStore } from '../lib/hosts';
 import { errorText } from '../lib/errorText';
 import { tr, useT } from '../lib/i18n';
@@ -52,6 +53,9 @@ const OrderDetailSheet = lazy(() =>
 const VerifyPickup = lazy(() =>
   import('../features/orders/VerifyPickup').then((m) => ({ default: m.VerifyPickup })),
 );
+
+// The WhatsApp inbox (P7-B.3b): its own chunk, fetched only when the tab is opened.
+const WhatsAppInbox = lazy(() => import('../features/whatsapp/WhatsAppInbox'));
 
 /** The bar over the board while a lazy sheet's chunk loads. */
 const SheetLoading = ({ label }: { label: string }) => (
@@ -120,8 +124,18 @@ export function StaffDashboardPage() {
   const navigate = useNavigate();
 
   const [filterKey, setFilterKey] = useState<StaffFilterKey>('ALL');
-  const [view, setView] = useState<'orders' | 'stock'>('orders');
+  const [view, setView] = useState<'orders' | 'stock' | 'whatsapp'>('orders');
   const stockView = view === 'stock' && maySeeStock;
+  // Polled only while the store's chat is on; the tab shows while the café keeps its inbox.
+  const chats = useChats(storeId, storeFeatures.whatsapp_chat === true);
+  const inboxOn = chats.data?.inbox === true;
+  const inboxView = view === 'whatsapp' && inboxOn;
+  const views = [
+    'orders' as const,
+    ...(maySeeStock ? ['stock' as const] : []),
+    ...(inboxOn ? ['whatsapp' as const] : []),
+  ];
+  const waiting = chats.data?.chats.length ?? 0;
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
   const [actionErrors, setActionErrors] = useState<Record<string, StaffActionError>>({});
   const [leavingIds, setLeavingIds] = useState<ReadonlySet<string>>(new Set());
@@ -298,9 +312,9 @@ export function StaffDashboardPage() {
           className="mt-2"
           enabled={storeFeatures.notifications_push === true}
         />
-        {maySeeStock && (
+        {views.length > 1 && (
           <div role="group" aria-label={t('View')} className="flex flex-wrap gap-1 pt-2">
-            {(['orders', 'stock'] as const).map((v) => (
+            {views.map((v) => (
               <button
                 key={v}
                 type="button"
@@ -308,13 +322,19 @@ export function StaffDashboardPage() {
                 onClick={() => setView(v)}
                 className={buttonClasses({ variant: view === v ? 'primary' : 'ghost' })}
               >
-                {v === 'orders' ? t('Orders') : t('Stock')}
+                {v === 'orders'
+                  ? t('Orders')
+                  : v === 'stock'
+                    ? t('Stock')
+                    : waiting > 0
+                      ? t('WhatsApp ({n})', { n: waiting })
+                      : t('WhatsApp')}
               </button>
             ))}
           </div>
         )}
         {/* The lanes are the filter from tablet width; the chips are the phone's. */}
-        {!stockView && !wide && (
+        {!stockView && !inboxView && !wide && (
           <StaffFilters value={filterKey} counts={counts} onChange={selectFilter} />
         )}
       </StaffHeader>
@@ -353,6 +373,12 @@ export function StaffDashboardPage() {
               ))}
             </div>
           )
+        ) : inboxView && storeId ? (
+          <div className="mx-auto max-w-2xl">
+            <Suspense fallback={<SheetLoading label={t('Opening the chats…')} />}>
+              <WhatsAppInbox storeId={storeId} chats={chats} />
+            </Suspense>
+          </div>
         ) : stockView && storeId ? (
           <div className="mx-auto max-w-2xl">
             <StockList store={{ id: storeId, slug: storeSlug }} />

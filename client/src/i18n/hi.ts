@@ -83,7 +83,8 @@ const hi: Record<string, string> = {
   'Show done ({count})': 'पूरे हुए दिखाएँ ({count})',
   'Using saved café settings — reconnecting':
     'सहेजी हुई कैफ़े सेटिंग इस्तेमाल हो रही हैं — दोबारा कनेक्ट हो रहा है',
-  "Can't load this café's settings — retrying": 'इस कैफ़े की सेटिंग लोड नहीं हो सकीं — फिर कोशिश हो रही है',
+  "Can't load this café's settings — retrying":
+    'इस कैफ़े की सेटिंग लोड नहीं हो सकीं — फिर कोशिश हो रही है',
   'Loading café settings': 'कैफ़े की सेटिंग लोड हो रही हैं',
   'Opening the order…': 'ऑर्डर खुल रहा है…',
   'Opening the pickup check…': 'पिकअप जाँच खुल रही है…',
@@ -96,7 +97,8 @@ const hi: Record<string, string> = {
   'Hand over': 'ऑर्डर सौंपें',
   'Cancel order': 'ऑर्डर रद्द करें',
   'Yes, cancel order': 'हाँ, ऑर्डर रद्द करें',
-  'Offline: reconnect to update this order.': 'ऑफ़लाइन: ऑर्डर अपडेट करने के लिए फिर से कनेक्ट करें।',
+  'Offline: reconnect to update this order.':
+    'ऑफ़लाइन: ऑर्डर अपडेट करने के लिए फिर से कनेक्ट करें।',
   'No number left': 'नंबर नहीं बचा',
   History: 'इतिहास',
   'Loading history': 'इतिहास लोड हो रहा है',
@@ -194,7 +196,8 @@ const hi: Record<string, string> = {
   Team: 'टीम',
   Select: 'चुनें',
   'Coming next': 'जल्द आ रहा है',
-  "This part of the store's management is on its way.": 'स्टोर के प्रबंधन का यह हिस्सा जल्द आ रहा है।',
+  "This part of the store's management is on its way.":
+    'स्टोर के प्रबंधन का यह हिस्सा जल्द आ रहा है।',
   'Loading the store': 'स्टोर लोड हो रहा है',
   'Unable to load the store.': 'स्टोर लोड नहीं हो सका।',
   'Showing the saved store': 'सहेजा हुआ स्टोर दिख रहा है',
@@ -257,7 +260,8 @@ const hi: Record<string, string> = {
   Friday: 'शुक्रवार',
   Saturday: 'शनिवार',
   Sunday: 'रविवार',
-  "Only the store's manager or owner can edit hours": 'स्टोर के समय सिर्फ़ मैनेजर या मालिक बदल सकते हैं',
+  "Only the store's manager or owner can edit hours":
+    'स्टोर के समय सिर्फ़ मैनेजर या मालिक बदल सकते हैं',
   "You can open this store's management as an admin, but the opening hours are theirs to change.":
     'आप एडमिन के रूप में इस स्टोर का प्रबंधन खोल सकते हैं, लेकिन खुलने का समय बदलना उनका काम है।',
   'Unable to load the hours.': 'समय लोड नहीं हो सके।',
@@ -297,7 +301,8 @@ const hi: Record<string, string> = {
   'Special hours close': 'विशेष समय पर बंद',
   'Add special day': 'विशेष दिन जोड़ें',
   // Menu
-  "Only the store's manager or owner can edit the menu": 'मेन्यू सिर्फ़ स्टोर के मैनेजर या मालिक बदल सकते हैं',
+  "Only the store's manager or owner can edit the menu":
+    'मेन्यू सिर्फ़ स्टोर के मैनेजर या मालिक बदल सकते हैं',
   "You can open this store's management as an admin, but the menu is theirs to change.":
     'आप एडमिन के रूप में इस स्टोर का प्रबंधन खोल सकते हैं, लेकिन मेन्यू बदलना उनका काम है।',
   'Unable to load the menu.': 'मेन्यू लोड नहीं हो सका।',
@@ -309,7 +314,8 @@ const hi: Record<string, string> = {
   'Sold out: this category': 'खत्म: यह श्रेणी',
   'Sold out': 'खत्म',
   'No items yet': 'अभी कोई आइटम नहीं',
-  'Add the first item and customers see it on the menu.': 'पहला आइटम जोड़ें, ग्राहक उसे मेन्यू में देखेंगे।',
+  'Add the first item and customers see it on the menu.':
+    'पहला आइटम जोड़ें, ग्राहक उसे मेन्यू में देखेंगे।',
   'No item matches': 'कोई आइटम नहीं मिला',
   'Move {name} up': '{name} को ऊपर ले जाएँ',
   'Move {name} down': '{name} को नीचे ले जाएँ',
@@ -353,7 +359,8 @@ const hi: Record<string, string> = {
   'Add option': 'ऑप्शन जोड़ें',
   'Remove this choice': 'यह विकल्प हटाएँ',
   'Enter a number from 1.': '1 या उससे बड़ी संख्या लिखें।',
-  'Each price change is whole rupees, like 20 or -10.': 'हर कीमत बदलाव पूरे रुपये में हो, जैसे 20 या -10।',
+  'Each price change is whole rupees, like 20 or -10.':
+    'हर कीमत बदलाव पूरे रुपये में हो, जैसे 20 या -10।',
   // Stock
   'Loading the stock': 'स्टॉक लोड हो रहा है',
   "Stock didn't load": 'स्टॉक लोड नहीं हुआ',
@@ -390,7 +397,8 @@ const hi: Record<string, string> = {
   'Create invite link': 'आमंत्रण लिंक बनाएँ',
   'Please enter your email.': 'कृपया अपना ईमेल लिखें।',
   'That email address doesn’t look right.': 'यह ईमेल पता सही नहीं लगता।',
-  'Link for {email}. It is shown only once.': '{email} के लिए लिंक। यह सिर्फ़ एक बार दिखाया जाता है।',
+  'Link for {email}. It is shown only once.':
+    '{email} के लिए लिंक। यह सिर्फ़ एक बार दिखाया जाता है।',
   Copied: 'कॉपी हो गया',
   Share: 'शेयर करें',
   'Loading the team': 'टीम लोड हो रही है',
@@ -416,7 +424,8 @@ const hi: Record<string, string> = {
   'It disappears from the store list and new orders stop. Orders already placed are still served.':
     'यह स्टोर सूची से हट जाती है और नए ऑर्डर रुक जाते हैं। पहले दिए जा चुके ऑर्डर पूरे किए जाते हैं।',
   'Go live': 'लाइव करें',
-  'This branch is a draft: nobody can see it yet.': 'यह ब्रांच ड्राफ़्ट है: अभी इसे कोई नहीं देख सकता।',
+  'This branch is a draft: nobody can see it yet.':
+    'यह ब्रांच ड्राफ़्ट है: अभी इसे कोई नहीं देख सकता।',
   ': done': ': पूरा',
   ': still needed': ': अभी ज़रूरी',
   Publish: 'प्रकाशित करें',
@@ -424,14 +433,16 @@ const hi: Record<string, string> = {
   'Push “{item}” to branches': '“{item}” को ब्रांच में पुश करें',
   "Couldn't load the branches": 'ब्रांच लोड नहीं हो सकीं',
   'Loading the branches': 'ब्रांच लोड हो रही हैं',
-  'This brand has no branch to push to yet.': 'इस ब्रांड की अभी कोई ब्रांच नहीं है जहाँ पुश किया जा सके।',
+  'This brand has no branch to push to yet.':
+    'इस ब्रांड की अभी कोई ब्रांच नहीं है जहाँ पुश किया जा सके।',
   Branches: 'ब्रांच',
   '{name} (draft)': '{name} (ड्राफ़्ट)',
   'What to overwrite': 'क्या बदलना है',
   Price: 'कीमत',
   'Veg / non-veg': 'वेज / नॉन-वेज',
   'What will change': 'क्या बदलेगा',
-  "Couldn't load {names}: untick it or retry": '{names} लोड नहीं हो सका: इसे हटाएँ या फिर कोशिश करें',
+  "Couldn't load {names}: untick it or retry":
+    '{names} लोड नहीं हो सका: इसे हटाएँ या फिर कोशिश करें',
   "Couldn't load the branches' menus": 'ब्रांच के मेन्यू लोड नहीं हो सके',
   'Nothing to change: the chosen branches already match.':
     'बदलने को कुछ नहीं: चुनी हुई ब्रांच पहले से मेल खाती हैं।',
@@ -659,7 +670,8 @@ const hi: Record<string, string> = {
   'A pre-order can have at most {max} items.': 'एक प्री-ऑर्डर में अधिकतम {max} आइटम हो सकते हैं।',
   'Choose the days it repeats on.': 'जिन दिनों दोहराना है उन्हें चुनें।',
   'Choose the pickup date.': 'पिकअप की तारीख़ चुनें।',
-  'A limit must be a whole number from 1 to {max}.': 'सीमा 1 से {max} तक की पूर्ण संख्या होनी चाहिए।',
+  'A limit must be a whole number from 1 to {max}.':
+    'सीमा 1 से {max} तक की पूर्ण संख्या होनी चाहिए।',
   '{a} and {b}': '{a} और {b}',
   '{a}, {b} and {n} more': '{a}, {b} और {n} अन्य',
   'Customers can order {items} from {open} until {close} and collect it on {pickup} between {from} and {until}.':
@@ -684,6 +696,41 @@ const hi: Record<string, string> = {
   'No pickup coming up': 'कोई पिकअप आने वाला नहीं',
   'Open {name}': '{name} खोलें',
   Change: 'बदलें',
+  // The WhatsApp inbox, the café's number and the inbox switch (P7-B.3b)
+  WhatsApp: 'व्हाट्सऐप',
+  'WhatsApp ({n})': 'व्हाट्सऐप ({n})',
+  'Opening the chats…': 'चैट खुल रही हैं…',
+  'WhatsApp customer': 'व्हाट्सऐप ग्राहक',
+  'Loading chats': 'चैट लोड हो रही हैं',
+  "Chats didn't load": 'चैट लोड नहीं हुईं',
+  'No one is waiting': 'कोई इंतज़ार नहीं कर रहा',
+  'When a customer taps “Message the café” on WhatsApp, their chat shows here.':
+    'जब कोई ग्राहक व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाता है, तो उसकी चैट यहाँ दिखती है।',
+  Chats: 'चैट',
+  'Order {token}': 'ऑर्डर {token}',
+  'All chats': 'सभी चैट',
+  'Hand back to the bot': 'बॉट को वापस दें',
+  'About order {token}': 'ऑर्डर {token} के बारे में',
+  'Loading messages': 'मैसेज लोड हो रहे हैं',
+  "Messages didn't load": 'मैसेज लोड नहीं हुए',
+  'More than 24 hours since this customer wrote: WhatsApp will not deliver a reply until they write again.':
+    'इस ग्राहक के लिखे 24 घंटे से ज़्यादा हो गए: जब तक वे फिर नहीं लिखते, व्हाट्सऐप जवाब नहीं पहुँचाएगा।',
+  Reply: 'जवाब',
+  'Café WhatsApp number': 'कैफ़े का व्हाट्सऐप नंबर',
+  'Optional. A number someone at the café answers; the WhatsApp bot offers it to customers.':
+    'वैकल्पिक। ऐसा नंबर जिस पर कैफ़े में कोई जवाब देता है; व्हाट्सऐप बॉट इसे ग्राहकों को देता है।',
+  'Your café on WhatsApp': 'व्हाट्सऐप पर आपका कैफ़े',
+  'Customers who scan this or tap the link reach your café’s WhatsApp bot. Print it for the counter.':
+    'जो ग्राहक इसे स्कैन करते हैं या लिंक दबाते हैं, वे आपके कैफ़े के व्हाट्सऐप बॉट तक पहुँचते हैं। इसे काउंटर के लिए प्रिंट करें।',
+  'QR code for your café’s WhatsApp': 'आपके कैफ़े के व्हाट्सऐप का QR कोड',
+  'WhatsApp inbox': 'व्हाट्सऐप इनबॉक्स',
+  'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.':
+    'चालू: व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाने वाले ग्राहक बोर्ड के व्हाट्सऐप टैब में लिखते हैं।',
+  "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.":
+    'इस ग्राहक के लिखे 24 घंटे से ज़्यादा हो गए, इसलिए व्हाट्सऐप जवाब नहीं पहुँचाएगा।',
+  'This café is not on WhatsApp yet.': 'यह कैफ़े अभी व्हाट्सऐप पर नहीं है।',
+  'Chat not found.': 'चैट नहीं मिली।',
+  'This chat went back to the bot.': 'यह चैट वापस बॉट के पास चली गई।',
 };
 
 export default hi;

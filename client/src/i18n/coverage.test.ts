@@ -135,6 +135,8 @@ const DONE: string[] = [
   '/src/features/stock/StockList.tsx',
   '/src/features/stock/stockRules.ts',
   '/src/features/stock/useStock.ts',
+  '/src/features/whatsapp/WhatsAppInbox.tsx',
+  '/src/features/whatsapp/useChats.ts',
   '/src/lib/format.ts',
   '/src/pages/Manage.tsx',
   '/src/pages/ManageComplaints.tsx',
@@ -168,6 +170,8 @@ const ALLOWED_ENGLISH: Record<string, string> = {
     "a view id (it picks the tab), never shown: the label is t('Orders')",
   '/src/pages/StaffDashboard.tsx|stock':
     "a view id (it picks the tab), never shown: the label is t('Stock')",
+  '/src/pages/StaffDashboard.tsx|whatsapp':
+    "a view id (it picks the tab), never shown: the label is t('WhatsApp')",
   '/src/pages/StaffDashboard.tsx|No board command for ':
     'a developer error that is caught and never shown (the catch shows "Something went wrong.")',
 };

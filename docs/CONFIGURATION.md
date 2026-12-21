@@ -85,7 +85,7 @@ turning one off asks first. The switch changes `enabled` only: a flag limited to
 stops.
 
 Not a limit but a switch: whether a feature is on, and for whom. One `feature_flags` row per flag
-([SCHEMA.md](SCHEMA.md#feature_flags)), created by the migration of the phase that ships the feature: `notifications_whatsapp` (P7-B.3a, `client_visible`, on: WhatsApp order updates and the "Get updates on WhatsApp" offer; nothing is sent until a café's number is `LIVE`, `WHATSAPP_PROVIDER` is set and the cap is above 0), `notifications_push` (P6.3, `client_visible`, off: Web Push for order updates, to customers and store people who switched it on on their device; evaluated per recipient and store by `notification.service.pushOn`, and only when the three VAPID variables below are set; the in-app inbox does not depend on it), `pickup_qr` (P6.2, `client_visible`, off: staff check the pickup code, QR or six digits, before handing an order over; off, one tap collects and records `MANUAL`. The server checks any code it is given; the flag only tells the board to ask. The board reads it per store from `GET /api/stores/:storeId/features`), `modifiers` (P3.2, `client_visible`, off: item
+([SCHEMA.md](SCHEMA.md#feature_flags)), created by the migration of the phase that ships the feature: `whatsapp_chat` (P7-B.3b, `client_visible`, on: the bot on each café's number and "Message the café" into the board's WhatsApp tab; nothing answers until a café's number is `LIVE`), `whatsapp_ordering` (P7-B.3c, `client_visible`, off until the cart handoff of PR 26: "Order in WhatsApp" in the bot), `notifications_whatsapp` (P7-B.3a, `client_visible`, on: WhatsApp order updates and the "Get updates on WhatsApp" offer; nothing is sent until a café's number is `LIVE`, `WHATSAPP_PROVIDER` is set and the cap is above 0), `notifications_push` (P6.3, `client_visible`, off: Web Push for order updates, to customers and store people who switched it on on their device; evaluated per recipient and store by `notification.service.pushOn`, and only when the three VAPID variables below are set; the in-app inbox does not depend on it), `pickup_qr` (P6.2, `client_visible`, off: staff check the pickup code, QR or six digits, before handing an order over; off, one tap collects and records `MANUAL`. The server checks any code it is given; the flag only tells the board to ask. The board reads it per store from `GET /api/stores/:storeId/features`), `modifiers` (P3.2, `client_visible`, off: item
 options on the menu and, from P3 PR 13b, in orders; turned on per store with `rules.storeIds`). Evaluated on the server by `flags.service.isEnabled(key, { userId, role,
 storeId })`: `enabled`, then the store list, then the role list, then a stable percentage of signed-in users. An
 unknown key is off, so code can ship before its flag's row. Read through `getFlags()` (cached as `feature_flags`,
@@ -201,6 +201,14 @@ after a network switch ([FRONTEND_STRUCTURE.md](FRONTEND_STRUCTURE.md#network-sw
 
 `WHATSAPP_LINK_CODE_MINUTES` (10, `server/src/schemas/whatsapp.schema.ts`): how long a WhatsApp link code works; the
 reply to a wrong code names it. Server only, so no parity test.
+
+The WhatsApp chat (P7-B.3b/3c), server only: `LIST_ITEMS_PER_MESSAGE` (9, `domain/whatsappBot.ts`: rows in one list
+message before "More"; Meta allows 10), `CHAT_WINDOW_HOURS` (24, `services/whatsappChat.service.ts`: Meta's customer
+service window, after which a staff reply is refused; also `hand_back_chats`' 24 hours in SQL), and the inbox's 100
+chats and 200 messages a read. Chat messages are kept 90 days (`purge_whatsapp_messages`). The client compares the
+window with `windowClosesAt` from the server, so it has no copy. Store settings of the chat:
+`support_whatsapp_number` (Manage → Profile, `store.profile`, empty) and `whatsapp_inbox_enabled` (Manage → Settings,
+`settings.edit`, true).
 
 ## What stays in code
 

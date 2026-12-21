@@ -45,6 +45,9 @@ export const REDACT_PATHS = [
   'senderPhone',
   'sender_phone',
   'from_user_id',
+  // The name WhatsApp shows for a sender (P7-B.3b).
+  'senderName',
+  'sender_name',
   'linkCode',
   'code_hash',
   'WHATSAPP_ACCESS_TOKEN',
@@ -84,6 +87,8 @@ export const REDACT_PATHS = [
   '*.senderPhone',
   '*.sender_phone',
   '*.from_user_id',
+  '*.senderName',
+  '*.sender_name',
   '*.linkCode',
   '*.code_hash',
   '*.WHATSAPP_ACCESS_TOKEN',

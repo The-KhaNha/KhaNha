@@ -39,6 +39,8 @@ export type ErrorCode =
   | 'PICKUP_CODES_OFF'
   | 'WHATSAPP_NOT_AVAILABLE'
   | 'WHATSAPP_NUMBER_TAKEN'
+  | 'CHAT_WINDOW_CLOSED'
+  | 'CHAT_NOT_IN_INBOX'
   | 'INTERNAL';
 
 /**
@@ -459,6 +461,18 @@ export const whatsappNumberTaken = (): AppError =>
   new AppError(409, 'WHATSAPP_NUMBER_TAKEN', 'Another store already has that WhatsApp number.', {
     field: 'phoneNumberId',
   });
+
+/** A staff reply more than 24 hours after the customer last wrote: Meta takes only a paid template then (P7-B.3b). */
+export const chatWindowClosed = (): AppError =>
+  new AppError(
+    409,
+    'CHAT_WINDOW_CLOSED',
+    "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.",
+  );
+
+/** A staff reply to a chat the bot has again (released, handed back, or the inbox turned off) (P7-B.3b). */
+export const chatNotInInbox = (): AppError =>
+  new AppError(409, 'CHAT_NOT_IN_INBOX', 'This chat went back to the bot.');
 
 /** An admin route, from an admin who has not entered a second factor this sign-in (P7.4a PR 04). */
 export const mfaRequired = (): AppError =>

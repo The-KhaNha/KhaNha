@@ -6,6 +6,11 @@ import type { User } from '../types/api';
 
 const svc = vi.hoisted(() => ({ fetchStoreSettings: vi.fn(), updateStoreSettings: vi.fn() }));
 vi.mock('../services/manage', () => svc);
+const flags = vi.hoisted(() => ({ whatsapp_chat: false }));
+vi.mock('../features/config/useConfig', async (original) => {
+  const real = await original<typeof import('../features/config/useConfig')>();
+  return { ...real, useConfig: () => ({ ...real.useConfig(), features: flags }) };
+});
 const { ManageSettingsTab } = await import('./ManageSettings');
 
 const saved = {
@@ -20,6 +25,8 @@ const saved = {
   etaBufferMinutes: 3,
   etaMaxMinutes: 90,
   prepGroupMinutes: 5,
+  staffCanEditStock: true,
+  whatsappInboxEnabled: true,
 };
 const field = (name: RegExp) => screen.getByLabelText(name);
 
@@ -114,5 +121,28 @@ describe('ManageSettingsTab wait time', () => {
     fireEvent.change(field(/One order takes/), { target: { value: '10' } });
     fireEvent.change(field(/Never promise more than/), { target: { value: '60' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+});
+
+describe('the WhatsApp inbox switch', () => {
+  it('is hidden while whatsapp_chat is off', async () => {
+    flags.whatsapp_chat = false;
+    render(<ManageSettingsTab storeId="s1" />);
+    await screen.findByLabelText(/Low-stock/);
+    expect(screen.queryByRole('switch', { name: 'WhatsApp inbox' })).toBeNull();
+  });
+
+  it('saves as it flips, and shows the refusal', async () => {
+    flags.whatsapp_chat = true;
+    svc.updateStoreSettings.mockResolvedValueOnce({ ...saved, whatsappInboxEnabled: false });
+    render(<ManageSettingsTab storeId="s1" />);
+    const toggle = await screen.findByRole('switch', { name: 'WhatsApp inbox' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+    expect(svc.updateStoreSettings).toHaveBeenCalledWith('s1', { whatsappInboxEnabled: false });
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    svc.updateStoreSettings.mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'No.'));
+    fireEvent.click(toggle);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No.');
   });
 });

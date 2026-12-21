@@ -56,6 +56,7 @@ describe('parseInbound', () => {
         senderPhone: '919876543210',
         type: 'text',
         text: 'LINK AB',
+        senderName: null,
       },
       {
         messageId: 'wamid.2',
@@ -64,7 +65,34 @@ describe('parseInbound', () => {
         senderPhone: '919876543211',
         type: 'image',
         text: null,
+        senderName: null,
       },
+    ]);
+  });
+
+  it("keeps a tap's reply id as its text, and the sender's WhatsApp name", () => {
+    const value = {
+      metadata: { phone_number_id: '106540352242922' },
+      contacts: [{ profile: { name: ' Asha ' }, wa_id: '919876543210' }],
+      messages: [
+        {
+          from: '919876543210',
+          id: 'wamid.4',
+          type: 'interactive',
+          interactive: { type: 'list_reply', list_reply: { id: 'C:0:Drinks', title: 'Drinks' } },
+        },
+        {
+          from: '919876543212',
+          id: 'wamid.5',
+          type: 'interactive',
+          interactive: { button_reply: { id: 'ORDERS' } },
+        },
+      ],
+    };
+    const parsed = parseInbound({ entry: [{ changes: [{ field: 'messages', value }] }] });
+    expect(parsed.map((m) => [m.text, m.senderName])).toEqual([
+      ['C:0:Drinks', 'Asha'],
+      ['ORDERS', null],
     ]);
   });
 
@@ -85,6 +113,23 @@ describe('metaWhatsAppSender', () => {
     vi.stubGlobal('fetch', fetch);
     return fetch;
   };
+
+  it("sends the bot's Call as a contact card with the café phone", async () => {
+    const fetch = answer(200, { messages: [{ id: 'wamid.9' }] });
+    await metaWhatsAppSender('token').sendContact('111', '919876543210', {
+      name: 'Chai Point',
+      phone: '+919876543210',
+    });
+    expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toMatchObject({
+      type: 'contacts',
+      contacts: [
+        {
+          name: { formatted_name: 'Chai Point' },
+          phones: [{ phone: '+919876543210', type: 'WORK' }],
+        },
+      ],
+    });
+  });
 
   it("sends from the café's number id, to a number in `to` and to a business-scoped id in `recipient`", async () => {
     const fetch = answer(200, { messages: [{ id: 'wamid.1' }] });
