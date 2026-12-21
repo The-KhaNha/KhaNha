@@ -725,6 +725,24 @@ and `ledger_integrity()` stays empty.
 Docs: `docs/PAYMENTS.md`, `docs/SCHEMA.md`, `docs/JOBS.md`, `docs/API.md`, `docs/CONFIGURATION.md`.
 Intent: `--server minor`.
 
+**As built (21 December 2026, `20261221053000_order_deadlines.sql`), where it differs from the above:**
+
+- No `ready_order`: `update_order_status` itself records `ready_at` and `pickup_deadline` when it moves an order to
+  `READY`, so every path to READY (the API deployed before this one too) starts the counter's clock.
+- `detect_sla_breaches` and `expire_pickup_windows` are cron jobs of their own (`sla-breaches`, `pickup-windows`),
+  not lines in `run_order_deadlines()`, as `acceptance-deadlines` is (PR 14): one failing sweep would otherwise undo
+  the minute's expired holds.
+- `post_order_settled` settles what the order still holds in `CUSTOMER_FUNDS` (the ledger's own balance), for a
+  payment in `PAID` or `PARTIALLY_REFUNDED` (as `cancel_order` tests it); it stamps `settled_at` on every order it is
+  called for, paid or not, so the reconciler (PR 20) never revisits one with nothing to settle.
+- `cancel_order` (the 8-argument one) is re-created: after a breach the customer's cancel refunds 100% in SQL as well,
+  as an `SLA_BREACH` refund.
+- There was no `queue_send` to sit beside: `queue_send_delayed` is a new security-definer wrapper like the `queue_*`
+  ones. The reminder's event id is derived from `order.ready`'s, so a repeated event makes one notification.
+- `verifyPickup` counts the expired order's day from `pickup_deadline` (no separate expiry column: the sweep expires
+  it within a minute of it), falling back to `updated_at` for an order that expired before deadlines were recorded.
+- The staff status route accepts `EXPIRED → COLLECTED` (a late collection); `collect_order` moves no money for it.
+
 ### PR 19 — Client: late and not collected (P5.9)
 
 - [ ] Merged

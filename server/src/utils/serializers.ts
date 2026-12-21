@@ -54,7 +54,7 @@ export function selectOrders() {
     .select(
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
-       acceptance_deadline, status_reason,
+       acceptance_deadline, status_reason, promised_ready_at, sla_breached_at, ready_at, pickup_deadline,
        store:stores!inner (slug, brand_id),
        payment:payments (state, provider),
        refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
@@ -120,6 +120,7 @@ export type StoreSettings = Pick<
   | 'acceptance_mode'
   | 'acceptance_timeout_seconds'
   | 'sla_buffer_minutes'
+  | 'pickup_window_minutes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -139,6 +140,7 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     acceptanceMode: settings.acceptance_mode,
     acceptanceTimeoutSeconds: settings.acceptance_timeout_seconds,
     slaBufferMinutes: settings.sla_buffer_minutes,
+    pickupWindowMinutes: settings.pickup_window_minutes,
   };
 }
 
@@ -281,6 +283,7 @@ export function toStoreDto(
     imageUrl: store.image_url,
     ...open,
     ...etaFields(eta),
+    pickupWindowMinutes: store.pickup_window_minutes,
     cancellationPolicy,
   };
 }
@@ -415,6 +418,10 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
         : null,
     // Written only by reject_order and cancel_order, which check their reasons against this list.
     statusReason: order.status_reason as StatusReason | null,
+    promisedReadyAt: order.promised_ready_at && toIso(order.promised_ready_at),
+    slaBreachedAt: order.sla_breached_at && toIso(order.sla_breached_at),
+    readyAt: order.ready_at && toIso(order.ready_at),
+    pickupDeadline: order.pickup_deadline && toIso(order.pickup_deadline),
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
     refunds: order.refunds.map((refund) => ({
       amountPaise: refund.amount_paise,

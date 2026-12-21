@@ -117,7 +117,7 @@ table gets a row in the same change. Tests and scripts are exempt; they set up f
   two brands it makes: store A's staff on store B's route 403, A's staff reaching B's resource through A's route 404
   (when the route addresses one: `resource(storeId)` makes it), the other brand's owner 403, a customer 403, anonymous
   401, and A's staff on A's own route through. `deleteTestStores(storeIds, brandIds, users)` removes a test's own
-  stores with their events and orders.
+  stores with their events and orders, and the store's `VENDOR_PAYABLE` ledger account (made by a settled order or a kept fee; the account is append-only, so the guard is switched off for that one delete).
 - `expectError(res, status, code)` is how a test asserts a refused request: the status, a body of exactly `{ error: { code, message } }` (a `details` object is allowed), and no stack or SQL text. For a 404 it also requires that the message is not the catch-all's "No route matches …", so the test fails if the route is deleted or renamed (the catch-all answers a bare 404 for those). A test that checks an unmounted route on purpose asserts the catch-all message itself. ESLint refuses `toBe(404)`, `toEqual(404)` and supertest `.expect(4xx)` in `server/test/` (outside `helpers.ts`) and points here; it also refuses a `Date.now() - start` duration (the wall clock can step back mid-test: use `performance.now()`). `test/unit/test-lint.safe.test.ts` pins both rules.
 - `testAuthMatrix(...)` runs the shared 401 cases (no header, malformed scheme, foreign JWT, deleted user) against a
   route; `foreignJwt()` makes a well-formed JWT with a random signature (fails JWKS verification like a foreign or tampered

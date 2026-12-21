@@ -9,7 +9,7 @@ import { invalidateMenus } from './menu.service';
 
 /** The settings columns: what the endpoint returns, and what the audit trigger must watch (store-settings.test.ts). */
 export const SETTINGS_SELECT =
-  'max_quantity_per_item, low_stock_threshold, staff_order_list_limit, last_order_minutes_before_close, staff_can_edit_stock, eta_base_minutes, eta_extra_item_minutes, eta_parallel_orders, eta_queue_minutes, eta_buffer_minutes, eta_max_minutes, prep_group_minutes, acceptance_mode, acceptance_timeout_seconds, sla_buffer_minutes';
+  'max_quantity_per_item, low_stock_threshold, staff_order_list_limit, last_order_minutes_before_close, staff_can_edit_stock, eta_base_minutes, eta_extra_item_minutes, eta_parallel_orders, eta_queue_minutes, eta_buffer_minutes, eta_max_minutes, prep_group_minutes, acceptance_mode, acceptance_timeout_seconds, sla_buffer_minutes, pickup_window_minutes';
 
 /**
  * One store's settings (columns of its `stores` row), cached under `store_settings:<id>`. Read for the staff list and
@@ -51,6 +51,7 @@ export async function updateStoreSettings(
     acceptance_mode: input.acceptanceMode,
     acceptance_timeout_seconds: input.acceptanceTimeoutSeconds,
     sla_buffer_minutes: input.slaBufferMinutes,
+    pickup_window_minutes: input.pickupWindowMinutes,
   };
   if (input.etaBaseMinutes !== undefined || input.etaMaxMinutes !== undefined)
     await refuseMaxBelowBase(storeId, input.etaBaseMinutes, input.etaMaxMinutes);

@@ -179,15 +179,16 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
   EXPIRED: {
     label: tr('Not collected'),
     customerTitle: 'Pickup time is over',
-    customerCopy: "This order wasn't collected in time. Ask at the counter if you're still nearby.",
+    customerCopy: "Not collected. The café has been paid; if you're on your way, talk to them.",
     icon: TimerOff,
     badgeClass: 'bg-surface-2 text-collected-700',
     fillClass: 'bg-collected-500',
     onFillClass: 'text-white',
     railClass: 'bg-collected-500',
     pulseColor: 'var(--color-collected-500)',
-    next: null,
-    actionLabel: null,
+    // The café may still hand it over late (P5.9): the board's collect command is accepted from EXPIRED.
+    next: 'COLLECTED',
+    actionLabel: tr('Collected late'),
     canCancel: false,
   },
   ABANDONED: {
@@ -323,14 +324,14 @@ export function timelineLabel(
   }
 }
 
-/** An order still to be made whose promised time has passed: the board's "Late" badge. */
-export function isLate(
-  order: Pick<Order, 'status' | 'estimatedReadyAt'>,
-  now: number = Date.now(),
-): boolean {
+/**
+ * An order still to be made that the server found late (past its promise and the store's grace): the board's "Late"
+ * badge and the customer's full-refund cancel. The server decides (`slaBreachedAt`), never this phone's clock.
+ */
+export function isLate(order: Pick<Order, 'status' | 'slaBreachedAt'>): boolean {
+  // Truthy, not `!== null`: an older API sends no field at all, which is not a breach.
   return (
-    (order.status === 'PLACED' || order.status === 'PREPARING') &&
-    Date.parse(order.estimatedReadyAt) < now
+    (order.status === 'PLACED' || order.status === 'PREPARING') && Boolean(order.slaBreachedAt)
   );
 }
 

@@ -37,6 +37,8 @@ the change: a transition that raises (a stock refusal, an invalid move) leaves n
 | `order.awaiting_acceptance` | a paid order waits for the store (`confirm_payment` with the `acceptance_flow` flag on and the store's mode asking)                                                     | `{ orderNumber, pickupToken }`                                                                                                                             |
 | `order.rejected`            | a payment landed on an abandoned order whose stock was gone (`confirm_payment`), or the store rejected an order waiting for it, or its deadline passed (`reject_order`) | `{ orderNumber, from, to, reason }`, `reason` is `STOCK_UNAVAILABLE_AFTER_PAYMENT`, `OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING`, `OTHER` or `ACCEPTANCE_TIMEOUT` |
 | `order.accepted`            | the store accepted an order waiting for it: `AWAITING_ACCEPTANCE` to `PLACED` (`accept_order`)                                                                          | `{ orderNumber, from, to }`                                                                                                                                |
+| `order.sla_breached`        | `detect_sla_breaches` flags a `PLACED` or `PREPARING` order past `sla_deadline` (actor `SCHEDULER`)                                                                     | `{ orderNumber, status }`                                                                                                                                  |
+| `order.expired`             | a `READY` order's `pickup_deadline` passed (`expire_order`, via `update_order_status`)                                                                                  | `{ orderNumber, from, to }`                                                                                                                                |
 | `refund.requested`          | a refund is asked for (`request_refund`; aggregate `refund`)                                                                                                            | `{ orderId, reason }`                                                                                                                                      |
 | `refund.processed`          | the provider paid a refund (`mark_refund_processed`; aggregate `refund`)                                                                                                | `{ orderId }`                                                                                                                                              |
 | `refund.manual_review`      | the last attempt failed and the refund is `MANUAL_REVIEW` (`mark_refund_retry`)                                                                                         | `{ orderId }`                                                                                                                                              |
@@ -85,19 +87,21 @@ tables and `create_notification` are in [SCHEMA.md](SCHEMA.md#notifications). Th
   | `complaint.decided`, `complaint.resolved` | `complaint.answered`     | the customer                              | always         |
   | `complaint.overdue`                       | `complaint.overdue`      | every admin                               | not `RESOLVED` |
 
-Only events that fire today have a template. The rest (the SLA, the pickup reminder, expiry,
-refunds) come with the P5 PRs that emit them ([the P5 plan](../plans/P5_PAYMENTS.md)).
+Only events that fire today have a template. Refunds come with the P5 PRs that emit them ([the P5 plan](../plans/P5_PAYMENTS.md)).
 
-| Event                       | Template (`type`) | Audience                                           | Pushed | Still news while      |
-| --------------------------- | ----------------- | -------------------------------------------------- | ------ | --------------------- |
-| `order.placed`              | `order.confirmed` | the customer                                       | no     | `PLACED`, `PREPARING` |
-| `order.placed`              | `order.new`       | the store's people (members and the brand's owner) | yes    | `PLACED`              |
-| `order.awaiting_acceptance` | `order.to_accept` | the store's people                                 | yes    | `AWAITING_ACCEPTANCE` |
-| `order.awaiting_acceptance` | `order.waiting`   | the customer                                       | no     | `AWAITING_ACCEPTANCE` |
-| `order.accepted`            | `order.accepted`  | the customer                                       | yes    | `PLACED`, `PREPARING` |
-| `order.rejected`            | `order.rejected`  | the customer                                       | yes    | `REJECTED`            |
-| `order.ready`               | `order.ready`     | the customer                                       | yes    | `READY`               |
-| `order.cancelled`           | `order.cancelled` | the customer, unless they cancelled it themselves  | yes    | `CANCELLED`           |
+| Event                                                               | Template (`type`) | Audience                                           | Pushed | Still news while      |
+| ------------------------------------------------------------------- | ----------------- | -------------------------------------------------- | ------ | --------------------- |
+| `order.placed`                                                      | `order.confirmed` | the customer                                       | no     | `PLACED`, `PREPARING` |
+| `order.placed`                                                      | `order.new`       | the store's people (members and the brand's owner) | yes    | `PLACED`              |
+| `order.awaiting_acceptance`                                         | `order.to_accept` | the store's people                                 | yes    | `AWAITING_ACCEPTANCE` |
+| `order.awaiting_acceptance`                                         | `order.waiting`   | the customer                                       | no     | `AWAITING_ACCEPTANCE` |
+| `order.accepted`                                                    | `order.accepted`  | the customer                                       | yes    | `PLACED`, `PREPARING` |
+| `order.rejected`                                                    | `order.rejected`  | the customer                                       | yes    | `REJECTED`            |
+| `order.ready`                                                       | `order.ready`     | the customer                                       | yes    | `READY`               |
+| `order.sla_breached`                                                | `order.late`      | the customer                                       | yes    | `PLACED`, `PREPARING` |
+| `pickup.reminder` (queued, see [Order deadlines](#order-deadlines)) | `pickup.reminder` | the customer                                       | yes    | `READY`               |
+| `order.expired`                                                     | `order.expired`   | the customer                                       | yes    | `EXPIRED`             |
+| `order.cancelled`                                                   | `order.cancelled` | the customer, unless they cancelled it themselves  | yes    | `CANCELLED`           |
 
 The customer's `order.confirmed` and `order.waiting` are in-app only: they are on the order page when the order is placed. `order.accepted` and `order.rejected` are pushed: the customer may have left the page while the store decided. A notification
 carries a title, a body and a `path` (an app path), never a phone number or a pickup code.
@@ -140,6 +144,24 @@ turn alerts on again.
 The error carries a fresh `Error("Push service answered <status>")`, never the library's, because that one holds the
 endpoint. "Push sent" is logged once per send (not per attempt that was skipped): P8.7 counts it
 ([LOGGING.md](LOGGING.md#jobs)). A repeat of an event writes no second row (the unique key) and so queues nothing.
+
+## Order deadlines
+
+P5 PR 18. Two sweeps and a reminder keep the café to its promise and the counter clear.
+
+- **Late.** `sla-breaches` ([Schedules](#schedules)) emits `order.sla_breached` once per order; the customer gets
+  `order.late` ("running late, cancel for a full refund or keep waiting"), and a cancel then refunds 100%
+  ([PAYMENTS.md](PAYMENTS.md#the-promise-and-its-breach)).
+- **Expired.** `pickup-windows` expires a `READY` order past its `pickup_deadline`; the customer gets `order.expired`
+  ("not collected, the café has been paid; on your way? talk to them at the counter").
+- **The reminder.** `notifyHandler`, after it writes the notification for `order.ready`, calls
+  `schedulePickupReminder` (`server/src/services/notification.service.ts`). It reads the order, and if it is still `READY`
+  with a `pickup_deadline` it queues a `pickup.reminder` on `q_notifications` with `queue_send_delayed`, to arrive
+  `PICKUP_REMINDER_MINUTES` (10, `server/src/domain/notifications.ts`, a platform constant) before the deadline. It queues
+  none when the order moved on, has no deadline, or the delay would be under a minute (a short window). The message's
+  event id is derived from `order.ready`'s (a hash), so a retried job or a repeated event makes one notification row; its
+  `occurredAt` is the reminder time, so the 10-minute stale check counts from then. When it arrives, the template
+  (`pickup.reminder`, pushed) is written only while the order is still `READY`.
 
 ## Store events
 
@@ -339,12 +361,14 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                                                                                                                                                                                                                              | `20261119151656_fake_gateway.sql`     |
 | `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds))                                                                                                                                                                                                | `20261201094709_checkout_holds.sql`   |
 | `acceptance-deadlines`      | `* * * * *` (every minute) | `public.expire_acceptance(now())`: rejects up to 200 orders the store did not accept by `acceptance_deadline` (`ACCEPTANCE_TIMEOUT`: stock back, full refund) ([SCHEMA.md](SCHEMA.md#accept_order-reject_order-and-expire_acceptance)). Its own job, not a line of `run_order_deadlines` | `20261220164500_acceptance.sql`       |
+| `sla-breaches`              | `* * * * *` (every minute) | `public.detect_sla_breaches(now())`: flags up to 200 `PLACED` or `PREPARING` orders past `sla_deadline` and emits `order.sla_breached` ([SCHEMA.md](SCHEMA.md#order-deadlines)). Its own job, so it fails apart from the holds                                                           |
+| `pickup-windows`            | `* * * * *` (every minute) | `public.expire_pickup_windows(now())`: expires up to 200 `READY` orders past `pickup_deadline` (`EXPIRED`, settled, `order.expired`) ([PAYMENTS.md](PAYMENTS.md#settlement-and-the-pickup-window)). Its own job                                                                          |
 | `escalate-complaints`       | `*/10 * * * *`             | `public.escalate_complaints()`: a store's complaint open 48 hours goes to an admin, and admins are warned at 25 days ([SCHEMA.md](SCHEMA.md#complaints))                                                                                                                                 | `20261217115654_complaints.sql`       |
 | `purge-cron-history`        | `57 21 * * *` (03:27 IST)  | `public.purge_cron_history()`: keeps 2 days of `cron.job_run_details`                                                                                                                                                                                                                    | `20261201094709_checkout_holds.sql`   |
 
 - Supabase recommends at most 8 jobs running at once, each under 10 minutes.
 - A paused Free project runs nothing; staging's schedules resume after a restore (ADR-002).
-- `cron.job_run_details` keeps a row per run, and `order-deadlines` and `acceptance-deadlines` add 1440 a day each, so `purge-cron-history` trims it to
+- `cron.job_run_details` keeps a row per run, and `order-deadlines`, `acceptance-deadlines`, `sla-breaches` and `pickup-windows` add 1440 a day each, so `purge-cron-history` trims it to
   two days.
 
 ## Retention

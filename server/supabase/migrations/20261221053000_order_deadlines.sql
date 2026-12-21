@@ -1,0 +1,498 @@
+-- P5 PR 18 (plans/P5_PAYMENTS.md "PR 18 — The promise, the breach, the pickup window, settlement", roadmap P5.9,
+-- P5.6): what the café promised and when it broke the promise, how long a READY order waits at the counter, and the
+-- store's share settling when the order is handed over or its window ends. docs/PAYMENTS.md "Settlement" and
+-- docs/JOBS.md "Order deadlines" describe them.
+
+alter table public.orders
+  -- When detect_sla_breaches found the order still PLACED or PREPARING past its sla_deadline (null: never late).
+  add column sla_breached_at timestamptz,
+  -- When staff marked it READY (ready_order), and until when it waits at the counter before it EXPIREs.
+  add column ready_at timestamptz,
+  add column pickup_deadline timestamptz,
+  -- When the store's share moved to it (post_order_settled): once, at COLLECTED or at EXPIRED, whichever came first.
+  add column settled_at timestamptz;
+
+alter table public.stores
+  add column pickup_window_minutes integer not null default 30 check (pickup_window_minutes between 10 and 240);
+
+-- Orders already READY when this ships get their window from when they were last moved (updated_at: marking READY,
+-- or a wrong pickup code since), so none waits for ever unsettled; one whose window has passed expires on the first
+-- sweep, and the store is paid.
+update public.orders o
+   set ready_at = coalesce(o.ready_at, o.updated_at),
+       pickup_deadline = o.updated_at + make_interval(mins => s.pickup_window_minutes)
+  from public.stores s
+ where s.id = o.store_id and o.status = 'READY' and o.pickup_deadline is null;
+
+-- The two sweeps' scans, the shape of orders_acceptance_deadline_idx: only the rows each one may still act on.
+create index orders_sla_deadline_idx on public.orders (sla_deadline)
+  where status in ('PLACED', 'PREPARING') and sla_breached_at is null;
+create index orders_pickup_deadline_idx on public.orders (pickup_deadline) where status = 'READY';
+
+-- The store's share of a handed-over or expired order: what the order still holds in CUSTOMER_FUNDS (its payment less
+-- every refund and fee already taken out) goes to the store's VENDOR_PAYABLE, less the commission snapshotted at
+-- payment, which goes to PLATFORM_REVENUE. Only an order with a paid payment row has money (plans/P5_PAYMENTS.md
+-- "Cross-cutting decisions"): any other order moves no money. Once: settled_at, set here under the order's lock, makes
+-- a second call (an expired order collected late) return false, and the posting's idempotency key backs it up.
+create function public.post_order_settled(p_order_id uuid)
+returns boolean
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_order record;
+  v_held bigint;
+  v_commission bigint;
+  v_lines jsonb;
+begin
+  select status, store_id, commission_bps, settled_at, order_number into v_order
+    from public.orders where id = p_order_id for update;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  if v_order.settled_at is not null then
+    return false;
+  end if;
+  if v_order.status not in ('COLLECTED', 'EXPIRED') then
+    raise exception using
+      message = 'INVALID_STATUS_TRANSITION',
+      detail = jsonb_build_object('orderNumber', v_order.order_number, 'status', v_order.status)::text;
+  end if;
+  -- An order with no paid payment has nothing to settle; it is stamped all the same, so nothing (the reconciler, a
+  -- late collection) looks at it again.
+  if exists (
+    select 1 from public.payments where order_id = p_order_id and state in ('PAID', 'PARTIALLY_REFUNDED')
+  ) then
+    select coalesce(sum(case e.direction when 'CREDIT' then e.amount_paise else -e.amount_paise end), 0)
+      into v_held
+      from public.ledger_transactions t
+      join public.ledger_entries e on e.transaction_id = t.id
+      join public.ledger_accounts a on a.id = e.account_id
+     where t.order_id = p_order_id and a.type = 'CUSTOMER_FUNDS';
+
+    if v_held > 0 then
+      v_commission := round(v_held * coalesce(v_order.commission_bps, 0) / 10000.0)::bigint;
+      v_lines := jsonb_build_array(
+        jsonb_build_object('account', 'CUSTOMER_FUNDS', 'direction', 'DEBIT', 'amountPaise', v_held)
+      );
+      if v_held - v_commission > 0 then
+        v_lines := v_lines || jsonb_build_object(
+          'account', 'VENDOR_PAYABLE', 'storeId', v_order.store_id, 'direction', 'CREDIT',
+          'amountPaise', v_held - v_commission
+        );
+      end if;
+      if v_commission > 0 then
+        v_lines := v_lines || jsonb_build_object(
+          'account', 'PLATFORM_REVENUE', 'direction', 'CREDIT', 'amountPaise', v_commission
+        );
+      end if;
+      perform public.post_journal('ORDER_SETTLED', p_order_id, v_lines, 'ORDER_SETTLED:' || p_order_id);
+    end if;
+  end if;
+  update public.orders set settled_at = now() where id = p_order_id;
+  return true;
+end;
+$$;
+
+revoke execute on function public.post_order_settled(uuid) from public, anon, authenticated;
+grant execute on function public.post_order_settled(uuid) to service_role;
+
+-- update_order_status (20261123073841_cancel_lock_order_and_event_clock.sql), with READY recording ready_at and
+-- pickup_deadline in the same transaction. Otherwise unchanged.
+create or replace function public.update_order_status(
+  p_order_id uuid,
+  p_next_status public.order_status,
+  p_from_statuses public.order_status[],
+  p_actor jsonb default null,
+  p_request_id text default null
+)
+-- true when the status changed, false for a repeat (the API logs the two apart, as it does an idempotent replay).
+returns boolean
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_current record;
+begin
+  perform set_config('app.actor', coalesce(p_actor::text, ''), true);
+  perform set_config('app.request_id', coalesce(p_request_id, ''), true);
+
+  -- Locked: a second request for the same order waits here, then sees the first one's status (and the event's `from`
+  -- is the status this transition really left).
+  select status, order_number, store_id into v_current from public.orders where id = p_order_id for update;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+
+  -- A repeat of a transition that already happened (a retried request, two staff pressing READY) changes nothing,
+  -- emits nothing and moves no stock. Only for a status some transition leads to: the API passes the statuses it may
+  -- come from (its ALLOWED_TRANSITIONS), none for PLACED, so PLACED → PLACED stays an invalid transition.
+  if v_current.status = p_next_status and cardinality(p_from_statuses) > 0 then
+    return false;
+  end if;
+
+  if not (v_current.status = any (p_from_statuses)) then
+    raise exception using
+      message = 'INVALID_STATUS_TRANSITION',
+      detail = jsonb_build_object('orderNumber', v_current.order_number, 'status', v_current.status)::text;
+  end if;
+
+  update public.orders set status = p_next_status where id = p_order_id;
+
+  -- READY starts the counter's clock: the store's pickup window from now (expire_pickup_windows ends it). Here, not in
+  -- a function of its own, so every path to READY (the API deployed before this one too) sets it.
+  if p_next_status = 'READY' then
+    update public.orders o
+       set ready_at = now(),
+           pickup_deadline = now() + make_interval(mins => s.pickup_window_minutes)
+      from public.stores s
+     where o.id = p_order_id and s.id = o.store_id;
+  end if;
+
+  if p_next_status = 'CANCELLED' then
+    -- In id order, as place_order takes them: two transactions that lock the same items in one order cannot deadlock.
+    -- Only the rows the restock updates, in the restock's own mode: FOR NO KEY UPDATE does not wait on the FOR KEY
+    -- SHARE a placement's order_items foreign key takes (FOR UPDATE would, and could deadlock on an untracked item).
+    perform 1
+      from public.menu_items
+     where id in (select menu_item_id from public.order_items where order_id = p_order_id and reserved_quantity > 0)
+       and stock_quantity is not null
+     order by id
+       for no key update;
+    -- Only what this order took goes back: an item untracked when ordered reserved nothing, even if it is tracked
+    -- now. An item untracked now (stock null) is left alone.
+    update public.menu_items m
+       set stock_quantity = m.stock_quantity + returned.quantity
+      from (
+        select menu_item_id, sum(reserved_quantity)::integer as quantity
+        from public.order_items
+        where order_id = p_order_id and reserved_quantity > 0
+        group by menu_item_id
+      ) as returned
+     where m.id = returned.menu_item_id
+       and m.stock_quantity is not null;
+  end if;
+
+  perform public.emit_event(
+    'order.' || lower(p_next_status::text), 'order', p_order_id, v_current.store_id,
+    jsonb_build_object('orderNumber', v_current.order_number, 'from', v_current.status, 'to', p_next_status),
+    p_actor, p_request_id
+  );
+  return true;
+end;
+$$;
+
+revoke execute on function
+  public.update_order_status(uuid, public.order_status, public.order_status[], jsonb, text)
+from public, anon, authenticated;
+
+grant execute on function
+  public.update_order_status(uuid, public.order_status, public.order_status[], jsonb, text)
+to service_role;
+
+-- The pickup window ended with the order still at the counter: READY → EXPIRED (order.expired), and the store is paid
+-- as if it had been collected (the food was made). true when it moved now; false for a repeat.
+create function public.expire_order(p_order_id uuid, p_actor jsonb default null, p_request_id text default null)
+returns boolean
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if not public.update_order_status(p_order_id, 'EXPIRED', array['READY']::public.order_status[], p_actor, p_request_id)
+  then
+    return false;
+  end if;
+  perform public.post_order_settled(p_order_id);
+  return true;
+end;
+$$;
+
+revoke execute on function public.expire_order(uuid, jsonb, text) from public, anon, authenticated;
+grant execute on function public.expire_order(uuid, jsonb, text) to service_role;
+
+-- P6's collect_order (20261202150451_pickup.sql), unchanged in what it checks and returns (COLLECTED, REPEATED,
+-- WRONG_CODE, LOCKED), now settling the store's share in the same transaction: from READY it settles; from EXPIRED
+-- (collected late) post_order_settled finds it already settled and moves no money.
+create or replace function public.collect_order(
+  p_order_id uuid,
+  p_method text,
+  p_code_ok boolean,
+  p_from_statuses public.order_status[],
+  p_actor jsonb default null,
+  p_request_id text default null
+)
+returns text
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_order record;
+begin
+  if p_method is null or p_method not in ('QR', 'CODE', 'MANUAL') then
+    raise exception using message = 'VALIDATION_ERROR';
+  end if;
+
+  select status, pickup_failed_attempts into v_order from public.orders where id = p_order_id for update;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  if v_order.status = 'COLLECTED' then
+    return 'REPEATED';
+  end if;
+
+  if p_method <> 'MANUAL' and v_order.status = any (p_from_statuses) then
+    if v_order.pickup_failed_attempts >= 5 then
+      return 'LOCKED';
+    end if;
+    if not coalesce(p_code_ok, false) then
+      update public.orders set pickup_failed_attempts = pickup_failed_attempts + 1 where id = p_order_id;
+      return 'WRONG_CODE';
+    end if;
+  end if;
+
+  if not public.update_order_status(p_order_id, 'COLLECTED', p_from_statuses, p_actor, p_request_id) then
+    return 'REPEATED';
+  end if;
+  update public.orders set pickup_method = p_method, pickup_verified_at = now() where id = p_order_id;
+  perform public.post_order_settled(p_order_id);
+  return 'COLLECTED';
+end;
+$$;
+
+-- cancel_order (20261220180000_cancel_order_v2.sql), with one more case of the café's fault: after detect_sla_breaches
+-- flagged the order late, the customer's cancel refunds 100% whatever p_refund_percent says (the API sends 100 too, and
+-- allows the cancel whatever the policy's window), as an SLA_BREACH refund. Same signature, so the grants stand;
+-- restated below.
+create or replace function public.cancel_order(
+  p_order_id uuid,
+  p_expected_status public.order_status,
+  p_by text,
+  p_refund_percent integer,
+  p_reason text default null,
+  p_note text default null,
+  p_actor jsonb default null,
+  p_request_id text default null
+)
+returns boolean
+language plpgsql
+-- Definer: return_order_stock, request_refund and post_journal are not the API's to call.
+security definer
+set search_path = ''
+as $$
+declare
+  v_order record;
+  v_payment record;
+  v_percent integer;
+  v_left bigint;
+  v_refund bigint;
+  v_fee bigint;
+  v_commission bigint;
+  v_lines jsonb;
+begin
+  if p_by is null or p_by not in ('CUSTOMER', 'STORE') then
+    raise exception 'cancel_order: % is not who cancels', p_by;
+  end if;
+  if p_refund_percent is null or p_refund_percent not between 0 and 100 then
+    raise exception 'cancel_order: % is not a refund percentage', p_refund_percent;
+  end if;
+  if p_by = 'STORE' and (p_reason is null or p_reason not in ('OUT_OF_STOCK', 'TOO_BUSY', 'CLOSING', 'OTHER')) then
+    raise exception 'cancel_order: % is not a store''s reason', p_reason;
+  end if;
+  perform set_config('app.actor', coalesce(p_actor::text, ''), true);
+  perform set_config('app.request_id', coalesce(p_request_id, ''), true);
+
+  -- The order, then its items, then its payment, as reject_order takes them.
+  select status, order_number, store_id, total_paise, commission_bps, sla_breached_at into v_order
+    from public.orders where id = p_order_id for update;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  if v_order.status = 'CANCELLED' then
+    return false;
+  end if;
+  if (p_expected_status is not null and v_order.status <> p_expected_status)
+     or not (v_order.status = any (case p_by
+       when 'CUSTOMER' then array['AWAITING_ACCEPTANCE', 'PLACED', 'PREPARING']::public.order_status[]
+       else array['PLACED', 'PREPARING']::public.order_status[] end)) then
+    raise exception using
+      message = 'INVALID_STATUS_TRANSITION',
+      detail = jsonb_build_object('orderNumber', v_order.order_number, 'status', v_order.status)::text;
+  end if;
+
+  -- The café's fault: its own cancel, one before it accepted, or one after it broke its promise (sla_breached_at).
+  v_percent := case
+    when p_by = 'STORE' or v_order.status = 'AWAITING_ACCEPTANCE' or v_order.sla_breached_at is not null then 100
+    else p_refund_percent
+  end;
+  if v_order.status in ('AWAITING_ACCEPTANCE', 'PLACED') then
+    perform public.return_order_stock(p_order_id);
+  end if;
+  update public.orders
+     set status = 'CANCELLED',
+         status_reason = case when p_by = 'STORE' then p_reason else 'CUSTOMER_CANCELLED' end,
+         status_note = case when p_by = 'STORE' then nullif(btrim(p_note), '') end
+   where id = p_order_id;
+
+  select id, amount_paise into v_payment
+    from public.payments
+   where order_id = p_order_id and state in ('PAID', 'PARTIALLY_REFUNDED')
+     for update;
+  if found then
+    select v_payment.amount_paise - coalesce(sum(amount_paise), 0) into v_left
+      from public.refunds where payment_id = v_payment.id;
+    v_refund := least(v_left, round(v_order.total_paise * v_percent / 100.0)::bigint);
+    if v_refund > 0 then
+      perform public.request_refund(
+        p_order_id, v_refund,
+        case
+          when p_by = 'STORE' then 'STORE_CANCELLED'
+          when v_order.sla_breached_at is not null then 'SLA_BREACH'
+          else 'CUSTOMER_CANCELLED'
+        end::public.refund_reason,
+        p_actor, p_request_id
+      );
+    end if;
+    v_fee := v_left - v_refund;
+    if v_fee > 0 then
+      v_commission := round(v_fee * coalesce(v_order.commission_bps, 0) / 10000.0)::bigint;
+      v_lines := jsonb_build_array(
+        jsonb_build_object('account', 'CUSTOMER_FUNDS', 'direction', 'DEBIT', 'amountPaise', v_fee)
+      );
+      if v_fee - v_commission > 0 then
+        v_lines := v_lines || jsonb_build_object(
+          'account', 'VENDOR_PAYABLE', 'storeId', v_order.store_id, 'direction', 'CREDIT',
+          'amountPaise', v_fee - v_commission
+        );
+      end if;
+      if v_commission > 0 then
+        v_lines := v_lines || jsonb_build_object(
+          'account', 'PLATFORM_REVENUE', 'direction', 'CREDIT', 'amountPaise', v_commission
+        );
+      end if;
+      perform public.post_journal('CANCELLATION_FEE', p_order_id, v_lines, 'CANCELLATION_FEE:' || p_order_id);
+    end if;
+  end if;
+
+  perform public.emit_event(
+    'order.cancelled', 'order', p_order_id, v_order.store_id,
+    jsonb_build_object('orderNumber', v_order.order_number, 'from', v_order.status, 'to', 'CANCELLED',
+                       'by', p_by, 'reason', case when p_by = 'STORE' then p_reason else 'CUSTOMER_CANCELLED' end),
+    p_actor, p_request_id
+  );
+  return true;
+end;
+$$;
+
+revoke execute on function
+  public.cancel_order(uuid, public.order_status, text, integer, text, text, jsonb, text)
+  from public, anon, authenticated;
+grant execute on function
+  public.cancel_order(uuid, public.order_status, text, integer, text, text, jsonb, text)
+  to service_role;
+
+-- Orders the café is late with: PLACED or PREPARING past their sla_deadline (confirm_payment's promise plus the
+-- store's buffer). Each is flagged once, with order.sla_breached; from then on its customer may cancel for a full
+-- refund whatever the policy says (order.service customerCancel). Time and batch size are parameters, as for
+-- expire_holds, so tests choose them. Returns how many it flagged.
+create function public.detect_sla_breaches(p_now timestamptz default now(), p_limit integer default 200)
+returns integer
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_order record;
+  v_count integer := 0;
+begin
+  perform set_config('app.actor', '{"type": "SCHEDULER"}', true);
+  perform set_config('app.request_id', '', true);
+  for v_order in
+    select id, order_number, store_id, status
+      from public.orders
+     where status in ('PLACED', 'PREPARING') and sla_breached_at is null and sla_deadline <= p_now
+     order by sla_deadline
+     limit p_limit
+       for update skip locked
+  loop
+    update public.orders set sla_breached_at = p_now where id = v_order.id;
+    perform public.emit_event(
+      'order.sla_breached', 'order', v_order.id, v_order.store_id,
+      jsonb_build_object('orderNumber', v_order.order_number, 'status', v_order.status),
+      '{"type": "SCHEDULER"}'::jsonb, null
+    );
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
+
+revoke execute on function public.detect_sla_breaches(timestamptz, integer) from public, anon, authenticated;
+grant execute on function public.detect_sla_breaches(timestamptz, integer) to service_role;
+
+-- READY orders whose pickup window has ended become EXPIRED and settle (expire_order). Returns how many it expired.
+create function public.expire_pickup_windows(p_now timestamptz default now(), p_limit integer default 200)
+returns integer
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_order_id uuid;
+  v_count integer := 0;
+begin
+  for v_order_id in
+    select id
+      from public.orders
+     where status = 'READY' and pickup_deadline <= p_now
+     order by pickup_deadline
+     limit p_limit
+       for update skip locked
+  loop
+    if public.expire_order(v_order_id, '{"type": "SCHEDULER"}'::jsonb, null) then
+      v_count := v_count + 1;
+    end if;
+  end loop;
+  return v_count;
+end;
+$$;
+
+revoke execute on function public.expire_pickup_windows(timestamptz, integer) from public, anon, authenticated;
+grant execute on function public.expire_pickup_windows(timestamptz, integer) to service_role;
+
+-- Jobs of their own, as acceptance-deadlines is (20261220164500_acceptance.sql): inside run_order_deadlines, one
+-- failing sweep would undo the minute's expired holds with it.
+select cron.schedule('sla-breaches', '* * * * *', $$select public.detect_sla_breaches(now())$$);
+select cron.schedule('pickup-windows', '* * * * *', $$select public.expire_pickup_windows(now())$$);
+
+-- A message the worker reads only after p_delay_seconds (the pickup reminder, queued on order.ready for ten minutes
+-- before the window ends). Security definer and granted to service_role only, like the queue_* wrappers
+-- (20261024192953_queue_wrappers.sql), so the pgmq schema stays closed to every API role.
+create function public.queue_send_delayed(p_queue text, p_message jsonb, p_delay_seconds integer)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_delay_seconds is null or p_delay_seconds not between 0 and 86400 then
+    raise exception using message = 'VALIDATION_ERROR';
+  end if;
+  return (select pgmq.send(p_queue, p_message, p_delay_seconds));
+end;
+$$;
+
+revoke execute on function public.queue_send_delayed(text, jsonb, integer) from public, anon, authenticated;
+grant execute on function public.queue_send_delayed(text, jsonb, integer) to service_role;
+
+-- Every store setting stays audited (20261220170000_store_settings_audit_all.sql): the pickup window joins the list.
+drop trigger stores_settings_audit on public.stores;
+create trigger stores_settings_audit
+  after update of max_quantity_per_item, low_stock_threshold, staff_order_list_limit, last_order_minutes_before_close,
+    staff_can_edit_stock, prep_group_minutes, eta_base_minutes, eta_extra_item_minutes, eta_parallel_orders,
+    eta_queue_minutes, eta_buffer_minutes, eta_max_minutes, acceptance_mode, acceptance_timeout_seconds,
+    sla_buffer_minutes, pickup_window_minutes
+  on public.stores
+  for each row execute function public.audit_row_change(
+    'store_settings.changed', 'max_quantity_per_item', 'low_stock_threshold', 'staff_order_list_limit',
+    'last_order_minutes_before_close', 'staff_can_edit_stock', 'prep_group_minutes', 'eta_base_minutes',
+    'eta_extra_item_minutes', 'eta_parallel_orders', 'eta_queue_minutes', 'eta_buffer_minutes', 'eta_max_minutes',
+    'acceptance_mode', 'acceptance_timeout_seconds', 'sla_buffer_minutes', 'pickup_window_minutes'
+  );

@@ -1264,12 +1264,16 @@ export type Database = {
           order_number: number;
           paid_at: string | null;
           payment_status: Database['public']['Enums']['payment_status'];
+          pickup_deadline: string | null;
           pickup_failed_attempts: number;
           pickup_method: string | null;
           pickup_token: string | null;
           pickup_verified_at: string | null;
           policy_snapshot: Json | null;
           promised_ready_at: string | null;
+          ready_at: string | null;
+          settled_at: string | null;
+          sla_breached_at: string | null;
           sla_deadline: string | null;
           status: Database['public']['Enums']['order_status'];
           status_note: string | null;
@@ -1298,12 +1302,16 @@ export type Database = {
           order_number?: never;
           paid_at?: string | null;
           payment_status?: Database['public']['Enums']['payment_status'];
+          pickup_deadline?: string | null;
           pickup_failed_attempts?: number;
           pickup_method?: string | null;
           pickup_token?: string | null;
           pickup_verified_at?: string | null;
           policy_snapshot?: Json | null;
           promised_ready_at?: string | null;
+          ready_at?: string | null;
+          settled_at?: string | null;
+          sla_breached_at?: string | null;
           sla_deadline?: string | null;
           status?: Database['public']['Enums']['order_status'];
           status_note?: string | null;
@@ -1331,12 +1339,16 @@ export type Database = {
           order_number?: never;
           paid_at?: string | null;
           payment_status?: Database['public']['Enums']['payment_status'];
+          pickup_deadline?: string | null;
           pickup_failed_attempts?: number;
           pickup_method?: string | null;
           pickup_token?: string | null;
           pickup_verified_at?: string | null;
           policy_snapshot?: Json | null;
           promised_ready_at?: string | null;
+          ready_at?: string | null;
+          settled_at?: string | null;
+          sla_breached_at?: string | null;
           sla_deadline?: string | null;
           status?: Database['public']['Enums']['order_status'];
           status_note?: string | null;
@@ -2029,6 +2041,7 @@ export type Database = {
           pause_reason: string | null;
           paused_by: string | null;
           paused_until: string | null;
+          pickup_window_minutes: number;
           prep_group_minutes: number;
           prep_time_max_minutes: number;
           prep_time_min_minutes: number;
@@ -2071,6 +2084,7 @@ export type Database = {
           pause_reason?: string | null;
           paused_by?: string | null;
           paused_until?: string | null;
+          pickup_window_minutes?: number;
           prep_group_minutes?: number;
           prep_time_max_minutes?: number;
           prep_time_min_minutes?: number;
@@ -2112,6 +2126,7 @@ export type Database = {
           pause_reason?: string | null;
           paused_by?: string | null;
           paused_until?: string | null;
+          pickup_window_minutes?: number;
           prep_group_minutes?: number;
           prep_time_max_minutes?: number;
           prep_time_min_minutes?: number;
@@ -2456,6 +2471,7 @@ export type Database = {
         };
         Returns: boolean;
       };
+      detect_sla_breaches: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       emit_event: {
         Args: {
           p_actor: Json;
@@ -2475,6 +2491,11 @@ export type Database = {
       escalate_complaints: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       expire_acceptance: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       expire_holds: { Args: { p_limit?: number; p_now?: string }; Returns: number };
+      expire_order: {
+        Args: { p_actor?: Json; p_order_id: string; p_request_id?: string };
+        Returns: boolean;
+      };
+      expire_pickup_windows: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       fake_gateway_refund: {
         Args: { p_amount_paise: number; p_id: string; p_refund_id: string };
         Returns: Json;
@@ -2590,6 +2611,7 @@ export type Database = {
         };
         Returns: string;
       };
+      post_order_settled: { Args: { p_order_id: string }; Returns: boolean };
       price_order_line: {
         Args: {
           p_base_paise: number;
@@ -2650,6 +2672,10 @@ export type Database = {
       queue_retry: {
         Args: { p_delay_seconds: number; p_msg_id: number; p_queue: string };
         Returns: undefined;
+      };
+      queue_send_delayed: {
+        Args: { p_delay_seconds: number; p_message: Json; p_queue: string };
+        Returns: number;
       };
       record_payment_event: {
         Args: {

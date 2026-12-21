@@ -3,8 +3,7 @@ import { formatPaise } from '../utils/money';
 
 /**
  * Who is told what about an order (P6.3, docs/JOBS.md "Notifications"). One template per event and audience; the
- * copy lives here, in one place, ready for another language. Only events that fire today have one: the SLA, the
- * pickup reminder and expiry come with the P5 PRs that emit them.
+ * copy lives here, in one place, ready for another language. Only events that fire today have one.
  */
 
 /** A notification older than this, or overtaken by its order's state, is neither written nor pushed. */
@@ -12,6 +11,12 @@ export const NOTIFICATION_STALE_MINUTES = 10;
 
 /** Live push devices one account may have; subscribing another revokes the least recently seen. */
 export const MAX_PUSH_DEVICES = 10;
+
+/**
+ * How long before its pickup deadline a READY order's customer is reminded (P5.9). The reminder is queued on
+ * order.ready (notification.service schedulePickupReminder); a window too short to leave a minute before it gets none.
+ */
+export const PICKUP_REMINDER_MINUTES = 10;
 
 type Audience = 'customer' | 'store';
 
@@ -138,6 +143,45 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
     render: (order) => ({
       title: `${orderLabel(order)} is ready at the counter`,
       body: `Collect it from ${order.storeName}.`,
+      path: orderPath(order),
+    }),
+  },
+  // The promise (P5.9): detect_sla_breaches flags an order past its promise and grace; the customer may then cancel for
+  // a full refund whatever the policy says.
+  {
+    event: 'order.sla_breached',
+    id: 'order.late',
+    audience: 'customer',
+    while: ['PLACED', 'PREPARING'],
+    push: true,
+    render: (order) => ({
+      title: `${orderLabel(order)} is running late`,
+      body: `${order.storeName} is behind. Cancel for a full refund, or keep waiting.`,
+      path: orderPath(order),
+    }),
+  },
+  // Queued by schedulePickupReminder, not emitted: it arrives PICKUP_REMINDER_MINUTES before the window ends.
+  {
+    event: 'pickup.reminder',
+    id: 'pickup.reminder',
+    audience: 'customer',
+    while: ['READY'],
+    push: true,
+    render: (order) => ({
+      title: `${orderLabel(order)} is still waiting for you`,
+      body: `Collect it from ${order.storeName} in the next ${PICKUP_REMINDER_MINUTES} minutes.`,
+      path: orderPath(order),
+    }),
+  },
+  {
+    event: 'order.expired',
+    id: 'order.expired',
+    audience: 'customer',
+    while: ['EXPIRED'],
+    push: true,
+    render: (order) => ({
+      title: `${orderLabel(order)} wasn't collected`,
+      body: `Its pickup time at ${order.storeName} is over and the café has been paid. On your way? Talk to them at the counter.`,
       path: orderPath(order),
     }),
   },

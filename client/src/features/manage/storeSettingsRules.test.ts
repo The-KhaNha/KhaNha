@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { StoreSettings } from '../../types/api';
 import {
@@ -7,7 +9,24 @@ import {
   toStoreDraft,
   validateStoreSetting,
   validateDraftField,
+  validatePickupWindow,
+  PICKUP_WINDOW_FIELD,
 } from './storeSettingsRules';
+
+// The pickup window's bounds are the server's (and so the CHECK constraint): a drift fails here. Read as text, as
+// etaRules.test.ts does: the schema imports zod, which only the server package installs.
+describe('PICKUP_WINDOW_FIELD bounds', () => {
+  it('equals STORE_SETTING_BOUNDS.pickupWindowMinutes', () => {
+    const server = readFileSync(
+      join(__dirname, '../../../../server/src/schemas/storeSettings.schema.ts'),
+      'utf8',
+    );
+    const found = /\bpickupWindowMinutes: \{ min: (\d+), max: (\d+) \}/.exec(server);
+    expect(found).not.toBeNull();
+    const { min, max } = PICKUP_WINDOW_FIELD;
+    expect({ min, max }).toEqual({ min: Number(found?.[1]), max: Number(found?.[2]) });
+  });
+});
 
 const saved: StoreSettings = {
   maxQuantityPerItem: 10,
@@ -24,6 +43,7 @@ const saved: StoreSettings = {
   acceptanceMode: 'LIMITED_ITEMS',
   acceptanceTimeoutSeconds: 300,
   slaBufferMinutes: 10,
+  pickupWindowMinutes: 30,
   staffCanEditStock: false,
 };
 
@@ -85,6 +105,7 @@ describe('toStoreDraft / changedStoreSettings', () => {
       etaQueueMinutes: '3',
       etaBufferMinutes: '3',
       etaMaxMinutes: '90',
+      pickupWindowMinutes: '30',
     });
   });
 
@@ -112,5 +133,27 @@ describe('validateDraftField', () => {
     expect(validateDraftField('etaMaxMinutes', { ...draft, etaMaxMinutes: '12' })).toMatch(
       /at least/,
     );
+  });
+});
+
+describe('pickup window (P5.9)', () => {
+  it('is judged by its bounds, 10 to 240 whole minutes', () => {
+    expect(validatePickupWindow('10')).toBeNull();
+    expect(validatePickupWindow('240')).toBeNull();
+    expect(validatePickupWindow('9')).toMatch(/between 10 and 240/);
+    expect(validatePickupWindow('241')).toMatch(/between 10 and 240/);
+    expect(validatePickupWindow('1.5')).toBe('Enter a whole number.');
+    expect(validatePickupWindow('')).toBe('Enter a whole number.');
+  });
+
+  it('is part of the draft and of what a save sends, and always (no flag)', () => {
+    const draft = toStoreDraft(saved);
+    expect(draft.pickupWindowMinutes).toBe('30');
+    expect(
+      validateDraftField('pickupWindowMinutes', { ...draft, pickupWindowMinutes: '5' }),
+    ).toMatch(/between 10 and 240/);
+    expect(changedStoreSettings(saved, { ...draft, pickupWindowMinutes: '45' })).toEqual({
+      pickupWindowMinutes: 45,
+    });
   });
 });

@@ -109,3 +109,39 @@ describe('CancelOrder', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });
+
+describe('CancelOrder after a breach (P5.9)', () => {
+  const late = (cancel: Partial<OrderCancel> | null, status: OrderStatus = 'PLACED') => (
+    <CancelOrder
+      order={
+        {
+          id: 'o1',
+          status,
+          slaBreachedAt: '2026-12-21T08:00:00.000Z',
+          store: { id: 's1', name: 'Campus Cafe', slug: 'cafe' },
+          cancel,
+        } as unknown as Order
+      }
+      onCancelled={onCancelled}
+      onRefused={onRefused}
+    />
+  );
+
+  it('shows the late banner with "Cancel for a full refund", and the usual question opens', async () => {
+    render(late({ until: null, refundPaise: 19500, refundPercent: 100 }, 'PREPARING'));
+    expect(screen.getByText('Your order is running late.')).toBeInTheDocument();
+    await tap(screen.getByRole('button', { name: 'Cancel for a full refund' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent("You'll get ₹195 back.");
+  });
+
+  it('shows no banner when the server offers no cancel', () => {
+    const { container } = render(late(null));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows no late banner for an order that is not late', () => {
+    render(view({ until: null }));
+    expect(screen.queryByText('Your order is running late.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+  });
+});

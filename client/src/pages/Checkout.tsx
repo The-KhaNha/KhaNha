@@ -44,6 +44,7 @@ import { createCheckout } from '../services/checkout';
 import { cn } from '../lib/cn';
 import { leavePage } from '../lib/leavePage';
 import { formatPrepRange, formatPrice } from '../lib/format';
+import { pickupWindowLine } from '../features/orders/pickupRules';
 import { scrollBehavior } from '../lib/useReducedMotion';
 import { optionsLabel } from '../features/menu/modifierRules';
 
@@ -478,9 +479,16 @@ export function CheckoutPage() {
                 onRetry={reloadMenu}
               />
             ) : quote ? (
-              <p className="text-body font-semibold">
-                Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
-              </p>
+              <>
+                <p className="text-body font-semibold">
+                  Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
+                </p>
+                {menu && (
+                  <p className="text-caption text-muted">
+                    {pickupWindowLine(menu.store.pickupWindowMinutes)}
+                  </p>
+                )}
+              </>
             ) : quoteFailure ? (
               <ErrorState
                 compact

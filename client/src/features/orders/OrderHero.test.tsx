@@ -63,3 +63,24 @@ describe('OrderHero acceptance', () => {
     expect(screen.getByText('Refund on its way · ₹120')).toBeInTheDocument();
   });
 });
+
+describe('OrderHero pickup window (P5.9)', () => {
+  it('a READY order says when to collect it by', () => {
+    hero({ status: 'READY', pickupDeadline: '2026-12-21T08:15:00.000Z' });
+    expect(screen.getByText(/^Collect by \d{1,2}:\d{2} (AM|PM)$/)).toBeInTheDocument();
+  });
+
+  it('a READY order with no deadline says nothing of one', () => {
+    hero({ status: 'READY', pickupDeadline: null });
+    expect(screen.queryByText(/Collect by/)).not.toBeInTheDocument();
+  });
+
+  it('an expired order says the café has been paid', () => {
+    hero({ status: 'EXPIRED' });
+    expect(
+      screen.getByText(
+        "Not collected. The café has been paid; if you're on your way, talk to them.",
+      ),
+    ).toBeInTheDocument();
+  });
+});

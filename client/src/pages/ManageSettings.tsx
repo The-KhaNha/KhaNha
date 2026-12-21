@@ -6,6 +6,8 @@ import { Input } from '../components/Input';
 import { Skeleton } from '../components/Skeleton';
 import {
   EDITED_SETTING_KEYS,
+  PICKUP_WINDOW_FIELD,
+  PICKUP_WINDOW_KEY,
   type EditedSettingKey,
   STORE_SETTING_FIELDS,
   STORE_SETTING_KEYS,
@@ -174,6 +176,10 @@ function SettingsForm({
               })}
             </p>
           )}
+        </fieldset>
+        <fieldset className="space-y-5 border-t border-line/70 pt-4">
+          <legend className="text-sm font-extrabold text-ink">{t('Pickup')}</legend>
+          {field(PICKUP_WINDOW_KEY, PICKUP_WINDOW_FIELD)}
         </fieldset>
         {acceptanceState === 'loading' && (
           <div aria-busy aria-label={t('Loading settings')}>

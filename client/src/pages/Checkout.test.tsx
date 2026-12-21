@@ -217,6 +217,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         prepTimeMinMinutes: 5,
         prepTimeMaxMinutes: 10,
         etaMinutes: { low: 5, high: 10 },
+        pickupWindowMinutes: 30,
         cancellationPolicy: STANDARD_POLICY,
       },
       popular: [],
@@ -254,6 +255,15 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         },
       ],
     });
+  });
+
+  it("tells the customer how long a ready order waits, from the store's pickup window (P5.9)", async () => {
+    const menu = menuAt(90);
+    fetchMenu.mockResolvedValue({ ...menu, store: { ...menu.store, pickupWindowMinutes: 45 } });
+    await renderReady();
+    expect(
+      await screen.findByText('Collect within 45 minutes of it being ready'),
+    ).toBeInTheDocument();
   });
 
   it('shows the server message, reloads the menu and shows the new price before the next Pay', async () => {

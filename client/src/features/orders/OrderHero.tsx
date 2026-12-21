@@ -8,6 +8,7 @@ import { useCountdown } from '../../lib/useCountdown';
 import { statusMeta } from './orderStatus';
 import {
   awaitingCopy,
+  collectByLine,
   customerCopyFor,
   describeRefund,
   orderNumberRef,
@@ -61,6 +62,9 @@ export function OrderHero({ order, entrance = false, onReorder, reordering }: Or
             {orderNumberRef(order) && ` · ${orderNumberRef(order)}`}
           </p>
           <p className="relative mt-4 text-lead font-bold">Head to the pickup counter.</p>
+          {collectByLine(order) && (
+            <p className="relative mt-1 text-body font-bold">{collectByLine(order)}</p>
+          )}
           <p className="relative mt-1 text-body font-semibold text-white">
             {order.pickup?.code
               ? 'Show the code below, or tell them this number.'

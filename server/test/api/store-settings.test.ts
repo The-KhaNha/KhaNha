@@ -109,6 +109,7 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       acceptanceMode: 'LIMITED_ITEMS',
       acceptanceTimeoutSeconds: 300,
       slaBufferMinutes: 10,
+      pickupWindowMinutes: 30,
     });
   });
 

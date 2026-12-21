@@ -73,7 +73,7 @@ const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   PENDING_PAYMENT: [],
   AWAITING_ACCEPTANCE: [],
   REJECTED: [],
-  EXPIRED: [],
+  EXPIRED: ['COLLECTED'],
   ABANDONED: [],
 };
 
@@ -270,12 +270,17 @@ describe('the payment states (P5)', () => {
 });
 
 describe('isLate / timelineEntries', () => {
-  const at = (iso: string) => Date.parse(iso);
-  it('is late only while still to be made and past the promised time', () => {
-    const o = { estimatedReadyAt: '2026-09-26T10:15:00.000Z' };
-    expect(isLate({ ...o, status: 'PLACED' }, at('2026-09-26T10:16:00Z'))).toBe(true);
-    expect(isLate({ ...o, status: 'PREPARING' }, at('2026-09-26T10:14:00Z'))).toBe(false);
-    expect(isLate({ ...o, status: 'READY' }, at('2026-09-26T11:00:00Z'))).toBe(false);
+  it('is late only while still to be made and found late by the server', () => {
+    const breached = { slaBreachedAt: '2026-09-26T10:20:00.000Z' };
+    expect(isLate({ ...breached, status: 'PLACED' })).toBe(true);
+    expect(isLate({ ...breached, status: 'PREPARING' })).toBe(true);
+    expect(isLate({ ...breached, status: 'READY' })).toBe(false);
+    expect(isLate({ slaBreachedAt: null, status: 'PREPARING' })).toBe(false);
+  });
+
+  it('lets staff collect an expired order late', () => {
+    expect(statusMeta('EXPIRED').next).toBe('COLLECTED');
+    expect(statusMeta('EXPIRED').actionLabel).toBe('Collected late');
   });
 
   it("falls back to the order's own placed moment when events are gone", () => {

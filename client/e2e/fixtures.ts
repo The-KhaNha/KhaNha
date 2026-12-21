@@ -33,6 +33,7 @@ export const store: Store = {
   prepTimeMinMinutes: 10,
   prepTimeMaxMinutes: 15,
   etaMinutes: { low: 10, high: 15 },
+  pickupWindowMinutes: 30,
   cancellationPolicy: STANDARD_POLICY,
 };
 
@@ -169,6 +170,7 @@ export async function mockApi(page: Page): Promise<void> {
         quote: {
           total: 240,
           etaMinutes: { low: 12, high: 15 },
+          pickupWindowMinutes: 30,
           cancellationPolicy: STANDARD_POLICY,
         },
       });
@@ -332,6 +334,10 @@ export async function signIn(
     estimatedReadyAt: now,
     holdExpiresAt: null,
     acceptanceDeadline: null,
+    promisedReadyAt: null,
+    slaBreachedAt: null,
+    readyAt: null,
+    pickupDeadline: null,
     statusReason: null,
     payment: null,
     refunds: [],

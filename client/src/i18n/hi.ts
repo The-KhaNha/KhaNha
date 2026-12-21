@@ -296,6 +296,12 @@ const hi: Record<string, string> = {
     'इतने मिनट के भीतर आए ऑर्डर डिश के हिसाब से साथ लगते हैं; 0 रखने पर सबसे पुराना पहले',
   'Cook together · {label} × {quantity}': 'साथ बनाएं · {label} × {quantity}',
   'Wait time': 'इंतज़ार का समय',
+  // Late and not collected (P5.9)
+  'Collected late': 'देर से लिया गया',
+  Pickup: 'पिकअप',
+  'Collect within (minutes)': 'इतने मिनट में ले जाना है (मिनट)',
+  'How long a ready order waits at the counter before it counts as not collected and the café is paid':
+    'तैयार ऑर्डर काउंटर पर कितनी देर रुकता है; इसके बाद वह “लिया नहीं गया” माना जाता है और कैफ़े को भुगतान मिल जाता है',
   'What customers are told: “Ready in ~…” comes from these.':
     'ग्राहकों को जो बताया जाता है: “~… में तैयार” इन्हीं से आता है।',
   'One order takes about (minutes)': 'एक ऑर्डर में लगभग (मिनट)',

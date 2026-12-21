@@ -1,7 +1,7 @@
-import { formatPrice } from '../../lib/format';
+import { formatPrice, formatTime } from '../../lib/format';
 import { interpolate, type Translate } from '../../lib/i18n';
 import type { Order, Refund } from '../../types/api';
-import { statusMeta } from './orderStatus';
+import { isLate, statusMeta } from './orderStatus';
 
 /** What an order is called at the counter: its pickup token (482; A-017 before December 2026), or `#number` for an order placed before tokens. */
 export function pickupHeadline(order: Pick<Order, 'orderNumber' | 'pickup'>): string {
@@ -120,4 +120,26 @@ export function refundLine(refundPaise: number): string {
   const amount =
     refundPaise % 100 === 0 ? formatPrice(refundPaise / 100) : `₹${(refundPaise / 100).toFixed(2)}`;
   return `You'll get ${amount} back`;
+}
+
+/**
+ * The late banner's offer (P5.9): after the server found the order late, and only while the server still offers a
+ * cancel (`order.cancel` is judged on every read), the customer may leave for a full refund.
+ */
+export function offersLateCancel(
+  order: Pick<Order, 'status' | 'slaBreachedAt'> & { cancel?: unknown },
+): boolean {
+  return isLate(order) && Boolean(order.cancel);
+}
+
+/** "Collect by 1:45 PM" while a READY order waits; the time is in the device's zone. Null for any other order. */
+export function collectByLine(order: Pick<Order, 'status' | 'pickupDeadline'>): string | null {
+  return order.status === 'READY' && order.pickupDeadline
+    ? `Collect by ${formatTime(order.pickupDeadline)}`
+    : null;
+}
+
+/** The checkout's promise of how long a ready order waits. */
+export function pickupWindowLine(minutes: number): string {
+  return `Collect within ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} of it being ready`;
 }
