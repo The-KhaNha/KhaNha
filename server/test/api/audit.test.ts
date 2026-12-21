@@ -268,13 +268,13 @@ describe('append-only', () => {
   });
 
   it("not even the table's owner can update, delete or truncate it", () => {
-    // The CLI prints the database's error on stdout, which the thrown error carries apart from its message.
+    // localSql throws with the database's own message.
     const refusal = (sql: string): string => {
       try {
         localSql(sql);
         return 'ran';
       } catch (error) {
-        return String((error as { stdout?: unknown }).stdout);
+        return (error as Error).message;
       }
     };
     for (const sql of [

@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { createClient } from '@supabase/supabase-js';
@@ -162,36 +164,58 @@ export async function oldestStoreId(): Promise<string> {
   return data.id;
 }
 
-/**
- * Runs one row-returning SQL statement on the local database as `postgres`, for what the API cannot reach: pgmq,
- * `cron.job`, the catalogs. Local only.
- */
-export function localSql<Row>(sql: string): Row[] {
+// psql straight at the local database: `supabase db query` costs a CLI process (~1.1 s) per call, and the suites make
+// over a hundred of them. The port is the CLI's own (supabase/config.toml [db]); the local password is fixed.
+const LOCAL_DB_PORT = /\[db\][^[]*?\nport = (\d+)/.exec(
+  readFileSync(join(__dirname, '../../supabase/config.toml'), 'utf8'),
+)?.[1];
+if (!LOCAL_DB_PORT) throw new Error('supabase/config.toml has no [db] port');
+const LOCAL_DB_URL = `postgresql://postgres:postgres@127.0.0.1:${LOCAL_DB_PORT}/postgres`;
+
+/** Runs SQL through psql; a database error is thrown with the database's own message (psql prints it on stderr). */
+function psql(sql: string): string {
   if (resolveTestTarget() !== 'local')
     throw new Error('localSql reaches past the API: local only.');
-  const out = execFileSync(
-    'pnpm',
-    ['exec', 'supabase', 'db', 'query', '--output-format', 'json', sql],
-    {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  // A bare array, or `{ rows, boundary, warning }` in some local shells. Anything else throws: an empty fallback let
-  // the lockdown test pass in CI without checking anything.
-  const parsed = JSON.parse(out) as Row[] | { rows?: Row[] };
-  const rows = Array.isArray(parsed) ? parsed : parsed.rows;
-  if (!rows) throw new Error(`localSql: no rows in the CLI's output: ${out.slice(0, 200)}`);
-  return rows;
+  try {
+    return execFileSync(
+      'psql',
+      [LOCAL_DB_URL, '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', sql],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+  } catch (error) {
+    const stderr = String((error as { stderr?: unknown }).stderr ?? '');
+    throw new Error(stderr.trim() || String(error), { cause: error });
+  }
 }
 
-/** Runs one statement that returns no rows (a `do` block) on the local database as `postgres`. Local only. */
+/**
+ * Runs one SQL statement on the local database as `postgres`, for what the API cannot reach: pgmq, `cron.job`, the
+ * catalogs. A query (or a write with `returning`) gives its rows as JSON values; any other statement (`truncate`)
+ * gives none. One statement only: several would hide all but one result. Local only.
+ */
+export function localSql<Row>(sql: string): Row[] {
+  const body = sql.trim().replace(/;\s*$/, '');
+  // A `;` in a `--` comment is not a second statement.
+  if (body.replace(/--.*$/gm, '').includes(';'))
+    throw new Error('localSql runs one statement; use localExec for several.');
+  if (!/^(select|with|values|table)\b/i.test(body) && !/\breturning\b/i.test(body)) {
+    psql(body);
+    return [];
+  }
+  // The newlines keep a trailing `--` comment from swallowing the closing parenthesis.
+  const out = psql(`with t as (\n${body}\n) select coalesce(json_agg(t), '[]'::json) from t`);
+  // Anything but a JSON array throws: an empty fallback once let the lockdown test pass without checking anything.
+  const rows = JSON.parse(out) as unknown;
+  if (!Array.isArray(rows)) throw new Error(`localSql: not a row list: ${out.slice(0, 200)}`);
+  return rows as Row[];
+}
+
+/** Runs statements that return no rows (a `do` block, a transaction) on the local database as `postgres`. Local only. */
 export function localExec(sql: string): void {
-  if (resolveTestTarget() !== 'local')
-    throw new Error('localExec reaches past the API: local only.');
-  execFileSync('pnpm', ['exec', 'supabase', 'db', 'query', sql], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  psql(sql);
 }
 
 /**

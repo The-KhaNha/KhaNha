@@ -135,10 +135,11 @@ table gets a row in the same change. Tests and scripts are exempt; they set up f
   local database created before `20261130091824_ledger.sql` needs that migration applied first
   (`pnpm exec supabase migration up`), then the same insert once:
   `pnpm exec supabase db query "insert into public.database_environment (name) values ('local') on conflict do nothing"`.
-- `localSql(sql)` runs one row-returning statement as `postgres` (`supabase db query`, local by default) for what the API
-  cannot reach: pgmq, `cron.job`, the catalogs. Local only. `test/api/database-lockdown.test.ts` uses it to check
+- `localSql(sql)` runs one statement as `postgres` through `psql` (the port from `supabase/config.toml`; a CLI process
+  per call cost ~1.1 s, over a hundred times a run) and returns its rows, for what the API cannot reach: pgmq, `cron.job`, the catalogs. Local only. `test/api/database-lockdown.test.ts` uses it to check
   every table, function and queue schema is closed to `anon` and `authenticated` (SCHEMA.md "Row-level security").
-- `localExec(sql)` runs one statement that returns no rows (a `do` block that bulk-inserts) the same way, local only.
+- `localExec(sql)` runs statements that return no rows (a `do` block that bulk-inserts) the same way, local only. Both
+  need `psql` on the PATH (the GitHub runner has it; locally, `postgresql-client`).
   `test/api/menu-item-cap.test.ts` and `menu-cap.test.ts` use it to fill a store to `MENU_ITEMS_MAX` and check the
   `menu_items_enforce_cap` trigger refuses the next live item however it is made (create, restore, template push).
 
@@ -431,7 +432,7 @@ fallback floor).
 run one at a time against one database (`fileParallelism: false`), about 11 minutes in a single job by December 2026
 and past its 15-minute limit on a busy runner, so the job is a matrix of four: each starts its own stack and runs
 `vitest --shard=<n>/<N>`, a quarter of the files (by a hash of the path, not by duration, so the shards are uneven:
-about 1.5 to 4 minutes of tests each, plus 1–2 minutes of setup). The total comes from `strategy.job-total`, and
+3.5 to 6 minutes a job, setup included, on the first run; the workflow took under 7 minutes). The total comes from `strategy.job-total`, and
 `scripts/ci/server-shards.test.mjs` keeps the shard list exactly 1..N, so no slice of the files goes unrun. Add a
 shard when the slowest passes about 7 minutes. `db:start:ci`'s `-x` list names
 the CLI's containers, which change between CLI versions (check `pnpm exec supabase start --help` after a CLI bump).
