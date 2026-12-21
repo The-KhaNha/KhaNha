@@ -1,4 +1,4 @@
-// Destructive: resetDemoData() first, so site_settings holds the seeded defaults the fallbacks must match.
+// Destructive: resetSiteSettings() first, so site_settings holds the seeded defaults the fallbacks must match.
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,15 +8,15 @@ import { invalidate } from '../../src/utils/cache';
 import type { Database, TablesUpdate } from '../../src/types/database';
 import { logger } from '../../src/utils/logger';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { createTestUser, deleteTestUser, resetDemoData, type TestUser } from '../setup/helpers';
+import { createTestUser, deleteTestUser, resetSiteSettings, type TestUser } from '../setup/helpers';
 import { api } from '../setup/api';
 
 const fallbacks = JSON.parse(
   readFileSync(join(__dirname, '../../../client/src/config/fallbacks.json'), 'utf8'),
 ) as Record<string, unknown>;
 
-beforeAll(() => resetDemoData());
-afterAll(() => resetDemoData());
+beforeAll(() => resetSiteSettings());
+afterAll(() => resetSiteSettings());
 
 describe('GET /api/config', () => {
   it('equals the client fallbacks (minus serverVersion, the payment provider, the validation bounds and the store defaults)', async () => {

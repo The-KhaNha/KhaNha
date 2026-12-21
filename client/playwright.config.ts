@@ -8,6 +8,10 @@ export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
   retries: 0,
+  // Every test mocks its own API routes and shares no state, so tests (not only files) spread over the workers. CI's
+  // runner has 4 cores (Playwright's default would take 2); locally the default, half the cores, stays.
+  fullyParallel: true,
+  workers: process.env.CI ? 4 : undefined,
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${PORT}`,
