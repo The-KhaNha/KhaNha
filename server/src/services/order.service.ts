@@ -459,7 +459,7 @@ async function customerCancel(order: OrderWithDetails): Promise<CustomerCancel |
     until: cancellableUntil(terms, judged),
     refundPercent,
     // cancel_order's own rounding of the same share; nothing for an order with no paid payment (placed through the
-    // retired place_order, paid at the counter), which cancel_order refunds nothing.
+    // retired simulated order route, paid at the counter), which cancel_order refunds nothing.
     refundPaise: ['PAID', 'PARTIALLY_REFUNDED'].includes(order.payment?.state ?? '')
       ? percentOfPaise(order.total_paise, refundPercent)
       : 0,
