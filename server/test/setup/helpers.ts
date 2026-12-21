@@ -6,6 +6,7 @@ import request from 'supertest';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OrderStatus, Role, StoreRole } from '../../src/types/enums';
+import { resetSiteSettings as resetSiteSettingsRow, seedDemo } from '../../scripts/seed';
 import { invalidate } from '../../src/utils/cache';
 import { env } from '../../src/utils/env';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -138,12 +139,23 @@ export async function deleteTestUser(user: TestUser | undefined): Promise<void> 
   if (error) throw error;
 }
 
-/** Wipes orders and restores the demo store, menu and accounts (`pnpm run seed`). Local only. */
-export function resetDemoData(): void {
+/**
+ * Wipes orders and restores the demo store, menu and accounts (`pnpm run seed`), in-process: a `tsx` process per call
+ * cost a few seconds, about 65 times a run. Local only.
+ */
+export async function resetDemoData(): Promise<void> {
   if (resolveTestTarget() !== 'local') throw new Error('resetDemoData is destructive: local only.');
-  execFileSync('pnpm', ['exec', 'tsx', 'scripts/seed.ts'], { stdio: 'ignore' });
+  await seedDemo();
   // The seed rewrote the menu behind the API's back; drop the in-process read cache (utils/cache.ts).
   invalidate();
+}
+
+/** site_settings back to the seeded defaults, for a suite that changes nothing else (a full seed costs seconds). */
+export async function resetSiteSettings(): Promise<void> {
+  if (resolveTestTarget() !== 'local')
+    throw new Error('resetSiteSettings is destructive: local only.');
+  await resetSiteSettingsRow();
+  invalidate('site_settings');
 }
 
 /**

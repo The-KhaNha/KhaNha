@@ -22,7 +22,7 @@ const insertedOrderIds: string[] = [];
 const bearer = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   [admin, staff, customer] = await Promise.all([
     createTestUser('ADMIN'),
     createTestUser('STAFF'),
@@ -35,7 +35,7 @@ afterAll(async () => {
     await deleteOrders('id', insertedOrderIds);
   }
   await Promise.all([deleteTestUser(admin), deleteTestUser(staff), deleteTestUser(customer)]);
-  resetDemoData();
+  await resetDemoData();
 });
 
 testAuthMatrix('GET /api/admin/settings', (http) => http.get('/api/admin/settings'));
