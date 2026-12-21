@@ -32,3 +32,8 @@ export function rupeesToPaise(rupees: number): number {
   if (!Number.isSafeInteger(paise)) throw new RangeError(`Not a whole number of paise: ${rupees}`);
   return paise;
 }
+
+/** `percent` of an amount in paise, to the nearest paisa (a cancellation's refund share; cancel_order rounds alike). */
+export function percentOfPaise(paise: number, percent: number): number {
+  return Math.round((paise * percent) / 100);
+}

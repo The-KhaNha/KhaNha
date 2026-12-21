@@ -414,7 +414,7 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
       order.status === 'AWAITING_ACCEPTANCE' && order.acceptance_deadline
         ? toIso(order.acceptance_deadline)
         : null,
-    // Written only by reject_order, which checks its reason against this list.
+    // Written only by reject_order and cancel_order, which check their reasons against this list.
     statusReason: order.status_reason as StatusReason | null,
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
     refunds: order.refunds.map((refund) => ({
@@ -463,8 +463,8 @@ export function toOrderDetailDto(
   forOwner: boolean,
   /** The owner at a store that checks pickup codes: the pickup code rides along (toOrderDto). */
   showCode = forOwner,
-  /** Until when the owner may cancel (order.service customerCancel); null when they may not. */
-  cancel: { until: Date | null } | null = null,
+  /** Until when the owner may cancel and for how much (order.service customerCancel); null when they may not. */
+  cancel: { until: Date | null; refundPercent: number; refundPaise: number } | null = null,
 ): OrderDetailDto {
   const by = (actor: Json): string => {
     const id = actorUserId(actor);
@@ -479,7 +479,11 @@ export function toOrderDetailDto(
       at: toIso(event.occurred_at),
       by: by(event.actor),
     })),
-    cancel: cancel && { until: cancel.until?.toISOString() ?? null },
+    cancel: cancel && {
+      until: cancel.until?.toISOString() ?? null,
+      refundPercent: cancel.refundPercent,
+      refundPaise: cancel.refundPaise,
+    },
   };
 }
 

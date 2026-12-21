@@ -36,7 +36,11 @@ vi.mock('../features/orders/StaffBoard', () => ({
   }: {
     onReject?: (o: unknown, choice: unknown) => void;
     onVerify?: (o: unknown) => void;
-    onChangeStatus: (o: never, status: 'PREPARING') => void;
+    onChangeStatus: (
+      o: never,
+      status: 'PREPARING' | 'CANCELLED',
+      cancel?: { reason: string; note?: string },
+    ) => void;
     actionErrors: Record<string, string>;
     connectionAction?: React.ReactNode;
   }) => {
@@ -50,6 +54,17 @@ vi.mock('../features/orders/StaffBoard', () => ({
         )}
         <button type="button" onClick={() => onChangeStatus({ id: 'o1' } as never, 'PREPARING')}>
           Start
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onChangeStatus({ id: 'o1' } as never, 'CANCELLED', {
+              reason: 'TOO_BUSY',
+              note: 'back at 5',
+            })
+          }
+        >
+          Cancel with a reason
         </button>
         <button
           type="button"
@@ -487,6 +502,29 @@ describe('a failed status change', () => {
         o1: 'Order not found.',
       }),
     );
+  });
+});
+
+describe("a store's cancel", () => {
+  it("sends the sheet's reason and note to the cancel command", async () => {
+    board.orders = [{ id: 'o1', status: 'PLACED', store: { id: 's1' } }] as never[];
+    command.mockReset().mockResolvedValue({ id: 'o1', status: 'CANCELLED' });
+    signInAt('cafe');
+    render(
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel with a reason' })),
+    );
+    expect(command).toHaveBeenCalledExactlyOnceWith('id-cafe', 'o1', 'cancel', {
+      reason: 'TOO_BUSY',
+      note: 'back at 5',
+    });
+    board.orders = [];
   });
 });
 
