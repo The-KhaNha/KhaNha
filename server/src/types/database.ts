@@ -2594,6 +2594,7 @@ export type Database = {
         Returns: boolean;
       };
       give_pickup_token: { Args: { p_order_id: string; p_store_id: string }; Returns: string };
+      hook_before_user_created: { Args: { event: Json }; Returns: Json };
       ledger_integrity: {
         Args: Record<PropertyKey, never>;
         Returns: {
