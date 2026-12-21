@@ -2341,6 +2341,7 @@ export type Database = {
       };
       whatsapp_sends: {
         Row: {
+          attempts: number;
           claimed_at: string;
           notification_id: string;
           sent_at: string | null;
@@ -2348,12 +2349,14 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          attempts?: number;
           claimed_at?: string;
           notification_id: string;
           sent_at?: string | null;
           store_id?: string | null;
         };
         Update: {
+          attempts?: number;
           claimed_at?: string;
           notification_id?: string;
           sent_at?: string | null;
@@ -2930,6 +2933,7 @@ export type Database = {
         };
         Returns: boolean;
       };
+      release_whatsapp_send: { Args: { p_notification_id: string }; Returns: undefined };
       reorder_menu: {
         Args: { p_actor?: Json; p_item_ids: string[]; p_request_id?: string; p_store_id: string };
         Returns: undefined;

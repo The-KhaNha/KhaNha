@@ -150,14 +150,16 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
 
 - **Order updates out.** `create_notification` queues one `whatsapp.send` (`{ notificationId }`, never a number) on
   `q_whatsapp` beside the pushes, only for a customer template with a WhatsApp form (`order.confirmed` →
-  `order_confirmed` with the order label, the café and the pickup time; `order.ready` → `order_ready`;
+  `order_confirmed` with the order label, the café and the pickup time; with `acceptance_flow` on, `order.accepted` →
+  `order_confirmed` too and `order.rejected` → `order_rejected`; `order.ready` → `order_ready`;
   `order.cancelled` → `order_cancelled`), a linked and opted-in customer, `notifications_whatsapp` on and a `LIVE`
   café. The handler checks all of that again (a STOP or an unlink since then sends nothing), skips a notification
   older than the push staleness rule, takes a place under `whatsapp_monthly_template_cap` with `claim_whatsapp_send`
   (`CAPPED` sends nothing and logs `info` "WhatsApp monthly cap reached"; `SENT` means a retry after Meta accepted it), and
   sends the template **from the order's café's number** with a "View order" button that opens the order page.
   A network error, 429, 5xx or one of Meta's throttling codes is retried with backoff, then dead-lettered; any other
-  refusal is dead-lettered at once; a send dead-lettered either way gives its place under the cap back. Templates are in English; Meta must approve each name before a café goes live
+  refusal is dead-lettered at once. Only a confirmed refusal gives its place under the cap back; a retryable failure may
+  have been accepted, so it keeps its place, even dead-lettered, until the claim moves to another month or is purged. Templates are in English; Meta must approve each name before a café goes live
   ([DEPLOYMENT.md](DEPLOYMENT.md#whatsapp)).
 - **Messages in.** The webhook stores each message once (`record_whatsapp_event`) and `whatsapp.received` brings it
   to the handler, which reads the row: a chat linked by its number moves to Meta's business-scoped id once a

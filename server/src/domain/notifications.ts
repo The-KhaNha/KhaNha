@@ -148,6 +148,11 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       body: `${order.storeName} accepted ${orderLabel(order)}. We'll tell you when it's ready.`,
       path: orderPath(order),
     }),
+    // The same approved template as order.placed: with acceptance_flow on, this is the order's confirmation.
+    whatsapp: {
+      name: 'order_confirmed',
+      params: (order) => [orderLabel(order), order.storeName, pickupTime(order)],
+    },
   },
   {
     event: 'order.rejected',
@@ -160,6 +165,11 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       body: `${order.storeName} couldn't take it this time. Your refund is on its way.`,
       path: orderPath(order),
     }),
+    // "{{1}} at {{2}} couldn't be made this time. Your refund is on its way."
+    whatsapp: {
+      name: 'order_rejected',
+      params: (order) => [orderLabel(order), order.storeName],
+    },
   },
   {
     event: 'order.ready',

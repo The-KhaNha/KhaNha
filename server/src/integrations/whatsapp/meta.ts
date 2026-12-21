@@ -4,7 +4,7 @@ import type { TemplateMessage, WhatsAppSender } from './port';
 /** The Graph API version the request shapes below were written against (Meta's docs, December 2026). */
 const GRAPH_URL = 'https://graph.facebook.com/v27.0';
 
-/** A send that has not answered by now is retried; Meta drops a repeat only by our own idempotency (whatsapp_sends). */
+/** A send that has not answered by now is retried; whatsapp_sends stops a repeat only once a success is recorded, so an unknown outcome can deliver twice. */
 const SEND_TIMEOUT_MS = 10 * 1000;
 
 /**

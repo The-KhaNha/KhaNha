@@ -70,7 +70,7 @@ export function StoreWhatsApp() {
                     store={store}
                     onSaved={(saved) => {
                       mutate((rows) => rows.map((r) => (r.storeId === saved.storeId ? saved : r)));
-                      setEditing(null);
+                      setEditing((open) => (open === saved.storeId ? null : open));
                     }}
                     onCancel={() => setEditing(null)}
                   />

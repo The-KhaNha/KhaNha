@@ -83,6 +83,24 @@ describe('StoreWhatsApp', () => {
     );
   });
 
+  it("a late save does not close another store's editor", async () => {
+    svc.fetchStoreWhatsApp.mockResolvedValue([
+      row(),
+      row({ storeId: 's2', storeName: 'South Cafe' }),
+    ]);
+    let finish: (saved: Row) => void = () => undefined;
+    svc.setStoreWhatsApp.mockReturnValue(new Promise<Row>((resolve) => (finish = resolve)));
+    render(<StoreWhatsApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit WhatsApp for South Cafe' }));
+    finish(row({ status: 'LIVE', phoneNumberId: '1', number: '919876543210' }));
+    expect(
+      await screen.findByText((_, el) => el?.textContent === 'Live · +919876543210'),
+    ).toBeVisible();
+    expect(screen.getByRole('form', { name: 'South Cafe' })).toBeVisible();
+  });
+
   it('offers a retry when the list fails to load', async () => {
     svc.fetchStoreWhatsApp.mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Down'));
     render(<StoreWhatsApp />);

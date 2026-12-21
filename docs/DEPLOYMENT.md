@@ -142,13 +142,18 @@ number; the app talks to Meta's Cloud API.
    in `server/.env` for staging. The API and the worker both read them.
 2. **The webhook.** WhatsApp → Configuration: callback URL `https://<api host>/api/webhooks/whatsapp`, the verify
    token from step 1, then subscribe to the `messages` field. Meta calls `GET` once to verify; every message then
-   arrives as a signed `POST`. nginx lets this one path carry 3 MB (`client/nginx/default.conf.template`).
+   arrives as a signed `POST`. nginx lets this one path carry 3 MB (`client/nginx/default.conf.template`). A passing
+   verification does not prove the setup: subscribe the business account to the app with
+   `POST /<WABA_ID>/subscribed_apps` (system user token), then confirm with `GET /<WABA_ID>/subscribed_apps`; the
+   app should be listed.
 3. **The templates.** Submit `order_confirmed` (body `{{1}}` the order, `{{2}}` the café, `{{3}}` the pickup
-   time), `order_ready` and `order_cancelled` (`{{1}}` the order, `{{2}}` the café), category Utility, language
+   time), `order_ready`, `order_cancelled` and `order_rejected` (`{{1}}` the order, `{{2}}` the café; `order_rejected` says the refund is on its way), category Utility, language
    English (`en`), each with one URL button "View order" to `https://<web host>/orders/{{1}}`. Nothing is sent with
    a name Meta has not approved: the send is refused and dead-lettered.
 4. **A café's number.** Add the number to the business account (WhatsApp Manager → Phone numbers), verify it by SMS
-   or call, and set its display name. Then in `/admin` → WhatsApp numbers, enter Meta's phone number id and the
+   or call, and set its display name. Register it for the Cloud API: `POST /<PHONE_NUMBER_ID>/register` with
+   `messaging_product: "whatsapp"` and a 6-digit two-step verification PIN you choose (token with
+   `whatsapp_business_management`). The app never makes this call. Then in `/admin` → WhatsApp numbers, enter Meta's phone number id and the
    number (with the country code) for the store, status `PENDING` while Meta reviews it and `LIVE` once it can send.
    Only a `LIVE` number is offered to customers or sends anything.
 5. **Turning it on.** The `notifications_whatsapp` flag ships on; set `whatsappMonthlyTemplateCap` in the site

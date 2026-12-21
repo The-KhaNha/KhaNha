@@ -87,13 +87,25 @@ describe('templates', () => {
     timezone: 'Asia/Kolkata',
   };
 
-  it('gives each customer template, and only those, a WhatsApp template with its values (P7-B.3a)', () => {
-    const whatsapp = ['order.placed', 'order.ready', 'order.cancelled'].flatMap((event) =>
+  it('gives the confirmation, the outcome and the pickup updates, and only those, a WhatsApp template (P7-B.3a)', () => {
+    const whatsapp = [
+      'order.placed',
+      'order.awaiting_acceptance',
+      'order.accepted',
+      'order.rejected',
+      'order.ready',
+      'order.cancelled',
+    ].flatMap((event) =>
       templatesFor(event).map((t) => [t.id, t.whatsapp?.name, t.whatsapp?.params(order)]),
     );
     expect(whatsapp).toEqual([
       ['order.confirmed', 'order_confirmed', ['A-017', 'Campus Cafe', '4:35 PM']],
       ['order.new', undefined, undefined],
+      ['order.to_accept', undefined, undefined],
+      ['order.waiting', undefined, undefined],
+      // With acceptance_flow on, the acceptance is the confirmation: the same approved template.
+      ['order.accepted', 'order_confirmed', ['A-017', 'Campus Cafe', '4:35 PM']],
+      ['order.rejected', 'order_rejected', ['A-017', 'Campus Cafe']],
       ['order.ready', 'order_ready', ['A-017', 'Campus Cafe']],
       ['order.cancelled', 'order_cancelled', ['A-017', 'Campus Cafe']],
     ]);

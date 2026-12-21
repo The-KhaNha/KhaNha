@@ -66,6 +66,18 @@ export async function receiveWebhook(
     limited: 0,
   };
   for (const message of messages) {
+    // A message already stored (Meta redelivering a batch after a failure) costs the sender nothing: only new
+    // messages spend the allowance, so a retry cannot push the rest of the batch past it.
+    const { data: stored } = await supabaseAdmin
+      .from('whatsapp_events')
+      .select('id')
+      .eq('message_id', message.messageId)
+      .maybeSingle()
+      .throwOnError();
+    if (stored) {
+      counts.repeats += 1;
+      continue;
+    }
     if (!(await allowed(message.waId))) {
       counts.limited += 1;
       continue;
@@ -287,6 +299,8 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     .select('id')
     .eq('wa_id', row.wa_id)
     .is('handled_at', null)
+    // A message to a number no store holds is recorded only, never handled (nor a STOP in it obeyed).
+    .not('store_id', 'is', null)
     .lt('received_at', row.received_at)
     .order('received_at')
     .limit(1)
@@ -418,16 +432,12 @@ export async function sendWhatsAppNotification(
       urlButtonSuffix: found.facts.id,
     });
   } catch (err) {
-    // Only a refusal Meta confirmed gives its place under the month's cap back. A retryable failure may be an accepted
-    // send whose answer was lost, so its place stays (also after the last try, or after a STOP ends the retries):
-    // the cap can overcount by that place until the 62-day purge, never undercount. shortcut: no "not accepted"
-    // state on whatsapp_sends; add one if the overcount ever matters.
+    // Only a refusal Meta confirmed gives this try's place under the month's cap back. A retryable failure may be an
+    // accepted send whose answer was lost, so its place stays and the retry takes another: the cap can overcount by
+    // those places until the 62-day purge, never undercount.
     if (!(err instanceof IntegrationError && err.retryable))
       await supabaseAdmin
-        .from('whatsapp_sends')
-        .delete()
-        .eq('notification_id', notificationId)
-        .is('sent_at', null)
+        .rpc('release_whatsapp_send', { p_notification_id: notificationId })
         .throwOnError();
     throw err;
   }

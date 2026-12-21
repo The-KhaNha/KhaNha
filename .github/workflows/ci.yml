@@ -143,7 +143,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The suite alone takes about 14 minutes on a runner; 15 cut it off after the last test.
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: server
