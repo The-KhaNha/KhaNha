@@ -12,13 +12,15 @@ const { leaveStore } = vi.hoisted(() => ({
 }));
 vi.mock('../services/manage', () => ({ leaveStore }));
 // The sign-out the store starts needs no supabase-js here.
-const { updateMe, fetchMe } = vi.hoisted(() => ({
+const { updateMe, fetchMe, deleteMe } = vi.hoisted(() => ({
   updateMe: vi.fn<(input: { phone: string }) => Promise<{ user: User }>>(),
   fetchMe: vi.fn<() => Promise<{ user: User }>>(),
+  deleteMe: vi.fn<() => Promise<void>>(),
 }));
 vi.mock('../services/auth', () => ({
   updateMe,
   fetchMe,
+  deleteMe,
   signIn: vi.fn(),
   signOut: vi.fn(async () => {}),
   register: vi.fn(),
@@ -59,6 +61,7 @@ beforeEach(() => {
   logout.mockReset();
   hydrate.mockClear();
   leaveStore.mockReset();
+  deleteMe.mockReset();
   useAuthStore.setState({ user: null, token: null, logout, hydrate });
 });
 
@@ -336,5 +339,47 @@ describe('your stores', () => {
     await waitFor(() => expect(leaveStore).toHaveBeenCalledOnce());
     await act(async () => {});
     expect(useAuthStore.getState().user?.memberships).toEqual([cafe]);
+  });
+
+  describe('deleting the account (ROADMAP P9.4)', () => {
+    it('asks first, then deletes, signs out and says the account is gone', async () => {
+      deleteMe.mockResolvedValueOnce(undefined);
+      logout.mockImplementation(() => useAuthStore.setState({ user: null, token: null }));
+      useAuthStore.setState({ user: user(), token: 't' });
+      renderPage();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+      const sheet = screen.getByRole('dialog', { name: 'Delete your account?' });
+      expect(deleteMe).not.toHaveBeenCalled();
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Delete account' }));
+
+      expect(await screen.findByText('Your account has been deleted')).toBeInTheDocument();
+      expect(deleteMe).toHaveBeenCalledTimes(1);
+      expect(logout).toHaveBeenCalledTimes(1);
+    });
+
+    it('Keep leaves the account alone', () => {
+      useAuthStore.setState({ user: user(), token: 't' });
+      renderPage();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(deleteMe).not.toHaveBeenCalled();
+    });
+
+    it('shows a refusal as the server words it and keeps the account signed in', async () => {
+      deleteMe.mockRejectedValueOnce(
+        new ApiError(409, 'ACCOUNT_IN_USE', 'You have an order in progress.'),
+      );
+      useAuthStore.setState({ user: user(), token: 't' });
+      renderPage();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete account' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('You have an order in progress.');
+      expect(logout).not.toHaveBeenCalled();
+      expect(screen.getByText('Anishka Rao')).toBeInTheDocument();
+    });
   });
 });
