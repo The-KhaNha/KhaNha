@@ -46,7 +46,8 @@ export function PlatformNotices() {
           storeId={null}
           saved={saved}
           onSave={async (input) => {
-            if (saved) await updateAnnouncement(null, saved.id, input);
+            // The opened row decides, not the latest list: a row deleted meanwhile must 404, never be re-created.
+            if (open.id) await updateAnnouncement(null, open.id, input);
             else await createAnnouncement(null, input);
             changed();
           }}

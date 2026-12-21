@@ -64,4 +64,22 @@ describe('PlatformNotices', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(svc.deleteAnnouncement).toHaveBeenCalledWith(null, 'n1'));
   });
+
+  it('never re-creates a notice deleted while the list was refreshing', async () => {
+    let finishReload: (rows: Announcement[]) => void = () => {};
+    svc.fetchAnnouncements
+      .mockResolvedValueOnce([notice])
+      .mockReturnValueOnce(new Promise<Announcement[]>((resolve) => (finishReload = resolve)));
+    render(<PlatformNotices />);
+    fireEvent.click(await screen.findByText('Exams week: cafés close at 6'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    // The stale row is still listed while the reload runs: reopen it, then the reload drops it.
+    fireEvent.click(await screen.findByText('Exams week: cafés close at 6'));
+    finishReload([]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: /^(Post|Save)$/ }));
+    await waitFor(() => expect(svc.updateAnnouncement).toHaveBeenCalled());
+    expect(svc.updateAnnouncement.mock.calls[0]![1]).toBe('n1');
+    expect(svc.createAnnouncement).not.toHaveBeenCalled();
+  });
 });
