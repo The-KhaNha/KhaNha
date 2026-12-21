@@ -490,28 +490,43 @@ describe('a failed status change', () => {
 });
 
 describe('rejecting an order and marking its items sold out', () => {
-  it('shows the order rejected, with its own message, when the stock call fails after the refund', async () => {
-    const rejected = { id: 'o1', status: 'REJECTED', items: [{ menuItemId: 'm1' }] };
+  it('raises a page notice that a poll does not clear and Dismiss removes, when the stock call fails', async () => {
+    const rejected = {
+      id: 'o1',
+      orderNumber: 7,
+      pickup: { token: 'A-017' },
+      status: 'REJECTED',
+      items: [{ menuItemId: 'm1' }],
+    };
     rejectCall.mockResolvedValue(rejected);
     soldOutCall.mockRejectedValue(new ApiError(500, 'INTERNAL', 'Boom.'));
     board.mutate.mockClear();
     signInAt('cafe');
-    render(
+    const ui = (
       <MemoryRouter initialEntries={['/staff/cafe']}>
         <Routes>
           <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
         </Routes>
-      </MemoryRouter>,
+      </MemoryRouter>
     );
+    const { rerender } = render(ui);
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-    await vi.waitFor(() =>
-      expect(JSON.parse(screen.getByTestId('action-errors').textContent ?? '{}')).toEqual({
-        o1: "Order rejected, but the items weren't marked sold out.",
-      }),
+    const notice = await screen.findByText(
+      "Order A-017 rejected, but the items weren't marked sold out.",
     );
+    expect(notice.closest('[role="status"]')).not.toBeNull();
+    // Not on the card: the rejected card moves to the Done lane.
+    expect(JSON.parse(screen.getByTestId('action-errors').textContent ?? '{}')).toEqual({});
     expect(soldOutCall).toHaveBeenCalledWith('id-cafe', ['m1']);
     const apply = board.mutate.mock.calls[0]![0] as (list: unknown[]) => { status: string }[];
     expect(apply([{ id: 'o1', status: 'AWAITING_ACCEPTANCE' }])[0]!.status).toBe('REJECTED');
+
+    // A later poll re-renders the page; the notice stays.
+    rerender(ui);
+    expect(screen.getByText(/Order A-017 rejected/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/Order A-017 rejected/)).toBeNull();
   });
 });
 

@@ -22,8 +22,9 @@ const hi: Record<string, string> = {
   'Closing soon': 'जल्द बंद हो रहा है',
   'Also mark these items sold out': 'इन आइटम को भी खत्म चिह्नित करें',
   "Note for the café's records (optional)": 'कैफ़े के रिकॉर्ड के लिए नोट (वैकल्पिक)',
-  "Order rejected, but the items weren't marked sold out.":
-    'ऑर्डर अस्वीकार हो गया, पर आइटम खत्म चिह्नित नहीं हो सके।',
+  "Order {token} rejected, but the items weren't marked sold out.":
+    'ऑर्डर {token} अस्वीकार हो गया, पर आइटम खत्म चिह्नित नहीं हो सके।',
+  Dismiss: 'हटाएँ',
   'At most {max} characters.': 'अधिकतम {max} अक्षर।',
   'Never ask: every paid order starts at once': 'कभी न पूछें: हर भुगतान किया ऑर्डर तुरंत शुरू होता है',
   'Ask only when an order has a stock-counted item': 'तभी पूछें जब ऑर्डर में स्टॉक गिना जाने वाला आइटम हो',
