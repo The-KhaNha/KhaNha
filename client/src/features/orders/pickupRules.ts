@@ -95,7 +95,7 @@ export function awaitingCopy(storeName: string, left: number | null): string {
  * was charged (the CANCELLED copy is for an order cancelled before payment existed); a rejected one says why.
  */
 export function customerCopyFor(
-  order: Pick<Order, 'status' | 'refunds'> & Partial<Pick<Order, 'statusReason'>>,
+  order: Pick<Order, 'status' | 'refunds'> & Partial<Pick<Order, 'statusReason' | 'payment'>>,
 ): string {
   const reason =
     order.statusReason && order.statusReason !== 'CUSTOMER_CANCELLED'
@@ -108,6 +108,12 @@ export function customerCopyFor(
       : `${reason}. The café cancelled this order.`;
   if (order.status === 'CANCELLED' && order.refunds.length > 0)
     return 'This order was cancelled. Your payment goes back to the account you paid from.';
+  // Settlement pays the café only from a paid payment (post_order_settled); a counter order has none.
+  if (
+    order.status === 'EXPIRED' &&
+    (order.payment?.state === 'PAID' || order.payment?.state === 'PARTIALLY_REFUNDED')
+  )
+    return "Not collected. The café has been paid; if you're on your way, talk to them.";
   if (order.status === 'REJECTED' && reason)
     return `${reason}. You'll get a full refund to the account you paid from.`;
   return statusMeta(order.status).customerCopy;

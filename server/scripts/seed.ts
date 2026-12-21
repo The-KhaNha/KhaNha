@@ -74,6 +74,8 @@ async function seedMenu(storeId: string, menu: SeedMenuItem[]): Promise<Tables<'
       // Explicit null (not undefined) so re-seeding resets stock on items that used to be limited.
       stock_quantity: item.stockQuantity ?? null,
       sort_order: index + 1,
+      // The demo menu is the one the café always had: never "New on the menu" on the banner (P7-B.4).
+      created_at: null,
     };
     const id = idByName.get(item.name);
     const { data: saved } = id

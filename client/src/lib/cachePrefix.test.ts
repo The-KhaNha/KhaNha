@@ -16,6 +16,9 @@ const PERSISTED = [
   'Diet',
   'MenuCategory',
   'MenuResponse',
+  'BannerSlideKind',
+  'BannerSlide',
+  'StoreListResponse',
   'ModifierGroup',
   'Config',
 ];
@@ -36,7 +39,7 @@ function persistedShapes(): string {
 
 // A persisted shape changed with the same prefix: an old phone renders the old copy with new code (a field it now
 // reads is missing). Bump CACHE_PREFIX in useResource.ts, then update both values here.
-const PIN = { prefix: 'fp_cache:v10:', shapes: '6bb60039650aed3a' };
+const PIN = { prefix: 'fp_cache:v11:', shapes: '0ae85a7abe3b262b' };
 
 describe('CACHE_PREFIX', () => {
   it('is bumped whenever a persisted response shape changes', () => {

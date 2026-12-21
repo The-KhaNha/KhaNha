@@ -154,7 +154,8 @@ P5 PR 18. Two sweeps and a reminder keep the café to its promise and the counte
   `order.late` ("running late, cancel for a full refund or keep waiting"), and a cancel then refunds 100%
   ([PAYMENTS.md](PAYMENTS.md#the-promise-and-its-breach)).
 - **Expired.** `pickup-windows` expires a `READY` order past its `pickup_deadline`; the customer gets `order.expired`
-  ("not collected, the café has been paid; on your way? talk to them at the counter").
+  ("pickup time is over; on your way? talk to them at the counter"). It says nothing of payment, since an order paid at
+  the counter expires too; the order page adds "the café has been paid" when an online payment was.
 - **The reminder.** `notifyHandler`, after it writes the notification for `order.ready`, calls
   `schedulePickupReminder` (`server/src/services/notification.service.ts`). It reads the order, and if it is still `READY`
   with a `pickup_deadline` it queues a `pickup.reminder` on `q_notifications` with `queue_send_delayed`, to arrive

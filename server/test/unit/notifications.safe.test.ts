@@ -84,6 +84,15 @@ describe('templates', () => {
     storeSlug: 'campus-cafe',
   };
 
+  // A reminder can arrive late and a counter order expires unpaid: neither push may claim time left or a payment.
+  it('the pickup pushes promise no time left and no payment', () => {
+    for (const id of ['pickup.reminder', 'order.expired']) {
+      const body = templateById(id)?.render(order).body ?? '';
+      expect(body).toContain('Campus Cafe');
+      expect(body).not.toMatch(/\d+ minutes?|paid/);
+    }
+  });
+
   it('tells the customer and the store about a placed order; the customer is not pushed', () => {
     expect(templatesFor('order.placed').map((t) => [t.id, t.audience, t.push])).toEqual([
       ['order.confirmed', 'customer', false],

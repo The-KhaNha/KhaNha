@@ -77,6 +77,34 @@ describe('MenuPage with a saved menu', () => {
   });
 });
 
+describe('MenuPage banner', () => {
+  afterEach(() => {
+    delete menu.banner;
+  });
+
+  it("shows the store's banner over the categories when the API sends one", () => {
+    menu.banner = [
+      {
+        id: 'a1',
+        kind: 'SPECIAL',
+        title: 'Paneer roll',
+        body: 'Today only',
+        imageUrl: null,
+        menuItemId: null,
+        orderWindowRunId: null,
+      },
+    ];
+    renderMenu();
+    expect(screen.getByRole('region', { name: "What's on" })).toBeInTheDocument();
+    expect(screen.getByText('Paneer roll')).toBeInTheDocument();
+  });
+
+  it('draws no banner when the API sends none (the feature is off)', () => {
+    renderMenu();
+    expect(screen.queryByRole('region', { name: "What's on" })).not.toBeInTheDocument();
+  });
+});
+
 describe('MenuPage cover', () => {
   afterEach(() => {
     menu.store.imageUrl = null;

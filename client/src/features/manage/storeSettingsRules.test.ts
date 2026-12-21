@@ -45,6 +45,7 @@ const saved: StoreSettings = {
   slaBufferMinutes: 10,
   pickupWindowMinutes: 30,
   staffCanEditStock: false,
+  bannerAutoOff: [],
 };
 
 describe('STORE_SETTING_FIELDS', () => {
