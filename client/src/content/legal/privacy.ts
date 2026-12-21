@@ -6,7 +6,7 @@ import type { LegalDocument } from './types';
 // no purge until P9.5, so its line names no period), the complaint-photo sweep (90 days after closing, docs/JOBS.md),
 // the 30-day log groups (infra observability module), the client error-report scrub (docs/LOGGING.md "Client error
 // reports"), the hosts in docs/DEPLOYMENT.md (ap-south-1), and the runtime hosts in .claude/rules/frontend.md §9 (Google
-// Fonts). Erasure is by written request until account deletion exists (ROADMAP P9.4). Written to India's DPDP Act 2023
+// Fonts). Erasure is Profile → Delete account (DELETE /api/me, delete_own_account; docs/SCHEMA.md). Written to India's DPDP Act 2023
 // and DPDP Rules 2025.
 
 export const privacy: LegalDocument = {
@@ -84,7 +84,7 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           list: [
-            'Your account: while it is open. When you ask us to delete it and we have confirmed the request is yours, we delete or anonymise your details, keeping only what the law requires.',
+            'Your account: while it is open. When you delete it, your name, email and phone number are removed at once, from your orders too, and your notifications, devices and sign-ins are deleted; the orders themselves stay, without your details, for as long as the law requires.',
             'Orders, payments and refunds: for as long as tax and accounting law requires, currently up to eight years after the end of the financial year, and only for that purpose once your account is closed.',
             'Complaints: the complaint with the order’s records; any photos for 90 days after the complaint is closed.',
             'In-app notifications: 30 days.',
@@ -105,7 +105,7 @@ export const privacy: LegalDocument = {
           list: [
             'to a summary of the personal data we hold about you, what we do with it, and who we have shared it with;',
             'to have it corrected, completed or updated (you can change your phone number yourself on the Profile page);',
-            'to have it erased, which closes your account;',
+            'to have it erased: delete your account yourself on the Profile page (once no order, payment, refund or complaint of yours is still open), or ask us to;',
             'to withdraw your consent;',
             'to have a complaint about how we handle your data heard by our grievance officer;',
             'to nominate someone to use these rights for you if you die or become unable to.',
