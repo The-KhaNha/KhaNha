@@ -131,7 +131,8 @@ runs with Razorpay's **test** keys on staging and a developer's machine: `produc
 
 - **Keys.** `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (dashboard, Test Mode, Account & Settings → API Keys), sent as
   Basic auth, and `RAZORPAY_WEBHOOK_SECRET`, the secret typed beside the webhook URL in the dashboard. The env schema
-  refuses `PAYMENT_PROVIDER=razorpay` without all three. Test or live is the key itself (`rzp_test_…`): one base URL,
+  refuses `PAYMENT_PROVIDER=razorpay` without all three, and a key id that is not `rzp_test_…` in every `APP_ENV` until
+  G3. Test or live is the key itself: one base URL,
   `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
 - **Units and ids.** Razorpay takes paise: nothing is converted. Razorpay names the order (`order_…`, the
   `gatewayOrderId`); ours is its `receipt` (at most 40 characters, unique at Razorpay).

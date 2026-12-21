@@ -286,6 +286,24 @@ describe('the Razorpay adapter', () => {
     expect(calls).toBe(1);
   });
 
+  it('reports a body that breaks off after the headers as retryable, not as a bad shape', async () => {
+    let calls = 0;
+    const broken = (async () => {
+      calls += 1;
+      const body = new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError('terminated'));
+        },
+      });
+      return new Response(body, { status: 200 });
+    }) as typeof fetch;
+    await expect(razorpayGateway(config(broken)).createOrder(newOrder())).rejects.toMatchObject({
+      provider: 'razorpay',
+      retryable: true,
+    });
+    expect(calls).toBe(1);
+  });
+
   it('keeps an order with a failed attempt PENDING: the customer may try again in the popup', async () => {
     const rp = emulator();
     const gateway = razorpayGateway(config(rp.fetch));
@@ -391,7 +409,11 @@ describe('Razorpay in the environment', () => {
   };
 
   it('needs its key and its webhook secret when it is the provider', () => {
-    const keys = { RAZORPAY_KEY_ID: 'a', RAZORPAY_KEY_SECRET: 'b', RAZORPAY_WEBHOOK_SECRET: 'c' };
+    const keys = {
+      RAZORPAY_KEY_ID: 'rzp_test_a',
+      RAZORPAY_KEY_SECRET: 'b',
+      RAZORPAY_WEBHOOK_SECRET: 'c',
+    };
     expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'razorpay' }).ok).toBe(false);
     expect(
       parseEnv({
@@ -402,6 +424,20 @@ describe('Razorpay in the environment', () => {
       }).ok,
     ).toBe(false);
     expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'razorpay', ...keys }).ok).toBe(true);
+  });
+
+  it('refuses a live key in every APP_ENV until G3', () => {
+    for (const APP_ENV of ['local', 'staging'])
+      expect(
+        parseEnv({
+          ...base,
+          APP_ENV,
+          PAYMENT_PROVIDER: 'razorpay',
+          RAZORPAY_KEY_ID: 'rzp_live_a',
+          RAZORPAY_KEY_SECRET: 'b',
+          RAZORPAY_WEBHOOK_SECRET: 'c',
+        }).ok,
+      ).toBe(false);
   });
 
   it('is refused in production: the spike runs on staging and nowhere money is real', () => {

@@ -129,7 +129,11 @@ const envSchema = z
      * Razorpay's API key (test mode: the key decides, one base URL) and its webhook secret, set in the dashboard beside
      * the webhook URL (P4 step 5). Secrets, apart from the key id, which Checkout.js is given: never logged.
      */
-    RAZORPAY_KEY_ID: z.string().min(1).optional(),
+    // Test keys only, in every APP_ENV, until G3: live keys on staging or a laptop would move real money.
+    RAZORPAY_KEY_ID: z
+      .string()
+      .regex(/^rzp_test_/, 'RAZORPAY_KEY_ID must be a test key (rzp_test_…) until G3.')
+      .optional(),
     RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
     RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
     /** Signs the fake provider's webhooks. Unset outside local: the fake signs nothing and accepts no webhook. */

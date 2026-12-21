@@ -151,7 +151,14 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
           ...(body !== undefined && { body: JSON.stringify(body) }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
-        const json: unknown = await res.json().catch(() => null);
+        // Read inside the try: a body that breaks off mid-stream is a transport failure (retryable), not a bad shape.
+        const text = await res.text();
+        let json: unknown = null;
+        try {
+          json = text ? JSON.parse(text) : null;
+        } catch {
+          json = null;
+        }
         logger.debug(
           { provider: 'razorpay', operation, status: res.status, ms: Date.now() - started },
           'Payment provider call',
