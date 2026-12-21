@@ -33,6 +33,11 @@ export interface SlideDraft {
   menuItemId: string;
   startsAt: string;
   endsAt: string;
+  /**
+   * The saved instants, kept so an untouched time field resubmits its exact instant: the minute-precision input text
+   * drops seconds and cannot tell a repeated daylight-saving hour apart.
+   */
+  saved?: { startsAt: string; endsAt: string | null };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -67,7 +72,14 @@ export function toSlideDraft(
     menuItemId: itemIds && item && !itemIds.includes(item) ? '' : item,
     startsAt: toLocalInput(saved?.startsAt ?? now.toISOString()),
     endsAt: saved?.endsAt ? toLocalInput(saved.endsAt) : '',
+    ...(saved && { saved: { startsAt: saved.startsAt, endsAt: saved.endsAt } }),
   };
+}
+
+/** A field's instant: the saved one while the text is still what it was converted to, else the typed text's. */
+function instant(draft: SlideDraft, field: 'startsAt' | 'endsAt'): string | null {
+  const iso = draft.saved?.[field];
+  return iso && draft[field] === toLocalInput(iso) ? iso : fromLocalInput(draft[field]);
 }
 
 export type SlideErrors = Partial<Record<'title' | 'body' | 'startsAt' | 'endsAt', string>>;
@@ -83,9 +95,9 @@ export function validateSlide(draft: SlideDraft): SlideErrors {
   else if (title.length > SLIDE_LIMITS.titleMax) errors.title = tr('At most {max} characters.');
   if (draft.body.trim().length > SLIDE_LIMITS.bodyMax)
     errors.body = tr('At most {max} characters.');
-  const starts = fromLocalInput(draft.startsAt);
+  const starts = instant(draft, 'startsAt');
   if (!starts) errors.startsAt = tr('Pick when it starts.');
-  const ends = fromLocalInput(draft.endsAt);
+  const ends = instant(draft, 'endsAt');
   if (draft.endsAt && !ends) errors.endsAt = tr('Pick a valid end.');
   else if (starts && ends && Date.parse(ends) <= Date.parse(starts))
     errors.endsAt = tr('The end must be after the start.');
@@ -99,8 +111,8 @@ export function toSlideInput(draft: SlideDraft, platform = false): AnnouncementI
     title: draft.title.trim(),
     body: draft.body.trim() || null,
     ...(platform ? {} : { menuItemId: draft.menuItemId || null }),
-    startsAt: fromLocalInput(draft.startsAt) ?? new Date().toISOString(),
-    endsAt: fromLocalInput(draft.endsAt),
+    startsAt: instant(draft, 'startsAt') ?? new Date().toISOString(),
+    endsAt: instant(draft, 'endsAt'),
   };
 }
 

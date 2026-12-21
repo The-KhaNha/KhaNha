@@ -133,6 +133,25 @@ export function ManageBannerTab({ store }: { store: Pick<StoreSummary, 'id' | 's
       settings.mutate(() => saved);
     });
   };
+  // Wait for every PATCH (a failed one must not leave another running past the reload), then put the saved order
+  // into the list at once: the reload below returns later, and a second move must not start from the old order.
+  const move = (id: string, step: -1 | 1) =>
+    act(async () => {
+      const moves = movedPositions(data, id, step);
+      const results = await Promise.allSettled(
+        moves.map((m) => updateAnnouncement(store.id, m.id, { position: m.position })),
+      );
+      const done = new Map(
+        moves.filter((_, i) => results[i]?.status === 'fulfilled').map((m) => [m.id, m.position]),
+      );
+      slides.mutate((prev) =>
+        prev
+          .map((s) => ({ ...s, position: done.get(s.id) ?? s.position }))
+          .sort((a, b) => a.position - b.position),
+      );
+      const failed = results.find((r) => r.status === 'rejected');
+      if (failed) throw failed.reason;
+    });
   const kindLabel = (kind: string) => SLIDE_KINDS.find((k) => k.value === kind)?.label ?? kind;
 
   return (
@@ -190,29 +209,13 @@ export function ManageBannerTab({ store }: { store: Pick<StoreSummary, 'id' | 's
                   label={t('Move {name} up', { name: slide.title })}
                   icon={<ArrowUp className="h-4 w-4" />}
                   disabled={busy || movedPositions(data, slide.id, -1).length === 0}
-                  onClick={() =>
-                    void act(() =>
-                      Promise.all(
-                        movedPositions(data, slide.id, -1).map((m) =>
-                          updateAnnouncement(store.id, m.id, { position: m.position }),
-                        ),
-                      ),
-                    )
-                  }
+                  onClick={() => void move(slide.id, -1)}
                 />
                 <IconButton
                   label={t('Move {name} down', { name: slide.title })}
                   icon={<ArrowDown className="h-4 w-4" />}
                   disabled={busy || movedPositions(data, slide.id, 1).length === 0}
-                  onClick={() =>
-                    void act(() =>
-                      Promise.all(
-                        movedPositions(data, slide.id, 1).map((m) =>
-                          updateAnnouncement(store.id, m.id, { position: m.position }),
-                        ),
-                      ),
-                    )
-                  }
+                  onClick={() => void move(slide.id, 1)}
                 />
               </Card>
             </li>

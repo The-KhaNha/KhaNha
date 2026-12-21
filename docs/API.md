@@ -745,8 +745,8 @@ only `MenuResponse.rules` carries two.
 Code: `requireAuth` → `requireStore('settings.edit')` → `writeLimiter` → `validate(updateStoreSettingsSchema)` →
 `store.controller.updateStoreSettings` → `storeSettings.service.updateStoreSettings`.
 
-Body: any of the fields above (at least one); a value outside its bounds, not a whole number or not a number (not a boolean for `staffCanEditStock`, an unknown or repeated slide in `bannerAutoOff`) is 400
-`VALIDATION_ERROR`. A `etaMaxMinutes` below `etaBaseMinutes` (the one sent against the other's stored value) is 400 `VALIDATION_ERROR` with `details: { field: "etaBaseMinutes" | "etaMaxMinutes" }` (`etaBaseMinutes` when only the base was sent, else `etaMaxMinutes`). Answers `{ settings: StoreSettingsDto }`. The write goes through the Data API with the `x-actor` and
+Body: any of the fields above (at least one); a value outside its bounds, not a whole number or not a number (not a boolean for `staffCanEditStock`, an unknown slide in `bannerAutoOff`) is 400
+`VALIDATION_ERROR`; a repeated slide in `bannerAutoOff` is accepted and saved once. A `etaMaxMinutes` below `etaBaseMinutes` (the one sent against the other's stored value) is 400 `VALIDATION_ERROR` with `details: { field: "etaBaseMinutes" | "etaMaxMinutes" }` (`etaBaseMinutes` when only the base was sent, else `etaMaxMinutes`). Answers `{ settings: StoreSettingsDto }`. The write goes through the Data API with the `x-actor` and
 `x-request-id` headers, so `stores_settings_audit` records one `store_settings.changed` row with the actor and their store
 role, and drops `store_settings:<id>`, `store:<id>`, `store` and the store's menus, so the next menu shows the new rules.
 

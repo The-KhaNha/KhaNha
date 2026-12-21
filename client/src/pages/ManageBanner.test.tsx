@@ -67,6 +67,33 @@ describe('ManageBannerTab', () => {
     await waitFor(() => expect(localStorage.getItem('fp_cache:v9:menu:cafe')).toBeNull());
   });
 
+  it('shows the saved order at once, before the reload returns, so a second move starts from it', async () => {
+    api.updateAnnouncement.mockReset().mockResolvedValue(slide('a', 'Paneer roll', 1));
+    render(<ManageBannerTab store={store} />);
+    const first = await screen.findByRole('button', { name: 'Move Paneer roll down' });
+    api.fetchAnnouncements.mockReturnValue(new Promise(() => undefined));
+    fireEvent.click(first);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Move Paneer roll up' })).toBeEnabled(),
+    );
+    expect(screen.getByRole('button', { name: 'Move Paneer roll down' })).toBeDisabled();
+  });
+
+  it('waits for every reorder save to settle before it reloads', async () => {
+    let failB: (e: Error) => void = () => undefined;
+    api.updateAnnouncement
+      .mockReset()
+      .mockImplementation((_s, id: string) =>
+        id === 'b' ? new Promise((_, rej) => (failB = rej)) : Promise.resolve(slide(id, id, 1)),
+      );
+    render(<ManageBannerTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Move Paneer roll down' }));
+    await waitFor(() => expect(api.updateAnnouncement).toHaveBeenCalledTimes(2));
+    expect(api.fetchAnnouncements).toHaveBeenCalledTimes(1);
+    failB(new Error('nope'));
+    await waitFor(() => expect(api.fetchAnnouncements).toHaveBeenCalledTimes(2));
+  });
+
   it('switches an automatic slide off', async () => {
     render(<ManageBannerTab store={store} />);
     const trending = await screen.findByRole('switch', { name: 'Trending' });

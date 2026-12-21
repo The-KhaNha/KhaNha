@@ -51,10 +51,13 @@ declare
   v_max integer;
   v_live integer;
 begin
-  if new.deleted_at is not null or (new.ends_at is not null and new.ends_at <= now()) then
+  -- clock_timestamp(), not now(): a write that waited on the row lock must judge "live" by the clock at the check,
+  -- not by its start. A renewal that extends the end goes through the lock and the count like a new post.
+  if new.deleted_at is not null or (new.ends_at is not null and new.ends_at <= clock_timestamp()) then
     return new;
   end if;
-  if tg_op = 'UPDATE' and old.deleted_at is null and (old.ends_at is null or old.ends_at > now()) then
+  if tg_op = 'UPDATE' and old.deleted_at is null
+     and (old.ends_at is null or (old.ends_at > clock_timestamp() and new.ends_at is not null and new.ends_at <= old.ends_at)) then
     return new;
   end if;
   perform pg_advisory_xact_lock(hashtextextended('announcements:' || coalesce(new.store_id::text, 'platform'), 0));
@@ -64,7 +67,7 @@ begin
    where a.store_id is not distinct from new.store_id
      and a.id <> new.id
      and a.deleted_at is null
-     and (a.ends_at is null or a.ends_at > now());
+     and (a.ends_at is null or a.ends_at > clock_timestamp());
   if v_live >= v_max then
     raise exception using message = 'ANNOUNCEMENT_LIMIT_REACHED', detail = json_build_object('max', v_max)::text;
   end if;

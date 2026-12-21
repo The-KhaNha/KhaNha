@@ -100,13 +100,16 @@ export async function loadBannerSource(
               now.getTime() - settings.trending_window_minutes * MINUTE_MS,
             ).toISOString(),
             p_min_orders: settings.trending_min_orders,
+            // trending_items skips archived items, so the first SLIDE_ITEMS_MAX are all on the menu.
             p_limit: SLIDE_ITEMS_MAX,
           })
           .throwOnError()
-      ).data.flatMap((row) => {
-        const name = names.get(row.menu_item_id);
-        return name === undefined ? [] : [{ id: row.menu_item_id, name }];
-      })
+      ).data
+        .flatMap((row) => {
+          const name = names.get(row.menu_item_id);
+          return name === undefined ? [] : [{ id: row.menu_item_id, name }];
+        })
+        .slice(0, SLIDE_ITEMS_MAX)
     : [];
   const oldest = now.getTime() - NEW_ITEM_DAYS_MAX * DAY_MS;
   const newItems = rows

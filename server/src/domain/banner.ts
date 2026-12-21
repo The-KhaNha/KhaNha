@@ -136,11 +136,15 @@ export function buildBanner(source: BannerSource, ctx: BannerContext): BannerSli
   const switchedOff = ctx.open.state === 'CLOSED' && ctx.open.nextChangeAt === null;
   const trading = ctx.open.state !== 'PAUSED' && ctx.open.state !== 'UNAVAILABLE' && !switchedOff;
   if (on('OPEN_LATE') && trading && ctx.lateCloseAt && nowMs < ctx.lateCloseAt.getTime()) {
+    // A special-hours close after midnight falls on the next calendar day.
+    const day = describeWhen(ctx.lateCloseAt, now, timeZone).startsWith('tomorrow')
+      ? 'tomorrow'
+      : 'today';
     urgent.push(
       slide(
         'auto:OPEN_LATE',
         'OPEN_LATE',
-        `Open till ${localTime(ctx.lateCloseAt, timeZone)} today`,
+        `Open till ${localTime(ctx.lateCloseAt, timeZone)} ${day}`,
       ),
     );
   }

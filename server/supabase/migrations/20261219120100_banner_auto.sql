@@ -42,6 +42,8 @@ as $$
    where o.store_id = p_store_id
      and o.created_at >= p_since
      and o.status in ('PLACED', 'PREPARING', 'READY', 'COLLECTED')
+     -- An item taken off the menu (archived) never uses up a slot.
+     and exists (select 1 from public.menu_items mi where mi.id = oi.menu_item_id and mi.archived_at is null)
    group by oi.menu_item_id
   having count(distinct o.id) >= p_min_orders
    order by orders desc, oi.menu_item_id

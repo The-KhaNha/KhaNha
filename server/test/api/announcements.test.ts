@@ -158,6 +158,11 @@ describe('a store’s slides', () => {
       },
       'The end must be after the start.',
     ],
+    // No startsAt: it starts now, so an end in the past is a 400, not a database error.
+    [
+      { kind: 'SPECIAL', title: 'x', endsAt: '2020-01-01T00:00:00Z' },
+      'The end must be after the start.',
+    ],
   ])('%j → 400', async (body, message) => {
     const res = await post(body);
     expectError(res, 400, 'VALIDATION_ERROR');
@@ -195,6 +200,10 @@ describe('a store’s slides', () => {
     );
     await remove(ids[0] ?? '');
     expect((await post(special())).status).toBe(201);
+    // Renewing a live slide's end goes through the lock and the count; at the limit it still passes (it is not its own rival).
+    const id = ids[1] ?? '';
+    expect((await patch(id, { endsAt: '2031-01-01T00:00:00Z' })).status).toBe(200);
+    expect((await patch(id, { endsAt: '2032-01-01T00:00:00Z' })).status).toBe(200);
   });
 
   it('holds the limit when posts race: exactly max_active_announcements land', async () => {
@@ -333,6 +342,25 @@ describe('trending_items', () => {
     expect(await trending(storeId, 2)).toEqual([[coffee, 2]]);
     expect(await trending(storeId, 3)).toEqual([]);
     expect(await trending(randomUUID(), 1)).toEqual([]);
+  });
+
+  it('never gives a slot to an item taken off the menu', async () => {
+    const coffee = menuItem('Cold Coffee').id;
+    for (let i = 0; i < 2; i++) expect((await placeOrder(customer1)).status).toBe(201);
+    await supabaseAdmin
+      .from('menu_items')
+      .update({ archived_at: new Date().toISOString(), is_available: false })
+      .eq('id', coffee)
+      .throwOnError();
+    try {
+      expect(await trending(storeId, 1)).toEqual([]);
+    } finally {
+      await supabaseAdmin
+        .from('menu_items')
+        .update({ archived_at: null, is_available: true })
+        .eq('id', coffee)
+        .throwOnError();
+    }
   });
 });
 
