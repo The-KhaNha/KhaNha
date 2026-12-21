@@ -35,7 +35,7 @@ Repository workflow setup for Codex: [docs/CODEX.md](docs/CODEX.md). Run `node s
 project skill entry files and role adapters, and `node scripts/codex/sync.mjs --plugins` to expose locally installed plugin
 prompts. The existing shared instructions and tooling remain authoritative.
 
-- **Node 24.15 or later 24.x** with any installer (`.nvmrc` / `.node-version` pin it; `pnpm install` refuses any other version with `ERR_PNPM_UNSUPPORTED_ENGINE`)
+- **Node 24.24 or later 24.x** with any installer (`.nvmrc` / `.node-version` pin it; `pnpm install` refuses any other version with `ERR_PNPM_UNSUPPORTED_ENGINE`)
 - **pnpm**, through the corepack that ships with Node 24: run `corepack enable` once. It then gives every root the pnpm
   that `packageManager` in its `package.json` pins. The three roots (`.`, `client/`, `server/`) are independent: install
   in each one you use. Scripts run as `pnpm run <script> <args>`, with no `--` before the arguments: pnpm passes a `--`
@@ -168,9 +168,9 @@ Customer on the phone (or a narrow window), staff on the laptop:
 6. Open the cart (**View cart** bar or the bag icon).
 7. Check the total: 2 × Cold Coffee ₹240 + 1 × Veg Sandwich ₹150 = **₹390** — no fees, no taxes.
 8. **Proceed to Checkout** → you're asked to sign in (`anishka@example.com` / `test1234`) → back on Checkout with **TOTAL TO PAY ₹390**.
-9. Tap **Pay ₹390** (payment is simulated).
-10. The order is created as PAID and PLACED.
-11. Success screen: **Order placed! #1001 · ₹390 Paid · Ready around <time>** (created time + 15 min). Tap **Track Order** — the tracker shows PLACED.
+9. Tap **Pay · ₹390**. The app leaves for the fake provider's page (the checkout says "Test payment: no money moves."); press **Pay** there.
+10. You land back on the order page, which asks the server to confirm the payment; the order becomes PAID and PLACED. (**Fail** or **Leave it pending** there shows "Payment not completed" with **Try again** and **Cancel**.)
+11. The order page shows **#1001 · ₹390 Paid · Ready around <time>** (the promised wait from the moment the payment landed); the tracker shows PLACED.
 12. On the laptop (private window): http://localhost:5173/login → `staff@campuscafe.local` / `staff123` → the staff dashboard opens.
 13. The order appears under **All** and **New**.
 14. Tap **Start Preparing**.

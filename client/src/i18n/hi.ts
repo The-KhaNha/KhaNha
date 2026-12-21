@@ -2,6 +2,43 @@
 const hi: Record<string, string> = {
   // Order status and the board filters
   Placed: 'प्राप्त',
+  // Accepting orders (P5.5)
+  'To accept': 'स्वीकार करने हैं',
+  'Waiting for the café': 'कैफ़े की पुष्टि का इंतज़ार',
+  Accepted: 'स्वीकार किया',
+  Accept: 'स्वीकार करें',
+  Reject: 'अस्वीकार करें',
+  'Answer within {time}': '{time} में जवाब दें',
+  'Reject this order?': 'यह ऑर्डर अस्वीकार करें?',
+  '{token} for {name} will be refunded in full.': '{token} ({name}) का पूरा पैसा लौटाया जाएगा।',
+  'Reject and refund': 'अस्वीकार करें और पैसे लौटाएँ',
+  'Why?': 'क्यों?',
+  'Out of stock': 'स्टॉक में नहीं है',
+  'Refund started · {amount}': 'रिफ़ंड शुरू हुआ · {amount}',
+  'Refund on its way · {amount}': 'रिफ़ंड रास्ते में है · {amount}',
+  'Refunded · {amount}': 'रिफ़ंड हो गया · {amount}',
+  'Refund being checked · {amount}': 'रिफ़ंड की जाँच हो रही है · {amount}',
+  'Too busy right now': 'अभी बहुत व्यस्त हैं',
+  'Closing soon': 'जल्द बंद हो रहा है',
+  'Also mark these items sold out': 'इन आइटम को भी खत्म चिह्नित करें',
+  "Note for the café's records (optional)": 'कैफ़े के रिकॉर्ड के लिए नोट (वैकल्पिक)',
+  "Order {token} rejected, but the items weren't marked sold out.":
+    'ऑर्डर {token} अस्वीकार हो गया, पर आइटम खत्म चिह्नित नहीं हो सके।',
+  Dismiss: 'हटाएँ',
+  'At most {max} characters.': 'अधिकतम {max} अक्षर।',
+  'Never ask: every paid order starts at once': 'कभी न पूछें: हर भुगतान किया ऑर्डर तुरंत शुरू होता है',
+  'Ask only when an order has a stock-counted item': 'तभी पूछें जब ऑर्डर में स्टॉक गिना जाने वाला आइटम हो',
+  'Ask for every order': 'हर ऑर्डर के लिए पूछें',
+  'Time to answer (seconds)': 'जवाब देने का समय (सेकंड)',
+  'After this the order is rejected and refunded': 'इसके बाद ऑर्डर अस्वीकार होकर पैसे लौटा दिए जाते हैं',
+  'Late after the promise by (minutes)': 'वादे से इतनी देर बाद ऑर्डर लेट माना जाए (मिनट)',
+  'How far past the promised time an order counts as late':
+    'वादे के समय से कितना आगे जाने पर ऑर्डर लेट गिना जाए',
+  'Accepting orders': 'ऑर्डर स्वीकार करना',
+  'Whether the café confirms a paid order before it starts. A refund is automatic if it does not.':
+    'क्या कैफ़े भुगतान किए ऑर्डर को शुरू करने से पहले पुष्टि करता है। न करे तो पैसे अपने आप लौट जाते हैं।',
+  'When to ask': 'कब पूछें',
+
   Preparing: 'बन रहा है',
   Ready: 'तैयार',
   Collected: 'ले लिया गया',
@@ -216,6 +253,7 @@ const hi: Record<string, string> = {
   // Store settings and wait time
   'Loading settings': 'सेटिंग लोड हो रही हैं',
   "Settings didn't load": 'सेटिंग लोड नहीं हुईं',
+  "Acceptance settings didn't load": 'ऑर्डर स्वीकार करने की सेटिंग लोड नहीं हुईं',
   'Enter a whole number.': 'पूरी संख्या लिखें।',
   'Must be between {min} and {max}.': '{min} और {max} के बीच होना चाहिए।',
   'Must be at least what one order takes.': 'कम से कम उतना होना चाहिए जितना एक ऑर्डर में लगता है।',

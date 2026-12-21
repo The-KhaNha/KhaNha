@@ -488,6 +488,20 @@ describe('runQueue', () => {
     await supabaseAdmin.from('job_failures').delete().eq('queue_name', Q).throwOnError();
   });
 
+  it("retries a database call that never got an answer (undici's raw `fetch failed`)", async () => {
+    const { log, at } = capture();
+    send(event(11));
+    const runner = start(
+      handler(async (m) => {
+        if (m.attempt === 1) throw new TypeError('fetch failed');
+      }),
+      { log },
+    );
+    await waitFor(async () => at('Job failed, retrying').length === 1 && (await depth()) === 0);
+    await runner.stop();
+    expect(await failures()).toEqual([]);
+  });
+
   it.each([
     { concurrency: 2, expectedMax: 2 },
     { concurrency: 1, expectedMax: 1 },

@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Logger } from 'pino';
 import { IntegrationError, InvariantError, RetryableError } from '../utils/errors';
-import { supabaseAdmin } from '../utils/supabase';
+import { asDatabaseUnavailable, supabaseAdmin } from '../utils/supabase';
 
 /** What emit_event sends to a queue (docs/JOBS.md "The outbox"). */
 export interface DomainEvent<T> {
@@ -217,7 +217,10 @@ async function handleOne<T>(
 }
 
 function isRetryable(err: unknown): boolean {
-  return err instanceof RetryableError || (err instanceof IntegrationError && err.retryable);
+  // A handler's database call that never got an answer (`.throwOnError()` rethrows undici's `fetch failed`) is a blip,
+  // not a verdict: a refund the provider already paid would otherwise stay PROCESSING for good (code review, 20 Dec).
+  const known = asDatabaseUnavailable(err) ?? err;
+  return known instanceof RetryableError || (known instanceof IntegrationError && known.retryable);
 }
 
 function isDomainEvent(message: unknown): boolean {

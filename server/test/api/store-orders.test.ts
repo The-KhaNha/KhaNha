@@ -19,6 +19,7 @@ import {
   MOVE_TARGETS,
   moveOrder,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const store = { x: '', y: '', draft: '' };
@@ -330,9 +331,9 @@ describe('the prep order (P7-B.8)', () => {
   });
 });
 
-describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/start|ready|cancel|collect", () => {
-  // Every status, the payment states (P5) included: the staff route neither enters nor leaves them until the PRs that
-  // write them give it those moves, with their refunds.
+describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/accept|reject|start|ready|cancel|collect", () => {
+  // Every status, the payment states (P5) included: accept and reject (P5 PR 14) are the staff's only way out of
+  // AWAITING_ACCEPTANCE; a late collection (EXPIRED) waits for PR 18.
   const ALL = ORDER_STATUSES;
   const NEXT: Record<OrderStatus, OrderStatus[]> = {
     PLACED: ['PREPARING', 'CANCELLED'],
@@ -341,7 +342,7 @@ describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/start|
     COLLECTED: [],
     CANCELLED: [],
     PENDING_PAYMENT: [],
-    AWAITING_ACCEPTANCE: [],
+    AWAITING_ACCEPTANCE: ['PLACED', 'REJECTED'],
     REJECTED: [],
     EXPIRED: [],
     ABANDONED: [],
@@ -350,7 +351,7 @@ describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/start|
   // (PLACED → PLACED is not a transition).
   const ok = (from: OrderStatus, to: OrderStatus) =>
     NEXT[from].includes(to) || (from === to && ALL.some((s) => NEXT[s].includes(to)));
-  // Only the statuses a command moves to: nothing asks for PLACED or a payment state any more (P6 PR 5).
+  // Only the statuses a command moves to (accept's PLACED and reject's REJECTED among them).
   const pairs = ALL.flatMap((from) =>
     MOVE_TARGETS.map((to): [OrderStatus, OrderStatus] => [from, to]),
   );
@@ -455,8 +456,7 @@ describe('POST /api/orders with a storeId', () => {
     item = data;
   });
   const place = (storeId: unknown) =>
-    api()
-      .post('/api/orders')
+    paidOrderRequest()
       .set(auth(customer))
       .send({
         customerPhone: '9876543210',
@@ -490,8 +490,7 @@ describe('POST /api/orders with a storeId', () => {
   it('the same idempotencyKey at another store is 409 IDEMPOTENCY_KEY_REUSED, never a replay', async () => {
     const idempotencyKey = randomUUID();
     const send = (storeId: string) =>
-      api()
-        .post('/api/orders')
+      paidOrderRequest()
         .set(auth(customer))
         .send({
           customerPhone: '9876543210',
@@ -519,8 +518,7 @@ describe('POST /api/orders with a storeId', () => {
     }));
     const idempotencyKey = randomUUID();
     const reuse = (storeId: string) =>
-      api()
-        .post('/api/orders')
+      paidOrderRequest()
         .set(auth(customer))
         .send({
           customerPhone: '9876543210',
@@ -530,10 +528,7 @@ describe('POST /api/orders with a storeId', () => {
         });
     expect((await reuse(await oldestStoreId())).status).toBe(201);
     const answer = async (storeId: string) => {
-      const many = await api()
-        .post('/api/orders')
-        .set(auth(customer))
-        .send({ customerPhone: '9876543210', storeId, items: lines });
+      const many = await paidOrderRequest().set(auth(customer)).send({ storeId, items: lines });
       const key = await reuse(storeId);
       for (const res of [many, key]) {
         expectError(res, 404, 'NOT_FOUND');

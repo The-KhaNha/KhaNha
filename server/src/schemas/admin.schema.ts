@@ -35,6 +35,7 @@ export const updateSettingsSchema = z
     maxCancellationFeePercent: integer('Maximum cancellation fee', 0, 100).optional(),
     standardCancelMinutes: integer('Free cancellation', 1, 60).optional(),
     holdTtlSeconds: integer('Checkout hold', 120, 1800).optional(),
+    defaultCommissionBps: integer('Default commission', 0, 5000).optional(),
     complaintWindowHours: integer('Complaint window', 1, 168).optional(),
     complaintReviewLimit: integer('Complaint review limit', 0, 20).optional(),
     orderWindowHorizonWeeks: integer('Pre-order weeks ahead', 1, 12).optional(),

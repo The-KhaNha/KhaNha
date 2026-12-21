@@ -154,10 +154,6 @@
   --animate-sheet-down: sheet-down 220ms var(--ease-in-quick) both;
   --animate-scale-in: scale-in 220ms var(--ease-out-soft) both;
   --animate-check-pop: check-pop 520ms var(--ease-out-soft) both;
-  --animate-draw: draw 420ms 260ms ease-out both;
-  /* backwards, not both: when it ends the ring drops back behind the check circle instead of staying scaled up, where
-     (invisible) it would still widen the page at large text. */
-  --animate-ring: ring 900ms ease-out 2 backwards;
   --animate-shimmer: shimmer 1.4s linear infinite;
   --animate-count-in: count-in 160ms var(--ease-out-soft) both;
   --animate-stepper-in: stepper-in 220ms var(--ease-out-soft) both;
@@ -254,14 +250,6 @@
       transform: scale(1);
     }
   }
-  @keyframes draw {
-    from {
-      stroke-dashoffset: 48;
-    }
-    to {
-      stroke-dashoffset: 0;
-    }
-  }
   @keyframes pulse-soft {
     0%,
     100% {
@@ -270,16 +258,6 @@
     }
     50% {
       transform: scale(1);
-      opacity: 0;
-    }
-  }
-  @keyframes ring {
-    0% {
-      transform: scale(1);
-      opacity: 0.55;
-    }
-    100% {
-      transform: scale(1.7);
       opacity: 0;
     }
   }

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Check, CircleAlert, ShoppingBag } from 'lucide-react';
+import { CircleAlert, ShoppingBag, Wallet } from 'lucide-react';
 import { Button, ButtonLink } from '../components/Button';
 import { Card } from '../components/Card';
 import { EmptyState } from '../components/EmptyState';
@@ -35,12 +34,15 @@ import {
   useCartStore,
   type CartLine,
 } from '../features/cart/cartStore';
-import { attemptCart, useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
+import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
+import { attemptCart, useCheckoutKeyStore } from '../features/checkout/checkoutKeyStore';
+import { useConfig } from '../features/config/useConfig';
 import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
 import { useMenu } from '../features/menu/useMenu';
 import { ApiError } from '../services/api';
-import { createOrder } from '../services/orders';
+import { createCheckout } from '../services/checkout';
 import { cn } from '../lib/cn';
+import { leavePage } from '../lib/leavePage';
 import { formatPrepRange, formatPrice } from '../lib/format';
 import { scrollBehavior } from '../lib/useReducedMotion';
 import { optionsLabel } from '../features/menu/modifierRules';
@@ -53,33 +55,33 @@ function focusField(name: string) {
 }
 
 /**
- * Refusals the server gives only after its replay check (server order.service.ts createOrder, place_order under the
- * key's lock): the key placed no order, so the next Pay is a new attempt. Any other refusal (rate limit, outdated client,
- * sign-in, a malformed body) can come before that check, while an earlier Pay under the key may have placed the order:
- * the key stays, so a retry can only return that order (code review, 2026-12-09: dropping it on a 429 let the next Pay
- * place a second order). ITEM_UNAVAILABLE is not one: the checks before the lock give it too (order.service priceLines),
- * racing an earlier Pay that may have placed the order (code review, 2026-12-14).
+ * Refusals the server gives only after its replay check (server checkout.service.ts createCheckout, create_checkout
+ * under the key's lock): the key started no checkout that can still be paid, so the next Pay is a new attempt.
+ * CHECKOUT_EXPIRED is the key's own checkout, let go or run out: paying it is over. Any other refusal (rate limit,
+ * outdated client, sign-in, a malformed body) can come before that check, while an earlier Pay under the key may have
+ * started the checkout: the key stays, so a retry can only return it (code review, 2026-12-09: dropping it on a 429
+ * let the next Pay start a second one). ITEM_UNAVAILABLE is not one: the checks before the lock give it too
+ * (order.service priceLines), racing an earlier Pay (code review, 2026-12-14).
  */
-const KEY_SETTLED = new Set(['IDEMPOTENCY_KEY_REUSED', 'INSUFFICIENT_STOCK']);
-
-/** What was just ordered: shown in the moment between placing the order and the success screen, the cart already empty. */
-interface Receipt {
-  lines: CartLine[];
-  total: number;
-}
+const KEY_SETTLED = new Set([
+  'IDEMPOTENCY_KEY_REUSED',
+  'INSUFFICIENT_STOCK',
+  'POLICY_CHANGED',
+  'CHECKOUT_EXPIRED',
+]);
 
 export function CheckoutPage() {
   const lines = useCartStore(selectLines);
   const limits = useCartStore(selectLimits);
   const total = useCartStore(selectTotal);
   const menuHref = useCartStore(selectMenuHref);
-  const clear = useCartStore((s) => s.clear);
   const fix = useCartStore((s) => s.fix);
   const setAvailability = useCartStore((s) => s.setAvailability);
   const syncPrices = useCartStore((s) => s.syncPrices);
   const storeId = useCartStore((s) => s.storeId);
   const storeName = useCartStore(selectStoreName);
   const user = useAuthStore(selectUser);
+  const provider = useConfig().payment?.provider ?? null;
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const navigate = useNavigate();
   // Refreshes each line's stock limit from the live menu on arrival. Prices are left alone, except on the load a
@@ -129,14 +131,28 @@ export function CheckoutPage() {
   // The form lives in the session draft, so a refresh or Back mid-checkout keeps what was typed; the profile only
   // fills a field that was never touched.
   const draft = useCheckoutDraftStore();
+  const attempt = useCheckoutKeyStore();
   const name = draft.name ?? user?.name ?? '';
   const phone = draft.phone ?? user?.phone ?? '';
   const note = draft.note ?? '';
   const [errors, setErrors] = useState<{ name?: string; phone?: string; note?: string }>({});
   const [submitting, setSubmitting] = useState(false);
-  const [paid, setPaid] = useState(false);
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // On the way to the payment page: the browser is leaving, so nothing on this page may be pressed again.
+  const [leaving, setLeaving] = useState(false);
+  // The policy version a POLICY_CHANGED answer named, until a fresh quote shows it (P5.8): Pay sends what is shown.
+  const [changedPolicy, setChangedPolicy] = useState<{ version: number; summary: string } | null>(
+    null,
+  );
   const [error, setError] = useState<ApiError | null>(null);
+  // Back from the payment page can restore this page from the back/forward cache as it was left, mid-"Opening
+  // payment…": Pay must work again (the same key answers with the same checkout).
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeaving(false);
+    };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
 
   // A failed Pay puts its reason where the customer is looking: the error is scrolled into view and focused (a line
   // error sits at the top of the form, far above the button that was pressed). Again whenever a price reload fails or
@@ -149,8 +165,7 @@ export function CheckoutPage() {
     errorRef.current?.focus({ preventScroll: true });
   }, [error, repriceError]);
 
-  const shownLines = receipt?.lines ?? lines;
-  const shownTotal = receipt?.total ?? total;
+  const policy = changedPolicy ?? quote?.cancellationPolicy ?? null;
 
   // Lines the shop can't fulfil as they stand: flagged by the menu refresh or by the server's refusal.
   // A Pay whose answer never came (its key is still kept) may have placed the order and taken the stock the refreshed
@@ -158,26 +173,27 @@ export function CheckoutPage() {
   // it placed, or refuses, which drops the key and flags the line as usual.
   // Only for the cart that Pay sent: an item added since is flagged as usual. A line whose options changed is refused
   // under any key, so it is never excused.
-  const unanswered = draft.idempotencyKey !== null && draft.keyCart === attemptCart(lines);
+  const unanswered = attempt.idempotencyKey !== null && attempt.keyCart === attemptCart(lines);
   const problemOf = (line: CartLine) => {
-    if (paid) return null;
+    if (leaving) return null;
     const problem = lineProblem(line, limits, lines);
     return problem && unanswered && !line.optionsStale ? null : problem;
   };
   const flagged = lines.filter((line) => problemOf(line) !== null);
   const blocked = flagged.length > 0;
   // A paused store takes no orders: say why before Pay, not after. Opening hours are left to the server's answer.
-  const paused = !paid && menu?.store.openState === 'PAUSED' ? menu.store : null;
+  const paused = !leaving && menu?.store.openState === 'PAUSED' ? menu.store : null;
   // An API without the quote route (a new page before its server, mid-deploy) answers 404: Pay goes ahead without it,
   // and a store that is really gone gets the same answer from Pay.
   const quoteMissing = quoteError?.code === 'NOT_FOUND';
-  const payDisabled = paid || blocked || repricing || paused !== null || (!quote && !quoteMissing);
+  const payDisabled =
+    leaving || blocked || repricing || paused !== null || (!quote && !quoteMissing);
   // A cart problem the flagged lines or the reprice already show is not shown twice.
   const quoteFailure = quoteError && !blocked && !repricing ? quoteError : null;
   // An error about one specific line; anything else gets the plain retry block.
   const itemError = error && isItemErrorCode(error.code) ? error : null;
 
-  if (lines.length === 0 && !paid) {
+  if (lines.length === 0) {
     return (
       <EmptyState
         icon={ShoppingBag}
@@ -211,8 +227,8 @@ export function CheckoutPage() {
     const epoch = currentSessionEpoch();
     try {
       const trimmedNote = note.trim();
-      // The same key on every retry of this attempt: a lost response can never turn into a second order.
-      const order = await createOrder({
+      // The same key on every retry of this attempt, from any tab: a lost answer never becomes a second checkout.
+      const { order, payment } = await createCheckout({
         // The price on screen goes with each line (orderItems): a price moved since it was added is refused
         // (PRICE_CHANGED) instead of charged, and the cart reprices below.
         items: orderItems(lines),
@@ -220,31 +236,37 @@ export function CheckoutPage() {
         customerName: name.trim(),
         customerPhone: phone.trim(),
         ...(trimmedNote ? { note: trimmedNote } : {}),
-        idempotencyKey: draft.ensureKey(attemptCart(lines)),
+        idempotencyKey: attempt.ensureKey(attemptCart(lines)),
+        // The policy shown beside Pay; the default (version 0) only when the quote route is missing (mid-deploy).
+        policyVersion: policy?.version ?? 0,
       });
-      // Commit the "Order placed" state and the receipt (no empty-cart flash while the success screen's chunk loads),
-      // then move to the order BEFORE emptying the cart: the router rewrites the address at once, so a reload from
-      // here on lands on the order, never on an empty cart with no word of it (the 2026-12-04 audit, F1).
-      flushSync(() => {
-        setSubmitting(false);
-        setPaid(true);
-        setReceipt({ lines, total });
-      });
-      navigate(`/orders/${order.id}/success`, { replace: true, state: { order } });
-      clear();
-      draft.reset();
-      // The order saves this number to a profile that had none, best effort: read the profile back (never assume the
+      // The cart stays until the order page sees the order paid: a payment that fails or is abandoned comes back to it.
+      attempt.setOrder(order.id);
+      // The checkout saves this number to a profile that had none, best effort: read the profile back (never assume the
       // save worked) so the next checkout is filled in only with what the server kept.
       if (!user?.phone) void refreshProfile(epoch);
+      if (payment) {
+        setLeaving(true);
+        leavePage(payment.session.url);
+        return;
+      }
+      // A replay of a checkout already paid: the order is placed, nothing left to pay.
+      navigate(`/orders/${order.id}`, { replace: true });
     } catch (err) {
       const apiError =
         err instanceof ApiError ? err : new ApiError(0, 'UNKNOWN', 'Something went wrong.');
       // IDEMPOTENCY_KEY_REUSED: the key already placed an order for a different cart, which stands; the next Pay is a
       // new attempt. A stock refusal: the key placed nothing. Anything else keeps it (KEY_SETTLED).
-      if (KEY_SETTLED.has(apiError.code)) draft.dropKey();
-      // Switched off: the key stays (an earlier Pay may have placed the order), but the line is flagged again and Pay
-      // waits until the cart changes or the item is back. The next Pay still sends this key.
-      else if (apiError.code === 'ITEM_UNAVAILABLE') draft.releaseCart();
+      if (KEY_SETTLED.has(apiError.code)) attempt.dropKey();
+      // Switched off: the key stays (an earlier Pay may have started the checkout), but the line is flagged again and
+      // Pay waits until the cart changes or the item is back. The next Pay still sends this key.
+      else if (apiError.code === 'ITEM_UNAVAILABLE') attempt.releaseCart();
+      // The café changed its policy: the new one is shown beside Pay, and the next Pay agrees to it.
+      const changed = apiError.code === 'POLICY_CHANGED' ? apiError.details : undefined;
+      if (changed?.version !== undefined && changed.summary !== undefined) {
+        setChangedPolicy({ version: changed.version, summary: changed.summary });
+        retryQuote();
+      }
       applyCartRefusal(apiError);
       // A rejected field (a phone the server will not take) is shown on that field, not in a banner above Pay.
       const apiField = apiError.details?.field;
@@ -304,7 +326,7 @@ export function CheckoutPage() {
           Your order{storeName ? ` from ${storeName}` : ''}
         </h2>
         <ul className="mt-3 space-y-2.5 text-body font-medium">
-          {shownLines.map((line) => {
+          {lines.map((line) => {
             const problem = problemOf(line);
             return (
               <li
@@ -430,7 +452,7 @@ export function CheckoutPage() {
           <div>
             <p className="eyebrow text-muted">Total to pay</p>
             <Price
-              value={shownTotal}
+              value={total}
               className="mt-1.5 block text-display font-extrabold leading-none"
             />
           </div>
@@ -438,7 +460,12 @@ export function CheckoutPage() {
             No taxes or fees. Exactly what you saw.
           </p>
         </div>
-        {!paid && (
+        {policy && (
+          <p className="mt-3 text-caption text-muted">
+            <span className="font-semibold text-ink">Cancellation:</span> {policy.summary}
+          </p>
+        )}
+        {!leaving && (
           <div className="mt-4" aria-live="polite">
             {repriceError && !error ? (
               // A quote's PRICE_CHANGED has no Pay error card to carry this retry, and Pay is off until the prices load.
@@ -473,24 +500,17 @@ export function CheckoutPage() {
           size="lg"
           fullWidth
           className="mt-5"
-          variant={paid ? 'success' : 'primary'}
-          loading={submitting || (repricing && !menuError)}
+          loading={submitting || leaving || (repricing && !menuError)}
           disabled={payDisabled}
-          iconLeft={
-            paid ? (
-              <Check className="h-5 w-5 animate-check-pop" strokeWidth={3} aria-hidden />
-            ) : (
-              <ShoppingBag className="h-5 w-5" aria-hidden />
-            )
-          }
+          iconLeft={<Wallet className="h-5 w-5" aria-hidden />}
         >
-          {paid
-            ? 'Order placed'
+          {leaving
+            ? 'Opening payment…'
             : submitting
-              ? 'Placing order…'
+              ? 'Starting payment…'
               : repricing
                 ? 'Updating price…'
-                : `Place order · ${formatPrice(shownTotal)}`}
+                : `Pay · ${formatPrice(total)}`}
         </Button>
         {blocked ? (
           <p
@@ -505,8 +525,10 @@ export function CheckoutPage() {
           </p>
         ) : (
           <p className="mt-3 text-center text-xs text-muted">
-            {/* createOrder takes no money: the customer pays at the counter (docs/PAYMENTS.md). */}
-            You pay at the counter when you collect.
+            {/* The fake provider (local, CI, staging) takes no money: say so, never let it pass for a real payment. */}
+            {provider === 'fake'
+              ? 'Test payment: no money moves.'
+              : "You'll pay on the next screen. Your items are held while you pay."}
           </p>
         )}
       </Card>

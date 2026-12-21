@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../services/api';
 import { quoteCheckout } from '../../services/orders';
-import type { CheckoutQuote, CreateOrderInput } from '../../types/api';
+import type { CheckoutQuote, CheckoutInput } from '../../types/api';
 
 /** Short enough to feel live, long enough that tapping + several times asks once. */
 const QUOTE_DEBOUNCE_MS = 300;
 
-type Items = CreateOrderInput['items'];
+type Items = CheckoutInput['items'];
 
 interface CheckoutQuoteState {
   quote: CheckoutQuote | null;

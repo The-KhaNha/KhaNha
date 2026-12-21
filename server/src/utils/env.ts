@@ -68,6 +68,11 @@ const envSchema = z
     /** Complaints written per signed-in account per window (P7-B.7): each one is a person's work to read. */
     RATE_LIMIT_COMPLAINT_MAX: z.coerce.number().int().min(0).default(5),
     /**
+     * Payment webhooks per address per window (P5.4). A provider's burst stays far below it; one address flooding the
+     * route is refused. The work per request is bounded anyway (256 KB, the signature checked before anything is kept).
+     */
+    RATE_LIMIT_WEBHOOK_MAX: z.coerce.number().int().min(0).default(600),
+    /**
      * Derives each order's 6-digit pickup code (P6.2, utils/pickupCode.ts). Unset outside local: pickup codes are off
      * (no code is shown, and staff hand over by name and token). Rotating it changes every code on screen.
      */

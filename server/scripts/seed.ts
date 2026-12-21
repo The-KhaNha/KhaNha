@@ -233,6 +233,7 @@ async function seedDemo(): Promise<void> {
       complaint_window_hours: 24,
       complaint_review_limit: 2,
       hold_ttl_seconds: 600,
+      default_commission_bps: 0,
       grievance_officer_name: '',
       grievance_officer_designation: '',
       grievance_officer_email: '',

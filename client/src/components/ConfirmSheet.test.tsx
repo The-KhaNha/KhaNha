@@ -98,3 +98,22 @@ describe('ConfirmSheet', () => {
     expect(document.body.style.overflow).toBe('');
   });
 });
+
+describe('ConfirmSheet children', () => {
+  it('draws them between the text and the buttons, and can hold Confirm off', () => {
+    render(
+      <ConfirmSheet
+        title="Pick"
+        text="Why?"
+        confirmLabel="Go"
+        confirmDisabled
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      >
+        <p>a picker</p>
+      </ConfirmSheet>,
+    );
+    expect(screen.getByText('a picker')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go' })).toBeDisabled();
+  });
+});

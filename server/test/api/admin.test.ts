@@ -10,6 +10,7 @@ import {
   testAuthMatrix,
   type TestUser,
   expectError,
+  deleteOrders,
 } from '../setup/helpers';
 import { api } from '../setup/api';
 
@@ -31,7 +32,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (insertedOrderIds.length > 0) {
-    await supabaseAdmin.from('orders').delete().in('id', insertedOrderIds).throwOnError();
+    await deleteOrders('id', insertedOrderIds);
   }
   await Promise.all([deleteTestUser(admin), deleteTestUser(staff), deleteTestUser(customer)]);
   resetDemoData();
@@ -80,6 +81,7 @@ describe('admin settings: read and validate', () => {
         maxCancellationFeePercent: 0,
         standardCancelMinutes: 1,
         holdTtlSeconds: 600,
+        defaultCommissionBps: 0,
         complaintWindowHours: 24,
         complaintReviewLimit: 2,
         orderWindowHorizonWeeks: 4,
@@ -119,6 +121,8 @@ describe('admin settings: read and validate', () => {
     [{ standardCancelMinutes: 1.5 }, 'Free cancellation must be a whole number'],
     [{ holdTtlSeconds: 119 }, 'Checkout hold must be at least 120'],
     [{ holdTtlSeconds: 1801 }, 'Checkout hold must be at most 1800'],
+    [{ defaultCommissionBps: -1 }, 'Default commission must be at least 0'],
+    [{ defaultCommissionBps: 5001 }, 'Default commission must be at most 5000'],
     [{ complaintWindowHours: 0 }, 'Complaint window must be at least 1'],
     [{ complaintWindowHours: 169 }, 'Complaint window must be at most 168'],
     [{ complaintReviewLimit: -1 }, 'Complaint review limit must be at least 0'],

@@ -1,10 +1,17 @@
 import type { AuthError } from '@supabase/supabase-js';
 import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
 import type { RequestContext } from '../types/auth';
-import { AppError, notFound, validationError } from '../utils/errors';
+import {
+  accountInUse,
+  AppError,
+  IntegrationError,
+  notFound,
+  validationError,
+  type AccountInUseReason,
+} from '../utils/errors';
 import { logger } from '../utils/logger';
 import type { ProfileWithStanding } from '../utils/serializers';
-import { supabaseAdmin } from '../utils/supabase';
+import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { audited } from './team.service';
 
 /**
@@ -59,6 +66,46 @@ export async function updateMe(
     ctx,
   ).throwOnError();
   return getProfile(id);
+}
+
+/**
+ * DELETE /api/me (ROADMAP P9.4): delete_own_account removes what identifies the person and refuses while the account
+ * is still needed; from its commit requireAuth refuses the account everywhere. Then the auth user is soft-deleted
+ * (GoTrue obfuscates its email, ends its sessions and frees the address). When Supabase Auth fails here, the deletion
+ * stands: `q_accounts` carries out the same soft delete from the account.deleted event, retrying until it lands.
+ * Returns whether the auth user was deleted now.
+ */
+export async function deleteAccount(id: string, ctx: RequestContext): Promise<boolean> {
+  try {
+    await supabaseAdmin
+      .rpc('delete_own_account', { p_user_id: id, p_actor: ctx.actor, p_request_id: ctx.requestId })
+      .throwOnError();
+  } catch (err) {
+    const refused = raisedByDatabase(err, 'ACCOUNT_IN_USE');
+    if (refused) throw accountInUse(refused.reason as AccountInUseReason);
+    if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Account not found.');
+    throw err;
+  }
+  try {
+    await softDeleteAuthUser(id);
+    return true;
+  } catch (err) {
+    if (err instanceof IntegrationError) return false;
+    throw err;
+  }
+}
+
+/**
+ * Soft-deletes the auth user of a deleted profile; one already gone is done, so a repeat (the API's attempt, then the
+ * worker's) changes nothing. A Supabase Auth failure is a retryable IntegrationError.
+ */
+export async function softDeleteAuthUser(id: string): Promise<void> {
+  const { data, error: readError } = await supabaseAdmin.auth.admin.getUserById(id);
+  if (readError?.status === 404 || data.user?.deleted_at) return;
+  if (readError)
+    throw new IntegrationError('supabase-auth', 'getUserById', true, { cause: readError });
+  const { error } = await supabaseAdmin.auth.admin.deleteUser(id, true);
+  if (error) throw new IntegrationError('supabase-auth', 'deleteUser', true, { cause: error });
 }
 
 /** Under the browser's request timeout (15 s by default): an order that stands must not wait on an optional save. */

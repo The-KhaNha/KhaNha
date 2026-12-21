@@ -1,6 +1,7 @@
 import { orderLineOptions } from '../menu/modifierRules';
 import { memo, useState, type AnimationEvent } from 'react';
 import { CircleAlert, CookingPot, MessageSquareText, UserRound } from 'lucide-react';
+import type { RejectChoice } from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -13,6 +14,8 @@ import { formatAgo } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { isLate, isTerminal, paysAtCounter, statusMeta } from './orderStatus';
 import { orderNumberRef, pickupHeadline } from './pickupRules';
+import { StaffAcceptCountdown } from './StaffAcceptCountdown';
+import { StaffRejectSheet } from './StaffRejectSheet';
 
 interface StaffOrderCardProps {
   order: Order;
@@ -20,6 +23,10 @@ interface StaffOrderCardProps {
   /** The last action's failure as the server wrote it; shown through `t()`. */
   error?: string;
   onChangeStatus: (order: Order, status: OrderStatus) => void;
+  /** Turns an order that waits for the store down, with the reason picked in the sheet; Accept is `onChangeStatus(order, 'PLACED')`. */
+  onReject?: (order: Order, choice: RejectChoice) => void;
+  /** Whether the caller may mark items sold out (stock.update); the reject sheet offers it only then. */
+  canEditStock?: boolean;
   /** Set where the pickup code is checked (flag `pickup_qr`): a READY order's hand-over opens the check instead. */
   onVerify?: (order: Order) => void;
   /** True when this order arrived after the first fetch: plays the arrival flash once. */
@@ -44,6 +51,8 @@ function OrderCard({
   pending,
   error,
   onChangeStatus,
+  onReject,
+  canEditStock = false,
   onVerify,
   fresh = false,
   leaving = false,
@@ -55,6 +64,8 @@ function OrderCard({
   const meta = statusMeta(order.status);
   const finished = isTerminal(order.status);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const awaiting = order.status === 'AWAITING_ACCEPTANCE';
   // Capture "fresh" at mount so later re-renders (polls, the clock) don't restart the flash.
   const [entering, setEntering] = useState(fresh);
   const nextStatus = meta.next;
@@ -184,6 +195,8 @@ function OrderCard({
           </div>
         )}
 
+        {awaiting && <StaffAcceptCountdown deadline={order.acceptanceDeadline} />}
+
         <div className="mt-auto">
           <div className="mt-3 flex items-baseline justify-between border-t border-line/70 pt-3">
             <span className="text-sm font-semibold text-muted">
@@ -200,6 +213,39 @@ function OrderCard({
               <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span className="min-w-0 wrap-anywhere">{t(error)}</span>
             </p>
+          )}
+
+          {awaiting && onReject && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                fullWidth
+                className="flex-1 basis-32"
+                loading={pending}
+                disabled={offline}
+                onClick={() => onChangeStatus(order, 'PLACED')}
+              >
+                {t('Accept')}
+              </Button>
+              <Button
+                variant="ghost-danger"
+                disabled={pending || offline}
+                onClick={() => setRejecting(true)}
+              >
+                {t('Reject')}
+              </Button>
+            </div>
+          )}
+          {rejecting && onReject && (
+            <StaffRejectSheet
+              order={order}
+              busy={pending}
+              canEditStock={canEditStock}
+              onCancel={() => setRejecting(false)}
+              onConfirm={(choice) => {
+                onReject(order, choice);
+                setRejecting(false);
+              }}
+            />
           )}
 
           {nextStatus && meta.actionLabel && (
@@ -272,6 +318,7 @@ export const StaffOrderCard = memo(
     a.order.status === b.order.status &&
     a.order.updatedAt === b.order.updatedAt &&
     a.order.estimatedReadyAt === b.order.estimatedReadyAt &&
+    a.order.acceptanceDeadline === b.order.acceptanceDeadline &&
     a.order.prep?.batch?.kind === b.order.prep?.batch?.kind &&
     a.order.prep?.batch?.label === b.order.prep?.batch?.label &&
     a.order.prep?.batch?.quantity === b.order.prep?.batch?.quantity &&
@@ -283,6 +330,8 @@ export const StaffOrderCard = memo(
     a.now === b.now &&
     a.onOpen === b.onOpen &&
     a.onChangeStatus === b.onChangeStatus &&
+    a.onReject === b.onReject &&
+    a.canEditStock === b.canEditStock &&
     a.onVerify === b.onVerify,
 );
 

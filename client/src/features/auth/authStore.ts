@@ -12,6 +12,7 @@ import type { RegisterInput } from '../../services/auth';
 import { clearActivity, isIdleExpired, markActive, readLastActive } from './sessionActivity';
 import { clearSessionDraft } from '../../lib/sessionDraft';
 import { useCheckoutDraftStore } from '../checkout/checkoutDraftStore';
+import { useCheckoutKeyStore } from '../checkout/checkoutKeyStore';
 import { clearSavedFeatures } from '../stores/savedFeatures';
 
 /** The sign-up form's draft (pages/Register.tsx): typed before any account exists. */
@@ -288,6 +289,9 @@ useAuthStore.subscribe((state, previous) => {
   // phone must not keep showing the previous person's order pushes (P6.3).
   if (previous.user) void forgetDevicePush();
   useCheckoutDraftStore.getState().reset();
+  // The attempt key and its order belong to the previous person's checkout: gone from storage, not only emptied.
+  useCheckoutKeyStore.getState().reset();
+  useCheckoutKeyStore.persist.clearStorage();
   clearSessionDraft(REGISTER_DRAFT_KEY);
   // The café features were evaluated for the previous person (their role at each store).
   clearSavedFeatures();

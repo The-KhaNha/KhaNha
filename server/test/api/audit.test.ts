@@ -14,6 +14,7 @@ import {
 } from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
+import { paidOrderRequest } from '../setup/payments';
 
 let admin: TestUser;
 let staff: TestUser;
@@ -118,12 +119,10 @@ describe('orders', () => {
     // Other files' availability edits leave rows for the muffin (append-only), so only rows added here count.
     const muffinRowsBefore = (await auditForEntity('menu_item', tracked)).length;
     const placedBy = randomUUID();
-    const placed = await api()
-      .post('/api/orders')
+    const placed = await paidOrderRequest()
       .set(auth(customer))
       .set('x-request-id', placedBy)
-      .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId: tracked, quantity: 1 }] })
-      .expect(201);
+      .send({ storeId, items: [{ menuItemId: tracked, quantity: 1 }] });
     const orderId: string = placed.body.order.id;
     // The old route checks out, then places at once (create_checkout, P5 PR 05): one status change, the customer's.
     expect(await auditForRequest(placedBy)).toMatchObject([
