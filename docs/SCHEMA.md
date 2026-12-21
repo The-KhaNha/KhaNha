@@ -93,6 +93,7 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20261220164500_acceptance.sql`                        | P5 PR 14 (P5.5): adds `orders.status_reason` (`^[A-Z_]{1,40}$`) and `status_note` (at most 200 characters), the partial index `orders_acceptance_deadline_idx`, `return_order_stock()` (internal: nobody may execute it), `accept_order()`, `reject_order()` and `expire_acceptance()` (`service_role` only), and the pg_cron job `acceptance-deadlines` (every minute, its own job: not a line in `run_order_deadlines`, see [accept_order, reject_order and expire_acceptance](#accept_order-reject_order-and-expire_acceptance))                                                                                                    |
 | `20261220170000_store_settings_audit_all.sql`          | `stores_settings_audit` re-created to watch every settings column: the six `eta_*` settings (missed since P6.1) and `acceptance_mode`, `acceptance_timeout_seconds`, `sla_buffer_minutes`; `store-settings.test.ts` holds it to every column the settings endpoint returns                                                                                                                                                                                                                                                                                                                                                             |
 | `20261220180000_cancel_order_v2.sql`                   | P5 PR 16–17 (P5.8, P5.7): adds the 8-argument `cancel_order(p_order_id, p_expected_status, p_by, p_refund_percent, p_reason, p_note, p_actor, p_request_id)` (`service_role` only): the customer's and the store's cancel, the refund share, the cancellation fee and the stock (back only before `PREPARING`); the 5-argument one of `20261220100500` stays for the API deployed before this, and a later migration drops it                                                                                                                                                                                                          |
+| `20261221050350_account_deletion.sql`                  | ROADMAP P9.4: adds `profiles.deleted_at`, `delete_own_account()` (`service_role` only), `q_accounts` and the `orders_refuse_deleted_account` trigger: self-service account deletion                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `20261113183803_bundled_photos.sql`                    | adds `bundled_photo_refs()`, `bundled_photo_row_count()` and `move_bundled_photo()` (`service_role` only): the bundled photos' move to the media store (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `20261113174022_media_sweep.sql`                       | subscribes `media.sweep` to `q_media`, adds `media_upload_shown()` and `media_sweep_candidates()` (`service_role` only), the partial index `order_items_media_image_idx` and the nightly `media-sweep` schedule (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `20261114092236_modifier_editing.sql`                  | `save_modifier_group()`, `archive_modifier_group()`, `set_item_modifier_groups()` (`service_role` only): the modifier editor (P3.2, PR 14)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -136,14 +137,19 @@ The two checks keep the API's name and phone bounds ([`profile_name`](#profile_n
 the account was made. `phone` is null only on an account made before sign-up required one (or outside the API); its
 next order fills it ([API.md](API.md#shared-field-rules)).
 
-| Column       | Type        | Null | Default    | Constraints                                                           |
-| ------------ | ----------- | ---- | ---------- | --------------------------------------------------------------------- |
-| `id`         | uuid        | no   |            | primary key; references `auth.users (id)` on delete cascade           |
-| `name`       | text        | no   |            | `profiles_name_length`: 1 to 60 characters                            |
-| `email`      | text        | no   |            | unique; kept in sync by `on_auth_user_email_changed`                  |
-| `phone`      | text        | yes  |            | `profiles_phone_format`: null, or an optional `+` and 10 to 15 digits |
-| `role`       | `user_role` | no   | `CUSTOMER` | `STAFF` is unused since P2 PR 16 (store roles are memberships)        |
-| `created_at` | timestamptz | no   | `now()`    |                                                                       |
+| Column       | Type        | Null | Default    | Constraints                                                                              |
+| ------------ | ----------- | ---- | ---------- | ---------------------------------------------------------------------------------------- |
+| `id`         | uuid        | no   |            | primary key; references `auth.users (id)` on delete cascade                              |
+| `name`       | text        | no   |            | `profiles_name_length`: 1 to 60 characters                                               |
+| `email`      | text        | no   |            | unique; kept in sync by `on_auth_user_email_changed`                                     |
+| `phone`      | text        | yes  |            | `profiles_phone_format`: null, or an optional `+` and 10 to 15 digits                    |
+| `role`       | `user_role` | no   | `CUSTOMER` | `STAFF` is unused since P2 PR 16 (store roles are memberships)                           |
+| `created_at` | timestamptz | no   | `now()`    |                                                                                          |
+| `deleted_at` | timestamptz | yes  |            | set by [`delete_own_account`](#delete_own_account); `requireAuth` refuses such a profile |
+
+A deleted account keeps its row, because `orders.user_id` and `complaints.user_id` reference it with no `on delete`:
+`name` becomes "Deleted customer", `email` a unique placeholder (then GoTrue's obfuscated address, through
+`on_auth_user_email_changed`, when the auth user is soft-deleted) and `phone` null.
 
 ### brands
 
@@ -1190,6 +1196,7 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `give_pickup_token(uuid, uuid)`                                                                                     | plpgsql  | invoker                   | text                               | `confirm_payment`                                                                                                                                      | nobody               |
 | `request_refund(...)`                                                                                               | plpgsql  | definer                   | uuid                               | the transition functions (inside their own transaction), never a route                                                                                 | `service_role`       |
 | `cancel_order(...)`                                                                                                 | plpgsql  | definer                   | boolean                            | `order.service.cancel` (a cancel)                                                                                                                      | `service_role`       |
+| `delete_own_account(...)`                                                                                           | plpgsql  | definer                   | boolean                            | `auth.service.deleteAccount` (`DELETE /api/me`)                                                                                                        | `service_role`       |
 | `accept_order(...)`, `reject_order(...)`, `expire_acceptance(...)`                                                  | plpgsql  | invoker, definer, invoker | boolean, boolean, integer          | `order.service` (accept, reject), pg_cron `acceptance-deadlines`                                                                                       |
 | `return_order_stock(uuid)`                                                                                          | plpgsql  | invoker                   | void                               | `reject_order` (nobody may execute it)                                                                                                                 |
 | `begin_refund_attempt(uuid)`                                                                                        | plpgsql  | definer                   | `refund_state`                     | `payment.service.processRefund` (the `q_payments` job)                                                                                                 | `service_role`       |
@@ -1713,6 +1720,22 @@ type: 'SCHEDULER' })` for each. Returns how many it rejected.
 own, `acceptance-deadlines`, every minute. Consequence: a failure here cannot roll back the minute's expired holds, and
 two batches of item locks (each in id order, one after the other) are never in one transaction, where they could
 deadlock with a cancel or a checkout. `escalate-complaints` set the precedent.
+
+### delete_own_account
+
+`delete_own_account(p_user_id uuid, p_actor jsonb default null, p_request_id text default null) returns boolean`
+(`20261221050350_account_deletion.sql`, `security definer`, `service_role` only; ROADMAP P9.4). Locks the profile
+`for update` (a checkout's order insert waits on its key-share lock), then refuses with P0001 `ACCOUNT_IN_USE`,
+`detail.reason` one of `ADMIN`, `BRAND_OWNER`, `LIVE_ORDER` (`PENDING_PAYMENT` to `READY`), `MONEY_PENDING` (a payment
+`CREATED` or `PENDING`, or a refund not `PROCESSED`) or `OPEN_COMPLAINT` (`OPEN` or `ESCALATED`). Otherwise, in one
+transaction: the caller's orders lose `customer_name` (to "Deleted customer"), `customer_phone` and `note`, and keep
+everything else; their `store_memberships` are deleted (each audited as `membership.changed` under `p_actor`); their
+`push_subscriptions`, `notifications` and `session_activity` are deleted; the profile is anonymised and gets
+`deleted_at`; and `account.deleted` is emitted (`profile`, no store, `{ ordersAnonymised, storesLeft }`). True when it
+deleted now; false for a profile already deleted (nothing changes). P0001 `NOT_FOUND` for no profile. The same
+migration creates `q_accounts` (subscribed to `account.deleted`) and the `orders_refuse_deleted_account` trigger: before
+an order insert it takes `for key share` on the profile, so a checkout already past `requireAuth` waits for the
+deletion and is then refused (P0001 `UNAUTHORIZED`). Complaints, closed ones included, stay with the order records.
 
 ### record_payment_event and purge_payment_events
 

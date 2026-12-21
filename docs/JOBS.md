@@ -50,6 +50,7 @@ the change: a transition that raises (a stock refusal, an invalid move) leaves n
 - `expire_holds`, run by the every-minute sweep, passes `{ type: 'SCHEDULER' }` and no request ID instead, so its `order.abandoned` events carry that actor and a null `requestId`.
 - `order.*`, `complaint.*` and `refund.processed` are subscribed to `q_notifications`, consumed by `notifyHandler` ([Notifications](#notifications)). `refund.processed` writes the customer's push "₹X refunded" (`refundOf` reads the refund's order and amount; the template applies whatever the order's status).
 - `payment.webhook_received` and `refund.requested` are subscribed to `q_payments` ([Payments](#payments)).
+- `account.deleted` is subscribed to `q_accounts` ([Account events](#account-events)).
 - An idempotent replay of `POST /checkout`, a second confirmation of a paid order and a repeated status change ([API.md](API.md#patch-ordersidstatus)) emit
   nothing.
 
@@ -170,6 +171,14 @@ Nothing subscribes to them yet.
 | `brand.owner_invited` | an admin issues (or replaces) a brand's owner invite, from `create_brand_invite`               | `{ brandId }`; never the email |
 | `brand.owner_joined`  | an invited owner accepts, in `accept_brand_invite` (`aggregateId` is the invite, no `storeId`) | `{ brandId }`                  |
 
+## Account events
+
+`account.deleted` is emitted by [`delete_own_account`](SCHEMA.md#delete_own_account) (`DELETE /api/me`) with the
+profile as `aggregateId` and no `storeId`; payload `{ ordersAnonymised, storesLeft }` (counts and store ids, never a
+name, email or phone). `q_accounts` (`accountsHandler`) soft-deletes the auth user (`softDeleteAuthUser`): the API has
+usually done it already and the handler skips a user already gone, but when Supabase Auth failed during the request
+this is what finishes it, so the email never stays taken.
+
 ## Menu events
 
 `menu.changed` (`aggregateId` and `storeId`: the store; payload `{ itemIds }`) is emitted by the `menu_items_emit_changed`
@@ -242,11 +251,12 @@ Backoff runs 300 s → 21600 s over the eight attempts, about a day.
 
 ## Queues and subscriptions
 
-| Queue             | Subscribed to                                                                                                         | Consumer                               | Added by                            |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ----------------------------------- |
-| `q_notifications` | `order.*`, `complaint.*`                                                                                              | `notifyHandler` (`jobs/notify.ts`)     | `20261024181904_outbox.sql`         |
-| `q_payments`      | `payment.webhook_received`, `refund.requested`                                                                        | `paymentsHandler` (`jobs/payments.ts`) | `20261220100300_payment_events.sql` |
-| `q_media`         | `media.uploaded`, `media.sweep` (not `media.*`: the handler's own `media.processed` / `media.failed` would come back) | `mediaHandler` (`jobs/media.ts`)       | `20261113170333_media_pipeline.sql` |
+| Queue             | Subscribed to                                                                                                         | Consumer                               | Added by                              |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------- |
+| `q_notifications` | `order.*`, `complaint.*`                                                                                              | `notifyHandler` (`jobs/notify.ts`)     | `20261024181904_outbox.sql`           |
+| `q_payments`      | `payment.webhook_received`, `refund.requested`                                                                        | `paymentsHandler` (`jobs/payments.ts`) | `20261220100300_payment_events.sql`   |
+| `q_accounts`      | `account.deleted`                                                                                                     | `accountsHandler` (`jobs/accounts.ts`) | `20261221050350_account_deletion.sql` |
+| `q_media`         | `media.uploaded`, `media.sweep` (not `media.*`: the handler's own `media.processed` / `media.failed` would come back) | `mediaHandler` (`jobs/media.ts`)       | `20261113170333_media_pipeline.sql`   |
 
 A queue is created with its first consumer, never ahead of it, in one migration: `select pgmq.create('q_<name>')`,
 then its `event_subscriptions` rows. A subscription naming a queue that does not exist makes `emit_event` raise, and
@@ -294,6 +304,7 @@ dead-lettered, logged with `invariant: true`. Log lines: [LOGGING.md](LOGGING.md
 | ----------------- | ----------------- | ----------- | ---------- | -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `notifyHandler`   | `q_notifications` | 4           | 30 s       | 5        | 5 s → 900 s     | `order.*`: logs `info` "Order event" with `orderId`, writes the notifications; `complaint.*`: the same, "Complaint event" with `complaintId`; `push.send`: one Web Push ([Notifications](#notifications)) |
 | `paymentsHandler` | `q_payments`      | 2           | 60 s       | 8        | 300 s → 21600 s | `payment.webhook_received`: `handlePaymentEvent`; `refund.requested`: `processRefund` ([Payments](#payments))                                                                                             |
+| `accountsHandler` | `q_accounts`      | 1           | 60 s       | 30       | 60 s → 3600 s   | `account.deleted`: `softDeleteAuthUser` ([Account events](#account-events)); a user already soft-deleted is skipped                                                                                       |
 | `mediaHandler`    | `q_media`         | 1           | 120 s      | 5        | 10 s → 900 s    | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`                                                                      |
 
 ## The worker process
@@ -362,6 +373,11 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `fake_gateway_orders`   | 7 days (`purge_fake_gateway_orders`, nightly, job `purge-fake-gateway-orders`; [PAYMENTS.md](PAYMENTS.md#the-fake-provider)) |
 
 ## Runbook
+
+**An account deleted halfway.** `q_accounts` finishes the auth user's soft delete; a dead-lettered `account.deleted`
+(Supabase Auth down for about a day) leaves `profiles.deleted_at` set while the auth user still holds the email, which
+blocks a new sign-up with it. Replay the job, or finish it from the dashboard (Authentication → the user → Delete);
+the sign-in is already refused by `requireAuth`.
 
 Local: `cd server && pnpm exec supabase db query "<sql>"`. Staging: the dashboard's SQL editor. Production is the
 user's.
