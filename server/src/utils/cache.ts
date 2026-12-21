@@ -4,7 +4,7 @@
 // Staleness is bounded by the TTL. Writes that go through this API call `invalidate()`, so they show up at once.
 // ponytail: per-process. Edits made in the Supabase dashboard, or writes handled by another API instance, show up
 // within the TTL. Move to a shared cache (e.g. Redis) or LISTEN/NOTIFY if that window ever matters.
-// Never cache anything user-specific or anything a write path relies on (createOrder reads the store uncached).
+// Never cache anything user-specific or anything a write path relies on (createCheckout reads the store uncached).
 import { env } from './env';
 
 /** How long public reads (menu, store, site settings) may be served from memory: env PUBLIC_READ_TTL_MS. */
@@ -12,7 +12,15 @@ export const PUBLIC_READ_TTL_MS = env.PUBLIC_READ_TTL_MS;
 
 const entries = new Map<string, { expiresAt: number; value: Promise<unknown> }>();
 
-export function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+/**
+ * `ttlMs` may be computed from the loaded value (the menu ends its entry sooner while a trending slide can change); the
+ * caller caps it.
+ */
+export function cached<T>(
+  key: string,
+  ttlMs: number | ((value: T) => number),
+  load: () => Promise<T>,
+): Promise<T> {
   const hit = entries.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.value as Promise<T>;
 
@@ -21,9 +29,11 @@ export function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): P
   const value = load();
   entries.set(key, { expiresAt: Infinity, value });
   value.then(
-    () => {
-      if (entries.get(key)?.value === value)
-        entries.set(key, { expiresAt: Date.now() + ttlMs, value });
+    (loaded) => {
+      if (entries.get(key)?.value === value) {
+        const ttl = typeof ttlMs === 'function' ? ttlMs(loaded) : ttlMs;
+        entries.set(key, { expiresAt: Date.now() + ttl, value });
+      }
     },
     () => {
       if (entries.get(key)?.value === value) entries.delete(key);

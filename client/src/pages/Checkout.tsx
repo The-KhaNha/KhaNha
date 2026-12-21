@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Check, CircleAlert, ShoppingBag } from 'lucide-react';
+import { CircleAlert, ShoppingBag, Wallet } from 'lucide-react';
 import { Button, ButtonLink } from '../components/Button';
 import { Card } from '../components/Card';
 import { EmptyState } from '../components/EmptyState';
@@ -35,12 +34,17 @@ import {
   useCartStore,
   type CartLine,
 } from '../features/cart/cartStore';
-import { attemptCart, useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
+import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
+import { attemptCart, useCheckoutKeyStore } from '../features/checkout/checkoutKeyStore';
+import { useConfig } from '../features/config/useConfig';
 import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
+import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { useMenu } from '../features/menu/useMenu';
 import { ApiError } from '../services/api';
-import { createOrder } from '../services/orders';
+import { getSupabase } from '../lib/supabase';
+import { createCheckout } from '../services/checkout';
 import { cn } from '../lib/cn';
+import { leavePage } from '../lib/leavePage';
 import { formatPrepRange, formatPrice } from '../lib/format';
 import { scrollBehavior } from '../lib/useReducedMotion';
 import { optionsLabel } from '../features/menu/modifierRules';
@@ -53,33 +57,33 @@ function focusField(name: string) {
 }
 
 /**
- * Refusals the server gives only after its replay check (server order.service.ts createOrder, place_order under the
- * key's lock): the key placed no order, so the next Pay is a new attempt. Any other refusal (rate limit, outdated client,
- * sign-in, a malformed body) can come before that check, while an earlier Pay under the key may have placed the order:
- * the key stays, so a retry can only return that order (code review, 2026-12-09: dropping it on a 429 let the next Pay
- * place a second order). ITEM_UNAVAILABLE is not one: the checks before the lock give it too (order.service priceLines),
- * racing an earlier Pay that may have placed the order (code review, 2026-12-14).
+ * Refusals the server gives only after its replay check (server checkout.service.ts createCheckout, create_checkout
+ * under the key's lock): the key started no checkout that can still be paid, so the next Pay is a new attempt.
+ * CHECKOUT_EXPIRED is the key's own checkout, let go or run out: paying it is over. Any other refusal (rate limit,
+ * outdated client, sign-in, a malformed body) can come before that check, while an earlier Pay under the key may have
+ * started the checkout: the key stays, so a retry can only return it (code review, 2026-12-09: dropping it on a 429
+ * let the next Pay start a second one). ITEM_UNAVAILABLE is not one: the checks before the lock give it too
+ * (order.service priceLines), racing an earlier Pay (code review, 2026-12-14).
  */
-const KEY_SETTLED = new Set(['IDEMPOTENCY_KEY_REUSED', 'INSUFFICIENT_STOCK']);
-
-/** What was just ordered: shown in the moment between placing the order and the success screen, the cart already empty. */
-interface Receipt {
-  lines: CartLine[];
-  total: number;
-}
+const KEY_SETTLED = new Set([
+  'IDEMPOTENCY_KEY_REUSED',
+  'INSUFFICIENT_STOCK',
+  'POLICY_CHANGED',
+  'CHECKOUT_EXPIRED',
+]);
 
 export function CheckoutPage() {
   const lines = useCartStore(selectLines);
   const limits = useCartStore(selectLimits);
   const total = useCartStore(selectTotal);
   const menuHref = useCartStore(selectMenuHref);
-  const clear = useCartStore((s) => s.clear);
   const fix = useCartStore((s) => s.fix);
   const setAvailability = useCartStore((s) => s.setAvailability);
   const syncPrices = useCartStore((s) => s.syncPrices);
   const storeId = useCartStore((s) => s.storeId);
   const storeName = useCartStore(selectStoreName);
   const user = useAuthStore(selectUser);
+  const provider = useConfig().payment?.provider ?? null;
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const navigate = useNavigate();
   // Refreshes each line's stock limit from the live menu on arrival. Prices are left alone, except on the load a
@@ -129,14 +133,30 @@ export function CheckoutPage() {
   // The form lives in the session draft, so a refresh or Back mid-checkout keeps what was typed; the profile only
   // fills a field that was never touched.
   const draft = useCheckoutDraftStore();
+  const attempt = useCheckoutKeyStore();
   const name = draft.name ?? user?.name ?? '';
   const phone = draft.phone ?? user?.phone ?? '';
   const note = draft.note ?? '';
   const [errors, setErrors] = useState<{ name?: string; phone?: string; note?: string }>({});
   const [submitting, setSubmitting] = useState(false);
-  const [paid, setPaid] = useState(false);
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // On the way to the payment page: the browser is leaving, so nothing on this page may be pressed again.
+  const [leaving, setLeaving] = useState(false);
+  // The policy version a POLICY_CHANGED answer named, until a fresh quote shows it (P5.8): Pay sends what is shown.
+  const [changedPolicy, setChangedPolicy] = useState<{ version: number; summary: string } | null>(
+    null,
+  );
   const [error, setError] = useState<ApiError | null>(null);
+  // Ordering needs a proved email (P15 part 06): the sheet proves it, then the same order is placed again.
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+  // Back from the payment page can restore this page from the back/forward cache as it was left, mid-"Opening
+  // payment…": Pay must work again (the same key answers with the same checkout).
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeaving(false);
+    };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
 
   // A failed Pay puts its reason where the customer is looking: the error is scrolled into view and focused (a line
   // error sits at the top of the form, far above the button that was pressed). Again whenever a price reload fails or
@@ -149,8 +169,7 @@ export function CheckoutPage() {
     errorRef.current?.focus({ preventScroll: true });
   }, [error, repriceError]);
 
-  const shownLines = receipt?.lines ?? lines;
-  const shownTotal = receipt?.total ?? total;
+  const policy = changedPolicy ?? quote?.cancellationPolicy ?? null;
 
   // Lines the shop can't fulfil as they stand: flagged by the menu refresh or by the server's refusal.
   // A Pay whose answer never came (its key is still kept) may have placed the order and taken the stock the refreshed
@@ -158,26 +177,27 @@ export function CheckoutPage() {
   // it placed, or refuses, which drops the key and flags the line as usual.
   // Only for the cart that Pay sent: an item added since is flagged as usual. A line whose options changed is refused
   // under any key, so it is never excused.
-  const unanswered = draft.idempotencyKey !== null && draft.keyCart === attemptCart(lines);
+  const unanswered = attempt.idempotencyKey !== null && attempt.keyCart === attemptCart(lines);
   const problemOf = (line: CartLine) => {
-    if (paid) return null;
+    if (leaving) return null;
     const problem = lineProblem(line, limits, lines);
     return problem && unanswered && !line.optionsStale ? null : problem;
   };
   const flagged = lines.filter((line) => problemOf(line) !== null);
   const blocked = flagged.length > 0;
   // A paused store takes no orders: say why before Pay, not after. Opening hours are left to the server's answer.
-  const paused = !paid && menu?.store.openState === 'PAUSED' ? menu.store : null;
+  const paused = !leaving && menu?.store.openState === 'PAUSED' ? menu.store : null;
   // An API without the quote route (a new page before its server, mid-deploy) answers 404: Pay goes ahead without it,
   // and a store that is really gone gets the same answer from Pay.
   const quoteMissing = quoteError?.code === 'NOT_FOUND';
-  const payDisabled = paid || blocked || repricing || paused !== null || (!quote && !quoteMissing);
+  const payDisabled =
+    leaving || blocked || repricing || paused !== null || (!quote && !quoteMissing);
   // A cart problem the flagged lines or the reprice already show is not shown twice.
   const quoteFailure = quoteError && !blocked && !repricing ? quoteError : null;
   // An error about one specific line; anything else gets the plain retry block.
   const itemError = error && isItemErrorCode(error.code) ? error : null;
 
-  if (lines.length === 0 && !paid) {
+  if (lines.length === 0) {
     return (
       <EmptyState
         icon={ShoppingBag}
@@ -211,8 +231,8 @@ export function CheckoutPage() {
     const epoch = currentSessionEpoch();
     try {
       const trimmedNote = note.trim();
-      // The same key on every retry of this attempt: a lost response can never turn into a second order.
-      const order = await createOrder({
+      // The same key on every retry of this attempt, from any tab: a lost answer never becomes a second checkout.
+      const { order, payment } = await createCheckout({
         // The price on screen goes with each line (orderItems): a price moved since it was added is refused
         // (PRICE_CHANGED) instead of charged, and the cart reprices below.
         items: orderItems(lines),
@@ -220,32 +240,44 @@ export function CheckoutPage() {
         customerName: name.trim(),
         customerPhone: phone.trim(),
         ...(trimmedNote ? { note: trimmedNote } : {}),
-        idempotencyKey: draft.ensureKey(attemptCart(lines)),
+        idempotencyKey: attempt.ensureKey(attemptCart(lines)),
+        // The policy shown beside Pay; the default (version 0) only when the quote route is missing (mid-deploy).
+        policyVersion: policy?.version ?? 0,
       });
-      // Commit the "Order placed" state and the receipt (no empty-cart flash while the success screen's chunk loads),
-      // then move to the order BEFORE emptying the cart: the router rewrites the address at once, so a reload from
-      // here on lands on the order, never on an empty cart with no word of it (the 2026-12-04 audit, F1).
-      flushSync(() => {
-        setSubmitting(false);
-        setPaid(true);
-        setReceipt({ lines, total });
-      });
-      navigate(`/orders/${order.id}/success`, { replace: true, state: { order } });
-      clear();
-      draft.reset();
-      // The order saves this number to a profile that had none, best effort: read the profile back (never assume the
+      // The cart stays until the order page sees the order paid: a payment that fails or is abandoned comes back to it.
+      attempt.setOrder(order.id);
+      // The checkout saves this number to a profile that had none, best effort: read the profile back (never assume the
       // save worked) so the next checkout is filled in only with what the server kept.
       if (!user?.phone) void refreshProfile(epoch);
+      if (payment) {
+        setLeaving(true);
+        leavePage(payment.session.url);
+        return;
+      }
+      // A replay of a checkout already paid: the order is placed, nothing left to pay.
+      navigate(`/orders/${order.id}`, { replace: true });
     } catch (err) {
       const apiError =
         err instanceof ApiError ? err : new ApiError(0, 'UNKNOWN', 'Something went wrong.');
       // IDEMPOTENCY_KEY_REUSED: the key already placed an order for a different cart, which stands; the next Pay is a
       // new attempt. A stock refusal: the key placed nothing. Anything else keeps it (KEY_SETTLED).
-      if (KEY_SETTLED.has(apiError.code)) draft.dropKey();
-      // Switched off: the key stays (an earlier Pay may have placed the order), but the line is flagged again and Pay
-      // waits until the cart changes or the item is back. The next Pay still sends this key.
-      else if (apiError.code === 'ITEM_UNAVAILABLE') draft.releaseCart();
+      if (KEY_SETTLED.has(apiError.code)) attempt.dropKey();
+      // Switched off: the key stays (an earlier Pay may have started the checkout), but the line is flagged again and
+      // Pay waits until the cart changes or the item is back. The next Pay still sends this key.
+      else if (apiError.code === 'ITEM_UNAVAILABLE') attempt.releaseCart();
+      // The café changed its policy: the new one is shown beside Pay, and the next Pay agrees to it.
+      const changed = apiError.code === 'POLICY_CHANGED' ? apiError.details : undefined;
+      if (changed?.version !== undefined && changed.summary !== undefined) {
+        setChangedPolicy({ version: changed.version, summary: changed.summary });
+        retryQuote();
+      }
       applyCartRefusal(apiError);
+      // The key stays: the gate refused before any order was placed, so the retry after verifying is the same attempt.
+      if (apiError.code === 'VERIFICATION_REQUIRED' && apiError.details?.email === true) {
+        setVerifyingEmail(true);
+        setSubmitting(false);
+        return;
+      }
       // A rejected field (a phone the server will not take) is shown on that field, not in a banner above Pay.
       const apiField = apiError.details?.field;
       if (apiError.code === 'VALIDATION_ERROR' && apiField && apiField in FORM_FIELD) {
@@ -258,6 +290,26 @@ export function CheckoutPage() {
       setError(apiError);
       setSubmitting(false);
     }
+  }
+
+  /** The sheet can stay open for minutes; another tab may have signed in someone else, whose token placeOrder sends. */
+  async function retryAfterVerify(verifiedId: string) {
+    setVerifyingEmail(false);
+    const session = await getSupabase()
+      .then((supabase) => supabase.auth.getSession())
+      .catch(() => null);
+    const sessionUser = session?.data.session?.user.id;
+    if (sessionUser && sessionUser !== verifiedId) {
+      setError(
+        new ApiError(
+          0,
+          'ACCOUNT_CHANGED',
+          'You signed in as someone else in another tab. Reload to continue.',
+        ),
+      );
+      return;
+    }
+    void placeOrder();
   }
 
   function handleSubmit(event: FormEvent) {
@@ -273,244 +325,258 @@ export function CheckoutPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="pt-4 animate-fade-up">
-      {(blocked || itemError) && (
-        <div ref={itemError ? errorRef : undefined} tabIndex={-1} className="focus:outline-none">
-          <ErrorState
-            compact
-            className="mb-4"
-            title={
-              itemError ? itemErrorMessage(itemError, lines) : describeProblems(flagged, limits)
-            }
-            message={blocked ? "We've highlighted it below." : 'Go back to your cart to change it.'}
-            actions={
-              <>
-                {blocked && (
-                  <Button size="lg" onClick={fixCart}>
-                    Fix cart
+    <>
+      <form onSubmit={handleSubmit} noValidate className="pt-4 animate-fade-up">
+        {(blocked || itemError) && (
+          <div ref={itemError ? errorRef : undefined} tabIndex={-1} className="focus:outline-none">
+            <ErrorState
+              compact
+              className="mb-4"
+              title={
+                itemError ? itemErrorMessage(itemError, lines) : describeProblems(flagged, limits)
+              }
+              message={
+                blocked ? "We've highlighted it below." : 'Go back to your cart to change it.'
+              }
+              actions={
+                <>
+                  {blocked && (
+                    <Button size="lg" onClick={fixCart}>
+                      Fix cart
+                    </Button>
+                  )}
+                  <Button variant="secondary" onClick={() => navigate('/cart')}>
+                    Back to cart
                   </Button>
-                )}
-                <Button variant="secondary" onClick={() => navigate('/cart')}>
-                  Back to cart
-                </Button>
-              </>
-            }
-          />
-        </div>
-      )}
-
-      <Card padding="lg">
-        <h2 className="eyebrow wrap-anywhere text-muted">
-          Your order{storeName ? ` from ${storeName}` : ''}
-        </h2>
-        <ul className="mt-3 space-y-2.5 text-body font-medium">
-          {shownLines.map((line) => {
-            const problem = problemOf(line);
-            return (
-              <li
-                key={line.lineKey}
-                data-flagged={problem ? true : undefined}
-                className={cn(
-                  'flex items-baseline justify-between gap-3',
-                  problem && '-mx-2.5 rounded-xl px-2.5 py-2 ring-2 ring-brand-500',
-                )}
-              >
-                <span className="min-w-0">
-                  <span className="line-clamp-2 wrap-anywhere">
-                    <span className="font-extrabold tabular-nums">{line.quantity} ×</span>{' '}
-                    {line.name}
-                  </span>
-                  {line.options.length > 0 && (
-                    <span className="block wrap-anywhere text-caption text-muted">
-                      {optionsLabel(line.options)}
-                    </span>
-                  )}
-                  {problem && (
-                    <span className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-brand-700">
-                      <CircleAlert className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
-                      {problemLabel(problem)}
-                    </span>
-                  )}
-                </span>
-                <Price value={line.unitPrice * line.quantity} className="shrink-0 font-bold" />
-              </li>
-            );
-          })}
-        </ul>
-      </Card>
-
-      <Card padding="lg" className="mt-4 space-y-4">
-        <h2 className="eyebrow text-muted">Pickup details</h2>
-        <Input
-          label="Name"
-          name="customerName"
-          autoComplete="name"
-          placeholder="Who's picking up?"
-          maxLength={NAME_MAX_LENGTH}
-          value={name}
-          onChange={(e) => {
-            draft.setField('name', e.target.value);
-            setErrors(errorOnChange('name', validateName(e.target.value)));
-          }}
-          onBlur={() => setErrors(errorOnBlur('name', validateName(name)))}
-          error={errors.name}
-        />
-        <Input
-          label="Phone"
-          type="tel"
-          name="customerPhone"
-          autoComplete="tel"
-          inputMode="tel"
-          placeholder="98765 43210"
-          value={phone}
-          onChange={(e) => {
-            draft.setField('phone', e.target.value);
-            setErrors(errorOnChange('phone', validatePhone(e.target.value)));
-          }}
-          onBlur={() => setErrors(errorOnBlur('phone', validatePhone(phone)))}
-          error={errors.phone}
-        />
-        <Textarea
-          label="Note for the kitchen"
-          hint={`Optional · ${note.length}/${NOTE_MAX_LENGTH}`}
-          name="note"
-          placeholder="e.g. Less spicy"
-          maxLength={NOTE_MAX_LENGTH}
-          value={note}
-          onChange={(e) => draft.setField('note', e.target.value)}
-          error={errors.note}
-        />
-      </Card>
-
-      {paused && (
-        <p role="status" className="mt-4 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700">
-          <b>{paused.name} isn't taking orders right now.</b> {paused.openLabel}
-        </p>
-      )}
-
-      {error && !itemError && error.code === 'IDEMPOTENCY_KEY_REUSED' && (
-        <div ref={errorRef} tabIndex={-1} className="mt-4 focus:outline-none">
-          <ErrorState
-            compact
-            title="Your earlier order went through."
-            message={error.message}
-            actions={
-              error.details?.orderId && (
-                <ButtonLink variant="secondary" to={`/orders/${error.details.orderId}`}>
-                  View order #{error.details.orderNumber}
-                </ButtonLink>
-              )
-            }
-          />
-        </div>
-      )}
-
-      {/* No Retry of its own: Pay, right below, is the retry. Unless the new price failed to load: Pay is off until it
-          does, so this card retries that load (a second card below it would sit off screen on a phone). `code` turns
-          CLIENT_RELOAD_REQUIRED (sign-in failed to load) into a Reload, the one thing that can help. */}
-      {error && !itemError && error.code !== 'IDEMPOTENCY_KEY_REUSED' && (
-        <div ref={errorRef} tabIndex={-1} className="mt-4 focus:outline-none">
-          <ErrorState
-            compact
-            title="Your order didn't go through."
-            message={
-              repriceError
-                ? `${error.message} We can't place your order until the new price loads.`
-                : error.message
-            }
-            unreachable={(repriceError ?? error).isUnreachable}
-            code={error.code}
-            onRetry={repriceError ? reloadMenu : undefined}
-          />
-        </div>
-      )}
-
-      <Card padding="lg" className="mt-4">
-        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-          <div>
-            <p className="eyebrow text-muted">Total to pay</p>
-            <Price
-              value={shownTotal}
-              className="mt-1.5 block text-display font-extrabold leading-none"
+                </>
+              }
             />
           </div>
-          <p className="max-w-[9rem] text-right text-caption leading-snug text-muted">
-            No taxes or fees. Exactly what you saw.
+        )}
+
+        <Card padding="lg">
+          <h2 className="eyebrow wrap-anywhere text-muted">
+            Your order{storeName ? ` from ${storeName}` : ''}
+          </h2>
+          <ul className="mt-3 space-y-2.5 text-body font-medium">
+            {lines.map((line) => {
+              const problem = problemOf(line);
+              return (
+                <li
+                  key={line.lineKey}
+                  data-flagged={problem ? true : undefined}
+                  className={cn(
+                    'flex items-baseline justify-between gap-3',
+                    problem && '-mx-2.5 rounded-xl px-2.5 py-2 ring-2 ring-brand-500',
+                  )}
+                >
+                  <span className="min-w-0">
+                    <span className="line-clamp-2 wrap-anywhere">
+                      <span className="font-extrabold tabular-nums">{line.quantity} ×</span>{' '}
+                      {line.name}
+                    </span>
+                    {line.options.length > 0 && (
+                      <span className="block wrap-anywhere text-caption text-muted">
+                        {optionsLabel(line.options)}
+                      </span>
+                    )}
+                    {problem && (
+                      <span className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                        <CircleAlert className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
+                        {problemLabel(problem)}
+                      </span>
+                    )}
+                  </span>
+                  <Price value={line.unitPrice * line.quantity} className="shrink-0 font-bold" />
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+
+        <Card padding="lg" className="mt-4 space-y-4">
+          <h2 className="eyebrow text-muted">Pickup details</h2>
+          <Input
+            label="Name"
+            name="customerName"
+            autoComplete="name"
+            placeholder="Who's picking up?"
+            maxLength={NAME_MAX_LENGTH}
+            value={name}
+            onChange={(e) => {
+              draft.setField('name', e.target.value);
+              setErrors(errorOnChange('name', validateName(e.target.value)));
+            }}
+            onBlur={() => setErrors(errorOnBlur('name', validateName(name)))}
+            error={errors.name}
+          />
+          <Input
+            label="Phone"
+            type="tel"
+            name="customerPhone"
+            autoComplete="tel"
+            inputMode="tel"
+            placeholder="98765 43210"
+            value={phone}
+            onChange={(e) => {
+              draft.setField('phone', e.target.value);
+              setErrors(errorOnChange('phone', validatePhone(e.target.value)));
+            }}
+            onBlur={() => setErrors(errorOnBlur('phone', validatePhone(phone)))}
+            error={errors.phone}
+          />
+          <Textarea
+            label="Note for the kitchen"
+            hint={`Optional · ${note.length}/${NOTE_MAX_LENGTH}`}
+            name="note"
+            placeholder="e.g. Less spicy"
+            maxLength={NOTE_MAX_LENGTH}
+            value={note}
+            onChange={(e) => draft.setField('note', e.target.value)}
+            error={errors.note}
+          />
+        </Card>
+
+        {paused && (
+          <p role="status" className="mt-4 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700">
+            <b>{paused.name} isn't taking orders right now.</b> {paused.openLabel}
           </p>
-        </div>
-        {!paid && (
-          <div className="mt-4" aria-live="polite">
-            {repriceError && !error ? (
-              // A quote's PRICE_CHANGED has no Pay error card to carry this retry, and Pay is off until the prices load.
-              <ErrorState
-                compact
-                title="We couldn't load the new prices."
-                message="We can't place your order until they load."
-                unreachable={repriceError.isUnreachable}
-                code={repriceError.code}
-                onRetry={reloadMenu}
-              />
-            ) : quote ? (
-              <p className="text-body font-semibold">
-                Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
-              </p>
-            ) : quoteFailure ? (
-              <ErrorState
-                compact
-                title="We couldn't check the wait."
-                message={quoteFailure.message}
-                unreachable={quoteFailure.isUnreachable}
-                code={quoteFailure.code}
-                onRetry={retryQuote}
-              />
-            ) : quoting || repricing ? (
-              <Skeleton className="h-6 w-48" />
-            ) : null}
+        )}
+
+        {error && !itemError && error.code === 'IDEMPOTENCY_KEY_REUSED' && (
+          <div ref={errorRef} tabIndex={-1} className="mt-4 focus:outline-none">
+            <ErrorState
+              compact
+              title="Your earlier order went through."
+              message={error.message}
+              actions={
+                error.details?.orderId && (
+                  <ButtonLink variant="secondary" to={`/orders/${error.details.orderId}`}>
+                    View order #{error.details.orderNumber}
+                  </ButtonLink>
+                )
+              }
+            />
           </div>
         )}
-        <Button
-          type="submit"
-          size="lg"
-          fullWidth
-          className="mt-5"
-          variant={paid ? 'success' : 'primary'}
-          loading={submitting || (repricing && !menuError)}
-          disabled={payDisabled}
-          iconLeft={
-            paid ? (
-              <Check className="h-5 w-5 animate-check-pop" strokeWidth={3} aria-hidden />
-            ) : (
-              <ShoppingBag className="h-5 w-5" aria-hidden />
-            )
-          }
-        >
-          {paid
-            ? 'Order placed'
-            : submitting
-              ? 'Placing order…'
-              : repricing
-                ? 'Updating price…'
-                : `Place order · ${formatPrice(shownTotal)}`}
-        </Button>
-        {blocked ? (
-          <p
-            role="status"
-            className="mt-3 flex items-start justify-center gap-1.5 text-center text-caption font-semibold text-brand-700"
-          >
-            <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
-            <span>
-              {describeProblems(flagged, limits)} Fix {flagged.length === 1 ? 'it' : 'them'} above
-              to place your order.
-            </span>
-          </p>
-        ) : (
-          <p className="mt-3 text-center text-xs text-muted">
-            {/* createOrder takes no money: the customer pays at the counter (docs/PAYMENTS.md). */}
-            You pay at the counter when you collect.
-          </p>
+
+        {/* No Retry of its own: Pay, right below, is the retry. Unless the new price failed to load: Pay is off until it
+          does, so this card retries that load (a second card below it would sit off screen on a phone). `code` turns
+          CLIENT_RELOAD_REQUIRED (sign-in failed to load) into a Reload, the one thing that can help. */}
+        {error && !itemError && error.code !== 'IDEMPOTENCY_KEY_REUSED' && (
+          <div ref={errorRef} tabIndex={-1} className="mt-4 focus:outline-none">
+            <ErrorState
+              compact
+              title="Your order didn't go through."
+              message={
+                repriceError
+                  ? `${error.message} We can't place your order until the new price loads.`
+                  : error.message
+              }
+              unreachable={(repriceError ?? error).isUnreachable}
+              code={error.code}
+              onRetry={repriceError ? reloadMenu : undefined}
+            />
+          </div>
         )}
-      </Card>
-    </form>
+
+        <Card padding="lg" className="mt-4">
+          <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+            <div>
+              <p className="eyebrow text-muted">Total to pay</p>
+              <Price
+                value={total}
+                className="mt-1.5 block text-display font-extrabold leading-none"
+              />
+            </div>
+            <p className="max-w-[9rem] text-right text-caption leading-snug text-muted">
+              No taxes or fees. Exactly what you saw.
+            </p>
+          </div>
+          {policy && (
+            <p className="mt-3 text-caption text-muted">
+              <span className="font-semibold text-ink">Cancellation:</span> {policy.summary}
+            </p>
+          )}
+          {!leaving && (
+            <div className="mt-4" aria-live="polite">
+              {repriceError && !error ? (
+                // A quote's PRICE_CHANGED has no Pay error card to carry this retry, and Pay is off until the prices load.
+                <ErrorState
+                  compact
+                  title="We couldn't load the new prices."
+                  message="We can't place your order until they load."
+                  unreachable={repriceError.isUnreachable}
+                  code={repriceError.code}
+                  onRetry={reloadMenu}
+                />
+              ) : quote ? (
+                <p className="text-body font-semibold">
+                  Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
+                </p>
+              ) : quoteFailure ? (
+                <ErrorState
+                  compact
+                  title="We couldn't check the wait."
+                  message={quoteFailure.message}
+                  unreachable={quoteFailure.isUnreachable}
+                  code={quoteFailure.code}
+                  onRetry={retryQuote}
+                />
+              ) : quoting || repricing ? (
+                <Skeleton className="h-6 w-48" />
+              ) : null}
+            </div>
+          )}
+          <Button
+            type="submit"
+            size="lg"
+            fullWidth
+            className="mt-5"
+            loading={submitting || leaving || (repricing && !menuError)}
+            disabled={payDisabled}
+            iconLeft={<Wallet className="h-5 w-5" aria-hidden />}
+          >
+            {leaving
+              ? 'Opening payment…'
+              : submitting
+                ? 'Starting payment…'
+                : repricing
+                  ? 'Updating price…'
+                  : `Pay · ${formatPrice(total)}`}
+          </Button>
+          {blocked ? (
+            <p
+              role="status"
+              className="mt-3 flex items-start justify-center gap-1.5 text-center text-caption font-semibold text-brand-700"
+            >
+              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
+              <span>
+                {describeProblems(flagged, limits)} Fix {flagged.length === 1 ? 'it' : 'them'} above
+                to place your order.
+              </span>
+            </p>
+          ) : (
+            <p className="mt-3 text-center text-xs text-muted">
+              {/* The fake provider (local, CI, staging) takes no money: say so, never let it pass for a real payment. */}
+              {provider === 'fake'
+                ? 'Test payment: no money moves.'
+                : "You'll pay on the next screen. Your items are held while you pay."}
+            </p>
+          )}
+        </Card>
+      </form>
+      {/* Outside the form: a portal's submit still bubbles through React to the form it sits in. */}
+      {verifyingEmail && user && (
+        <VerifyEmailSheet
+          email={user.email}
+          title="Verify your email to order"
+          intro="Your cart is saved. Once your email is verified, we place your order."
+          onVerified={() => void retryAfterVerify(user.id)}
+          onClose={() => setVerifyingEmail(false)}
+        />
+      )}
+    </>
   );
 }
 

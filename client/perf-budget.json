@@ -13,7 +13,6 @@
     "src/pages/ManageStore.tsx",
     "src/pages/Notifications.tsx",
     "src/pages/Order.tsx",
-    "src/pages/OrderSuccess.tsx",
     "src/pages/Policies.tsx",
     "src/pages/Register.tsx",
     "src/pages/StaffDashboard.tsx"

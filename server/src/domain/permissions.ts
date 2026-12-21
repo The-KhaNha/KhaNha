@@ -16,6 +16,8 @@ const MATRIX = {
   'store.pause': ['STAFF', 'MANAGER', 'OWNER', 'ADMIN'],
   'hours.edit': ['MANAGER', 'OWNER'],
   'preorders.manage': ['MANAGER', 'OWNER'],
+  // The store banner's posted slides (P7-B.4); an admin posts the platform's through /api/admin.
+  'announcements.manage': ['MANAGER', 'OWNER'],
   'settings.edit': ['MANAGER', 'OWNER'],
   // What a customer gets back on cancelling (P5.8): a manager's call like the menu's prices.
   'policy.edit': ['MANAGER', 'OWNER'],

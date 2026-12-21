@@ -21,8 +21,12 @@ const saved: StoreSettings = {
   etaBufferMinutes: 3,
   etaMaxMinutes: 90,
   prepGroupMinutes: 5,
+  acceptanceMode: 'LIMITED_ITEMS',
+  acceptanceTimeoutSeconds: 300,
+  slaBufferMinutes: 10,
   staffCanEditStock: false,
   whatsappInboxEnabled: true,
+  bannerAutoOff: [],
 };
 
 describe('STORE_SETTING_FIELDS', () => {

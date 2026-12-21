@@ -107,8 +107,10 @@ describe('matchesFilter', () => {
     }
   });
 
-  it('puts an order awaiting the café under New, and rejected and not collected ones under Done', () => {
-    expect(matchesFilter('AWAITING_ACCEPTANCE', newFilter)).toBe(true);
+  it('puts an order awaiting the café under To accept (not New), and rejected and not collected ones under Done', () => {
+    expect(matchesFilter('AWAITING_ACCEPTANCE', filter('ACCEPT'))).toBe(true);
+    expect(matchesFilter('AWAITING_ACCEPTANCE', newFilter)).toBe(false);
+    expect(STAFF_FILTERS[1]!.key).toBe('ACCEPT');
     expect(matchesFilter('REJECTED', completed)).toBe(true);
     expect(matchesFilter('EXPIRED', completed)).toBe(true);
   });

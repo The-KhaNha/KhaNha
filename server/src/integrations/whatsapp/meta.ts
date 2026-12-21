@@ -4,7 +4,7 @@ import type { TemplateMessage, WhatsAppSender } from './port';
 /** The Graph API version the request shapes below were written against (Meta's docs, December 2026). */
 const GRAPH_URL = 'https://graph.facebook.com/v27.0';
 
-/** A send that has not answered by now is retried; Meta drops a repeat only by our own idempotency (whatsapp_sends). */
+/** A send that has not answered by now is retried; whatsapp_sends stops a repeat only once a success is recorded, so an unknown outcome can deliver twice. */
 const SEND_TIMEOUT_MS = 10 * 1000;
 
 /**
@@ -37,10 +37,16 @@ export function metaWhatsAppSender(accessToken: string): WhatsAppSender {
       // A network error or the timeout: the result is unknown, so try again.
       throw new IntegrationError('whatsapp', 'send', true, { cause: err });
     }
-    const body = (await res.json().catch(() => null)) as {
-      messages?: { id?: string }[];
-      error?: { code?: number };
-    } | null;
+    type SendBody = { messages?: { id?: string }[]; error?: { code?: number } };
+    let body: SendBody | null = null;
+    try {
+      body = (await res.json()) as SendBody;
+    } catch (err) {
+      // Headers came but the body did not (reset, timeout): the result is unknown, so try again. A body that arrived
+      // and is not JSON is a SyntaxError, left to the status below.
+      if (!(err instanceof SyntaxError))
+        throw new IntegrationError('whatsapp', 'send', true, { cause: err });
+    }
     const id = body?.messages?.[0]?.id;
     if (res.ok && id) return id;
     const code = body?.error?.code;

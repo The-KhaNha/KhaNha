@@ -2,6 +2,48 @@
 const hi: Record<string, string> = {
   // Order status and the board filters
   Placed: 'प्राप्त',
+  // Accepting orders (P5.5)
+  'To accept': 'स्वीकार करने हैं',
+  'Waiting for the café': 'कैफ़े की पुष्टि का इंतज़ार',
+  Accepted: 'स्वीकार किया',
+  Accept: 'स्वीकार करें',
+  Reject: 'अस्वीकार करें',
+  'Answer within {time}': '{time} में जवाब दें',
+  'Reject this order?': 'यह ऑर्डर अस्वीकार करें?',
+  '{token} for {name} was not paid online, so nothing will be refunded.':
+    '{token} ({name}) का भुगतान ऑनलाइन नहीं हुआ था, इसलिए कोई पैसा नहीं लौटाया जाएगा।',
+  '{token} for {name} will be refunded in full.': '{token} ({name}) का पूरा पैसा लौटाया जाएगा।',
+  'Reject and refund': 'अस्वीकार करें और पैसे लौटाएँ',
+  'Why?': 'क्यों?',
+  'Out of stock': 'स्टॉक में नहीं है',
+  'Refund started · {amount}': 'रिफ़ंड शुरू हुआ · {amount}',
+  'Refund on its way · {amount}': 'रिफ़ंड रास्ते में है · {amount}',
+  'Refunded · {amount}': 'रिफ़ंड हो गया · {amount}',
+  'Refund being checked · {amount}': 'रिफ़ंड की जाँच हो रही है · {amount}',
+  'Too busy right now': 'अभी बहुत व्यस्त हैं',
+  'Closing soon': 'जल्द बंद हो रहा है',
+  'Also mark these items sold out': 'इन आइटम को भी खत्म चिह्नित करें',
+  "Note for the café's records (optional)": 'कैफ़े के रिकॉर्ड के लिए नोट (वैकल्पिक)',
+  "Order {token} rejected, but the items weren't marked sold out.":
+    'ऑर्डर {token} अस्वीकार हो गया, पर आइटम खत्म चिह्नित नहीं हो सके।',
+  Dismiss: 'हटाएँ',
+  'At most {max} characters.': 'अधिकतम {max} अक्षर।',
+  'Never ask: every paid order starts at once':
+    'कभी न पूछें: हर भुगतान किया ऑर्डर तुरंत शुरू होता है',
+  'Ask only when an order has a stock-counted item':
+    'तभी पूछें जब ऑर्डर में स्टॉक गिना जाने वाला आइटम हो',
+  'Ask for every order': 'हर ऑर्डर के लिए पूछें',
+  'Time to answer (seconds)': 'जवाब देने का समय (सेकंड)',
+  'After this the order is rejected and refunded':
+    'इसके बाद ऑर्डर अस्वीकार होकर पैसे लौटा दिए जाते हैं',
+  'Late after the promise by (minutes)': 'वादे से इतनी देर बाद ऑर्डर लेट माना जाए (मिनट)',
+  'How far past the promised time an order counts as late':
+    'वादे के समय से कितना आगे जाने पर ऑर्डर लेट गिना जाए',
+  'Accepting orders': 'ऑर्डर स्वीकार करना',
+  'Whether the café confirms a paid order before it starts. A refund is automatic if it does not.':
+    'क्या कैफ़े भुगतान किए ऑर्डर को शुरू करने से पहले पुष्टि करता है। न करे तो पैसे अपने आप लौट जाते हैं।',
+  'When to ask': 'कब पूछें',
+
   Preparing: 'बन रहा है',
   Ready: 'तैयार',
   Collected: 'ले लिया गया',
@@ -96,7 +138,7 @@ const hi: Record<string, string> = {
   'To collect': 'वसूलना है',
   'Hand over': 'ऑर्डर सौंपें',
   'Cancel order': 'ऑर्डर रद्द करें',
-  'Yes, cancel order': 'हाँ, ऑर्डर रद्द करें',
+  'Cancel and refund': 'रद्द करें और पैसे लौटाएँ',
   'Offline: reconnect to update this order.':
     'ऑफ़लाइन: ऑर्डर अपडेट करने के लिए फिर से कनेक्ट करें।',
   'No number left': 'नंबर नहीं बचा',
@@ -104,7 +146,39 @@ const hi: Record<string, string> = {
   'Loading history': 'इतिहास लोड हो रहा है',
   "History didn't load": 'इतिहास लोड नहीं हुआ',
   'Cancel this order?': 'यह ऑर्डर रद्द करें?',
-  '{token} for {name} will be cancelled.': '{name} का ऑर्डर {token} रद्द कर दिया जाएगा।',
+  // Cancellation policy
+  Cancellation: 'रद्द करना',
+  'Loading the policy': 'पॉलिसी लोड हो रही है',
+  "The policy didn't load": 'पॉलिसी लोड नहीं हुई',
+  "Couldn't refresh the policy. This may be out of date.":
+    'पॉलिसी रीफ़्रेश नहीं हो सकी। यह पुरानी हो सकती है।',
+  "This policy has rules the editor can't show.":
+    'इस पॉलिसी में ऐसे नियम हैं जो एडिटर नहीं दिखा सकता।',
+  'Customers read': 'ग्राहक यह पढ़ते हैं',
+  'Replace with a simpler policy': 'सरल पॉलिसी से बदलें',
+  'Before the café accepts an order, the customer always gets everything back. Once it is ready, they cannot cancel.':
+    'कैफ़े के ऑर्डर स्वीकार करने से पहले ग्राहक को पूरे पैसे हमेशा वापस मिलते हैं। ऑर्डर तैयार होने के बाद वे रद्द नहीं कर सकते।',
+  'Cancellation policy': 'रद्द करने की पॉलिसी',
+  Flexible: 'लचीली',
+  Standard: 'सामान्य',
+  Strict: 'सख़्त',
+  Custom: 'अपनी पसंद',
+  'Free until the café starts the order.': 'कैफ़े के ऑर्डर शुरू करने तक मुफ़्त।',
+  'Free for a few minutes after paying, then no cancellation.':
+    'भुगतान के कुछ मिनट बाद तक मुफ़्त, फिर रद्द नहीं हो सकता।',
+  'No cancellation once the order is placed.': 'ऑर्डर देने के बाद रद्द नहीं हो सकता।',
+  'Set the rules for each stage yourself.': 'हर चरण के नियम आप खुद तय करें।',
+  'Placed (before the café starts)': 'प्राप्त (कैफ़े के शुरू करने से पहले)',
+  'The customer may cancel': 'ग्राहक रद्द कर सकता है',
+  'Free window (minutes after paying)': 'मुफ़्त समय (भुगतान के बाद मिनट)',
+  'Empty: until the stage ends.': 'खाली: चरण ख़त्म होने तक।',
+  'Refund (%)': 'वापसी (%)',
+  'At least {floor}%.': 'कम से कम {floor}%।',
+  'Customers will read': 'ग्राहक यह पढ़ेंगे',
+  'Enter 1 to {max} minutes, or leave it empty.': '1 से {max} मिनट लिखें, या खाली छोड़ें।',
+  'Enter {floor} to 100.': '{floor} से 100 लिखें।',
+  'Preparing cannot refund more than Placed.':
+    'बनने के दौरान वापसी, प्राप्त चरण से ज़्यादा नहीं हो सकती।',
   // Pause control
   '15 min': '15 मिनट',
   '30 min': '30 मिनट',
@@ -219,6 +293,7 @@ const hi: Record<string, string> = {
   // Store settings and wait time
   'Loading settings': 'सेटिंग लोड हो रही हैं',
   "Settings didn't load": 'सेटिंग लोड नहीं हुईं',
+  "Acceptance settings didn't load": 'ऑर्डर स्वीकार करने की सेटिंग लोड नहीं हुईं',
   'Enter a whole number.': 'पूरी संख्या लिखें।',
   'Must be between {min} and {max}.': '{min} और {max} के बीच होना चाहिए।',
   'Must be at least what one order takes.': 'कम से कम उतना होना चाहिए जितना एक ऑर्डर में लगता है।',
@@ -731,6 +806,46 @@ const hi: Record<string, string> = {
   'This café is not on WhatsApp yet.': 'यह कैफ़े अभी व्हाट्सऐप पर नहीं है।',
   'Chat not found.': 'चैट नहीं मिली।',
   'This chat went back to the bot.': 'यह चैट वापस बॉट के पास चली गई।',
+  // The banner (Manage → Banner)
+  Banner: 'बैनर',
+  'Change slide': 'स्लाइड बदलें',
+  'New slide': 'नई स्लाइड',
+  Kind: 'प्रकार',
+  Title: 'शीर्षक',
+  Text: 'टेक्स्ट',
+  'Opens the item': 'यह आइटम खोलती है',
+  'No item': 'कोई आइटम नहीं',
+  Starts: 'शुरू',
+  Ends: 'खत्म',
+  Post: 'पोस्ट करें',
+  "Today's special": 'आज का स्पेशल',
+  'Holiday special': 'त्योहार स्पेशल',
+  Announcement: 'सूचना',
+  Promotion: 'ऑफ़र',
+  '"Last orders in 20 min"': '"आखिरी ऑर्डर 20 मिनट में"',
+  'Pre-orders open': 'प्री-ऑर्डर खुले हैं',
+  'Each pre-order taking orders now': 'हर प्री-ऑर्डर जो अभी ऑर्डर ले रहा है',
+  'Open late today': 'आज देर तक खुला',
+  'Special hours that close later': 'खास समय जो देर से बंद होता है',
+  Trending: 'ट्रेंडिंग',
+  'Items many people ordered just now': 'अभी-अभी कई लोगों ने ऑर्डर किए आइटम',
+  'New on the menu': 'मेन्यू में नया',
+  'Items added in the last few days': 'पिछले कुछ दिनों में जोड़े गए आइटम',
+  'Give the slide a title.': 'स्लाइड को शीर्षक दें।',
+  'Pick when it starts.': 'चुनें कि यह कब शुरू हो।',
+  'Pick a valid end.': 'सही खत्म होने का समय चुनें।',
+  'The end must be after the start.': 'खत्म होने का समय शुरू होने के बाद होना चाहिए।',
+  'Unable to load the banner.': 'बैनर लोड नहीं हो सका।',
+  'Unable to load the switches.': 'स्विच लोड नहीं हो सके।',
+  'Loading the banner': 'बैनर लोड हो रहा है',
+  'Showing the saved banner': 'सहेजा हुआ बैनर दिखा रहे हैं',
+  'No posted slides': 'कोई पोस्ट की हुई स्लाइड नहीं',
+  "Post today's special, a holiday menu or news. It shows at the top of your menu from its start to its end.":
+    'आज का स्पेशल, त्योहार का मेन्यू या कोई खबर पोस्ट करें। यह शुरू से खत्म होने तक आपके मेन्यू के ऊपर दिखती है।',
+  'Automatic slides': 'अपने-आप बनने वाली स्लाइड',
+  'Worked out from your hours, pre-orders and orders. Switch off any you do not want.':
+    'आपके समय, प्री-ऑर्डर और ऑर्डर से बनती हैं। जो नहीं चाहिए उसे बंद करें।',
+  'Preview on a phone': 'फ़ोन पर झलक',
 };
 
 export default hi;

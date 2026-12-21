@@ -15,6 +15,7 @@ import {
   type TestUser,
   moveOrder,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const slug = (key: string) => `eta-${key}-${tag}`;
@@ -39,8 +40,7 @@ const menuWait = async (key: 'a' | 'b') =>
   (await api().get(`/api/stores/${slug(key)}/menu`)).body.store.etaMinutes;
 const quote = (body: object) => api().post('/api/checkout/quote').set(auth(customer)).send(body);
 const order = (body: object) =>
-  api()
-    .post('/api/orders')
+  paidOrderRequest()
     .set(auth(customer))
     .send({ customerPhone: '9876543210', ...body });
 const place = async (body: object) => {
@@ -151,8 +151,9 @@ describe('POST /api/checkout/quote', () => {
   it('promises a placed order the quote’s high for the same queue', async () => {
     const { body } = await quote(cart(store.a, item.a, 2));
     const order = await place(cart(store.a, item.a, 2));
+    // The promise starts when the payment lands (confirm_payment), a moment after the checkout made the order.
     const minutes = (Date.parse(order.estimatedReadyAt) - Date.parse(order.createdAt)) / 60_000;
-    expect(minutes).toBe(body.quote.etaMinutes.high);
+    expect(Math.round(minutes)).toBe(body.quote.etaMinutes.high);
     await move(order.id, 'CANCELLED');
   });
 

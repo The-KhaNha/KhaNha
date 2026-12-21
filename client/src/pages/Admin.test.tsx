@@ -19,6 +19,7 @@ const admin = vi.hoisted(() => ({
   }),
   assignStagingTeam: vi.fn(),
 }));
+vi.mock('../services/announcements', () => ({ fetchAnnouncements: vi.fn().mockResolvedValue([]) }));
 vi.mock('../services/admin', () => admin);
 const complaints = vi.hoisted(() => ({ fetchEscalated: vi.fn().mockResolvedValue([]) }));
 vi.mock('../services/complaints', () => complaints);
@@ -55,10 +56,16 @@ const saved: SiteSettings = {
   maxCancellationFeePercent: 0,
   standardCancelMinutes: 1,
   holdTtlSeconds: 600,
+  defaultCommissionBps: 0,
   complaintWindowHours: 24,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
   whatsappMonthlyTemplateCap: 0,
+  maxActiveAnnouncements: 3,
+  maxBannerSlides: 5,
+  newItemDays: 7,
+  trendingWindowMinutes: 120,
+  trendingMinOrders: 5,
   grievanceOfficerName: '',
   grievanceOfficerDesignation: '',
   grievanceOfficerEmail: '',

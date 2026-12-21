@@ -22,12 +22,14 @@ function profile(overrides: Partial<ProfileWithStanding> = {}): ProfileWithStand
     id: 'user-1',
     name: 'Ann',
     email: 'ann@example.test',
+    email_verified_at: null,
     phone: '9876543210',
     role: 'CUSTOMER',
     created_at: '2026-09-25 10:00:00.123+00',
     phone_verified_at: null,
     whatsapp_id: null,
     whatsapp_opt_in_at: null,
+    deleted_at: null,
     ...overrides,
   };
 }
@@ -66,6 +68,10 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     whatsapp_inbox_enabled: true,
     accepting_orders: true,
     paused_until: null,
+    commission_bps: null,
+    acceptance_mode: 'LIMITED_ITEMS',
+    acceptance_timeout_seconds: 300,
+    sla_buffer_minutes: 10,
     pause_reason: null,
     paused_by: null,
     is_template: false,
@@ -76,6 +82,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     eta_buffer_minutes: 3,
     eta_max_minutes: 90,
     prep_group_minutes: 5,
+    banner_auto_off: [],
     ...overrides,
   };
 }
@@ -84,6 +91,7 @@ function menuItem(overrides: Partial<Tables<'menu_items'>> = {}): Tables<'menu_i
   return {
     id: 'item-1',
     store_id: 'store-1',
+    created_at: null,
     category: 'Coffee',
     name: 'Cold Coffee',
     description: 'Creamy chilled coffee',
@@ -119,9 +127,12 @@ function orderWithDetails(overrides: Partial<OrderWithDetails> = {}): OrderWithD
     store_id: 'store-1',
     store_name: 'Campus Cafe',
     hold_expires_at: null,
+    acceptance_deadline: null,
+    status_reason: null,
     pickup_token: null,
     store: { slug: 'campus-cafe', brand_id: 'brand-1' },
     payment: null,
+    refunds: [],
     order_items: [
       {
         id: 'oi-1',
@@ -147,6 +158,7 @@ describe('toUserDto', () => {
       id: 'user-1',
       name: 'Ann',
       email: 'ann@example.test',
+      emailVerified: false,
       phone: '9876543210',
       role: 'CUSTOMER',
       createdAt: new Date('2026-09-25 10:00:00.123+00').toISOString(),
@@ -196,6 +208,9 @@ describe('toUserDto', () => {
 
   it('passes through a null phone', () => {
     expect(toUserDto(profile({ phone: null })).phone).toBeNull();
+    expect(toUserDto(profile({ email_verified_at: '2026-12-19 10:00:00+00' })).emailVerified).toBe(
+      true,
+    );
   });
 });
 
@@ -305,6 +320,22 @@ describe('toMenuItemDto', () => {
 });
 
 describe('toOrderDto', () => {
+  it('carries acceptanceDeadline only while the order waits for the store, and the reason it was rejected', () => {
+    const deadline = '2026-09-25 10:05:00.000+00';
+    const waiting = toOrderDto(
+      orderWithDetails({ status: 'AWAITING_ACCEPTANCE', acceptance_deadline: deadline }),
+    );
+    expect(waiting.acceptanceDeadline).toBe(new Date(deadline).toISOString());
+    const rejected = toOrderDto(
+      orderWithDetails({
+        status: 'REJECTED',
+        acceptance_deadline: deadline,
+        status_reason: 'TOO_BUSY',
+      }),
+    );
+    expect([rejected.acceptanceDeadline, rejected.statusReason]).toEqual([null, 'TOO_BUSY']);
+  });
+
   it('an order no longer waiting for payment has no holdExpiresAt, though the row keeps when its hold ended', () => {
     const dto = toOrderDto(
       orderWithDetails({
@@ -345,6 +376,50 @@ describe('toOrderDto', () => {
     expect(dto.payment).toEqual({ state: 'CREATED', provider: 'fake' });
   });
 
+  it('carries each refund in paise, with its state, reason, the provider reference and ISO 8601 times', () => {
+    const dto = toOrderDto(
+      orderWithDetails({
+        status: 'REJECTED',
+        refunds: [
+          {
+            amount_paise: 24000,
+            state: 'PROCESSED',
+            reason: 'LATE_PAYMENT',
+            gateway_refund_id: 'rf_1',
+            created_at: '2026-09-25 10:05:00.000+00',
+            processed_at: '2026-09-25 10:06:00.000+00',
+          },
+          {
+            amount_paise: 100,
+            state: 'REQUESTED',
+            reason: 'STORE_CANCELLED',
+            gateway_refund_id: null,
+            created_at: '2026-09-25 10:07:00.000+00',
+            processed_at: null,
+          },
+        ],
+      }),
+    );
+    expect(dto.refunds).toEqual([
+      {
+        amountPaise: 24000,
+        state: 'PROCESSED',
+        reason: 'LATE_PAYMENT',
+        reference: 'rf_1',
+        requestedAt: new Date('2026-09-25 10:05:00.000+00').toISOString(),
+        processedAt: new Date('2026-09-25 10:06:00.000+00').toISOString(),
+      },
+      {
+        amountPaise: 100,
+        state: 'REQUESTED',
+        reason: 'STORE_CANCELLED',
+        reference: null,
+        requestedAt: new Date('2026-09-25 10:07:00.000+00').toISOString(),
+        processedAt: null,
+      },
+    ]);
+  });
+
   it('maps order, store snapshot, and lines with their photo snapshot, converting every timestamp', () => {
     const dto = toOrderDto(orderWithDetails());
     expect(dto).toEqual({
@@ -361,7 +436,10 @@ describe('toOrderDto', () => {
       updatedAt: new Date('2026-09-25 10:00:00.000+00').toISOString(),
       store: { id: 'store-1', name: 'Campus Cafe', slug: 'campus-cafe' },
       holdExpiresAt: null,
+      acceptanceDeadline: null,
+      statusReason: null,
       payment: null,
+      refunds: [],
       pickup: null,
       items: [
         {

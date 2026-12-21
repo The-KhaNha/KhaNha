@@ -412,9 +412,8 @@ describe('holds: limits and guards', () => {
        end $$`,
       );
     } catch (e) {
-      // The CLI reports a SQL error on stdout (as JSON), not stderr.
-      const { stdout, stderr } = e as { stdout?: unknown; stderr?: unknown };
-      output = `${String(stdout)} ${String(stderr)}`;
+      // localExec throws with the database's own message.
+      output = (e as Error).message;
     }
     // Any other message is an assertion of the block failing.
     expect(output).toMatch(/purge_test_rolled_back/);
@@ -546,20 +545,4 @@ describe('holds under lock waits', () => {
       await settle(locking);
     }
   }, 40_000);
-});
-
-describe('the old route on create_checkout', () => {
-  it('still places a paid order at once, with no hold, through the checkout', async () => {
-    const placed = await placeOrder(customer1);
-    expect(placed.status).toBe(201);
-    const orderId = placed.body.order.id as string;
-    expect(placed.body.order.status).toBe('PLACED');
-    expect(await order(orderId)).toMatchObject({
-      status: 'PLACED',
-      payment_status: 'PAID',
-      hold_expires_at: null,
-      policy_snapshot: { version: 0, template: 'STANDARD' },
-    });
-    expect(await eventTypes(orderId)).toEqual(['order.checkout_started', 'order.placed']);
-  });
 });

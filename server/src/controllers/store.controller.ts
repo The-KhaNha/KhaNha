@@ -1,6 +1,8 @@
 import type { RequestHandler } from 'express';
 import * as menuService from '../services/menu.service';
 import * as storeService from '../services/store.service';
+import { platformBanner } from '../services/banner.service';
+import type { StoreListResponseDto } from '../types/api';
 import type { StoreListQuery, UpdateStoreProfileInput } from '../schemas/store.schema';
 import { currentStore, requestContext } from '../middleware/auth';
 import type { UpdateStoreSettingsInput } from '../schemas/storeSettings.schema';
@@ -19,7 +21,9 @@ import { toStoreDto, toStoreSettingsDto, type StoreWithBrand } from '../utils/se
 
 export const listStores: RequestHandler = async (req, res) => {
   const { area } = req.query as StoreListQuery;
-  res.json({ stores: await storeService.listStores(area) });
+  const [stores, banner] = await Promise.all([storeService.listStores(area), platformBanner()]);
+  const body: StoreListResponseDto = banner === undefined ? { stores } : { stores, banner };
+  res.json(body);
 };
 
 // Independent reads, one round trip on a cache miss.

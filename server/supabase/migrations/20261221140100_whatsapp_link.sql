@@ -30,8 +30,10 @@ grant select, insert, update, delete on table public.whatsapp_link_codes to serv
 -- 'LINKED', 'INVALID' (no such code, used or expired: one answer for all three) or 'TAKEN' (the chat is another
 -- account's). The chat is known by two keys: `p_wa_id` (Meta's business-scoped id when it sent one, else the number)
 -- and `p_sender_phone` (digits only, when Meta sent it); a chat linked under either one is the same chat. A profile's
--- phone matches when the two numbers are equal or, for a profile number of 10 digits or more written without its
--- country code, when the chat's number ends with it.
+-- phone matches only when it is written with its country code ('+') and its digits equal the chat's number: a number
+-- without one is not compared (a suffix would match a different number in another country). A deleted account is
+-- 'INVALID'. Locks: the sender first (two LINKs from one chat, under its two keys, run one at a time), then the
+-- profile before the code, the order delete_own_account takes them in.
 create function public.link_whatsapp(
   p_code_hash text,
   p_wa_id text,
@@ -47,7 +49,19 @@ declare
   v_code public.whatsapp_link_codes;
   v_phone text;
   v_actor jsonb;
+  v_user uuid;
+  v_deleted timestamptz;
 begin
+  perform pg_advisory_xact_lock(hashtext('link_whatsapp:' || coalesce(p_sender_phone, p_wa_id)));
+  select user_id into v_user from public.whatsapp_link_codes where code_hash = p_code_hash;
+  if found then
+    -- Locked, so a phone edit in flight finishes first and the comparison below uses the number it left; a deletion
+    -- in flight finishes first too, and is seen.
+    -- Null unless written with its country code: only then is it a whole number to compare.
+    select case when phone like '+%' then regexp_replace(phone, '[^0-9]', '', 'g') end, deleted_at
+      into v_phone, v_deleted
+      from public.profiles where id = v_user for update;
+  end if;
   select * into v_code from public.whatsapp_link_codes where code_hash = p_code_hash for update;
   if found and v_code.used_at is not null then
     -- A redelivered job: the link committed before the message was marked handled. Same chat, same answer.
@@ -57,7 +71,7 @@ begin
       else 'INVALID'
     end;
   end if;
-  if not found or v_code.expires_at <= p_now then
+  if not found or v_code.expires_at <= p_now or v_deleted is not null then
     return 'INVALID';
   end if;
   if exists (select 1 from public.profiles
@@ -69,22 +83,17 @@ begin
   perform set_config('app.actor', v_actor::text, true);
   perform set_config('app.request_id', coalesce(p_request_id, ''), true);
 
-  select regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') into v_phone
-    from public.profiles where id = v_code.user_id;
   begin
     update public.profiles
        set whatsapp_id = p_wa_id,
            whatsapp_opt_in_at = p_now,
            phone_verified_at = case
-             when p_sender_phone is not null and length(v_phone) >= 10 and role <> 'ADMIN'
-                  and (p_sender_phone = v_phone or right(p_sender_phone, length(v_phone)) = v_phone)
+             when p_sender_phone = v_phone and role <> 'ADMIN'
                   -- A verified number belongs to one account (P15); an admin's number never counts against it.
                   and not exists (
                     select 1 from public.profiles o
                      where o.id <> v_code.user_id and o.phone_verified_at is not null and o.role <> 'ADMIN'
-                       and length(regexp_replace(coalesce(o.phone, ''), '[^0-9]', '', 'g')) >= 10
-                       and right(p_sender_phone, length(regexp_replace(o.phone, '[^0-9]', '', 'g')))
-                           = regexp_replace(o.phone, '[^0-9]', '', 'g'))
+                       and o.phone like '+%' and regexp_replace(o.phone, '[^0-9]', '', 'g') = p_sender_phone)
                then coalesce(phone_verified_at, p_now)
              else phone_verified_at
            end
@@ -102,3 +111,27 @@ $$;
 
 revoke execute on function public.link_whatsapp(text, text, text, timestamptz, text) from public, anon, authenticated;
 grant execute on function public.link_whatsapp(text, text, text, timestamptz, text) to service_role;
+
+-- Account deletion (delete_own_account sets deleted_at; auth's deletion is soft, so no cascade runs): the chat, its
+-- consent, the verified phone and any live link code go with the account, so the chat is free for a new account and
+-- an old code links nothing. link_whatsapp also refuses a deleted account under the same profile lock.
+create function public.forget_whatsapp_on_delete()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.whatsapp_id := null;
+  new.whatsapp_opt_in_at := null;
+  new.phone_verified_at := null;
+  delete from public.whatsapp_link_codes where user_id = new.id;
+  return new;
+end;
+$$;
+
+revoke execute on function public.forget_whatsapp_on_delete() from public, anon, authenticated;
+
+create trigger profiles_forget_whatsapp
+  before update of deleted_at on public.profiles
+  for each row when (old.deleted_at is null and new.deleted_at is not null)
+  execute function public.forget_whatsapp_on_delete();

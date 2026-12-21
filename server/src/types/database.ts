@@ -23,6 +23,77 @@ export type Database = {
   };
   public: {
     Tables: {
+      announcements: {
+        Row: {
+          body: string | null;
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          ends_at: string | null;
+          id: string;
+          image_url: string | null;
+          kind: string;
+          menu_item_id: string | null;
+          position: number;
+          starts_at: string;
+          store_id: string | null;
+          title: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          image_url?: string | null;
+          kind: string;
+          menu_item_id?: string | null;
+          position?: number;
+          starts_at?: string;
+          store_id?: string | null;
+          title: string;
+        };
+        Update: {
+          body?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          image_url?: string | null;
+          kind?: string;
+          menu_item_id?: string | null;
+          position?: number;
+          starts_at?: string;
+          store_id?: string | null;
+          title?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'announcements_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'announcements_menu_item_id_fkey';
+            columns: ['menu_item_id'];
+            isOneToOne: false;
+            referencedRelation: 'menu_items';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'announcements_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       audit_log: {
         Row: {
           action: string;
@@ -742,6 +813,7 @@ export type Database = {
         Row: {
           archived_at: string | null;
           category: string;
+          created_at: string | null;
           description: string;
           diet: Database['public']['Enums']['diet_marker'] | null;
           id: string;
@@ -761,6 +833,7 @@ export type Database = {
         Insert: {
           archived_at?: string | null;
           category?: string;
+          created_at?: string | null;
           description: string;
           diet?: Database['public']['Enums']['diet_marker'] | null;
           id?: string;
@@ -779,6 +852,7 @@ export type Database = {
         Update: {
           archived_at?: string | null;
           category?: string;
+          created_at?: string | null;
           description?: string;
           diet?: Database['public']['Enums']['diet_marker'] | null;
           id?: string;
@@ -1249,8 +1323,10 @@ export type Database = {
       };
       orders: {
         Row: {
+          acceptance_deadline: string | null;
           business_date: string | null;
           cancellation_policy_id: string | null;
+          commission_bps: number | null;
           created_at: string;
           customer_name: string;
           customer_phone: string | null;
@@ -1260,13 +1336,18 @@ export type Database = {
           idempotency_key: string | null;
           note: string | null;
           order_number: number;
+          paid_at: string | null;
           payment_status: Database['public']['Enums']['payment_status'];
           pickup_failed_attempts: number;
           pickup_method: string | null;
           pickup_token: string | null;
           pickup_verified_at: string | null;
           policy_snapshot: Json | null;
+          promised_ready_at: string | null;
+          sla_deadline: string | null;
           status: Database['public']['Enums']['order_status'];
+          status_note: string | null;
+          status_reason: string | null;
           store_id: string;
           store_name: string;
           total_paise: number;
@@ -1276,8 +1357,10 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          acceptance_deadline?: string | null;
           business_date?: string | null;
           cancellation_policy_id?: string | null;
+          commission_bps?: number | null;
           created_at?: string;
           customer_name: string;
           customer_phone?: string | null;
@@ -1287,13 +1370,18 @@ export type Database = {
           idempotency_key?: string | null;
           note?: string | null;
           order_number?: never;
+          paid_at?: string | null;
           payment_status?: Database['public']['Enums']['payment_status'];
           pickup_failed_attempts?: number;
           pickup_method?: string | null;
           pickup_token?: string | null;
           pickup_verified_at?: string | null;
           policy_snapshot?: Json | null;
+          promised_ready_at?: string | null;
+          sla_deadline?: string | null;
           status?: Database['public']['Enums']['order_status'];
+          status_note?: string | null;
+          status_reason?: string | null;
           store_id: string;
           store_name: string;
           total_paise: number;
@@ -1302,8 +1390,10 @@ export type Database = {
           window_run_id?: string | null;
         };
         Update: {
+          acceptance_deadline?: string | null;
           business_date?: string | null;
           cancellation_policy_id?: string | null;
+          commission_bps?: number | null;
           created_at?: string;
           customer_name?: string;
           customer_phone?: string | null;
@@ -1313,13 +1403,18 @@ export type Database = {
           idempotency_key?: string | null;
           note?: string | null;
           order_number?: never;
+          paid_at?: string | null;
           payment_status?: Database['public']['Enums']['payment_status'];
           pickup_failed_attempts?: number;
           pickup_method?: string | null;
           pickup_token?: string | null;
           pickup_verified_at?: string | null;
           policy_snapshot?: Json | null;
+          promised_ready_at?: string | null;
+          sla_deadline?: string | null;
           status?: Database['public']['Enums']['order_status'];
+          status_note?: string | null;
+          status_reason?: string | null;
           store_id?: string;
           store_name?: string;
           total_paise?: number;
@@ -1357,6 +1452,43 @@ export type Database = {
             referencedColumns: ['id'];
           },
         ];
+      };
+      payment_events: {
+        Row: {
+          gateway_order_id: string;
+          id: string;
+          kind: string;
+          outcome: string | null;
+          payload: NonNullable<Json>;
+          processed_at: string | null;
+          provider: string;
+          provider_event_id: string;
+          received_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          gateway_order_id: string;
+          id?: string;
+          kind: string;
+          outcome?: string | null;
+          payload: NonNullable<Json>;
+          processed_at?: string | null;
+          provider: string;
+          provider_event_id: string;
+          received_at?: string;
+        };
+        Update: {
+          gateway_order_id?: string;
+          id?: string;
+          kind?: string;
+          outcome?: string | null;
+          payload?: NonNullable<Json>;
+          processed_at?: string | null;
+          provider?: string;
+          provider_event_id?: string;
+          received_at?: string;
+        };
+        Relationships: [];
       };
       payments: {
         Row: {
@@ -1412,7 +1544,9 @@ export type Database = {
       profiles: {
         Row: {
           created_at: string;
+          deleted_at: string | null;
           email: string;
+          email_verified_at: string | null;
           id: string;
           name: string;
           phone: string | null;
@@ -1424,7 +1558,9 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           created_at?: string;
+          deleted_at?: string | null;
           email: string;
+          email_verified_at?: string | null;
           id: string;
           name: string;
           phone?: string | null;
@@ -1435,7 +1571,9 @@ export type Database = {
         };
         Update: {
           created_at?: string;
+          deleted_at?: string | null;
           email?: string;
+          email_verified_at?: string | null;
           id?: string;
           name?: string;
           phone?: string | null;
@@ -1491,6 +1629,70 @@ export type Database = {
           },
         ];
       };
+      refunds: {
+        Row: {
+          amount_paise: number;
+          attempts: number;
+          created_at: string;
+          gateway_refund_id: string | null;
+          id: string;
+          last_error: string | null;
+          order_id: string;
+          payment_id: string;
+          processed_at: string | null;
+          reason: Database['public']['Enums']['refund_reason'];
+          requested_by: Json | null;
+          state: Database['public']['Enums']['refund_state'];
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_paise: number;
+          attempts?: number;
+          created_at?: string;
+          gateway_refund_id?: string | null;
+          id?: string;
+          last_error?: string | null;
+          order_id: string;
+          payment_id: string;
+          processed_at?: string | null;
+          reason: Database['public']['Enums']['refund_reason'];
+          requested_by?: Json | null;
+          state?: Database['public']['Enums']['refund_state'];
+          updated_at?: string;
+        };
+        Update: {
+          amount_paise?: number;
+          attempts?: number;
+          created_at?: string;
+          gateway_refund_id?: string | null;
+          id?: string;
+          last_error?: string | null;
+          order_id?: string;
+          payment_id?: string;
+          processed_at?: string | null;
+          reason?: Database['public']['Enums']['refund_reason'];
+          requested_by?: Json | null;
+          state?: Database['public']['Enums']['refund_state'];
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'refunds_order_id_fkey';
+            columns: ['order_id'];
+            isOneToOne: false;
+            referencedRelation: 'orders';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'refunds_payment_id_fkey';
+            columns: ['payment_id'];
+            isOneToOne: false;
+            referencedRelation: 'payments';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       session_activity: {
         Row: {
           last_seen_at: string;
@@ -1524,15 +1726,19 @@ export type Database = {
           complaint_review_limit: number;
           complaint_window_hours: number;
           customer_order_history_limit: number;
+          default_commission_bps: number;
           grievance_officer_designation: string;
           grievance_officer_email: string;
           grievance_officer_name: string;
           grievance_officer_phone: string;
           hold_ttl_seconds: number;
           id: boolean;
+          max_active_announcements: number;
+          max_banner_slides: number;
           max_cancellation_fee_percent: number;
           max_lines_per_order: number;
           min_client_version: string;
+          new_item_days: number;
           order_poll_ms: number;
           order_window_horizon_weeks: number;
           orders_poll_ms: number;
@@ -1541,6 +1747,8 @@ export type Database = {
           staff_board_poll_ms: number;
           standard_cancel_minutes: number;
           support_email: string;
+          trending_min_orders: number;
+          trending_window_minutes: number;
           updated_at: string;
           updated_by: string | null;
           whatsapp_monthly_template_cap: number;
@@ -1551,15 +1759,19 @@ export type Database = {
           complaint_review_limit?: number;
           complaint_window_hours?: number;
           customer_order_history_limit?: number;
+          default_commission_bps?: number;
           grievance_officer_designation?: string;
           grievance_officer_email?: string;
           grievance_officer_name?: string;
           grievance_officer_phone?: string;
           hold_ttl_seconds?: number;
           id?: boolean;
+          max_active_announcements?: number;
+          max_banner_slides?: number;
           max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
           min_client_version?: string;
+          new_item_days?: number;
           order_poll_ms?: number;
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
@@ -1568,6 +1780,8 @@ export type Database = {
           staff_board_poll_ms?: number;
           standard_cancel_minutes?: number;
           support_email?: string;
+          trending_min_orders?: number;
+          trending_window_minutes?: number;
           updated_at?: string;
           updated_by?: string | null;
           whatsapp_monthly_template_cap?: number;
@@ -1577,15 +1791,19 @@ export type Database = {
           complaint_review_limit?: number;
           complaint_window_hours?: number;
           customer_order_history_limit?: number;
+          default_commission_bps?: number;
           grievance_officer_designation?: string;
           grievance_officer_email?: string;
           grievance_officer_name?: string;
           grievance_officer_phone?: string;
           hold_ttl_seconds?: number;
           id?: boolean;
+          max_active_announcements?: number;
+          max_banner_slides?: number;
           max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
           min_client_version?: string;
+          new_item_days?: number;
           order_poll_ms?: number;
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
@@ -1594,6 +1812,8 @@ export type Database = {
           staff_board_poll_ms?: number;
           standard_cancel_minutes?: number;
           support_email?: string;
+          trending_min_orders?: number;
+          trending_window_minutes?: number;
           updated_at?: string;
           updated_by?: string | null;
           whatsapp_monthly_template_cap?: number;
@@ -1889,10 +2109,14 @@ export type Database = {
       };
       stores: {
         Row: {
+          acceptance_mode: Database['public']['Enums']['acceptance_mode'];
+          acceptance_timeout_seconds: number;
           accepting_orders: boolean;
           address_line: string | null;
           area: string | null;
+          banner_auto_off: string[];
           brand_id: string;
+          commission_bps: number | null;
           contact_phone: string | null;
           created_at: string;
           description: string;
@@ -1916,6 +2140,7 @@ export type Database = {
           prep_group_minutes: number;
           prep_time_max_minutes: number;
           prep_time_min_minutes: number;
+          sla_buffer_minutes: number;
           slug: string;
           staff_can_edit_stock: boolean;
           staff_order_list_limit: number;
@@ -1932,10 +2157,14 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          acceptance_mode?: Database['public']['Enums']['acceptance_mode'];
+          acceptance_timeout_seconds?: number;
           accepting_orders?: boolean;
           address_line?: string | null;
           area?: string | null;
+          banner_auto_off?: string[];
           brand_id: string;
+          commission_bps?: number | null;
           contact_phone?: string | null;
           created_at?: string;
           description: string;
@@ -1959,6 +2188,7 @@ export type Database = {
           prep_group_minutes?: number;
           prep_time_max_minutes?: number;
           prep_time_min_minutes?: number;
+          sla_buffer_minutes?: number;
           slug: string;
           staff_can_edit_stock?: boolean;
           staff_order_list_limit?: number;
@@ -1974,10 +2204,14 @@ export type Database = {
           whatsapp_status?: string;
         };
         Update: {
+          acceptance_mode?: Database['public']['Enums']['acceptance_mode'];
+          acceptance_timeout_seconds?: number;
           accepting_orders?: boolean;
           address_line?: string | null;
           area?: string | null;
+          banner_auto_off?: string[];
           brand_id?: string;
+          commission_bps?: number | null;
           contact_phone?: string | null;
           created_at?: string;
           description?: string;
@@ -2001,6 +2235,7 @@ export type Database = {
           prep_group_minutes?: number;
           prep_time_max_minutes?: number;
           prep_time_min_minutes?: number;
+          sla_buffer_minutes?: number;
           slug?: string;
           staff_can_edit_stock?: boolean;
           staff_order_list_limit?: number;
@@ -2228,6 +2463,7 @@ export type Database = {
       };
       whatsapp_sends: {
         Row: {
+          attempts: number;
           claimed_at: string;
           notification_id: string;
           sent_at: string | null;
@@ -2235,12 +2471,14 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          attempts?: number;
           claimed_at?: string;
           notification_id: string;
           sent_at?: string | null;
           store_id?: string | null;
         };
         Update: {
+          attempts?: number;
           claimed_at?: string;
           notification_id?: string;
           sent_at?: string | null;
@@ -2318,6 +2556,10 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      accept_order: {
+        Args: { p_actor?: Json; p_order_id: string; p_request_id?: string };
+        Returns: boolean;
+      };
       accept_store_invite: {
         Args: {
           p_actor?: Json;
@@ -2392,6 +2634,10 @@ export type Database = {
         };
         Returns: string;
       };
+      begin_refund_attempt: {
+        Args: { p_refund_id: string };
+        Returns: Database['public']['Enums']['refund_state'];
+      };
       bundled_photo_refs: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -2404,6 +2650,30 @@ export type Database = {
       };
       bundled_photo_row_count: { Args: Record<PropertyKey, never>; Returns: number };
       business_date: { Args: { p_at: string; p_timezone: string }; Returns: string };
+      cancel_order:
+        | {
+            Args: {
+              p_actor?: Json;
+              p_by: string;
+              p_expected_status: Database['public']['Enums']['order_status'];
+              p_note?: string;
+              p_order_id: string;
+              p_reason?: string;
+              p_refund_percent: number;
+              p_request_id?: string;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              p_actor?: Json;
+              p_from_statuses: Database['public']['Enums']['order_status'][];
+              p_order_id: string;
+              p_reason: Database['public']['Enums']['refund_reason'];
+              p_request_id?: string;
+            };
+            Returns: boolean;
+          };
       change_order_window_run: {
         Args: {
           p_actor?: Json;
@@ -2434,6 +2704,21 @@ export type Database = {
       complete_media_upload: {
         Args: { p_actor?: Json; p_request_id?: string; p_store_id: string; p_upload_id: string };
         Returns: boolean;
+      };
+      confirm_payment: {
+        Args: {
+          p_acceptance_enabled: boolean;
+          p_actor?: Json;
+          p_amount_paise: number;
+          p_gateway_order_id: string;
+          p_method: string;
+          p_order_id: string;
+          p_paid_at: string;
+          p_promised_minutes?: number;
+          p_provider: string;
+          p_request_id?: string;
+        };
+        Returns: Database['public']['Enums']['order_status'];
       };
       copy_template_modifiers: {
         Args: { p_copy_item_ids: string[]; p_sync: boolean };
@@ -2528,6 +2813,10 @@ export type Database = {
         };
         Returns: boolean;
       };
+      delete_own_account: {
+        Args: { p_actor?: Json; p_request_id?: string; p_user_id: string };
+        Returns: boolean;
+      };
       emit_event: {
         Args: {
           p_actor: Json;
@@ -2545,6 +2834,7 @@ export type Database = {
         Returns: string;
       };
       escalate_complaints: { Args: { p_limit?: number; p_now?: string }; Returns: number };
+      expire_acceptance: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       expire_holds: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       fake_gateway_refund: {
         Args: { p_amount_paise: number; p_id: string; p_refund_id: string };
@@ -2562,6 +2852,8 @@ export type Database = {
         };
         Returns: boolean;
       };
+      give_pickup_token: { Args: { p_order_id: string; p_store_id: string }; Returns: string };
+      hook_before_user_created: { Args: { event: Json }; Returns: Json };
       ledger_integrity: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -2581,6 +2873,33 @@ export type Database = {
         Returns: string;
       };
       lock_store_menu: { Args: { p_store_id: string }; Returns: undefined };
+      mark_email_verified: {
+        Args: {
+          p_actor: Json;
+          p_email: string;
+          p_method: string;
+          p_request_id: string;
+          p_user_id: string;
+        };
+        Returns: boolean;
+      };
+      mark_payment_failed: {
+        Args: {
+          p_actor?: Json;
+          p_gateway_order_id: string;
+          p_order_id: string;
+          p_request_id?: string;
+        };
+        Returns: boolean;
+      };
+      mark_refund_processed: {
+        Args: { p_gateway_refund_id: string; p_refund_id: string };
+        Returns: boolean;
+      };
+      mark_refund_retry: {
+        Args: { p_error: string; p_give_up?: boolean; p_refund_id: string };
+        Returns: Database['public']['Enums']['refund_state'];
+      };
       media_sweep_candidates: {
         Args: { p_limit?: number; p_now?: string };
         Returns: {
@@ -2643,24 +2962,6 @@ export type Database = {
         };
         Returns: boolean;
       };
-      place_order: {
-        Args: {
-          p_actor?: Json;
-          p_customer_name: string;
-          p_customer_phone?: string;
-          p_idempotency_key?: string;
-          p_lines: Json;
-          p_modifiers_enabled?: boolean;
-          p_note?: string;
-          p_payment_status: Database['public']['Enums']['payment_status'];
-          p_policy_snapshot?: Json;
-          p_promised_minutes?: number;
-          p_request_id?: string;
-          p_store_id: string;
-          p_user_id: string;
-        };
-        Returns: string;
-      };
       post_journal: {
         Args: {
           p_external_ref?: string;
@@ -2689,6 +2990,7 @@ export type Database = {
       purge_domain_events: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_fake_gateway_orders: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_notifications: { Args: { p_keep?: string; p_now?: string }; Returns: number };
+      purge_payment_events: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_session_activity: { Args: Record<PropertyKey, never>; Returns: number };
       purge_whatsapp_events: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_whatsapp_messages: { Args: { p_keep?: string; p_now?: string }; Returns: number };
@@ -2734,6 +3036,16 @@ export type Database = {
         Args: { p_delay_seconds: number; p_msg_id: number; p_queue: string };
         Returns: undefined;
       };
+      record_payment_event: {
+        Args: {
+          p_gateway_order_id: string;
+          p_kind: string;
+          p_payload: Json;
+          p_provider: string;
+          p_provider_event_id: string;
+        };
+        Returns: boolean;
+      };
       record_whatsapp_event: {
         Args: {
           p_body: string;
@@ -2747,9 +3059,30 @@ export type Database = {
         };
         Returns: string;
       };
+      reject_order: {
+        Args: {
+          p_actor?: Json;
+          p_note?: string;
+          p_order_id: string;
+          p_reason: string;
+          p_request_id?: string;
+        };
+        Returns: boolean;
+      };
+      release_whatsapp_send: { Args: { p_notification_id: string }; Returns: undefined };
       reorder_menu: {
         Args: { p_actor?: Json; p_item_ids: string[]; p_request_id?: string; p_store_id: string };
         Returns: undefined;
+      };
+      request_refund: {
+        Args: {
+          p_actor?: Json;
+          p_amount_paise: number;
+          p_order_id: string;
+          p_reason: Database['public']['Enums']['refund_reason'];
+          p_request_id?: string;
+        };
+        Returns: string;
       };
       reset_demo_orders: { Args: Record<PropertyKey, never>; Returns: undefined };
       resolve_job_failure: {
@@ -2760,6 +3093,7 @@ export type Database = {
         Args: { p_actor?: Json; p_now?: string; p_request_id?: string; p_store_id: string };
         Returns: boolean;
       };
+      return_order_stock: { Args: { p_order_id: string }; Returns: undefined };
       reveal_customer_phone: {
         Args: { p_actor: Json; p_order_id: string; p_request_id?: string; p_store_id: string };
         Returns: string;
@@ -2842,6 +3176,13 @@ export type Database = {
         Args: { p_idle: string; p_now?: string; p_session_id: string; p_user_id: string };
         Returns: boolean;
       };
+      trending_items: {
+        Args: { p_limit: number; p_min_orders: number; p_since: string; p_store_id: string };
+        Returns: {
+          menu_item_id: string;
+          orders: number;
+        }[];
+      };
       update_order_status: {
         Args: {
           p_actor?: Json;
@@ -2854,6 +3195,7 @@ export type Database = {
       };
     };
     Enums: {
+      acceptance_mode: 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
       actor_type: 'USER' | 'WORKER' | 'RECONCILER' | 'WEBHOOK' | 'SCHEDULER' | 'SYSTEM';
       diet_marker: 'VEG' | 'NON_VEG' | 'EGG';
       ledger_account_type:
@@ -2879,6 +3221,15 @@ export type Database = {
       payment_state:
         'CREATED' | 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'PARTIALLY_REFUNDED' | 'REFUNDED';
       payment_status: 'PENDING' | 'PAID';
+      refund_reason:
+        | 'REJECTED_BY_STORE'
+        | 'ACCEPTANCE_TIMEOUT'
+        | 'STOCK_UNAVAILABLE'
+        | 'SLA_BREACH'
+        | 'STORE_CANCELLED'
+        | 'CUSTOMER_CANCELLED'
+        | 'LATE_PAYMENT';
+      refund_state: 'REQUESTED' | 'PROCESSING' | 'PROCESSED' | 'MANUAL_REVIEW';
       schedule_exception_kind: 'CLOSED' | 'SPECIAL_HOURS';
       stock_reason: 'MANUAL_SET' | 'MANUAL_ADJUST' | 'WASTE';
       store_role: 'MANAGER' | 'STAFF';
@@ -2998,6 +3349,7 @@ export const Constants = {
   },
   public: {
     Enums: {
+      acceptance_mode: ['AUTO', 'LIMITED_ITEMS', 'ALL'],
       actor_type: ['USER', 'WORKER', 'RECONCILER', 'WEBHOOK', 'SCHEDULER', 'SYSTEM'],
       diet_marker: ['VEG', 'NON_VEG', 'EGG'],
       ledger_account_type: [
@@ -3032,6 +3384,16 @@ export const Constants = {
         'REFUNDED',
       ],
       payment_status: ['PENDING', 'PAID'],
+      refund_reason: [
+        'REJECTED_BY_STORE',
+        'ACCEPTANCE_TIMEOUT',
+        'STOCK_UNAVAILABLE',
+        'SLA_BREACH',
+        'STORE_CANCELLED',
+        'CUSTOMER_CANCELLED',
+        'LATE_PAYMENT',
+      ],
+      refund_state: ['REQUESTED', 'PROCESSING', 'PROCESSED', 'MANUAL_REVIEW'],
       schedule_exception_kind: ['CLOSED', 'SPECIAL_HOURS'],
       stock_reason: ['MANUAL_SET', 'MANUAL_ADJUST', 'WASTE'],
       store_role: ['MANAGER', 'STAFF'],

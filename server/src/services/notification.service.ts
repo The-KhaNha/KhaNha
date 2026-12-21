@@ -81,9 +81,14 @@ export async function notifyOrderEvent(
 ): Promise<number> {
   const templates = templatesFor(event.type);
   if (templates.length === 0) return 0;
-  const found = await orderFacts(event.aggregateId);
+  const refund = event.type.startsWith('refund.') ? await refundOf(event.aggregateId) : null;
+  const found = await orderFacts(refund ? refund.order_id : event.aggregateId);
   if (!found) return 0;
-  const { order, facts } = found;
+  const { order } = found;
+  const facts: OrderFacts = {
+    ...found.facts,
+    ...(refund && { refundPaise: refund.amount_paise }),
+  };
 
   let written = 0;
   for (const template of templates) {
@@ -104,6 +109,16 @@ export async function notifyOrderEvent(
     }
   }
   return written;
+}
+
+async function refundOf(refundId: string) {
+  const { data } = await supabaseAdmin
+    .from('refunds')
+    .select('order_id, amount_paise')
+    .eq('id', refundId)
+    .maybeSingle()
+    .throwOnError();
+  return data;
 }
 
 /**

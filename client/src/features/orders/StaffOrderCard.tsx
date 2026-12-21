@@ -1,6 +1,7 @@
 import { orderLineOptions } from '../menu/modifierRules';
 import { memo, useState, type AnimationEvent } from 'react';
 import { CircleAlert, CookingPot, MessageSquareText, UserRound } from 'lucide-react';
+import { hasRefundablePayment, type CancelChoice, type RejectChoice } from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -13,13 +14,20 @@ import { formatAgo } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { isLate, isTerminal, paysAtCounter, statusMeta } from './orderStatus';
 import { orderNumberRef, pickupHeadline } from './pickupRules';
+import { StaffAcceptCountdown } from './StaffAcceptCountdown';
+import { StaffRejectSheet } from './StaffRejectSheet';
 
 interface StaffOrderCardProps {
   order: Order;
   pending: boolean;
   /** The last action's failure as the server wrote it; shown through `t()`. */
   error?: string;
-  onChangeStatus: (order: Order, status: OrderStatus) => void;
+  /** `cancel` rides along with `CANCELLED`: the reason the store picked. */
+  onChangeStatus: (order: Order, status: OrderStatus, cancel?: CancelChoice) => void;
+  /** Turns an order that waits for the store down, with the reason picked in the sheet; Accept is `onChangeStatus(order, 'PLACED')`. */
+  onReject?: (order: Order, choice: RejectChoice) => void;
+  /** Whether the caller may mark items sold out (stock.update); the reject sheet offers it only then. */
+  canEditStock?: boolean;
   /** Set where the pickup code is checked (flag `pickup_qr`): a READY order's hand-over opens the check instead. */
   onVerify?: (order: Order) => void;
   /** True when this order arrived after the first fetch: plays the arrival flash once. */
@@ -44,6 +52,8 @@ function OrderCard({
   pending,
   error,
   onChangeStatus,
+  onReject,
+  canEditStock = false,
   onVerify,
   fresh = false,
   leaving = false,
@@ -54,7 +64,9 @@ function OrderCard({
   const t = useT();
   const meta = statusMeta(order.status);
   const finished = isTerminal(order.status);
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const awaiting = order.status === 'AWAITING_ACCEPTANCE';
   // Capture "fresh" at mount so later re-renders (polls, the clock) don't restart the flash.
   const [entering, setEntering] = useState(fresh);
   const nextStatus = meta.next;
@@ -184,6 +196,8 @@ function OrderCard({
           </div>
         )}
 
+        {awaiting && <StaffAcceptCountdown deadline={order.acceptanceDeadline} />}
+
         <div className="mt-auto">
           <div className="mt-3 flex items-baseline justify-between border-t border-line/70 pt-3">
             <span className="text-sm font-semibold text-muted">
@@ -202,6 +216,59 @@ function OrderCard({
             </p>
           )}
 
+          {awaiting && onReject && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                fullWidth
+                className="flex-1 basis-32"
+                loading={pending}
+                disabled={offline}
+                onClick={() => onChangeStatus(order, 'PLACED')}
+              >
+                {t('Accept')}
+              </Button>
+              <Button
+                variant="ghost-danger"
+                disabled={pending || offline}
+                onClick={() => setRejecting(true)}
+              >
+                {t('Reject')}
+              </Button>
+            </div>
+          )}
+          {rejecting && onReject && (
+            <StaffRejectSheet
+              order={order}
+              title={t('Reject this order?')}
+              confirmLabel={t('Reject and refund')}
+              soldOutOption
+              busy={pending}
+              canEditStock={canEditStock}
+              onCancel={() => setRejecting(false)}
+              onConfirm={(choice) => {
+                onReject(order, choice);
+                setRejecting(false);
+              }}
+            />
+          )}
+
+          {cancelling && (
+            <StaffRejectSheet
+              order={order}
+              title={t('Cancel this order?')}
+              confirmLabel={
+                hasRefundablePayment(order) ? t('Cancel and refund') : t('Cancel order')
+              }
+              soldOutOption={false}
+              busy={pending}
+              onCancel={() => setCancelling(false)}
+              onConfirm={({ reason, note }) => {
+                onChangeStatus(order, 'CANCELLED', { reason, note });
+                setCancelling(false);
+              }}
+            />
+          )}
+
           {nextStatus && meta.actionLabel && (
             <div className="mt-3 space-y-2">
               {/* One row: the step forward fills it and Cancel sits beside it, so a lane shows more tickets. */}
@@ -215,10 +282,10 @@ function OrderCard({
                 >
                   {verifying ? t('Hand over') : t(meta.actionLabel)}
                 </Button>
-                {meta.canCancel && !confirmingCancel && (
+                {meta.canCancel && (
                   <Button
                     variant="ghost-danger"
-                    onClick={() => setConfirmingCancel(true)}
+                    onClick={() => setCancelling(true)}
                     disabled={pending || offline}
                   >
                     {t('Cancel order')}
@@ -226,26 +293,6 @@ function OrderCard({
                 )}
               </div>
 
-              {meta.canCancel && confirmingCancel && (
-                <div className="flex items-center gap-2 animate-fade-in">
-                  <Button
-                    variant="danger"
-                    fullWidth
-                    loading={pending}
-                    disabled={offline}
-                    onClick={() => onChangeStatus(order, 'CANCELLED')}
-                  >
-                    {t('Yes, cancel order')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={() => setConfirmingCancel(false)}
-                    disabled={pending}
-                  >
-                    {t('Keep')}
-                  </Button>
-                </div>
-              )}
               {offline && (
                 <p className="text-center text-caption font-semibold text-muted">
                   {t('Offline: reconnect to update this order.')}
@@ -272,6 +319,7 @@ export const StaffOrderCard = memo(
     a.order.status === b.order.status &&
     a.order.updatedAt === b.order.updatedAt &&
     a.order.estimatedReadyAt === b.order.estimatedReadyAt &&
+    a.order.acceptanceDeadline === b.order.acceptanceDeadline &&
     a.order.prep?.batch?.kind === b.order.prep?.batch?.kind &&
     a.order.prep?.batch?.label === b.order.prep?.batch?.label &&
     a.order.prep?.batch?.quantity === b.order.prep?.batch?.quantity &&
@@ -283,6 +331,8 @@ export const StaffOrderCard = memo(
     a.now === b.now &&
     a.onOpen === b.onOpen &&
     a.onChangeStatus === b.onChangeStatus &&
+    a.onReject === b.onReject &&
+    a.canEditStock === b.canEditStock &&
     a.onVerify === b.onVerify,
 );
 

@@ -10,6 +10,7 @@ import {
   type TestUser,
 } from '../setup/helpers';
 import { api } from '../setup/api';
+import { placePaidOrder } from './payments';
 import { resolveTestTarget } from '../setup/target';
 
 export interface MenuItemRow {
@@ -37,7 +38,7 @@ export let items: Record<string, MenuItemRow>;
  */
 export function useOrdersFixture(): void {
   beforeAll(async () => {
-    resetDemoData();
+    await resetDemoData();
     const { data: store } = await supabaseAdmin
       .from('stores')
       .select('id')
@@ -77,7 +78,7 @@ export function useOrdersFixture(): void {
     if (resolveTestTarget() !== 'local') return;
     await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
     await Promise.all([customer1, customer2, staff].map((user) => deleteTestUser(user)));
-    resetDemoData();
+    await resetDemoData();
   });
 }
 
@@ -101,8 +102,9 @@ export function orderBody(overrides: OrderBodyOverrides = {}): OrderBodyOverride
   };
 }
 
+/** Checks out this fixture's order, pays it with the fake provider and confirms it: `201 { order }` once placed. */
 export function placeOrder(user: TestUser, overrides: OrderBodyOverrides = {}) {
-  return api().post('/api/orders').set(auth(user.token)).send(orderBody(overrides));
+  return placePaidOrder(auth(user.token), orderBody(overrides));
 }
 
 /** Moves one of this fixture's orders with the board's command for `status`. */

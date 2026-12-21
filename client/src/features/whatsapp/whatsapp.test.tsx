@@ -26,6 +26,7 @@ const user = (whatsapp?: User['whatsapp']): User => ({
   id: 'u1',
   name: 'Ann',
   email: 'ann@example.test',
+  emailVerified: true,
   phone: '9876543210',
   role: 'CUSTOMER',
   createdAt: '2026-12-01T00:00:00Z',
@@ -80,6 +81,15 @@ describe('WhatsAppAsk', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('offers a retry when the store lookup fails', async () => {
+    fetchStoreByRef
+      .mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Down'))
+      .mockResolvedValueOnce({ id: 's1', whatsapp: { number: '919876543210' } });
+    render(<WhatsAppAsk storeId="s1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByRole('button', { name: 'Open WhatsApp' })).toBeInTheDocument();
+  });
+
   it("reads the store when the page has no number (the order page), and shows nothing for one that isn't live", async () => {
     fetchStoreByRef.mockResolvedValueOnce({ id: 's1', whatsapp: { number: '919876543210' } });
     render(<WhatsAppAsk storeId="s1" />);
@@ -97,7 +107,7 @@ describe('WhatsAppSwitch', () => {
 
   it('turns updates off and re-reads the profile', async () => {
     useAuthStore.setState({ user: user({ linked: true, updates: true }) });
-    const refresh = vi.spyOn(useAuthStore.getState(), 'refreshProfile').mockResolvedValue();
+    const refresh = vi.spyOn(useAuthStore.getState(), 'refreshProfile').mockResolvedValue(true);
     useAuthStore.setState({ refreshProfile: refresh });
     render(<WhatsAppSwitch />);
     fireEvent.click(screen.getByRole('switch', { name: 'Updates on WhatsApp' }));

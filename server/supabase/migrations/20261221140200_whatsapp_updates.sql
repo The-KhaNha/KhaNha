@@ -6,12 +6,16 @@ alter table public.site_settings
   add column whatsapp_monthly_template_cap integer not null default 0
     check (whatsapp_monthly_template_cap between 0 and 1000000);
 
--- One row per notification sent on WhatsApp: the month's count against the cap, and the send's own idempotency (a
--- redelivered job finds its row with sent_at set and sends nothing). Purged after 62 days, past the month it counts in.
+-- One row per notification sent on WhatsApp: the month's count against the cap (its attempts), and the send's own
+-- idempotency (a redelivered job finds its row with sent_at set and sends nothing). Purged after 62 days, past the
+-- month it counts in.
 create table public.whatsapp_sends (
   notification_id uuid primary key,
   store_id uuid references public.stores (id) on delete set null,
   claimed_at timestamptz not null default now(),
+  -- Each try Meta may have accepted counts: a retry after a lost answer can deliver a second message, so it takes a
+  -- second place. Only a refusal Meta confirmed gives one back (release_whatsapp_send).
+  attempts integer not null default 1 check (attempts >= 1),
   sent_at timestamptz
 );
 create index whatsapp_sends_claimed_idx on public.whatsapp_sends (claimed_at);
@@ -20,8 +24,10 @@ alter table public.whatsapp_sends enable row level security;
 revoke all on table public.whatsapp_sends from anon, authenticated;
 grant select, insert, update, delete on table public.whatsapp_sends to service_role;
 
--- Claims a place under this calendar month's (UTC) cap for one notification. 'CLAIMED' for a new or an earlier unsent
--- claim (a retry), 'SENT' when it already went, 'CAPPED' when the month is full. One lock serialises the count.
+-- Claims a place under this calendar month's (UTC) cap for one try of one notification: the month counts attempts.
+-- 'CLAIMED' for a new claim or a retry of an unsent one (one more attempt; a claim from an earlier month is re-admitted
+-- under this month's cap as its first), 'SENT' when it already went, 'CAPPED' when the month is full. One lock
+-- serialises the count.
 create function public.claim_whatsapp_send(p_notification_id uuid, p_store_id uuid, p_now timestamptz default now())
 returns text
 language plpgsql
@@ -34,19 +40,43 @@ declare
 begin
   perform pg_advisory_xact_lock(hashtext('claim_whatsapp_send'));
   select sent_at into v_sent from public.whatsapp_sends where notification_id = p_notification_id;
-  if found then
-    return case when v_sent is null then 'CLAIMED' else 'SENT' end;
+  if v_sent is not null then
+    return 'SENT';
   end if;
   select whatsapp_monthly_template_cap into v_cap from public.site_settings;
-  select count(*) into v_used from public.whatsapp_sends
+  select coalesce(sum(attempts), 0) into v_used from public.whatsapp_sends
    where claimed_at >= date_trunc('month', p_now at time zone 'UTC') at time zone 'UTC';
   if v_used >= coalesce(v_cap, 0) then
     return 'CAPPED';
   end if;
-  insert into public.whatsapp_sends (notification_id, store_id, claimed_at) values (p_notification_id, p_store_id, p_now);
+  -- A retry this month adds an attempt; an unsent claim from an earlier month moves here as this month's first.
+  insert into public.whatsapp_sends (notification_id, store_id, claimed_at) values (p_notification_id, p_store_id, p_now)
+  on conflict (notification_id) do update
+    set attempts = case when whatsapp_sends.claimed_at >= date_trunc('month', p_now at time zone 'UTC') at time zone 'UTC'
+                        then whatsapp_sends.attempts + 1 else 1 end,
+        claimed_at = case when whatsapp_sends.claimed_at >= date_trunc('month', p_now at time zone 'UTC') at time zone 'UTC'
+                          then whatsapp_sends.claimed_at else excluded.claimed_at end;
   return 'CLAIMED';
 end;
 $$;
+
+-- Gives back the place of one try Meta refused (a confirmed refusal, never a lost answer): one attempt fewer, and the
+-- row goes when none is left. A sent row is never touched.
+create function public.release_whatsapp_send(p_notification_id uuid)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('claim_whatsapp_send'));
+  delete from public.whatsapp_sends where notification_id = p_notification_id and sent_at is null and attempts = 1;
+  update public.whatsapp_sends set attempts = attempts - 1
+   where notification_id = p_notification_id and sent_at is null and attempts > 1;
+end;
+$$;
+
+revoke execute on function public.release_whatsapp_send(uuid) from public, anon, authenticated;
+grant execute on function public.release_whatsapp_send(uuid) to service_role;
 
 revoke execute on function public.claim_whatsapp_send(uuid, uuid, timestamptz) from public, anon, authenticated;
 grant execute on function public.claim_whatsapp_send(uuid, uuid, timestamptz) to service_role;

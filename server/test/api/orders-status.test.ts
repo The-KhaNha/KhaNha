@@ -39,74 +39,7 @@ describe('role', () => {
 });
 
 describe('cancelling restores stock', () => {
-  it('restores tracked stock exactly once; a second cancel is a repeat (200) and stock is unchanged', async () => {
-    const item = menuItem('Blueberry Muffin');
-    await supabaseAdmin
-      .from('menu_items')
-      .update({ stock_quantity: 5 })
-      .eq('id', item.id)
-      .throwOnError();
-    try {
-      const placed = await placeOrder(customer1, {
-        items: [{ menuItemId: item.id, quantity: 2 }],
-      });
-      expect(placed.status).toBe(201);
-      const orderId = placed.body.order.id as string;
-
-      const { data: afterOrder } = await supabaseAdmin
-        .from('menu_items')
-        .select('stock_quantity')
-        .eq('id', item.id)
-        .single()
-        .throwOnError();
-      expect(afterOrder.stock_quantity).toBe(3);
-
-      const cancelled = await moveStatus(orderId, 'CANCELLED');
-      expect(cancelled.status).toBe(200);
-
-      const { data: afterCancel } = await supabaseAdmin
-        .from('menu_items')
-        .select('stock_quantity')
-        .eq('id', item.id)
-        .single()
-        .throwOnError();
-      expect(afterCancel.stock_quantity).toBe(5);
-
-      const secondCancel = await moveStatus(orderId, 'CANCELLED');
-      expect(secondCancel.status).toBe(200);
-      expect(secondCancel.body.order.status).toBe('CANCELLED');
-
-      const { data: afterSecond } = await supabaseAdmin
-        .from('menu_items')
-        .select('stock_quantity')
-        .eq('id', item.id)
-        .single()
-        .throwOnError();
-      expect(afterSecond.stock_quantity).toBe(5);
-    } finally {
-      await supabaseAdmin
-        .from('menu_items')
-        .update({ stock_quantity: 5 })
-        .eq('id', item.id)
-        .throwOnError();
-    }
-  });
-
-  it('leaves untracked (null) stock untouched', async () => {
-    const item = menuItem('Cold Coffee');
-    const placed = await placeOrder(customer1, { items: [{ menuItemId: item.id, quantity: 1 }] });
-    const orderId = placed.body.order.id as string;
-    const cancelled = await moveStatus(orderId, 'CANCELLED');
-    expect(cancelled.status).toBe(200);
-    const { data } = await supabaseAdmin
-      .from('menu_items')
-      .select('stock_quantity')
-      .eq('id', item.id)
-      .single()
-      .throwOnError();
-    expect(data.stock_quantity).toBeNull();
-  });
-
+  // Restoring once, a repeat cancel and untracked stock are order-fsm.test.ts's transition matrix and line cases.
   // A cancel gives back only what its order took: an item that was untracked when ordered and is tracked (here:
   // sold out) by the time the order is cancelled must not gain stock it never lost.
   it('does not restock an item that was untracked when the order was placed', async () => {
@@ -188,7 +121,7 @@ describe('concurrency', () => {
   // (both would return 200 — confirmed by running it, and consistent with the transition matrix in order-fsm.test.ts). Racing
   // READY against CANCELLED from PREPARING keeps the two outcomes mutually exclusive regardless of who commits
   // first: neither READY nor CANCELLED is a valid predecessor of the other.
-  it('two staff racing PREPARING→READY vs PREPARING→CANCELLED: exactly one 200, the other 409; stock restored only if CANCELLED won', async () => {
+  it('two staff racing PREPARING→READY vs PREPARING→CANCELLED: exactly one 200, the other 409; the stock stays used either way', async () => {
     const item = menuItem('Blueberry Muffin');
     await supabaseAdmin
       .from('menu_items')
@@ -216,7 +149,8 @@ describe('concurrency', () => {
         .eq('id', item.id)
         .single()
         .throwOnError();
-      expect(stock.stock_quantity).toBe(cancel.status === 200 ? 5 : 4);
+      // Either way the stock stays used: a cancel from PREPARING gives nothing back (P5 PR 16), READY never does.
+      expect(stock.stock_quantity).toBe(4);
     } finally {
       await supabaseAdmin
         .from('menu_items')

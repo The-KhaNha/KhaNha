@@ -75,7 +75,7 @@ server {
 
     # Meta's WhatsApp webhook (P7-B.3a): a batch of messages may be up to 3 MB, and one refused here is retried by Meta
     # for 7 days. The API checks the signature over these bytes before anything else (WHATSAPP_WEBHOOK_BODY_LIMIT_BYTES).
-    location = /api/webhooks/whatsapp {
+    location ~ ^/api/webhooks/whatsapp/?$ {
         include /etc/nginx/conf.d/snippets/security.conf;
         client_max_body_size 3m;
         proxy_pass ${API_UPSTREAM};

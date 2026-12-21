@@ -16,8 +16,24 @@ export function paiseToRupees(paise: number): number {
   return paise / PAISE_PER_RUPEE;
 }
 
+/**
+ * An amount in paise as the customer reads it: `₹200` for whole rupees, `₹12.50` otherwise (a partial refund need not
+ * be whole rupees). For copy, never for a field.
+ */
+export function formatPaise(paise: number): string {
+  if (!Number.isSafeInteger(paise)) throw new RangeError(`Not a whole number of paise: ${paise}`);
+  const rupees = Math.trunc(paise / PAISE_PER_RUPEE);
+  const rest = Math.abs(paise % PAISE_PER_RUPEE);
+  return rest === 0 ? `₹${rupees}` : `₹${rupees}.${String(rest).padStart(2, '0')}`;
+}
+
 export function rupeesToPaise(rupees: number): number {
   const paise = rupees * PAISE_PER_RUPEE;
   if (!Number.isSafeInteger(paise)) throw new RangeError(`Not a whole number of paise: ${rupees}`);
   return paise;
+}
+
+/** `percent` of an amount in paise, to the nearest paisa (a cancellation's refund share; cancel_order rounds alike). */
+export function percentOfPaise(paise: number, percent: number): number {
+  return Math.round((paise * percent) / 100);
 }

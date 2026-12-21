@@ -35,7 +35,7 @@ describe('HTTP caching', () => {
 
   it('carries the revalidation headers on a malformed-JSON 400, which never reaches the routes', async () => {
     const res = await api()
-      .post('/api/orders')
+      .post('/api/checkout')
       .set('Content-Type', 'application/json')
       .send('{bad');
     expectError(res, 400, 'VALIDATION_ERROR');

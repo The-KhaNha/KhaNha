@@ -1,6 +1,6 @@
 /**
- * The price of one order line with its modifiers (P3.2). Pure: the API runs it before place_order to answer early with
- * the same error, and place_order applies the same rules itself inside the order's transaction (the truth; PR 13b).
+ * The price of one order line with its modifiers (P3.2). Pure: the API runs it before create_checkout to answer early with
+ * the same error, and create_checkout applies the same rules itself inside the order's transaction (the truth; PR 13b).
  * A shared case table (test/fixtures/modifierCases.ts) holds both to one behaviour. Money is paise.
  */
 

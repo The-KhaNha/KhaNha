@@ -1,5 +1,6 @@
 import { interpolate, tr, type Translate } from '../../lib/i18n';
 import type { StoreSettings } from '../../types/api';
+import type { AcceptanceKey } from './acceptanceRules';
 import { ETA_KEYS, validateEtaSetting, type EtaSettingKey } from './etaRules';
 
 /**
@@ -8,7 +9,7 @@ import { ETA_KEYS, validateEtaSetting, type EtaSettingKey } from './etaRules';
  */
 export type StoreSettingKey = Exclude<
   keyof StoreSettings,
-  'staffCanEditStock' | 'whatsappInboxEnabled' | EtaSettingKey
+  'staffCanEditStock' | 'whatsappInboxEnabled' | 'bannerAutoOff' | AcceptanceKey | EtaSettingKey
 >;
 
 /**

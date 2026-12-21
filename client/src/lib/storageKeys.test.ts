@@ -44,11 +44,19 @@ const STORAGE_KEYS: Record<
   },
   fp_checkout: {
     scope: 'user-typed',
-    why: 'checkout name, phone, note and key; cleared on sign-in and sign-out',
+    why: 'sessionStorage: checkout name, phone and note; cleared on sign-in and sign-out',
+  },
+  fp_checkout_key: {
+    scope: 'user-data',
+    why: "the checkout attempt's idempotency key, its cart lines and its order id (ids only, localStorage so a second tab finds the same checkout); cleared on sign-in and sign-out",
   },
   fp_push_dismissed: {
     scope: 'device',
     why: 'a flag: this device said "not now" to the notification ask; no personal data',
+  },
+  fp_banner_dismissed: {
+    scope: 'device',
+    why: 'the ids of banner slides this device hid; no personal data',
   },
   fp_push_subscription: {
     scope: 'device',
@@ -77,6 +85,10 @@ const STORAGE_KEYS: Record<
   fp_register: {
     scope: 'user-typed',
     why: 'sign-up name, email, phone; cleared on sign-in and sign-out',
+  },
+  fp_oauth_next: {
+    scope: 'device',
+    why: 'sessionStorage: the in-app path a Google sign-in returns to (no personal data); /auth/callback reads and removes it',
   },
 };
 
@@ -124,6 +136,7 @@ describe('browser storage keys', () => {
         user: {
           id: 'u1',
           email: 'a@example.com',
+          emailVerified: true,
           name: 'Alice',
           phone: null,
           role: 'CUSTOMER',

@@ -34,6 +34,15 @@ describe('parseInbound', () => {
     ],
   });
 
+  it('cuts a long text on a whole code point, never inside a surrogate pair', () => {
+    const text = 'a'.repeat(4095) + '😀' + 'tail';
+    const [message] = parseInbound(
+      body([{ from: '9198765', id: 'w', type: 'text', text: { body: text } }]),
+    );
+    expect(message!.text).toBe('a'.repeat(4095) + '😀');
+    expect(message!.text!.isWellFormed()).toBe(true);
+  });
+
   it("reads the message, preferring Meta's business-scoped user id to the number", () => {
     expect(
       parseInbound(
@@ -173,6 +182,24 @@ describe('metaWhatsAppSender', () => {
     const second = JSON.parse(fetch.mock.calls[1]![1].body as string);
     expect(second).toMatchObject({ recipient: 'IN.123456789', type: 'text', text: { body: 'hi' } });
     expect(second).not.toHaveProperty('to');
+  });
+
+  it('retries a body that dies after the 200 headers, not one that is not JSON', async () => {
+    const sender = metaWhatsAppSender('token');
+    const broken = new Response(
+      new ReadableStream({ pull: (c) => c.error(new TypeError('terminated')) }),
+      { status: 200 },
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(broken)),
+    );
+    await expect(sender.sendText('1', '91', 'x')).rejects.toMatchObject({ retryable: true });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('<html>', { status: 200 }))),
+    );
+    await expect(sender.sendText('1', '91', 'x')).rejects.toMatchObject({ retryable: false });
   });
 
   it('retries throttling and outages, not a refused request', async () => {

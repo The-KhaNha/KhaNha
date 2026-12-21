@@ -17,6 +17,7 @@ import {
 } from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
+import { paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 let staff: TestUser;
@@ -25,7 +26,7 @@ let untracked: string; // Cold Coffee: no stock count
 let tracked: string; // Blueberry Muffin: stock-counted
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   const { data: rows } = await supabaseAdmin
     .from('menu_items')
     .select('id, name, store_id')
@@ -45,14 +46,13 @@ afterAll(async () => {
   if (resolveTestTarget() !== 'local') return;
   await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
   await Promise.all([customer, staff].map((user) => deleteTestUser(user)));
-  resetDemoData();
+  await resetDemoData();
 });
 
 const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
 
 function place(requestId: string, body: object = {}) {
-  return api()
-    .post('/api/orders')
+  return paidOrderRequest()
     .set(auth(customer))
     .set('x-request-id', requestId)
     .send({

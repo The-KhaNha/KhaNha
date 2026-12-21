@@ -398,7 +398,7 @@ the document base64-encoded; the release parameter holds `"<web-tag> <server-tag
 
 - `modules/media`: `khanha-media-production-<account-id>`, private, encrypted, versioned; CORS for a form post from the
   app's three origins (D3); lifecycle rules (unprocessed originals expire after a day, old versions after 30). This is the
-  bucket [P3 PR 09](P3_CATALOG_AND_MEDIA.md#pr-09--media-s3-and-minio-p33) points `MEDIA_BUCKET` at in production.
+  bucket P3's media PR ([P3.3](ROADMAP.md#p33-images-on-s3)) points `MEDIA_BUCKET` at in production.
 - `modules/cdn`: one distribution with HTTP/3. The default behaviour and `/api/*` go to the host (`/api/*`
   uncached, with `Authorization` and every query string forwarded; everything else obeys the cache headers nginx
   already sends). `/media/*` goes to the bucket through origin access control, cached for a year.

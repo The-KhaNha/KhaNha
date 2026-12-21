@@ -22,6 +22,7 @@ import {
   testStoreIsolation,
   type TestUser,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const lines: Record<string, unknown>[] = [];
 const tag = randomUUID().slice(0, 8);
@@ -117,8 +118,8 @@ const link = (user: TestUser, from: string) =>
     .eq('id', user.id)
     .throwOnError();
 async function order(user: TestUser, key: 'a' | 'b', collect = false) {
-  const res = await request(server)
-    .post('/api/orders')
+  // Placed and paid through checkout (POST /api/orders is retired).
+  const res = await paidOrderRequest(request(server))
     .set(as(user))
     .send({
       customerPhone: '9999999999',

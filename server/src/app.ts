@@ -13,6 +13,7 @@ import { securityHeaders } from './middleware/securityHeaders';
 import { MEDIA_UPLOAD } from './schemas/limits';
 import { payloadTooLarge } from './utils/errors';
 import { apiRouter } from './routes/index';
+import { webhookRouter } from './routes/webhook.routes';
 import { WHATSAPP_WEBHOOK_BODY_LIMIT_BYTES, webhooksRouter } from './routes/webhooks.routes';
 import { env } from './utils/env';
 import { LOG_SERIALIZERS, logger } from './utils/logger';
@@ -30,7 +31,7 @@ const MEDIA_FILE_PATH =
 
 /** Meta's delivery to the WhatsApp webhook, seen from a middleware mounted at /api. */
 const isWhatsAppWebhook = (req: express.Request) =>
-  req.method === 'POST' && req.path === '/webhooks/whatsapp';
+  req.method === 'POST' && /^\/webhooks\/whatsapp\/?$/.test(req.path);
 
 // An upload refused for its declared size is read and thrown away before the 413, up to these bounds. Answering with it
 // unread made the OS reset the connection, and a client still sending could lose the 413 to the reset (nginx in front
@@ -146,6 +147,10 @@ export function createApp(): Express {
       customProps: (req) => ({ clientVersion: readClientVersion(req) ?? 'none' }),
     }),
   );
+  // Payment providers' webhooks (P5.4): ahead of the flood limiter (their own limiter instead), the body-size check and
+  // express.json() (the signature is over the raw body, read by the route itself up to its own limit), and outside
+  // apiRouter, so the client-version gate never sees them.
+  app.use('/api/webhooks', webhookRouter);
   // Preflights are counted here, before cors() answers them itself and ends the request: a limiter mounted only after
   // it never saw one, so a scripted flood of OPTIONS went uncounted. Every other request is counted below.
   app.use('/api', (req, res, next) =>

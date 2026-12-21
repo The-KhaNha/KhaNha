@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as announcements from '../controllers/announcement.controller';
 import * as complaint from '../controllers/complaint.controller';
 import * as orderWindow from '../controllers/orderWindow.controller';
 import { getStoreFeatures } from '../controllers/config.controller';
@@ -15,6 +16,7 @@ import { requireAuth, requireStore } from '../middleware/auth';
 import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { auditQuerySchema } from '../schemas/admin.schema';
+import { createAnnouncementSchema, updateAnnouncementSchema } from '../schemas/announcement.schema';
 import { decideComplaintSchema, listComplaintsQuerySchema } from '../schemas/complaint.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
 import { createUploadSchema } from '../schemas/media.schema';
@@ -27,8 +29,10 @@ import {
   updateMenuItemSchema,
 } from '../schemas/menuItem.schema';
 import {
+  cancelStoreOrderSchema,
   collectOrderSchema,
   listOrdersQuerySchema,
+  rejectOrderSchema,
   verifyPickupSchema,
 } from '../schemas/order.schema';
 import { updateStoreSettingsSchema } from '../schemas/storeSettings.schema';
@@ -94,7 +98,23 @@ storesRouter.post(
   requireAuth,
   requireStore('orders.transition'),
   writeLimiter,
+  validate(cancelStoreOrderSchema),
   orders.cancelStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/accept',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  orders.acceptStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/reject',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  validate(rejectOrderSchema),
+  orders.rejectStoreOrder,
 );
 // The customer's number, one order at a time, audited.
 storesRouter.post(
@@ -229,6 +249,36 @@ storesRouter.patch(
   writeLimiter,
   validate(changeOrderWindowRunSchema),
   orderWindow.changeOrderWindowRun,
+);
+// The banner's posted slides (P7-B.4): today's special, a holiday, an announcement, a promotion.
+storesRouter.get(
+  '/:storeId/announcements',
+  requireAuth,
+  requireStore('announcements.manage'),
+  announcements.listAnnouncements,
+);
+storesRouter.post(
+  '/:storeId/announcements',
+  requireAuth,
+  requireStore('announcements.manage'),
+  writeLimiter,
+  validate(createAnnouncementSchema),
+  announcements.createAnnouncement,
+);
+storesRouter.patch(
+  '/:storeId/announcements/:announcementId',
+  requireAuth,
+  requireStore('announcements.manage'),
+  writeLimiter,
+  validate(updateAnnouncementSchema),
+  announcements.updateAnnouncement,
+);
+storesRouter.delete(
+  '/:storeId/announcements/:announcementId',
+  requireAuth,
+  requireStore('announcements.manage'),
+  writeLimiter,
+  announcements.deleteAnnouncement,
 );
 // Opening hours (P2.4): the week is replaced whole; exceptions are added and removed one at a time.
 storesRouter.put(

@@ -4,6 +4,7 @@
 //
 // Production (`pnpm run seed --production`): first-time setup only. Creates the store and menu while production
 // has no store yet, and nothing else: no wipes, and no test accounts with well-known passwords.
+import { resolve } from 'node:path';
 import { requireMediaStore, seedPhotos } from './media-migration';
 import { env } from '../src/utils/env';
 import { logger } from '../src/utils/logger';
@@ -74,6 +75,8 @@ async function seedMenu(storeId: string, menu: SeedMenuItem[]): Promise<Tables<'
       // Explicit null (not undefined) so re-seeding resets stock on items that used to be limited.
       stock_quantity: item.stockQuantity ?? null,
       sort_order: index + 1,
+      // The demo menu is the one the café always had: never "New on the menu" on the banner (P7-B.4).
+      created_at: null,
     };
     const id = idByName.get(item.name);
     const { data: saved } = id
@@ -199,7 +202,40 @@ async function seedBrands(brands: SeedBrand[], ownerIds: Map<string, string>): P
   return lines;
 }
 
-async function seedDemo(): Promise<void> {
+/** site_settings back to the demo defaults; also the tests' resetSiteSettings, for a suite that changes only it. */
+export async function resetSiteSettings(): Promise<void> {
+  await db
+    .from('site_settings')
+    .update({
+      customer_order_history_limit: 20,
+      max_lines_per_order: 30,
+      order_poll_ms: 4000,
+      orders_poll_ms: 8000,
+      staff_board_poll_ms: 4000,
+      client_error_sample_percent: 100,
+      max_cancellation_fee_percent: 0,
+      standard_cancel_minutes: 1,
+      complaint_window_hours: 24,
+      complaint_review_limit: 2,
+      hold_ttl_seconds: 600,
+      default_commission_bps: 0,
+      grievance_officer_name: '',
+      grievance_officer_designation: '',
+      grievance_officer_email: '',
+      grievance_officer_phone: '',
+      seller_legal_name: '',
+      seller_address: '',
+      support_email: '',
+      min_client_version: '0.0.0',
+      whatsapp_monthly_template_cap: 0,
+      updated_by: null,
+    })
+    .eq('id', true)
+    .throwOnError();
+}
+
+/** The demo reset; the tests' resetDemoData runs it in-process (test/setup/helpers.ts). */
+export async function seedDemo(): Promise<void> {
   // Checked before anything is wiped, so a missing secret or bucket never leaves staging half-reset.
   requireMediaStore();
   if (env.APP_ENV === 'staging') {
@@ -219,32 +255,7 @@ async function seedDemo(): Promise<void> {
   const stores = await seedBrands(BRANDS, accountIds);
   await seedMemberships(accountIds);
   // Back to the defaults, so every demo reset (and every test run) starts from the same limits.
-  await db
-    .from('site_settings')
-    .update({
-      customer_order_history_limit: 20,
-      max_lines_per_order: 30,
-      order_poll_ms: 4000,
-      orders_poll_ms: 8000,
-      staff_board_poll_ms: 4000,
-      client_error_sample_percent: 100,
-      max_cancellation_fee_percent: 0,
-      standard_cancel_minutes: 1,
-      complaint_window_hours: 24,
-      complaint_review_limit: 2,
-      hold_ttl_seconds: 600,
-      grievance_officer_name: '',
-      grievance_officer_designation: '',
-      grievance_officer_email: '',
-      grievance_officer_phone: '',
-      seller_legal_name: '',
-      seller_address: '',
-      support_email: '',
-      min_client_version: '0.0.0',
-      updated_by: null,
-    })
-    .eq('id', true)
-    .throwOnError();
+  await resetSiteSettings();
 
   // The menus name photos in scripts/seed-photos (seed-data.ts); they go to the media store as migrate:media moves them,
   // so a fresh database never shows /images/, which nothing serves.
@@ -305,7 +316,10 @@ async function main(): Promise<void> {
   return setUpProduction();
 }
 
-main().catch((error: unknown) => {
-  logger.error({ err: error }, 'Seed failed');
-  process.exitCode = 1;
-});
+// Only as a script (`pnpm run seed`): imported, the module just exports the demo reset.
+if (process.argv[1] && resolve(process.argv[1]) === __filename) {
+  main().catch((error: unknown) => {
+    logger.error({ err: error }, 'Seed failed');
+    process.exitCode = 1;
+  });
+}

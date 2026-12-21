@@ -12,6 +12,7 @@ import { FoodPhotoGate } from '../components/FoodPhoto';
 import { OpenPill } from '../components/OpenPill';
 import { PopularRail, PopularRailSkeleton } from '../components/PopularRail';
 import { Skeleton } from '../components/Skeleton';
+import { StoreBanner } from '../components/StoreBanner';
 import { CategoryChips, type MenuSection } from '../features/menu/CategoryChips';
 import { AddToCartProvider } from '../features/cart/AddToCart';
 import { ItemDetailSheet } from '../features/menu/ItemDetailSheet';
@@ -56,6 +57,14 @@ export function MenuPage() {
     const found = menu.categories.flatMap((c) => c.items).find((item) => item.id === linkedItem);
     if (found) setSelected(found);
   }
+  // A slide names an item by id; one missing from this menu (an older saved copy) opens nothing.
+  const openItem = useCallback(
+    (id: string) => {
+      const found = menu?.categories.flatMap((c) => c.items).find((item) => item.id === id);
+      if (found) setSelected(found);
+    },
+    [menu],
+  );
 
   const sections = useMemo<Section[]>(() => {
     if (!menu) return [];
@@ -166,6 +175,13 @@ export function MenuPage() {
           </div>
         </div>
       </section>
+
+      {/* Its photos wait for the cover like the menu's (one eager image, and only after the largest paint). */}
+      {menu.banner && (
+        <FoodPhotoGate held={Boolean(store.imageUrl) && !coverPainted}>
+          <StoreBanner slides={menu.banner} onOpenItem={openItem} />
+        </FoodPhotoGate>
+      )}
 
       {/* Not wrapped in a div on purpose: a sticky element can only travel inside its
           parent's box, so its parent has to be this full-height page column. */}

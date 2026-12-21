@@ -23,10 +23,12 @@ export function StaffFilters({ value, counts, onChange }: StaffFiltersProps) {
         aria-label={t('Filter orders')}
         className="no-scrollbar -mb-px flex gap-1 overflow-x-auto"
       >
-        {STAFF_FILTERS.map((f) => {
+        {STAFF_FILTERS.filter(
+          (f) => f.key !== 'ACCEPT' || counts.ACCEPT > 0 || value === 'ACCEPT',
+        ).map((f) => {
           const active = f.key === value;
           const count = counts[f.key];
-          const hot = f.key === 'NEW' && count > 0;
+          const hot = (f.key === 'NEW' || f.key === 'ACCEPT') && count > 0;
           return (
             <button
               key={f.key}

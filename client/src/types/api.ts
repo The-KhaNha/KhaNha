@@ -23,6 +23,8 @@ export interface User {
   id: string;
   name: string;
   email: string;
+  /** The person proved the inbox (an emailed code, an email change, or Google): P15 part 03. */
+  emailVerified: boolean;
   phone: string | null;
   role: Role;
   createdAt: string; // ISO
@@ -271,6 +273,56 @@ export interface MenuResponse {
   categories: MenuCategory[];
   /** Every modifier group the items offer, once. Optional: a menu persisted before the field existed. */
   modifierGroups?: Record<string, ModifierGroup>;
+  /** The store banner's slides, in display order (P7-B.4); absent while the server's `announcements` flag is off. */
+  banner?: BannerSlide[];
+}
+
+/** GET /api/stores: the active stores, and the platform's notices (absent while the flag is off). */
+export interface StoreListResponse {
+  stores: StoreSummary[];
+  banner?: BannerSlide[];
+}
+
+/** A posted slide's kind, then the automatic ones the server works out. */
+export type BannerSlideKind =
+  | 'SPECIAL'
+  | 'HOLIDAY'
+  | 'ANNOUNCEMENT'
+  | 'PROMOTION'
+  | 'CLOSING_SOON'
+  | 'OPEN_LATE'
+  | 'PREORDER'
+  | 'NEW'
+  | 'TRENDING';
+
+/** One banner slide, built by the server: the client shows it as it comes, in this order. */
+export interface BannerSlide {
+  /** A posted slide's id (what a dismissal remembers); `auto:<KIND>` or `run:<id>` for an automatic one. */
+  id: string;
+  kind: BannerSlideKind;
+  title: string;
+  body: string | null;
+  /** A posted slide's photo; null: a text slide. */
+  imageUrl: string | null;
+  /** Its action opens this item of the menu; null: none. */
+  menuItemId: string | null;
+  /** A PREORDER slide's run. */
+  orderWindowRunId: string | null;
+}
+
+/** A posted slide in its editor (GET …/announcements): the ones not yet ended. */
+export interface Announcement {
+  id: string;
+  kind: 'SPECIAL' | 'HOLIDAY' | 'ANNOUNCEMENT' | 'PROMOTION';
+  title: string;
+  body: string | null;
+  imageUrl: string | null;
+  menuItemId: string | null;
+  position: number;
+  startsAt: string;
+  /** null: until it is taken down. */
+  endsAt: string | null;
+  createdAt: string;
 }
 
 /** A choice on an item (server ModifierGroupDto): "Size" (choose 1), "Add-ons" (up to 3). */
@@ -313,6 +365,23 @@ export interface OrderItem {
   }[];
 }
 
+/** One refund of an order (P5.7). `reference` is the provider's, for the customer's bank, once processed. */
+export interface Refund {
+  amountPaise: number;
+  state: 'REQUESTED' | 'PROCESSING' | 'PROCESSED' | 'MANUAL_REVIEW';
+  reason:
+    | 'REJECTED_BY_STORE'
+    | 'ACCEPTANCE_TIMEOUT'
+    | 'STOCK_UNAVAILABLE'
+    | 'SLA_BREACH'
+    | 'STORE_CANCELLED'
+    | 'CUSTOMER_CANCELLED'
+    | 'LATE_PAYMENT';
+  reference: string | null;
+  requestedAt: string;
+  processedAt: string | null;
+}
+
 /**
  * Where a PLACED order stands in the kitchen's line (P7-B.8): its place, from 0, and the neighbours it is cooked with.
  * `quantity` counts the batch's units of that dish (ITEM) or category (CATEGORY).
@@ -344,6 +413,12 @@ export interface Order {
   holdExpiresAt: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
+  /** While AWAITING_ACCEPTANCE, when the store's time to answer ends (ISO); null otherwise. */
+  acceptanceDeadline: string | null;
+  /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; on a CANCELLED one, `CUSTOMER_CANCELLED` or the store's `RejectReason`; null for older orders. */
+  statusReason: RejectReason | 'ACCEPTANCE_TIMEOUT' | 'CUSTOMER_CANCELLED' | null;
+  /** The order's refunds, oldest first (P5.7); empty for an order never refunded. */
+  refunds: Refund[];
   /**
    * The order's pickup (P6.2), from placement; null for an order placed before tokens. `token` (482) is public.
    * `code` and `qrPayload` are the owner's alone, only while READY or EXPIRED and where codes are on.
@@ -358,7 +433,15 @@ export interface Order {
  * board; `you`, `store` or `system` for the order's owner. Events are kept 30 days: an older order has none.
  */
 export interface OrderTimelineEntry {
-  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  type:
+    | 'placed'
+    | 'awaiting_acceptance'
+    | 'accepted'
+    | 'rejected'
+    | 'preparing'
+    | 'ready'
+    | 'collected'
+    | 'cancelled';
   at: string;
   by: string;
 }
@@ -366,6 +449,9 @@ export interface OrderTimelineEntry {
 /** The owner may cancel now: until `until`, or, when it is null, for as long as the order is in this status. */
 export interface OrderCancel {
   until: string | null;
+  /** What comes back if they cancel now, in paise, and its share of the total (0–100); both from the order's policy snapshot. */
+  refundPaise: number;
+  refundPercent: number;
 }
 
 /** One order with its timeline (GET /api/orders/:id, GET /api/stores/:storeId/orders/:orderId). */
@@ -420,7 +506,17 @@ export interface ApiErrorDetails {
   orderNumber?: number;
   /** Shapes added since P1 carry a `kind`; the ones above predate it and are told apart by `code`. */
   kind?:
-    'rateLimit' | 'storeClosed' | 'storePaused' | 'storeNotReady' | 'uploadInvalid' | 'menuFull';
+    | 'rateLimit'
+    | 'storeClosed'
+    | 'storePaused'
+    | 'storeNotReady'
+    | 'uploadInvalid'
+    | 'menuFull'
+    | 'verification'
+    | 'policyChanged';
+  /** POLICY_CHANGED: the store's policy now, which the next Pay agrees to. */
+  version?: number;
+  summary?: string;
   /** MENU_FULL: the most live items a store may have. */
   max?: number;
   /** STORE_CLOSED: when the store next opens, when known. */
@@ -433,6 +529,9 @@ export interface ApiErrorDetails {
   missing?: string[];
   /** RATE_LIMITED: seconds until the window resets, the same number as the Retry-After header. */
   retryAfterSeconds?: number;
+  /** VERIFICATION_REQUIRED: what the account must still prove before it may order (P15 parts 06 and 08). */
+  email?: boolean;
+  phone?: boolean;
 }
 
 export interface ApiErrorEnvelope {
@@ -513,7 +612,20 @@ export interface StoreSettings {
   staffCanEditStock: boolean;
   /** "Message the café" on WhatsApp may hand a chat to the staff inbox (P7-B.3b). */
   whatsappInboxEnabled: boolean;
+  /** The banner's automatic slides this café switched off (P7-B.4). */
+  bannerAutoOff: ('CLOSING_SOON' | 'OPEN_LATE' | 'PREORDER' | 'NEW' | 'TRENDING')[];
+  /** When the store is asked to accept a paid order (P5.5; flag `acceptance_flow`): never, only with a stock-tracked item, or always. */
+  acceptanceMode: AcceptanceMode;
+  /** Seconds the store has to answer before the order is rejected and refunded: 60 to 900. */
+  acceptanceTimeoutSeconds: number;
+  /** Minutes past its promise at which an order counts as late: 0 to 60. */
+  slaBufferMinutes: number;
 }
+
+export type AcceptanceMode = 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
+
+/** Why a store rejected an order (POST …/reject); a rejected order's `statusReason` also holds `ACCEPTANCE_TIMEOUT`. */
+export type RejectReason = 'OUT_OF_STOCK' | 'TOO_BUSY' | 'CLOSING' | 'OTHER';
 
 /** GET /api/stores/:storeId/stock: the live items and the store's low-stock threshold. */
 export interface StockList {
@@ -552,6 +664,8 @@ export interface SiteSettings {
   standardCancelMinutes: number;
   /** How long a checkout keeps its stock while the customer pays, in seconds (120–1800). */
   holdTtlSeconds: number;
+  /** The platform's share of an order, in basis points (0–5000). */
+  defaultCommissionBps: number;
   /** How long after collection a customer may report an order to its store, in hours (1–168). */
   complaintWindowHours: number;
   /** Upheld complaints in 30 days (0–20) above which a customer's next ones go to an admin. */
@@ -560,6 +674,13 @@ export interface SiteSettings {
   orderWindowHorizonWeeks: number;
   /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
   whatsappMonthlyTemplateCap: number;
+  /** The banner (P7-B.4): posted slides per store (1–10), slides on one banner (1–8), "new" for this many days (1–30), and
+   * trending over this many minutes (30–720) from this many orders (2–100). */
+  maxActiveAnnouncements: number;
+  maxBannerSlides: number;
+  newItemDays: number;
+  trendingWindowMinutes: number;
+  trendingMinOrders: number;
   /** The oldest client version the API serves; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
@@ -573,7 +694,8 @@ export interface SiteSettings {
   updatedAt: string;
 }
 
-export interface CreateOrderInput {
+/** POST /api/checkout (P5.3): the cart, the pickup details, and the policy version the customer was shown. */
+export interface CheckoutInput {
   /** The store the cart belongs to; without it the API picks the one active store. */
   storeId?: string;
   /** `expectedUnitPrice`: the rupee price the cart shows; a different current price is 409 PRICE_CHANGED. */
@@ -587,8 +709,10 @@ export interface CreateOrderInput {
   customerName: string;
   customerPhone: string;
   note?: string;
-  /** One UUID per checkout attempt, resent on retry: the server returns the order it already placed for it. */
-  idempotencyKey?: string;
+  /** One UUID per checkout attempt, resent on retry: the server answers with the checkout it already started for it. */
+  idempotencyKey: string;
+  /** The version of the store's cancellation policy shown with Pay; another version now is 409 POLICY_CHANGED. */
+  policyVersion: number;
 }
 
 /** POST /api/checkout/quote (P6.1): what placing this cart now would cost and promise; nothing is held. */
@@ -606,7 +730,11 @@ export interface Config {
   minClientVersion: string;
   features: Record<string, boolean>;
   payment: { provider: string; publicKey: string | null } | null;
-  limits: { maxLinesPerOrder: number };
+  limits: {
+    maxLinesPerOrder: number;
+    /** The highest fee (0–100%) a store's cancellation policy may keep (P5.8); the policy editor hides it at 0. */
+    maxCancellationFeePercent: number;
+  };
   /** Poll intervals in ms: one order's page, the customer's order list, the staff board. */
   polling: { orderMs: number; ordersMs: number; staffBoardMs: number };
   session: { idleDays: number };

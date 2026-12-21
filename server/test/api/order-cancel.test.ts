@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
-import { expectError, localExec, testAuthMatrix } from '../setup/helpers';
+import { expectError, testAuthMatrix } from '../setup/helpers';
 import {
   auth,
   customer1,
@@ -61,11 +61,12 @@ async function setMinutes(standard_cancel_minutes: number) {
   invalidate();
 }
 
-/** The order as if it had been placed `seconds` ago. */
+/** The order as if it had been placed and paid `seconds` ago: its free minutes count from paying. */
 async function age(id: string, seconds: number) {
+  const then = new Date(Date.now() - seconds * 1000).toISOString();
   await supabaseAdmin
     .from('orders')
-    .update({ created_at: new Date(Date.now() - seconds * 1000).toISOString() })
+    .update({ created_at: then, paid_at: then })
     .eq('id', id)
     .throwOnError();
 }
@@ -107,7 +108,13 @@ describe('POST /api/orders/:id/cancel', () => {
     const id = await place();
     expect(await stock()).toBe(3);
     const before = await detail(id);
-    expect(Date.parse(before.cancel.until) - Date.parse(before.createdAt)).toBe(60_000);
+    const { data: paid } = await supabaseAdmin
+      .from('orders')
+      .select('paid_at')
+      .eq('id', id)
+      .single()
+      .throwOnError();
+    expect(Date.parse(before.cancel.until) - Date.parse(paid.paid_at ?? '')).toBe(60_000);
 
     const res = await cancel(id);
     expect(res.status).toBe(200);
@@ -170,8 +177,8 @@ describe('POST /api/orders/:id/cancel', () => {
         p_from_statuses: ['PLACED'],
       }).throwOnError();
     vi.spyOn(supabaseAdmin, 'rpc').mockImplementation(((fn: string, args: never) => {
-      const call = () => real(fn as 'update_order_status', args);
-      if (fn !== 'update_order_status') return call();
+      const call = () => real(fn as 'cancel_order', args);
+      if (fn !== 'cancel_order') return call();
       return { throwOnError: async () => (await move('PREPARING'), call().throwOnError()) };
     }) as never);
     expectError(await cancel(id), 409, 'NOT_CANCELLABLE');
@@ -190,14 +197,25 @@ describe('POST /api/orders/:id/cancel', () => {
     expect(await stock()).toBe(3);
   });
 
-  it('409 for an order with an online payment (nothing refunds it yet), and for one that kept no terms', async () => {
-    const paid = await place(1);
-    localExec(
-      `insert into public.payments (order_id, provider, gateway_order_id, amount_paise, state, paid_at)
-       select id, 'fake', '${randomUUID()}', total_paise, 'PAID', now() from public.orders where id = '${paid}'`,
-    );
-    expect((await detail(paid)).cancel).toBeNull();
-    expectError(await cancel(paid), 409, 'NOT_CANCELLABLE');
+  // P5: every order is paid online, and cancel_order refunds what was paid in the same transaction.
+  it('refunds the whole payment to the customer, with the ledger whole, and refuses an order that kept no terms', async () => {
+    const id = await place(1);
+    expect((await cancel(id)).status).toBe(200);
+    expect((await cancel(id)).status).toBe(200);
+    const { data: refunds } = await supabaseAdmin
+      .from('refunds')
+      .select('amount_paise, reason, state, order:orders!inner (total_paise)')
+      .eq('order_id', id)
+      .throwOnError();
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]).toMatchObject({ reason: 'CUSTOMER_CANCELLED', state: 'REQUESTED' });
+    expect(refunds[0]?.amount_paise).toBe(refunds[0]?.order.total_paise);
+    expect((await detail(id)).refunds).toEqual([
+      expect.objectContaining({ reason: 'CUSTOMER_CANCELLED', state: 'REQUESTED' }),
+    ]);
+    const { data: integrity } = await supabaseAdmin.rpc('ledger_integrity').throwOnError();
+    expect(integrity).toEqual([]);
+
     const old = await place(1);
     await supabaseAdmin
       .from('orders')

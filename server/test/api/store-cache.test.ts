@@ -13,6 +13,7 @@ import {
   type TestUser,
   moveOrder,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 let staff: TestUser;
@@ -24,7 +25,7 @@ const stockOf = async (name: string) =>
   (await menuOf()).categories.flatMap((c) => c.items).find((i) => i.name === name)!.stockQuantity;
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   customer = await createTestUser('CUSTOMER');
   staff = await createTestUser('STAFF');
   storeId = await oldestStoreId();
@@ -36,7 +37,7 @@ afterAll(async () => {
   await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
   await deleteTestUser(customer);
   await deleteTestUser(staff);
-  resetDemoData();
+  await resetDemoData();
 });
 
 describe('each public store key is served from cache', () => {
@@ -103,8 +104,7 @@ describe('menu:<storeId> stays in step with orders', () => {
       .flatMap((c) => c.items)
       .find((i) => i.name === 'Blueberry Muffin')!;
 
-    const placed = await api()
-      .post('/api/orders')
+    const placed = await paidOrderRequest()
       .set('Authorization', `Bearer ${customer.token}`)
       .send({
         customerPhone: '9876543210',
@@ -130,8 +130,7 @@ describe('menu:<storeId> stays in step with orders', () => {
     const muffin = (await menuOf()).categories
       .flatMap((c) => c.items)
       .find((i) => i.name === 'Blueberry Muffin')!;
-    const placed = await api()
-      .post('/api/orders')
+    const placed = await paidOrderRequest()
       .set('Authorization', `Bearer ${customer.token}`)
       .send({
         customerPhone: '9876543210',

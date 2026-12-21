@@ -2,8 +2,6 @@
 // and writes prices behind the API's back.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { simulatePayment } from '../../src/services/payment.service';
-import { AppError } from '../../src/utils/errors';
 import type { MenuResponse } from '../../src/types/api';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -16,12 +14,13 @@ import {
   expectError,
 } from '../setup/helpers';
 import { resolveTestTarget } from '../setup/target';
+import { paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 let item: { id: string; store_id: string; name: string; price_paise: number };
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   customer = await createTestUser('CUSTOMER');
   ({ data: item } = await supabaseAdmin
     .from('menu_items')
@@ -44,8 +43,7 @@ afterAll(async () => {
 const price = () => item.price_paise / 100;
 
 const place = async (items: object[], idempotencyKey = randomUUID()) =>
-  api()
-    .post('/api/orders')
+  paidOrderRequest()
     .set('Authorization', `Bearer ${customer.token}`)
     .send({ customerPhone: '9876543210', storeId: await oldestStoreId(), idempotencyKey, items });
 
@@ -115,8 +113,8 @@ describe('switched off or closed after the API checked, before place_order ran',
   function changeBeforePlacing(change: () => PromiseLike<unknown>) {
     const real = supabaseAdmin.rpc.bind(supabaseAdmin);
     vi.spyOn(supabaseAdmin, 'rpc').mockImplementation(((fn: string, args: object) => {
-      const call = () => real(fn as 'place_order', args as never);
-      if (fn !== 'place_order') return call();
+      const call = () => real(fn as 'create_checkout', args as never);
+      if (fn !== 'create_checkout') return call();
       // order.service calls .throwOnError() on the builder, so the change runs first inside that.
       return { throwOnError: async () => (await change(), call().throwOnError()) };
     }) as unknown as typeof supabaseAdmin.rpc);
@@ -267,12 +265,6 @@ describe('nothing costs ₹0', () => {
         .eq('id', item.id)
         .throwOnError();
     }
-  });
-
-  it('simulatePayment(0) is a 400 AppError, never a 500', async () => {
-    const refused = await simulatePayment(0).catch((err: unknown) => err);
-    expect(refused).toBeInstanceOf(AppError);
-    expect(refused).toMatchObject({ status: 400, code: 'BAD_REQUEST' });
   });
 });
 

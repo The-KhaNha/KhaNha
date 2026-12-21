@@ -28,6 +28,7 @@ const user = (over: Partial<User>): User => ({
   id: 'u',
   name: 'U',
   email: 'u@x.test',
+  emailVerified: true,
   phone: null,
   role: 'CUSTOMER',
   createdAt: '',

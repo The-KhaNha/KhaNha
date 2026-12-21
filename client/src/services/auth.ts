@@ -1,6 +1,6 @@
 import type { AuthError, Session } from '@supabase/supabase-js';
 import type { User } from '../types/api';
-import { clearStoredSession, isolatedSupabase } from '../lib/supabase';
+import { clearStoredSession, isolatedSupabase, oauthSupabase } from '../lib/supabase';
 import { ApiError, loadSupabase, request } from './api';
 
 export interface RegisterInput {
@@ -48,6 +48,14 @@ export function updateMe(input: { phone: string }): Promise<{ user: User }> {
 }
 
 /**
+ * Deletes the signed-in account (ROADMAP P9.4): a 204, or 409 ACCOUNT_IN_USE whose message says what still needs it.
+ * The caller signs out locally afterwards; the server has already ended the account's sessions.
+ */
+export async function deleteMe(): Promise<void> {
+  await request<null>('/me', { method: 'DELETE' });
+}
+
+/**
  * Emails a reset code. Supabase answers alike whether or not an account uses the address, so nothing here (or on the
  * page) says which.
  */
@@ -79,6 +87,83 @@ export async function resetPassword(email: string, code: string, password: strin
   }
 }
 
+/**
+ * Emails a 6-digit code to the account's own address (P15 part 03). Never makes an account: shouldCreateUser is off,
+ * and the before_user_created hook refuses one anyway.
+ */
+export async function sendEmailCode(email: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: { shouldCreateUser: false },
+  });
+  if (error) throw describeAuthError(error);
+}
+
+/**
+ * Proves the inbox with the emailed code, then hands the code's session to POST /api/me/email/verified as its proof
+ * (the token's amr says `otp`). On a client of its own, as resetPassword: the browser's session is untouched, and the
+ * code's session is ended either way.
+ */
+export async function verifyEmailCode(email: string, code: string): Promise<{ user: User }> {
+  await loadSupabase();
+  const supabase = await isolatedSupabase();
+  const verified = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
+  if (verified.error) throw describeAuthError(verified.error);
+  const proof = verified.data.session?.access_token;
+  try {
+    if (!proof) throw new ApiError(400, 'CODE_INVALID', 'That code is wrong or has expired.');
+    return await request<{ user: User }>('/me/email/verified', { method: 'POST', bearer: proof });
+  } finally {
+    void supabase.auth.signOut({ scope: 'local' });
+  }
+}
+
+/**
+ * Starts changing the account's email (P15 part 04). With double_confirm_changes on, the current and the new address
+ * each get a code; the change lands once both are entered (confirmEmailChange).
+ */
+export async function requestEmailChange(newEmail: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.updateUser({ email: newEmail });
+  if (error) throw describeAuthError(error);
+}
+
+/**
+ * One of the two codes of an email change, for the address it was sent to. True once the change has landed (the
+ * second code): Supabase answers the first with no session.
+ */
+export async function confirmEmailChange(email: string, code: string): Promise<boolean> {
+  const supabase = await loadSupabase();
+  const { data, error } = await supabase.auth.verifyOtp({
+    email,
+    token: code,
+    type: 'email_change',
+  });
+  if (error) throw describeAuthError(error);
+  return data.session !== null;
+}
+
+/** Leaves for Google (P15 part 05); it comes back to /auth/callback, which must be in Supabase's redirect list. */
+export async function startGoogleSignIn(): Promise<void> {
+  await loadSupabase();
+  const supabase = await oauthSupabase();
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: `${window.location.origin}/auth/callback` },
+  });
+  if (error) throw describeAuthError(error);
+}
+
+/** Spends the code Google's redirect brought back, once; the session lands in the browser's storage. */
+export async function finishGoogleSignIn(code: string): Promise<Session> {
+  await loadSupabase();
+  const supabase = await oauthSupabase();
+  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+  if (error) throw describeAuthError(error);
+  return data.session;
+}
+
 function describeAuthError(error: AuthError): ApiError {
   // The name check isAuthRetryableFetchError() does, without importing supabase-js's runtime into the entry chunk.
   if (error.name === 'AuthRetryableFetchError') {
@@ -102,6 +187,20 @@ function describeAuthError(error: AuthError): ApiError {
     case 'otp_expired':
       // Supabase gives a wrong code and an expired one the same code.
       return new ApiError(400, 'CODE_INVALID', 'That code is wrong or has expired.');
+    case 'email_exists':
+      // The same words as sign-up's EMAIL_TAKEN.
+      return new ApiError(
+        409,
+        'EMAIL_TAKEN',
+        'An account with this email already exists. Try signing in.',
+        {
+          field: 'email',
+        },
+      );
+    case 'email_address_invalid':
+      return new ApiError(400, 'VALIDATION_ERROR', 'Please enter a valid email address.', {
+        field: 'email',
+      });
     case 'same_password':
       return new ApiError(400, 'SAME_PASSWORD', 'That is already your password. Sign in with it.');
     case 'weak_password':
