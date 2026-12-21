@@ -89,6 +89,7 @@ export function toUserDto(profile: ProfileWithStanding): UserDto {
     id: profile.id,
     name: profile.name,
     email: profile.email,
+    emailVerified: profile.email_verified_at !== null,
     phone: profile.phone,
     role: profile.role,
     createdAt: toIso(profile.created_at),

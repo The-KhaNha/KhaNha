@@ -61,6 +61,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | POST   | `/auth/register`                                            | none                                                          | body: [`registerSchema`](#post-authregister)                                 | 201 `{ user: UserDto }`                                        |
 | GET    | `/auth/me`                                                  | user                                                          | none                                                                         | 200 `{ user: UserDto }`                                        |
 | PATCH  | `/me`                                                       | user                                                          | body: [`updateMeSchema`](#patch-me)                                          | 200 `{ user: UserDto }`                                        |
+| POST   | `/me/email/verified`                                        | user                                                          | none (the token is the proof)                                                | 200 `{ user: UserDto }`                                        |
 | GET    | `/stores`                                                   | none                                                          | query `area?`                                                                | 200 `{ stores: StoreSummaryDto[] }`                            |
 | GET    | `/stores/:storeRef`                                         | none                                                          | none                                                                         | 200 `{ store: StoreDto }`                                      |
 | GET    | `/stores/:storeRef/menu`                                    | none                                                          | none                                                                         | 200 `MenuResponse`                                             |
@@ -342,6 +343,24 @@ change leaves no `audit_log` row and no number is kept there. A number that diff
 `phone_verified_at` (P7-B.3a): a verified number stays verified only while it is unchanged; sending the same number
 again writes nothing.
 
+### POST /me/email/verified
+
+Code: `requireAuth` → `writeLimiter` → `auth.controller.verifyEmail` → `auth.service.verifyEmail` → `mark_email_verified`
+([SCHEMA.md](SCHEMA.md#mark_email_verified)). No body. The proof is the bearer token's own `amr` claim, checked by
+`domain/emailProof.ts`: a fresh emailed code (`otp`), made within the last
+`EMAIL_PROOF_MAX_AGE_SECONDS` (600 s, with 60 s of clock grace the other way), and the token's `email` is the profile's
+([PERMISSIONS.md](PERMISSIONS.md#email-proof)). An `oauth` token proves nothing here: Google is proved by the database
+when it is linked. The profile's `email_verified_at` is set once and `account.email_verified` emitted; a repeat is 200
+and changes nothing. If the write reports no change because the address moved meanwhile, the answer is
+`EMAIL_PROOF_INVALID`.
+
+| Status | Code                  | When                                                                                                       |
+| ------ | --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 200    |                       | `{ user: UserDto }` with `emailVerified: true`                                                             |
+| 400    | `EMAIL_PROOF_INVALID` | the token carries no fresh proof for this address ("We could not confirm your email. Ask for a new code.") |
+| 401    | `UNAUTHORIZED`        | not signed in                                                                                              |
+| 429    | `RATE_LIMITED`        | the write limit                                                                                            |
+
 ### DELETE /me
 
 Code: `requireAuth` → `writeLimiter` → `auth.controller.deleteMe` → `auth.service.deleteAccount`.
@@ -553,6 +572,7 @@ the cancellation policy version the customer was shown and agreed to). `storeId`
 | 201    | `CheckoutDto`: `{ order: OrderDto, payment: { provider, session: { mode: 'redirect', url }, expiresAt } \| null }`; `expiresAt` is when the hold ends                                       |
 | 400    | every cart refusal: `VALIDATION_ERROR` (a missing key or `policyVersion` included), `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `STORE_CLOSED`, `MODIFIER_*`, `BAD_REQUEST` |
 | 401    | `UNAUTHORIZED`                                                                                                                                                                              |
+| 403    | `VERIFICATION_REQUIRED` (flag `verify_email_to_order` on and the email not verified; `details: { email: true, phone: false }`; a replay of an order already placed still answers)           |
 | 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                          |
 | 409    | `PAYMENTS_NOT_ENABLED`, `POLICY_CHANGED`, `CHECKOUT_EXPIRED` (`details: { orderId, orderNumber }`), `IDEMPOTENCY_KEY_REUSED`, `STORE_PAUSED`, `PRICE_CHANGED`                               |
 | 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                         |
@@ -1768,6 +1788,7 @@ nothing changes for clients. A new money field carries paise and says so in its 
 | `id`            | string (uuid)                                                                                 |
 | `name`          | string                                                                                        |
 | `email`         | string                                                                                        |
+| `emailVerified` | boolean (the person proved the inbox: `profiles.email_verified_at` is set)                    |
 | `phone`         | string \| null                                                                                |
 | `role`          | `'CUSTOMER'` \| `'STAFF'` \| `'ADMIN'`                                                        |
 | `createdAt`     | string (ISO 8601)                                                                             |
@@ -2061,6 +2082,7 @@ shape carries a `kind`, and the client narrows on it.
 | `StoreNotReadyDetails` | `STORE_NOT_READY`                                                         | `{ kind: 'storeNotReady', missing }`: what to add before publishing, any of `address`, `hours`, `menu`                                                                                           |
 | `UploadInvalidDetails` | `UPLOAD_INVALID`                                                          | `{ kind: 'uploadInvalid', reason }`: which rule a photo upload broke, `type`, `sizeMismatch`, `content`, `notUploaded` or `state`                                                                |
 | `RateLimitDetails`     | `RATE_LIMITED`                                                            | `{ kind: 'rateLimit', retryAfterSeconds }`: the same number as the `Retry-After` header, the seconds until that key's window resets                                                              |
+| `VerificationDetails`  | `VERIFICATION_REQUIRED`                                                   | `{ kind: 'verification', email: boolean, phone: boolean }`: what the order still needs proved; `phone` is always false until P15 part 08                                                         |
 
 ### BannerSlideDto and AnnouncementDto
 
@@ -2085,6 +2107,8 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `STORE_PAUSED`              | `POST /checkout` (the API's check, or `create_checkout`'s): "<store name> has paused new orders. Back at 3:40 PM."                                                                                                                                                                                                                                                                                                                 |
 | 401    | `UNAUTHORIZED`              | `requireAuth`                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 403    | `MFA_REQUIRED`              | `requireAdmin`: an `ADMIN` whose token is not `aal2` while `ADMIN_MFA_REQUIRED` is on ("Enter the code from your authenticator app to continue.")                                                                                                                                                                                                                                                                                  |
+| 400    | `EMAIL_PROOF_INVALID`       | `POST /me/email/verified`: no fresh emailed-code or Google proof for the profile's address; also a Google proof with no `session_id` claim on an account with a password                                                                                                                                                                                                                                                           |
+| 403    | `VERIFICATION_REQUIRED`     | `POST /checkout`: flag `verify_email_to_order` is on and the email is not verified; "Please verify your email before ordering.", `details: { email, phone }` (the phone half is reserved for P15 part 08)                                                                                                                                                                                                                          |
 | 403    | `FORBIDDEN`                 | `requireAdmin`, `requireStore`; the team routes when acting on a manager without `team.manageManagers`                                                                                                                                                                                                                                                                                                                             |
 | 429    | `RATE_LIMITED`              | `middleware/rateLimit.ts`: more requests than the window allows from one account (writes) or one address (all of `/api`, `POST /auth/register`); "Too many requests. Please wait a minute and try again." with `Retry-After`, `RateLimit-Policy` and `RateLimit` headers and `details: { kind: 'rateLimit', retryAfterSeconds }` (`RateLimitDetails`). Logged at `warn` for the first refusal per key per window, `debug` after it |
 | 426    | `CLIENT_OUTDATED`           | every route mounted after the [client version gate](#client-version-gate): the client's `X-Client-Version` is below `site_settings.min_client_version`. "A new version of Food Pickup is available. Refresh the page to continue." Logged at `debug`                                                                                                                                                                               |

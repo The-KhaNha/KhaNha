@@ -42,6 +42,8 @@ export type ErrorCode =
   | 'PICKUP_CODES_OFF'
   | 'WHATSAPP_NOT_AVAILABLE'
   | 'WHATSAPP_NUMBER_TAKEN'
+  | 'EMAIL_PROOF_INVALID'
+  | 'VERIFICATION_REQUIRED'
   | 'ACCOUNT_IN_USE'
   | 'INTERNAL';
 
@@ -121,7 +123,15 @@ export interface PolicyChangedDetails {
   summary: string;
 }
 
+/** What a VERIFICATION_REQUIRED order still needs proved (P15 parts 06 and 08). */
+export interface VerificationDetails {
+  kind: 'verification';
+  email: boolean;
+  phone: boolean;
+}
+
 export type ErrorDetails =
+  | VerificationDetails
   | PolicyChangedDetails
   | ModifierErrorDetails
   | ItemErrorDetails
@@ -517,6 +527,24 @@ export const whatsappNumberTaken = (): AppError =>
 /** An admin route, from an admin who has not entered a second factor this sign-in (P7.4a PR 04). */
 export const mfaRequired = (): AppError =>
   new AppError(403, 'MFA_REQUIRED', 'Enter the code from your authenticator app to continue.');
+
+/**
+ * POST /api/me/email/verified with a token that does not prove this account's address now: no fresh emailed code or
+ * Google sign-in, or one for another address (P15 part 03). The client asks for a new code.
+ */
+export const emailProofInvalid = (): AppError =>
+  new AppError(400, 'EMAIL_PROOF_INVALID', 'We could not confirm your email. Ask for a new code.');
+
+/** Ordering needs what `details` names proved first (flags verify_email_to_order, verify_phone_to_order). */
+export const verificationRequired = (needs: Omit<VerificationDetails, 'kind'>): AppError =>
+  new AppError(
+    403,
+    'VERIFICATION_REQUIRED',
+    needs.email
+      ? 'Please verify your email before ordering.'
+      : 'Please verify your phone number before ordering.',
+    { kind: 'verification', ...needs },
+  );
 
 /** An owner invite for a brand that has its owner already: an invite never replaces one (P7.4a D4). */
 export const brandHasOwner = (): AppError =>

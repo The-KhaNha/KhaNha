@@ -10,6 +10,19 @@ export function homeHere(user: User): string {
 }
 
 /**
+ * `next` when it stays inside the app (a path, never `//host`), otherwise null. Parsed as the browser will: it strips tabs
+ * and newlines and reads `\` as `/`, so `/\t/evil.example` would otherwise leave the origin.
+ */
+export function safeNext(next: string | null | undefined): string | null {
+  if (!next || !next.startsWith('/') || next.startsWith('//')) return null;
+  try {
+    return new URL(next, window.location.origin).origin === window.location.origin ? next : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * After login/register: back to ?next (where the person was going, e.g. /join with an invite) when it stays inside the
  * app, for every account; otherwise to the account's own home on this host (homeHere).
  */
@@ -18,8 +31,6 @@ export function useAuthRedirect() {
   const [params] = useSearchParams();
 
   return function redirectAfterAuth(user: User) {
-    const next = params.get('next');
-    const safeNext = next && next.startsWith('/') && !next.startsWith('//') ? next : null;
-    navigate(safeNext ?? homeHere(user), { replace: true });
+    navigate(safeNext(params.get('next')) ?? homeHere(user), { replace: true });
   };
 }

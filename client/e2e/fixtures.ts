@@ -314,6 +314,7 @@ export async function signIn(
     id: 'u1',
     name: 'Anishka',
     email: 'a@example.com',
+    emailVerified: true,
     phone: null,
     role,
     createdAt: now,

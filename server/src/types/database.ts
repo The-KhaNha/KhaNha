@@ -1546,6 +1546,7 @@ export type Database = {
           created_at: string;
           deleted_at: string | null;
           email: string;
+          email_verified_at: string | null;
           id: string;
           name: string;
           phone: string | null;
@@ -1559,6 +1560,7 @@ export type Database = {
           created_at?: string;
           deleted_at?: string | null;
           email: string;
+          email_verified_at?: string | null;
           id: string;
           name: string;
           phone?: string | null;
@@ -1571,6 +1573,7 @@ export type Database = {
           created_at?: string;
           deleted_at?: string | null;
           email?: string;
+          email_verified_at?: string | null;
           id?: string;
           name?: string;
           phone?: string | null;
@@ -2731,6 +2734,7 @@ export type Database = {
         Returns: boolean;
       };
       give_pickup_token: { Args: { p_order_id: string; p_store_id: string }; Returns: string };
+      hook_before_user_created: { Args: { event: Json }; Returns: Json };
       ledger_integrity: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -2750,6 +2754,16 @@ export type Database = {
         Returns: string;
       };
       lock_store_menu: { Args: { p_store_id: string }; Returns: undefined };
+      mark_email_verified: {
+        Args: {
+          p_actor: Json;
+          p_email: string;
+          p_method: string;
+          p_request_id: string;
+          p_user_id: string;
+        };
+        Returns: boolean;
+      };
       mark_payment_failed: {
         Args: {
           p_actor?: Json;

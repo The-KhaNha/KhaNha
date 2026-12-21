@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  BadgeCheck,
   Bell,
   ChevronRight,
   LayoutDashboard,
@@ -29,6 +30,8 @@ import { currentSection, hrefFor } from '../lib/hosts';
 import { runtimeEnv } from '../lib/runtimeEnv';
 import { APP_TITLE } from '../config/app';
 import { PhoneSheet } from '../features/auth/PhoneSheet';
+import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
+import { ChangeEmailSheet } from '../features/auth/ChangeEmailSheet';
 import { PushSwitch } from '../features/notifications/PushSwitch';
 import { WhatsAppSwitch } from '../features/whatsapp/WhatsAppSwitch';
 
@@ -42,6 +45,12 @@ export function ProfilePage() {
   // Lives here, not in YourStores: a refusal's re-read can leave no stores, and the message must outlive the list.
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [editingPhone, setEditingPhone] = useState(false);
+  const [emailSheet, setEmailSheet] = useState<'verify' | 'change' | null>(null);
+  const [emailNotice, setEmailNotice] = useState<string | null>(null);
+  const openEmailSheet = (sheet: 'verify' | 'change') => {
+    setEmailNotice(null);
+    setEmailSheet(sheet);
+  };
 
   if (!user) {
     const deleted = (state as { accountDeleted?: boolean } | null)?.accountDeleted === true;
@@ -96,7 +105,36 @@ export function ProfilePage() {
               <Mail className="h-4 w-4" aria-hidden />
               <span className="sr-only">Email</span>
             </dt>
-            <dd className="min-w-0 truncate">{user.email}</dd>
+            <dd className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+              {/* Wraps, never truncates: at 200% text the badge would leave the address a few letters. */}
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 wrap-anywhere">{user.email}</span>
+                {user.emailVerified && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-50 px-2 py-0.5 text-2xs font-bold uppercase tracking-wider text-success-700">
+                    <BadgeCheck className="h-3.5 w-3.5" aria-hidden />
+                    Verified
+                  </span>
+                )}
+              </span>
+              <span className="flex">
+                {!user.emailVerified && (
+                  <Button
+                    variant="ghost"
+                    aria-label="Verify email"
+                    onClick={() => openEmailSheet('verify')}
+                  >
+                    Verify
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  aria-label="Change email"
+                  onClick={() => openEmailSheet('change')}
+                >
+                  Change
+                </Button>
+              </span>
+            </dd>
           </div>
           <div className="flex items-center gap-3">
             <dt className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted">
@@ -120,7 +158,32 @@ export function ProfilePage() {
             </dd>
           </div>
         </dl>
+        {emailNotice && (
+          <p role="status" className="mt-3 wrap-anywhere text-sm font-semibold text-success-700">
+            {emailNotice}
+          </p>
+        )}
         {editingPhone && <PhoneSheet phone={user.phone} onClose={() => setEditingPhone(false)} />}
+        {emailSheet === 'verify' && (
+          <VerifyEmailSheet
+            email={user.email}
+            onVerified={() => {
+              setEmailSheet(null);
+              setEmailNotice('Your email is verified.');
+            }}
+            onClose={() => setEmailSheet(null)}
+          />
+        )}
+        {emailSheet === 'change' && (
+          <ChangeEmailSheet
+            email={user.email}
+            onChanged={(email) => {
+              setEmailSheet(null);
+              setEmailNotice(`Your email is now ${email}.`);
+            }}
+            onClose={() => setEmailSheet(null)}
+          />
+        )}
       </Card>
 
       {(user.memberships.length > 0 || leaveError) && (

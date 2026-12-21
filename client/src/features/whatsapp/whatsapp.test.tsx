@@ -26,6 +26,7 @@ const user = (whatsapp?: User['whatsapp']): User => ({
   id: 'u1',
   name: 'Ann',
   email: 'ann@example.test',
+  emailVerified: true,
   phone: '9876543210',
   role: 'CUSTOMER',
   createdAt: '2026-12-01T00:00:00Z',
@@ -106,7 +107,7 @@ describe('WhatsAppSwitch', () => {
 
   it('turns updates off and re-reads the profile', async () => {
     useAuthStore.setState({ user: user({ linked: true, updates: true }) });
-    const refresh = vi.spyOn(useAuthStore.getState(), 'refreshProfile').mockResolvedValue();
+    const refresh = vi.spyOn(useAuthStore.getState(), 'refreshProfile').mockResolvedValue(true);
     useAuthStore.setState({ refreshProfile: refresh });
     render(<WhatsAppSwitch />);
     fireEvent.click(screen.getByRole('switch', { name: 'Updates on WhatsApp' }));
