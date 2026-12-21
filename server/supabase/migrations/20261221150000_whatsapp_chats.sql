@@ -52,6 +52,8 @@ set search_path = ''
 as $$
 begin
   new.version := old.version + 1;
+  -- Messages are handled out of order (concurrent jobs, a redelivery): an older one never moves the window back.
+  new.last_inbound_at := greatest(old.last_inbound_at, new.last_inbound_at);
   return new;
 end;
 $$;
@@ -71,8 +73,8 @@ create table public.whatsapp_messages (
   sent_by uuid references public.profiles (id) on delete set null,
   -- A reply's key from the client, one per draft (OUT): a retry with it finishes the reply instead of sending again.
   client_key uuid,
-  -- A reply saved before it is sent (OUT): true until confirm_chat_reply records it. One still pending when its key
-  -- comes back went to Meta and lost its answer, so it is confirmed, never sent again.
+  -- A reply saved before it is sent (OUT): true until confirm_chat_reply records Meta's answer. One left pending (a
+  -- timeout, a lost answer) may have reached the customer: its key is never sent again, and the inbox shows it.
   pending boolean not null default false,
   created_at timestamptz not null default now(),
   unique (chat_id, client_key)

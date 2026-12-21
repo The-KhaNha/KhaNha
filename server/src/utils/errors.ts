@@ -44,6 +44,7 @@ export type ErrorCode =
   | 'WHATSAPP_NUMBER_TAKEN'
   | 'CHAT_WINDOW_CLOSED'
   | 'CHAT_NOT_IN_INBOX'
+  | 'REPLY_UNCONFIRMED'
   | 'EMAIL_PROOF_INVALID'
   | 'VERIFICATION_REQUIRED'
   | 'ACCOUNT_IN_USE'
@@ -537,6 +538,14 @@ export const chatWindowClosed = (): AppError =>
 /** A staff reply to a chat the bot has again (released, handed back, or the inbox turned off) (P7-B.3b). */
 export const chatNotInInbox = (): AppError =>
   new AppError(409, 'CHAT_NOT_IN_INBOX', 'This chat went back to the bot.');
+
+/** The same draft again while its first send has no answer from Meta (still running, or timed out): never sent twice. */
+export const replyUnconfirmed = (): AppError =>
+  new AppError(
+    409,
+    'REPLY_UNCONFIRMED',
+    'This reply may not have reached the customer. Check the chat before you write it again.',
+  );
 
 /** An admin route, from an admin who has not entered a second factor this sign-in (P7.4a PR 04). */
 export const mfaRequired = (): AppError =>

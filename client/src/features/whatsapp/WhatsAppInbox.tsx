@@ -12,6 +12,7 @@ import { errorText } from '../../lib/errorText';
 import { tr, useT } from '../../lib/i18n';
 import { useNow } from '../../lib/useNow';
 import { randomUuid } from '../../lib/uuid';
+import { ApiError } from '../../services/api';
 import { releaseChat, sendChatReply } from '../../services/whatsapp';
 import type { WhatsAppChat } from '../../types/api';
 import { useChatThread, type useChats } from './useChats';
@@ -175,7 +176,16 @@ function Thread({
     if (!body || busy || closed || gone) return;
     void act(async () => {
       if (sending.current?.body !== body) sending.current = { body, key: randomUuid() };
-      const message = await sendChatReply(storeId, chat.id, body, sending.current.key);
+      const message = await sendChatReply(storeId, chat.id, body, sending.current.key).catch(
+        (err: unknown) => {
+          // Meta never answered that send: the thread shows it "not confirmed", and sending again is the member's call.
+          if (err instanceof ApiError && err.code === 'REPLY_UNCONFIRMED') {
+            sending.current = null;
+            thread.reload();
+          }
+          throw err;
+        },
+      );
       sending.current = null;
       setDraft('');
       // A poll may already hold the reply: the same id twice would be a duplicate React key.
@@ -247,6 +257,9 @@ function Thread({
               >
                 {m.body}
                 <TimeText iso={m.createdAt} className="mt-1 block text-caption text-muted" />
+                {m.pending && (
+                  <span className="block text-caption text-muted">{t('Not confirmed')}</span>
+                )}
               </div>
             ))}
           </>

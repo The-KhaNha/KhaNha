@@ -310,7 +310,11 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     .order('received_at')
     .limit(1)
     .throwOnError();
-  if (older[0]) await handleInbound(older[0].id, requestId, log);
+  // An older message that fails stays for its own job's retry: it never holds up this one (a STOP above all).
+  if (older[0])
+    await handleInbound(older[0].id, requestId, log).catch((err: unknown) => {
+      log.warn({ err, eventRowId: older[0]?.id }, 'Older WhatsApp message failed');
+    });
 
   // The chat's two keys: Meta's business-scoped id when it sent one (else the number), and the number. A chat linked
   // while Meta sent only the number moves to the id the first time it arrives with one.
@@ -353,6 +357,8 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     log.info({ eventRowId, command: 'none', handled }, 'WhatsApp message handled');
     return handled;
   }
+  // The customer wrote: an open chat's window runs from this message too. Before the mark, so a failure here is retried.
+  await touchChat(row);
   const { data: marked } = await supabaseAdmin
     .from('whatsapp_events')
     .update({ handled_at: new Date().toISOString() })
@@ -360,8 +366,6 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     .is('handled_at', null)
     .select('id')
     .throwOnError();
-  // The customer wrote: an open chat's window runs from this message too.
-  await touchChat(row);
   const sender = whatsAppSender();
   if (marked.length > 0 && sender) {
     await sender.sendText(row.phone_number_id, row.wa_id, REPLY[reply]).catch((err: unknown) => {

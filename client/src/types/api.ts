@@ -78,6 +78,8 @@ export interface WhatsAppChatMessage {
   direction: 'IN' | 'OUT';
   body: string;
   createdAt: string;
+  /** A staff reply whose send has no answer from Meta yet (running, or timed out): it may not have reached them. */
+  pending: boolean;
 }
 
 export interface WhatsAppLink {

@@ -22,7 +22,9 @@ import {
   AppError,
   chatNotInInbox,
   chatWindowClosed,
+  IntegrationError,
   notFound,
+  replyUnconfirmed,
   whatsappNotAvailable,
 } from '../utils/errors';
 import { LIMITS } from '../schemas/limits';
@@ -155,14 +157,13 @@ export async function chatTurn(
   let chatRow: ChatRow = saved;
   let facts = store;
   const inbound = { text: row.body, tapped: row.type === 'interactive' };
-  const customer = await linkedCustomer([
-    row.wa_id,
-    ...(row.sender_phone ? [row.sender_phone] : []),
-  ]);
+  const keys = [row.wa_id, ...(row.sender_phone ? [row.sender_phone] : [])];
   const reported = new Map<string, string | null>();
   // The worker runs several jobs at once, and the inbox writes too: a turn commits only over the version it read
   // (compare-and-set), else it reads the chat again and answers from that, so no handover, release or cart line is lost.
   for (let attempt = 1; ; attempt++) {
+    // Read on every attempt: a customer who unlinked meanwhile acts as no one (not as the profile they left).
+    const customer = await linkedCustomer(keys);
     const turn = await answer(facts, chatRow, inbound, customer);
     const { replies, inbox } = await durableEffects(turn, customer, requestId, reported);
     const { data: result } = await supabaseAdmin
@@ -441,11 +442,15 @@ const toMessageDto = (row: Tables<'whatsapp_messages'>): WhatsAppChatMessageDto 
   direction: row.direction as WhatsAppChatMessageDto['direction'],
   body: row.body,
   createdAt: row.created_at,
+  pending: row.pending,
 });
 
 /** A chat with its newest messages, oldest first. */
 export async function chatThread(storeId: string, chatId: string) {
   const chat = await storeChat(storeId, chatId);
+  const inbox = await liveInbox(storeId);
+  // A switched-off inbox (or chat) is read by no one, even by a member who kept the chat's link.
+  if (!inbox.chatOn || !inbox.whatsapp_inbox_enabled) throw chatNotInInbox();
   const [{ data }, tokens] = await Promise.all([
     supabaseAdmin
       .from('whatsapp_messages')
@@ -464,7 +469,8 @@ export async function chatThread(storeId: string, chatId: string) {
  * last wrote (Meta takes only a paid template then); 409 WHATSAPP_NOT_AVAILABLE when the café's number is not live;
  * 409 CHAT_NOT_IN_INBOX when the chat went back to the bot or the café turned its inbox off. The reply is saved
  * (pending, under the draft's `clientKey`) before it is sent, and confirmed after: the same key again returns that
- * reply, confirming it if its answer was lost, and never sends it twice.
+ * reply, and while it is still pending (its send running, or timed out with no answer from Meta) 409
+ * REPLY_UNCONFIRMED: it is never sent twice. Meta's definite refusal removes it, so the draft can be sent again.
  */
 export async function replyToChat(
   storeId: string,
@@ -483,17 +489,18 @@ export async function replyToChat(
     .maybeSingle()
     .throwOnError();
   if (earlier) {
-    if (earlier.pending) await confirmReply(earlier.id, now);
+    // Saved is not sent: only the send's own answer from Meta confirms a reply, so a pending one is never sent again.
+    if (earlier.pending) throw replyUnconfirmed();
     return toMessageDto(earlier);
   }
   const sender = whatsAppSender();
-  const { data: store } = await supabaseAdmin
-    .from('stores')
-    .select('whatsapp_phone_number_id, whatsapp_status, whatsapp_inbox_enabled')
-    .eq('id', storeId)
-    .single()
-    .throwOnError();
-  if (!sender || store.whatsapp_status !== 'LIVE' || !store.whatsapp_phone_number_id)
+  const store = await liveInbox(storeId);
+  if (
+    !sender ||
+    !store.chatOn ||
+    store.whatsapp_status !== 'LIVE' ||
+    !store.whatsapp_phone_number_id
+  )
     throw whatsappNotAvailable();
   if (chat.mode !== 'STAFF' || !store.whatsapp_inbox_enabled) throw chatNotInInbox();
   if (new Date(windowClosesAt(chat)).getTime() <= now) throw chatWindowClosed();
@@ -516,7 +523,9 @@ export async function replyToChat(
   try {
     await sender.sendText(store.whatsapp_phone_number_id, chat.wa_id, body);
   } catch (err) {
-    // Not sent: the draft may be sent again under the same key.
+    // A timeout or a lost answer may have reached the customer: the reply stays pending (shown "not confirmed") and
+    // its key is never sent again. Only Meta's definite refusal frees the draft for another send.
+    if (!(err instanceof IntegrationError) || err.retryable) throw err;
     await supabaseAdmin
       .from('whatsapp_messages')
       .delete()
@@ -527,6 +536,20 @@ export async function replyToChat(
   }
   await confirmReply(saved.id, now);
   return toMessageDto(saved);
+}
+
+/** The store's inbox as it is now (not the cached store): a send or a read obeys the café's switch at once. */
+async function liveInbox(storeId: string) {
+  const [{ data: store }, chatOn] = await Promise.all([
+    supabaseAdmin
+      .from('stores')
+      .select('whatsapp_phone_number_id, whatsapp_status, whatsapp_inbox_enabled')
+      .eq('id', storeId)
+      .single()
+      .throwOnError(),
+    isEnabled('whatsapp_chat', { storeId }),
+  ]);
+  return { ...store, chatOn };
 }
 
 const confirmReply = (messageId: string, now: number) =>

@@ -1791,12 +1791,17 @@ named by `customerName` (WhatsApp's profile name) and the order's pickup token.
   `WhatsAppChatDto`: `{ id, customerName, orderId, orderToken, mode, lastInboundAt, handedOverAt, windowClosesAt }`
   (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `lastInboundAt`.
 - `GET /stores/:storeId/chats/:chatId/messages`: 200 `{ chat: WhatsAppChatDto, messages: WhatsAppChatMessageDto[] }`,
-  the newest 200, oldest first. `WhatsAppChatMessageDto`: `{ id, direction: 'IN' | 'OUT', body, createdAt }`.
+  the newest 200, oldest first. `WhatsAppChatMessageDto`: `{ id, direction: 'IN' | 'OUT', body, createdAt, pending }`;
+  `pending` is a staff reply Meta never answered (its send still running, or timed out), which may not have reached
+  the customer (the board shows it "Not confirmed"). 409 `CHAT_NOT_IN_INBOX` when the store's `whatsappInboxEnabled`
+  or its `whatsapp_chat` flag is off: a switched-off inbox is read by no one.
 - `POST /stores/:storeId/chats/:chatId/messages` `{ body, clientKey? }` (`body` 1–4096 characters, not blank;
   `clientKey` a uuid, one per draft, kept until it is sent): 201 `{ message: WhatsAppChatMessageDto }`, sent as a text
-  from the café's number. The reply is saved before it is sent and confirmed after: the same `clientKey` again
-  returns that reply (confirming it if its answer was lost) and never sends it twice. `writeLimiter`. 409
-  `WHATSAPP_NOT_AVAILABLE` when the number is not `LIVE` or `WHATSAPP_PROVIDER=none`; 409 `CHAT_NOT_IN_INBOX` when the
+  from the café's number. The reply is saved (`pending`) before it is sent and confirmed only by Meta's answer: the
+  same `clientKey` again returns a confirmed reply, and while it is still pending is 409 `REPLY_UNCONFIRMED`; it is
+  never sent twice. A timeout keeps it pending; only Meta's definite refusal removes it, so the draft can be sent
+  again. `writeLimiter`. 409 `WHATSAPP_NOT_AVAILABLE` when the number is not `LIVE`, the `whatsapp_chat` flag is off
+  for the store, or `WHATSAPP_PROVIDER=none`; 409 `CHAT_NOT_IN_INBOX` when the
   chat is back with the bot or the store's `whatsappInboxEnabled` is off; 409 `CHAT_WINDOW_CLOSED` once 24 hours have
   passed since the customer last wrote; a provider failure is 503 `UPSTREAM_UNAVAILABLE` with `Retry-After: 5`.
 - `POST /stores/:storeId/chats/:chatId/release`: 204; the chat goes back to the bot and leaves the list. Idempotent:
@@ -2162,6 +2167,7 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `WHATSAPP_NOT_AVAILABLE`    | `POST /me/whatsapp/link-code` for a store with no `LIVE` number, or while `notifications_whatsapp` is off or `WHATSAPP_PROVIDER=none`: "This café is not on WhatsApp yet.", no `details`                                                                                                                                                                                                                                           |
 | 409    | `WHATSAPP_NUMBER_TAKEN`     | `PATCH /admin/stores/:storeId/whatsapp` with a phone number id another store holds; `details: { field: 'phoneNumberId' }`                                                                                                                                                                                                                                                                                                          |
 | 409    | `CHAT_NOT_IN_INBOX`         | `POST /stores/:storeId/chats/:chatId/messages` to a chat the bot has again (handed back, timed out, or the store's inbox switched off): "This chat went back to the bot.", no `details`; nothing is sent                                                                                                                                                                                                                           |
+| 409    | `REPLY_UNCONFIRMED`         | `POST /stores/:storeId/chats/:chatId/messages` with the `clientKey` of a reply still pending (its send running, or timed out with no answer from Meta): "This reply may not have reached the customer. Check the chat before you write it again.", no `details`; nothing is sent                                                                                                                                                   |
 | 409    | `CHAT_WINDOW_CLOSED`        | `POST /stores/:storeId/chats/:chatId/messages` 24 hours or more after the customer last wrote: "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.", no `details`; nothing is sent                                                                                                                                                                                                         |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |

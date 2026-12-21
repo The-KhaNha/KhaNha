@@ -1249,21 +1249,21 @@ Added by `20261221150000_whatsapp_chats.sql` (P7-B PRs 22–25). One customer at
 the bot's state and, once "Message the café" hands it over, the staff inbox's. Written by the worker
 (`whatsappChat.service.ts`) and the inbox routes; gone with its store.
 
-| Column                | Type        | Null | Default             | Notes                                                                                         |
-| --------------------- | ----------- | ---- | ------------------- | --------------------------------------------------------------------------------------------- |
-| `id`                  | uuid        | no   | `gen_random_uuid()` | primary key                                                                                   |
-| `store_id`            | uuid        | no   |                     | references `stores (id)` on delete cascade                                                    |
-| `wa_id`               | text        | no   |                     | at most 160 characters; who writes (as `whatsapp_events.wa_id`); never sent to a browser      |
-| `customer_name`       | text        | yes  |                     | at most 100 characters; the name WhatsApp shows, what the inbox calls the chat                |
-| `mode`                | text        | no   | `'BOT'`             | `BOT` or `STAFF` (handed to the inbox; the bot stays quiet)                                   |
-| `state`               | jsonb       | no   | `'{}'`              | what the bot waits for (a quantity, a report's text); an object of at most 1 kB               |
-| `cart`                | jsonb       | no   | `'[]'`              | PR 25: `[{ itemId, quantity }]`, never a price; at most `max_lines_per_order` lines (the bot) |
-| `order_id`            | uuid        | yes  |                     | the order "Report a problem" handed over with; no foreign key (`reset_demo_orders` truncates) |
-| `last_inbound_at`     | timestamptz | no   | `now()`             | the customer's last message: a staff reply is refused 24 hours after it                       |
-| `handed_over_at`      | timestamptz | yes  |                     | when the chat last went to the inbox                                                          |
-| `last_staff_reply_at` | timestamptz | yes  |                     | `hand_back_chats` returns a chat to the bot 24 hours after the later of this and the handover |
-| `created_at`          | timestamptz | no   | `now()`             |                                                                                               |
-| `version`             | integer     | no   | `0`                 | +1 on every update (`whatsapp_chats_bump_version` trigger): a bot turn's compare-and-set      |
+| Column                | Type        | Null | Default             | Notes                                                                                                                                                        |
+| --------------------- | ----------- | ---- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                  | uuid        | no   | `gen_random_uuid()` | primary key                                                                                                                                                  |
+| `store_id`            | uuid        | no   |                     | references `stores (id)` on delete cascade                                                                                                                   |
+| `wa_id`               | text        | no   |                     | at most 160 characters; who writes (as `whatsapp_events.wa_id`); never sent to a browser                                                                     |
+| `customer_name`       | text        | yes  |                     | at most 100 characters; the name WhatsApp shows, what the inbox calls the chat                                                                               |
+| `mode`                | text        | no   | `'BOT'`             | `BOT` or `STAFF` (handed to the inbox; the bot stays quiet)                                                                                                  |
+| `state`               | jsonb       | no   | `'{}'`              | what the bot waits for (a quantity, a report's text); an object of at most 1 kB                                                                              |
+| `cart`                | jsonb       | no   | `'[]'`              | PR 25: `[{ itemId, quantity }]`, never a price; at most `max_lines_per_order` lines (the bot)                                                                |
+| `order_id`            | uuid        | yes  |                     | the order "Report a problem" handed over with; no foreign key (`reset_demo_orders` truncates)                                                                |
+| `last_inbound_at`     | timestamptz | no   | `now()`             | the customer's last message: a staff reply is refused 24 hours after it; never moves back (`whatsapp_chats_bump_version` keeps the later of the old and new) |
+| `handed_over_at`      | timestamptz | yes  |                     | when the chat last went to the inbox                                                                                                                         |
+| `last_staff_reply_at` | timestamptz | yes  |                     | `hand_back_chats` returns a chat to the bot 24 hours after the later of this and the handover                                                                |
+| `created_at`          | timestamptz | no   | `now()`             |                                                                                                                                                              |
+| `version`             | integer     | no   | `0`                 | +1 on every update (`whatsapp_chats_bump_version` trigger): a bot turn's compare-and-set                                                                     |
 
 ### whatsapp_messages
 
@@ -1271,17 +1271,17 @@ Added by `20261221150000_whatsapp_chats.sql` (P7-B PR 23). The inbox's messages:
 the chat (`IN`) and the staff's replies (`OUT`), scoped to the store. Purged 90 days after they were written by
 `purge-whatsapp-messages` (21:42 UTC). Personal: never logged, never cached.
 
-| Column       | Type        | Null | Default             | Notes                                                                |
-| ------------ | ----------- | ---- | ------------------- | -------------------------------------------------------------------- |
-| `id`         | uuid        | no   | `gen_random_uuid()` | primary key                                                          |
-| `chat_id`    | uuid        | no   |                     | references `whatsapp_chats (id)` on delete cascade                   |
-| `store_id`   | uuid        | no   |                     | references `stores (id)` on delete cascade                           |
-| `direction`  | text        | no   |                     | `IN` or `OUT`                                                        |
-| `body`       | text        | no   |                     | 1 to 4096 characters                                                 |
-| `sent_by`    | uuid        | yes  |                     | the member who replied; references `profiles`, set null              |
-| `client_key` | uuid        | yes  |                     | a reply's key from its draft (`OUT`); `unique (chat_id, client_key)` |
-| `pending`    | boolean     | no   | `false`             | a reply saved before it is sent, until `confirm_chat_reply`          |
-| `created_at` | timestamptz | no   | `now()`             |                                                                      |
+| Column       | Type        | Null | Default             | Notes                                                                                                                                                                 |
+| ------------ | ----------- | ---- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | uuid        | no   | `gen_random_uuid()` | primary key                                                                                                                                                           |
+| `chat_id`    | uuid        | no   |                     | references `whatsapp_chats (id)` on delete cascade                                                                                                                    |
+| `store_id`   | uuid        | no   |                     | references `stores (id)` on delete cascade                                                                                                                            |
+| `direction`  | text        | no   |                     | `IN` or `OUT`                                                                                                                                                         |
+| `body`       | text        | no   |                     | 1 to 4096 characters                                                                                                                                                  |
+| `sent_by`    | uuid        | yes  |                     | the member who replied; references `profiles`, set null                                                                                                               |
+| `client_key` | uuid        | yes  |                     | a reply's key from its draft (`OUT`); `unique (chat_id, client_key)`                                                                                                  |
+| `pending`    | boolean     | no   | `false`             | a reply saved before it is sent, until `confirm_chat_reply` records Meta's answer; one left pending (a timeout) may have reached the customer and is never sent again |
+| `created_at` | timestamptz | no   | `now()`             |                                                                                                                                                                       |
 
 ## Triggers
 

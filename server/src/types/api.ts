@@ -69,6 +69,8 @@ export interface WhatsAppChatMessageDto {
   direction: 'IN' | 'OUT';
   body: string;
   createdAt: string;
+  /** A staff reply whose send has no answer from Meta yet (running, or timed out): it may not have reached them. */
+  pending: boolean;
 }
 
 /** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */

@@ -45,6 +45,7 @@ const message = (body: string, direction: 'IN' | 'OUT' = 'IN'): WhatsAppChatMess
   direction,
   body,
   createdAt: hours(-1),
+  pending: false,
 });
 
 beforeEach(() => {
@@ -225,5 +226,31 @@ describe('WhatsAppInbox', () => {
     // The same text again is the same reply (its answer may have been lost); a new text is a new reply.
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('marks a reply Meta never answered, and after REPLY_UNCONFIRMED the same text is a new send', async () => {
+    thread.current = {
+      ...thread.current,
+      data: { chat: chat(), messages: [{ ...message('Ready at 4', 'OUT'), pending: true }] },
+    };
+    svc.sendChatReply
+      .mockRejectedValueOnce(new ApiError(409, 'REPLY_UNCONFIRMED', 'May not have reached them.'))
+      .mockResolvedValue(message('Ready at 4', 'OUT'));
+    render(<WhatsAppInbox storeId="s1" chats={list()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    expect(screen.getByText('Not confirmed')).toBeInTheDocument();
+    const send = async () => {
+      fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'Ready at 4' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    };
+    await send();
+    expect(await screen.findByRole('alert')).toHaveTextContent('May not have reached them.');
+    expect(thread.current.reload).toHaveBeenCalled();
+    await send();
+    await waitFor(() => expect(svc.sendChatReply).toHaveBeenCalledTimes(2));
+    const keys = svc.sendChatReply.mock.calls.map((call) => call[3] as string);
+    // Writing it again after the warning is the member's choice: a new reply, not the unconfirmed one.
+    expect(keys[1]).not.toBe(keys[0]);
   });
 });
