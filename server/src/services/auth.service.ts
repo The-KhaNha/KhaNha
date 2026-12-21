@@ -1,7 +1,9 @@
 import type { AuthError } from '@supabase/supabase-js';
+import { emailProof } from '../domain/emailProof';
 import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
 import type { RequestContext } from '../types/auth';
-import { AppError, notFound, validationError } from '../utils/errors';
+import { AppError, emailProofInvalid, notFound, validationError } from '../utils/errors';
+import { isUuid } from '../utils/ids';
 import { logger } from '../utils/logger';
 import type { ProfileWithStanding } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
@@ -50,6 +52,54 @@ export async function updateMe(
 ): Promise<ProfileWithStanding> {
   await audited(supabaseAdmin.from('profiles').update({ phone }).eq('id', id), ctx).throwOnError();
   return getProfile(id);
+}
+
+/**
+ * POST /api/me/email/verified (P15 parts 03 and 05): the caller's token proves the profile's address (emailProof), so
+ * it is recorded as verified. A repeat is 200 and changes nothing.
+ *
+ * A Google sign-in that proves an address never verified, on an account that has a password, may be its real owner
+ * taking it back from whoever registered the address: that password and every other session are ended before the
+ * address counts as proved. The owner, now signed in with Google, sets a password through forgot password if wanted.
+ */
+export async function verifyEmail(
+  id: string,
+  claims: Record<string, unknown>,
+  ctx: RequestContext,
+  now = Date.now(),
+): Promise<ProfileWithStanding> {
+  const profile = await getProfile(id);
+  const method = emailProof(claims, profile.email, Math.floor(now / 1000));
+  if (!method) throw emailProofInvalid();
+  if (profile.email_verified_at) return profile;
+
+  // The Google session itself is kept; the password and every other session end with the proof (the SQL function).
+  const keepSession = method === 'oauth' && (await hasPassword(id)) ? sessionIdOf(claims) : null;
+  await supabaseAdmin
+    .rpc('mark_email_verified', {
+      p_user_id: id,
+      p_email: profile.email,
+      p_method: method,
+      ...(keepSession && { p_keep_session: keepSession }),
+      p_actor: ctx.actor,
+      p_request_id: ctx.requestId,
+    })
+    .throwOnError();
+  return getProfile(id);
+}
+
+/** The token's session id; a Google token without one cannot be kept apart from the sessions ended. */
+function sessionIdOf(claims: Record<string, unknown>): string {
+  const id = claims.session_id;
+  if (typeof id !== 'string' || !isUuid(id)) throw emailProofInvalid();
+  return id;
+}
+
+/** Whether the account can sign in with a password: it holds Supabase's `email` identity. */
+async function hasPassword(id: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.auth.admin.getUserById(id);
+  if (error) throw error;
+  return (data.user.identities ?? []).some((identity) => identity.provider === 'email');
 }
 
 /** Under the browser's request timeout (15 s by default): an order that stands must not wait on an optional save. */

@@ -211,6 +211,7 @@ for (const width of [360, 1280]) {
       id: 'u9',
       name: 'Ravi',
       email: 'ravi@example.com',
+      emailVerified: true,
       phone: '9876543210',
       role: 'CUSTOMER',
       createdAt: new Date().toISOString(),

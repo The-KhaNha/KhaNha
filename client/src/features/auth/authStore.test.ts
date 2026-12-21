@@ -12,6 +12,7 @@ const me: User = {
   id: 'u1',
   name: 'Test',
   email: 't@example.test',
+  emailVerified: true,
   phone: null,
   role: 'CUSTOMER',
   createdAt: '2026-09-27T00:00:00Z',

@@ -78,6 +78,10 @@ const STORAGE_KEYS: Record<
     scope: 'user-typed',
     why: 'sign-up name, email, phone; cleared on sign-in and sign-out',
   },
+  fp_oauth_next: {
+    scope: 'device',
+    why: 'sessionStorage: the in-app path a Google sign-in returns to (no personal data); /auth/callback reads and removes it',
+  },
 };
 
 const sources = import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
@@ -124,6 +128,7 @@ describe('browser storage keys', () => {
         user: {
           id: 'u1',
           email: 'a@example.com',
+          emailVerified: true,
           name: 'Alice',
           phone: null,
           role: 'CUSTOMER',

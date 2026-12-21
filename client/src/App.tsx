@@ -49,6 +49,9 @@ const RegisterPage = lazy(() =>
 const ForgotPasswordPage = lazy(() =>
   import('./pages/ForgotPassword').then((m) => ({ default: m.ForgotPasswordPage })),
 );
+const AuthCallbackPage = lazy(() =>
+  import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallbackPage })),
+);
 const NotificationsPage = lazy(() =>
   import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })),
 );
@@ -179,6 +182,7 @@ function AppShell() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/join" element={<JoinPage />} />
             <Route path="/join/owner" element={<JoinPage kind="owner" />} />
             <Route

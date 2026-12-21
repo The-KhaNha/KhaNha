@@ -23,6 +23,8 @@ export interface User {
   id: string;
   name: string;
   email: string;
+  /** The person proved the inbox (an emailed code, an email change, or Google): P15 part 03. */
+  emailVerified: boolean;
   phone: string | null;
   role: Role;
   createdAt: string; // ISO
@@ -370,7 +372,13 @@ export interface ApiErrorDetails {
   orderNumber?: number;
   /** Shapes added since P1 carry a `kind`; the ones above predate it and are told apart by `code`. */
   kind?:
-    'rateLimit' | 'storeClosed' | 'storePaused' | 'storeNotReady' | 'uploadInvalid' | 'menuFull';
+    | 'rateLimit'
+    | 'storeClosed'
+    | 'storePaused'
+    | 'storeNotReady'
+    | 'uploadInvalid'
+    | 'menuFull'
+    | 'verification';
   /** MENU_FULL: the most live items a store may have. */
   max?: number;
   /** STORE_CLOSED: when the store next opens, when known. */
@@ -383,6 +391,9 @@ export interface ApiErrorDetails {
   missing?: string[];
   /** RATE_LIMITED: seconds until the window resets, the same number as the Retry-After header. */
   retryAfterSeconds?: number;
+  /** VERIFICATION_REQUIRED: what the account must still prove before it may order (P15 parts 06 and 08). */
+  email?: boolean;
+  phone?: boolean;
 }
 
 export interface ApiErrorEnvelope {

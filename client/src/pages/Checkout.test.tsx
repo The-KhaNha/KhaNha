@@ -16,9 +16,16 @@ const quoteCheckout = vi.hoisted(() => vi.fn<() => Promise<CheckoutQuote>>());
 vi.mock('../services/orders', () => ({ createOrder, quoteCheckout }));
 // The profile read after an order that may have saved a first phone number.
 const fetchMe = vi.hoisted(() => vi.fn<() => Promise<{ user: User }>>());
+// The email proof the VERIFICATION_REQUIRED sheet runs (P15 part 06).
+const sendEmailCode = vi.hoisted(() => vi.fn<(email: string) => Promise<void>>());
+const verifyEmailCode = vi.hoisted(() =>
+  vi.fn<(email: string, code: string) => Promise<{ user: User }>>(),
+);
 vi.mock('../services/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/auth')>()),
   fetchMe,
+  sendEmailCode,
+  verifyEmailCode,
 }));
 const QUOTE: CheckoutQuote = {
   total: 180,
@@ -703,6 +710,7 @@ describe('CheckoutPage and the phone number', () => {
     id: 'u1',
     name: 'Ravi',
     email: 'ravi@example.com',
+    emailVerified: true,
     phone,
     role: 'CUSTOMER',
     createdAt: '2026-11-01T00:00:00Z',
@@ -945,5 +953,95 @@ describe('CheckoutPage with a Pay whose answer never came', () => {
     expect(screen.getByText(/Espresso/)).toBeInTheDocument();
     expect(screen.queryByText('Sold out')).not.toBeInTheDocument();
     expect(document.querySelector('[data-flagged]')).toBeNull();
+  });
+});
+
+describe('CheckoutPage when ordering needs a verified email', () => {
+  const account = (emailVerified: boolean): User => ({
+    id: 'u1',
+    name: 'Ravi',
+    email: 'ravi@example.com',
+    emailVerified,
+    phone: '9876543210',
+    role: 'CUSTOMER',
+    createdAt: '2026-11-01T00:00:00Z',
+    memberships: [],
+    ownedBrands: [],
+  });
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    createOrder.mockReset();
+    sendEmailCode.mockReset();
+    sendEmailCode.mockResolvedValue(undefined);
+    verifyEmailCode.mockReset();
+    useCheckoutDraftStore.getState().reset();
+    useCheckoutDraftStore.getState().setField('name', 'Ravi');
+    useCheckoutDraftStore.getState().setField('phone', '9876543210');
+    useAuthStore.setState({ user: account(false), token: 't' });
+    useCartStore.setState({
+      lines: [
+        {
+          lineKey: 'i1',
+          menuItemId: 'i1',
+          options: [],
+          name: 'Espresso',
+          unitPrice: 90,
+          imageUrl: null,
+          quantity: 1,
+          maxQuantity: null,
+        },
+      ],
+    });
+  });
+
+  it('opens the verify sheet, then places the same order again under the same key', async () => {
+    createOrder.mockRejectedValueOnce(
+      new ApiError(403, 'VERIFICATION_REQUIRED', 'Please verify your email before ordering.', {
+        kind: 'verification',
+        email: true,
+        phone: false,
+      }),
+    );
+    createOrder.mockReturnValueOnce(new Promise(() => {}));
+    verifyEmailCode.mockResolvedValue({ user: account(true) });
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Verify your email to order' });
+    expect(sendEmailCode).toHaveBeenCalledWith('ravi@example.com');
+    // The refusal is the sheet, not an error card; the cart is kept.
+    expect(screen.queryByText("Your order didn't go through.")).not.toBeInTheDocument();
+    expect(useCartStore.getState().lines).toHaveLength(1);
+
+    fireEvent.change(within(sheet).getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Verify' }));
+
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(2));
+    const [first, second] = createOrder.mock.calls.map(([input]) => input.idempotencyKey);
+    expect(second).toBe(first);
+    expect(useAuthStore.getState().user?.emailVerified).toBe(true);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows a phone-only refusal as a plain error (its sheet is a later part)', async () => {
+    createOrder.mockRejectedValueOnce(
+      new ApiError(
+        403,
+        'VERIFICATION_REQUIRED',
+        'Please verify your phone number before ordering.',
+        {
+          kind: 'verification',
+          email: false,
+          phone: true,
+        },
+      ),
+    );
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    expect(
+      await screen.findByText('Please verify your phone number before ordering.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

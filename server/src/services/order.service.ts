@@ -35,6 +35,7 @@ import {
   storeClosed,
   storePaused,
   validationError,
+  verificationRequired,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { codeMatches, pickupCodesOn } from '../utils/pickupCode';
@@ -158,6 +159,22 @@ export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
 }
 
 /**
+ * P15 part 06: while verify_email_to_order is on, an account whose email is not proved may not place an order (a replay
+ * of one already placed still answers). The client opens its verify sheet and places the order again.
+ */
+export async function requireVerifiedToOrder(user: AuthUser, storeId: string): Promise<void> {
+  const ctx = { userId: user.id, role: user.role, storeId };
+  if (!(await isEnabled('verify_email_to_order', ctx))) return;
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('email_verified_at')
+    .eq('id', user.id)
+    .single()
+    .throwOnError();
+  if (data.email_verified_at === null) throw verificationRequired({ email: true, phone: false });
+}
+
+/**
  * The checks before any stock is touched, then the lines priced from the database: the lines limit, the store open and
  * not paused, each item on this store's menu, its options, and any price the customer saw. The database checks the
  * store, availability and prices again under its own locks.
@@ -254,6 +271,7 @@ export async function createOrder(
   if (store.status !== 'ACTIVE') throw notFound('Store not found.');
   // The same key at another store, or for another order, is never a replay.
   if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
+  await requireVerifiedToOrder(user, store.id);
 
   const { lines, totalPaise } = await priceOrder(reads, input);
   // The promise for this cart and the queue now (P6.1); place_order bounds it and starts the clock.

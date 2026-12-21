@@ -1413,6 +1413,7 @@ export type Database = {
         Row: {
           created_at: string;
           email: string;
+          email_verified_at: string | null;
           id: string;
           name: string;
           phone: string | null;
@@ -1422,6 +1423,7 @@ export type Database = {
         Insert: {
           created_at?: string;
           email: string;
+          email_verified_at?: string | null;
           id: string;
           name: string;
           phone?: string | null;
@@ -1430,6 +1432,7 @@ export type Database = {
         Update: {
           created_at?: string;
           email?: string;
+          email_verified_at?: string | null;
           id?: string;
           name?: string;
           phone?: string | null;
@@ -2315,6 +2318,17 @@ export type Database = {
         }[];
       };
       lock_store_menu: { Args: { p_store_id: string }; Returns: undefined };
+      mark_email_verified: {
+        Args: {
+          p_actor: Json;
+          p_email: string;
+          p_keep_session?: string;
+          p_method: string;
+          p_request_id: string;
+          p_user_id: string;
+        };
+        Returns: boolean;
+      };
       media_sweep_candidates: {
         Args: { p_limit?: number; p_now?: string };
         Returns: {

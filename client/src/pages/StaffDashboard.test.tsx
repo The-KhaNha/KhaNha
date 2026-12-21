@@ -124,6 +124,7 @@ function signInAt(...slugs: string[]) {
       id: 'u',
       name: 'U',
       email: 'u@example.test',
+      emailVerified: true,
       phone: null,
       role: 'CUSTOMER',
       createdAt: '2026-11-01T00:00:00Z',

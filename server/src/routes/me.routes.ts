@@ -18,6 +18,8 @@ import { acceptInviteSchema } from '../schemas/team.schema';
 export const meRouter = Router();
 
 meRouter.patch('/', requireAuth, writeLimiter, validate(updateMeSchema), auth.updateMe);
+// P15 part 03: no body; the proof is the bearer token's own (an emailed code or a Google sign-in).
+meRouter.post('/email/verified', requireAuth, writeLimiter, auth.verifyEmail);
 
 // The token travels in the body: the access log keeps the path, and field redaction (REDACT_PATHS) covers the body.
 meRouter.post(

@@ -19,6 +19,8 @@ const { updateMe, fetchMe } = vi.hoisted(() => ({
 vi.mock('../services/auth', () => ({
   updateMe,
   fetchMe,
+  sendEmailCode: vi.fn(() => new Promise(() => {})),
+  requestEmailChange: vi.fn(),
   signIn: vi.fn(),
   signOut: vi.fn(async () => {}),
   register: vi.fn(),
@@ -33,6 +35,7 @@ const user = (over: Partial<User> = {}): User => ({
   id: 'u1',
   name: 'Anishka Rao',
   email: 'a@example.com',
+  emailVerified: true,
   phone: null,
   role: 'CUSTOMER',
   createdAt: '2026-11-01T00:00:00Z',
@@ -336,5 +339,30 @@ describe('your stores', () => {
     await waitFor(() => expect(leaveStore).toHaveBeenCalledOnce());
     await act(async () => {});
     expect(useAuthStore.getState().user?.memberships).toEqual([cafe]);
+  });
+});
+
+describe('the email on the profile', () => {
+  it('marks a verified email and offers only a change', () => {
+    useAuthStore.setState({ user: user() });
+    renderPage();
+    expect(screen.getByText('Verified')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Verify email' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change email' })).toBeVisible();
+  });
+
+  it('offers to verify an unverified email, in a sheet', async () => {
+    useAuthStore.setState({ user: user({ emailVerified: false }) });
+    renderPage();
+    expect(screen.queryByText('Verified')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByRole('dialog', { name: 'Verify your email' })).toBeVisible();
+  });
+
+  it('opens the change sheet', async () => {
+    useAuthStore.setState({ user: user() });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
+    expect(await screen.findByRole('dialog', { name: 'Change email' })).toBeVisible();
   });
 });

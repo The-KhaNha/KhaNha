@@ -157,6 +157,8 @@ Tests: the trigger moves both columns and emits once; an address another account
 shows the new email after the second link; no email lands in `audit_log` or a log line. **Done when** the e2e walk
 (both links read from Inbucket) shows the new address on the profile.
 
+**Decided while building PR 2.** The email change is two codes, not links: the `email_change` template shows a 6-digit `{{ .Token }}`, both the old and the new address get one, and the app asks for both (secure email change). The trigger `handle_user_email_change` sets `email_verified_at` once Supabase writes the new address.
+
 ### Part 05 — Sign in with Google
 
 - [ ] Merged (the user merges: it links identities)
@@ -180,6 +182,13 @@ Tests: the endpoint's `oauth` case; the takeover case (a password account made f
 address: the old password no longer signs in); sign-up by email through the public API stays refused; the button
 works with JavaScript chunks loaded lazily (supabase-js is not in the entry chunk). **Done when** a Google sign-in
 works on staging with a test Google account, and the takeover test is green.
+
+**Decided while building PR 2.**
+
+- Google goes through a dedicated PKCE client finished on `/auth/callback`.
+- Sign-up is opened with the `before_user_created` hook, not with `[auth.email] enable_signup = false`: Supabase documents that `[auth] enable_signup = false` also blocks Google, and `[auth.email] enable_signup = false` disables email login ([hook docs](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook), [external.go](https://github.com/supabase/auth/blob/master/internal/api/external.go)). The hook refuses every new user whose provider is not `google`; `/auth/register` is unaffected (`auth.admin.createUser` runs no hook).
+- The takeover defense is done in SQL (`mark_email_verified(..., p_keep_session)`), because an admin password change ends the Google session too.
+- Hazard for part 07: Supabase writes `amr: otp` for phone codes as well as email codes. Part 07 must tell them apart before it enables `phone_change` ([PERMISSIONS.md](../docs/PERMISSIONS.md#email-proof)).
 
 ### Part 06 — Verify the email to order
 

@@ -12,6 +12,7 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const user: User = {
   id: 'u1',
   email: 'a@example.com',
+  emailVerified: true,
   name: 'Anishka',
   phone: null,
   role: 'CUSTOMER',

@@ -22,6 +22,7 @@ function profile(overrides: Partial<ProfileWithStanding> = {}): ProfileWithStand
     id: 'user-1',
     name: 'Ann',
     email: 'ann@example.test',
+    email_verified_at: null,
     phone: '9876543210',
     role: 'CUSTOMER',
     created_at: '2026-09-25 10:00:00.123+00',
@@ -139,6 +140,7 @@ describe('toUserDto', () => {
       id: 'user-1',
       name: 'Ann',
       email: 'ann@example.test',
+      emailVerified: false,
       phone: '9876543210',
       role: 'CUSTOMER',
       createdAt: new Date('2026-09-25 10:00:00.123+00').toISOString(),
@@ -173,6 +175,9 @@ describe('toUserDto', () => {
 
   it('passes through a null phone', () => {
     expect(toUserDto(profile({ phone: null })).phone).toBeNull();
+    expect(toUserDto(profile({ email_verified_at: '2026-12-19 10:00:00+00' })).emailVerified).toBe(
+      true,
+    );
   });
 });
 

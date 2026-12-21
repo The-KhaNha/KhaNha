@@ -25,6 +25,8 @@ interface AuthState {
    */
   token: string | null;
   login: (email: string, password: string) => Promise<User>;
+  /** Finishes a sign-in whose session supabase-js already holds (Google, P15 part 05), as login does after signIn. */
+  adoptSession: (accessToken: string) => Promise<User>;
   register: (input: RegisterInput) => Promise<User>;
   logout: () => void;
   /** Validates the stored Supabase session against GET /api/auth/me on app start. */
@@ -42,6 +44,8 @@ interface AuthState {
   removeMembership: (storeId: string, epoch?: number) => void;
   /** Records the phone number the API just saved; `epoch` as in removeMembership. */
   setPhone: (phone: string | null, epoch: number) => void;
+  /** Stores the profile the API just answered with (an email proof); `epoch` as in removeMembership. */
+  setProfile: (user: User, epoch: number) => void;
   /**
    * Reads the profile afresh after a change the API made as a side effect (the order that saved a first phone), and
    * stores what the server answers. Best effort: a failure changes nothing; `epoch` as in removeMembership.
@@ -110,6 +114,20 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
+      async adoptSession(accessToken) {
+        watchAuth().catch(() => undefined);
+        sessionEpoch += 1;
+        try {
+          const { user } = await fetchMe();
+          set({ user, token: accessToken });
+          markActive();
+          return user;
+        } catch (err) {
+          get().clearSession();
+          throw err;
+        }
+      },
+
       async register(input) {
         await registerRequest(input);
         return get().login(input.email, input.password);
@@ -160,6 +178,14 @@ export const useAuthStore = create<AuthState>()(
         if (!user || epoch !== sessionEpoch) return;
         grantsVersion += 1;
         set({ user: { ...user, phone } });
+      },
+
+      setProfile(next, epoch) {
+        const user = get().user;
+        // Another account signed in meanwhile: this answer is not about it.
+        if (!user || epoch !== sessionEpoch || user.id !== next.id) return;
+        grantsVersion += 1;
+        set({ user: next });
       },
 
       async refreshProfile(epoch) {

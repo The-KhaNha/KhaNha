@@ -61,6 +61,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | POST   | `/auth/register`                                            | none                                     | body: [`registerSchema`](#post-authregister)                                 | 201 `{ user: UserDto }`                                        |
 | GET    | `/auth/me`                                                  | user                                     | none                                                                         | 200 `{ user: UserDto }`                                        |
 | PATCH  | `/me`                                                       | user                                     | body: [`updateMeSchema`](#patch-me)                                          | 200 `{ user: UserDto }`                                        |
+| POST   | `/me/email/verified`                                        | user                                     | none (the token is the proof)                                                | 200 `{ user: UserDto }`                                        |
 | GET    | `/stores`                                                   | none                                     | query `area?`                                                                | 200 `{ stores: StoreSummaryDto[] }`                            |
 | GET    | `/stores/:storeRef`                                         | none                                     | none                                                                         | 200 `{ store: StoreDto }`                                      |
 | GET    | `/stores/:storeRef/menu`                                    | none                                     | none                                                                         | 200 `MenuResponse`                                             |
@@ -314,6 +315,23 @@ Code: `requireAuth` → `writeLimiter` → `validate(updateMeSchema)` → `auth.
 The write carries the `x-actor` and `x-request-id` headers, but `profiles_audit` watches `role` only, so a phone
 change leaves no `audit_log` row and no number is kept there.
 
+### POST /me/email/verified
+
+Code: `requireAuth` → `writeLimiter` → `auth.controller.verifyEmail` → `auth.service.verifyEmail` → `mark_email_verified`
+([SCHEMA.md](SCHEMA.md#mark_email_verified)). No body. The proof is the bearer token's own `amr` claim, checked by
+`domain/emailProof.ts`: an emailed code (`otp`) or a Google sign-in (`oauth`), made within the last
+`EMAIL_PROOF_MAX_AGE_SECONDS` (600 s, with 60 s of clock grace the other way), and the token's `email` is the profile's
+([PERMISSIONS.md](PERMISSIONS.md#email-proof)). The profile's `email_verified_at` is set once and `account.email_verified`
+emitted; a repeat is 200 and changes nothing. A Google proof on an account that has a password also clears that
+password and ends every other session ([PERMISSIONS.md](PERMISSIONS.md#email-proof)).
+
+| Status | Code                  | When                                                                                                       |
+| ------ | --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 200    |                       | `{ user: UserDto }` with `emailVerified: true`                                                             |
+| 400    | `EMAIL_PROOF_INVALID` | the token carries no fresh proof for this address ("We could not confirm your email. Ask for a new code.") |
+| 401    | `UNAUTHORIZED`        | not signed in                                                                                              |
+| 429    | `RATE_LIMITED`        | the write limit                                                                                            |
+
 ### GET /stores, /stores/:storeRef, /stores/:storeRef/menu, /stores/:storeRef/hours
 
 Public, cached (see Caching) and ETag'd. Code: `store.controller` → `store.service` (`listStores`,
@@ -433,17 +451,18 @@ What the service checks, in this order:
 
 A new order is `paymentStatus: "PAID"`, `status: "PLACED"`, `estimatedReadyAt = now() + etaMinutes.high` of the cart: the wait `domain/eta.ts` computes for this cart and the queue ([CONFIGURATION.md](CONFIGURATION.md#store-settings)); it is passed to `place_order` as `p_promised_minutes`, and a null falls back to `store.prep_time_max_minutes`.
 
-| Status | Code                                                                                                                          |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| 201    | `{ order: OrderDto }`                                                                                                         |
-| 400    | `VALIDATION_ERROR`, `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `STORE_CLOSED`, `BAD_REQUEST` (a ₹0 total)    |
-| 401    | `UNAUTHORIZED`                                                                                                                |
-| 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                            |
-| 409    | `STORE_PAUSED` (the store paused new orders; `details: { kind: 'storePaused', pausedUntil }`)                                 |
-| 409    | `IDEMPOTENCY_KEY_REUSED` (the key already placed a different order; `details: { orderId, orderNumber }`)                      |
-| 409    | `PRICE_CHANGED` (a stale `expectedUnitPrice`, or a price changed after the charge; no `details`; the client reloads the menu) |
-| 413    | `PAYLOAD_TOO_LARGE`                                                                                                           |
-| 429    | `RATE_LIMITED` (the per-user write limit, [Headers and limits](#headers-and-limits))                                          |
+| Status | Code                                                                                                                                                                              |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 201    | `{ order: OrderDto }`                                                                                                                                                             |
+| 400    | `VALIDATION_ERROR`, `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `STORE_CLOSED`, `BAD_REQUEST` (a ₹0 total)                                                        |
+| 401    | `UNAUTHORIZED`                                                                                                                                                                    |
+| 403    | `VERIFICATION_REQUIRED` (flag `verify_email_to_order` on and the email not verified; `details: { email: true, phone: false }`; a replay of an order already placed still answers) |
+| 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                |
+| 409    | `STORE_PAUSED` (the store paused new orders; `details: { kind: 'storePaused', pausedUntil }`)                                                                                     |
+| 409    | `IDEMPOTENCY_KEY_REUSED` (the key already placed a different order; `details: { orderId, orderNumber }`)                                                                          |
+| 409    | `PRICE_CHANGED` (a stale `expectedUnitPrice`, or a price changed after the charge; no `details`; the client reloads the menu)                                                     |
+| 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                               |
+| 429    | `RATE_LIMITED` (the per-user write limit, [Headers and limits](#headers-and-limits))                                                                                              |
 
 ### GET /orders
 
@@ -515,6 +534,7 @@ the cancellation policy version the customer was shown and agreed to). `storeId`
 | 201    | `CheckoutDto`: `{ order: OrderDto, payment: { provider, session: { mode: 'redirect', url }, expiresAt } \| null }`; `expiresAt` is when the hold ends                                                    |
 | 400    | every refusal of `POST /orders`: `VALIDATION_ERROR` (a missing key or `policyVersion` included), `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `STORE_CLOSED`, `MODIFIER_*`, `BAD_REQUEST` |
 | 401    | `UNAUTHORIZED`                                                                                                                                                                                           |
+| 403    | `VERIFICATION_REQUIRED` (as for `POST /orders`)                                                                                                                                                          |
 | 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                                       |
 | 409    | `PAYMENTS_NOT_ENABLED`, `POLICY_CHANGED`, `CHECKOUT_EXPIRED` (`details: { orderId, orderNumber }`), `IDEMPOTENCY_KEY_REUSED`, `STORE_PAUSED`, `PRICE_CHANGED`                                            |
 | 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                                      |
@@ -1520,16 +1540,17 @@ nothing changes for clients. A new money field carries paise and says so in its 
 
 `UserDto`
 
-| Field         | Type                                                                                          |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| `id`          | string (uuid)                                                                                 |
-| `name`        | string                                                                                        |
-| `email`       | string                                                                                        |
-| `phone`       | string \| null                                                                                |
-| `role`        | `'CUSTOMER'` \| `'STAFF'` \| `'ADMIN'`                                                        |
-| `createdAt`   | string (ISO 8601)                                                                             |
-| `memberships` | `{ storeId, storeSlug, storeName, role: 'MANAGER' \| 'STAFF', staffCanEditStock: boolean }[]` |
-| `ownedBrands` | `{ id, name, slug }[]`                                                                        |
+| Field           | Type                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `id`            | string (uuid)                                                                                 |
+| `name`          | string                                                                                        |
+| `email`         | string                                                                                        |
+| `emailVerified` | boolean (the person proved the inbox: `profiles.email_verified_at` is set)                    |
+| `phone`         | string \| null                                                                                |
+| `role`          | `'CUSTOMER'` \| `'STAFF'` \| `'ADMIN'`                                                        |
+| `createdAt`     | string (ISO 8601)                                                                             |
+| `memberships`   | `{ storeId, storeSlug, storeName, role: 'MANAGER' \| 'STAFF', staffCanEditStock: boolean }[]` |
+| `ownedBrands`   | `{ id, name, slug }[]`                                                                        |
 
 `memberships` are the stores the account works at; `ownedBrands` are the brands it owns (OWNER of every store of each, no membership row). Each is `[]` only when the account has no corresponding membership or owned brand (a CUSTOMER profile can have either), and both are returned by `GET /auth/me` and `POST /auth/register`. A membership's `staffCanEditStock` is the store's setting, so the staff board knows whether to offer its Stock view (the settings route itself is `settings.edit`); the server checks it again on every stock request. See [PERMISSIONS.md](PERMISSIONS.md#store-roles).
 
@@ -1809,6 +1830,7 @@ shape carries a `kind`, and the client narrows on it.
 | `StoreNotReadyDetails` | `STORE_NOT_READY`                                                         | `{ kind: 'storeNotReady', missing }`: what to add before publishing, any of `address`, `hours`, `menu`                                                                                           |
 | `UploadInvalidDetails` | `UPLOAD_INVALID`                                                          | `{ kind: 'uploadInvalid', reason }`: which rule a photo upload broke, `type`, `sizeMismatch`, `content`, `notUploaded` or `state`                                                                |
 | `RateLimitDetails`     | `RATE_LIMITED`                                                            | `{ kind: 'rateLimit', retryAfterSeconds }`: the same number as the `Retry-After` header, the seconds until that key's window resets                                                              |
+| `VerificationDetails`  | `VERIFICATION_REQUIRED`                                                   | `{ kind: 'verification', email: boolean, phone: boolean }`: what the order still needs proved; `phone` is always false until P15 part 08                                                         |
 
 ### Error codes
 
@@ -1823,6 +1845,8 @@ shape carries a `kind`, and the client narrows on it.
 | 409    | `STORE_PAUSED`              | `POST /orders` (the API's check, or `place_order`'s): "<store name> has paused new orders. Back at 3:40 PM."                                                                                                                                                                                                                                                                                                                       |
 | 401    | `UNAUTHORIZED`              | `requireAuth`                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 403    | `MFA_REQUIRED`              | `requireAdmin`: an `ADMIN` whose token is not `aal2` while `ADMIN_MFA_REQUIRED` is on ("Enter the code from your authenticator app to continue.")                                                                                                                                                                                                                                                                                  |
+| 400    | `EMAIL_PROOF_INVALID`       | `POST /me/email/verified`: no fresh emailed-code or Google proof for the profile's address; also a Google proof with no `session_id` claim on an account with a password                                                                                                                                                                                                                                                           |
+| 403    | `VERIFICATION_REQUIRED`     | `POST /orders`, `POST /checkout`: flag `verify_email_to_order` is on and the email is not verified; "Please verify your email before ordering.", `details: { email, phone }` (the phone half is reserved for P15 part 08)                                                                                                                                                                                                          |
 | 403    | `FORBIDDEN`                 | `requireAdmin`, `requireStore`; the team routes when acting on a manager without `team.manageManagers`                                                                                                                                                                                                                                                                                                                             |
 | 429    | `RATE_LIMITED`              | `middleware/rateLimit.ts`: more requests than the window allows from one account (writes) or one address (all of `/api`, `POST /auth/register`); "Too many requests. Please wait a minute and try again." with `Retry-After`, `RateLimit-Policy` and `RateLimit` headers and `details: { kind: 'rateLimit', retryAfterSeconds }` (`RateLimitDetails`). Logged at `warn` for the first refusal per key per window, `debug` after it |
 | 426    | `CLIENT_OUTDATED`           | every route mounted after the [client version gate](#client-version-gate): the client's `X-Client-Version` is below `site_settings.min_client_version`. "A new version of Food Pickup is available. Refresh the page to continue." Logged at `debug`                                                                                                                                                                               |

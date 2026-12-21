@@ -81,6 +81,7 @@ describe('useConfig', () => {
       pickup_qr: false,
       notifications_push: false,
       order_windows: false,
+      google_sign_in: false,
       multi_store_ui: true,
     });
   });
