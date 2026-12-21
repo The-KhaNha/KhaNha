@@ -5,6 +5,7 @@
     "cancellation_by_customer": false,
     "modifiers": false,
     "notifications_push": false,
+    "notifications_whatsapp": true,
     "order_windows": false,
     "pickup_qr": false
   },
