@@ -412,9 +412,8 @@ describe('holds: limits and guards', () => {
        end $$`,
       );
     } catch (e) {
-      // The CLI reports a SQL error on stdout (as JSON), not stderr.
-      const { stdout, stderr } = e as { stdout?: unknown; stderr?: unknown };
-      output = `${String(stdout)} ${String(stderr)}`;
+      // localExec throws with the database's own message.
+      output = (e as Error).message;
     }
     // Any other message is an assertion of the block failing.
     expect(output).toMatch(/purge_test_rolled_back/);

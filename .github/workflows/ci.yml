@@ -156,6 +156,12 @@ jobs:
       run:
         working-directory: server
     steps:
+      # Supabase listens on 54320-54329, inside Linux's ephemeral range (32768-60999): an outgoing connection (the
+      # install, an image pull) once held 54322 and the database could not start. Four shards meet that four times as
+      # often, so outgoing connections are kept above Supabase's ports before anything connects.
+      - name: Keep outgoing ports clear of Supabase's
+        working-directory: . # before the checkout, server/ does not exist yet
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="55000 60999"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
         with:
