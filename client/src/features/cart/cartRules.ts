@@ -1,4 +1,4 @@
-import type { CreateOrderInput, MenuItem, MenuResponse, ModifierGroup } from '../../types/api';
+import type { CheckoutInput, MenuItem, MenuResponse, ModifierGroup } from '../../types/api';
 import type { CartLine, CartOption } from './cartStore';
 
 /** The store's limits as the menu serves them (`MenuResponse.rules`): the per-line cap and the "Only N left" point. */
@@ -43,7 +43,7 @@ type ProblemLine = Pick<CartLine, 'lineKey' | 'menuItemId' | 'quantity' | 'maxQu
   Partial<Pick<CartLine, 'optionsStale'>>;
 
 /**
- * Whether a line's options can no longer be ordered as chosen, by place_order's rules: an option gone or switched
+ * Whether a line's options can no longer be ordered as chosen, by create_checkout's rules: an option gone or switched
  * off, a group past its most, or a required group short with no default left to fill it (the server fills a
  * default), or a price that would come out below zero. Checked on every menu load so the line is flagged before Pay,
  * not after a refusal.
@@ -57,7 +57,7 @@ export function optionsUnorderable(
   const chosen = new Set(options.map((o) => o.id));
   const offered = itemGroups.flatMap((g) => g.options.filter((o) => o.isAvailable));
   if (options.some((o) => !offered.some((x) => x.id === o.id))) return true;
-  // The price place_order would charge: base plus each group's picks, a required group left empty taking its defaults.
+  // The price create_checkout would charge: base plus each group's picks, a required group left empty taking its defaults.
   let price = item.price;
   const short = itemGroups.some((g) => {
     let picked = g.options.filter((o) => chosen.has(o.id));
@@ -151,7 +151,7 @@ export function isItemErrorCode(code: string): boolean {
  * PRICE_CHANGED) instead of charged. A line whose price the server could never accept (0 or fractional, kept in an
  * old persisted cart) sends none, so it is charged the database price as before, rather than a 400 on every retry.
  */
-export function orderItems(lines: CartLine[]): CreateOrderInput['items'] {
+export function orderItems(lines: CartLine[]): CheckoutInput['items'] {
   return lines.map(({ menuItemId, quantity, unitPrice, options }) => ({
     menuItemId,
     quantity,

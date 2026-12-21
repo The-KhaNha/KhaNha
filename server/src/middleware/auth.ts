@@ -62,12 +62,15 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   const { data: profile } = await supabaseAdmin
     .from('profiles')
     .select(
-      'id, role, memberships:store_memberships!store_memberships_user_id_fkey(store_id, role), brands!brands_owner_id_fkey(id)',
+      'id, role, deleted_at, memberships:store_memberships!store_memberships_user_id_fkey(store_id, role), brands!brands_owner_id_fkey(id)',
     )
     .eq('id', auth.userClaims.id)
     .maybeSingle()
     .throwOnError();
-  if (!profile) throw unauthorized('That account no longer exists. Please sign in again.');
+  // A deleted account (DELETE /api/me) keeps its row for its orders; its access token, valid for up to an hour, and the
+  // session check's cached "ok" must not outlive it on any process.
+  if (!profile || profile.deleted_at)
+    throw unauthorized('That account no longer exists. Please sign in again.');
 
   await enforceSessionIdle(auth.jwtClaims?.session_id, profile.id, token, req.log);
   // An admin's powers need the second factor: without it the admin is a customer here, everywhere at once (requireAdmin

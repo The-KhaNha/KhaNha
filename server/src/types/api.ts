@@ -1,7 +1,16 @@
 // Response shapes shared with the client. Keep these in sync with the API contract.
 import type { PolicySnapshot } from '../domain/cancellation';
 import type { OpenStateName } from '../domain/schedule';
-import type { ActorType, OrderStatus, PaymentState, PaymentStatus, Role, StoreRole } from './enums';
+import type {
+  ActorType,
+  OrderStatus,
+  PaymentState,
+  PaymentStatus,
+  RefundReason,
+  RefundState,
+  Role,
+  StoreRole,
+} from './enums';
 
 export interface UserDto {
   id: string;
@@ -247,6 +256,9 @@ export interface ModifierGroupDto {
   }[];
 }
 
+/** Why an order ended where it did (orders.status_reason): a store's rejection reason, or the deadline's. */
+export type StatusReason = 'OUT_OF_STOCK' | 'TOO_BUSY' | 'CLOSING' | 'OTHER' | 'ACCEPTANCE_TIMEOUT';
+
 /** A store's own limits (GET/PATCH /api/stores/:storeId/settings), edited by its manager or owner. */
 export interface StoreSettingsDto {
   maxQuantityPerItem: number;
@@ -272,6 +284,13 @@ export interface StoreSettingsDto {
   prepGroupMinutes: number;
   /** The banner's automatic slides this café switched off (P7-B.4). */
   bannerAutoOff: ('CLOSING_SOON' | 'OPEN_LATE' | 'PREORDER' | 'NEW' | 'TRENDING')[];
+  /** Which paid orders wait for the store to accept them (P5.5, with the acceptance_flow flag): never, those holding a
+   * stock-tracked item, or all. */
+  acceptanceMode: 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
+  /** How long the store has to accept, in seconds; then the order is rejected and refunded. */
+  acceptanceTimeoutSeconds: number;
+  /** Minutes past the promised time after which an order counts as late. */
+  slaBufferMinutes: number;
 }
 
 /** One hand-made stock change (GET /api/stores/:storeId/stock-movements). Sales are not movements. */
@@ -339,7 +358,7 @@ export interface StagingTeamDto {
 /** Site-wide limits edited on the admin dashboard (the site_settings row). */
 export interface SiteSettingsDto {
   customerOrderHistoryLimit: number;
-  /** Most lines one order may have (enforced by createOrder). */
+  /** Most lines one order may have (enforced by createCheckout). */
   maxLinesPerOrder: number;
   /** Client poll intervals in ms: one order's page, the customer's order list, the staff board. */
   orderPollMs: number;
@@ -353,6 +372,8 @@ export interface SiteSettingsDto {
   standardCancelMinutes: number;
   /** How long a checkout keeps its stock while the customer pays, in seconds (120–1800). */
   holdTtlSeconds: number;
+  /** The platform's share of an order, in basis points (0–5000), unless the operator sets the store's own. */
+  defaultCommissionBps: number;
   /** How long after collection a customer may report an order to its store, in hours (1–168). */
   complaintWindowHours: number;
   /** Upheld complaints in 30 days (0–20) above which a customer's next ones go to an admin. */
@@ -403,6 +424,15 @@ export interface OrderItemDto {
   }[];
 }
 
+export interface RefundDto {
+  amountPaise: number;
+  state: RefundState;
+  reason: RefundReason;
+  reference: string | null;
+  requestedAt: string;
+  processedAt: string | null;
+}
+
 /**
  * Where a PLACED order stands in the kitchen's line (P7-B.8): its place, from 0, and the neighbours it is cooked with.
  * `quantity` counts the batch's units of that dish (ITEM) or category (CATEGORY).
@@ -433,8 +463,20 @@ export interface OrderDto {
   items: OrderItemDto[];
   /** While the order waits for payment, when its hold ends and its stock goes back; null otherwise. */
   holdExpiresAt: string | null;
+  /** While the order waits for the store to accept it (P5.5), until when; then it is rejected and refunded. */
+  acceptanceDeadline: string | null;
+  /**
+   * Why the order ended where it did: on a REJECTED order OUT_OF_STOCK, TOO_BUSY, CLOSING, OTHER or ACCEPTANCE_TIMEOUT;
+   * null when none was recorded (a late payment's rejection, an older order).
+   */
+  statusReason: StatusReason | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
+  /**
+   * The order's refunds, oldest first (P5.7): empty for an order never refunded. `reference` is the provider's, for
+   * the customer's bank, once the refund is processed. Amounts in paise (new money fields are, ADR-004).
+   */
+  refunds: RefundDto[];
   /**
    * The order's pickup (P6.2), from the moment it is placed; null for an order not placed yet or placed before tokens.
    * `token` (482) is public: called out and shown on the counter screen. `code` and `qrPayload` prove the order
@@ -451,7 +493,16 @@ export interface OrderDto {
  * Events are kept 30 days, so an older order has an empty timeline.
  */
 export interface OrderTimelineEntryDto {
-  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  /** awaiting_acceptance: paid, waiting for the store; accepted / rejected: its answer (P5.5). */
+  type:
+    | 'awaiting_acceptance'
+    | 'accepted'
+    | 'rejected'
+    | 'placed'
+    | 'preparing'
+    | 'ready'
+    | 'collected'
+    | 'cancelled';
   at: string;
   by: string;
 }
@@ -513,7 +564,7 @@ export interface ConfigDto {
   minClientVersion: string;
   /** Feature flags by name; empty until P1.7. */
   features: Record<string, boolean>;
-  /** The payment provider's public details; null until P5. */
+  /** The provider a new checkout uses (`fake` outside production); null where checkout is off (no provider). */
   payment: { provider: string; publicKey: string | null } | null;
   limits: { maxLinesPerOrder: number };
   /** Poll intervals in ms: one order's page, the customer's order list, the staff board. */

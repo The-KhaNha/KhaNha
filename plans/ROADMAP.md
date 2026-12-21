@@ -244,7 +244,7 @@ carries the done mark and what it left for a later phase.
 | P0    | **Done**                                                                                                     | deleted                                                        |
 | P1    | **Done** (P1.8 included)                                                                                     | deleted                                                        |
 | P2    | **Done**                                                                                                     | deleted                                                        |
-| P3    | Built: every PR merged (12b, the bundled photos leave the client, included)                                  | [P3_CATALOG_AND_MEDIA.md](P3_CATALOG_AND_MEDIA.md)             |
+| P3    | **Done**                                                                                                     | deleted                                                        |
 | P4    | Open: no step is ticked; ADR-003 is Proposed                                                                 | [P4_PAYMENT_SELECTION.md](P4_PAYMENT_SELECTION.md)             |
 | P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
 | P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)               |
@@ -2003,11 +2003,15 @@ variant), CONFIGURATION (store settings), README (demo script for two stores).
 edit an item once for every branch. **Items:** R1 (multi-branch catalog), R4.2.1, R11.2 (menu and stock), R17, R24.
 **Depends on:** P2, and P8.3 for the staging bucket. **Size:** L. **Flag:** `modifiers`.
 
-> **How it is built:** [P3_CATALOG_AND_MEDIA.md](P3_CATALOG_AND_MEDIA.md), PR by PR on the `feat/P3` branch. P3.1
-> below is the brand template of [ADR-001](../docs/adr/001-brands-own-stores.md) as amended (a live catalog with
-> per-store overrides was rejected there). P3.2 to P3.5 below still say "brand" and `catalog_items` in places: the
-> plan's differences table wins. The user decided (12 November 2026) that P3.6 waits for P5.9 and that a brand's
-> owner opens and publishes branches from `/manage` (plan D4, D6).
+> **Done** (every PR merged on `feat/P3`, then into `dev`; the last, 12b, on 14 December 2026). Its plan file is
+> deleted. P3.1 below is the brand template of [ADR-001](../docs/adr/001-brands-own-stores.md) as amended (a live
+> catalog with per-store overrides was rejected there). P3.2 to P3.5 below still say "brand" and `catalog_items` in
+> places: where this section and `docs/` disagree, `docs/` describe what was built. The user decided (12 November 2026) that P3.6 waits for P5.9 and that a brand's owner opens and publishes branches from `/manage`.
+>
+> **Left for later:** P3.6 (surplus and deals) whole, after P5.9; a `menu_categories` table when a category needs data
+> of its own; HEIC uploads and drag-to-reorder on a measured need; `stock_movements` rows for sales if P7.1's reports
+> need one table; brands and owners created by the admin console (P7.4; the seed creates them until then);
+> `stock.low` and `media.processed` events when something consumes them.
 
 ### P3.1 Catalog for multi-branch brands
 
@@ -2047,8 +2051,8 @@ create index menu_items_template_item_id_idx on public.menu_items (template_item
 - **Today's café** becomes a brand with one store: its menu is both the template and the store's copy (the
   migration's backfill).
 - **Differences from this section's earlier text** (live `catalog_items`, `menu_categories`, `price_override`,
-  `base_price`, `prep_offset_minutes`, `requires_acceptance`) are listed with their reasons in the
-  [P3 plan](P3_CATALOG_AND_MEDIA.md#where-p3-differs-from-the-roadmap).
+  `base_price`, `prep_offset_minutes`, `requires_acceptance`): none of these was built; `docs/SCHEMA.md` and
+  `docs/API.md` describe what was.
 
 ### P3.2 Modifiers
 

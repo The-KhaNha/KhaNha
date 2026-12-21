@@ -1,8 +1,8 @@
 import { orderLineOptions } from '../features/menu/modifierRules';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { MessageSquareText } from 'lucide-react';
-import type { OrderStatus } from '../types/api';
+import type { Order, OrderStatus } from '../types/api';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { ErrorState } from '../components/ErrorState';
@@ -27,12 +27,25 @@ import { PushAsk } from '../features/notifications/PushAsk';
 import { asksForPushOnOrder } from '../features/notifications/notificationRules';
 import { ReportProblem } from '../features/complaints/ReportProblem';
 import { useOrder } from '../features/orders/useOrder';
+import { PaymentStep } from '../features/checkout/PaymentStep';
+import { isAwaitingPayment } from '../features/checkout/paymentRules';
+import { useSettleCheckout } from '../features/checkout/useSettleCheckout';
 import { APP_TITLE } from '../config/app';
 import { buzz } from '../lib/buzz';
 
 export function OrderPage() {
   const { id } = useParams<{ id: string }>();
   const { order, isLoading, error, retry, mutate } = useOrder(id);
+  useSettleCheckout(order);
+  // A confirm answers the bare order, without the timeline or `cancel` the page reads: show it at once over what the
+  // page holds, then read the detail, so a paid order's Cancel does not wait for the next poll (its window is short).
+  const showOrder = useCallback(
+    (confirmed: Order) => {
+      mutate((held) => ({ ...held, ...confirmed }));
+      retry();
+    },
+    [mutate, retry],
+  );
   const { reorder, reorderingId, replace } = useReorder();
 
   const status = order?.status;
@@ -112,6 +125,8 @@ export function OrderPage() {
           </p>
         )
       )}
+
+      {isAwaitingPayment(order.status) && <PaymentStep order={order} onOrder={showOrder} />}
 
       <PickupCard order={order} />
 

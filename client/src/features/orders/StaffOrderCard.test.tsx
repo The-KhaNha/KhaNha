@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Order } from '../../types/api';
 import { StaffOrderCard } from './StaffOrderCard';
 import { STATUS_META } from './orderStatus';
@@ -17,6 +17,9 @@ const order: Order = {
   note: `Less sugar${RLO}gnirts`,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  acceptanceDeadline: null,
+  statusReason: null,
+  refunds: [],
   payment: null,
   pickup: null,
   createdAt: now,
@@ -108,7 +111,7 @@ describe('StaffOrderCard on a long board', () => {
 
 describe('StaffOrderCard on the payment states', () => {
   // No staff move leaves these states yet (the status route refuses them), so the card offers no button.
-  it.each(['AWAITING_ACCEPTANCE', 'REJECTED', 'EXPIRED'] as const)(
+  it.each(['REJECTED', 'EXPIRED'] as const)(
     '%s shows its label and no action or cancel button',
     (status) => {
       render(
@@ -159,5 +162,127 @@ describe('StaffOrderCard pickup token', () => {
     render(<StaffOrderCard order={ready} pending={false} onChangeStatus={onChangeStatus} />);
     fireEvent.click(screen.getByRole('button', { name: STATUS_META.READY.actionLabel! }));
     expect(onChangeStatus).toHaveBeenCalledWith(ready, 'COLLECTED');
+  });
+});
+
+describe('StaffOrderCard awaiting the café', () => {
+  let awaiting: Order;
+
+  // A frozen clock (Date only, so timers and the testing library stay real) keeps the countdown exact on a slow run.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    awaiting = {
+      ...order,
+      status: 'AWAITING_ACCEPTANCE',
+      acceptanceDeadline: new Date(Date.now() + 151_000).toISOString(),
+    };
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('counts down to the deadline and accepts through the status callback', () => {
+    const onChangeStatus = vi.fn();
+    render(
+      <StaffOrderCard
+        order={awaiting}
+        pending={false}
+        onChangeStatus={onChangeStatus}
+        onReject={() => {}}
+      />,
+    );
+    expect(screen.getByRole('timer')).toHaveTextContent('Answer within 2:31');
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(onChangeStatus).toHaveBeenCalledWith(awaiting, 'PLACED');
+  });
+
+  it('stops the countdown at 0:00', () => {
+    render(
+      <StaffOrderCard
+        order={{ ...awaiting, acceptanceDeadline: new Date(Date.now() - 5000).toISOString() }}
+        pending={false}
+        onChangeStatus={() => {}}
+        onReject={() => {}}
+      />,
+    );
+    expect(screen.getByRole('timer')).toHaveTextContent('Answer within 0:00');
+  });
+
+  it('needs a reason before Reject goes out, then sends it with the trimmed note', () => {
+    const onReject = vi.fn();
+    render(
+      <StaffOrderCard
+        order={awaiting}
+        pending={false}
+        onChangeStatus={() => {}}
+        onReject={onReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    const confirm = screen.getByRole('button', { name: 'Reject and refund' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Too busy right now'));
+    fireEvent.change(screen.getByLabelText(/Note for the café's records/), {
+      target: { value: ' back in 10 ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reject and refund' }));
+    expect(onReject).toHaveBeenCalledWith(awaiting, {
+      reason: 'TOO_BUSY',
+      note: 'back in 10',
+      soldOut: false,
+    });
+  });
+
+  it('offers "mark sold out" for Out of stock only to someone who may edit stock', () => {
+    const onReject = vi.fn();
+    const { rerender } = render(
+      <StaffOrderCard
+        order={awaiting}
+        pending={false}
+        onChangeStatus={() => {}}
+        onReject={onReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    fireEvent.click(screen.getByLabelText('Out of stock'));
+    expect(screen.queryByLabelText('Also mark these items sold out')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reject and refund' }));
+    expect(onReject).toHaveBeenCalledWith(awaiting, { reason: 'OUT_OF_STOCK', soldOut: false });
+
+    rerender(
+      <StaffOrderCard
+        order={awaiting}
+        pending={false}
+        onChangeStatus={() => {}}
+        onReject={onReject}
+        canEditStock
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    fireEvent.click(screen.getByLabelText('Out of stock'));
+    fireEvent.click(screen.getByLabelText('Also mark these items sold out'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject and refund' }));
+    expect(onReject).toHaveBeenLastCalledWith(awaiting, {
+      reason: 'OUT_OF_STOCK',
+      soldOut: true,
+    });
+  });
+
+  it('blocks a note over 200 characters', () => {
+    render(
+      <StaffOrderCard
+        order={awaiting}
+        pending={false}
+        onChangeStatus={() => {}}
+        onReject={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    fireEvent.click(screen.getByLabelText('Closing soon'));
+    fireEvent.change(screen.getByLabelText(/Note for the café's records/), {
+      target: { value: 'a'.repeat(201) },
+    });
+    expect(screen.getByRole('button', { name: 'Reject and refund' })).toBeDisabled();
   });
 });

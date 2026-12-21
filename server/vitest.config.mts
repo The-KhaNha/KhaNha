@@ -28,6 +28,7 @@ export default defineConfig({
       RATE_LIMIT_REGISTER_MAX: process.env.RATE_LIMIT_REGISTER_MAX ?? '0',
       RATE_LIMIT_UPLOAD_MAX: process.env.RATE_LIMIT_UPLOAD_MAX ?? '0',
       RATE_LIMIT_PICKUP_VERIFY_MAX: process.env.RATE_LIMIT_PICKUP_VERIFY_MAX ?? '0',
+      RATE_LIMIT_WEBHOOK_MAX: process.env.RATE_LIMIT_WEBHOOK_MAX ?? '0',
       RATE_LIMIT_COMPLAINT_MAX: process.env.RATE_LIMIT_COMPLAINT_MAX ?? '0',
       // Admin suites sign in with a password only; test/api/admin-mfa.test.ts loads its own app with MFA on.
       ADMIN_MFA_REQUIRED: 'false',

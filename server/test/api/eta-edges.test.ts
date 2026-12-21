@@ -1,5 +1,5 @@
 // Local only: the edges of the wait (P6.1). A quote for a store that is not trading is 404, a new item can carry its
-// extra time, and place_order promises only an estimate inside 1-600 minutes (anything else keeps the store's fixed max).
+// extra time, and confirm_payment promises only an estimate inside 1-600 minutes (anything else keeps the store's fixed max).
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -12,6 +12,7 @@ import {
   expectError,
   type TestUser,
 } from '../setup/helpers';
+import { checkoutArgs, payAtRpc } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 let brandId = '';
@@ -107,14 +108,14 @@ describe('creating an item with its extra time', () => {
   });
 });
 
-describe('place_order p_promised_minutes', () => {
+describe('confirm_payment p_promised_minutes', () => {
   const placeWith = async (promised: number | null) => {
     const { data: orderId } = await supabaseAdmin
-      .rpc('place_order', {
+      .rpc('create_checkout', {
+        ...(await checkoutArgs(storeId)),
         p_user_id: customer.id,
         p_store_id: storeId,
         p_customer_name: 'Edge',
-        p_payment_status: 'PAID',
         p_lines: [
           {
             menu_item_id: itemId,
@@ -124,13 +125,13 @@ describe('place_order p_promised_minutes', () => {
             modifier_option_ids: [],
           },
         ],
-        ...(promised === null ? {} : { p_promised_minutes: promised }),
       })
       .throwOnError();
+    await payAtRpc(orderId, promised === null ? {} : { promisedMinutes: promised });
     const { data: order } = await supabaseAdmin
       .from('orders')
       .select('created_at, estimated_ready_at')
-      .eq('id', orderId as string)
+      .eq('id', orderId)
       .single()
       .throwOnError();
     return Math.round(

@@ -44,7 +44,11 @@ const STORAGE_KEYS: Record<
   },
   fp_checkout: {
     scope: 'user-typed',
-    why: 'checkout name, phone, note and key; cleared on sign-in and sign-out',
+    why: 'sessionStorage: checkout name, phone and note; cleared on sign-in and sign-out',
+  },
+  fp_checkout_key: {
+    scope: 'user-data',
+    why: "the checkout attempt's idempotency key, its cart lines and its order id (ids only, localStorage so a second tab finds the same checkout); cleared on sign-in and sign-out",
   },
   fp_push_dismissed: {
     scope: 'device',

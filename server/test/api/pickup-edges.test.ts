@@ -15,6 +15,7 @@ import {
   type TestUser,
   moveOrder,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const ids = { storeA: '', storeX: '', brandA: '', brandX: '', itemA: '' };
@@ -37,8 +38,7 @@ const codeOf = (id: string) => {
   return code;
 };
 const place = async () => {
-  const res = await api()
-    .post('/api/orders')
+  const res = await paidOrderRequest()
     .set(auth(customer))
     .send({
       customerPhone: '9876543210',

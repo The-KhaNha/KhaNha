@@ -381,7 +381,7 @@ export const useCartStore = create<CartState>()(
               return priceDelta === o.priceDelta ? o : { ...o, priceDelta };
             });
             // A required group the line chose nothing in (a line saved before the item had choices) takes the
-            // defaults place_order would apply (priceLine's rule), so the price shown is the price charged.
+            // defaults create_checkout would apply (priceLine's rule), so the price shown is the price charged.
             const filled = requiredDefaults(item, groups, kept);
             const options = [...kept, ...filled];
             const price = options.reduce((sum, o) => sum + o.priceDelta, item.price);

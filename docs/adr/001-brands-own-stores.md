@@ -82,7 +82,7 @@ brand's template and from then on is its own entity: it can change anything.
 - [P2 plan][p2-plan], [P3 plan][p3-plan]
 
 [p2-plan]: ../../plans/ROADMAP.md#p2--multi-store-and-multi-branch
-[p3-plan]: ../../plans/P3_CATALOG_AND_MEDIA.md
+[p3-plan]: ../../plans/ROADMAP.md#p3--catalog-menu-management-and-media
 [p2--multi-store-and-multi-branch]: ../../plans/ROADMAP.md#p2--multi-store-and-multi-branch
 [design-hld]: ../../plans/ROADMAP.md#design-hld
 [p2.1]: ../../plans/ROADMAP.md#p21-brands-and-stores-v2
