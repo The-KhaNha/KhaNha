@@ -233,7 +233,7 @@ Props: `items: MenuItem[]`, `onOpen: (item: MenuItem) => void`, `id: string` (re
 **`StockPill`** (`StockPill.tsx`). Gold "Only N left" chip when `isLowStock(item)` (1–5 left); renders nothing
 otherwise. Props: `item: Pick<MenuItem, 'isAvailable' | 'stockQuantity'>`, `className?`.
 
-**`PoliciesLink`** (`PoliciesLink.tsx`). "Policies and contact", centred at the foot of a public page (`StoreList`, `Home`), to `/policies`. No props.
+**`PoliciesLink`** (`PoliciesLink.tsx`). A centred `nav` ("Legal") at the foot of a public page (`StoreList`, `Home`, `Profile`, `Policies`, `LegalPage`): "Terms" (`/legal/terms`), "Privacy" (`/legal/privacy`) and "Policies and contact" (`/policies`), each a 44px target. Props: `current?: 'terms' | 'privacy' | 'policies'`, the page's own link, left out.
 
 **`Price`** (`Price.tsx`). `formatPrice(value)` ("₹1,240") with tabular numerals. Props: `value: number`,
 `className?`.

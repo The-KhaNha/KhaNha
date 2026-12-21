@@ -243,6 +243,9 @@ const LAYOUT_ROUTES: {
       ),
     ready: (page) => expect(page.getByText('Asha Raghunathan Venkataraman')).toBeVisible(),
   },
+  // Static documents: the longest pages a customer reads, and the KYC reviewer's first stop.
+  { path: '/legal/terms' },
+  { path: '/legal/privacy' },
   { path: '/orders', role: 'CUSTOMER' },
   { path: '/profile', role: 'CUSTOMER' },
   // "Your stores", with a name long enough to wrap beside its Leave button.

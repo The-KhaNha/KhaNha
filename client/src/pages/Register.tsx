@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
@@ -155,17 +155,24 @@ export function RegisterPage() {
         </Button>
         {/* A sentence, never a ticked box: pressing the button is the consent (rule 4(9)). A new tab keeps the form. */}
         <p className="text-center text-caption text-muted">
-          By signing up, you agree to our{' '}
-          <Link
-            to="/policies"
-            target="_blank"
-            className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            policies
-          </Link>
-          .
+          By signing up, you agree to our <ConsentLink to="/legal/terms">Terms of use</ConsentLink>{' '}
+          and <ConsentLink to="/policies">order policies</ConsentLink>, and have read our{' '}
+          <ConsentLink to="/legal/privacy">Privacy policy</ConsentLink>.
         </p>
       </form>
     </AuthCard>
+  );
+}
+
+/** A link in the consent sentence. A new tab keeps what was typed in the form. */
+function ConsentLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link
+      to={to}
+      target="_blank"
+      className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      {children}
+    </Link>
   );
 }

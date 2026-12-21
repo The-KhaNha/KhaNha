@@ -16,6 +16,7 @@ import { Button, ButtonLink } from '../components/Button';
 import { Card } from '../components/Card';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { EmptyState } from '../components/EmptyState';
+import { PoliciesLink } from '../components/PoliciesLink';
 import { currentSessionEpoch, selectUser, useAuthStore } from '../features/auth/authStore';
 import { ApiError } from '../services/api';
 import { leaveStore } from '../services/manage';
@@ -169,6 +170,9 @@ export function ProfilePage() {
       >
         Log out
       </Button>
+
+      {/* Policies and contact is a row above; the foot carries the two documents that are not. */}
+      <PoliciesLink current="policies" />
 
       {/* Tells support which build a customer runs; staging builds share a version, the commit tells them apart. */}
       <p className="text-center text-xs text-hint">

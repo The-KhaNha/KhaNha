@@ -60,6 +60,7 @@ const NotificationsPage = lazy(() =>
 const PoliciesPage = lazy(() =>
   import('./pages/Policies').then((m) => ({ default: m.PoliciesPage })),
 );
+const LegalPage = lazy(() => import('./pages/Legal').then((m) => ({ default: m.LegalPage })));
 const AdminPage = lazy(() => import('./pages/Admin').then((m) => ({ default: m.AdminPage })));
 const JoinPage = lazy(() => import('./pages/Join').then((m) => ({ default: m.JoinPage })));
 const ManageStorePage = lazy(() =>
@@ -176,6 +177,11 @@ function AppShell() {
             />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/policies" element={<PoliciesPage />} />
+            <Route path="/legal/terms" element={<LegalPage name="terms" />} />
+            <Route path="/legal/privacy" element={<LegalPage name="privacy" />} />
+            {/* The addresses a payment provider's KYC reviewer looks for (P4 PR 01); /policies already holds both. */}
+            <Route path="/legal/refunds" element={<Navigate to="/policies" replace />} />
+            <Route path="/legal/contact" element={<Navigate to="/policies" replace />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
