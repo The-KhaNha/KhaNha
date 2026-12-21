@@ -50,6 +50,10 @@ const STORAGE_KEYS: Record<
     scope: 'device',
     why: 'a flag: this device said "not now" to the notification ask; no personal data',
   },
+  fp_banner_dismissed: {
+    scope: 'device',
+    why: 'the ids of banner slides this device hid; no personal data',
+  },
   fp_push_subscription: {
     scope: 'device',
     why: "the opaque id of this device's push subscription, kept to delete it when push is turned off",

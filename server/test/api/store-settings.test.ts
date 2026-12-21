@@ -104,6 +104,7 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       etaBufferMinutes: 3,
       etaMaxMinutes: 90,
       prepGroupMinutes: 5,
+      bannerAutoOff: [],
     });
   });
 

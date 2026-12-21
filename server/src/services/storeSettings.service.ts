@@ -8,7 +8,7 @@ import { invalidateStoreEta } from './eta.service';
 import { invalidateMenus } from './menu.service';
 
 const SETTINGS_SELECT =
-  'max_quantity_per_item, low_stock_threshold, staff_order_list_limit, last_order_minutes_before_close, staff_can_edit_stock, eta_base_minutes, eta_extra_item_minutes, eta_parallel_orders, eta_queue_minutes, eta_buffer_minutes, eta_max_minutes, prep_group_minutes';
+  'max_quantity_per_item, low_stock_threshold, staff_order_list_limit, last_order_minutes_before_close, staff_can_edit_stock, eta_base_minutes, eta_extra_item_minutes, eta_parallel_orders, eta_queue_minutes, eta_buffer_minutes, eta_max_minutes, prep_group_minutes, banner_auto_off';
 
 /**
  * One store's settings (columns of its `stores` row), cached under `store_settings:<id>`. Read for the staff list and
@@ -47,6 +47,7 @@ export async function updateStoreSettings(
     eta_buffer_minutes: input.etaBufferMinutes,
     eta_max_minutes: input.etaMaxMinutes,
     prep_group_minutes: input.prepGroupMinutes,
+    banner_auto_off: input.bannerAutoOff,
   };
   if (input.etaBaseMinutes !== undefined || input.etaMaxMinutes !== undefined)
     await refuseMaxBelowBase(storeId, input.etaBaseMinutes, input.etaMaxMinutes);

@@ -12,7 +12,15 @@ export const PUBLIC_READ_TTL_MS = env.PUBLIC_READ_TTL_MS;
 
 const entries = new Map<string, { expiresAt: number; value: Promise<unknown> }>();
 
-export function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+/**
+ * `ttlMs` may be computed from the loaded value (the menu ends its entry sooner while a trending slide can change); the
+ * caller caps it.
+ */
+export function cached<T>(
+  key: string,
+  ttlMs: number | ((value: T) => number),
+  load: () => Promise<T>,
+): Promise<T> {
   const hit = entries.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.value as Promise<T>;
 
@@ -21,9 +29,11 @@ export function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): P
   const value = load();
   entries.set(key, { expiresAt: Infinity, value });
   value.then(
-    () => {
-      if (entries.get(key)?.value === value)
-        entries.set(key, { expiresAt: Date.now() + ttlMs, value });
+    (loaded) => {
+      if (entries.get(key)?.value === value) {
+        const ttl = typeof ttlMs === 'function' ? ttlMs(loaded) : ttlMs;
+        entries.set(key, { expiresAt: Date.now() + ttl, value });
+      }
     },
     () => {
       if (entries.get(key)?.value === value) entries.delete(key);

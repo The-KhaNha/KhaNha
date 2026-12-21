@@ -3,6 +3,7 @@ import budget from '../perf-budget.json' with { type: 'json' };
 import type { OrderStatus, Role, User } from '../src/types/api';
 import {
   config,
+  menu,
   mockApi,
   noHorizontalOverflow,
   seedCart,
@@ -686,15 +687,36 @@ for (const status of ['PLACED', 'READY', 'COLLECTED'] as const) {
 // routes (everything jumped 16px down and back), and the staff header wrapped when "Connecting…" became "Updated just
 // now" (the board jumped 36px). The staff board's first poll is held back so its loading state paints first.
 // Held to 0.01: the web font's own swap moves a line by a pixel (about 0.001); a real jump is 0.025 and up.
-for (const { path, role, width } of [
+for (const { path, role, width, banner } of [
   { path: '/login', width: 360 },
+  // The banner draws once the menu answers, at the height its slides share: nothing under it moves (P7-B.4).
+  { path: '/s/cafe/menu', width: 360, banner: true },
   { path: '/register', width: 360 },
   // Whether the header's clock cluster fits beside the wordmark depends on the width: check the phone range.
   ...[360, 390, 412].map((width) => ({ path: '/staff/cafe', role: 'STAFF' as const, width })),
-]) {
+] as { path: string; role?: Role; width: number; banner?: boolean }[]) {
   test(`${path} at ${width}px: loading the page moves nothing`, async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'layout-shift entries are Chromium-only');
     await page.setViewportSize({ width, height: 640 });
+    if (banner)
+      await page.route('**/api/stores/cafe/menu', (route) =>
+        route.fulfill({
+          json: {
+            ...menu,
+            banner: [
+              {
+                id: 'a1',
+                kind: 'SPECIAL',
+                title: 'Paneer roll, today only',
+                body: 'Fresh at noon',
+                imageUrl: null,
+                menuItemId: null,
+                orderWindowRunId: null,
+              },
+            ],
+          },
+        }),
+      );
     if (role) {
       await signIn(page, role);
       await page.route(/\/api\/(stores\/s1\/)?orders/, async (route) => {

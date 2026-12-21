@@ -5,6 +5,7 @@ import { flagRulesSchema } from '../schemas/admin.schema';
 import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
 import type {
+  AnnouncementDto,
   AuditEntryDto,
   CancellationPolicyDto,
   ComplaintDto,
@@ -113,6 +114,7 @@ export type StoreSettings = Pick<
   | 'eta_buffer_minutes'
   | 'eta_max_minutes'
   | 'prep_group_minutes'
+  | 'banner_auto_off'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -129,6 +131,24 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     etaBufferMinutes: settings.eta_buffer_minutes,
     etaMaxMinutes: settings.eta_max_minutes,
     prepGroupMinutes: settings.prep_group_minutes,
+    // The column's check holds only these names.
+    bannerAutoOff: settings.banner_auto_off as StoreSettingsDto['bannerAutoOff'],
+  };
+}
+
+export function toAnnouncementDto(row: Tables<'announcements'>): AnnouncementDto {
+  return {
+    id: row.id,
+    // The column's check holds only these kinds.
+    kind: row.kind as AnnouncementDto['kind'],
+    title: row.title,
+    body: row.body,
+    imageUrl: row.image_url,
+    menuItemId: row.menu_item_id,
+    position: row.position,
+    startsAt: toIso(row.starts_at),
+    endsAt: row.ends_at === null ? null : toIso(row.ends_at),
+    createdAt: toIso(row.created_at),
   };
 }
 
@@ -230,6 +250,11 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     complaintWindowHours: settings.complaint_window_hours,
     complaintReviewLimit: settings.complaint_review_limit,
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
+    maxActiveAnnouncements: settings.max_active_announcements,
+    maxBannerSlides: settings.max_banner_slides,
+    newItemDays: settings.new_item_days,
+    trendingWindowMinutes: settings.trending_window_minutes,
+    trendingMinOrders: settings.trending_min_orders,
     grievanceOfficerName: settings.grievance_officer_name,
     grievanceOfficerDesignation: settings.grievance_officer_designation,
     grievanceOfficerEmail: settings.grievance_officer_email,

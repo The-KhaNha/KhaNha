@@ -22,6 +22,7 @@ const saved: StoreSettings = {
   etaMaxMinutes: 90,
   prepGroupMinutes: 5,
   staffCanEditStock: false,
+  bannerAutoOff: [],
 };
 
 describe('STORE_SETTING_FIELDS', () => {

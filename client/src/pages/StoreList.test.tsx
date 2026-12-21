@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StoreSummary } from '../types/api';
+import type { BannerSlide, StoreSummary } from '../types/api';
 
 const summary = (id: string, name: string, area: string | null): StoreSummary => ({
   id,
@@ -18,6 +18,7 @@ const summary = (id: string, name: string, area: string | null): StoreSummary =>
 });
 const state = vi.hoisted(() => ({
   stores: null as StoreSummary[] | null,
+  banner: undefined as BannerSlide[] | undefined,
   isLoading: false,
   error: null as null | { message: string; isUnreachable: boolean },
   retry: () => {},
@@ -39,6 +40,7 @@ const renderHome = () =>
 describe('StoreListPage', () => {
   beforeEach(() => {
     state.stores = null;
+    state.banner = undefined;
     state.isLoading = false;
     state.error = null;
     state.retry = vi.fn();
@@ -52,6 +54,27 @@ describe('StoreListPage', () => {
     expect(screen.getByRole('heading', { name: 'South' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Alpha/ })).toHaveAttribute('href', '/s/a');
     expect(screen.getByRole('link', { name: /Beta/ })).toHaveAttribute('href', '/s/b');
+  });
+
+  it("shows the platform's notices over the list, and nothing without them", () => {
+    state.stores = [summary('a', 'Alpha', 'North'), summary('b', 'Beta', 'South')];
+    const { unmount } = renderHome();
+    expect(screen.queryByRole('region', { name: "What's on" })).not.toBeInTheDocument();
+    unmount();
+    Element.prototype.scrollTo = vi.fn();
+    state.banner = [
+      {
+        id: 'n1',
+        kind: 'ANNOUNCEMENT',
+        title: 'Exams week: cafés close at 6',
+        body: null,
+        imageUrl: null,
+        menuItemId: null,
+        orderWindowRunId: null,
+      },
+    ];
+    renderHome();
+    expect(screen.getByText('Exams week: cafés close at 6')).toBeInTheDocument();
   });
 
   it('goes straight to the store when only one is active', () => {

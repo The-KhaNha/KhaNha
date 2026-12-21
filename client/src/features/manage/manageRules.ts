@@ -31,6 +31,7 @@ export const MANAGE_TABS = [
   { path: 'team', label: tr('Team') },
   { path: 'complaints', label: tr('Complaints') },
   { path: 'pre-orders', label: tr('Pre-orders') },
+  { path: 'banner', label: tr('Banner') },
 ] as const;
 
 /**

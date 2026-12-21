@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AUTO_SLIDES } from '../domain/banner';
 
 /** The CHECK constraints on public.stores' settings columns (test/api/store-settings.test.ts keeps them equal). */
 export const STORE_SETTING_BOUNDS = {
@@ -48,6 +49,12 @@ export const updateStoreSettingsSchema = z
       STORE_SETTING_BOUNDS.prepGroupMinutes,
     ),
     staffCanEditStock: z.boolean('staffCanEditStock must be true or false.').optional(),
+    // The banner's automatic slides this café switched off (P7-B.4); the whole list, an empty one turns all back on.
+    bannerAutoOff: z
+      .array(z.enum(AUTO_SLIDES, `bannerAutoOff holds only ${AUTO_SLIDES.join(', ')}.`))
+      .max(AUTO_SLIDES.length)
+      .transform((names) => [...new Set(names)])
+      .optional(),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {
     message: 'Send at least one setting to change.',
