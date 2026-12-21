@@ -18,6 +18,8 @@ import { acceptInviteSchema } from '../schemas/team.schema';
 export const meRouter = Router();
 
 meRouter.patch('/', requireAuth, writeLimiter, validate(updateMeSchema), auth.updateMe);
+// P15 part 03: no body; the proof is the bearer token's own (an emailed code or a Google sign-in).
+meRouter.post('/email/verified', requireAuth, writeLimiter, auth.verifyEmail);
 // Self-service deletion (ROADMAP P9.4): no body; delete_own_account decides whether the account may go.
 meRouter.delete('/', requireAuth, writeLimiter, auth.deleteMe);
 

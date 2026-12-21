@@ -23,6 +23,8 @@ export interface User {
   id: string;
   name: string;
   email: string;
+  /** The person proved the inbox (an emailed code, an email change, or Google): P15 part 03. */
+  emailVerified: boolean;
   phone: string | null;
   role: Role;
   createdAt: string; // ISO
@@ -460,6 +462,7 @@ export interface ApiErrorDetails {
     | 'storeNotReady'
     | 'uploadInvalid'
     | 'menuFull'
+    | 'verification'
     | 'policyChanged';
   /** POLICY_CHANGED: the store's policy now, which the next Pay agrees to. */
   version?: number;
@@ -476,6 +479,9 @@ export interface ApiErrorDetails {
   missing?: string[];
   /** RATE_LIMITED: seconds until the window resets, the same number as the Retry-After header. */
   retryAfterSeconds?: number;
+  /** VERIFICATION_REQUIRED: what the account must still prove before it may order (P15 parts 06 and 08). */
+  email?: boolean;
+  phone?: boolean;
 }
 
 export interface ApiErrorEnvelope {

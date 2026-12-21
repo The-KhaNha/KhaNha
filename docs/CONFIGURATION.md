@@ -102,6 +102,16 @@ invalidated by the flip). A `client_visible` flag also reaches the client throug
 ([API.md](API.md#get-config)), as `false` while it has targeting rules. A flag with `rules.storeIds` (`pickup_qr`, `notifications_push`) is read per store through `GET /api/stores/:storeId/features` (P6.4), which the staff board uses ([API.md](API.md#get-storesstoreidfeatures)). The board keeps the last good answer per store on the device (`fp_store_features`, cleared at sign-in and sign-out); with none saved it waits, and it never falls back to the site-wide `/api/config` flags. A flag the client cannot read (the table unreachable) is `false` there too, so a client-visible flag must be named so that `false` is the safe value: `menu_v2_enabled`, never `ordering_paused`. Flipped through [`PATCH /api/admin/flags/:key`](API.md#patch-adminflagskey), audited with
 the admin's name; there is no screen until P7.4.
 
+P15 (account verification) adds two flags, both off, in `20261221130000_email_verification.sql`:
+
+- `google_sign_in` (`client_visible`): shows "Continue with Google" on sign-in and sign-up. Turn it on in an environment
+  only after the Google provider is set up in that Supabase project ([DEPLOYMENT.md](DEPLOYMENT.md#google-sign-in)).
+  Local Supabase has the provider off, so it stays off there.
+- `verify_email_to_order` (server-only): `POST /api/orders` and `POST /api/checkout` answer 403
+  `VERIFICATION_REQUIRED` until the account's email is verified ([API.md](API.md#post-meemailverified)). Turn it on only
+  where SES sends mail (an unverified person could not get their code otherwise) and the client that handles the
+  error is live; the flag is read per request, so turning it on needs no deploy.
+
 ## Deployment settings
 
 A blank value (`RATE_LIMIT_IP_MAX=`) counts as unset and takes the default; write `0` to turn a limit off.
@@ -197,6 +207,7 @@ Server-only platform constants (no client copy, so not in the parity test):
 | `MAX_PUSH_DEVICES`                                 | 10                                                                                                                                                                                    | Live push devices per account; subscribing another revokes the least recently seen (`domain/notifications.ts`, `notifications.test.ts`)                                                                                                                                                                                                                                                                                |
 | `notifications` retention                          | 30 days                                                                                                                                                                               | `purge_notifications(p_keep default '30 days')` in `20261203044412_notifications.sql`, nightly ([JOBS.md](JOBS.md#retention))                                                                                                                                                                                                                                                                                          |
 | `MENU_ITEMS_MAX`                                   | 500                                                                                                                                                                                   | `menu.service.ts`: most live items a store may have, and so most one `GET /api/stores/:storeRef/menu` carries (lowest `sort_order` first, ties by `id`). The database enforces it (`menu_items_enforce_cap`, a literal 500 that `menu-item-cap.test.ts` keeps equal): a new item, a new branch or a push past it is 409 `MENU_FULL`. The read still logs `warn` \"Menu truncated\" for a store from before the trigger |
+| `EMAIL_PROOF_MAX_AGE_SECONDS`                      | 600 (10 minutes; `server/src/domain/emailProof.ts`)                                                                                                                                   | how recent the emailed code or Google sign-in must be for `POST /api/me/email/verified` ([PERMISSIONS.md](PERMISSIONS.md#email-proof)); a platform constant, not a setting, because it bounds how long a stolen session could verify an address                                                                                                                                                                        |
 
 Client-only platform constants (code on the client, so not in the server's parity test). They keep the app from a dead end
 after a network switch ([FRONTEND_STRUCTURE.md](FRONTEND_STRUCTURE.md#network-switches)):
@@ -214,6 +225,7 @@ project refs in `db-push.sh` and the product name (`APP_TITLE` in `client/src/co
 code by design. So do the photo upload's client values: `UPLOAD_MAX_SIDE` (2000 px) and the JPEG quality (0.85) in
 `features/manage/usePhotoUpload.ts`, which shape what the browser sends, not what the server accepts (`MEDIA_UPLOAD`
 does that); `PROCESS_WAIT_MS` (120 s, how long the editor waits for the worker before offering a retry) beside them; and
-`UPLOAD_TIMEOUT_MS` (120 s, the send of one photo on a slow uplink) in `services/media.ts`. Each is a one-line edit with
+`UPLOAD_TIMEOUT_MS` (120 s, the send of one photo on a slow uplink) in `services/media.ts`. `RESEND_CODE_SECONDS` (60 s, how long "Send a new code" waits after an emailed code) in
+`features/auth/VerifyEmailSheet.tsx` paces the button only; Supabase Auth enforces its own send limit. Each is a one-line edit with
 a test, and none is a setting an operator tunes per store or per deployment. `pnpm run check:durations` (CI, `repo` job) fails on a `\d+_000` duration literal in
 `server/src/services`, `server/src/domain` or a client `*Rules.ts`.

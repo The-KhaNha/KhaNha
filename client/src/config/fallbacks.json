@@ -6,6 +6,7 @@
     "modifiers": false,
     "notifications_push": false,
     "order_windows": false,
+    "google_sign_in": false,
     "pickup_qr": false
   },
   "payment": null,

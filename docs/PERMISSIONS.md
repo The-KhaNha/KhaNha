@@ -203,6 +203,7 @@ public.stores s on s.id = m.store_id where s.brand_id = '…';`) and delete the 
 | `GET /api/auth/me`                                                                           | 401                                                                        | own profile                                                        | own profile                                                 | own profile                                                  | `requireAuth`                                                                                                                                                                      |
 | `PATCH /api/me`                                                                              | 401                                                                        | own phone number                                                   | own phone number                                            | own phone number                                             | `requireAuth` + `writeLimiter`                                                                                                                                                     |
 | `DELETE /api/me`                                                                             | 401                                                                        | own account, unless it is still needed (409)                       | own account; a brand owner 409 until an admin hands it over | 409 `ACCOUNT_IN_USE`                                         | `requireAuth` + `writeLimiter`; `delete_own_account` decides                                                                                                                       |
+| `POST /api/me/email/verified`                                                                | 401                                                                        | own profile, with a fresh proof                                    | own profile, with a fresh proof                             | own profile, with a fresh proof                              | `requireAuth` + `writeLimiter`; the token's `amr` ([Email proof](#email-proof))                                                                                                    |
 | `GET /api/orders`                                                                            | 401                                                                        | own orders                                                         | own orders                                                  | own orders                                                   | `requireAuth` + `order.service.listOrders`                                                                                                                                         |
 | `GET /api/orders/:id`                                                                        | 401                                                                        | own, or `orders.view` at its store; else 404                       | own, or `orders.view` at its store; else 404                | own, or `orders.view` at its store; else 404                 | `requireAuth` + `order.service.getOrder`                                                                                                                                           |
 | `POST /api/orders/:id/payment/confirm`                                                       | 401                                                                        | own order only; anyone else's is 404                               | own order only; anyone else's is 404                        | own order only; anyone else's is 404                         | own order only; anyone else's is 404                                                                                                                                               |
@@ -426,15 +427,45 @@ flowchart LR
 
 - `POST /api/auth/register` creates accounts with the secret key (`auth.admin.createUser`, already confirmed). It
   applies the zod rules in `server/src/schemas/auth.schema.ts`.
-- Direct sign-ups with the publishable key (`supabase.auth.signUp`) would skip those rules, so they are off: local
-  Supabase has `[auth] enable_signup = false` in `server/supabase/config.toml` (`[auth.email] enabled` stays
-  `true`: it switches the email provider itself, sign-in included), and a hosted
-  project must turn off "Allow new users to sign up" (a required step, see
-  [DEPLOYMENT.md](DEPLOYMENT.md#production-first-time-setup)). `/auth/register` keeps working:
-  `auth.admin.createUser` is not a sign-up.
+- Direct sign-ups with the publishable key (`supabase.auth.signUp`) would skip those rules, so only Google's are
+  allowed: `[auth] enable_signup = true` plus the `before_user_created` hook, which refuses every other provider
+  ([Email proof](#email-proof)). A hosted project creates the hook first, then turns on "Allow new users to sign up"
+  ([DEPLOYMENT.md](DEPLOYMENT.md#google-sign-in)). `/auth/register` keeps working: `auth.admin.createUser` is not a
+  sign-up and runs no hook.
 - Whichever way an account is made, the trigger bounds its profile: `handle_new_user` passes the metadata through
   `profile_name` and `profile_phone`, and `profiles` checks the result
   ([SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)).
+
+## Email proof
+
+`profiles.email_verified_at` says the person proved the inbox. Two paths set it. The account itself, through
+[`POST /api/me/email/verified`](API.md#post-meemailverified), which trusts nothing the client says: the proof is the
+bearer token's `amr` claim (`server/src/domain/emailProof.ts`). It counts when an entry is `otp` (an emailed code or an
+email change), is at most `EMAIL_PROOF_MAX_AGE_SECONDS` old (600 s; 60 s of clock grace the other way) and the token's
+`email` equals the profile's. A password sign-in proves nothing: every account is created confirmed, so signing in only
+shows the person knows the password. An `oauth` token proves nothing to this endpoint either: Google is proved by the
+database, below.
+
+- **Google proves the address in the database.** The trigger `on_auth_identity_google` (after insert on
+  `auth.identities`, provider `google`) calls `handle_google_identity()`
+  ([SCHEMA.md](SCHEMA.md#handle_google_identity)). When Google reports `email_verified` for the profile's address, it
+  sets `email_verified_at` and emits `account.email_verified` with `{ method: 'google' }`. Nothing depends on the
+  browser finishing `/auth/callback`.
+- **Takeover defense.** Someone may register an address that is not theirs; its real owner later proves it with
+  Google. If the account also holds an `email` identity (a password), the same trigger, in the linking transaction,
+  clears the password, ends every session of the user (the Google session is issued after the identity row, so it
+  stays) and emits `account.secured`. Closing the tab mid-way cannot leave the squatter's password working. The owner
+  sets a new password through "Forgot password?" if they want one.
+- **Sign-up stays closed except for Google.** `[auth] enable_signup` is on so Google can create an account, and
+  `hook_before_user_created` refuses every other new user ([SCHEMA.md](SCHEMA.md#hook_before_user_created)). Supabase
+  has no switch that closes email sign-up and leaves Google open: `[auth] enable_signup = false` also blocks Google, and
+  `[auth.email] enable_signup = false` turns email login off.
+- **Session lifetime.** A verification ends no session except in the takeover case. An email change takes effect only
+  after both inboxes' codes are entered, so it needs the old inbox as well as the session.
+- **Hazard for P15 part 07.** Supabase writes `amr: otp` for every six-digit code it checks, phone codes (`sms`,
+  `phone_change`) included. Phone codes are off today. Before part 07 enables `phone_change`, it must tell its `otp`
+  apart from an email one (for example refuse an `otp` within seconds of the account's `phone_confirmed_at`), or a
+  phone code would pass as an email proof.
 
 ## Secrets
 

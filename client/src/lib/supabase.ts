@@ -21,6 +21,11 @@ export function isolatedSupabase(): Promise<SupabaseClient> {
   return import('./supabaseClient').then((module) => module.isolatedClient());
 }
 
+/** The PKCE client for Google sign-in (supabaseClient.ts oauthClient), loaded like getSupabase's. */
+export function oauthSupabase(): Promise<SupabaseClient> {
+  return import('./supabaseClient').then((module) => module.oauthClient());
+}
+
 // supabase-js's own storage key for the session: `sb-<project ref>-auth-token` (plus `-code-verifier` for PKCE).
 const SESSION_KEY = /^sb-.+-auth-token$/;
 

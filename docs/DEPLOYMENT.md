@@ -426,15 +426,18 @@ Run by the user, once.
      applies on their next request. They then open `/admin` **at once** to enrol their authenticator: the first
      factor is trusted on first use ([PERMISSIONS.md#admin-second-factor](PERMISSIONS.md#admin-second-factor)).
      Demoting is the same statement with `'CUSTOMER'`.
-6. Required in the dashboard (Authentication → Sign In / Providers): turn off **Allow new users to sign up**.
-   Accounts are created by the API's `/auth/register` with the secret key, which still works. Left on, anyone can
-   sign up directly with the publishable key (it ships in the bundle) and skip the API's checks on name, phone and
-   password; local Supabase has it off already (`enable_signup = false`). The `handle_new_user` trigger bounds the
-   profile either way ([SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)), but the setting is what keeps
-   unchecked accounts out.
+6. Required in the dashboard, in this order (Authentication → Hooks, then Sign In / Providers): create the
+   **Before User Created** hook as the Postgres function `public.hook_before_user_created` (the migration creates it;
+   Authentication → Hooks → Add hook → Postgres), and only then turn **Allow new users to sign up** on. The hook refuses
+   every new user but Google's, so a direct sign-up with the publishable key (it ships in the bundle) cannot skip the
+   API's checks on name, phone and password; `/auth/register` (the secret key, `auth.admin.createUser`) runs no hook and
+   still works. Turning sign-up on before the hook exists opens it to everyone. Local Supabase has both set in
+   `server/supabase/config.toml`. The `handle_new_user` trigger bounds the profile either way
+   ([SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)).
 7. Required in the dashboard (Authentication → URL Configuration): Site URL `https://khanha.in`, and
    `https://<host>/**` as a redirect URL for `khanha.in`, `staff.khanha.in` and `admin.khanha.in`. The app passes no
-   `redirectTo`, so every link Supabase emails (an email change) goes to the Site URL; a password reset sends a code.
+   `redirectTo`, so a link Supabase emails would go to the Site URL; a password reset and an email change send codes.
+   Add `<origin>/auth/callback` for every origin a person signs in on (the customer, staff and admin hosts): Google returns to the host the sign-in began on ([Google sign-in](#google-sign-in)).
 8. Recommended in the dashboard (Authentication → Sessions): set the same idle-session limit as local
    (see [Hosted session timeout](#hosted-session-timeout) below).
 9. Required before anyone can reset a password: the project's mailer and templates ([Email](#email)).
@@ -461,7 +464,7 @@ sequenceDiagram
   Dev->>Dash: Authentication → Add user for each staff/admin member (auto-confirm)
   Dev->>Dash: SQL editor: insert the first store_memberships row (owner or manager); they invite the rest
   Dev->>Dash: SQL editor: update public.profiles set role = 'ADMIN' where email = ... (then /admin to enrol MFA)
-  Dev->>Dash: turn off Allow new users to sign up (the API's /auth/register still works)
+  Dev->>Dash: Authentication → Hooks: create Before User Created (hook_before_user_created), then turn on Allow new users to sign up (the API's /auth/register works either way)
   Dev->>Dash: Authentication → Sessions: set the inactivity timeout to 168h (7 days), matching local
 ```
 
@@ -623,6 +626,23 @@ site so CloudFront sees 502s, wait for the `cloudfront-5xx` email, then
 wait for the recovery email. By container name, not `docker compose`: the compose file needs
 the release's tags in the environment, which only `apply-release.sh` sets.
 
+## Google sign-in
+
+P15 part 05. Once per hosted project (staging and production), by the user:
+
+1. The **Before User Created** hook exists and **Allow new users to sign up** is on ([Production first-time setup](#production-first-time-setup), step 6). The hook comes first.
+2. Google Cloud Console → APIs & Services → Credentials → **OAuth client ID** (Web application). Authorized redirect URI:
+   `https://<ref>.supabase.co/auth/v1/callback` (the project's own ref).
+3. Supabase → Authentication → Sign In / Providers → **Google**: enable it, paste the client ID and secret.
+4. Authentication → URL Configuration → Redirect URLs: `<origin>/auth/callback` for each host (customer, staff, admin) of staging and of production; Google returns to the host the sign-in began on, whose storage holds the PKCE verifier.
+5. Turn on the flag `google_sign_in` on `/admin` ([CONFIGURATION.md](CONFIGURATION.md#feature-flags)).
+6. Only after SES sends in that environment ([Email](#email)) and a client that handles `VERIFICATION_REQUIRED` is live there, turn on `verify_email_to_order`.
+
+Locally the provider is off (`[auth.external.google] enabled = false`): the CLI refuses to start with it on and no client
+ID. To try it, set `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` for the Supabase
+CLI (they are read by `config.toml` only, not by the API or the client, so they are not in `.env.example`), set
+`enabled = true` and restart.
+
 ## Admin second factor
 
 Admins sign in with a password and a TOTP code ([PERMISSIONS.md](PERMISSIONS.md#admin-second-factor)).
@@ -677,7 +697,7 @@ Once, by the user (production's identity serves both projects, since staging's h
 4. In **each** Supabase project → Authentication → Emails → SMTP Settings: enable custom SMTP, host
    `terraform output smtp_host` (`email-smtp.ap-south-1.amazonaws.com`), port 587, the user and password from step 3,
    sender `no-reply@khanha.in`, sender name `Food Pickup` (staging: `Food Pickup (staging)`).
-5. In each project → Authentication → Emails → Templates: for Reset password, Magic link and Change email address,
+5. In each project → Authentication → Emails → Templates: for Reset password, Magic link and Change email address (it now shows a 6-digit code for both addresses),
    paste the subject and the body from `config.toml` and its file; under Security notifications, turn on Password
    changed, Email address changed and Identity linked with theirs. A template changed later is pasted again.
 6. Check: "Forgot password?" on the site (P15 PR 02) delivers to an inbox, not to spam, and the mail's headers say

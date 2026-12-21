@@ -30,6 +30,7 @@ const setUser = (memberships: User['memberships']) => {
     id: 'u',
     name: 'U',
     email: 'u@x.test',
+    emailVerified: true,
     phone: null,
     role: 'CUSTOMER',
     createdAt: '',

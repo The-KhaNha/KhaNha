@@ -64,6 +64,7 @@ const person = (over: Partial<User> = {}): User => ({
   id: 'u1',
   name: 'P',
   email: 'p@example.com',
+  emailVerified: true,
   phone: null,
   role: 'CUSTOMER',
   createdAt: '2026-01-01T00:00:00Z',
