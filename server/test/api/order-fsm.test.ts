@@ -247,7 +247,8 @@ describe('every transition and refusal, with its side effects', () => {
     expect(types).toHaveLength((changed ? 1 : 0) + (changed && to === 'CANCELLED' ? 1 : 0));
     expect(await countFor('audit_log', 'request_id', requestId)).toBe(changed ? 1 : 0);
     expect(await stockOf(item.T)).toBe(
-      (stockBefore ?? 0) + (changed && to === 'CANCELLED' ? 2 : 0),
+      // Only before cooking starts: a cancel from PREPARING keeps the food used (P5 PR 16).
+      (stockBefore ?? 0) + (changed && to === 'CANCELLED' && from === 'PLACED' ? 2 : 0),
     );
     if (changed) {
       const { data: event } = await supabaseAdmin
@@ -259,7 +260,13 @@ describe('every transition and refusal, with its side effects', () => {
         .throwOnError();
       expect(event).toEqual({
         type: `order.${to.toLowerCase()}`,
-        payload: { from, to, orderNumber: res.body.order.orderNumber },
+        payload: {
+          from,
+          to,
+          orderNumber: res.body.order.orderNumber,
+          // The store's cancel names who and why (cancel_order, P5 PR 16); the board sent no reason.
+          ...(to === 'CANCELLED' && { by: 'STORE', reason: 'OTHER' }),
+        },
       });
     }
   });
@@ -452,6 +459,8 @@ interface ModelOrder {
   id: string;
   status: OrderStatus;
   qtyT: number;
+  /** Its cancel gave the stock back (it came straight from PLACED): its lines then reserve nothing. */
+  returned?: boolean;
   body: ReturnType<typeof orderBody>;
   user: TestUser;
   entered: OrderStatus[]; // statuses entered after PLACED, in order
@@ -505,9 +514,9 @@ async function checkInvariants(m: Model): Promise<void> {
   const stock = new Map(items.map((row) => [row.id, row.stock_quantity]));
   expect(stock.get(item.T)).toBe(m.stock);
   expect(stock.get(item.U)).toBeNull();
-  // Conservation from the database alone: start + manual moves − what live orders hold = now.
+  // Conservation from the database alone: start + manual moves − what orders hold or used = now. A cancel that gives
+  // the stock back clears its lines' reservation; one from PREPARING keeps it (the food is used, P5 PR 16).
   const held = orders
-    .filter((o) => o.status !== 'CANCELLED')
     .flatMap((o) => o.order_items)
     .filter((line) => line.menu_item_id === item.T)
     .reduce((sum, line) => sum + line.reserved_quantity, 0);
@@ -527,7 +536,9 @@ async function checkInvariants(m: Model): Promise<void> {
         line.menu_item_id === item.T ? PRICE_PAISE.T : PRICE_PAISE.U,
       );
       expect(line.line_total_paise).toBe(line.unit_price_paise * line.quantity);
-      expect(line.reserved_quantity).toBe(line.menu_item_id === item.T ? line.quantity : 0);
+      expect(line.reserved_quantity).toBe(
+        line.menu_item_id === item.T && !mo.returned ? line.quantity : 0,
+      );
     }
     expect(row?.total_paise).toBe(
       (row?.order_items ?? []).reduce((s, l) => s + l.line_total_paise, 0),
@@ -655,9 +666,13 @@ class Move implements fc.AsyncCommand<Model, Real> {
       expect(res.body.order.status).toBe(this.to);
     }
     if (result === 'CHANGED') {
+      // A cancel gives the stock back only before cooking starts (P5 PR 16).
+      if (this.to === 'CANCELLED' && order.status === 'PLACED') {
+        m.stock += order.qtyT;
+        order.returned = true;
+      }
       order.status = this.to;
       order.entered.push(this.to);
-      if (this.to === 'CANCELLED') m.stock += order.qtyT;
     }
     await checkInvariants(m);
   }
@@ -712,9 +727,15 @@ class MoveRace implements fc.AsyncCommand<Model, Real> {
       { ...ba, matches: ba.codes[1] === seen[0] && ba.codes[0] === seen[1] },
     ].find((s) => s.matches && s.status === now);
     if (!fit) throw new Error(`answers ${seen.join(',')} and ${now} fit no serial order`);
+    // Stock back when the cancel came straight from PLACED, not after a PREPARING (P5 PR 16).
+    const path = [order.status, ...fit.entered];
+    const cancelledAt = path.indexOf('CANCELLED');
+    if (cancelledAt > 0 && path[cancelledAt - 1] === 'PLACED') {
+      m.stock += order.qtyT;
+      order.returned = true;
+    }
     order.status = fit.status;
     order.entered.push(...fit.entered);
-    if (fit.entered.includes('CANCELLED')) m.stock += order.qtyT;
     await checkInvariants(m);
   }
   toString = () => `moveRace(#${this.i}: ${this.a} ‖ ${this.b})`;

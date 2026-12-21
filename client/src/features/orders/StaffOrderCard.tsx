@@ -1,7 +1,7 @@
 import { orderLineOptions } from '../menu/modifierRules';
 import { memo, useState, type AnimationEvent } from 'react';
 import { CircleAlert, CookingPot, MessageSquareText, UserRound } from 'lucide-react';
-import type { RejectChoice } from './staffBoardRules';
+import type { CancelChoice, RejectChoice } from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -22,7 +22,8 @@ interface StaffOrderCardProps {
   pending: boolean;
   /** The last action's failure as the server wrote it; shown through `t()`. */
   error?: string;
-  onChangeStatus: (order: Order, status: OrderStatus) => void;
+  /** `cancel` rides along with `CANCELLED`: the reason the store picked. */
+  onChangeStatus: (order: Order, status: OrderStatus, cancel?: CancelChoice) => void;
   /** Turns an order that waits for the store down, with the reason picked in the sheet; Accept is `onChangeStatus(order, 'PLACED')`. */
   onReject?: (order: Order, choice: RejectChoice) => void;
   /** Set where the pickup code is checked (flag `pickup_qr`): a READY order's hand-over opens the check instead. */
@@ -60,7 +61,7 @@ function OrderCard({
   const t = useT();
   const meta = statusMeta(order.status);
   const finished = isTerminal(order.status);
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const awaiting = order.status === 'AWAITING_ACCEPTANCE';
   // Capture "fresh" at mount so later re-renders (polls, the clock) don't restart the flash.
@@ -235,11 +236,29 @@ function OrderCard({
           {rejecting && onReject && (
             <StaffRejectSheet
               order={order}
+              title={t('Reject this order?')}
+              confirmLabel={t('Reject and refund')}
+              soldOutOption
               busy={pending}
               onCancel={() => setRejecting(false)}
               onConfirm={(choice) => {
                 onReject(order, choice);
                 setRejecting(false);
+              }}
+            />
+          )}
+
+          {cancelling && (
+            <StaffRejectSheet
+              order={order}
+              title={t('Cancel this order?')}
+              confirmLabel={t('Cancel and refund')}
+              soldOutOption={false}
+              busy={pending}
+              onCancel={() => setCancelling(false)}
+              onConfirm={({ reason, note }) => {
+                onChangeStatus(order, 'CANCELLED', { reason, note });
+                setCancelling(false);
               }}
             />
           )}
@@ -257,10 +276,10 @@ function OrderCard({
                 >
                   {verifying ? t('Hand over') : t(meta.actionLabel)}
                 </Button>
-                {meta.canCancel && !confirmingCancel && (
+                {meta.canCancel && (
                   <Button
                     variant="ghost-danger"
-                    onClick={() => setConfirmingCancel(true)}
+                    onClick={() => setCancelling(true)}
                     disabled={pending || offline}
                   >
                     {t('Cancel order')}
@@ -268,26 +287,6 @@ function OrderCard({
                 )}
               </div>
 
-              {meta.canCancel && confirmingCancel && (
-                <div className="flex items-center gap-2 animate-fade-in">
-                  <Button
-                    variant="danger"
-                    fullWidth
-                    loading={pending}
-                    disabled={offline}
-                    onClick={() => onChangeStatus(order, 'CANCELLED')}
-                  >
-                    {t('Yes, cancel order')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={() => setConfirmingCancel(false)}
-                    disabled={pending}
-                  >
-                    {t('Keep')}
-                  </Button>
-                </div>
-              )}
               {offline && (
                 <p className="text-center text-caption font-semibold text-muted">
                   {t('Offline: reconnect to update this order.')}

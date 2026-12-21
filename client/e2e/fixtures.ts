@@ -331,6 +331,8 @@ export async function signIn(
     note: 'Less sugar, please',
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    acceptanceDeadline: null,
+    statusReason: null,
     payment: null,
     refunds: [],
     pickup: null,

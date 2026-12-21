@@ -210,6 +210,35 @@ changes nothing. A version is never edited afterwards. A new branch starts with 
 as its own version 1 (`create_store_from_template`); there is no push of a policy to existing branches: each store's
 manager or owner sets it there.
 
+## Cancelling
+
+P5 PR 16–17 (P5.7, P5.8). One SQL function, [`cancel_order`](SCHEMA.md#cancel_order), moves the order to `CANCELLED`, puts
+the stock back, refunds and posts any fee, in one transaction. The customer calls it through
+[`POST /api/orders/:id/cancel`](API.md#post-ordersidcancel), the store through
+[`POST /api/stores/:storeId/orders/:orderId/cancel`](API.md#post-storesstoreidordersorderidstart-ready-cancel).
+
+- **Who, from where.** The customer from `AWAITING_ACCEPTANCE`, `PLACED` or `PREPARING`, as their
+  [terms](#cancellation-policies) allow; the store from `PLACED` or `PREPARING`. The customer's call names the status they
+  saw: if the café moved the order since, it is refused (409 `NOT_CANCELLABLE`) rather than refunded by the wrong stage's terms.
+- **Forced 100%.** A store's cancel, and any cancel before acceptance, refund the whole payment whatever the percentage
+  asked for says.
+- **Stock.** It goes back only before `PREPARING` (`return_order_stock`, which also zeroes `reserved_quantity`). A
+  cancelled `PREPARING` order keeps its reservation: the food was used.
+- **Refund.** `least(left of the payment, round(total × percent / 100))`, reason `STORE_CANCELLED` or `CUSTOMER_CANCELLED`
+  ([Refunds](#refunds)). `refundPercent` and `refundPaise` of the order's `cancel` field tell the customer the amount
+  before they cancel (`percentOfPaise`, the same rounding).
+- **Fee.** What is left of the payment after the refund is kept. It is posted as `CANCELLATION_FEE` (key
+  `CANCELLATION_FEE:<order>`): debit `CUSTOMER_FUNDS` for the fee, credit the store's `VENDOR_PAYABLE` for the fee less
+  the commission and `PLATFORM_REVENUE` for `round(fee × commission_bps / 10000)`, half up (the last row of the
+  [postings](#the-ledger)). While `max_cancellation_fee_percent` is 0 ([No fees](#cancellation-policies)) the fee is always 0 and nothing is posted.
+- **No paid payment.** An order placed before P5 moves status and stock only.
+- **Record.** `orders.status_reason` is the store's reason (`OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING`, `OTHER`; none sent is
+  `OTHER`) or `CUSTOMER_CANCELLED`; `status_note` is the store's note. `order.cancelled` carries `by` and `reason`
+  ([JOBS.md](JOBS.md#order-events)).
+
+The store's manager sets the terms in the policy tab of the manage screen (`policy.edit`,
+[PERMISSIONS.md](PERMISSIONS.md#store-roles)); the customer's Cancel order sheet shows "You'll get ₹X back".
+
 ## Holds
 
 A checkout takes its stock at once and keeps it while the customer pays (P5.2, P5 PR 05). The order is `PENDING_PAYMENT`
@@ -356,7 +385,7 @@ A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only 
    the `refunds` row `REQUESTED`, the ledger moves the money `CUSTOMER_FUNDS` → `REFUNDS_PAYABLE`, and `refund.requested`
    is emitted. No route calls it. So far `confirm_payment` does (the late payment), `reject_order` (a rejection or the acceptance time-out) and `cancel_order`: a customer's cancel
    (`CUSTOMER_CANCELLED`) and a store's (`STORE_CANCELLED`) refund what is left of the payment in the same transaction
-   as the move to `CANCELLED`, always all of it while cancellation fees are 0 ([SCHEMA.md](SCHEMA.md#cancel_order)).
+   as the move to `CANCELLED`, the policy's share of the order's total, all of it for a store's cancel and before acceptance ([Cancelling](#cancelling)).
 2. **Carried out.** The worker's `q_payments` consumer runs `processRefund` ([JOBS.md](JOBS.md#payments)): it asks the
    payment's own provider for the refund by our id and creates it only if there is none, so a retried job never refunds
    twice. `PROCESSED` marks it (`mark_refund_processed`: the ledger moves `REFUNDS_PAYABLE` → `GATEWAY_CLEARING`,

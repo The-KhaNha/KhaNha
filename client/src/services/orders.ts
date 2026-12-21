@@ -88,10 +88,12 @@ export async function commandOrder(
   storeId: string,
   orderId: string,
   command: OrderCommand,
+  /** Only `cancel` reads one: why the store cancelled (always refunded in full). */
+  body?: { reason: RejectReason; note?: string },
 ): Promise<Order> {
   const { order } = await request<{ order: Order }>(
     storeOrders(storeId, `/${encodeURIComponent(orderId)}/${command}`),
-    { method: 'POST' },
+    { method: 'POST', body },
   );
   return order;
 }

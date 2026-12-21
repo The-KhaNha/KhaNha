@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
+import { activePolicyVersion } from '../setup/payments';
 import {
   createStoreMember,
   deleteTestUser,
@@ -37,7 +38,7 @@ const checkout = async (user: TestUser, name = TRACKED, quantity = 1) => {
       storeId,
       items: [{ menuItemId: menuItem(name).id, quantity }],
       idempotencyKey: randomUUID(),
-      policyVersion: 0,
+      policyVersion: await activePolicyVersion(storeId),
       customerPhone: '9876543210',
     });
   expect(res.status).toBe(201);

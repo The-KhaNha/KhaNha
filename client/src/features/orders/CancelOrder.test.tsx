@@ -11,7 +11,7 @@ const { CancelOrder } = await import('./CancelOrder');
 
 const onCancelled = vi.fn();
 const onRefused = vi.fn();
-const view = (cancel: OrderCancel | null | undefined, status: OrderStatus = 'PLACED') => (
+const view = (cancel: Partial<OrderCancel> | null | undefined, status: OrderStatus = 'PLACED') => (
   <CancelOrder
     order={
       {
@@ -42,6 +42,21 @@ describe('CancelOrder', () => {
     expect(container.querySelector('time')).toHaveAttribute('datetime', '2026-12-16T10:00:00.000Z');
     rerender(view({ until: null }));
     expect(screen.getByText('Free until the café starts it.')).toBeInTheDocument();
+  });
+
+  it('shows what comes back before the tap, and again in the question', async () => {
+    const { rerender } = render(view({ until: null, refundPaise: 19500, refundPercent: 100 }));
+    expect(screen.getByText("You'll get ₹195 back")).toBeInTheDocument();
+    await open();
+    expect(screen.getByRole('dialog')).toHaveTextContent("You'll get ₹195 back.");
+    rerender(view({ until: null, refundPaise: 15600, refundPercent: 80 }));
+    expect(screen.getByText("You'll get ₹156 back")).toBeInTheDocument();
+    // A part-paise amount is shown exactly, and a part refund is not called free.
+    rerender(view({ until: null, refundPaise: 15650, refundPercent: 80 }));
+    expect(screen.getByText("You'll get ₹156.50 back")).toBeInTheDocument();
+    expect(screen.queryByText(/Free/)).not.toBeInTheDocument();
+    rerender(view({ until: null, refundPaise: 0, refundPercent: 0 }));
+    expect(screen.getByText('Nothing comes back')).toBeInTheDocument();
   });
 
   it('asks first, and hands the cancelled order over', async () => {

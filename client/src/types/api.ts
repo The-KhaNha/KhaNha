@@ -311,10 +311,10 @@ export interface Order {
   holdExpiresAt: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
-  /** Optional: absent from a server before P5.5. While AWAITING_ACCEPTANCE, when the store's time to answer ends (ISO); null otherwise. */
-  acceptanceDeadline?: string | null;
-  /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; null for older rejections. */
-  statusReason?: RejectReason | 'ACCEPTANCE_TIMEOUT' | null;
+  /** While AWAITING_ACCEPTANCE, when the store's time to answer ends (ISO); null otherwise. */
+  acceptanceDeadline: string | null;
+  /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; on a CANCELLED one, `CUSTOMER_CANCELLED` or the store's `RejectReason`; null for older orders. */
+  statusReason: RejectReason | 'ACCEPTANCE_TIMEOUT' | 'CUSTOMER_CANCELLED' | null;
   /** The order's refunds, oldest first (P5.7); empty for an order never refunded. */
   refunds: Refund[];
   /**
@@ -347,6 +347,9 @@ export interface OrderTimelineEntry {
 /** The owner may cancel now: until `until`, or, when it is null, for as long as the order is in this status. */
 export interface OrderCancel {
   until: string | null;
+  /** What comes back if they cancel now, in paise, and its share of the total (0–100); both from the order's policy snapshot. */
+  refundPaise: number;
+  refundPercent: number;
 }
 
 /** One order with its timeline (GET /api/orders/:id, GET /api/stores/:storeId/orders/:orderId). */
@@ -502,11 +505,11 @@ export interface StoreSettings {
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
   /** When the store is asked to accept a paid order (P5.5; flag `acceptance_flow`): never, only with a stock-tracked item, or always. */
-  acceptanceMode?: AcceptanceMode;
+  acceptanceMode: AcceptanceMode;
   /** Seconds the store has to answer before the order is rejected and refunded: 60 to 900. */
-  acceptanceTimeoutSeconds?: number;
+  acceptanceTimeoutSeconds: number;
   /** Minutes past its promise at which an order counts as late: 0 to 60. */
-  slaBufferMinutes?: number;
+  slaBufferMinutes: number;
 }
 
 export type AcceptanceMode = 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
@@ -608,7 +611,11 @@ export interface Config {
   minClientVersion: string;
   features: Record<string, boolean>;
   payment: { provider: string; publicKey: string | null } | null;
-  limits: { maxLinesPerOrder: number };
+  limits: {
+    maxLinesPerOrder: number;
+    /** The highest fee (0–100%) a store's cancellation policy may keep (P5.8); the policy editor hides it at 0. */
+    maxCancellationFeePercent: number;
+  };
   /** Poll intervals in ms: one order's page, the customer's order list, the staff board. */
   polling: { orderMs: number; ordersMs: number; staffBoardMs: number };
   session: { idleDays: number };

@@ -1,9 +1,11 @@
 import type { RequestHandler, Response } from 'express';
 import { currentStore, currentUser, requestContext } from '../middleware/auth';
 import type {
+  CancelStoreOrderInput,
   ListOrdersQuery,
   PickupInput,
   RejectOrderInput,
+  StatedReason,
   VerifyPickupInput,
 } from '../schemas/order.schema';
 import * as orderService from '../services/order.service';
@@ -67,8 +69,9 @@ export const startStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
   moveOrder(req, res, req.params.orderId, 'PREPARING');
 export const readyStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
   moveOrder(req, res, req.params.orderId, 'READY');
-export const cancelStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'CANCELLED');
+// A reason and a note are optional (a client deployed before P5.8 sends no body); always a full refund.
+export const cancelStoreOrder: BodyHandler<CancelStoreOrderInput, StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'CANCELLED', undefined, req.body);
 // Acceptance (P5.5): a paid order waiting in AWAITING_ACCEPTANCE; a rejection refunds it in full.
 export const acceptStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
   moveOrder(req, res, req.params.orderId, 'PLACED');
@@ -114,7 +117,7 @@ async function moveOrder(
   orderId: string,
   nextStatus: OrderStatus,
   pickup?: PickupInput,
-  rejection?: RejectOrderInput,
+  stated?: StatedReason,
 ): Promise<void> {
   const ctx = requestContext(req);
   const storeId = currentStore(req).id;
@@ -125,7 +128,7 @@ async function moveOrder(
     ctx,
     storeId,
     pickup,
-    rejection,
+    stated,
   );
   const order = toOrderDto(updated);
   req.log.info(
@@ -136,7 +139,7 @@ async function moveOrder(
       storeId: order.store.id,
       by: ctx.actor.id,
       ...(pickup && { pickupMethod: pickup.method }),
-      ...(rejection && { reason: rejection.reason }),
+      ...(stated?.reason && { reason: stated.reason }),
     },
     // A repeat answers the same 200 (a retried request, a second device), but changed nothing: told apart in the logs,
     // like a replayed placement.

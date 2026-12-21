@@ -17,6 +17,8 @@ const order: Order = {
   note: `Less sugar${RLO}gnirts`,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  acceptanceDeadline: null,
+  statusReason: null,
   refunds: [],
   payment: null,
   pickup: null,
@@ -237,5 +239,23 @@ describe('StaffOrderCard awaiting the café', () => {
       target: { value: 'a'.repeat(201) },
     });
     expect(screen.getByRole('button', { name: 'Reject and refund' })).toBeDisabled();
+  });
+
+  it('needs a reason before Cancel goes out, offers no sold-out option, and sends { reason, note }', () => {
+    const onChangeStatus = vi.fn();
+    render(<StaffOrderCard order={order} pending={false} onChangeStatus={onChangeStatus} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }));
+    const confirm = screen.getByRole('button', { name: 'Cancel and refund' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Out of stock'));
+    expect(screen.queryByLabelText(/sold out/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Note for the customer/), {
+      target: { value: ' sorry ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel and refund' }));
+    expect(onChangeStatus).toHaveBeenCalledWith(order, 'CANCELLED', {
+      reason: 'OUT_OF_STOCK',
+      note: 'sorry',
+    });
   });
 });

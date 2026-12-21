@@ -202,3 +202,15 @@ export const rejectOrderSchema = z.strictObject({
 });
 
 export type RejectOrderInput = z.infer<typeof rejectOrderSchema>;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
+/**
+ * POST /api/stores/:storeId/orders/:orderId/cancel (P5.8): the same reasons, all optional, and no body at all from a
+ * client deployed before it (OTHER then). The store's cancel always refunds in full.
+ */
+export const cancelStoreOrderSchema = rejectOrderSchema.partial().optional();
+
+export type CancelStoreOrderInput = z.infer<typeof cancelStoreOrderSchema>;
+
+/** Why the store rejects or cancels, as the order service takes it. */
+export type StatedReason = { reason?: RejectReason; note?: string };

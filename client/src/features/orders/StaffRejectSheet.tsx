@@ -8,16 +8,29 @@ import { pickupHeadline } from './pickupRules';
 
 interface StaffRejectSheetProps {
   order: Order;
+  /** "Reject this order?" or "Cancel this order?". */
+  title: string;
+  confirmLabel: string;
+  /** Whether a stock reason may also mark the items sold out: a rejection does, a cancellation does not. */
+  soldOutOption: boolean;
   busy: boolean;
   onConfirm: (choice: RejectChoice) => void;
   onCancel: () => void;
 }
 
 /**
- * "Reject this order?": a reason (required) and an optional note; for a stock reason, whether to mark the items sold
+ * "Reject this order?" and "Cancel this order?": a reason (required) and an optional note; for a stock reason, whether to mark the items sold
  * out, which the board does after the rejection (it puts the order's units back, so marking first would be undone).
  */
-export function StaffRejectSheet({ order, busy, onConfirm, onCancel }: StaffRejectSheetProps) {
+export function StaffRejectSheet({
+  order,
+  title,
+  confirmLabel,
+  soldOutOption,
+  busy,
+  onConfirm,
+  onCancel,
+}: StaffRejectSheetProps) {
   const t = useT();
   const [reason, setReason] = useState<RejectReason | null>(null);
   const [note, setNote] = useState('');
@@ -26,17 +39,18 @@ export function StaffRejectSheet({ order, busy, onConfirm, onCancel }: StaffReje
 
   return (
     <ConfirmSheet
-      title={t('Reject this order?')}
+      title={title}
       text={t('{token} for {name} will be refunded in full.', {
         token: pickupHeadline(order),
         name: order.customerName,
       })}
-      confirmLabel={t('Reject and refund')}
+      confirmLabel={confirmLabel}
       busy={busy}
       confirmDisabled={body === null}
       onCancel={onCancel}
       onConfirm={() =>
-        body && onConfirm({ ...body, soldOut: soldOut && reason === 'OUT_OF_STOCK' })
+        body &&
+        onConfirm({ ...body, soldOut: soldOutOption && soldOut && reason === 'OUT_OF_STOCK' })
       }
     >
       <fieldset className="mt-4 space-y-1">
@@ -54,7 +68,7 @@ export function StaffRejectSheet({ order, busy, onConfirm, onCancel }: StaffReje
           </label>
         ))}
       </fieldset>
-      {reason === 'OUT_OF_STOCK' && (
+      {soldOutOption && reason === 'OUT_OF_STOCK' && (
         <label className="mt-2 flex min-h-11 items-center gap-3 text-body">
           <input
             type="checkbox"

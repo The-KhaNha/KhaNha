@@ -137,6 +137,9 @@ export interface RejectChoice {
   soldOut: boolean;
 }
 
+/** What the cancel sheet hands the board: the store's reason, and an optional note, for POST …/cancel. */
+export type CancelChoice = Omit<RejectChoice, 'soldOut'>;
+
 /** The API's bound on the note a store may leave with a rejection. */
 export const REJECT_NOTE_MAX = 200;
 

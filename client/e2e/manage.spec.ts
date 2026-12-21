@@ -472,3 +472,49 @@ test('a manager sets up a weekly pre-order at 360px without typing a time', asyn
     pickupUntil: '20:30',
   });
 });
+
+test('a manager picks a cancellation policy at 360px, and the saved one is what customers read', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', {
+    memberships: [
+      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
+    ],
+  });
+  const put: unknown[] = [];
+  await page.route('**/api/stores/s1/cancellation-policy', (route) => {
+    put.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        cancellationPolicy: {
+          version: 2,
+          template: 'CUSTOM',
+          summary: 'Before preparing starts: a full refund. No cancellation once preparing starts.',
+          rules: [],
+        },
+      },
+    });
+  });
+
+  await page.goto('/staff/cafe/manage/policy');
+  await expect(page.getByText('No cancellation once your order is placed.')).toBeVisible();
+  await page.getByLabel('Custom').check();
+  // The site allows no fee here, so there is no percentage to type.
+  await expect(page.getByLabel(/Refund \(%\)/)).toHaveCount(0);
+  await page.getByLabel('Free window (minutes after paying)').first().fill('');
+  await expect(page.getByRole('status').filter({ hasText: 'Customers will read' })).toContainText(
+    'Before preparing starts: a full refund',
+  );
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved')).toBeVisible();
+  expect(put[0]).toMatchObject({
+    template: 'CUSTOM',
+    rules: [
+      { stage: 'PLACED', customerMayCancel: true, refundPercent: 100 },
+      { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+    ],
+  });
+});

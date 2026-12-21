@@ -206,6 +206,13 @@ export interface ModifierGroupDto {
   }[];
 }
 
+/**
+ * Why an order ended where it did (orders.status_reason): a store's reason for rejecting or cancelling it, the
+ * deadline's, or the customer's own cancel.
+ */
+export type StatusReason =
+  'OUT_OF_STOCK' | 'TOO_BUSY' | 'CLOSING' | 'OTHER' | 'ACCEPTANCE_TIMEOUT' | 'CUSTOMER_CANCELLED';
+
 /** A store's own limits (GET/PATCH /api/stores/:storeId/settings), edited by its manager or owner. */
 export interface StoreSettingsDto {
   maxQuantityPerItem: number;
@@ -406,7 +413,7 @@ export interface OrderDto {
    * Why the order ended where it did: on a REJECTED order OUT_OF_STOCK, TOO_BUSY, CLOSING, OTHER or ACCEPTANCE_TIMEOUT;
    * null when none was recorded (a late payment's rejection, an older order).
    */
-  statusReason: string | null;
+  statusReason: StatusReason | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
   /**
@@ -447,6 +454,9 @@ export interface OrderTimelineEntryDto {
 /** The owner may cancel now: until `until`, or, when it is null, for as long as the order is in this status. */
 export interface OrderCancelDto {
   until: string | null;
+  /** The share of the total that comes back if they cancel now (P5.8), and the amount in paise. */
+  refundPercent: number;
+  refundPaise: number;
 }
 
 /** GET /api/orders/:id and GET /api/stores/:storeId/orders/:orderId: one order, with its timeline. */
@@ -503,7 +513,11 @@ export interface ConfigDto {
   features: Record<string, boolean>;
   /** The provider a new checkout uses (`fake` outside production); null where checkout is off (no provider). */
   payment: { provider: string; publicKey: string | null } | null;
-  limits: { maxLinesPerOrder: number };
+  limits: {
+    maxLinesPerOrder: number;
+    /** The highest fee (0–100%) a store's cancellation policy may keep (P5.8); the policy editor hides it at 0. */
+    maxCancellationFeePercent: number;
+  };
   /** Poll intervals in ms: one order's page, the customer's order list, the staff board. */
   polling: { orderMs: number; ordersMs: number; staffBoardMs: number };
   session: { idleDays: number };

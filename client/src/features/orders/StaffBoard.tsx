@@ -12,7 +12,13 @@ import type { ApiError } from '../../services/api';
 import type { StaffFilter } from './orderStatus';
 import { useT, type Translate } from '../../lib/i18n';
 import { useMediaQuery } from '../../lib/useMediaQuery';
-import { LANES, LANES_MEDIA, laneOrders, type RejectChoice } from './staffBoardRules';
+import {
+  LANES,
+  LANES_MEDIA,
+  laneOrders,
+  type CancelChoice,
+  type RejectChoice,
+} from './staffBoardRules';
 import { StaffOrderCard, StaffOrderCardSkeleton } from './StaffOrderCard';
 
 interface StaffBoardProps {
@@ -29,7 +35,7 @@ interface StaffBoardProps {
   leavingIds: ReadonlySet<string>;
   onRetry: () => void;
   onShowAll: () => void;
-  onChangeStatus: (order: Order, status: OrderStatus) => void;
+  onChangeStatus: (order: Order, status: OrderStatus, cancel?: CancelChoice) => void;
   onReject?: (order: Order, choice: RejectChoice) => void;
   onVerify?: (order: Order) => void;
   /** Opens an order's detail sheet. */
