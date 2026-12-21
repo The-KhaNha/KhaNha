@@ -91,7 +91,7 @@ jobs:
         with:
           context: release/server
           load: true
-          tags: fp-api:ci
+          tags: khanha-api:ci
           build-args: GIT_COMMIT=${{ steps.what.outputs.commit }}
           cache-from: type=gha,scope=api-arm64
           cache-to: type=gha,mode=max,scope=api-arm64
@@ -100,7 +100,7 @@ jobs:
         with:
           context: release/client
           load: true
-          tags: fp-web:ci
+          tags: khanha-web:ci
           build-args: GIT_COMMIT=${{ steps.what.outputs.commit }}
           cache-from: type=gha,scope=web-arm64
           cache-to: type=gha,mode=max,scope=web-arm64
@@ -223,8 +223,8 @@ jobs:
         run: |
           docker pull "$REGISTRY/khanha/server:$SERVER_TAG"
           docker pull "$REGISTRY/khanha/web:$WEB_TAG"
-          docker tag "$REGISTRY/khanha/server:$SERVER_TAG" fp-api:ci
-          docker tag "$REGISTRY/khanha/web:$WEB_TAG" fp-web:ci
+          docker tag "$REGISTRY/khanha/server:$SERVER_TAG" khanha-api:ci
+          docker tag "$REGISTRY/khanha/web:$WEB_TAG" khanha-web:ci
           release/scripts/ci/image-smoke.sh "$COMMIT"
       # The Supabase CLI pinned by the workflow's own server lockfile, as ci.yml installs it. --ignore-scripts: this job
       # holds production's cloud credentials, and the CLI needs no install script (its binary arrives as an optional

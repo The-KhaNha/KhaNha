@@ -19,7 +19,7 @@ const OPTIONS: readonly { lang: Lang; label: string; short: string }[] = [
 const RELOAD_AFTER_FAILURES = 2;
 
 /**
- * The staff language choice: English | हिन्दी. It saves for this device (`fp_lang`); LangGate, around the staff
+ * The staff language choice: English | हिन्दी. It saves for this device (`khanha_lang`); LangGate, around the staff
  * routes, is what shows it. The group's name is in both languages for the same reason as the labels. When Hindi is
  * chosen but would not load twice, a reload button joins the group; the choice is saved, so the new page asks for
  * Hindi again.

@@ -35,7 +35,7 @@ export function isolatedClient() {
       persistSession: false,
       autoRefreshToken: false,
       detectSessionInUrl: false,
-      storageKey: 'fp-password-reset',
+      storageKey: 'khanha-password-reset',
     },
   });
 }

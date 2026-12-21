@@ -51,9 +51,9 @@ const configured = (hosts: Hosts): hosts is Required<Hosts> =>
 /** A section's home path: where a link meant for "home" goes without leaving the section's host. */
 export const sectionHome = (section: Section): string => SECTION_HOME[section];
 
-const SECTION_KEY = 'fp_section';
+const SECTION_KEY = 'khanha_section';
 /** The store this tab last opened in the staff shell (the staff Orders tab, components/BottomNav). */
-export const LAST_STORE_KEY = 'fp_last_store';
+export const LAST_STORE_KEY = 'khanha_last_store';
 
 /** Remembers the store this tab opened, for the staff Orders tab. The board hides the nav, so it calls this itself. */
 export function rememberStore(slug: string): void {

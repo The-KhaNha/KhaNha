@@ -692,28 +692,28 @@ Two images, built from `server/Dockerfile` and `client/Dockerfile`. One image of
 the web image takes its Supabase values at start, not at build.
 
 ```bash
-docker build -t fp-api --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) server
-docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) client
+docker build -t khanha-api --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) server
+docker build -t khanha-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) client
 ```
 
-| Image    | Base                                                                                                       | Runs                                       | Port   | Health check                 | Size budget |
-| -------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------ | ---------------------------- | ----------- |
-| `fp-api` | `alpine:3.24` + the `node` binary from `node:24.24-alpine3.24` (deps → build → prod-deps → runtime stages) | `node dist/src/server.js` as `node`, PID 1 | `8000` | `GET /api/health` on `$PORT` | 300 MB      |
-| `fp-web` | `nginxinc/nginx-unprivileged:1.31-alpine-slim` (mainline, uid 101)                                         | nginx serving `dist/` and proxying `/api/` | `8080` | `GET /healthz`               | 50 MB       |
+| Image        | Base                                                                                                       | Runs                                       | Port   | Health check                 | Size budget |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------ | ---------------------------- | ----------- |
+| `khanha-api` | `alpine:3.24` + the `node` binary from `node:24.24-alpine3.24` (deps → build → prod-deps → runtime stages) | `node dist/src/server.js` as `node`, PID 1 | `8000` | `GET /api/health` on `$PORT` | 300 MB      |
+| `khanha-web` | `nginxinc/nginx-unprivileged:1.31-alpine-slim` (mainline, uid 101)                                         | nginx serving `dist/` and proxying `/api/` | `8080` | `GET /healthz`               | 50 MB       |
 
 - **Both** run `apk upgrade` in their final stage: an upstream image can lag Alpine's security releases by weeks
   (`nginx-unprivileged:1.31-alpine-slim` shipped 3 fixable CVEs the upgrade removes; the full `-alpine` image shipped
   52), and `security.yml` fails on any fixable CVE left in an image. The upgrade replaces only the outdated packages
   (under 2 MB). Both run as a non-root user named in the Dockerfile. The `images` CI job holds the sizes to the budgets
   above.
-- **`fp-api`** installs with `pnpm install --frozen-lockfile --ignore-scripts` (corepack fetches the pinned pnpm; no install script runs, and the runtime stage has no package manager), keeps `dist/scripts` and `scripts/seed-photos`
+- **`khanha-api`** installs with `pnpm install --frozen-lockfile --ignore-scripts` (corepack fetches the pinned pnpm; no install script runs, and the runtime stage has no package manager), keeps `dist/scripts` and `scripts/seed-photos`
   (the seed's photos, 752 KB) so staging can be seeded with `node dist/scripts/seed.js` (it refuses
   `APP_ENV=production`), and sets `NODE_ENV=production` and
   `GIT_COMMIT` from the build arg. Its runtime is plain Alpine with `libstdc++` and the `node` binary copied from the
   Node image, so npm, npx, corepack, pnpm and yarn never ship (260 MB instead of 309 MB, and their advisories with them);
   every `node:24.24-alpine3.24` and `alpine:3.24` in the Dockerfile must name the same Alpine release. Its environment is
   the [server table above](#server-environment-variables).
-- **`fp-web`** builds with `pnpm run build:container` (`vite build --mode container`, placeholders from the committed
+- **`khanha-web`** builds with `pnpm run build:container` (`vite build --mode container`, placeholders from the committed
   `client/.env.container`; `vite.config.ts` skips its required-env check in that mode). At start the image's
   entrypoint renders `nginx/default.conf.template` and `nginx/security.conf.template` (substituting only variables
   that are set, so nginx's `$uri` survives), then `nginx/runtime-env.sh` writes `/runtime-env.js`.
@@ -863,7 +863,7 @@ production: on AWS the bucket, its CORS rule and CloudFront in front of `/media`
 The same compose file, one command per step, for the local stack (`dev`) or the staging project (`staging`):
 
 ```bash
-./build.sh dev|staging            # builds fp-api:<env> and fp-web:<env> (GIT_COMMIT = short sha, -dirty if uncommitted)
+./build.sh dev|staging            # builds khanha-api:<env> and khanha-web:<env> (GIT_COMMIT = short sha, -dirty if uncommitted)
 ./run.sh dev|staging              # api + worker + web, waits until all three are healthy
 ./run.sh dev|staging down|logs|ps|seed
 ```
@@ -877,8 +877,8 @@ The same compose file, one command per step, for the local stack (`dev`) or the 
 
 `scripts/docker-env.sh` (sourced by both) refuses a missing env file, a wrong `APP_ENV`, any `REPLACE_…` placeholder
 left in the API env file, and a staging API and web pointed at different projects. Each environment is its own compose
-project (`fp-dev`, `fp-staging`) with its own network, so both can run at once. It sets the variables `compose.yaml`
-reads (`FP_ENV`, `API_ENV_FILE`, `API_SUPABASE_URL`, `API_SUPABASE_JWKS_URL`, `BROWSER_SUPABASE_URL`, `WEB_PORT`,
+project (`khanha-dev`, `khanha-staging`) with its own network, so both can run at once. It sets the variables `compose.yaml`
+reads (`KHANHA_ENV`, `API_ENV_FILE`, `API_SUPABASE_URL`, `API_SUPABASE_JWKS_URL`, `BROWSER_SUPABASE_URL`, `WEB_PORT`,
 `SUPABASE_PUBLISHABLE_KEY`); unset, they default to the local stack above. `run.sh staging seed` asks before it
 wipes the staging orders. Production is not a target: its images run on the production host.
 
@@ -887,9 +887,9 @@ wipes the staging orders. Production is not a target: its images run on the prod
 ```bash
 docker run --rm -p 8000:8000 --env-file server/.env --add-host host.docker.internal:host-gateway \
   -e SUPABASE_URL=http://host.docker.internal:54321 \
-  -e SUPABASE_JWKS_URL=http://host.docker.internal:54321/auth/v1/.well-known/jwks.json fp-api
+  -e SUPABASE_JWKS_URL=http://host.docker.internal:54321/auth/v1/.well-known/jwks.json khanha-api
 docker run --rm -p 8080:8080 -e API_UPSTREAM=http://host.docker.internal:8000 --add-host host.docker.internal:host-gateway \
-  -e SUPABASE_URL=http://127.0.0.1:54321 -e SUPABASE_PUBLISHABLE_KEY=<local publishable key> fp-web
+  -e SUPABASE_URL=http://127.0.0.1:54321 -e SUPABASE_PUBLISHABLE_KEY=<local publishable key> khanha-web
 curl -i localhost:8080/runtime-env.js   # no-cache, the runtime values; /assets/* immutable; /menu serves index.html
 ```
 

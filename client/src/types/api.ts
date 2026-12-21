@@ -174,13 +174,13 @@ export interface MenuItem {
   imageUrl: string | null;
   /**
    * An uploaded photo's WebP sizes for `<img srcset>`; null for a bundled photo. Optional: a menu persisted before the
-   * field existed (fp_cache) lacks it.
+   * field existed (khanha_cache) lacks it.
    */
   imageSrcSet?: string | null;
-  /** The item's modifier groups, keys of MenuResponse.modifierGroups. Optional: a menu persisted before (fp_cache). */
+  /** The item's modifier groups, keys of MenuResponse.modifierGroups. Optional: a menu persisted before (khanha_cache). */
   modifierGroupIds?: string[];
   /**
-   * null: not marked. Optional because a menu persisted before the field existed (fp_cache) lacks it; read it as
+   * null: not marked. Optional because a menu persisted before the field existed (khanha_cache) lacks it; read it as
    * `item.diet ?? null`.
    */
   diet?: Diet | null;

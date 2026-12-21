@@ -272,7 +272,7 @@ pnpm run change --client minor --server patch "Store list and per-store menus be
 | Package | major                                                                                                                                         | minor                                                                    | patch                                    |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
 | server  | a breaking contract change for the deployed client (a field removed or renamed, a changed meaning or error code); should not happen, given §2 | a new endpoint, field, error code, setting or migration adding behaviour | a fix, performance, refactor, logging    |
-| client  | a removed route, or persisted storage (`fp_cart`, `fp_cache`) reset without a migration                                                       | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
+| client  | a removed route, or persisted storage (`khanha_cart`, `khanha_cache`) reset without a migration                                                       | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
 
 Docs-only, CI and tooling changes need no intent (label the PR `no-release`). The format is in `.changes/README.md`.
 Three places enforce it: the `version-intent` CI job (`scripts/version/check.mjs`), the last step of `/post-change`,

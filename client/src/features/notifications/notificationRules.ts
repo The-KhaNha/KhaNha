@@ -2,8 +2,8 @@ import type { OrderStatus } from '../../types/api';
 
 // Per-device memory of the notification ask, and the rules for when the ask shows. Storage may be blocked or full
 // (private mode): every access is guarded, and a device that cannot remember simply asks again.
-const DISMISSED_KEY = 'fp_push_dismissed';
-const SUBSCRIPTION_KEY = 'fp_push_subscription';
+const DISMISSED_KEY = 'khanha_push_dismissed';
+const SUBSCRIPTION_KEY = 'khanha_push_subscription';
 /** The push worker (public/sw.js): registered by usePush().subscribe(), looked up everywhere else. */
 export const PUSH_WORKER_URL = '/sw.js';
 

@@ -80,10 +80,10 @@ test('a customer pays and lands on the placed order, the cart emptied only then,
   await expect(page).toHaveURL(/\/orders\/o1$/);
   await expect(page.getByText('#1042').first()).toBeVisible();
   await expect
-    .poll(async () => JSON.parse((await storage(page)).local.fp_cart ?? '{}').state.lines)
+    .poll(async () => JSON.parse((await storage(page)).local.khanha_cart ?? '{}').state.lines)
     .toEqual([]);
   const { local } = await storage(page);
-  expect(JSON.parse(local.fp_checkout_key ?? '{}').state?.idempotencyKey ?? null).toBeNull();
+  expect(JSON.parse(local.khanha_checkout_key ?? '{}').state?.idempotencyKey ?? null).toBeNull();
 });
 
 test('staff move an order PLACED, PREPARING, READY, COLLECTED; Cancel is offered only before READY', async ({
@@ -166,7 +166,7 @@ test('signing out leaves no user data in browser storage', async ({ page }) => {
   );
   await page.goto('/orders');
   await expect(page.getByText('#1042')).toBeVisible();
-  // A draft typed at checkout is user data too (fp_checkout).
+  // A draft typed at checkout is user data too (khanha_checkout).
   await page.goto('/checkout');
   await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
   expect(JSON.stringify(await storage(page))).toContain('98765');
@@ -176,16 +176,16 @@ test('signing out leaves no user data in browser storage', async ({ page }) => {
   await expect(page).toHaveURL(/\/(s\/cafe)?$/);
 
   const { local, session } = await storage(page);
-  // lib/storageKeys.test.ts classifies the keys: the public cache (fp_cache:v<n>:<key>) and the device's cart may stay.
-  const kept = (key: string) => key.startsWith('fp_cache') || key === 'fp_cart';
+  // lib/storageKeys.test.ts classifies the keys: the public cache (khanha_cache:v<n>:<key>) and the device's cart may stay.
+  const kept = (key: string) => key.startsWith('khanha_cache') || key === 'khanha_cart';
   // A store that was reset keeps its key with every field null: nobody's data.
   const emptied = (value: string) =>
     Object.values(JSON.parse(value).state as Record<string, unknown>).every((v) => v === null);
   const left = Object.entries({ ...local, ...session }).filter(
     ([key, value]) =>
       !kept(key) &&
-      (key.startsWith('fp_') || key.startsWith('sb-')) &&
-      !(['fp_auth', 'fp_checkout'].includes(key) && emptied(value)),
+      (key.startsWith('khanha_') || key.startsWith('sb-')) &&
+      !(['khanha_auth', 'khanha_checkout'].includes(key) && emptied(value)),
   );
   expect(left.map(([key]) => key)).toEqual([]);
   expect(JSON.stringify({ local, session })).not.toContain('98765');

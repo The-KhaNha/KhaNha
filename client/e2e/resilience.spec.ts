@@ -57,7 +57,7 @@ test('storage full: /menu renders and sign-in works', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-// One malformed 200 was persisted (fp_cache) and crashed every later load, so Reload could never recover; a malformed
+// One malformed 200 was persisted (khanha_cache) and crashed every later load, so Reload could never recover; a malformed
 // config, read above the app boundary, left a blank page.
 test('a malformed menu once does not outlive a Reload, and a malformed config still renders', async ({
   page,

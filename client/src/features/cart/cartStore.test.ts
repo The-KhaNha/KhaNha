@@ -61,7 +61,7 @@ describe('add', () => {
     useCartStore.getState().add(menuItem({ imageUrl: '/images/cold-coffee.jpg' }), 1, cafe);
     useCartStore.getState().add(menuItem({ id: 'item-2', imageUrl: media }), 1, cafe);
     expect(selectLines(useCartStore.getState()).map((l) => l.imageUrl)).toEqual([null, media]);
-    expect(localStorage.getItem('fp_cart')).not.toContain('/images/');
+    expect(localStorage.getItem('khanha_cart')).not.toContain('/images/');
   });
 
   it('tops up an existing line by the given quantity', () => {
@@ -281,8 +281,8 @@ describe('another tab', () => {
       },
       version: 3,
     });
-    localStorage.setItem('fp_cart', emptied);
-    window.dispatchEvent(new StorageEvent('storage', { key: 'fp_cart', newValue: emptied }));
+    localStorage.setItem('khanha_cart', emptied);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'khanha_cart', newValue: emptied }));
     await vi.waitFor(() => expect(useCartStore.getState().lines).toEqual([]));
     expect(useCartStore.getState().storeId).toBeNull();
   });
@@ -310,19 +310,19 @@ describe('another tab', () => {
       },
       version: 3,
     });
-    localStorage.setItem('fp_cart', replacement);
-    window.dispatchEvent(new StorageEvent('storage', { key: 'fp_cart', newValue: null }));
+    localStorage.setItem('khanha_cart', replacement);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'khanha_cart', newValue: null }));
     await vi.waitFor(() =>
       expect(useCartStore.getState().lines.map((l) => l.menuItemId)).toEqual(['item-9']),
     );
   });
 
   it.each([
-    ['removes fp_cart', 'fp_cart'],
+    ['removes khanha_cart', 'khanha_cart'],
     ['clears storage', null],
   ])('empties the cart when another tab %s', (_label, key) => {
     useCartStore.getState().add(menuItem(), 1, cafe);
-    localStorage.removeItem('fp_cart');
+    localStorage.removeItem('khanha_cart');
     window.dispatchEvent(new StorageEvent('storage', { key, newValue: null }));
     expect(useCartStore.getState().lines).toEqual([]);
     expect(useCartStore.getState().storeId).toBeNull();
@@ -338,7 +338,7 @@ describe('migration from version 1', () => {
     quantity: 2,
   };
   const saved = (lines: unknown[]) =>
-    localStorage.setItem('fp_cart', JSON.stringify({ state: { lines }, version: 1 }));
+    localStorage.setItem('khanha_cart', JSON.stringify({ state: { lines }, version: 1 }));
   const savedMenu = (key: string, id: string) =>
     localStorage.setItem(
       `${CACHE_PREFIX}${key}`,
@@ -478,7 +478,7 @@ describe('an old line of an item that now has a required choice (P3.2)', () => {
 describe('migration from version 2', () => {
   it("keeps the cart and its store; each line's key is its item", async () => {
     localStorage.setItem(
-      'fp_cart',
+      'khanha_cart',
       JSON.stringify({
         state: {
           storeId: 's1',
@@ -514,7 +514,7 @@ describe('migration from version 2', () => {
 });
 
 describe('persistence across tabs', () => {
-  it('a sync that changes nothing does not write fp_cart', () => {
+  it('a sync that changes nothing does not write khanha_cart', () => {
     useCartStore.getState().add(menuItem(), 1, cafe);
     const write = vi.spyOn(Storage.prototype, 'setItem');
     useCartStore.getState().syncAvailability([menuItem()]);
@@ -526,7 +526,7 @@ describe('persistence across tabs', () => {
   it('persists a line without optionsStale', () => {
     useCartStore.getState().add(menuItem(), 1, cafe);
     useCartStore.setState((s) => ({ lines: s.lines.map((l) => ({ ...l, optionsStale: true })) }));
-    const saved = JSON.parse(localStorage.getItem('fp_cart') ?? '{}') as {
+    const saved = JSON.parse(localStorage.getItem('khanha_cart') ?? '{}') as {
       state: { lines: object[] };
     };
     expect(saved.state.lines).toHaveLength(1);
@@ -608,14 +608,14 @@ function notifications(act: () => void): number {
 }
 
 /**
- * Whether `act`, a no-op here, left fp_cart alone. Another tab just stored a newer cart; persist writes after every
+ * Whether `act`, a no-op here, left khanha_cart alone. Another tab just stored a newer cart; persist writes after every
  * `set` (even `set(state => state)`, which notifies nobody), so a no-op that still calls `set` overwrites it with this tab's older lines.
  */
 function storageUntouched(act: () => void): boolean {
   const newer = JSON.stringify({ state: { storeId: 's1', lines: [] }, version: 3 });
-  localStorage.setItem('fp_cart', newer);
+  localStorage.setItem('khanha_cart', newer);
   act();
-  return localStorage.getItem('fp_cart') === newer;
+  return localStorage.getItem('khanha_cart') === newer;
 }
 
 describe('no-op actions leave the store untouched', () => {
@@ -872,7 +872,7 @@ describe('required choices an old line lacks', () => {
 
 describe('persisted carts and other tabs (more)', () => {
   const stored = (state: unknown, version: number) =>
-    localStorage.setItem('fp_cart', JSON.stringify({ state, version }));
+    localStorage.setItem('khanha_cart', JSON.stringify({ state, version }));
   const oldLine = {
     menuItemId: 'item-1',
     name: 'Cold Coffee',
@@ -948,7 +948,7 @@ describe('persisted carts and other tabs (more)', () => {
     });
 
     useCartStore.getState().add(menuItem(), 1, cafe);
-    localStorage.setItem('fp_cart', JSON.stringify({ version: 1 }));
+    localStorage.setItem('khanha_cart', JSON.stringify({ version: 1 }));
     await useCartStore.persist.rehydrate();
     expect(selectLines(useCartStore.getState())).toEqual([]);
     expect(useCartStore.getState()).toMatchObject({
@@ -1002,7 +1002,7 @@ describe('persisted carts and other tabs (more)', () => {
 
   it('ignores a storage event for another key', () => {
     useCartStore.getState().add(menuItem(), 1, cafe);
-    localStorage.removeItem('fp_cart');
+    localStorage.removeItem('khanha_cart');
     window.dispatchEvent(new StorageEvent('storage', { key: 'something_else', newValue: null }));
     expect(selectLines(useCartStore.getState())).toHaveLength(1);
   });

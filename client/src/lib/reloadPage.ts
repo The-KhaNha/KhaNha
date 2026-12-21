@@ -9,7 +9,7 @@ export function reloadPage(): void {
  * reload is what loads it again (the 2026-12-14 network-switch analysis). `public/boot.js`, which runs before the app,
  * reads and writes the same key and window (`reloadPage.test.ts` holds them equal).
  */
-export const AUTO_RELOAD_KEY = 'fp_auto_reload';
+export const AUTO_RELOAD_KEY = 'khanha_auto_reload';
 /** One automatic reload in this window: a download that fails every time shows its message instead of looping. */
 export const AUTO_RELOAD_WINDOW_MS = 30000;
 /**

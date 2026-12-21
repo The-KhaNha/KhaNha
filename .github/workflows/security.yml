@@ -58,9 +58,9 @@ jobs:
           curl -sSfLO "$base/$tarball" && curl -sSfLO "$base/trivy_${TRIVY_VERSION}_checksums.txt"
           grep " $tarball$" "trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum -c -
           tar -xzf "$tarball" -C "$RUNNER_TEMP" trivy
-      - run: docker build -t fp-api:scan server && docker build -t fp-web:scan client
+      - run: docker build -t khanha-api:scan server && docker build -t khanha-web:scan client
       - run: |
-          for image in fp-api:scan fp-web:scan; do
+          for image in khanha-api:scan khanha-web:scan; do
             "$RUNNER_TEMP/trivy" image --scanners vuln --ignore-unfixed --exit-code 1 "$image"
           done
 

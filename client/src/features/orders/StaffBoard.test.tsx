@@ -311,7 +311,7 @@ describe('useOrderAlert', () => {
     rerender({ orders: [order(1), order(2), order(3)] });
     expect(tones).toHaveBeenCalledTimes(2);
     act(() => result.current.toggle(false));
-    expect(localStorage.getItem('fp_board_sound')).toBeNull();
+    expect(localStorage.getItem('khanha_board_sound')).toBeNull();
   });
 
   it('plays only for a new PLACED order, once, and never before the switch is on or for the first load', () => {

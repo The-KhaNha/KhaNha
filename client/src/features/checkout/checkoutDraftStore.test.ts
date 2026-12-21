@@ -32,22 +32,22 @@ describe('checkoutDraftStore and checkoutKeyStore', () => {
   it('keeps what was typed in sessionStorage, never localStorage', () => {
     useCheckoutDraftStore.getState().setField('name', 'Ravi');
     useCheckoutDraftStore.getState().setField('note', 'Less spicy');
-    const saved = JSON.parse(sessionStorage.getItem('fp_checkout') ?? '{}') as {
+    const saved = JSON.parse(sessionStorage.getItem('khanha_checkout') ?? '{}') as {
       state: Record<string, unknown>;
     };
     expect(saved.state).toEqual({ name: 'Ravi', note: 'Less spicy', phone: null });
-    expect(localStorage.getItem('fp_checkout')).toBeNull();
+    expect(localStorage.getItem('khanha_checkout')).toBeNull();
   });
 
   // P5 PR 12: a second tab, after the first lost its answer, must send the same key and land on the one order.
   it('keeps the attempt key beside the cart in localStorage, never with the typed details', () => {
     const key = useCheckoutKeyStore.getState().ensureKey('i1×1');
     useCheckoutKeyStore.getState().setOrder('o1');
-    const saved = JSON.parse(localStorage.getItem('fp_checkout_key') ?? '{}') as {
+    const saved = JSON.parse(localStorage.getItem('khanha_checkout_key') ?? '{}') as {
       state: Record<string, unknown>;
     };
     expect(saved.state).toEqual({ idempotencyKey: key, keyCart: 'i1×1', orderId: 'o1' });
-    expect(sessionStorage.getItem('fp_checkout_key')).toBeNull();
+    expect(sessionStorage.getItem('khanha_checkout_key')).toBeNull();
   });
 
   it('creates one idempotency key per attempt and reuses it until reset', () => {
@@ -77,9 +77,9 @@ describe('checkoutDraftStore and checkoutKeyStore', () => {
     expect(useCheckoutKeyStore.getState()).toMatchObject({ idempotencyKey: null, keyCart: null });
   });
 
-  it('drops the key a draft saved before it moved (fp_checkout version 1)', async () => {
+  it('drops the key a draft saved before it moved (khanha_checkout version 1)', async () => {
     sessionStorage.setItem(
-      'fp_checkout',
+      'khanha_checkout',
       JSON.stringify({
         state: { name: 'Ravi', phone: null, note: null, idempotencyKey: 'old', keyCart: 'x' },
         version: 1,

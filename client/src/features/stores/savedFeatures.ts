@@ -6,7 +6,7 @@ import { logger } from '../../lib/logger';
  * `clearSavedFeatures` runs when a session starts or ends (features/auth/authStore.ts), and the key is classified in
  * lib/storageKeys.test.ts. Never `useResource({ persist })`, which is for public data.
  */
-export const SAVED_FEATURES_KEY = 'fp_store_features';
+export const SAVED_FEATURES_KEY = 'khanha_store_features';
 
 type Features = Record<string, boolean>;
 

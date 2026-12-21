@@ -50,8 +50,8 @@ This file owns the system overview, the cross-cutting flows and the diagrams. Ev
 flowchart LR
   subgraph Browser["Browser: React SPA (client/)"]
     UI["Pages and components"]
-    AuthStore["authStore (zustand)<br/>persisted as fp_auth"]
-    CartStore["cartStore (zustand)<br/>persisted as fp_cart"]
+    AuthStore["authStore (zustand)<br/>persisted as khanha_auth"]
+    CartStore["cartStore (zustand)<br/>persisted as khanha_cart"]
     SBJS["supabase-js<br/>(publishable key)<br/>session in localStorage"]
     ApiClient["services/api.ts<br/>fetch wrapper"]
   end
@@ -166,7 +166,7 @@ sequenceDiagram
   participant DB as Postgres
 
   App->>Store: module load
-  Store->>LS: rehydrate fp_auth (user, token), synchronous
+  Store->>LS: rehydrate khanha_auth (user, token), synchronous
   Note over Store: Route guards can render straight away from the persisted token
   SB->>LS: load session sb-ref-auth-token
   Store->>SB: onAuthStateChange(listener)
@@ -185,12 +185,12 @@ sequenceDiagram
   alt no session
     Store->>Store: user = null, token = null
   else session
-    Store->>LS: readLastActive() (fp_last_active)
+    Store->>LS: readLastActive() (khanha_last_active)
     alt idle more than 7 days (SESSION_IDLE_TTL_MS)
-      Store->>Store: clearSession(): signOut(local), clear fp_last_active
-      Note over Store: no fp_auth.me call — the device is treated as signed out
-    else within 7 days, or no fp_last_active record yet
-      Store->>LS: markActive(): fp_last_active = now
+      Store->>Store: clearSession(): signOut(local), clear khanha_last_active
+      Note over Store: no GET /api/auth/me call — the device is treated as signed out
+    else within 7 days, or no khanha_last_active record yet
+      Store->>LS: markActive(): khanha_last_active = now
       Store->>API: GET /api/auth/me (Bearer access token)
       API->>DB: profiles where id = sub
       alt 200
@@ -504,7 +504,7 @@ flowchart TD
 
 ## 5. Cart
 
-The cart lives only in the browser (`fp_cart` in localStorage) and holds no server state. Code: [client/src/features/cart/cartStore.ts](../client/src/features/cart/cartStore.ts), [client/src/features/cart/cartRules.ts](../client/src/features/cart/cartRules.ts).
+The cart lives only in the browser (`khanha_cart` in localStorage) and holds no server state. Code: [client/src/features/cart/cartStore.ts](../client/src/features/cart/cartStore.ts), [client/src/features/cart/cartRules.ts](../client/src/features/cart/cartRules.ts).
 
 ### 5.1 Adding and changing quantities
 
@@ -579,7 +579,7 @@ sequenceDiagram
     CO->>U: Pay blocked, error names the item, Fix cart / Back to cart
   end
   U->>CO: Pay (name, optional phone, optional note)
-  CO->>CO: validate name, phone, note; key from checkoutKeyStore (fp_checkout_key)
+  CO->>CO: validate name, phone, note; key from checkoutKeyStore (khanha_checkout_key)
   CO->>API: POST /api/checkout { items, customerName, customerPhone, note, idempotencyKey, policyVersion, storeId }
   API->>API: requireAuth (3.4), writeLimiter
   API->>API: validate(createCheckoutSchema)<br/>1-30 lines, quantity ≥ 1 whole number,<br/>duplicate items merged, unknown keys such as price dropped
