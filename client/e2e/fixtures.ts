@@ -126,6 +126,8 @@ export async function mockApi(page: Page): Promise<void> {
       '/api/config': config,
       '/api/stores': { stores: [summary(store)] },
       '/api/stores/cafe': { store },
+      // The order page reads its store by id (WhatsAppAsk).
+      '/api/stores/s1': { store },
       '/api/stores/cafe/menu': menu,
       '/api/stores/s1/stock': {
         items: items.map((i, n) => ({
