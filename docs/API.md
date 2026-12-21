@@ -113,6 +113,10 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | PATCH  | `/stores/:storeId/order-windows/:windowId`                  | user + `preorders.manage`                | body: [`saveOrderWindowSchema`](#pre-orders)                                 | 200 `{ orderWindow: OrderWindowDto }`                          |
 | DELETE | `/stores/:storeId/order-windows/:windowId`                  | user + `preorders.manage`                | path: `windowId`                                                             | 204                                                            |
 | PATCH  | `/stores/:storeId/order-windows/:windowId/runs/:runId`      | user + `preorders.manage`                | body: [`changeOrderWindowRunSchema`](#pre-orders)                            | 200 `{ orderWindow: OrderWindowDto }`                          |
+| GET    | `/stores/:storeId/announcements`                            | user + `announcements.manage`            | none                                                                         | 200 `{ announcements: AnnouncementDto[] }`                     |
+| POST   | `/stores/:storeId/announcements`                            | user + `announcements.manage`            | body: [`createAnnouncementSchema`](#store-banner)                            | 201 `{ announcement: AnnouncementDto }`                        |
+| PATCH  | `/stores/:storeId/announcements/:announcementId`            | user + `announcements.manage`            | body: [`updateAnnouncementSchema`](#store-banner)                            | 200 `{ announcement: AnnouncementDto }`                        |
+| DELETE | `/stores/:storeId/announcements/:announcementId`            | user + `announcements.manage`            | path: `announcementId`                                                       | 204                                                            |
 | PUT    | `/stores/:storeId/hours`                                    | user + `hours.edit`                      | body: [`setStoreHoursSchema`](#put-storesstoreidhours)                       | 200 `StoreScheduleResponse`                                    |
 | POST   | `/stores/:storeId/schedule-exceptions`                      | user + `hours.edit`                      | body: [`createExceptionSchema`](#post-storesstoreidschedule-exceptions)      | 201 `{ exception: ScheduleExceptionDto }`                      |
 | DELETE | `/stores/:storeId/schedule-exceptions/:exceptionId`         | user + `hours.edit`                      | path: `exceptionId`                                                          | 204                                                            |
@@ -147,6 +151,10 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | GET    | `/admin/audit`                                              | user + ADMIN                             | query: [`auditQuerySchema`](#get-adminaudit)                                 | 200 `AuditPageDto`                                             |
 | GET    | `/admin/flags`                                              | user + ADMIN                             | none: [flags](#get-adminflags)                                               | 200 `{ flags: FeatureFlagDto[] }`                              |
 | PATCH  | `/admin/flags/:key`                                         | user + ADMIN                             | path: `key`; body: [`updateFlagSchema`](#patch-adminflagskey)                | 200 `{ flag: FeatureFlagDto }`                                 |
+| GET    | `/admin/announcements`                                      | user + ADMIN                             | none: [platform notices](#store-banner)                                      | 200 `{ announcements: AnnouncementDto[] }`                     |
+| POST   | `/admin/announcements`                                      | user + ADMIN                             | body: `createPlatformAnnouncementSchema`                                     | 201 `{ announcement: AnnouncementDto }`                        |
+| PATCH  | `/admin/announcements/:announcementId`                      | user + ADMIN                             | body: `updatePlatformAnnouncementSchema`                                     | 200 `{ announcement: AnnouncementDto }`                        |
+| DELETE | `/admin/announcements/:announcementId`                      | user + ADMIN                             | path: `announcementId`                                                       | 204                                                            |
 | GET    | `/admin/complaints`                                         | user + ADMIN                             | query: [`listComplaintsQuerySchema`](#complaints)                            | 200 `{ complaints: HandledComplaintDto[] }`                    |
 | POST   | `/admin/complaints/:complaintId/resolve`                    | user + ADMIN                             | body: [`resolveComplaintSchema`](#complaints)                                | 200 `{ complaint: HandledComplaintDto }`                       |
 | GET    | `/admin/recon/exceptions`                                   | user + ADMIN                             | query `status?` ([reconciliation](#reconciliation))                          | 200 `{ exceptions: ReconExceptionDto[] }`                      |
@@ -328,12 +336,31 @@ Code: `requireAuth` → `writeLimiter` → `validate(updateMeSchema)` → `auth.
 The write carries the `x-actor` and `x-request-id` headers, but `profiles_audit` watches `role` only, so a phone
 change leaves no `audit_log` row and no number is kept there.
 
+### DELETE /me
+
+Code: `requireAuth` → `writeLimiter` → `auth.controller.deleteMe` → `auth.service.deleteAccount`.
+Deletes the caller's own account (ROADMAP P9.4, the Privacy policy's erasure); no body. First
+[`delete_own_account`](SCHEMA.md#delete_own_account) anonymises the profile and the caller's orders and deletes what was
+kept only for them, then the auth user is soft-deleted (`auth.admin.deleteUser(id, true)`: GoTrue obfuscates its email,
+ends its sessions and frees the address for a new sign-up). From the first step `requireAuth` answers 401 to the
+account's tokens. When Supabase Auth fails on the second, the answer is still 204: the deletion stands, and the worker's
+`q_accounts` finishes the auth user from the `account.deleted` event ([JOBS.md](JOBS.md#account-events)).
+
+| Status | Code             | When                                                                                                                        |
+| ------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 204    |                  | deleted; the client signs out locally                                                                                       |
+| 401    | `UNAUTHORIZED`   | not signed in, or the account is already gone from Supabase Auth                                                            |
+| 409    | `ACCOUNT_IN_USE` | the account is still needed: a live order, a payment or refund not finished, an open complaint, a brand it owns, or `ADMIN` |
+| 429    | `RATE_LIMITED`   | the write limit                                                                                                             |
+
+The message of a 409 names the reason in words for the person; the client shows it as is.
+
 ### GET /stores, /stores/:storeRef, /stores/:storeRef/menu, /stores/:storeRef/hours
 
 Public, cached (see Caching) and ETag'd. Code: `store.controller` → `store.service` (`listStores`,
 `resolveStoreRef`, `getActiveStore`) and `menu.service.getStoreMenu`.
 
-- `GET /stores?area=` lists `ACTIVE` stores (`stores.status`, the brand's status is not checked) ordered by `name`, `id`,
+- `GET /stores?area=` answers `{ stores, banner? }`: `banner` is the platform's notices as `BannerSlideDto[]` ([Store banner](#store-banner)), left out while the `announcements` flag is off. `stores` lists `ACTIVE` stores (`stores.status`, the brand's status is not checked) ordered by `name`, `id`,
   capped at `STORE_LIST_MAX` (200). `area` is an exact match applied to the cached list (empty means every area); longer than 60 characters
   is 400; a warning is logged when the cap bites.
 - `:storeRef` is a store id (uuid, any case) or a slug. A ref that cannot be a slug (the `stores.slug` pattern) is 404
@@ -344,7 +371,8 @@ Public, cached (see Caching) and ETag'd. Code: `store.controller` → `store.ser
   (`StoreDto`), `popular` (the items with `isPopular`, in `sortOrder` order), `categories` (`{ name, items }[]`, a
   category placed by its first item) and `modifierGroups` (P3.2: every group the items offer, once, by id; each item
   names its own in order as `modifierGroupIds`; archived groups and options are left out, unavailable options stay
-  with `isAvailable: false`). While the store's `modifiers` flag is off, `modifierGroups` is `{}` and every
+  with `isAvailable: false`), and `banner` (P7-B.4: the store's banner as `BannerSlideDto[]`, possibly empty; left out
+  while the `announcements` flag is off; [Store banner](#store-banner)). While the store's `modifiers` flag is off, `modifierGroups` is `{}` and every
   `modifierGroupIds` is `[]`, whatever is configured; the flag is read on every request, after the cached menu. An item's `isAvailable` is `is_available AND (stock_quantity IS NULL OR
 stock_quantity > 0)` (`isPurchasable` in `server/src/utils/serializers.ts`); `stockQuantity` is `null` when the
   item does not track stock.
@@ -551,7 +579,8 @@ is placed.
 Code: `requireAuth` → `writeLimiter` → `order.controller.cancelOrder` → `order.service.cancelOwnOrder` →
 `cancel_order` RPC. The customer cancels their own order (P7-B PR 05b), judged by the cancellation terms the
 order was placed with ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)), the free minutes counted from payment
-(`orders.paid_at`; `created_at` for an order from before P5). No body. It works from `AWAITING_ACCEPTANCE` (always a full
+(`orders.paid_at`; `created_at` for an order from before P5). Body, optional: `{ refundPercent }`, a whole number 0–100,
+the `cancel.refundPercent` the customer was shown and confirmed (a client deployed before it sends no body). It works from `AWAITING_ACCEPTANCE` (always a full
 refund: the store has not said yes), `PLACED` and `PREPARING` (as the terms allow), and refunds the policy's share of the
 total ([PAYMENTS.md](PAYMENTS.md#cancelling)). Answers 200 `{ order: OrderDto }`, with `status: "CANCELLED"` and
 `statusReason: "CUSTOMER_CANCELLED"`; `order.cancelled` is emitted and the refund is asked for, all in the same
@@ -567,6 +596,10 @@ stage's terms. The items go back in stock only before `PREPARING`.
   moves the order while this request runs.
 - 409 `NOT_CANCELLABLE` too for an order placed before orders kept their terms. An order with an online payment is
   cancellable like any other and is refunded.
+- 409 `CANCEL_TERMS_CHANGED` when `refundPercent` was sent and the terms judged now refund less (the café started it, a
+  cheaper window began): nothing is cancelled or refunded, and the client reloads the order to show the new amount.
+  `cancel_order` commits exactly the percentage judged here (or 100), so the refund is never below what was confirmed.
+- 400 `VALIDATION_ERROR` for a `refundPercent` that is not a whole number 0–100, or any other field.
 - A repeat is 200 with the order as it is, moves no stock and emits no event.
 
 ### Complaints
@@ -665,6 +698,44 @@ unknown or malformed id is 404 `NOT_FOUND` "Pre-order not found.".
   - 409 `INVALID_STATUS_TRANSITION` "This pickup is over and can no longer be changed.": the run's pickup has ended.
   - 404 `NOT_FOUND`: no such run in this pre-order.
 
+### Store banner
+
+P7-B.4. The slides at the top of a store's menu (`MenuResponse.banner`) and over the store list
+(`{ stores, banner }`), behind the `announcements` flag (read per request; off: no `banner` field at all). The banner is
+built on every read by `domain/banner.ts` from the cached menu's source, so a slide starts and ends on time even from the
+cache. In this order, at most `site_settings.max_banner_slides` (5):
+
+1. **Urgent, automatic**: `CLOSING_SOON` ("Last orders in N min", while the open state is `CLOSING_SOON`); `PREORDER`
+   (one per pre-order run taking orders now, id `run:<runId>`, with `orderWindowRunId`; only while the `order_windows`
+   flag is on); `OPEN_LATE` ("Open till 11:00 PM today", while a special-hours day closes later than the week's hours).
+2. **Posted**: the store's `announcements` whose `startsAt` has come and `endsAt` has not, by `position`.
+3. **From the menu, automatic**: `TRENDING` (items with at least `trending_min_orders` orders in the last
+   `trending_window_minutes`, at most 3; `trending_items()`) and `NEW` (items added within `new_item_days`, newest 3).
+
+A store switches automatic slides off with `bannerAutoOff` ([PATCH /stores/:storeId/settings](#patch-storesstoreidsettings)).
+While `TRENDING` is on, the cached menu lives at most `TRENDING_MAX_AGE_MS` (60 s) however long `PUBLIC_READ_TTL_MS` is.
+The store list's `banner` holds only the platform's posted notices (cached as `banner:platform`).
+
+Posted slides. Code: `requireAuth` → `requireStore('announcements.manage')` (MANAGER and OWNER; STAFF and ADMIN 403)
+→ `writeLimiter` (writes) → `validate` → `announcement.controller` → `announcement.service`. The admin routes
+(`/admin/announcements…`, `requireAdmin`) work the same on the platform's notices (`store_id` null), which take no
+photo and no item. Another store's slide, or a deleted one, is 404.
+
+- **`GET`** lists the slides that have not ended (scheduled ones too), by `position`, at most 50.
+- **`POST`** body (`createAnnouncementSchema`, strict): `kind` (`SPECIAL`, `HOLIDAY`, `ANNOUNCEMENT`, `PROMOTION`),
+  `title` (1–60), `body` (≤ 200, `""` or null for none), `imageUploadId` (a processed upload of the store),
+  `menuItemId` (a live item of the store, else 400 with `details.field: "menuItemId"`), `position` (0–32767; default
+  after the last), `startsAt` (ISO; default now), `endsAt` (ISO, after `startsAt`; null for none). More than
+  `site_settings.max_active_announcements` (3) slides live or scheduled is 409 `ANNOUNCEMENT_LIMIT_REACHED`
+  (`details: { max }`), checked in the database under a lock.
+- **`PATCH`** takes any of those fields (at least one); `imageUploadId: null` or `menuItemId: null` removes it. An end
+  not after the start (the one sent against the one stored) is 400 `VALIDATION_ERROR` with `details.field: "endsAt"`.
+- **`DELETE`** takes the slide down (soft): 204, a repeat too.
+
+Every write is audited (`announcement.changed`) and drops the store's cached menus (a platform notice: `banner:platform`).
+The client hides a posted slide a customer dismissed on that device (`fp_banner_dismissed`); automatic slides cannot be
+dismissed.
+
 ### POST /orders/:id/abandon
 
 Code: `requireAuth` → `writeLimiter` → `checkout.controller.abandonCheckout` → `checkout.service.abandonCheckout`.
@@ -761,7 +832,7 @@ endpoint sends `prep`.
 Code: `requireAuth` → `requireStore('settings.edit')` → `store.controller.getStoreSettings` →
 `storeSettings.service.getStoreSettings`. Returns `{ settings: StoreSettingsDto }`: `maxQuantityPerItem` (1–50, default
 10), `lowStockThreshold` (0–50, 5), `staffOrderListLimit` (1–500, 100), `lastOrderMinutesBeforeClose` (0–240, 0;
-stored only, enforced from P2 PR 06), `staffCanEditStock` (boolean, default true: whether staff may change stock) and the six wait settings of P6 PR 1: `etaBaseMinutes` (1–120, 15), `etaExtraItemMinutes` (0–10, 1), `etaParallelOrders` (1–20, 2), `etaQueueMinutes` (0–20, 3), `etaBufferMinutes` (0–30, 3) and `etaMaxMinutes` (10–240, 90), and `prepGroupMinutes` (0–30, 5; 0 = off, P7-B.8) and the four of P5.5 and P5.9: `acceptanceMode` (`AUTO`, `LIMITED_ITEMS` or `ALL`, default `LIMITED_ITEMS`), `acceptanceTimeoutSeconds` (60–900, 300) `slaBufferMinutes` (0–60, 10) and `pickupWindowMinutes` (10–240, 30: how long a `READY` order waits at the counter before it expires, P5.9) ([CONFIGURATION.md](CONFIGURATION.md#store-settings)). Read through the 10 s cache (`store_settings:<id>`). `settings.edit` is held by
+stored only, enforced from P2 PR 06), `staffCanEditStock` (boolean, default true: whether staff may change stock) and the six wait settings of P6 PR 1: `etaBaseMinutes` (1–120, 15), `etaExtraItemMinutes` (0–10, 1), `etaParallelOrders` (1–20, 2), `etaQueueMinutes` (0–20, 3), `etaBufferMinutes` (0–30, 3) and `etaMaxMinutes` (10–240, 90), and `prepGroupMinutes` (0–30, 5; 0 = off, P7-B.8), `bannerAutoOff` (the automatic banner slides switched off, any of `CLOSING_SOON`, `OPEN_LATE`, `PREORDER`, `NEW`, `TRENDING`; default `[]`, P7-B.4) and the four of P5.5 and P5.9: `acceptanceMode` (`AUTO`, `LIMITED_ITEMS` or `ALL`, default `LIMITED_ITEMS`), `acceptanceTimeoutSeconds` (60–900, 300), `slaBufferMinutes` (0–60, 10) and `pickupWindowMinutes` (10–240, 30: how long a `READY` order waits at the counter before it expires, P5.9) ([CONFIGURATION.md](CONFIGURATION.md#store-settings)). Read through the 10 s cache (`store_settings:<id>`). `settings.edit` is held by
 MANAGER and OWNER (staff: 403; a store the caller may not know: 404). The public store (`GET /stores`) never shows them;
 only `MenuResponse.rules` carries two.
 
@@ -770,8 +841,8 @@ only `MenuResponse.rules` carries two.
 Code: `requireAuth` → `requireStore('settings.edit')` → `writeLimiter` → `validate(updateStoreSettingsSchema)` →
 `store.controller.updateStoreSettings` → `storeSettings.service.updateStoreSettings`.
 
-Body: any of the fields above (at least one); a value outside its bounds, not a whole number or not a number (not a boolean for `staffCanEditStock`) is 400
-`VALIDATION_ERROR`. A `etaMaxMinutes` below `etaBaseMinutes` (the one sent against the other's stored value) is 400 `VALIDATION_ERROR` with `details: { field: "etaBaseMinutes" | "etaMaxMinutes" }` (`etaBaseMinutes` when only the base was sent, else `etaMaxMinutes`). Answers `{ settings: StoreSettingsDto }`. The write goes through the Data API with the `x-actor` and
+Body: any of the fields above (at least one); a value outside its bounds, not a whole number or not a number (not a boolean for `staffCanEditStock`, an unknown slide in `bannerAutoOff`) is 400
+`VALIDATION_ERROR`; a repeated slide in `bannerAutoOff` is accepted and saved once. A `etaMaxMinutes` below `etaBaseMinutes` (the one sent against the other's stored value) is 400 `VALIDATION_ERROR` with `details: { field: "etaBaseMinutes" | "etaMaxMinutes" }` (`etaBaseMinutes` when only the base was sent, else `etaMaxMinutes`). Answers `{ settings: StoreSettingsDto }`. The write goes through the Data API with the `x-actor` and
 `x-request-id` headers, so `stores_settings_audit` records one `store_settings.changed` row with the actor and their store
 role, and drops `store_settings:<id>`, `store:<id>`, `store` and the store's menus, so the next menu shows the new rules.
 
@@ -825,18 +896,19 @@ is `QR` or `CODE`; the `pickup_qr` flag ([CONFIGURATION.md](CONFIGURATION.md)) o
 Collecting settles the store's share in the same transaction ([PAYMENTS.md](PAYMENTS.md#settlement-and-the-pickup-window)); an `EXPIRED` order may be collected late and moves no money again.
 A repeat on a collected order is 200 with no second event. An order that is neither `READY` nor `EXPIRED` is 409 `INVALID_STATUS_TRANSITION`.
 
-| Status | Code                        | When                                                                              |
-| ------ | --------------------------- | --------------------------------------------------------------------------------- |
-| 200    |                             | `{ order: OrderDto }` as `COLLECTED`, or unchanged for a repeat                   |
-| 400    | `VALIDATION_ERROR`          | `method` not one of `QR`, `CODE`, `MANUAL`, or a `code` missing or not six digits |
-| 400    | `PICKUP_CODE_INVALID`       | the code is not this order's (counted against it)                                 |
-| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                             |
-| 403    | `FORBIDDEN`                 | a visible store where the caller lacks `orders.transition`                        |
-| 404    | `NOT_FOUND`                 | no such order, or an order of another store                                       |
-| 409    | `INVALID_STATUS_TRANSITION` | the order cannot be collected from its status                                     |
-| 409    | `PICKUP_CODES_OFF`          | `QR` or `CODE` with no `PICKUP_CODE_SECRET` here; `MANUAL` still works            |
-| 423    | `PICKUP_LOCKED`             | five wrong codes for this order; only `MANUAL` collects it now                    |
-| 429    | `RATE_LIMITED`              | the pickup check limit, shared with `verify-pickup`                               |
+| Status | Code                         | When                                                                                                                                                                                                                                                                                                  |
+| ------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    |                              | `{ order: OrderDto }` as `COLLECTED`, or unchanged for a repeat                                                                                                                                                                                                                                       |
+| 400    | `VALIDATION_ERROR`           | `method` not one of `QR`, `CODE`, `MANUAL`, or a `code` missing or not six digits                                                                                                                                                                                                                     |
+| 400    | `PICKUP_CODE_INVALID`        | the code is not this order's (counted against it)                                                                                                                                                                                                                                                     |
+| 401    | `UNAUTHORIZED`               | see [Authentication](#authentication)                                                                                                                                                                                                                                                                 |
+| 403    | `FORBIDDEN`                  | a visible store where the caller lacks `orders.transition`                                                                                                                                                                                                                                            |
+| 404    | `NOT_FOUND`                  | no such order, or an order of another store                                                                                                                                                                                                                                                           |
+| 409    | `INVALID_STATUS_TRANSITION`  | the order cannot be collected from its status                                                                                                                                                                                                                                                         |
+| 409    | `ANNOUNCEMENT_LIMIT_REACHED` | `POST` and `PATCH /stores/:storeId/announcements…` and `/admin/announcements…`: more posted slides live or scheduled than `max_active_announcements` (from `announcements_enforce_limit`). "At most {max} posted slides can be up or scheduled at once. End or delete one first.", `details: { max }` |
+| 409    | `PICKUP_CODES_OFF`           | `QR` or `CODE` with no `PICKUP_CODE_SECRET` here; `MANUAL` still works                                                                                                                                                                                                                                |
+| 423    | `PICKUP_LOCKED`              | five wrong codes for this order; only `MANUAL` collects it now                                                                                                                                                                                                                                        |
+| 429    | `RATE_LIMITED`               | the pickup check limit, shared with `verify-pickup`                                                                                                                                                                                                                                                   |
 
 ### GET /stores/:storeId/orders/:orderId
 
@@ -885,8 +957,8 @@ moves ([PAYMENTS.md](PAYMENTS.md#settlement-and-the-pickup-window)). Expiry itse
 sweep does it ([JOBS.md](JOBS.md#order-deadlines)). Moving an order to `READY` records `readyAt` and `pickupDeadline`.
 
 The service passes every status that may move to the requested one as `p_from_statuses`. The database locks the
-order row, so two staff devices pressing at once are served one after the other. Cancelling puts the order's
-tracked stock back in the same transaction (see [SCHEMA.md](SCHEMA.md#update_order_status)).
+order row, so two staff devices pressing at once are served one after the other. Cancelling before `PREPARING` puts the order's
+tracked stock back in the same transaction; a cancelled `PREPARING` order keeps its reservation (see [SCHEMA.md](SCHEMA.md#cancel_order)).
 
 A repeat is not an error. When the order already has the status a command moves it to, the answer is 200 with the order unchanged: nothing is written, no stock moves and no event is
 emitted. This makes a retry after a lost answer, and two devices pressing the same button, safe. Only a real invalid
@@ -1399,6 +1471,11 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | `complaintWindowHours`                                | number | whole number, 1–168 ("Complaint window must be …")                                                                       |
 | `complaintReviewLimit`                                | number | whole number, 0–20 ("Complaint review limit must be …")                                                                  |
 | `orderWindowHorizonWeeks`                             | number | whole number, 1–12 ("Pre-order weeks ahead must be …")                                                                   |
+| `maxActiveAnnouncements`                              | number | whole number, 1–10 ("Posted slides per store must be …")                                                                 |
+| `maxBannerSlides`                                     | number | whole number, 1–8 ("Slides on a banner must be …")                                                                       |
+| `newItemDays`                                         | number | whole number, 1–30 ("New item days must be …")                                                                           |
+| `trendingWindowMinutes`                               | number | whole number, 30–720 ("Trending window must be …")                                                                       |
+| `trendingMinOrders`                                   | number | whole number, 2–100 ("Trending orders must be …")                                                                        |
 | `minClientVersion`                                    | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                                       |
 
 - An out-of-range or non-integer value is 400 `VALIDATION_ERROR` ("Customer order history limit must be at least
@@ -1726,7 +1803,7 @@ fields of `StoreDto` a store picker needs (client: `StoreSummary`).
 | `prepTimeMinMinutes`  | number (the same as `etaMinutes.low`, kept for older clients)                                                                                                                                |
 | `prepTimeMaxMinutes`  | number (the same as `etaMinutes.high`, kept for older clients)                                                                                                                               |
 | `etaMinutes`          | `{ low: number, high: number }`: the wait now for one typical item, queue included (P6 PR 1, [CONFIGURATION.md](CONFIGURATION.md#store-settings)); `high` is what an order would be promised |
-| `pickupWindowMinutes` | number                                                                                                                                                                                       | minutes a `READY` order waits at the counter before it expires (P5.9); the checkout's "collect within" |
+| `pickupWindowMinutes` | number: minutes a `READY` order waits at the counter before it expires (P5.9); the checkout's "collect within"                                                                               |
 | `cancellationPolicy`  | `CancellationPolicyDto`                                                                                                                                                                      |
 
 `CancellationPolicyDto` (P5 PR 04): `{ version, template, summary, rules }`. `version` 0 is the default (`STANDARD`)
@@ -1964,6 +2041,16 @@ shape carries a `kind`, and the client narrows on it.
 | `UploadInvalidDetails` | `UPLOAD_INVALID`                                                          | `{ kind: 'uploadInvalid', reason }`: which rule a photo upload broke, `type`, `sizeMismatch`, `content`, `notUploaded` or `state`                                                                |
 | `RateLimitDetails`     | `RATE_LIMITED`                                                            | `{ kind: 'rateLimit', retryAfterSeconds }`: the same number as the `Retry-After` header, the seconds until that key's window resets                                                              |
 
+### BannerSlideDto and AnnouncementDto
+
+`BannerSlideDto` is one slide of a banner ([Store banner](#store-banner)): `{ id, kind, title, body, imageUrl, menuItemId,
+orderWindowRunId }`. `kind` is `CLOSING_SOON`, `PREORDER`, `OPEN_LATE`, `SPECIAL`, `HOLIDAY`, `ANNOUNCEMENT`,
+`PROMOTION`, `TRENDING` or `NEW`; `body`, `imageUrl` (a `/media/…` path), `menuItemId` (the item "Order now" opens)
+and `orderWindowRunId` (a `PREORDER` slide's run) may be null. A posted slide's `id` is its announcement id.
+
+`AnnouncementDto` is a posted slide as Manage edits it: `{ id, kind, title, body, imageUrl, menuItemId, position,
+startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
+
 ### Error codes
 
 | Status | Code                        | Raised by                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -1995,6 +2082,7 @@ shape carries a `kind`, and the client narrows on it.
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
+| 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |
 | 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel, or it was placed before orders kept their terms. "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                                          |
 | 409    | `COMPLAINT_WINDOW_CLOSED`   | `POST /orders/:id/complaints`: the order is not collected, or the window is over. "This order can no longer be reported to the café here. Please write to the grievance officer."                                                                                                                                                                                                                                                  |
 | 409    | `COMPLAINT_EXISTS`          | `POST /orders/:id/complaints`, `POST /me/complaints`: "You have already reported a problem with this order.", or "You already have 5 complaints waiting for an answer. …"                                                                                                                                                                                                                                                          |
@@ -2005,6 +2093,7 @@ shape carries a `kind`, and the client narrows on it.
 | 400    | `PICKUP_CODE_INVALID`       | `POST /stores/:storeId/orders/verify-pickup` and `…/collect`: the code matches no order that can be collected here (one answer for a wrong code, another store's order, a collected order). "That code does not match an order ready here."                                                                                                                                                                                        |
 | 423    | `PICKUP_LOCKED`             | `POST …/collect`: five wrong codes for the order; only `MANUAL` collects it. Logged at `warn`. "Too many wrong codes for this order. Check the name and token to hand it over."                                                                                                                                                                                                                                                    |
 | 409    | `PICKUP_CODES_OFF`          | `verify-pickup`, and `collect` with `QR` or `CODE`: no `PICKUP_CODE_SECRET` in this environment. "Pickup codes are not set up here. Check the name and token to hand it over."                                                                                                                                                                                                                                                     |
+| 409    | `ACCOUNT_IN_USE`            | `DELETE /me`: something still needs the account (a live order, money still moving, an open complaint, a brand it owns, the `ADMIN` role); the message says which                                                                                                                                                                                                                                                                   |
 | 500    | `INTERNAL`                  | anything else ("Something went wrong. Please try again."), logged with its stack                                                                                                                                                                                                                                                                                                                                                   |
 | 503    | `UPSTREAM_UNAVAILABLE`      | any route when the database or Supabase Auth cannot be reached (an `IntegrationError`): "The service is temporarily unavailable. Please try again in a moment.", with `Retry-After: 5`; logged once at `error` with the cause chain                                                                                                                                                                                                |
 
@@ -2134,21 +2223,22 @@ The three `GET /api/stores` routes and the `site_settings` row (read by every `G
 `GET /api/admin/settings`, by `GET /api/config` and by the client version gate) are additionally held in an in-process cache, so concurrent requests during a cold cache
 share one database round-trip instead of repeating it:
 
-| Export                        | What                                                                                                                                                                                                                                                                                                                  |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cached<T>(key, ttlMs, load)` | returns the cached value while younger than `ttlMs`; otherwise calls `load()` once and shares the pending promise between every concurrent miss, however long it takes — the `ttlMs` clock only starts once the load settles, so a slow load is never re-triggered mid-flight. A failed load is dropped, never cached |
-| `invalidate(key?)`            | drops one key, or every key with no argument                                                                                                                                                                                                                                                                          |
-| `PUBLIC_READ_TTL_MS`          | the TTL used by the reads below: env `PUBLIC_READ_TTL_MS`, default 10000 ms (0 turns the cache off)                                                                                                                                                                                                                   |
+| Export                        | What                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cached<T>(key, ttlMs, load)` | `ttlMs` is a number or a function of the loaded value (the menu's, shorter while the trending slide is on); returns the cached value while younger than `ttlMs`; otherwise calls `load()` once and shares the pending promise between every concurrent miss, however long it takes — the `ttlMs` clock only starts once the load settles, so a slow load is never re-triggered mid-flight. A failed load is dropped, never cached |
+| `invalidate(key?)`            | drops one key, or every key with no argument                                                                                                                                                                                                                                                                                                                                                                                      |
+| `PUBLIC_READ_TTL_MS`          | the TTL used by the reads below: env `PUBLIC_READ_TTL_MS`, default 10000 ms (0 turns the cache off)                                                                                                                                                                                                                                                                                                                               |
 
-| Cached endpoint                                                           | Key                    | Loader                                                                                                                                                                         | Invalidated by                                                                                                           |
-| ------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/stores`                                                         | `'stores:list'`        | `store.service.listStores` (every `ACTIVE` store; `area` filters in memory afterwards)                                                                                         | pause, resume, hours, profile, publish and unpublish (`invalidate('stores:list')`)                                       |
-| `GET /api/stores/:storeRef`, `/menu` (the store)                          | `'store:<id>'`         | `store.service.getActiveStore`; the ref → id step is `'store_ref:<slug>'` (`resolveStoreRef`)                                                                                  | settings, pause, resume, hours, profile, publish and unpublish (`invalidate('store:<id>')`)                              |
-| `GET /api/stores/:storeRef/hours`, and the open state of every store read | `'store_hours:<id>'`   | `schedule.service.getSchedule` (the week and the exceptions; the list reads them in two paged queries; the menu's open fields are computed per read, outside `menu:<storeId>`) | the hours and exception writes (`storeHours.service`), with `store:<id>`, `stores:list` and the menu                     |
-| `GET /api/stores/:storeRef/menu`                                          | `'menu:<id>'`          | `menu.service.getStoreMenu` → `loadMenu`                                                                                                                                       | `menu.service.invalidateMenus(storeId)` from `order.service.createOrder` (in a `finally`), a cancel and the hours editor |
-| `GET /api/stores/:storeRef/display`                                       | `'store_display:<id>'` | `pickup.service.storeDisplayTokens`                                                                                                                                            | `pickup.service.invalidateStoreDisplay` from `order.service.updateOrderStatus` on any change (ready, collect, cancel)    |
-| `GET /api/orders`, `GET /api/admin/settings`, `GET /api/config`           | `'site_settings'`      | `settings.service.getSettings`                                                                                                                                                 | `settings.service.updateSettings` (`PATCH /api/admin/settings`), at once                                                 |
-| `GET /api/config` (`features`), every `flags.service.isEnabled` call      | `'feature_flags'`      | `flags.service.getFlags` (every flag, rules parsed; evaluated per caller, never cached per caller)                                                                             | `flags.service.setFlag` (`PATCH /api/admin/flags/:key`), at once                                                         |
+| Cached endpoint                                                           | Key                    | Loader                                                                                                                                                                         | Invalidated by                                                                                                                                                            |
+| ------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/stores`                                                         | `'stores:list'`        | `store.service.listStores` (every `ACTIVE` store; `area` filters in memory afterwards)                                                                                         | pause, resume, hours, profile, publish and unpublish (`invalidate('stores:list')`)                                                                                        |
+| `GET /api/stores/:storeRef`, `/menu` (the store)                          | `'store:<id>'`         | `store.service.getActiveStore`; the ref → id step is `'store_ref:<slug>'` (`resolveStoreRef`)                                                                                  | settings, pause, resume, hours, profile, publish and unpublish (`invalidate('store:<id>')`)                                                                               |
+| `GET /api/stores/:storeRef/hours`, and the open state of every store read | `'store_hours:<id>'`   | `schedule.service.getSchedule` (the week and the exceptions; the list reads them in two paged queries; the menu's open fields are computed per read, outside `menu:<storeId>`) | the hours and exception writes (`storeHours.service`), with `store:<id>`, `stores:list` and the menu                                                                      |
+| `GET /api/stores/:storeRef/menu`                                          | `'menu:<id>'`          | `menu.service.getStoreMenu` → `loadMenu` (the menu and its banner's source; TTL at most 60 s while the trending slide is on)                                                   | `menu.service.invalidateMenus(storeId)` from `order.service.createOrder` (in a `finally`), a cancel, the hours editor, every banner slide write and every pre-order write |
+| `GET /api/stores` (`banner`)                                              | `'banner:platform'`    | `banner.service.platformBanner` (the platform's posted notices; dropped by every admin notice write)                                                                           |
+| `GET /api/stores/:storeRef/display`                                       | `'store_display:<id>'` | `pickup.service.storeDisplayTokens`                                                                                                                                            | `pickup.service.invalidateStoreDisplay` from `order.service.updateOrderStatus` on any change (ready, collect, cancel)                                                     |
+| `GET /api/orders`, `GET /api/admin/settings`, `GET /api/config`           | `'site_settings'`      | `settings.service.getSettings`                                                                                                                                                 | `settings.service.updateSettings` (`PATCH /api/admin/settings`), at once                                                                                                  |
+| `GET /api/config` (`features`), every `flags.service.isEnabled` call      | `'feature_flags'`      | `flags.service.getFlags` (every flag, rules parsed; evaluated per caller, never cached per caller)                                                                             | `flags.service.setFlag` (`PATCH /api/admin/flags/:key`), at once                                                                                                          |
 
 `createCheckout`'s own open check reads the store uncached through `getStore()` (and the schedule uncached through `loadSchedule`) — a write
 path never trusts a stale read of the data it is about to act on. Nothing user-specific (orders, profiles) is ever

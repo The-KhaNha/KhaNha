@@ -25,6 +25,7 @@ function profile(overrides: Partial<ProfileWithStanding> = {}): ProfileWithStand
     phone: '9876543210',
     role: 'CUSTOMER',
     created_at: '2026-09-25 10:00:00.123+00',
+    deleted_at: null,
     ...overrides,
   };
 }
@@ -73,6 +74,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     eta_buffer_minutes: 3,
     eta_max_minutes: 90,
     prep_group_minutes: 5,
+    banner_auto_off: [],
     ...overrides,
   };
 }
@@ -81,6 +83,7 @@ function menuItem(overrides: Partial<Tables<'menu_items'>> = {}): Tables<'menu_i
   return {
     id: 'item-1',
     store_id: 'store-1',
+    created_at: null,
     category: 'Coffee',
     name: 'Cold Coffee',
     description: 'Creamy chilled coffee',

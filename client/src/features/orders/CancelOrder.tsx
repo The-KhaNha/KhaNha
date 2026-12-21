@@ -29,7 +29,8 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
     setBusy(true);
     setError(null);
     try {
-      const cancelled = await cancelOrder(order.id);
+      // The refund they were shown: the server refuses (and the reload shows the new one) if it would now give less.
+      const cancelled = await cancelOrder(order.id, order.cancel?.refundPercent);
       onCancelled(cancelled);
     } catch (err) {
       // A cancel whose answer was lost may have landed; asking again is safe (a repeat is a 200).

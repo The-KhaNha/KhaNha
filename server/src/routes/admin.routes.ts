@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as announcements from '../controllers/announcement.controller';
 import * as complaint from '../controllers/complaint.controller';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { writeLimiter } from '../middleware/rateLimit';
@@ -14,6 +15,10 @@ import {
   updateFlagSchema,
   updateSettingsSchema,
 } from '../schemas/admin.schema';
+import {
+  createPlatformAnnouncementSchema,
+  updatePlatformAnnouncementSchema,
+} from '../schemas/announcement.schema';
 import { listComplaintsQuerySchema, resolveComplaintSchema } from '../schemas/complaint.schema';
 import {
   listReconExceptionsQuerySchema,
@@ -56,6 +61,25 @@ adminRouter.post(
 );
 adminRouter.get('/refunds', validate(listRefundsQuerySchema, 'query'), admin.listRefunds);
 adminRouter.post('/refunds/:refundId/retry', writeLimiter, admin.retryRefund);
+// The platform's notices on the store list (P7-B.4): announcements with no store.
+adminRouter.get('/announcements', announcements.listAnnouncements);
+adminRouter.post(
+  '/announcements',
+  writeLimiter,
+  validate(createPlatformAnnouncementSchema),
+  announcements.createAnnouncement,
+);
+adminRouter.patch(
+  '/announcements/:announcementId',
+  writeLimiter,
+  validate(updatePlatformAnnouncementSchema),
+  announcements.updateAnnouncement,
+);
+adminRouter.delete(
+  '/announcements/:announcementId',
+  writeLimiter,
+  announcements.deleteAnnouncement,
+);
 // Restaurant onboarding (P7.4a): brands and their owner invites; accepting one is /api/me (PR 02).
 adminRouter.get('/brands', admin.listBrands);
 adminRouter.post('/brands', writeLimiter, validate(createBrandSchema), admin.createBrand);

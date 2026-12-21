@@ -75,12 +75,20 @@ describe('OrderHero pickup window (P5.9)', () => {
     expect(screen.queryByText(/Collect by/)).not.toBeInTheDocument();
   });
 
-  it('an expired order says the café has been paid', () => {
-    hero({ status: 'EXPIRED' });
+  it('an expired order paid online says the café has been paid', () => {
+    hero({ status: 'EXPIRED', payment: { state: 'PAID', provider: 'fake' } });
     expect(
       screen.getByText(
         "Not collected. The café has been paid; if you're on your way, talk to them.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it('an expired counter order (no payment) says nothing of one', () => {
+    hero({ status: 'EXPIRED', payment: null });
+    expect(
+      screen.getByText("Not collected. If you're on your way, talk to the café."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/has been paid/)).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 import type { RequestHandler, Response } from 'express';
 import { currentStore, currentUser, requestContext } from '../middleware/auth';
 import type {
+  CancelOwnOrderInput,
   CancelStoreOrderInput,
   ListOrdersQuery,
   PickupInput,
@@ -40,12 +41,16 @@ export const getOrder: RequestHandler<OrderParams> = async (req, res) => {
   res.json({ order: toOrderDetailDto(order, timeline, forOwner, showCode, cancel) });
 };
 
-/** POST /api/orders/:id/cancel: the customer cancels their own order, under the terms it was placed with. */
-export const cancelOrder: RequestHandler<OrderParams> = async (req, res) => {
+/**
+ * POST /api/orders/:id/cancel: the customer cancels their own order, under the terms it was placed with, refused when
+ * it would now refund less than they were shown.
+ */
+export const cancelOrder: BodyHandler<CancelOwnOrderInput, OrderParams> = async (req, res) => {
   const { order: updated, repeated } = await orderService.cancelOwnOrder(
     currentUser(req),
     req.params.id,
     requestContext(req),
+    req.body?.refundPercent,
   );
   const order = toOrderDto(updated);
   req.log.info(

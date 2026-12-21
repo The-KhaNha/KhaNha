@@ -3,7 +3,13 @@ import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { Textarea } from '../../components/Input';
 import { useT } from '../../lib/i18n';
 import type { Order, RejectReason } from '../../types/api';
-import { REJECT_NOTE_MAX, REJECT_REASONS, rejectBody, type RejectChoice } from './staffBoardRules';
+import {
+  REJECT_NOTE_MAX,
+  REJECT_REASONS,
+  hasRefundablePayment,
+  rejectBody,
+  type RejectChoice,
+} from './staffBoardRules';
 import { pickupHeadline } from './pickupRules';
 
 interface StaffRejectSheetProps {
@@ -39,14 +45,16 @@ export function StaffRejectSheet({
   const [note, setNote] = useState('');
   const [soldOut, setSoldOut] = useState(false);
   const body = rejectBody(reason, note);
+  const fill = { token: pickupHeadline(order), name: order.customerName };
 
   return (
     <ConfirmSheet
       title={title}
-      text={t('{token} for {name} will be refunded in full.', {
-        token: pickupHeadline(order),
-        name: order.customerName,
-      })}
+      text={
+        hasRefundablePayment(order)
+          ? t('{token} for {name} will be refunded in full.', fill)
+          : t('{token} for {name} was not paid online, so nothing will be refunded.', fill)
+      }
       confirmLabel={confirmLabel}
       busy={busy}
       confirmDisabled={body === null}

@@ -111,6 +111,13 @@ describe('OrderPage refresh that failed', () => {
     expect(screen.getByText(/reconnecting/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
+
+  it('says it is reconnecting on an expired one, which may still be collected late', () => {
+    state.error = { status: 503, message: 'x' };
+    state.order = order('EXPIRED');
+    render(page());
+    expect(screen.getByText(/reconnecting/)).toBeInTheDocument();
+  });
 });
 
 describe('OrderPage cancelled', () => {

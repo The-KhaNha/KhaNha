@@ -143,6 +143,14 @@ export type CancelChoice = Omit<RejectChoice, 'soldOut'>;
 /** The API's bound on the note a store may leave with a rejection. */
 export const REJECT_NOTE_MAX = 200;
 
+/**
+ * Whether cancelling or rejecting this order refunds money: a paid online payment, partly refunded or not (cancel_order
+ * refunds what is left of either; a counter order has none).
+ */
+export function hasRefundablePayment(order: Pick<Order, 'payment'>): boolean {
+  return order.payment?.state === 'PAID' || order.payment?.state === 'PARTIALLY_REFUNDED';
+}
+
 /** The body of a rejection, or null while it is not sendable: no reason chosen yet, or a note over the bound. */
 export function rejectBody(
   reason: RejectReason | null,

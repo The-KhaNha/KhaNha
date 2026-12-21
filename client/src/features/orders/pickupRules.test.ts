@@ -155,10 +155,20 @@ describe('late and not collected (P5.9)', () => {
     );
   });
 
-  it('tells an expired order it was not collected and the café was paid', () => {
-    expect(customerCopyFor({ status: 'EXPIRED', refunds: [] })).toBe(
-      "Not collected. The café has been paid; if you're on your way, talk to them.",
-    );
+  it.each(['PAID', 'PARTIALLY_REFUNDED'] as const)(
+    'tells an expired order paid online (%s) that the café was paid',
+    (state) => {
+      expect(
+        customerCopyFor({ status: 'EXPIRED', refunds: [], payment: { state, provider: 'fake' } }),
+      ).toBe("Not collected. The café has been paid; if you're on your way, talk to them.");
+    },
+  );
+
+  it('never tells an expired counter order (no paid payment) that the café was paid', () => {
+    for (const payment of [null, { state: 'FAILED' as const, provider: 'fake' }])
+      expect(customerCopyFor({ status: 'EXPIRED', refunds: [], payment })).toBe(
+        "Not collected. If you're on your way, talk to the café.",
+      );
   });
 
   it('words the checkout promise', () => {

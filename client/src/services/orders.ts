@@ -21,10 +21,14 @@ export async function fetchOrder(id: string): Promise<OrderDetail> {
   return order;
 }
 
-/** The customer cancels their own order; a repeat is a 200, too late (or started) a 409 `NOT_CANCELLABLE`. */
-export async function cancelOrder(id: string): Promise<Order> {
+/**
+ * The customer cancels their own order, confirming the refund percentage they were shown; a repeat is a 200, too late
+ * (or started) a 409 `NOT_CANCELLABLE`, a refund now smaller than shown a 409 `CANCEL_TERMS_CHANGED`.
+ */
+export async function cancelOrder(id: string, refundPercent?: number): Promise<Order> {
   const { order } = await request<{ order: Order }>(`/orders/${encodeURIComponent(id)}/cancel`, {
     method: 'POST',
+    ...(refundPercent !== undefined && { body: { refundPercent } }),
   });
   return order;
 }

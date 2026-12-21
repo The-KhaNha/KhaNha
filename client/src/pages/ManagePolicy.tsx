@@ -11,6 +11,7 @@ import {
   draftIsValid,
   draftProblems,
   draftRules,
+  isRepresentable,
   policyBody,
   summarise,
   templateRules,
@@ -62,12 +63,26 @@ export function ManagePolicyTab({ store }: { store: { id: string; slug: string }
       />
     );
   return (
-    <PolicyForm
-      storeId={store.id}
-      slug={store.slug}
-      policy={pub.cancellationPolicy}
-      onSaved={(next) => mutate((s) => (s ? { ...s, cancellationPolicy: next } : s))}
-    />
+    <>
+      {/* A cached copy stands in while the refresh fails: say so, the form may be out of date. */}
+      {error && (
+        <div
+          role="alert"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-control bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700"
+        >
+          <span>{t("Couldn't refresh the policy. This may be out of date.")}</span>
+          <Button type="button" variant="secondary" onClick={retry}>
+            {t('Retry')}
+          </Button>
+        </div>
+      )}
+      <PolicyForm
+        storeId={store.id}
+        slug={store.slug}
+        policy={pub.cancellationPolicy}
+        onSaved={(next) => mutate((s) => (s ? { ...s, cancellationPolicy: next } : s))}
+      />
+    </>
   );
 }
 
@@ -87,8 +102,13 @@ function PolicyForm({
   // Absent means no fee is possible: every cancel refunds in full and the percentage is not asked.
   const maxFee = limits.maxCancellationFeePercent;
   const standardCancelMinutes = legal.standardCancelMinutes;
-  const [template, setTemplate] = useState<PolicyTemplate>(policy.template);
-  const [draft, setDraft] = useState<PolicyDraft>(() => toPolicyDraft(policy.rules));
+  // Only what the person changed is held here; everything else follows the latest loaded policy, so a refresh (the
+  // persisted copy first, the fresh one after) reaches an untouched form and "dirty" compares to the newest baseline.
+  const [edits, setEdits] = useState<{ template?: PolicyTemplate; draft?: PolicyDraft }>({});
+  const template = edits.template ?? policy.template;
+  const draft = edits.draft ?? toPolicyDraft(policy.rules);
+  // A custom policy the form cannot show stays read-only until the person chooses to replace it.
+  const [replacing, setReplacing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -97,7 +117,8 @@ function PolicyForm({
   const problems = draftProblems(draft, maxFee, t);
   const valid = !custom || draftIsValid(draft, maxFee, t);
   const loadedDraft = JSON.stringify(toPolicyDraft(policy.rules));
-  const dirty = template !== policy.template || (custom && JSON.stringify(draft) !== loadedDraft);
+  const dirty =
+    replacing || template !== policy.template || (custom && JSON.stringify(draft) !== loadedDraft);
   useLeaveWarning(dirty);
 
   function edit(change: () => void) {
@@ -106,7 +127,13 @@ function PolicyForm({
     change();
   }
   const setStage = (stage: EditableStage, patch: Partial<PolicyDraft[EditableStage]>) =>
-    edit(() => setDraft((d) => ({ ...d, [stage]: { ...d[stage], ...patch } })));
+    edit(() =>
+      setEdits((e) => {
+        const d = e.draft ?? toPolicyDraft(policy.rules);
+        // An edit to a custom field is a choice of CUSTOM: a refreshed policy of another template must not hide it.
+        return { template: 'CUSTOM', draft: { ...d, [stage]: { ...d[stage], ...patch } } };
+      }),
+    );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -119,8 +146,8 @@ function PolicyForm({
       dropPersisted(`store:${slug}`);
       dropPersisted(`store:${storeId}`);
       onSaved(next);
-      setDraft(toPolicyDraft(next.rules));
-      setTemplate(next.template);
+      setEdits({});
+      setReplacing(false);
       setSaved(true);
     } catch (err) {
       setSaveError(errorText(err, tr('Something went wrong.')));
@@ -137,7 +164,7 @@ function PolicyForm({
         className="mt-0.5 h-5 w-5 accent-brand-500"
         checked={template === key}
         disabled={saving}
-        onChange={() => edit(() => setTemplate(key))}
+        onChange={() => edit(() => setEdits((e) => ({ ...e, template: key })))}
       />
       <span>
         <span className="font-bold">{label}</span>
@@ -145,6 +172,22 @@ function PolicyForm({
       </span>
     </label>
   );
+
+  if (policy.template === 'CUSTOM' && !isRepresentable(policy.rules) && !replacing)
+    return (
+      <Card as="section" padding="lg" className="mt-4 space-y-4">
+        <p className="text-caption text-muted">
+          {t("This policy has rules the editor can't show.")}
+        </p>
+        <p role="status" className="rounded-control bg-brand-50 px-3 py-2 text-sm font-semibold">
+          <span className="block text-caption font-bold text-muted">{t('Customers read')}</span>
+          {policy.summary}
+        </p>
+        <Button type="button" variant="secondary" onClick={() => setReplacing(true)}>
+          {t('Replace with a simpler policy')}
+        </Button>
+      </Card>
+    );
 
   return (
     <Card as="section" padding="lg" className="mt-4">

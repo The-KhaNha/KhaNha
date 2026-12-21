@@ -150,8 +150,10 @@ export async function mockApi(page: Page): Promise<void> {
           etaMaxMinutes: 90,
           prepGroupMinutes: 5,
           staffCanEditStock: true,
+          bannerAutoOff: [],
         },
       },
+      '/api/stores/s1/announcements': { announcements: [] },
       // The menu editor's list (every item, with its own switch).
       '/api/stores/s1/menu-items': {
         items: items.map((i) => ({ ...i, isEnabled: true, archivedAt: null })),

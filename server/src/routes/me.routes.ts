@@ -18,6 +18,8 @@ import { acceptInviteSchema } from '../schemas/team.schema';
 export const meRouter = Router();
 
 meRouter.patch('/', requireAuth, writeLimiter, validate(updateMeSchema), auth.updateMe);
+// Self-service deletion (ROADMAP P9.4): no body; delete_own_account decides whether the account may go.
+meRouter.delete('/', requireAuth, writeLimiter, auth.deleteMe);
 
 // The token travels in the body: the access log keeps the path, and field redaction (REDACT_PATHS) covers the body.
 meRouter.post(

@@ -485,14 +485,16 @@ test('a manager picks a cancellation policy at 360px, and the saved one is what 
   });
   const put: unknown[] = [];
   await page.route('**/api/stores/s1/cancellation-policy', (route) => {
-    put.push(route.request().postDataJSON());
+    const body = route.request().postDataJSON() as { rules: unknown[] };
+    put.push(body);
+    // As the API answers: the policy it saved, with the rules it was sent (an empty list is no policy the editor shows).
     return route.fulfill({
       json: {
         cancellationPolicy: {
           version: 2,
           template: 'CUSTOM',
           summary: 'Before preparing starts: a full refund. No cancellation once preparing starts.',
-          rules: [],
+          rules: body.rules,
         },
       },
     });
@@ -517,4 +519,62 @@ test('a manager picks a cancellation policy at 360px, and the saved one is what 
       { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
     ],
   });
+});
+
+test("a manager posts today's special at 360px and a customer sees it on the banner", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', {
+    memberships: [
+      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
+    ],
+  });
+  const posted: Record<string, unknown>[] = [];
+  const saved: Record<string, unknown>[] = [];
+  await page.route('**/api/stores/s1/announcements', (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      posted.push(body);
+      saved.push({ id: 'a1', imageUrl: null, position: 0, createdAt: body.startsAt, ...body });
+      return route.fulfill({ status: 201, json: { announcement: saved[0] } });
+    }
+    return route.fulfill({ json: { announcements: saved } });
+  });
+  await page.route('**/api/stores/cafe/menu', (route) =>
+    route.fulfill({
+      json: {
+        ...menu,
+        banner: saved.map((s) => ({
+          id: s.id,
+          kind: s.kind,
+          title: s.title,
+          body: s.body,
+          imageUrl: null,
+          menuItemId: null,
+          orderWindowRunId: null,
+        })),
+      },
+    }),
+  );
+
+  await page.goto('/staff/cafe/manage/banner');
+  await expect(page.getByText('No posted slides')).toBeVisible();
+  await page.getByRole('button', { name: 'New slide' }).click();
+  await page.getByLabel('Title').fill('Paneer roll, today only');
+  await page.getByLabel('Text').fill('Fresh at noon');
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Post' }).click();
+  await expect(page.getByRole('button', { name: 'Open Paneer roll, today only' })).toBeVisible();
+  await expect(page.getByRole('region', { name: "What's on" })).toBeVisible();
+  await noHorizontalOverflow(page);
+  expect(posted[0]).toMatchObject({ kind: 'SPECIAL', title: 'Paneer roll, today only' });
+
+  await page.goto('/s/cafe/menu');
+  const banner = page.getByRole('region', { name: "What's on" });
+  await expect(banner.getByText('Paneer roll, today only')).toBeVisible();
+  await banner.getByRole('button', { name: 'Hide this' }).click();
+  await expect(banner).toHaveCount(0);
+  await noHorizontalOverflow(page);
 });

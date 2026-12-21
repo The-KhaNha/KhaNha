@@ -169,7 +169,8 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
     push: true,
     render: (order) => ({
       title: `${orderLabel(order)} is still waiting for you`,
-      body: `Collect it from ${order.storeName} in the next ${PICKUP_REMINDER_MINUTES} minutes.`,
+      // No fixed interval: a late queue read can deliver it after its moment, and the push must not promise time left.
+      body: `Collect it from ${order.storeName} soon: its pickup time is nearly over.`,
       path: orderPath(order),
     }),
   },
@@ -181,7 +182,8 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
     push: true,
     render: (order) => ({
       title: `${orderLabel(order)} wasn't collected`,
-      body: `Its pickup time at ${order.storeName} is over and the café has been paid. On your way? Talk to them at the counter.`,
+      // Says nothing of payment: an order paid at the counter expires too (the order page says when the café was paid).
+      body: `Its pickup time at ${order.storeName} is over. On your way? Talk to them at the counter.`,
       path: orderPath(order),
     }),
   },

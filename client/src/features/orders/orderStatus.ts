@@ -179,7 +179,8 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
   EXPIRED: {
     label: tr('Not collected'),
     customerTitle: 'Pickup time is over',
-    customerCopy: "Not collected. The café has been paid; if you're on your way, talk to them.",
+    // An order paid at the counter expires too; customerCopyFor adds the payment line only when one was paid.
+    customerCopy: "Not collected. If you're on your way, talk to the café.",
     icon: TimerOff,
     badgeClass: 'bg-surface-2 text-collected-700',
     fillClass: 'bg-collected-500',
@@ -236,6 +237,11 @@ export function statusMeta(status: string): StatusMeta {
 
 export function isTerminal(status: OrderStatus): boolean {
   return TERMINAL_STATUSES.includes(status);
+}
+
+/** Whether the customer's page keeps polling it: a live order, or an EXPIRED one the café may still hand over late. */
+export function isWatched(status: OrderStatus): boolean {
+  return !isTerminal(status) || status === 'EXPIRED';
 }
 
 export function isActive(status: OrderStatus): boolean {

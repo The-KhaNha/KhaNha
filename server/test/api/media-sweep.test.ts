@@ -201,6 +201,24 @@ describe('the nightly sweep', () => {
     for (const key of upload.keys) expect(await exists(key)).toBe(true);
   });
 
+  it("a banner slide's photo stays while the slide does, and goes once it is deleted", async () => {
+    const upload = await processedUpload();
+    const res = await api()
+      .post(`/api/stores/${storeId}/announcements`)
+      .set(auth())
+      .send({ kind: 'PROMOTION', title: 'Two for one', imageUploadId: upload.id });
+    expect(res.status).toBe(201);
+    expect(res.body.announcement.imageUrl).toBe(`/media/${upload.keys[1]}`);
+    await sweepMedia(at(25), { log });
+    expect(await rowExists(upload.id)).toBe(true);
+    const removed = await api()
+      .delete(`/api/stores/${storeId}/announcements/${res.body.announcement.id}`)
+      .set(auth());
+    expect(removed.status).toBe(204);
+    await sweepMedia(at(25), { log });
+    expect(await rowExists(upload.id)).toBe(false);
+  });
+
   it('a variant an old order still shows survives, after the item lost its photo', async () => {
     const upload = await processedUpload();
     const item = (await createItem({ imageUploadId: upload.id })).body.item;

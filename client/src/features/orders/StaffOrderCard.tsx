@@ -1,7 +1,7 @@
 import { orderLineOptions } from '../menu/modifierRules';
 import { memo, useState, type AnimationEvent } from 'react';
 import { CircleAlert, CookingPot, MessageSquareText, UserRound } from 'lucide-react';
-import type { CancelChoice, RejectChoice } from './staffBoardRules';
+import { hasRefundablePayment, type CancelChoice, type RejectChoice } from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -256,7 +256,9 @@ function OrderCard({
             <StaffRejectSheet
               order={order}
               title={t('Cancel this order?')}
-              confirmLabel={t('Cancel and refund')}
+              confirmLabel={
+                hasRefundablePayment(order) ? t('Cancel and refund') : t('Cancel order')
+              }
               soldOutOption={false}
               busy={pending}
               onCancel={() => setCancelling(false)}
