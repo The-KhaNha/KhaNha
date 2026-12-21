@@ -2301,16 +2301,30 @@ export type Database = {
       };
       bundled_photo_row_count: { Args: Record<PropertyKey, never>; Returns: number };
       business_date: { Args: { p_at: string; p_timezone: string }; Returns: string };
-      cancel_order: {
-        Args: {
-          p_actor?: Json;
-          p_from_statuses: Database['public']['Enums']['order_status'][];
-          p_order_id: string;
-          p_reason: Database['public']['Enums']['refund_reason'];
-          p_request_id?: string;
-        };
-        Returns: boolean;
-      };
+      cancel_order:
+        | {
+            Args: {
+              p_actor?: Json;
+              p_by: string;
+              p_expected_status: Database['public']['Enums']['order_status'];
+              p_note?: string;
+              p_order_id: string;
+              p_reason?: string;
+              p_refund_percent: number;
+              p_request_id?: string;
+            };
+            Returns: boolean;
+          }
+        | {
+            Args: {
+              p_actor?: Json;
+              p_from_statuses: Database['public']['Enums']['order_status'][];
+              p_order_id: string;
+              p_reason: Database['public']['Enums']['refund_reason'];
+              p_request_id?: string;
+            };
+            Returns: boolean;
+          };
       change_order_window_run: {
         Args: {
           p_actor?: Json;

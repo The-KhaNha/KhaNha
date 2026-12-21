@@ -285,4 +285,41 @@ describe('StaffOrderCard awaiting the café', () => {
     });
     expect(screen.getByRole('button', { name: 'Reject and refund' })).toBeDisabled();
   });
+
+  it('promises no refund when cancelling an order with no payment record', () => {
+    render(<StaffOrderCard order={order} pending={false} onChangeStatus={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }));
+    expect(screen.queryByText(/refunded in full/)).not.toBeInTheDocument();
+    expect(screen.getByText(/nothing will be refunded/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel and refund' })).not.toBeInTheDocument();
+  });
+
+  it('needs a reason before Cancel goes out, offers no sold-out option, and sends { reason, note }', () => {
+    const onChangeStatus = vi.fn();
+    render(
+      <StaffOrderCard
+        order={{ ...order, payment: { state: 'PAID', provider: 'cashfree' } }}
+        pending={false}
+        onChangeStatus={onChangeStatus}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }));
+    expect(screen.getByText(/will be refunded in full/)).toBeInTheDocument();
+    const confirm = screen.getByRole('button', { name: 'Cancel and refund' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Out of stock'));
+    expect(screen.queryByLabelText(/sold out/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Note for the café's records/), {
+      target: { value: ' sorry ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel and refund' }));
+    expect(onChangeStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'o1' }),
+      'CANCELLED',
+      {
+        reason: 'OUT_OF_STOCK',
+        note: 'sorry',
+      },
+    );
+  });
 });

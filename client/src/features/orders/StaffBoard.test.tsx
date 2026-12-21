@@ -70,9 +70,9 @@ describe('StaffBoard', () => {
     const { rerender } = render(board(orders));
     const last = () => screen.getByText('Customer 13').closest('article')!;
     fireEvent.click(within(last()).getByRole('button', { name: /Cancel order/ }));
-    expect(within(last()).getByRole('button', { name: /Yes, cancel order/ })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Cancel this order?' })).toBeInTheDocument();
     rerender(board(orders.slice(1)));
-    expect(within(last()).getByRole('button', { name: /Yes, cancel order/ })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Cancel this order?' })).toBeInTheDocument();
   });
 });
 

@@ -197,7 +197,7 @@ every cached read, since the cached store and menu payloads carry the cancellati
   "minClientVersion": "0.0.0",
   "features": {},
   "payment": null,
-  "limits": { "maxLinesPerOrder": 30 },
+  "limits": { "maxLinesPerOrder": 30, "maxCancellationFeePercent": 0 },
   "polling": { "orderMs": 4000, "ordersMs": 8000, "staffBoardMs": 4000 },
   "session": { "idleDays": 7 },
   "clientErrors": { "samplePercent": 100 },
@@ -488,9 +488,10 @@ is `you`, `store` or `system` and never names a store member; for a member of th
 [GET …/orders/:orderId](#get-storesstoreidordersorderid). Events are purged after 30 days, so an older order's timeline is
 empty and the client shows the moments the order itself stores.
 
-For the owner, `cancel` is `{ until }` while they may cancel the order themselves ([below](#post-ordersidcancel)), judged
-when the answer is made: `until` is when the free minutes end, or null when only the order moving on ends
-them. It is null when they may not, and always for a member of the store. The client shows its button from this field
+For the owner, `cancel` is `{ until, refundPercent, refundPaise }` while they may cancel the order themselves
+([below](#post-ordersidcancel)), judged when the answer is made: `until` is when the free minutes end, or null when only
+the order moving on ends them; `refundPercent` is the share of the total that comes back if they cancel now and
+`refundPaise` that amount (the total's share to the nearest paisa, the same rounding as `cancel_order`). It is null when they may not, and always for a member of the store. The client shows its button from this field
 alone, never from the phone's clock.
 
 - `id` that is not a UUID: 404 `NOT_FOUND` "Order not found."
@@ -565,10 +566,14 @@ is placed.
 Code: `requireAuth` → `writeLimiter` → `order.controller.cancelOrder` → `order.service.cancelOwnOrder` →
 `cancel_order` RPC. The customer cancels their own order (P7-B PR 05b), judged by the cancellation terms the
 order was placed with ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)), the free minutes counted from payment
-(`orders.paid_at`; `created_at` for an order from before P5). No body. Answers 200 `{ order: OrderDto }`, with
-`status: "CANCELLED"`; the items go back in stock, `order.cancelled` is emitted and a paid order's refund is asked for
-(everything not yet refunded, reason `CUSTOMER_CANCELLED`), all in the same transaction
-([PAYMENTS.md](PAYMENTS.md#refunds)).
+(`orders.paid_at`; `created_at` for an order from before P5). Body, optional: `{ refundPercent }`, a whole number 0–100,
+the `cancel.refundPercent` the customer was shown and confirmed (a client deployed before it sends no body). It works from `AWAITING_ACCEPTANCE` (always a full
+refund: the store has not said yes), `PLACED` and `PREPARING` (as the terms allow), and refunds the policy's share of the
+total ([PAYMENTS.md](PAYMENTS.md#cancelling)). Answers 200 `{ order: OrderDto }`, with `status: "CANCELLED"` and
+`statusReason: "CUSTOMER_CANCELLED"`; `order.cancelled` is emitted and the refund is asked for, all in the same
+transaction ([PAYMENTS.md](PAYMENTS.md#refunds)). The status the terms were judged on goes to `cancel_order` as the
+expected one, so an order the café moves while this request runs is 409 `NOT_CANCELLABLE`, not refunded by the wrong
+stage's terms. The items go back in stock only before `PREPARING`.
 
 - Only the owner: an `id` that is not a UUID, a missing order and someone else's order (its own store's staff included:
   they have the [board's cancel](#post-storesstoreidordersorderidstart-ready-cancel)) are all 404 `NOT_FOUND`.
@@ -577,6 +582,10 @@ order was placed with ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)), the fr
   moves the order while this request runs.
 - 409 `NOT_CANCELLABLE` too for an order placed before orders kept their terms. An order with an online payment is
   cancellable like any other and is refunded.
+- 409 `CANCEL_TERMS_CHANGED` when `refundPercent` was sent and the terms judged now refund less (the café started it, a
+  cheaper window began): nothing is cancelled or refunded, and the client reloads the order to show the new amount.
+  `cancel_order` commits exactly the percentage judged here (or 100), so the refund is never below what was confirmed.
+- 400 `VALIDATION_ERROR` for a `refundPercent` that is not a whole number 0–100, or any other field.
 - A repeat is 200 with the order as it is, moves no stock and emits no event.
 
 ### Complaints
@@ -858,13 +867,19 @@ payload it carries `hasPhone`; the number itself only comes from [reveal-phone](
 
 ### POST /stores/:storeId/orders/:orderId/start, /ready, /cancel
 
-Code: `requireAuth` → `requireStore('orders.transition')` → `writeLimiter` → `order.controller.startStoreOrder` /
+Code: `requireAuth` → `requireStore('orders.transition')` → `writeLimiter` → (`cancel`: `validate(cancelStoreOrderSchema)`) →
+`order.controller.startStoreOrder` /
 `readyStoreOrder` / `cancelStoreOrder` → `order.service.updateOrderStatus` → `update_order_status` RPC (`cancel_order`
 for `cancel`).
 
-The board's commands (P6.4), no body: `start` moves the order to `PREPARING`, `ready` to `READY`, `cancel` to `CANCELLED`
-(its items go back in stock, and a paid order is refunded in full: everything not yet refunded, reason
-`STORE_CANCELLED`, in the same transaction). With [collect](#post-storesstoreidordersorderidcollect) they are the only way an order moves
+The board's commands (P6.4): `start` moves the order to `PREPARING`, `ready` to `READY`, `cancel` to `CANCELLED`. `start`
+and `ready` take no body. `cancel` takes an optional body `{ reason?, note? }`, strict (an unknown key is 400):
+`reason` is `OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING` or `OTHER`; `note` is trimmed text of at most 200 characters. No body
+(the client deployed before P5.8) means reason `OTHER`. A cancel always refunds a paid order in full (reason
+`STORE_CANCELLED`, in the same transaction) and works from `PLACED` or `PREPARING`; the items go back in stock only
+before `PREPARING`, because a started order's food is used ([PAYMENTS.md](PAYMENTS.md#cancelling)). The order then reads
+`statusReason` (the reason); the note stays on the store's side; `order.cancelled` carries `by: "STORE"` and the reason.
+With [collect](#post-storesstoreidordersorderidcollect) they are the only way an order moves
 through the API. `requireStore` answers first (404 or 403, as above). An order of another store is 404 through this
 store's route, even for a member of both stores. The caller's standing is recorded as the actor's `storeRole` with the
 event and the audit row.
@@ -883,8 +898,8 @@ until the PR that writes it adds its route ([ARCHITECTURE.md](ARCHITECTURE.md#84
 | `CANCELLED` | none                     |
 
 The service passes every status that may move to the requested one as `p_from_statuses`. The database locks the
-order row, so two staff devices pressing at once are served one after the other. Cancelling puts the order's
-tracked stock back in the same transaction (see [SCHEMA.md](SCHEMA.md#update_order_status)).
+order row, so two staff devices pressing at once are served one after the other. Cancelling before `PREPARING` puts the order's
+tracked stock back in the same transaction; a cancelled `PREPARING` order keeps its reservation (see [SCHEMA.md](SCHEMA.md#cancel_order)).
 
 A repeat is not an error. When the order already has the status a command moves it to, the answer is 200 with the order unchanged: nothing is written, no stock moves and no event is
 emitted. This makes a retry after a lost answer, and two devices pressing the same button, safe. Only a real invalid
@@ -897,6 +912,7 @@ move is a 409. The request's `x-request-id` is recorded with the event of a chan
 | 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                                                                    |
 | 403    | `FORBIDDEN`                 | a visible store where the caller's access does not hold `orders.transition`                                              |
 | 404    | `NOT_FOUND`                 | `:storeId` or the order id not a UUID, no such order, or an order of another store                                       |
+| 400    | `VALIDATION_ERROR`          | a malformed `cancel` body (unknown key, unknown reason, a note over 200 characters)                                      |
 | 409    | `INVALID_STATUS_TRANSITION` | "Order #<number> cannot move from <current status> to <requested status>." The status quoted is the order's current one. |
 
 ### POST /stores/:storeId/orders/:orderId/accept, /reject
@@ -915,7 +931,7 @@ waiting for the store (`AWAITING_ACCEPTANCE`, [PAYMENTS.md](PAYMENTS.md#acceptan
 OrderDto }`; a repeat (accepting a `PLACED` order, rejecting a `REJECTED` one) is 200 and writes and emits nothing;
   403, 404 and 401 the same; 409 `INVALID_STATUS_TRANSITION` when the order is in any other status; `accept` also
   gets it after a rejection that the deadline made first (`reject` on any `REJECTED` order is the 200 repeat). A malformed `reject` body is 400 `VALIDATION_ERROR`.
-- The board command log line `Order status changed` adds `reason` for a rejection ([LOGGING.md](LOGGING.md)).
+- The board command log line `Order status changed` adds `reason` for a rejection or a cancel ([LOGGING.md](LOGGING.md)).
 - Time-outs are not a route: `expire_acceptance` rejects with `ACCEPTANCE_TIMEOUT` ([JOBS.md](JOBS.md#schedules)).
 
 ### POST /stores/:storeId/orders/:orderId/reveal-phone
@@ -1748,7 +1764,7 @@ required and nothing is chosen.
 | `items`              | `OrderItemDto[]`                                                                                                         | cart order                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `holdExpiresAt`      | string (ISO 8601) \| null                                                                                                | while the order waits for payment: when its hold ends and its stock goes back; else null                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `acceptanceDeadline` | string (ISO 8601) \| null                                                                                                | only while the order is `AWAITING_ACCEPTANCE`: when the store's time to accept ends (the customer's countdown); else null                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `statusReason`       | string \| null                                                                                                           | why the order ended where it did: a rejection's `OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING`, `OTHER` or `ACCEPTANCE_TIMEOUT`; else null. The store's note is never sent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `statusReason`       | string \| null                                                                                                           | why the order ended where it did: a rejection's or a store cancel's `OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING` or `OTHER`, a rejection's `ACCEPTANCE_TIMEOUT`, or `CUSTOMER_CANCELLED` for the customer's own cancel; else null. The store's note is never sent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `payment`            | `{ state: PaymentState, provider: string }` \| null                                                                      | the order's online payment ([SCHEMA.md](SCHEMA.md#payments)); null for an order with none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `refunds`            | `RefundDto[]`                                                                                                            | the order's refunds, oldest first (P5.7): `{ amountPaise, state: RefundState, reason: RefundReason, reference: string                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | null, requestedAt, processedAt: string | null }`. `[]`for an order never refunded;`reference`is the provider's refund id, for the customer's bank, once`PROCESSED`. Paise, as new money fields are |
 | `pickup`             | `{ token: string, code: string \| null, qrPayload: string \| null }` \| null                                             | from the moment the order is placed (null before, or for an order placed before tokens). `token` (`482`) is a random number, three digits (100-999) for a store's first 900 orders of a business day, then four digits (1000-9999) up to 9,900 orders, then five; older orders keep the `A-017` form, so do not validate a fixed format. The token is public: the customer says it at the counter and the counter screen shows it. `code` (six digits) and `qrPayload` (`fp1:<orderId>:<code>`) are the owner's proof: only the order's owner gets them, only while it is `READY` or `EXPIRED`, only where `PICKUP_CODE_SECRET` is set, and only at a store where the `pickup_qr` flag is on (off by default: staff collect with one tap); a staff payload never carries them |
@@ -1953,6 +1969,7 @@ shape carries a `kind`, and the client narrows on it.
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
+| 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |
 | 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel, or it was placed before orders kept their terms. "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                                          |
 | 409    | `COMPLAINT_WINDOW_CLOSED`   | `POST /orders/:id/complaints`: the order is not collected, or the window is over. "This order can no longer be reported to the café here. Please write to the grievance officer."                                                                                                                                                                                                                                                  |
 | 409    | `COMPLAINT_EXISTS`          | `POST /orders/:id/complaints`, `POST /me/complaints`: "You have already reported a problem with this order.", or "You already have 5 complaints waiting for an answer. …"                                                                                                                                                                                                                                                          |
@@ -1996,7 +2013,7 @@ SQLSTATE `P0001` and that message. `order.service.ts` and `team.service.ts` map 
 | `create_checkout`                                                    | `NOT_FOUND`                                                                                           | none                                 | 404 `NOT_FOUND` "Store not found." (the store stopped trading)                                                                        |
 | `update_order_status`                                                | `NOT_FOUND`                                                                                           | none                                 | 404 `NOT_FOUND` "Order not found."                                                                                                    |
 | `accept_store_invite`                                                | `NOT_FOUND`                                                                                           | none                                 | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`)                                                              |
-| `update_order_status`                                                | `INVALID_STATUS_TRANSITION`                                                                           | `{ orderNumber, status }`            | 409 `INVALID_STATUS_TRANSITION`; `NOT_CANCELLABLE` on `POST /orders/:id/cancel`                                                       |
+| `update_order_status`, `cancel_order`                                | `INVALID_STATUS_TRANSITION`                                                                           | `{ orderNumber, status }`            | 409 `INVALID_STATUS_TRANSITION`; `NOT_CANCELLABLE` on `POST /orders/:id/cancel`                                                       |
 | Function                                                             | Message                                                                                               | Detail                               | API response                                                                                                                          |
 | -------------------------                                            | ----------------------------------------------------------------------------------------------------- | ---------------------------------    | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `create_checkout`                                                    | `POLICY_CHANGED`                                                                                      | `{ storeId, version }`               | 409 `POLICY_CHANGED` + the policy now in force (`POST /checkout`; `place_order` passes no version, so `POST /orders` never raises it) |
