@@ -18,6 +18,7 @@ import {
   createTestUser,
   deleteTestStores,
   expectError,
+  localExec,
   moveOrder,
   testStoreIsolation,
   type TestUser,
@@ -710,6 +711,220 @@ testStoreIsolation(
 testStoreIsolation('GET /api/stores/:storeId/chats', (http, storeId) =>
   http.get(`/api/stores/${storeId}/chats`),
 );
+
+describe('review round 1: a turn commits whole, replies are never sent twice', () => {
+  const pendingEvent = async (from: string) => {
+    const { data } = await supabaseAdmin
+      .from('whatsapp_events')
+      .select('id, handled_at, received_at')
+      .eq('wa_id', from)
+      .order('received_at', { ascending: false })
+      .limit(1)
+      .single()
+      .throwOnError();
+    return data;
+  };
+  const deliver = (from: string, text: string) =>
+    request(server)
+      .post('/api/fake-whatsapp/inbound')
+      .send({ phoneNumberId: numberId.a, from, name: NAME, text })
+      .expect(200);
+
+  it('a turn that fails before it commits leaves its message for the retry, which lands it in the inbox', async () => {
+    const { from, chat } = await handedOver();
+    const marker = `fail-${tag}`;
+    localExec(`create or replace function public.test_fail_inbox_${tag}() returns trigger language plpgsql as $f$
+      begin if new.body = '${marker}' then raise exception 'injected'; end if; return new; end $f$;
+      create trigger test_fail_inbox_${tag} before insert on public.whatsapp_messages
+        for each row execute function public.test_fail_inbox_${tag}();`);
+    let job: DomainEvent<unknown> | undefined;
+    try {
+      await deliver(from, marker);
+      [job] = await drain();
+      await expect(runJob(job as DomainEvent<unknown>)).rejects.toThrow();
+    } finally {
+      localExec(`drop trigger test_fail_inbox_${tag} on public.whatsapp_messages;
+        drop function public.test_fail_inbox_${tag}();`);
+    }
+    // Nothing of the turn stayed: the message is still the job's to retry.
+    expect((await pendingEvent(from)).handled_at).toBeNull();
+    expect((await chatOf('a', from)).version).toBe(chat.version + 1);
+    await runJob(job as DomainEvent<unknown>);
+    const thread = await request(server)
+      .get(`/api/stores/${store.a}/chats/${chat.id}/messages`)
+      .set(as(staffA));
+    expect((thread.body.messages as { body: string }[]).map((m) => m.body)).toContain(marker);
+    expect((await pendingEvent(from)).handled_at).not.toBeNull();
+  });
+
+  it('a handover committed after the inbox was switched off is refused (INBOX_OFF)', async () => {
+    const from = sender();
+    await send('a', from, 'hi');
+    const chat = await chatOf('a', from);
+    await deliver(from, 'later');
+    await drain();
+    const event = await pendingEvent(from);
+    await setStore('a', { whatsapp_inbox_enabled: false });
+    try {
+      const { data } = await supabaseAdmin
+        .rpc('apply_chat_turn', {
+          p_event_id: event.id,
+          p_chat_id: chat.id,
+          p_version: chat.version,
+          p_changes: { mode: 'STAFF' },
+        })
+        .throwOnError();
+      expect(data).toBe('INBOX_OFF');
+      expect((await chatOf('a', from)).mode).toBe('BOT');
+    } finally {
+      await setStore('a', { whatsapp_inbox_enabled: true });
+    }
+  });
+
+  it('switching the inbox off releases its chats in the same update, whoever writes it', async () => {
+    const { from } = await handedOver();
+    await supabaseAdmin
+      .from('stores')
+      .update({ whatsapp_inbox_enabled: false })
+      .eq('id', store.a)
+      .throwOnError();
+    try {
+      expect((await chatOf('a', from)).mode).toBe('BOT');
+    } finally {
+      await setStore('a', { whatsapp_inbox_enabled: true });
+    }
+  });
+
+  it('a draft sent twice under one key leaves once; a reply whose answer was lost is confirmed, not sent again', async () => {
+    const { chat } = await handedOver();
+    const path = `/api/stores/${store.a}/chats/${chat.id}/messages`;
+    const clientKey = randomUUID();
+    const before = app.fake.sent.length;
+    const first = await request(server)
+      .post(path)
+      .set(as(staffA))
+      .send({ body: 'On its way', clientKey });
+    const again = await request(server)
+      .post(path)
+      .set(as(staffA))
+      .send({ body: 'On its way', clientKey });
+    expect([first.status, again.status]).toEqual([201, 201]);
+    expect(again.body.message.id).toBe(first.body.message.id);
+    expect(app.fake.sent.length - before).toBe(1);
+
+    // Sent, then the save of its answer failed: the row is still pending under its key.
+    const lostKey = randomUUID();
+    await supabaseAdmin
+      .from('whatsapp_messages')
+      .insert({
+        chat_id: chat.id,
+        store_id: store.a,
+        direction: 'OUT',
+        body: 'Ready now',
+        sent_by: staffA.id,
+        client_key: lostKey,
+        pending: true,
+      })
+      .throwOnError();
+    const sentBefore = app.fake.sent.length;
+    const retried = await request(server)
+      .post(path)
+      .set(as(staffA))
+      .send({ body: 'Ready now', clientKey: lostKey });
+    expect(retried.status).toBe(201);
+    expect(app.fake.sent.length).toBe(sentBefore);
+    const { data: row } = await supabaseAdmin
+      .from('whatsapp_messages')
+      .select('pending')
+      .eq('client_key', lostKey)
+      .single()
+      .throwOnError();
+    expect(row.pending).toBe(false);
+  });
+
+  it('"Hand back to the bot" on a chat the bot already has clears nothing', async () => {
+    const from = sender();
+    await send('a', from, 'hi');
+    const state = { awaiting: 'quantity', itemId: item.a };
+    await supabaseAdmin
+      .from('whatsapp_chats')
+      .update({ state })
+      .eq('store_id', store.a)
+      .eq('wa_id', from)
+      .throwOnError();
+    const chat = await chatOf('a', from);
+    expect(
+      (
+        await request(server)
+          .post(`/api/stores/${store.a}/chats/${chat.id}/release`)
+          .set(as(staffA))
+      ).status,
+    ).toBe(204);
+    expect((await chatOf('a', from)).state).toEqual(state);
+  });
+
+  it('"My orders" counts the history limit at this café, not across cafés', async () => {
+    const from = sender();
+    await link(customer, from);
+    const { data: before } = await supabaseAdmin
+      .from('site_settings')
+      .select('customer_order_history_limit')
+      .single()
+      .throwOnError();
+    try {
+      const atA = await order(customer, 'a');
+      await order(customer, 'b');
+      await supabaseAdmin
+        .from('site_settings')
+        .update({ customer_order_history_limit: 1 })
+        .eq('id', true)
+        .throwOnError();
+      app.invalidate('site_settings');
+      expect(rowIds((await tap('a', from, 'ORDERS'))[0])).toContain(`O:${atA}`);
+    } finally {
+      await supabaseAdmin
+        .from('site_settings')
+        .update({ customer_order_history_limit: before.customer_order_history_limit })
+        .eq('id', true)
+        .throwOnError();
+      app.invalidate('site_settings');
+      await supabaseAdmin
+        .from('profiles')
+        .update({ whatsapp_id: null })
+        .eq('id', customer.id)
+        .throwOnError();
+    }
+  });
+
+  it('the window runs from when the customer wrote, a STOP included, not from when the worker got to it', async () => {
+    const { from, chat } = await handedOver();
+    // The customer wrote 30 hours ago: the window closed.
+    const old = new Date(Date.now() - 30 * 3_600_000).toISOString();
+    await supabaseAdmin
+      .from('whatsapp_chats')
+      .update({ last_inbound_at: old })
+      .eq('id', chat.id)
+      .throwOnError();
+    // A message the worker reaches late keeps its own time.
+    await deliver(from, 'still there?');
+    const [job] = await drain();
+    const written = new Date(Date.now() - 26 * 3_600_000).toISOString();
+    await supabaseAdmin
+      .from('whatsapp_events')
+      .update({ received_at: written })
+      .eq('id', (await pendingEvent(from)).id)
+      .throwOnError();
+    await runJob(job as DomainEvent<unknown>);
+    expect(new Date((await chatOf('a', from)).last_inbound_at).toISOString()).toBe(written);
+    // A STOP now opens the window again.
+    await send('a', from, 'STOP');
+    const reply = await request(server)
+      .post(`/api/stores/${store.a}/chats/${chat.id}/messages`)
+      .set(as(staffA))
+      .send({ body: 'Noted.' });
+    expect(reply.status).toBe(201);
+  });
+});
 
 describe('logs', () => {
   it('carry no message text, sender name or WhatsApp id', () => {

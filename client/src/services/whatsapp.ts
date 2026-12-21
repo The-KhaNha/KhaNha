@@ -55,10 +55,12 @@ export async function sendChatReply(
   storeId: string,
   chatId: string,
   body: string,
+  /** One per draft, kept until it is sent: the server never sends the same draft twice. */
+  clientKey: string,
 ): Promise<WhatsAppChatMessage> {
   const { message } = await request<{ message: WhatsAppChatMessage }>(
     chats(storeId, `/${encodeURIComponent(chatId)}/messages`),
-    { method: 'POST', body: { body } },
+    { method: 'POST', body: { body, clientKey } },
   );
   return message;
 }

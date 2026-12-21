@@ -135,11 +135,12 @@ export function StaffDashboardPage() {
   // Polled only while the store's chat is on; the tab shows while the café keeps its inbox.
   const chats = useChats(storeId, storeFeatures.whatsapp_chat === true);
   const inboxOn = chats.data?.inbox === true;
-  const inboxView = view === 'whatsapp' && inboxOn;
+  // An open inbox stays mounted when a poll says the inbox is off (it shows its off state); only opening it needs it on.
+  const inboxView = view === 'whatsapp' && chats.data != null;
   const views = [
     'orders' as const,
     ...(maySeeStock ? ['stock' as const] : []),
-    ...(inboxOn ? ['whatsapp' as const] : []),
+    ...(inboxOn || inboxView ? ['whatsapp' as const] : []),
   ];
   const waiting = chats.data?.chats.length ?? 0;
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
@@ -415,6 +416,18 @@ export function StaffDashboardPage() {
             <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden />{' '}
             {t('Using saved café settings — reconnecting')}
           </p>
+        )}
+        {/* Before any answer there is no tab to carry this error, so the page shows it. */}
+        {storeFeatures.whatsapp_chat === true && chats.error && !chats.data && (
+          <ErrorState
+            compact
+            title={t("Can't load the WhatsApp chats")}
+            message={chats.error.message}
+            onRetry={chats.reload}
+            retryLabel={t('Retry')}
+            unreachable={chats.error.isUnreachable}
+            className="mb-4"
+          />
         )}
         {soldOutNotices.map((n) => (
           <div

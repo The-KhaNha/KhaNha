@@ -2267,6 +2267,63 @@ export type Database = {
           },
         ];
       };
+      whatsapp_chats: {
+        Row: {
+          cart: NonNullable<Json>;
+          created_at: string;
+          customer_name: string | null;
+          handed_over_at: string | null;
+          id: string;
+          last_inbound_at: string;
+          last_staff_reply_at: string | null;
+          mode: string;
+          order_id: string | null;
+          state: NonNullable<Json>;
+          store_id: string;
+          version: number;
+          wa_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cart?: NonNullable<Json>;
+          created_at?: string;
+          customer_name?: string | null;
+          handed_over_at?: string | null;
+          id?: string;
+          last_inbound_at?: string;
+          last_staff_reply_at?: string | null;
+          mode?: string;
+          order_id?: string | null;
+          state?: NonNullable<Json>;
+          store_id: string;
+          version?: number;
+          wa_id: string;
+        };
+        Update: {
+          cart?: NonNullable<Json>;
+          created_at?: string;
+          customer_name?: string | null;
+          handed_over_at?: string | null;
+          id?: string;
+          last_inbound_at?: string;
+          last_staff_reply_at?: string | null;
+          mode?: string;
+          order_id?: string | null;
+          state?: NonNullable<Json>;
+          store_id?: string;
+          version?: number;
+          wa_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'whatsapp_chats_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       whatsapp_events: {
         Row: {
           body: string | null;
@@ -2318,63 +2375,6 @@ export type Database = {
           },
         ];
       };
-      whatsapp_chats: {
-        Row: {
-          cart: Json;
-          created_at: string;
-          customer_name: string | null;
-          handed_over_at: string | null;
-          id: string;
-          last_inbound_at: string;
-          last_staff_reply_at: string | null;
-          mode: string;
-          order_id: string | null;
-          state: Json;
-          store_id: string;
-          version: number;
-          wa_id: string;
-        };
-        ComputedFields: never;
-        Insert: {
-          cart?: Json;
-          created_at?: string;
-          customer_name?: string | null;
-          handed_over_at?: string | null;
-          id?: string;
-          last_inbound_at?: string;
-          last_staff_reply_at?: string | null;
-          mode?: string;
-          order_id?: string | null;
-          state?: Json;
-          store_id: string;
-          version?: number;
-          wa_id: string;
-        };
-        Update: {
-          cart?: Json;
-          created_at?: string;
-          customer_name?: string | null;
-          handed_over_at?: string | null;
-          id?: string;
-          last_inbound_at?: string;
-          last_staff_reply_at?: string | null;
-          mode?: string;
-          order_id?: string | null;
-          state?: Json;
-          store_id?: string;
-          version?: number;
-          wa_id?: string;
-        };
-        Relationships: [
-          {
-            foreignKeyName: 'whatsapp_chats_store_id_fkey';
-            columns: ['store_id'];
-            isOneToOne: false;
-            referencedRelation: 'stores';
-            referencedColumns: ['id'];
-          },
-        ];
-      };
       whatsapp_link_codes: {
         Row: {
           code_hash: string;
@@ -2412,9 +2412,11 @@ export type Database = {
         Row: {
           body: string;
           chat_id: string;
+          client_key: string | null;
           created_at: string;
           direction: string;
           id: string;
+          pending: boolean;
           sent_by: string | null;
           store_id: string;
         };
@@ -2422,18 +2424,22 @@ export type Database = {
         Insert: {
           body: string;
           chat_id: string;
+          client_key?: string | null;
           created_at?: string;
           direction: string;
           id?: string;
+          pending?: boolean;
           sent_by?: string | null;
           store_id: string;
         };
         Update: {
           body?: string;
           chat_id?: string;
+          client_key?: string | null;
           created_at?: string;
           direction?: string;
           id?: string;
+          pending?: boolean;
           sent_by?: string | null;
           store_id?: string;
         };
@@ -2609,6 +2615,16 @@ export type Database = {
         };
         Returns: boolean;
       };
+      apply_chat_turn: {
+        Args: {
+          p_changes: Json;
+          p_chat_id: string;
+          p_event_id: string;
+          p_inbox?: string[];
+          p_version: number;
+        };
+        Returns: string;
+      };
       archive_modifier_group: {
         Args: { p_actor?: Json; p_group_id: string; p_request_id?: string; p_store_id: string };
         Returns: undefined;
@@ -2705,6 +2721,7 @@ export type Database = {
         Args: { p_actor?: Json; p_request_id?: string; p_store_id: string; p_upload_id: string };
         Returns: boolean;
       };
+      confirm_chat_reply: { Args: { p_at?: string; p_message_id: string }; Returns: undefined };
       confirm_payment: {
         Args: {
           p_acceptance_enabled: boolean;
@@ -2853,6 +2870,7 @@ export type Database = {
         Returns: boolean;
       };
       give_pickup_token: { Args: { p_order_id: string; p_store_id: string }; Returns: string };
+      hand_back_chats: { Args: { p_now?: string }; Returns: number };
       hook_before_user_created: { Args: { event: Json }; Returns: Json };
       ledger_integrity: {
         Args: Record<PropertyKey, never>;
@@ -2985,7 +3003,6 @@ export type Database = {
       };
       profile_name: { Args: { p_email: string; p_name: string }; Returns: string };
       profile_phone: { Args: { p_phone: string }; Returns: string };
-      hand_back_chats: { Args: { p_now?: string }; Returns: number };
       purge_cron_history: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_domain_events: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_fake_gateway_orders: { Args: { p_keep?: string; p_now?: string }; Returns: number };

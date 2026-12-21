@@ -20,7 +20,13 @@ export const chatThread: RequestHandler<ChatParams> = async (req, res) =>
 export const replyToChat: BodyHandler<ChatReplyInput, ChatParams> = async (req, res) => {
   const storeId = currentStore(req).id;
   const by = currentUser(req).id;
-  const message = await chatService.replyToChat(storeId, req.params.chatId, req.body.body, by);
+  const message = await chatService.replyToChat(
+    storeId,
+    req.params.chatId,
+    req.body.body,
+    by,
+    req.body.clientKey,
+  );
   req.log.info({ storeId, chatId: req.params.chatId, by }, 'WhatsApp chat answered');
   answer(res.status(201), { message });
 };

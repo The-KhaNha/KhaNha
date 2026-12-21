@@ -163,6 +163,19 @@ describe('MenuPage ?item=', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('Cold coffee');
   });
 
+  it('opens a linked item that a refreshed menu gains after the first render', () => {
+    menu.categories = [];
+    const view = at('/s/cafe/menu?item=i1');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    menu.categories = [{ name: 'Drinks', items: [item] }];
+    view.rerender(
+      <MemoryRouter initialEntries={['/s/cafe/menu?item=i1']}>
+        <MenuPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent('Cold coffee');
+  });
+
   it('an unknown item just shows the menu', () => {
     menu.categories = [{ name: 'Drinks', items: [item] }];
     at('/s/cafe/menu?item=nope');

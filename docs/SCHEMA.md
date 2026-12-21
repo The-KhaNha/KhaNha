@@ -1271,15 +1271,17 @@ Added by `20261221150000_whatsapp_chats.sql` (P7-B PR 23). The inbox's messages:
 the chat (`IN`) and the staff's replies (`OUT`), scoped to the store. Purged 90 days after they were written by
 `purge-whatsapp-messages` (21:42 UTC). Personal: never logged, never cached.
 
-| Column       | Type        | Null | Default             | Notes                                                   |
-| ------------ | ----------- | ---- | ------------------- | ------------------------------------------------------- |
-| `id`         | uuid        | no   | `gen_random_uuid()` | primary key                                             |
-| `chat_id`    | uuid        | no   |                     | references `whatsapp_chats (id)` on delete cascade      |
-| `store_id`   | uuid        | no   |                     | references `stores (id)` on delete cascade              |
-| `direction`  | text        | no   |                     | `IN` or `OUT`                                           |
-| `body`       | text        | no   |                     | 1 to 4096 characters                                    |
-| `sent_by`    | uuid        | yes  |                     | the member who replied; references `profiles`, set null |
-| `created_at` | timestamptz | no   | `now()`             |                                                         |
+| Column       | Type        | Null | Default             | Notes                                                                |
+| ------------ | ----------- | ---- | ------------------- | -------------------------------------------------------------------- |
+| `id`         | uuid        | no   | `gen_random_uuid()` | primary key                                                          |
+| `chat_id`    | uuid        | no   |                     | references `whatsapp_chats (id)` on delete cascade                   |
+| `store_id`   | uuid        | no   |                     | references `stores (id)` on delete cascade                           |
+| `direction`  | text        | no   |                     | `IN` or `OUT`                                                        |
+| `body`       | text        | no   |                     | 1 to 4096 characters                                                 |
+| `sent_by`    | uuid        | yes  |                     | the member who replied; references `profiles`, set null              |
+| `client_key` | uuid        | yes  |                     | a reply's key from its draft (`OUT`); `unique (chat_id, client_key)` |
+| `pending`    | boolean     | no   | `false`             | a reply saved before it is sent, until `confirm_chat_reply`          |
+| `created_at` | timestamptz | no   | `now()`             |                                                                      |
 
 ## Triggers
 
@@ -1405,6 +1407,8 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `purge_whatsapp_events(...)`                                                                                        | sql      | invoker                   | integer                            | pg_cron `purge-whatsapp-events`                                                                                                                                                     | `service_role`        |
 | `purge_whatsapp_messages(...)`                                                                                      | sql      | invoker                   | integer                            | pg_cron `purge-whatsapp-messages`                                                                                                                                                   | `service_role`        |
 | `hand_back_chats(...)`                                                                                              | sql      | invoker                   | integer                            | pg_cron `hand-back-chats`                                                                                                                                                           | `service_role`        |
+| `apply_chat_turn(...)`                                                                                              | plpgsql  | invoker                   | text                               | `whatsappChat.service.chatTurn` (worker)                                                                                                                                            | `service_role`        |
+| `confirm_chat_reply(...)`                                                                                           | plpgsql  | invoker                   | void                               | `whatsappChat.service.replyToChat`                                                                                                                                                  | `service_role`        |
 | `link_whatsapp(...)`                                                                                                | plpgsql  | invoker                   | text                               | `whatsapp.service.handleInbound` (worker)                                                                                                                                           | `service_role`        |
 | `claim_whatsapp_send(...)`                                                                                          | plpgsql  | invoker                   | text                               | `whatsapp.service.sendWhatsAppNotification` (worker)                                                                                                                                | `service_role`        |
 | `release_whatsapp_send(...)`                                                                                        | plpgsql  | invoker                   | void                               | `whatsapp.service.sendWhatsAppNotification` (worker), on a refusal Meta confirmed                                                                                                   | `service_role`        |
@@ -1973,6 +1977,15 @@ IST). P0001 messages: none.
   both more than 24 hours old back to `BOT`, and returns how many; pg_cron job `hand-back-chats` every 10 minutes.
 - `purge_whatsapp_messages(p_now default now(), p_keep default '90 days')` deletes older inbox messages; nightly job
   `purge-whatsapp-messages`.
+- `apply_chat_turn(p_event_id, p_chat_id, p_version, p_changes jsonb, p_inbox text[] default '{}')` (P7-B PR 23)
+  commits one bot turn in one transaction: the chat's changed columns (only over `p_version`), the inbox messages, and
+  the inbound message marked handled. Returns `APPLIED`, `DONE` (already handled: a redelivered job answers nothing),
+  `STALE` (another write changed the chat) or `INBOX_OFF` (a handover to an inbox the café switched off). Locks the
+  message, the store (shared) and the chat, in that order; a failure rolls all of it back for the job's retry.
+- `confirm_chat_reply(p_message_id, p_at default now())` records a sent staff reply: `pending` off and the chat's
+  `last_staff_reply_at`, in one transaction. Idempotent.
+- Trigger `stores_inbox_off` (`release_chats_on_inbox_off()`): `whatsapp_inbox_enabled` switched off hands the store's
+  `STAFF` chats back to the bot in the same transaction.
 - `create_notification(..., p_request_id default null, p_whatsapp boolean default false)`: with `p_whatsapp`, a
   customer whose profile is linked and opted in, for an order whose store is `LIVE`, also gets one
   `{ type: 'whatsapp.send', payload: { notificationId } }` on `q_whatsapp`, in the same transaction as the row, so

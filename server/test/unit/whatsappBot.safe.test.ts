@@ -415,6 +415,25 @@ describe('ordering in the chat (whatsapp_ordering)', () => {
     expect(change.chat.cart).toContainEqual({ itemId: coffee.id, quantity: 2 });
   });
 
+  it('a typed quantity after the flag turned off greets and keeps the cart unchanged', () => {
+    const asked = chat({ state: { awaiting: 'quantity', itemId: tea.id } });
+    const turn = botTurn(asked, say('3'), facts({ menu: menu() }));
+    expect(turn.chat.state).toEqual({});
+    expect(turn.chat.cart).toEqual([]);
+  });
+
+  it('"menu" and "hi" restart at any time: no report, no message to the staff', () => {
+    const reporting = chat({ state: { awaiting: 'report', orderId: randomUUID() } });
+    for (const word of ['menu', 'Hi']) {
+      const turn = botTurn(reporting, say(word), facts());
+      expect(turn.chat.state).toEqual({});
+      expect(turn.effects).toEqual([]);
+    }
+    const hi = botTurn(chat({ mode: 'STAFF' }), say('hi'), facts({}, { inbox: true }));
+    expect(hi.chat.mode).toBe('BOT');
+    expect(hi.effects).toEqual([{ type: 'release' }]);
+  });
+
   it('"Review and pay" sends the cart to the website, without a price', () => {
     const turn = botTurn(chat({ cart: [{ itemId: tea.id, quantity: 2 }] }), tap('REVIEW'), on());
     expect(ui(turn.replies[0])?.action.parameters?.display_text).toBe('Review and pay');

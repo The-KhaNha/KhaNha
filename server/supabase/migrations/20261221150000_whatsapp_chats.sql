@@ -69,7 +69,13 @@ create table public.whatsapp_messages (
   body text not null check (char_length(body) between 1 and 4096),
   -- The member who replied (OUT); null for the customer's own.
   sent_by uuid references public.profiles (id) on delete set null,
-  created_at timestamptz not null default now()
+  -- A reply's key from the client, one per draft (OUT): a retry with it finishes the reply instead of sending again.
+  client_key uuid,
+  -- A reply saved before it is sent (OUT): true until confirm_chat_reply records it. One still pending when its key
+  -- comes back went to Meta and lost its answer, so it is confirmed, never sent again.
+  pending boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (chat_id, client_key)
 );
 create index whatsapp_messages_chat_idx on public.whatsapp_messages (chat_id, created_at);
 create index whatsapp_messages_created_idx on public.whatsapp_messages (created_at);
@@ -157,6 +163,50 @@ grant execute on function
   public.hand_back_chats(timestamptz),
   public.purge_whatsapp_messages(timestamptz, interval)
 to service_role;
+
+-- Records a sent reply: no longer pending, and the chat's last staff reply, in one transaction. Idempotent.
+create function public.confirm_chat_reply(p_message_id uuid, p_at timestamptz default now())
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_chat uuid;
+begin
+  update public.whatsapp_messages set pending = false
+   where id = p_message_id and pending
+  returning chat_id into v_chat;
+  if v_chat is not null then
+    update public.whatsapp_chats
+       set last_staff_reply_at = greatest(coalesce(last_staff_reply_at, p_at), p_at)
+     where id = v_chat;
+  end if;
+end;
+$$;
+
+-- An inbox switched off is read by no one: its chats go back to the bot, as "Hand back to the bot" does, in the
+-- transaction that switches it off (a failed release leaves the inbox on).
+create function public.release_chats_on_inbox_off()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  update public.whatsapp_chats
+     set mode = 'BOT', state = '{}'::jsonb, order_id = null
+   where store_id = new.id and mode = 'STAFF';
+  return null;
+end;
+$$;
+
+create trigger stores_inbox_off
+  after update of whatsapp_inbox_enabled on public.stores
+  for each row when (old.whatsapp_inbox_enabled and not new.whatsapp_inbox_enabled)
+  execute function public.release_chats_on_inbox_off();
+
+revoke execute on function public.release_chats_on_inbox_off() from public, anon, authenticated;
+revoke execute on function public.confirm_chat_reply(uuid, timestamptz) from public, anon, authenticated;
+grant execute on function public.confirm_chat_reply(uuid, timestamptz) to service_role;
 
 -- A job of its own, as escalate-complaints is: 24 hours needs no minute's precision, and run_order_deadlines holds the
 -- menu's stock locks.

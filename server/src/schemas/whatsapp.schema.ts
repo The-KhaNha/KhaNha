@@ -56,6 +56,8 @@ export const chatReplySchema = z
       (value) => visibleLength(value) > 0,
       'Write a message first.',
     ),
+    // One per draft, kept until it is sent: the same key again never sends the reply twice.
+    clientKey: z.uuid('The reply key is not valid.').optional(),
   })
   .strict();
 export type ChatReplyInput = z.infer<typeof chatReplySchema>;

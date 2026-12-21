@@ -756,6 +756,9 @@ const hi: Record<string, string> = {
   Change: 'बदलें',
   // The WhatsApp inbox, the café's number and the inbox switch (P7-B.3b)
   WhatsApp: 'व्हाट्सऐप',
+  "Chats didn't refresh": 'चैट ताज़ा नहीं हुईं',
+  "Messages didn't refresh": 'संदेश ताज़ा नहीं हुए',
+  "Can't load the WhatsApp chats": 'व्हाट्सऐप चैट लोड नहीं हो पाईं',
   'WhatsApp ({n})': 'व्हाट्सऐप ({n})',
   'Opening the chats…': 'चैट खुल रही हैं…',
   'WhatsApp customer': 'व्हाट्सऐप ग्राहक',

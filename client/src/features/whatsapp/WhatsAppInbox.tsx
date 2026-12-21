@@ -1,5 +1,5 @@
 import { ArrowLeft, MessageCircle } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { EmptyState } from '../../components/EmptyState';
@@ -11,6 +11,7 @@ import { cn } from '../../lib/cn';
 import { errorText } from '../../lib/errorText';
 import { tr, useT } from '../../lib/i18n';
 import { useNow } from '../../lib/useNow';
+import { randomUuid } from '../../lib/uuid';
 import { releaseChat, sendChatReply } from '../../services/whatsapp';
 import type { WhatsAppChat } from '../../types/api';
 import { useChatThread, type useChats } from './useChats';
@@ -47,7 +48,7 @@ export default function WhatsAppInbox({
       <Thread
         storeId={storeId}
         chat={live ?? opened}
-        gone={!live && chats.data !== undefined}
+        inbox={chats.data?.inbox !== false}
         onBack={() => setOpened(null)}
         onReleased={() => {
           setOpened(null);
@@ -72,56 +73,72 @@ export default function WhatsAppInbox({
         unreachable={chats.error?.isUnreachable}
       />
     );
+  // A poll that failed after a load keeps the list; the notice says it may be stale and offers a retry.
+  const stale = chats.error && (
+    <ErrorState
+      compact
+      title={t("Chats didn't refresh")}
+      message={chats.error.message}
+      onRetry={chats.reload}
+      unreachable={chats.error.isUnreachable}
+    />
+  );
   if (chats.data.chats.length === 0)
     return (
-      <EmptyState
-        icon={MessageCircle}
-        tone="neutral"
-        title={t('No one is waiting')}
-        description={t(
-          'When a customer taps “Message the café” on WhatsApp, their chat shows here.',
-        )}
-      />
+      <div className="space-y-3">
+        {stale}
+        <EmptyState
+          icon={MessageCircle}
+          tone="neutral"
+          title={t('No one is waiting')}
+          description={t(
+            'When a customer taps “Message the café” on WhatsApp, their chat shows here.',
+          )}
+        />
+      </div>
     );
   return (
-    <ul className="space-y-3" aria-label={t('Chats')}>
-      {chats.data.chats.map((chat) => (
-        <li key={chat.id}>
-          <button
-            type="button"
-            onClick={() => setOpened(chat)}
-            className="flex min-h-11 w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold">{chatName(chat, t)}</span>
-              <span className="block text-caption text-muted">
-                <TimeText iso={chat.lastInboundAt} withDay />
-                {chat.orderToken && ` · ${t('Order {token}', { token: chat.orderToken })}`}
+    <div className="space-y-3">
+      {stale}
+      <ul className="space-y-3" aria-label={t('Chats')}>
+        {chats.data.chats.map((chat) => (
+          <li key={chat.id}>
+            <button
+              type="button"
+              onClick={() => setOpened(chat)}
+              className="flex min-h-11 w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold">{chatName(chat, t)}</span>
+                <span className="block text-caption text-muted">
+                  <TimeText iso={chat.lastInboundAt} withDay />
+                  {chat.orderToken && ` · ${t('Order {token}', { token: chat.orderToken })}`}
+                </span>
               </span>
-            </span>
-            {windowClosed(chat, now) && (
-              <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-caption text-muted">
-                {t('Closed')}
-              </span>
-            )}
-          </button>
-        </li>
-      ))}
-    </ul>
+              {windowClosed(chat, now) && (
+                <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-caption text-muted">
+                  {t('Closed')}
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
 function Thread({
   storeId,
   chat,
-  gone,
+  inbox,
   onBack,
   onReleased,
 }: {
   storeId: string;
   chat: WhatsAppChat;
-  /** No longer in the inbox: nothing can be sent or handed back. */
-  gone: boolean;
+  /** The store's inbox setting: off means nothing can be sent or handed back. */
+  inbox: boolean;
   onBack: () => void;
   onReleased: () => void;
 }) {
@@ -129,11 +146,16 @@ function Thread({
   const thread = useChatThread(storeId, chat.id);
   const now = useNow(WINDOW_TICK_MS).getTime();
   const [draft, setDraft] = useState('');
+  // The key of the draft being sent: kept across a retry of the same text, so a reply whose answer was lost is never
+  // sent twice; a new text is a new reply.
+  const sending = useRef<{ body: string; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The thread's own copy is the newer one; the list's stands in until it loads.
   const current = thread.data?.chat ?? chat;
   const closed = windowClosed(current, now);
+  // Released is the thread's own mode (or the inbox switched off), never absence from the list's 100 latest chats.
+  const gone = !inbox || current.mode !== 'STAFF';
 
   async function act(action: () => Promise<void>) {
     setBusy(true);
@@ -152,9 +174,17 @@ function Thread({
     const body = draft.trim();
     if (!body || busy || closed || gone) return;
     void act(async () => {
-      const message = await sendChatReply(storeId, chat.id, body);
+      if (sending.current?.body !== body) sending.current = { body, key: randomUuid() };
+      const message = await sendChatReply(storeId, chat.id, body, sending.current.key);
+      sending.current = null;
       setDraft('');
-      thread.mutate((previous) => ({ ...previous, messages: [...previous.messages, message] }));
+      // A poll may already hold the reply: the same id twice would be a duplicate React key.
+      thread.mutate((previous) => ({
+        ...previous,
+        messages: previous.messages.some((m) => m.id === message.id)
+          ? previous.messages
+          : [...previous.messages, message],
+      }));
     });
   }
 
@@ -197,18 +227,29 @@ function Thread({
             unreachable={thread.error?.isUnreachable}
           />
         ) : (
-          thread.data.messages.map((m) => (
-            <div
-              key={m.id}
-              className={cn(
-                'max-w-[85%] whitespace-pre-wrap break-words rounded-card px-3 py-2 text-body',
-                m.direction === 'IN' ? 'bg-surface-2' : 'ml-auto bg-brand-50',
-              )}
-            >
-              {m.body}
-              <TimeText iso={m.createdAt} className="mt-1 block text-caption text-muted" />
-            </div>
-          ))
+          <>
+            {thread.error && (
+              <ErrorState
+                compact
+                title={t("Messages didn't refresh")}
+                message={thread.error.message}
+                onRetry={thread.reload}
+                unreachable={thread.error.isUnreachable}
+              />
+            )}
+            {thread.data.messages.map((m) => (
+              <div
+                key={m.id}
+                className={cn(
+                  'max-w-[85%] whitespace-pre-wrap break-words rounded-card px-3 py-2 text-body',
+                  m.direction === 'IN' ? 'bg-surface-2' : 'ml-auto bg-brand-50',
+                )}
+              >
+                {m.body}
+                <TimeText iso={m.createdAt} className="mt-1 block text-caption text-muted" />
+              </div>
+            ))}
+          </>
         )}
       </div>
       <form onSubmit={send} className="mt-4 space-y-2" noValidate>

@@ -326,15 +326,17 @@ export function matchesRequest(
 export async function listOrders(
   user: AuthUser,
   status?: OrderStatus,
+  /** One café's only (the WhatsApp bot's "My orders"): filtered before the history limit applies. */
+  storeId?: string,
 ): Promise<OrderWithDetails[]> {
   if (status && HIDDEN_STATUSES.includes(status)) return [];
   const settings = await getSettings();
-  const { data: orders } = await selectOrders()
+  let query = selectOrders()
     .order('created_at', { ascending: false })
     .eq('user_id', user.id)
-    .in('status', status ? [status] : LISTED_STATUSES)
-    .limit(settings.customer_order_history_limit)
-    .throwOnError();
+    .in('status', status ? [status] : LISTED_STATUSES);
+  if (storeId) query = query.eq('store_id', storeId);
+  const { data: orders } = await query.limit(settings.customer_order_history_limit).throwOnError();
   return orders;
 }
 

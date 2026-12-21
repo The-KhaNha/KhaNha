@@ -203,18 +203,25 @@ export function botTurn(chat: BotChat, inbound: BotInbound, facts: BotFacts): Bo
   const home = (next: Partial<BotChat> = {}, effects: BotEffect[] = []) =>
     turn(greeting(facts), { state: {}, ...next }, effects);
 
+  // "menu" and "hi" start over at any time: they never become a report or a message to the staff.
+  const restart = !tap && (said === 'menu' || said === 'hi');
+
   if (chat.mode === 'STAFF') {
     // The café turned its inbox off: no one reads it now, so the bot has the chat again.
-    if (!store.inbox || tap === 'BACK' || (!tap && said === 'menu'))
+    if (!store.inbox || tap === 'BACK' || restart)
       return home({ mode: 'BOT' }, [{ type: 'release' }]);
     // A tap on an old button while a person has the chat says nothing to them; its id is no message.
     if (tap || !inbound.text?.trim()) return turn([]);
     return turn([], {}, [{ type: 'toInbox', text: inbound.text }]);
   }
 
+  if (restart) return home();
+
   // A typed answer the bot asked for.
   if (!tap && chat.state.awaiting === 'quantity' && /^\d+$/.test(said))
-    return addToCart(chat, Number(said), chat.state.itemId, facts);
+    return !store.ordering || !facts.menu
+      ? home()
+      : addToCart(chat, Number(said), chat.state.itemId, facts);
   if (!tap && chat.state.awaiting === 'report' && inbound.text?.trim()) {
     const orderId = chat.state.orderId;
     const effects: BotEffect[] = [{ type: 'report', orderId, text: inbound.text.trim() }];

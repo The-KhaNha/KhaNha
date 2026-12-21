@@ -53,9 +53,12 @@ export function MenuPage() {
   const linkedItem = useSearchParams()[0].get('item');
   const [openedLink, setOpenedLink] = useState<string | null>(null);
   if (linkedItem && menu && linkedItem !== openedLink) {
-    setOpenedLink(linkedItem);
     const found = menu.categories.flatMap((c) => c.items).find((item) => item.id === linkedItem);
-    if (found) setSelected(found);
+    // Marked opened only once found, so a refreshed menu that gains the item can still open it.
+    if (found) {
+      setOpenedLink(linkedItem);
+      setSelected(found);
+    }
   }
   // A slide names an item by id; one missing from this menu (an older saved copy) opens nothing.
   const openItem = useCallback(

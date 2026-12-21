@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   botNeeds,
@@ -15,7 +16,7 @@ import { whatsAppSender } from '../integrations/whatsapp';
 import type { WhatsAppSender } from '../integrations/whatsapp/port';
 import type { WhatsAppChatDto, WhatsAppChatMessageDto } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
-import type { Tables } from '../types/database';
+import type { Json, Tables } from '../types/database';
 import { env } from '../utils/env';
 import {
   AppError,
@@ -58,13 +59,18 @@ export interface InboundRow {
   phone_number_id: string;
   type: string;
   body: string | null;
+  received_at: string;
 }
 
 const origin = () => env.CLIENT_ORIGIN[0];
 
 /** The store when its chat is on: ACTIVE, its number LIVE, and `whatsapp_chat` on for it. */
 async function chatStore(storeId: string): Promise<StoreWithBrand | null> {
-  const store = await getStoreById(storeId).catch(() => null);
+  // A store that is not there has no chat; a failed read is the caller's error, never an inbox that is off.
+  const store = await getStoreById(storeId).catch((err: unknown) => {
+    if (err instanceof AppError && err.status === 404) return null;
+    throw err;
+  });
   if (!store || store.status !== 'ACTIVE' || store.whatsapp_status !== 'LIVE') return null;
   if (!store.whatsapp_phone_number_id) return null;
   return (await isEnabled('whatsapp_chat', { storeId })) ? store : null;
@@ -114,9 +120,11 @@ const toBotOrder = (order: {
 });
 
 /**
- * One inbound message the bot answers (after LINK and STOP, which handleInbound takes first). The worker marked the
- * row handled before calling this, so a redelivered job never answers twice. The chat's state is saved before the
- * replies go, from the café's number.
+ * One inbound message the bot answers (after LINK and STOP, which handleInbound takes first). The turn commits in one
+ * transaction (apply_chat_turn): the chat's new state, the messages it hands to the inbox and the message marked
+ * handled, so a failure anywhere before the commit leaves the message for the job's retry, and a redelivered message
+ * already applied answers nothing. A complaint is opened before the commit, once per order for this message; the
+ * replies go after it, from the café's number (a failed reply is lost, never sent twice).
  */
 export async function chatTurn(
   row: InboundRow,
@@ -125,15 +133,18 @@ export async function chatTurn(
 ): Promise<string> {
   const sender = whatsAppSender();
   const store = row.store_id ? await chatStore(row.store_id) : null;
-  if (!sender || !store) return 'seen';
-  const now = new Date().toISOString();
+  if (!sender || !store) {
+    await markHandled(row.id);
+    return 'seen';
+  }
   const { data: saved } = await supabaseAdmin
     .from('whatsapp_chats')
     .upsert(
       {
         store_id: store.id,
         wa_id: row.wa_id,
-        last_inbound_at: now,
+        // The window runs from when the customer wrote, not from when the worker got to it.
+        last_inbound_at: row.received_at,
         ...(row.sender_name && { customer_name: row.sender_name }),
       },
       { onConflict: 'store_id,wa_id' },
@@ -142,26 +153,42 @@ export async function chatTurn(
     .single()
     .throwOnError();
   let chatRow: ChatRow = saved;
+  let facts = store;
   const inbound = { text: row.body, tapped: row.type === 'interactive' };
   const customer = await linkedCustomer([
     row.wa_id,
     ...(row.sender_phone ? [row.sender_phone] : []),
   ]);
-  // The worker runs several jobs at once, and the inbox writes too: a turn writes back only over the version it read
+  const reported = new Map<string, string | null>();
+  // The worker runs several jobs at once, and the inbox writes too: a turn commits only over the version it read
   // (compare-and-set), else it reads the chat again and answers from that, so no handover, release or cart line is lost.
   for (let attempt = 1; ; attempt++) {
-    const turn = await answer(store, chatRow, inbound, customer);
-    const update = changes(chatRow, turn, now);
-    const { data: won } = await supabaseAdmin
-      .from('whatsapp_chats')
-      .update(update)
-      .eq('id', chatRow.id)
-      .eq('version', chatRow.version)
-      .select('id')
+    const turn = await answer(facts, chatRow, inbound, customer);
+    const { replies, inbox } = await durableEffects(turn, customer, requestId, reported);
+    const { data: result } = await supabaseAdmin
+      .rpc('apply_chat_turn', {
+        p_event_id: row.id,
+        p_chat_id: chatRow.id,
+        p_version: chatRow.version,
+        p_changes: changes(chatRow, turn, row.received_at) as Json,
+        p_inbox: inbox,
+      })
       .throwOnError();
-    if (won.length > 0)
-      return finish(sender, store, row, chatRow.id, turn, customer, requestId, log);
+    if (result === 'DONE') return 'repeat';
+    if (result === 'APPLIED') {
+      await sendAll(
+        sender,
+        store.whatsapp_phone_number_id as string,
+        row.wa_id,
+        replies,
+        log,
+        row.id,
+      );
+      return turn.chat.mode === 'STAFF' ? 'inbox' : 'bot';
+    }
     if (attempt === TURN_ATTEMPTS) throw new Error('WhatsApp chat kept changing during a turn');
+    // The café switched its inbox off since the store was read: answer as the bot does with it off.
+    if (result === 'INBOX_OFF') facts = { ...facts, whatsapp_inbox_enabled: false };
     const { data: fresh } = await supabaseAdmin
       .from('whatsapp_chats')
       .select()
@@ -170,6 +197,28 @@ export async function chatTurn(
       .throwOnError();
     chatRow = fresh;
   }
+}
+
+/** Marks a message the bot will not answer (the chat is off for its store) as handled. */
+async function markHandled(eventRowId: string) {
+  await supabaseAdmin
+    .from('whatsapp_events')
+    .update({ handled_at: new Date().toISOString() })
+    .eq('id', eventRowId)
+    .is('handled_at', null)
+    .throwOnError();
+}
+
+/** A LINK or STOP is the customer writing too: the chat's window runs from it. Nothing else of the chat changes. */
+export async function touchChat(row: InboundRow) {
+  if (!row.store_id) return;
+  await supabaseAdmin
+    .from('whatsapp_chats')
+    .update({ last_inbound_at: row.received_at })
+    .eq('store_id', row.store_id)
+    .eq('wa_id', row.wa_id)
+    .lt('last_inbound_at', row.received_at)
+    .throwOnError();
 }
 
 /** Times a turn answers from a fresh read after another write won, before it gives up (the job fails, logged). */
@@ -208,9 +257,7 @@ async function answer(
     linked: customer !== null,
   };
   if (needs.orders && customer)
-    facts.orders = (await listOrders(customer))
-      .filter((order) => order.store_id === store.id)
-      .map(toBotOrder);
+    facts.orders = (await listOrders(customer, undefined, store.id)).map(toBotOrder);
   if (needs.orderId !== null)
     facts.order = customer ? await ownOrder(customer, needs.orderId, store.id) : null;
   if (settings) facts.menu = botMenu(await getStoreMenu(store), settings.max_lines_per_order);
@@ -218,7 +265,7 @@ async function answer(
 }
 
 /** Only what the turn changed, and always the version (the trigger sets it; sent so the update is never empty). */
-function changes(chatRow: ChatRow, turn: BotTurn, now: string): Partial<ChatRow> {
+function changes(chatRow: ChatRow, turn: BotTurn, at: string): Partial<ChatRow> {
   const update: Partial<ChatRow> = { version: chatRow.version + 1 };
   if (turn.chat.mode !== chatRow.mode) update.mode = turn.chat.mode;
   if (JSON.stringify(turn.chat.state) !== JSON.stringify(chatRow.state))
@@ -229,7 +276,7 @@ function changes(chatRow: ChatRow, turn: BotTurn, now: string): Partial<ChatRow>
     if (effect.type === 'release') update.order_id = null;
     if (effect.type === 'handover')
       Object.assign(update, {
-        handed_over_at: now,
+        handed_over_at: at,
         last_staff_reply_at: null,
         order_id: effect.orderId,
       });
@@ -237,37 +284,35 @@ function changes(chatRow: ChatRow, turn: BotTurn, now: string): Partial<ChatRow>
   return update;
 }
 
-/** After the turn's write won: the inbox's messages, the complaint, then the replies. */
-async function finish(
-  sender: WhatsAppSender,
-  store: StoreWithBrand,
-  row: InboundRow,
-  chatId: string,
+/**
+ * What a turn keeps before it commits: the complaint it opens (once per order for this message, also across a STALE
+ * retry) and the messages it hands to the inbox; and the replies to send once it has committed. A job's retry after a
+ * failed commit opens no second complaint: the complaint's own refusal is the reply then.
+ */
+async function durableEffects(
   turn: BotTurn,
   customer: AuthUser | null,
   requestId: string | null,
-  log: Logger,
-): Promise<string> {
+  reported: Map<string, string | null>,
+): Promise<{ replies: BotReply[]; inbox: string[] }> {
   let replies = turn.replies;
   const inbox: string[] = [];
   for (const effect of turn.effects) {
     if (effect.type === 'toInbox') inbox.push(effect.text);
     if (effect.type === 'report' && customer) {
       inbox.push(effect.text);
-      const failed = await report(customer, effect.orderId, effect.text, requestId);
+      if (!reported.has(effect.orderId))
+        reported.set(
+          effect.orderId,
+          await report(customer, effect.orderId, effect.text, requestId),
+        );
+      const failed = reported.get(effect.orderId);
       // The refusal in the complaint's own words; a handover still goes ahead (its reply is the button).
       if (failed)
         replies = [{ kind: 'text', text: failed }, ...replies.filter((r) => r.kind !== 'text')];
     }
   }
-  if (inbox.length > 0)
-    await supabaseAdmin
-      .from('whatsapp_messages')
-      .insert(inbox.map((body) => ({ chat_id: chatId, store_id: store.id, direction: 'IN', body })))
-      .throwOnError();
-
-  await sendAll(sender, store.whatsapp_phone_number_id as string, row.wa_id, replies, log, row.id);
-  return turn.chat.mode === 'STAFF' ? 'inbox' : 'bot';
+  return { replies, inbox };
 }
 
 /** The linked customer's order at this café, or null: someone else's or another café's is "not found" alike. */
@@ -417,16 +462,30 @@ export async function chatThread(storeId: string, chatId: string) {
 /**
  * A member's reply, sent from the café's number. 409 CHAT_WINDOW_CLOSED once 24 hours have passed since the customer
  * last wrote (Meta takes only a paid template then); 409 WHATSAPP_NOT_AVAILABLE when the café's number is not live;
- * 409 CHAT_NOT_IN_INBOX when the chat went back to the bot or the café turned its inbox off.
+ * 409 CHAT_NOT_IN_INBOX when the chat went back to the bot or the café turned its inbox off. The reply is saved
+ * (pending, under the draft's `clientKey`) before it is sent, and confirmed after: the same key again returns that
+ * reply, confirming it if its answer was lost, and never sends it twice.
  */
 export async function replyToChat(
   storeId: string,
   chatId: string,
   body: string,
   userId: string,
+  clientKey: string = randomUUID(),
   now = Date.now(),
 ): Promise<WhatsAppChatMessageDto> {
   const chat = await storeChat(storeId, chatId);
+  const { data: earlier } = await supabaseAdmin
+    .from('whatsapp_messages')
+    .select()
+    .eq('chat_id', chat.id)
+    .eq('client_key', clientKey)
+    .maybeSingle()
+    .throwOnError();
+  if (earlier) {
+    if (earlier.pending) await confirmReply(earlier.id, now);
+    return toMessageDto(earlier);
+  }
   const sender = whatsAppSender();
   const { data: store } = await supabaseAdmin
     .from('stores')
@@ -438,30 +497,51 @@ export async function replyToChat(
     throw whatsappNotAvailable();
   if (chat.mode !== 'STAFF' || !store.whatsapp_inbox_enabled) throw chatNotInInbox();
   if (new Date(windowClosesAt(chat)).getTime() <= now) throw chatWindowClosed();
-  await sender.sendText(store.whatsapp_phone_number_id, chat.wa_id, body);
-  const at = new Date(now).toISOString();
-  const [{ data: message }] = await Promise.all([
-    supabaseAdmin
+  const { data: saved, error } = await supabaseAdmin
+    .from('whatsapp_messages')
+    .insert({
+      chat_id: chat.id,
+      store_id: storeId,
+      direction: 'OUT',
+      body,
+      sent_by: userId,
+      client_key: clientKey,
+      pending: true,
+    })
+    .select()
+    .single();
+  // The same draft sent twice at once: the other request owns the send; this one answers with its reply.
+  if (error?.code === '23505') return replyToChat(storeId, chatId, body, userId, clientKey, now);
+  if (error) throw error;
+  try {
+    await sender.sendText(store.whatsapp_phone_number_id, chat.wa_id, body);
+  } catch (err) {
+    // Not sent: the draft may be sent again under the same key.
+    await supabaseAdmin
       .from('whatsapp_messages')
-      .insert({ chat_id: chat.id, store_id: storeId, direction: 'OUT', body, sent_by: userId })
-      .select()
-      .single()
-      .throwOnError(),
-    supabaseAdmin
-      .from('whatsapp_chats')
-      .update({ last_staff_reply_at: at })
-      .eq('id', chat.id)
-      .throwOnError(),
-  ]);
-  return toMessageDto(message);
+      .delete()
+      .eq('id', saved.id)
+      .eq('pending', true)
+      .throwOnError();
+    throw err;
+  }
+  await confirmReply(saved.id, now);
+  return toMessageDto(saved);
 }
 
-/** "Hand back to the bot": the chat leaves the inbox. Idempotent. */
+const confirmReply = (messageId: string, now: number) =>
+  supabaseAdmin
+    .rpc('confirm_chat_reply', { p_message_id: messageId, p_at: new Date(now).toISOString() })
+    .throwOnError();
+
+/** "Hand back to the bot": the chat leaves the inbox. Idempotent: a chat already with the bot is left as it is. */
 export async function releaseChat(storeId: string, chatId: string): Promise<void> {
   const chat = await storeChat(storeId, chatId);
   await supabaseAdmin
     .from('whatsapp_chats')
     .update({ mode: 'BOT', state: {}, order_id: null })
     .eq('id', chat.id)
+    // Already with the bot (a repeated release): a newer interaction's state is not cleared.
+    .eq('mode', 'STAFF')
     .throwOnError();
 }

@@ -22,7 +22,7 @@ import { supabaseAdmin } from '../utils/supabase';
 import { isEnabled } from './flags.service';
 import { notificationForSend, orderFacts, whatsappOn } from './notification.service';
 import { getActiveStore, invalidateStore } from './store.service';
-import { chatTurn } from './whatsappChat.service';
+import { chatTurn, touchChat } from './whatsappChat.service';
 import { audited } from './team.service';
 
 // WhatsApp (P7-B.3a, ADR-013, docs/JOBS.md "WhatsApp"). Phone numbers, WhatsApp ids, message texts and link codes
@@ -282,8 +282,9 @@ const REPLY = {
 
 /**
  * One stored inbound message (`whatsapp.received`). `LINK <code>` links the chat, `STOP` clears its consent and
- * nothing else; anything else is the bot's (whatsappChat.service.ts chatTurn). Done once: a redelivered job finds the
- * row handled. The reply goes after the row is marked, so a retry never repeats an answer; a failed reply is lost.
+ * nothing else; anything else is the bot's (whatsappChat.service.ts chatTurn, which marks the row handled in the same
+ * transaction as the turn, so a failed turn is retried). Done once: a redelivered job finds the row handled. A
+ * command's reply goes after the row is marked, so a retry never repeats an answer; a failed reply is lost.
  */
 export async function handleInbound(eventRowId: string, requestId: string | null, log: Logger) {
   const { data: row } = await supabaseAdmin
@@ -347,6 +348,11 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     reply = stopped.length > 0 ? 'STOPPED' : 'NOT_LINKED';
   }
 
+  if (!reply) {
+    const handled = await chatTurn(row, requestId, log);
+    log.info({ eventRowId, command: 'none', handled }, 'WhatsApp message handled');
+    return handled;
+  }
   const { data: marked } = await supabaseAdmin
     .from('whatsapp_events')
     .update({ handled_at: new Date().toISOString() })
@@ -354,15 +360,16 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     .is('handled_at', null)
     .select('id')
     .throwOnError();
+  // The customer wrote: an open chat's window runs from this message too.
+  await touchChat(row);
   const sender = whatsAppSender();
-  if (reply && marked.length > 0 && sender) {
+  if (marked.length > 0 && sender) {
     await sender.sendText(row.phone_number_id, row.wa_id, REPLY[reply]).catch((err: unknown) => {
       log.warn({ err, eventRowId, reply }, 'WhatsApp reply failed');
     });
   }
-  const handled = reply ?? (marked.length > 0 ? await chatTurn(row, requestId, log) : 'seen');
-  log.info({ eventRowId, command: reply ?? 'none', handled }, 'WhatsApp message handled');
-  return handled;
+  log.info({ eventRowId, command: reply, handled: reply }, 'WhatsApp message handled');
+  return reply;
 }
 
 type SendResult = 'sent' | 'skipped' | 'capped';

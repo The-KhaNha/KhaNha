@@ -14,11 +14,6 @@ vi.mock('../features/stores/useStores', () => ({
 }));
 const svc = vi.hoisted(() => ({ fetchStoreSettings: vi.fn(), updateStoreSettings: vi.fn() }));
 vi.mock('../services/manage', () => svc);
-const chat = vi.hoisted(() => ({ whatsapp_chat: false }));
-vi.mock('../features/config/useConfig', async (original) => {
-  const real = await original<typeof import('../features/config/useConfig')>();
-  return { ...real, useConfig: () => ({ ...real.useConfig(), features: chat }) };
-});
 const { ManageSettingsTab } = await import('./ManageSettings');
 
 const saved = {
@@ -42,7 +37,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   flags.features = null;
   flags.failed = null;
-  chat.whatsapp_chat = false;
   svc.fetchStoreSettings.mockResolvedValue(saved);
 });
 
@@ -136,15 +130,15 @@ describe('ManageSettingsTab wait time', () => {
 });
 
 describe('the WhatsApp inbox switch', () => {
-  it('is hidden while whatsapp_chat is off', async () => {
-    chat.whatsapp_chat = false;
+  it('is hidden while whatsapp_chat is off for this store', async () => {
+    flags.features = { whatsapp_chat: false };
     render(<ManageSettingsTab storeId="s1" />);
     await screen.findByLabelText(/Low-stock/);
     expect(screen.queryByRole('switch', { name: 'WhatsApp inbox' })).toBeNull();
   });
 
   it('saves as it flips, and shows the refusal', async () => {
-    chat.whatsapp_chat = true;
+    flags.features = { whatsapp_chat: true };
     svc.updateStoreSettings.mockResolvedValueOnce({ ...saved, whatsappInboxEnabled: false });
     render(<ManageSettingsTab storeId="s1" />);
     const toggle = await screen.findByRole('switch', { name: 'WhatsApp inbox' });
@@ -155,6 +149,26 @@ describe('the WhatsApp inbox switch', () => {
     svc.updateStoreSettings.mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'No.'));
     fireEvent.click(toggle);
     expect(await screen.findByRole('alert')).toHaveTextContent('No.');
+  });
+
+  it('keeps its own value when a slower form save answers with the older one', async () => {
+    flags.features = { whatsapp_chat: true };
+    let answerSwitch: (v: typeof saved) => void = () => {};
+    let answerForm: (v: typeof saved) => void = () => {};
+    svc.updateStoreSettings
+      .mockReturnValueOnce(new Promise((r) => (answerSwitch = r)))
+      .mockReturnValueOnce(new Promise((r) => (answerForm = r)));
+    render(<ManageSettingsTab storeId="s1" />);
+    const toggle = await screen.findByRole('switch', { name: 'WhatsApp inbox' });
+    fireEvent.click(toggle);
+    fireEvent.change(field(/Low-stock/), { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    answerSwitch({ ...saved, whatsappInboxEnabled: false });
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    answerForm({ ...saved, lowStockThreshold: 8 }); // read before the flip: still says on
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(field(/Low-stock/)).toHaveValue('8');
   });
 });
 

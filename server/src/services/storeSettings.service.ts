@@ -66,14 +66,7 @@ export async function updateStoreSettings(
     .setHeader('x-actor', JSON.stringify(ctx.actor))
     .setHeader('x-request-id', ctx.requestId)
     .throwOnError();
-  // An inbox switched off is read by no one: its chats go back to the bot, as "Hand back to the bot" does.
-  if (input.whatsappInboxEnabled === false)
-    await supabaseAdmin
-      .from('whatsapp_chats')
-      .update({ mode: 'BOT', state: {}, order_id: null })
-      .eq('store_id', storeId)
-      .eq('mode', 'STAFF')
-      .throwOnError();
+  // An inbox switched off hands its chats back to the bot in this same update (the stores_inbox_off trigger).
   invalidate(`store_settings:${storeId}`);
   // The store row (`store:<id>`, `store`) carries the settings too, and the menu reads its rules off it.
   invalidate(`store:${storeId}`);

@@ -5,7 +5,6 @@ import { ErrorState } from '../components/ErrorState';
 import { Input } from '../components/Input';
 import { Skeleton } from '../components/Skeleton';
 import { Switch } from '../components/Switch';
-import { useConfig } from '../features/config/useConfig';
 import {
   EDITED_SETTING_KEYS,
   type EditedSettingKey,
@@ -62,8 +61,10 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
     <>
       <InboxSwitch
         storeId={storeId}
+        visible={flags.features?.whatsapp_chat === true}
         on={data.whatsappInboxEnabled}
-        onSaved={(s) => mutate(() => s)}
+        // Each save merges only the field it owns, so a late response cannot restore the other's stale value.
+        onSaved={(s) => mutate((d) => ({ ...d, whatsappInboxEnabled: s.whatsappInboxEnabled }))}
       />
       <SettingsForm
         storeId={storeId}
@@ -71,7 +72,7 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
         acceptance={acceptance}
         acceptanceState={acceptanceState}
         onRetryFeatures={flags.retry}
-        onSaved={(s) => mutate(() => s)}
+        onSaved={(s) => mutate((d) => ({ ...s, whatsappInboxEnabled: d.whatsappInboxEnabled }))}
       />
     </>
   );
@@ -83,18 +84,19 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
  */
 function InboxSwitch({
   storeId,
+  visible,
   on,
   onSaved,
 }: {
   storeId: string;
+  visible: boolean;
   on: boolean;
   onSaved: (s: StoreSettings) => void;
 }) {
   const t = useT();
-  const { features } = useConfig();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (features.whatsapp_chat !== true) return null;
+  if (!visible) return null;
 
   async function flip(next: boolean) {
     setSaving(true);

@@ -1792,12 +1792,15 @@ named by `customerName` (WhatsApp's profile name) and the order's pickup token.
   (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `lastInboundAt`.
 - `GET /stores/:storeId/chats/:chatId/messages`: 200 `{ chat: WhatsAppChatDto, messages: WhatsAppChatMessageDto[] }`,
   the newest 200, oldest first. `WhatsAppChatMessageDto`: `{ id, direction: 'IN' | 'OUT', body, createdAt }`.
-- `POST /stores/:storeId/chats/:chatId/messages` `{ body }` (1–4096 characters, not blank): 201
-  `{ message: WhatsAppChatMessageDto }`, sent as a text from the café's number. `writeLimiter`. 409
+- `POST /stores/:storeId/chats/:chatId/messages` `{ body, clientKey? }` (`body` 1–4096 characters, not blank;
+  `clientKey` a uuid, one per draft, kept until it is sent): 201 `{ message: WhatsAppChatMessageDto }`, sent as a text
+  from the café's number. The reply is saved before it is sent and confirmed after: the same `clientKey` again
+  returns that reply (confirming it if its answer was lost) and never sends it twice. `writeLimiter`. 409
   `WHATSAPP_NOT_AVAILABLE` when the number is not `LIVE` or `WHATSAPP_PROVIDER=none`; 409 `CHAT_NOT_IN_INBOX` when the
   chat is back with the bot or the store's `whatsappInboxEnabled` is off; 409 `CHAT_WINDOW_CLOSED` once 24 hours have
-  passed since the customer last wrote; a provider failure is the usual 502.
-- `POST /stores/:storeId/chats/:chatId/release`: 204; the chat goes back to the bot and leaves the list. Idempotent.
+  passed since the customer last wrote; a provider failure is 503 `UPSTREAM_UNAVAILABLE` with `Retry-After: 5`.
+- `POST /stores/:storeId/chats/:chatId/release`: 204; the chat goes back to the bot and leaves the list. Idempotent:
+  a chat the bot already has is left as it is.
   `writeLimiter`. Switching `whatsappInboxEnabled` off (`PATCH /stores/:storeId/settings`) does the same to every
   chat of the store the staff have, and a customer writing to such a chat gets the bot again.
   `hand_back_chats` does the same on its own after 24 hours without a staff reply.
