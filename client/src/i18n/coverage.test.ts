@@ -144,6 +144,7 @@ const DONE: string[] = [
   '/src/pages/Manage.tsx',
   '/src/pages/ManageComplaints.tsx',
   '/src/pages/ManageHours.tsx',
+  '/src/pages/ManagePolicy.tsx',
   '/src/pages/ManagePreOrders.tsx',
   '/src/pages/ManageBanner.tsx',
   '/src/pages/ManageMenu.tsx',

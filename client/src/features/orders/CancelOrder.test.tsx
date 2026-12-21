@@ -11,7 +11,7 @@ const { CancelOrder } = await import('./CancelOrder');
 
 const onCancelled = vi.fn();
 const onRefused = vi.fn();
-const view = (cancel: OrderCancel | null | undefined, status: OrderStatus = 'PLACED') => (
+const view = (cancel: Partial<OrderCancel> | null | undefined, status: OrderStatus = 'PLACED') => (
   <CancelOrder
     order={
       {
@@ -44,14 +44,30 @@ describe('CancelOrder', () => {
     expect(screen.getByText('Free until the café starts it.')).toBeInTheDocument();
   });
 
-  it('asks first, and hands the cancelled order over', async () => {
+  it('shows what comes back before the tap, and again in the question', async () => {
+    const { rerender } = render(view({ until: null, refundPaise: 19500, refundPercent: 100 }));
+    expect(screen.getByText("You'll get ₹195 back")).toBeInTheDocument();
+    await open();
+    expect(screen.getByRole('dialog')).toHaveTextContent("You'll get ₹195 back.");
+    rerender(view({ until: null, refundPaise: 15600, refundPercent: 80 }));
+    expect(screen.getByText("You'll get ₹156 back")).toBeInTheDocument();
+    // A part-paise amount is shown exactly, and a part refund is not called free.
+    rerender(view({ until: null, refundPaise: 15650, refundPercent: 80 }));
+    expect(screen.getByText("You'll get ₹156.50 back")).toBeInTheDocument();
+    expect(screen.queryByText(/Free/)).not.toBeInTheDocument();
+    rerender(view({ until: null, refundPaise: 0, refundPercent: 0 }));
+    expect(screen.getByText('Nothing comes back')).toBeInTheDocument();
+  });
+
+  it('asks first, confirms the refund it showed, and hands the cancelled order over', async () => {
     const cancelled = { id: 'o1', status: 'CANCELLED' };
     cancelOrder.mockResolvedValue(cancelled);
-    render(view({ until: null }));
+    render(view({ until: null, refundPaise: 15600, refundPercent: 80 }));
     await open();
     expect(cancelOrder).not.toHaveBeenCalled();
     await confirm();
-    expect(cancelOrder).toHaveBeenCalledExactlyOnceWith('o1');
+    // The server refuses if it would now refund less than the 80% on screen (CANCEL_TERMS_CHANGED).
+    expect(cancelOrder).toHaveBeenCalledExactlyOnceWith('o1', 80);
     expect(onCancelled).toHaveBeenCalledExactlyOnceWith(cancelled);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

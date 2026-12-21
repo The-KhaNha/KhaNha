@@ -1,4 +1,11 @@
-import type { Invite, Member, StoreRole, StoreSettings } from '../types/api';
+import type {
+  CancellationPolicy,
+  Invite,
+  Member,
+  PolicyRule,
+  StoreRole,
+  StoreSettings,
+} from '../types/api';
 import { request } from './api';
 
 const base = (storeId: string, tail = '') => `/stores/${encodeURIComponent(storeId)}${tail}`;
@@ -55,3 +62,19 @@ export const acceptOwnerInvite = async (token: string) =>
       { method: 'POST', body: { token } },
     )
   ).brand;
+
+/** Sets the store's cancellation policy (`policy.edit`): a template, or CUSTOM with the rules of Placed and Preparing. */
+export const setCancellationPolicy = async (
+  storeId: string,
+  body:
+    { template: 'FLEXIBLE' | 'STANDARD' | 'STRICT' } | { template: 'CUSTOM'; rules: PolicyRule[] },
+) =>
+  (
+    await request<{ cancellationPolicy: CancellationPolicy }>(
+      base(storeId, '/cancellation-policy'),
+      {
+        method: 'PUT',
+        body,
+      },
+    )
+  ).cancellationPolicy;

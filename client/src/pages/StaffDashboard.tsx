@@ -29,6 +29,7 @@ import {
   matchesSearch,
   queueOrder,
   visibleActionErrors,
+  type CancelChoice,
   type RejectChoice,
   type StaffActionError,
 } from '../features/orders/staffBoardRules';
@@ -200,13 +201,13 @@ export function StaffDashboardPage() {
       leaveTimers.current.push(window.setTimeout(retry, LEAVE_MS));
   }
 
-  async function changeStatus(order: Order, status: OrderStatus) {
+  async function changeStatus(order: Order, status: OrderStatus, cancel?: CancelChoice) {
     await runAction(order, async (sid) => {
       // The commands, not the status patch: a hand-over without the code check is a MANUAL collect.
       const command = COMMAND_FOR[status];
       if (status !== 'COLLECTED' && !command) throw new Error(`No board command for ${status}`);
       return command
-        ? commandOrder(sid, order.id, command)
+        ? commandOrder(sid, order.id, command, command === 'cancel' ? cancel : undefined)
         : collectOrder(sid, order.id, { method: 'MANUAL' });
     });
   }
@@ -289,8 +290,8 @@ export function StaffDashboardPage() {
   useEffect(() => {
     changeStatusRef.current = changeStatus;
   });
-  const onChangeStatus = useCallback((o: Order, status: OrderStatus) => {
-    void changeStatusRef.current(o, status);
+  const onChangeStatus = useCallback((o: Order, status: OrderStatus, cancel?: CancelChoice) => {
+    void changeStatusRef.current(o, status, cancel);
   }, []);
 
   const rejectRef = useRef(reject);

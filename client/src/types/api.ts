@@ -363,8 +363,8 @@ export interface Order {
   payment: { state: PaymentState; provider: string } | null;
   /** While AWAITING_ACCEPTANCE, when the store's time to answer ends (ISO); null otherwise. */
   acceptanceDeadline: string | null;
-  /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; null for older rejections. */
-  statusReason: RejectReason | 'ACCEPTANCE_TIMEOUT' | null;
+  /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; on a CANCELLED one, `CUSTOMER_CANCELLED` or the store's `RejectReason`; null for older orders. */
+  statusReason: RejectReason | 'ACCEPTANCE_TIMEOUT' | 'CUSTOMER_CANCELLED' | null;
   /** The order's refunds, oldest first (P5.7); empty for an order never refunded. */
   refunds: Refund[];
   /**
@@ -397,6 +397,9 @@ export interface OrderTimelineEntry {
 /** The owner may cancel now: until `until`, or, when it is null, for as long as the order is in this status. */
 export interface OrderCancel {
   until: string | null;
+  /** What comes back if they cancel now, in paise, and its share of the total (0–100); both from the order's policy snapshot. */
+  refundPaise: number;
+  refundPercent: number;
 }
 
 /** One order with its timeline (GET /api/orders/:id, GET /api/stores/:storeId/orders/:orderId). */
@@ -667,7 +670,11 @@ export interface Config {
   minClientVersion: string;
   features: Record<string, boolean>;
   payment: { provider: string; publicKey: string | null } | null;
-  limits: { maxLinesPerOrder: number };
+  limits: {
+    maxLinesPerOrder: number;
+    /** The highest fee (0–100%) a store's cancellation policy may keep (P5.8); the policy editor hides it at 0. */
+    maxCancellationFeePercent: number;
+  };
   /** Poll intervals in ms: one order's page, the customer's order list, the staff board. */
   polling: { orderMs: number; ordersMs: number; staffBoardMs: number };
   session: { idleDays: number };

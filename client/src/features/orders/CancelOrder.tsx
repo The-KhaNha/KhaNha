@@ -7,6 +7,7 @@ import { errorText } from '../../lib/errorText';
 import { dropPersisted } from '../../lib/useResource';
 import { cancelOrder } from '../../services/orders';
 import { isTerminal } from './orderStatus';
+import { refundLine } from './pickupRules';
 
 interface CancelOrderProps {
   order: Order & { cancel?: OrderCancel | null };
@@ -28,7 +29,8 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
     setBusy(true);
     setError(null);
     try {
-      const cancelled = await cancelOrder(order.id);
+      // The refund they were shown: the server refuses (and the reload shows the new one) if it would now give less.
+      const cancelled = await cancelOrder(order.id, order.cancel?.refundPercent);
       onCancelled(cancelled);
     } catch (err) {
       // A cancel whose answer was lost may have landed; asking again is safe (a repeat is a 200).
@@ -47,6 +49,12 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
   if (isTerminal(order.status) || (!order.cancel && !asking && !error)) return null;
   // Only a café's custom policy still allows it once started.
   const started = order.status === 'PREPARING';
+  // Before the tap, so the sheet below is not the first they hear of a fee. Whole refund or part, the server's number.
+  const free = (order.cancel?.refundPercent ?? 100) >= 100;
+  const refund =
+    order.cancel && order.cancel.refundPaise !== undefined
+      ? refundLine(order.cancel.refundPaise)
+      : null;
   return (
     <div className="text-center">
       {error && (
@@ -62,21 +70,32 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
           <p className="mt-2 text-caption text-muted">
             {order.cancel.until ? (
               <>
-                Free until <TimeText iso={order.cancel.until} />
+                {free ? 'Free until' : 'Until'} <TimeText iso={order.cancel.until} />
                 {started ? '.' : ', unless the café starts it first.'}
               </>
             ) : started ? (
-              'You can still cancel for free.'
-            ) : (
+              free ? (
+                'You can still cancel for free.'
+              ) : (
+                'You can still cancel.'
+              )
+            ) : free ? (
               'Free until the café starts it.'
+            ) : (
+              'You can cancel until the café starts it.'
             )}
           </p>
+          {refund && <p className="mt-1 text-sm font-semibold text-ink">{refund}</p>}
         </>
       )}
       {asking && (
         <ConfirmSheet
           title="Cancel this order?"
-          text={`${order.store.name} won't make it, and there's nothing to pay.`}
+          text={
+            refund
+              ? `${order.store.name} won't make it. ${refund}.`
+              : `${order.store.name} won't make it, and there's nothing to pay.`
+          }
           confirmLabel="Cancel order"
           busy={busy}
           onConfirm={() => void confirm()}

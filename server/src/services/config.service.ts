@@ -75,7 +75,10 @@ export async function getConfig(): Promise<ConfigDto> {
     // the checkout page explains before Pay. No provider has a public key yet: a client SDK arrives with an adapter.
     payment:
       env.PAYMENT_PROVIDER === 'none' ? null : { provider: env.PAYMENT_PROVIDER, publicKey: null },
-    limits: { maxLinesPerOrder: settings.max_lines_per_order },
+    limits: {
+      maxLinesPerOrder: settings.max_lines_per_order,
+      maxCancellationFeePercent: settings.max_cancellation_fee_percent,
+    },
     polling: {
       orderMs: settings.order_poll_ms,
       ordersMs: settings.orders_poll_ms,

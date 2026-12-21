@@ -202,3 +202,34 @@ export const rejectOrderSchema = z.strictObject({
 });
 
 export type RejectOrderInput = z.infer<typeof rejectOrderSchema>;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
+/**
+ * POST /api/stores/:storeId/orders/:orderId/cancel (P5.8): the same reasons, all optional, and no body at all from a
+ * client deployed before it (OTHER then). The store's cancel always refunds in full.
+ */
+export const cancelStoreOrderSchema = rejectOrderSchema.partial().optional();
+
+export type CancelStoreOrderInput = z.infer<typeof cancelStoreOrderSchema>;
+
+/**
+ * POST /api/orders/:id/cancel: the refund percentage the customer was shown (the order's `cancel.refundPercent`), so a
+ * cancel judged worse since (the café started it, a cheaper window began) is refused rather than committed. Optional:
+ * a client deployed before it sends no body, and is turned away by min_client_version before fees are switched on.
+ */
+export const cancelOwnOrderSchema = z
+  .object({
+    refundPercent: z
+      .number('refundPercent must be a number.')
+      .int('refundPercent must be a whole number.')
+      .min(0, 'refundPercent must be at least 0.')
+      .max(100, 'refundPercent must be at most 100.'),
+  })
+  .partial()
+  .strict()
+  .optional();
+
+export type CancelOwnOrderInput = z.infer<typeof cancelOwnOrderSchema>;
+
+/** Why the store rejects or cancels, as the order service takes it. */
+export type StatedReason = { reason?: RejectReason; note?: string };

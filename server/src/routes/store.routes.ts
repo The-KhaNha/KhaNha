@@ -27,6 +27,7 @@ import {
   updateMenuItemSchema,
 } from '../schemas/menuItem.schema';
 import {
+  cancelStoreOrderSchema,
   collectOrderSchema,
   listOrdersQuerySchema,
   rejectOrderSchema,
@@ -95,6 +96,7 @@ storesRouter.post(
   requireAuth,
   requireStore('orders.transition'),
   writeLimiter,
+  validate(cancelStoreOrderSchema),
   orders.cancelStoreOrder,
 );
 storesRouter.post(
