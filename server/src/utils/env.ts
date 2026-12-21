@@ -109,11 +109,14 @@ const envSchema = z
     /**
      * Which payment provider new checkouts use (P5.1): `fake` (a provider of our own, for local, CI and staging) or
      * `none` (no provider: every checkout is 409 PAYMENTS_NOT_ENABLED). Unset: `none` in production, else `fake`.
-     * `fake` is refused in production. `cashfree` is P4's sandbox spike (step 5): refused in production too until
-     * ADR-003 names the provider and its adapter is completed for live keys.
+     * `fake` is refused in production. `cashfree` and `razorpay` are P4's sandbox spikes (step 5): refused in
+     * production too until the chosen one's adapter is completed for live keys (G3).
      */
     PAYMENT_PROVIDER: z
-      .enum(['none', 'fake', 'cashfree'], 'PAYMENT_PROVIDER must be none, fake or cashfree.')
+      .enum(
+        ['none', 'fake', 'cashfree', 'razorpay'],
+        'PAYMENT_PROVIDER must be none, fake, cashfree or razorpay.',
+      )
       .optional(),
     /** Cashfree's Payment Gateway keys (P4 step 5): its test environment's App ID and Secret Key. Secrets: never logged. */
     CASHFREE_APP_ID: z.string().min(1).optional(),
@@ -122,6 +125,13 @@ const envSchema = z
     CASHFREE_ENV: z
       .enum(['sandbox', 'production'], 'CASHFREE_ENV must be sandbox or production.')
       .default('sandbox'),
+    /**
+     * Razorpay's API key (test mode: the key decides, one base URL) and its webhook secret, set in the dashboard beside
+     * the webhook URL (P4 step 5). Secrets, apart from the key id, which Checkout.js is given: never logged.
+     */
+    RAZORPAY_KEY_ID: z.string().min(1).optional(),
+    RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
     /** Signs the fake provider's webhooks. Unset outside local: the fake signs nothing and accepts no webhook. */
     FAKE_GATEWAY_SECRET: z
       .string()
@@ -184,6 +194,16 @@ const envSchema = z
     {
       message: 'PAYMENT_PROVIDER=cashfree needs CASHFREE_APP_ID and CASHFREE_SECRET_KEY.',
       path: ['CASHFREE_APP_ID'],
+    },
+  )
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== 'razorpay' ||
+      Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET),
+    {
+      message:
+        'PAYMENT_PROVIDER=razorpay needs RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET.',
+      path: ['RAZORPAY_KEY_ID'],
     },
   )
   .refine(
@@ -280,6 +300,10 @@ export function productionProblems(
   if (e.PAYMENT_PROVIDER === 'cashfree')
     problems.push(
       'PAYMENT_PROVIDER=cashfree is the sandbox spike (P4 step 5): production waits for ADR-003 and the completed adapter.',
+    );
+  if (e.PAYMENT_PROVIDER === 'razorpay')
+    problems.push(
+      'PAYMENT_PROVIDER=razorpay is the test-mode spike (P4 step 5): production waits for the completed adapter (G3).',
     );
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(

@@ -23,6 +23,7 @@ beforeEach(async () => {
   leavePage.mockReset();
   document.head.innerHTML = '';
   delete window.Cashfree;
+  delete window.Razorpay;
 });
 
 afterEach(() => {
@@ -76,5 +77,55 @@ describe('openPaymentSession', () => {
     await vi.advanceTimersByTimeAsync(60 * 1000);
     await assertion;
     expect(scripts()).toHaveLength(0);
+  });
+
+  it('opens a Razorpay order in its popup, and goes to the order page when it is paid or closed', async () => {
+    const opened: {
+      key: string;
+      order_id: string;
+      handler: () => void;
+      modal: { ondismiss: () => void };
+    }[] = [];
+    const open = vi.fn();
+    const session: CheckoutSession = {
+      mode: 'sdk',
+      provider: 'razorpay',
+      keyId: 'rzp_test_key',
+      orderId: 'order_1',
+      returnUrl: '/orders/o1',
+    };
+    const pending = openPaymentSession(session);
+    const script = document.head.querySelector('script[src*="razorpay"]') as HTMLScriptElement;
+    expect(script.src).toBe('https://checkout.razorpay.com/v1/checkout.js');
+    expect(scripts()).toHaveLength(0);
+    window.Razorpay = class {
+      constructor(options: (typeof opened)[number]) {
+        opened.push(options);
+      }
+      open = open;
+    };
+    script.onload?.(new Event('load'));
+    await pending;
+    expect(open).toHaveBeenCalledOnce();
+    expect(opened[0]).toMatchObject({ key: 'rzp_test_key', order_id: 'order_1' });
+    expect(leavePage).not.toHaveBeenCalled();
+    opened[0]!.handler();
+    expect(leavePage).toHaveBeenLastCalledWith('/orders/o1');
+    opened[0]!.modal.ondismiss();
+    expect(leavePage).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects when the Razorpay script fails to load', async () => {
+    const failed = openPaymentSession({
+      mode: 'sdk',
+      provider: 'razorpay',
+      keyId: 'k',
+      orderId: 'o',
+      returnUrl: '/orders/o',
+    });
+    (document.head.querySelector('script[src*="razorpay"]') as HTMLScriptElement).onerror?.(
+      new Event('error'),
+    );
+    await expect(failed).rejects.toMatchObject({ code: 'PAYMENT_SDK_UNAVAILABLE' });
   });
 });

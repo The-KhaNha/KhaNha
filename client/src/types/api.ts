@@ -379,7 +379,8 @@ export type CollectInput = { method: 'QR' | 'CODE'; code: string } | { method: '
 /** How the customer is sent to pay: a plain URL, or a session the provider's browser SDK opens. */
 export type CheckoutSession =
   | { mode: 'redirect'; url: string }
-  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' };
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' }
+  | { mode: 'sdk'; provider: 'razorpay'; keyId: string; orderId: string; returnUrl: string };
 
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface Checkout {

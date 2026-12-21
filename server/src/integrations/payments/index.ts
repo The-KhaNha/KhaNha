@@ -2,10 +2,12 @@ import { env } from '../../utils/env';
 import { IntegrationError, paymentsNotEnabled } from '../../utils/errors';
 import { cashfreeConfigFromEnv, cashfreeGateway } from './cashfree';
 import { fakeGateway } from './fake';
+import { razorpayConfigFromEnv, razorpayGateway } from './razorpay';
 import type { PaymentGateway, PaymentProvider } from './port';
 
 let fake: PaymentGateway | null = null;
 let cashfree: PaymentGateway | null = null;
+let razorpay: PaymentGateway | null = null;
 
 /** The adapter for a payment's own provider: status checks, refunds and reconciliation never use the default. */
 export function gatewayFor(provider: PaymentProvider): PaymentGateway {
@@ -23,6 +25,18 @@ export function gatewayFor(provider: PaymentProvider): PaymentGateway {
         });
       cashfree = cashfreeGateway(config);
       return cashfree;
+    }
+    case 'razorpay': {
+      if (razorpay) return razorpay;
+      const config = razorpayConfigFromEnv();
+      if (!config)
+        throw new IntegrationError('razorpay', 'configure', false, {
+          cause: new Error(
+            'RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET are not set',
+          ),
+        });
+      razorpay = razorpayGateway(config);
+      return razorpay;
     }
   }
 }

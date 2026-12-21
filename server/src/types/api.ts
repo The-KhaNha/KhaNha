@@ -487,12 +487,13 @@ export interface CheckoutQuoteDto {
 }
 
 /**
- * Where the customer pays: a page to send the browser to, or (Cashfree, P4 step 5) a session its JS SDK opens, loaded
- * by the checkout page only then.
+ * Where the customer pays: a page to send the browser to, or (Cashfree and Razorpay, P4 step 5) a session the
+ * provider's browser script opens, loaded by the checkout page only then.
  */
 export type CheckoutSessionDto =
   | { mode: 'redirect'; url: string }
-  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' };
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' }
+  | { mode: 'sdk'; provider: 'razorpay'; keyId: string; orderId: string; returnUrl: string };
 
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface CheckoutDto {

@@ -1,0 +1,447 @@
+// P4 step 5, the Razorpay test-mode spike: the adapter against an emulator of Razorpay's documented REST API
+// (razorpay.com/docs/api, read 21 December 2026), through the same contract as the fake; its auth, receipts,
+// idempotency header, retries and webhook mapping; and, only when test keys are set, the parts of the contract a test
+// can drive against the real API (paying needs a person at Razorpay's popup).
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import {
+  RAZORPAY_EVENT_ID_HEADER,
+  RAZORPAY_SIGNATURE_HEADER,
+  razorpayConfigFromEnv,
+  razorpayGateway,
+  signRazorpayWebhook,
+  type RazorpayConfig,
+} from '../../src/integrations/payments/razorpay';
+import { parseEnv, productionProblems } from '../../src/utils/env';
+import { IntegrationError } from '../../src/utils/errors';
+import { gatewayContract, type PaymentWebhook } from './payments-port.contract';
+
+const KEY_ID = 'rzp_test_emulated';
+const KEY_SECRET = 'test-key-secret';
+const WEBHOOK_SECRET = 'test-webhook-secret';
+
+interface EmulatedRefund {
+  id: string;
+  entity: 'refund';
+  amount: number;
+  payment_id: string;
+  receipt: string | null;
+  notes: Record<string, string>;
+  status: string;
+}
+interface EmulatedPayment {
+  id: string;
+  order_id: string;
+  status: string;
+  method: string;
+  amount: number;
+  refunds: EmulatedRefund[];
+}
+interface EmulatedOrder {
+  id: string;
+  amount: number;
+  receipt: string;
+  status: string;
+  payments: EmulatedPayment[];
+}
+
+/** Razorpay as its docs describe it, in memory. Records every request so a test can read what was sent. */
+function emulator() {
+  const orders = new Map<string, EmulatedOrder>();
+  const payments = new Map<string, EmulatedPayment>();
+  const idempotency = new Map<string, { body: string; refund: EmulatedRefund }>();
+  const requests: { method: string; path: string; headers: Headers; body: unknown }[] = [];
+  let next = 1;
+  const reply = (status: number, json: unknown) =>
+    new Response(JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } });
+  const badRequest = (description: string) =>
+    reply(400, { error: { code: 'BAD_REQUEST_ERROR', description } });
+  const publicOrder = (o: EmulatedOrder) => ({ ...o, entity: 'order', payments: undefined });
+  const publicPayment = (p: EmulatedPayment) => ({ ...p, entity: 'payment', refunds: undefined });
+
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const headers = new Headers(init?.headers);
+    const rawBody = init?.body ? String(init.body) : undefined;
+    const body: unknown = rawBody ? JSON.parse(rawBody) : undefined;
+    const method = init?.method ?? 'GET';
+    const path = url.pathname.replace(/^\/v1/, '');
+    requests.push({ method, path, headers, body });
+    const expected = `Basic ${Buffer.from(`${KEY_ID}:${KEY_SECRET}`).toString('base64')}`;
+    if (headers.get('authorization') !== expected)
+      return reply(401, {
+        error: { code: 'BAD_REQUEST_ERROR', description: 'Authentication failed' },
+      });
+
+    if (method === 'POST' && path === '/orders') {
+      const b = body as { amount: number; receipt: string };
+      if ([...orders.values()].some((o) => o.receipt === b.receipt))
+        return badRequest('Duplicate request. This request has already been processed.');
+      const order: EmulatedOrder = {
+        id: `order_${next++}`,
+        amount: b.amount,
+        receipt: b.receipt,
+        status: 'created',
+        payments: [],
+      };
+      orders.set(order.id, order);
+      return reply(200, publicOrder(order));
+    }
+    if (method === 'GET' && path === '/orders') {
+      const receipt = url.searchParams.get('receipt');
+      const items = [...orders.values()].filter((o) => o.receipt === receipt).map(publicOrder);
+      return reply(200, { entity: 'collection', count: items.length, items });
+    }
+    const o = /^\/orders\/([^/]+)(\/payments)?$/.exec(path);
+    if (o) {
+      const order = orders.get(decodeURIComponent(o[1] ?? ''));
+      if (!order) return badRequest('The id provided does not exist');
+      if (!o[2]) return reply(200, publicOrder(order));
+      const items = order.payments.map(publicPayment);
+      return reply(200, { entity: 'collection', count: items.length, items });
+    }
+    const p = /^\/payments\/([^/]+)\/(refund|refunds)$/.exec(path);
+    const payment = p && payments.get(decodeURIComponent(p[1] ?? ''));
+    if (!p || !payment) return badRequest('The id provided does not exist');
+    if (method === 'GET' && p[2] === 'refunds')
+      return reply(200, {
+        entity: 'collection',
+        count: payment.refunds.length,
+        items: payment.refunds,
+      });
+    if (method === 'POST' && p[2] === 'refund') {
+      const key = headers.get('x-refund-idempotency');
+      const seen = key ? idempotency.get(key) : undefined;
+      if (seen)
+        return seen.body === rawBody
+          ? reply(200, seen.refund)
+          : reply(409, {
+              error: { description: 'Different request with the same idempotency key' },
+            });
+      const b = body as { amount: number; receipt: string; notes: Record<string, string> };
+      if (payment.status !== 'captured' && payment.status !== 'refunded')
+        return badRequest('The payment has not been captured');
+      if (payment.refunds.some((r) => r.receipt === b.receipt))
+        return badRequest('Duplicate receipt found for this refund request.');
+      const refunded = payment.refunds.reduce((sum, r) => sum + r.amount, 0);
+      if (refunded + b.amount > payment.amount)
+        return badRequest('The refund amount provided is greater than amount captured');
+      const refund: EmulatedRefund = {
+        id: `rfnd_${next++}`,
+        entity: 'refund',
+        amount: b.amount,
+        payment_id: payment.id,
+        receipt: b.receipt,
+        notes: b.notes,
+        status: 'processed',
+      };
+      payment.refunds.push(refund);
+      if (refunded + b.amount === payment.amount) payment.status = 'refunded';
+      if (key) idempotency.set(key, { body: rawBody ?? '', refund });
+      return reply(200, refund);
+    }
+    return badRequest('not found');
+  }) as typeof fetch;
+
+  /** What a customer's successful UPI payment in the popup does to the order. */
+  const pay = (gatewayOrderId: string) => {
+    const order = orders.get(gatewayOrderId);
+    if (!order) return;
+    const payment: EmulatedPayment = {
+      id: `pay_${next++}`,
+      order_id: order.id,
+      status: 'captured',
+      method: 'upi',
+      amount: order.amount,
+      refunds: [],
+    };
+    order.payments.push(payment);
+    payments.set(payment.id, payment);
+    order.status = 'paid';
+  };
+
+  return { fetch: fetchImpl, orders, requests, pay };
+}
+
+const config = (fetchImpl: typeof fetch): RazorpayConfig => ({
+  keyId: KEY_ID,
+  keySecret: KEY_SECRET,
+  webhookSecret: WEBHOOK_SECRET,
+  fetch: fetchImpl,
+});
+
+/** Razorpay's webhook body and headers for one event, signed as Razorpay signs it. */
+function signed(body: unknown, eventId = `evt_${randomUUID()}`, secret = WEBHOOK_SECRET) {
+  const raw = JSON.stringify(body);
+  return {
+    rawBody: Buffer.from(raw),
+    headers: {
+      [RAZORPAY_SIGNATURE_HEADER]: signRazorpayWebhook(secret, raw),
+      [RAZORPAY_EVENT_ID_HEADER]: eventId,
+    },
+  };
+}
+
+/** A payment.captured or payment.failed webhook for this outcome. */
+function signedWebhook({ gatewayOrderId, status }: PaymentWebhook, secret = WEBHOOK_SECRET) {
+  const paid = status === 'PAID';
+  return signed(
+    {
+      entity: 'event',
+      event: paid ? 'payment.captured' : 'payment.failed',
+      contains: ['payment'],
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_1',
+            entity: 'payment',
+            amount: 25_000,
+            order_id: gatewayOrderId,
+            status: paid ? 'captured' : 'failed',
+            method: 'upi',
+          },
+        },
+      },
+      created_at: 1797840000,
+    },
+    `evt_${gatewayOrderId}_${status}`,
+    secret,
+  );
+}
+
+const shared = emulator();
+gatewayContract(() => razorpayGateway(config(shared.fetch)), {
+  pay: async (id) => shared.pay(id),
+  signedWebhook: (event) => signedWebhook(event),
+});
+
+const newOrder = (amountPaise = 12_345) => ({
+  orderId: randomUUID(),
+  amountPaise,
+  customer: { id: randomUUID(), name: 'Ann', phone: '+91 98765-43210' },
+  returnUrl: 'https://staging.example/orders/o1',
+  notifyUrl: 'https://staging.example/api/webhooks/razorpay',
+  expiresAt: new Date('2026-12-21T12:30:00.000Z'),
+});
+
+describe('the Razorpay adapter', () => {
+  it('sends paise and our order id as the receipt, with Basic auth, and opens the order in Checkout', async () => {
+    const rp = emulator();
+    const input = newOrder();
+    const created = await razorpayGateway(config(rp.fetch)).createOrder(input);
+    expect(created).toEqual({
+      gatewayOrderId: 'order_1',
+      session: {
+        mode: 'sdk',
+        provider: 'razorpay',
+        keyId: KEY_ID,
+        orderId: 'order_1',
+        returnUrl: input.returnUrl,
+      },
+    });
+    // Nothing personal is sent: the popup asks for what it needs.
+    expect(rp.requests[0]?.body).toEqual({
+      amount: 12_345,
+      currency: 'INR',
+      receipt: input.orderId,
+    });
+  });
+
+  it('reads a retried create back by its receipt instead of opening a second order', async () => {
+    const rp = emulator();
+    const gateway = razorpayGateway(config(rp.fetch));
+    const input = newOrder();
+    await gateway.createOrder(input);
+    await gateway.createOrder(input);
+    expect(rp.orders.size).toBe(1);
+    expect(rp.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'POST /orders',
+      'POST /orders',
+      'GET /orders',
+    ]);
+  });
+
+  it('retries a read on a 5xx and succeeds; never repeats a write', async () => {
+    const rp = emulator();
+    const { gatewayOrderId } = await razorpayGateway(config(rp.fetch)).createOrder(newOrder());
+    let failures = 1;
+    const flaky = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (failures-- > 0) return new Response('{}', { status: 503 });
+      return rp.fetch(input, init);
+    }) as typeof fetch;
+    await expect(
+      razorpayGateway(config(flaky)).getOrderStatus(gatewayOrderId),
+    ).resolves.toMatchObject({ status: 'PENDING' });
+
+    let calls = 0;
+    const down = (async () => {
+      calls += 1;
+      return new Response('{}', { status: 502 });
+    }) as typeof fetch;
+    const err = await razorpayGateway(config(down))
+      .createOrder(newOrder())
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(IntegrationError);
+    expect(err).toMatchObject({ provider: 'razorpay', retryable: true });
+    expect(calls).toBe(1);
+  });
+
+  it('keeps an order with a failed attempt PENDING: the customer may try again in the popup', async () => {
+    const rp = emulator();
+    const gateway = razorpayGateway(config(rp.fetch));
+    const { gatewayOrderId } = await gateway.createOrder(newOrder());
+    const order = rp.orders.get(gatewayOrderId);
+    if (order) order.status = 'attempted';
+    await expect(gateway.getOrderStatus(gatewayOrderId)).resolves.toMatchObject({
+      status: 'PENDING',
+      method: 'none',
+    });
+    rp.pay(gatewayOrderId);
+    await expect(gateway.getOrderStatus(gatewayOrderId)).resolves.toEqual({
+      gatewayOrderId,
+      status: 'PAID',
+      amountPaise: 12_345,
+      method: 'upi',
+    });
+  });
+
+  it('refunds the captured payment under our id as receipt and idempotency key, noting the order', async () => {
+    const rp = emulator();
+    const gateway = razorpayGateway(config(rp.fetch));
+    const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
+    rp.pay(gatewayOrderId);
+    const refundId = randomUUID();
+    await gateway.refund({ gatewayOrderId, refundId, amountPaise: 4_000, note: 'Cancelled' });
+    const sent = rp.requests.find((r) => r.method === 'POST' && r.path.endsWith('/refund'));
+    expect(sent?.headers.get('x-refund-idempotency')).toBe(refundId);
+    expect(sent?.body).toEqual({
+      amount: 4_000,
+      speed: 'normal',
+      receipt: refundId,
+      notes: { order_id: gatewayOrderId, note: 'Cancelled' },
+    });
+  });
+
+  it('refuses a refund id reused for a different amount', async () => {
+    const rp = emulator();
+    const gateway = razorpayGateway(config(rp.fetch));
+    const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
+    rp.pay(gatewayOrderId);
+    const refund = { gatewayOrderId, refundId: randomUUID(), amountPaise: 4_000, note: 'n' };
+    await gateway.refund(refund);
+    await expect(gateway.refund({ ...refund, amountPaise: 3_000 })).rejects.toMatchObject({
+      retryable: false,
+    });
+  });
+
+  it('reads a refund webhook back to our refund id and the order noted on it, keyed by its event id', () => {
+    const gateway = razorpayGateway(config(emulator().fetch));
+    const refundId = randomUUID();
+    const { rawBody, headers } = signed(
+      {
+        entity: 'event',
+        event: 'refund.processed',
+        contains: ['refund', 'payment'],
+        payload: {
+          refund: {
+            entity: {
+              id: 'rfnd_1',
+              amount: 6_000,
+              payment_id: 'pay_1',
+              receipt: refundId,
+              notes: { order_id: 'order_9' },
+              status: 'processed',
+            },
+          },
+          payment: { entity: { id: 'pay_1', order_id: 'order_9', status: 'refunded' } },
+        },
+      },
+      'evt_refund_1',
+    );
+    expect(gateway.verifyWebhook(rawBody, headers)).toEqual({
+      kind: 'refund',
+      eventId: 'evt_refund_1',
+      gatewayOrderId: 'order_9',
+      refundId,
+      status: 'PROCESSED',
+    });
+  });
+
+  it('refuses a webhook signed with another secret or the API key, or without its event id', () => {
+    const gateway = razorpayGateway(config(emulator().fetch));
+    const event = { gatewayOrderId: 'order_1', status: 'PAID' } as const;
+    for (const secret of ['another-secret', KEY_SECRET]) {
+      const other = signedWebhook(event, secret);
+      expect(gateway.verifyWebhook(other.rawBody, other.headers)).toBeNull();
+    }
+    const good = signedWebhook(event);
+    expect(
+      gateway.verifyWebhook(good.rawBody, {
+        [RAZORPAY_SIGNATURE_HEADER]: good.headers[RAZORPAY_SIGNATURE_HEADER],
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('Razorpay in the environment', () => {
+  const base = {
+    APP_ENV: 'local',
+    SUPABASE_URL: 'http://127.0.0.1:54321',
+    SUPABASE_SECRET_KEY: 'sb_secret_x',
+  };
+
+  it('needs its key and its webhook secret when it is the provider', () => {
+    const keys = { RAZORPAY_KEY_ID: 'a', RAZORPAY_KEY_SECRET: 'b', RAZORPAY_WEBHOOK_SECRET: 'c' };
+    expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'razorpay' }).ok).toBe(false);
+    expect(
+      parseEnv({
+        ...base,
+        PAYMENT_PROVIDER: 'razorpay',
+        ...keys,
+        RAZORPAY_WEBHOOK_SECRET: undefined,
+      }).ok,
+    ).toBe(false);
+    expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'razorpay', ...keys }).ok).toBe(true);
+  });
+
+  it('is refused in production: the spike runs on staging and nowhere money is real', () => {
+    expect(
+      productionProblems({
+        APP_ENV: 'production',
+        CLIENT_ORIGIN: ['https://app.example'],
+        GIT_COMMIT: 'abc',
+        TRUST_PROXY_HOPS: 1,
+        MEDIA_STORAGE: 's3',
+        PAYMENT_PROVIDER: 'razorpay',
+        ADMIN_MFA_REQUIRED: true,
+      }),
+    ).toEqual([expect.stringContaining('PAYMENT_PROVIDER=razorpay')]);
+  });
+});
+
+// The real test mode, only with test keys in server/.env (never in CI): what a test can drive without a person paying.
+const live = razorpayConfigFromEnv();
+describe.skipIf(!live?.keyId.startsWith('rzp_test_'))('Razorpay test mode (live)', () => {
+  const gateway = () => razorpayGateway(live as RazorpayConfig);
+
+  it('creates an order idempotently, reads it PENDING, and refuses a changed amount', async () => {
+    const input = newOrder(10_000);
+    const first = await gateway().createOrder(input);
+    const again = await gateway().createOrder(input);
+    expect(again).toEqual(first);
+    await expect(gateway().getOrderStatus(first.gatewayOrderId)).resolves.toMatchObject({
+      status: 'PENDING',
+      amountPaise: 10_000,
+    });
+    await expect(gateway().createOrder({ ...input, amountPaise: 15_000 })).rejects.toBeInstanceOf(
+      IntegrationError,
+    );
+    await expect(gateway().getRefund(first.gatewayOrderId, randomUUID())).resolves.toBeNull();
+  });
+
+  it('fails a status read of an unknown order as an IntegrationError', async () => {
+    await expect(gateway().getOrderStatus('order_doesnotexist0')).rejects.toBeInstanceOf(
+      IntegrationError,
+    );
+  });
+});

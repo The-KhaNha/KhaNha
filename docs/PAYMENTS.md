@@ -42,9 +42,9 @@ Rules for every adapter:
 | `paymentGateway()`     | a new checkout. Reads `PAYMENT_PROVIDER` on every call. With `none` it throws `paymentsNotEnabled()`, 409 `PAYMENTS_NOT_ENABLED` ([API.md](API.md#error-codes)) |
 | `gatewayFor(provider)` | a payment that already exists (status checks, refunds, reconciliation): its own provider, never the default. Each adapter is built once, as `mediaStore()` is   |
 
-`PAYMENT_PROVIDER` is `none`, `fake` or `cashfree`; unset, it is `none` in production and `fake` elsewhere
+`PAYMENT_PROVIDER` is `none`, `fake`, `cashfree` or `razorpay`; unset, it is `none` in production and `fake` elsewhere
 ([CONFIGURATION.md](CONFIGURATION.md#deployment-settings), [DEPLOYMENT.md](DEPLOYMENT.md#server-environment-variables)).
-`productionProblems` in `utils/env.ts` refuses `fake` and `cashfree` when `APP_ENV=production`: the API and worker
+`productionProblems` in `utils/env.ts` refuses `fake`, `cashfree` and `razorpay` when `APP_ENV=production`: the API and worker
 exit. Nothing else in the API needs a provider, so production starts and serves menus with `none`.
 
 ## The fake provider
@@ -121,12 +121,55 @@ Tests: `server/test/unit/payments-cashfree.safe.test.ts` runs the contract suite
 documented API, then its unit conversion, headers, retries and webhook mapping; with test keys in `server/.env` it also
 runs the parts a test can drive against the real sandbox (creating, reading, refusing a changed amount).
 
+## Razorpay (the test-mode spike)
+
+P4 step 5's Razorpay adapter ([P4_PAYMENT_SELECTION.md](../plans/P4_PAYMENT_SELECTION.md#step-5--the-sandbox-spike),
+PR 04): `integrations/payments/razorpay.ts`, merged dark beside Cashfree's, which stays for a later switch back. It
+runs with Razorpay's **test** keys on staging and a developer's machine: `productionProblems` refuses
+`PAYMENT_PROVIDER=razorpay` until the adapter is completed for live keys (G3). Facts are from razorpay.com/docs/api
+(orders, refunds, webhooks), read 21 December 2026.
+
+- **Keys.** `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (dashboard, Test Mode, Account & Settings → API Keys), sent as
+  Basic auth, and `RAZORPAY_WEBHOOK_SECRET`, the secret typed beside the webhook URL in the dashboard. The env schema
+  refuses `PAYMENT_PROVIDER=razorpay` without all three. Test or live is the key itself (`rzp_test_…`): one base URL,
+  `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
+- **Units and ids.** Razorpay takes paise: nothing is converted. Razorpay names the order (`order_…`, the
+  `gatewayOrderId`); ours is its `receipt` (at most 40 characters, unique at Razorpay).
+- **Session.** `createOrder` returns `{ mode: 'sdk', provider: 'razorpay', keyId, orderId, returnUrl }`: the checkout
+  page loads `https://checkout.razorpay.com/v1/checkout.js` only then and opens the order in Razorpay's popup. Paid
+  (`handler`) or closed (`modal.ondismiss`), the customer goes to `returnUrl`, the order's page, which confirms with our
+  API; the popup's signed response is not used, because the status read below is the truth.
+- **Idempotency.** Orders take no idempotency key: a retried create is a 400 for the taken receipt, and the adapter
+  reads the first order back with `GET /orders?receipt=` and refuses it if the amount differs. A refund carries our
+  refund id as `X-Refund-Idempotency` and as its `receipt` (unique per payment), and the order id in its `notes`; a
+  refused repeat is read back from the payment's refunds by receipt.
+- **Status.** An order is `created`, `attempted` or `paid`; only `paid` is `PAID`. A Razorpay order never fails: an
+  attempt fails, the customer may try again in the popup, and our hold ends the order. A paid order's method is the
+  `method` of its captured payment (`GET /orders/{id}/payments`), which refunds are made against.
+- **Calls.** As Cashfree's: `fetch` with a 10 s deadline, reads retried up to three times on a transport failure, a 429
+  or a 5xx, writes never; `IntegrationError` with `provider: 'razorpay'`; one `debug` line per call.
+- **Webhooks.** `POST /api/webhooks/razorpay`, the URL set once in the dashboard (Razorpay ignores a per-order notify
+  URL). The signature is hex HMAC-SHA256 of the raw body keyed by the webhook secret, compared in constant time; the
+  inbox key is `x-razorpay-event-id`. Subscribe to `payment.captured`, `payment.failed`, `order.paid`,
+  `refund.processed` and `refund.failed`. A refund event is read back to our id by its `receipt` and to the order by
+  its `notes.order_id` (or the payment it carries).
+- **Not yet known.** Automatic capture must be on in the dashboard (Account & Settings → Payment capture), or a payment
+  stays `authorized` and the order never turns `paid`; the live run confirms it. Checkout's CSP origins:
+  `PAYMENT_SDK_ORIGINS=https://checkout.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com` is the
+  starting value, and staging's CSP violations name any more. Settlements (`GET /settlements`,
+  `/settlements/recon/combined`) wait for P5 PR 20's reconciler port.
+
+Tests: `server/test/unit/payments-razorpay.safe.test.ts` runs the contract suite against an emulator of Razorpay's
+documented API, then its receipts, idempotency header, retries and webhook mapping; with `rzp_test_` keys in
+`server/.env` it also runs creating, reading and refusing a changed amount against Razorpay's test mode.
+
 ## The contract suite
 
 `server/test/unit/payments-port.contract.ts` exports `gatewayContract(make, driver)`, the suite every adapter must
 pass. It is not a `.test.ts` file: each adapter's test calls it with a factory and a `GatewayDriver` (`pay` does what a
 person would at the provider's page; `signedWebhook` writes and signs the provider's own body for a payment outcome).
-The fake runs it in `server/test/api/payments-fake.test.ts`, Cashfree in `server/test/unit/payments-cashfree.safe.test.ts`.
+The fake runs it in `server/test/api/payments-fake.test.ts`, Cashfree in `server/test/unit/payments-cashfree.safe.test.ts`,
+Razorpay in `server/test/unit/payments-razorpay.safe.test.ts`.
 It checks that:
 
 - creating an order twice with one `orderId` returns one gateway order, a `redirect` or `sdk` session and `PENDING`;
