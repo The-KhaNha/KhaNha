@@ -47,10 +47,15 @@ const optional = {
   endsAt: fields.endsAt.optional(),
 };
 
+// A create without startsAt starts now (the column's default), so an end in the past is refused here, not by the table.
+const createEndsAfterStart = <T extends { startsAt?: string; endsAt?: string | null }>(input: T) =>
+  !input.endsAt ||
+  Date.parse(input.endsAt) > (input.startsAt ? Date.parse(input.startsAt) : Date.now());
+
 /** POST /api/stores/:storeId/announcements. Absent: no text, photo or item, last in order, from now, no end. */
 export const createAnnouncementSchema = z
   .strictObject({ kind: fields.kind, title: fields.title, ...optional })
-  .refine(endsAfterStart, ENDS_AFTER_START);
+  .refine(createEndsAfterStart, ENDS_AFTER_START);
 
 /** PATCH …/announcements/:id: only what is sent changes. */
 export const updateAnnouncementSchema = z
@@ -66,7 +71,7 @@ const { imageUploadId: _photo, menuItemId: _item, ...platform } = optional;
 /** POST /api/admin/announcements. */
 export const createPlatformAnnouncementSchema = z
   .strictObject({ kind: fields.kind, title: fields.title, ...platform })
-  .refine(endsAfterStart, ENDS_AFTER_START);
+  .refine(createEndsAfterStart, ENDS_AFTER_START);
 
 /** PATCH /api/admin/announcements/:id. */
 export const updatePlatformAnnouncementSchema = z

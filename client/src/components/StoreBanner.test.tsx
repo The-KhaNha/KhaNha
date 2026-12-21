@@ -55,6 +55,13 @@ describe('StoreBanner', () => {
     expect(dot(1, 2)).toHaveAttribute('aria-current', 'true');
   });
 
+  it('reserves an aspect box for the photo, so a late image shifts nothing', () => {
+    const { container } = render(
+      <StoreBanner slides={[slide({ imageUrl: 'https://x.test/p.jpg' })]} />,
+    );
+    expect(container.querySelector('.aspect-\\[4\\/3\\]')).not.toBeNull();
+  });
+
   it('opens the slide item only where the page can', () => {
     const onOpenItem = vi.fn();
     const { rerender } = render(<StoreBanner slides={[slide({ menuItemId: 'm1' })]} />);

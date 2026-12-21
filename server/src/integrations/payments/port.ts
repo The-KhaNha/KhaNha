@@ -26,18 +26,39 @@ export interface GatewayOrderStatus {
   gatewayOrderId: string;
   status: GatewayPaymentStatus;
   amountPaise: number;
+  /** How it was paid ('upi', 'card', ...), for analytics only: never a card number or a VPA. */
+  method: string;
 }
 
 export interface GatewayRefund {
+  /** Ours: the provider's idempotency key for the refund. */
   refundId: string;
+  /** The provider's own reference, shown to the customer and matched in its settlement report. */
+  gatewayRefundId: string;
   status: GatewayRefundStatus;
   amountPaise: number;
 }
 
-/** A webhook whose signature checked out. Only ids and states: a handler re-reads anything else from the provider. */
+/**
+ * A webhook whose signature checked out. Only ids and states: a handler re-reads anything else from the provider.
+ * `eventId` is the provider's own id for the delivery, the inbox's key, so a retried delivery is kept once.
+ */
 export type GatewayEvent =
-  | { kind: 'payment'; gatewayOrderId: string; status: GatewayPaymentStatus }
-  | { kind: 'refund'; gatewayOrderId: string; refundId: string; status: GatewayRefundStatus };
+  | { kind: 'payment'; eventId: string; gatewayOrderId: string; status: GatewayPaymentStatus }
+  | {
+      kind: 'refund';
+      eventId: string;
+      gatewayOrderId: string;
+      refundId: string;
+      status: GatewayRefundStatus;
+    };
+
+/** The providers an adapter exists for, to check a provider name read from the database or a URL. */
+const PAYMENT_PROVIDERS: readonly PaymentProvider[] = ['fake'];
+
+export function isPaymentProvider(value: string): value is PaymentProvider {
+  return (PAYMENT_PROVIDERS as readonly string[]).includes(value);
+}
 
 /**
  * A payment provider (P5.1). Amounts are paise everywhere; only an adapter converts to its provider's unit. Every
@@ -62,5 +83,6 @@ export interface PaymentGateway {
     amountPaise: number;
     note: string;
   }): Promise<GatewayRefund>;
-  getRefund(gatewayOrderId: string, refundId: string): Promise<GatewayRefund>;
+  /** null when the provider has no refund under our id: the refund job creates it only then. */
+  getRefund(gatewayOrderId: string, refundId: string): Promise<GatewayRefund | null>;
 }

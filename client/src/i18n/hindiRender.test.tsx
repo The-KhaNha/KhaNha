@@ -144,7 +144,7 @@ describe('the staff board in Hindi', () => {
         visible={[]}
         isLoading={false}
         error={null}
-        filter={STAFF_FILTERS[2]!}
+        filter={STAFF_FILTERS.find((f) => f.key === 'PREPARING')!}
         pendingIds={new Set()}
         actionErrors={{}}
         freshIds={new Set()}
@@ -163,7 +163,7 @@ describe('the staff board in Hindi', () => {
     inHindi(
       <StaffFilters
         value="ALL"
-        counts={{ ALL: 4, NEW: 2, PREPARING: 1, READY: 1, COLLECTED: 0 }}
+        counts={{ ALL: 4, ACCEPT: 0, NEW: 2, PREPARING: 1, READY: 1, COLLECTED: 0 }}
         onChange={() => {}}
       />,
     );

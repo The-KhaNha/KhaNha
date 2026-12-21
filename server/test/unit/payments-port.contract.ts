@@ -36,6 +36,7 @@ export function gatewayContract(make: () => PaymentGateway, driver: GatewayDrive
         gatewayOrderId: first.gatewayOrderId,
         status: 'PENDING',
         amountPaise: input.amountPaise,
+        method: expect.any(String),
       });
     });
 
@@ -62,6 +63,8 @@ export function gatewayContract(make: () => PaymentGateway, driver: GatewayDrive
       expect(again).toEqual(first);
       expect(first).toMatchObject({ refundId: refund.refundId, amountPaise: 6_000 });
       await expect(gateway.getRefund(gatewayOrderId, refund.refundId)).resolves.toEqual(first);
+      // A refund it never made is null, not an error: the refund job creates it only then.
+      await expect(gateway.getRefund(gatewayOrderId, randomUUID())).resolves.toBeNull();
       // 6,000 of 10,000 is refunded: another 6,000 would be more than was paid.
       await expect(gateway.refund({ ...refund, refundId: randomUUID() })).rejects.toBeInstanceOf(
         IntegrationError,
@@ -79,11 +82,13 @@ export function gatewayContract(make: () => PaymentGateway, driver: GatewayDrive
     it('verifies a signed webhook, and a tampered one to null', async () => {
       const gateway = make();
       const { gatewayOrderId } = await gateway.createOrder(newOrder());
+      const eventId = randomUUID();
       const { rawBody, headers } = driver.signedWebhook(
-        JSON.stringify({ kind: 'payment', gatewayOrderId, status: 'PAID' }),
+        JSON.stringify({ kind: 'payment', eventId, gatewayOrderId, status: 'PAID' }),
       );
       expect(gateway.verifyWebhook(rawBody, headers)).toEqual({
         kind: 'payment',
+        eventId,
         gatewayOrderId,
         status: 'PAID',
       });

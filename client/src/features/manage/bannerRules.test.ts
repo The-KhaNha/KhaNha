@@ -34,6 +34,19 @@ const saved = (id: string, position: number): Announcement => ({
 });
 
 describe('bannerRules', () => {
+  it('keeps the saved instants while the time fields are untouched, and drops them once edited', () => {
+    const slide = {
+      ...saved('s', 0),
+      startsAt: '2026-12-19T04:30:35.000Z',
+      endsAt: '2026-12-19T04:30:55.000Z',
+    };
+    const d = toSlideDraft(slide);
+    expect(validateSlide(d)).toEqual({});
+    expect(toSlideInput(d)).toMatchObject({ startsAt: slide.startsAt, endsAt: slide.endsAt });
+    const edited = { ...d, endsAt: '2026-12-19T23:00' };
+    expect(toSlideInput(edited).endsAt).toBe(fromLocalInput('2026-12-19T23:00'));
+  });
+
   it('takes the API bounds', () => {
     expect(SLIDE_LIMITS).toEqual({ titleMax: 60, bodyMax: 200 });
   });

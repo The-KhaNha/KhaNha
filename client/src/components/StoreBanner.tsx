@@ -171,7 +171,7 @@ function Slide({
           src={slide.imageUrl}
           eager={eager}
           sizes="(min-width: 768px) 260px, 40vw"
-          className="w-2/5 shrink-0"
+          className="aspect-[4/3] w-2/5 shrink-0 md:w-[260px]"
         />
       )}
       {onHide && (

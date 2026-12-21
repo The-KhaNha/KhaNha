@@ -6,7 +6,7 @@ import fc from 'fast-check';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Enums } from '../../src/types/database';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { localExec, localSql } from '../setup/helpers';
+import { localExec } from '../setup/helpers';
 import { customer1, moveStatus, placeOrder, storeId, useOrdersFixture } from '../setup/orders';
 
 useOrdersFixture();
@@ -365,7 +365,7 @@ describe('ledger_integrity', () => {
   });
 
   it("checks what an order holds against its state: its total while it is being made, nothing once it's settled", async () => {
-    const { body } = await placeOrder(customer1).expect(201);
+    const { body } = await placeOrder(customer1);
     const { data: order } = await supabaseAdmin
       .from('orders')
       .select('id, total_paise')
@@ -375,7 +375,7 @@ describe('ledger_integrity', () => {
     const total = Number(order.total_paise);
     const commission = total / 10;
 
-    await post('PAYMENT_CONFIRMED', order.id, paid(total)).throwOnError();
+    // Paid through confirm_payment (P5 PR 08), which posted PAYMENT_CONFIRMED for the total.
     expect(await integrity()).toEqual([]);
 
     // A part payment held for an order being made is wrong.
@@ -521,29 +521,22 @@ describe('ledger_balances sign', () => {
 });
 
 describe('ledger_integrity for a finished order', () => {
-  it("flags a cancelled order that still holds the customer's money, until it is reversed", async () => {
-    const { body } = await placeOrder(customer1).expect(201);
+  // A cancel asks for the refund of what was paid in its own transaction (cancel_order), so the order is never left
+  // holding the customer's money: it sits in REFUNDS_PAYABLE until the provider pays it back.
+  it('a cancelled paid order holds nothing: its refund moved the money to REFUNDS_PAYABLE', async () => {
+    const { body } = await placeOrder(customer1);
     const { data: order } = await supabaseAdmin
       .from('orders')
       .select('id, total_paise')
       .eq('id', body.order.id)
       .single()
       .throwOnError();
-    const total = Number(order.total_paise);
-    await post('PAYMENT_CONFIRMED', order.id, paid(total)).throwOnError();
+    const payableBefore = (await balances()).REFUNDS_PAYABLE ?? 0;
     await moveStatus(order.id, 'CANCELLED').expect(200);
-    expect(await integrity()).toEqual([
-      {
-        violation: 'ORDER_FUNDS_MISMATCH',
-        ref_id: order.id,
-        detail: { status: 'CANCELLED', heldPaise: total, expectedPaise: 0 },
-      },
-    ]);
-    await post('TEST_REVERSAL', order.id, [
-      dr('CUSTOMER_FUNDS', total),
-      cr('GATEWAY_CLEARING', total),
-    ]).throwOnError();
     expect(await integrity()).toEqual([]);
+    expect(((await balances()).REFUNDS_PAYABLE ?? 0) - payableBefore).toBe(
+      Number(order.total_paise),
+    );
   });
 });
 
@@ -594,11 +587,14 @@ describe('conservation', () => {
         ]))
           expect([k, (after[k] ?? 0) - (before[k] ?? 0)]).toEqual([k, expected.get(k) ?? 0]);
 
-        const [books] = localSql<{ debits: number; credits: number }>(
-          `select coalesce(sum(debit_paise), 0)::bigint as debits, coalesce(sum(credit_paise), 0)::bigint as credits
-             from public.ledger_balances`,
-        );
-        expect(Number(books!.debits)).toBe(Number(books!.credits));
+        // Through the API client, not localSql: a CLI process per run cost ~1.2 s and timed the property out.
+        const { data: rows } = await supabaseAdmin
+          .from('ledger_balances')
+          .select('debit_paise, credit_paise')
+          .throwOnError();
+        const sum = (k: 'debit_paise' | 'credit_paise') =>
+          rows.reduce((t, r) => t + Number(r[k]), 0);
+        expect(sum('debit_paise')).toBe(sum('credit_paise'));
       }),
       { numRuns: 15 },
     );
@@ -612,7 +608,7 @@ describe('at the end', () => {
 
   it("the demo reset wipes the ledger with the orders, keeping only the platform's five empty accounts", async () => {
     // Its own order and posting to remove, so the case proves something when run alone.
-    const { body } = await placeOrder(customer1).expect(201);
+    const { body } = await placeOrder(customer1);
     await post('TEST_TRANSFER', body.order.id, [
       dr('PLATFORM_REVENUE', 100),
       cr('VENDOR_PAYABLE', 100, storeId),

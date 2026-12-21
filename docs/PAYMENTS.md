@@ -2,26 +2,29 @@
 
 How the API talks to a payment provider (P5.1), and how the platform accounts for every rupee ([the ledger](#the-ledger),
 P5.6). The plan is [`plans/P5_PAYMENTS.md`](../plans/P5_PAYMENTS.md). Today
-only the fake provider exists. `POST /api/checkout` starts a payment ([Checkout](#checkout)), but nothing confirms one yet
-(PR 08) and the webhook route arrives in PR 10: the old `POST /api/orders` still uses `payment.service.ts`
-([API.md](API.md#post-orders)). Until a provider is live, customers pay at the counter and the app says so
-([ARCHITECTURE.md](ARCHITECTURE.md#61-end-to-end), "Paying at the counter").
+only the fake provider exists. Every order is `POST /api/checkout` ([Checkout](#checkout)), paid at the provider, then
+confirmed ([Confirming a payment](#confirming-a-payment)); `POST /api/orders` is gone. Production runs
+`PAYMENT_PROVIDER=none` and refuses a checkout (409 `PAYMENTS_NOT_ENABLED`) until go-live.
+
+**Known gap until the next PR.** Collecting a paid order posts no settlement, so `ledger_integrity()` flags such orders
+(`ORDER_FUNDS_MISMATCH`). Settlement and the SLA arrive in P5 PRs 15 to 21. Cancels already refund
+([Refunds](#refunds)).
 
 Code: `server/src/integrations/payments/` (`port.ts`, `fake.ts`, `index.ts`), `server/src/routes/fakeGateway.routes.ts`,
-`server/src/controllers/fakeGateway.controller.ts`, `server/src/schemas/fakeGateway.schema.ts`.
+`server/src/controllers/fakeGateway.controller.ts`, `server/src/schemas/fakeGateway.schema.ts`, `server/src/services/payment.service.ts`, `server/src/controllers/webhook.controller.ts`, `server/src/jobs/payments.ts`.
 
 ## The port
 
 `PaymentGateway` (`port.ts`) is the only thing the rest of the API knows about a provider.
 
-| Member                                                                             | Does                                                                                                                                          |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provider`                                                                         | the `PaymentProvider` name (`'fake'` today); stored with a payment so later calls reach the same adapter                                      |
-| `createOrder({ orderId, amountPaise, customer, returnUrl, notifyUrl, expiresAt })` | `{ gatewayOrderId, session }`; `session` is `{ mode: 'redirect', url }`. Idempotent on `orderId` (ours): a retry returns the first order      |
-| `getOrderStatus(gatewayOrderId)`                                                   | `{ gatewayOrderId, status: 'PENDING' \| 'PAID' \| 'FAILED', amountPaise }`                                                                    |
-| `verifyWebhook(rawBody, headers)`                                                  | the verified `GatewayEvent` (`payment` or `refund`: ids and states only), or `null` for a bad signature or an unknown body shape              |
-| `refund({ gatewayOrderId, refundId, amountPaise, note })`                          | `{ refundId, status: 'PENDING' \| 'PROCESSED' \| 'FAILED', amountPaise }`. Idempotent on `refundId` (ours): a repeat returns the first refund |
-| `getRefund(gatewayOrderId, refundId)`                                              | the same shape, read back                                                                                                                     |
+| Member                                                                             | Does                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provider`                                                                         | the `PaymentProvider` name (`'fake'` today); stored with a payment so later calls reach the same adapter                                                                                                     |
+| `createOrder({ orderId, amountPaise, customer, returnUrl, notifyUrl, expiresAt })` | `{ gatewayOrderId, session }`; `session` is `{ mode: 'redirect', url }`. Idempotent on `orderId` (ours): a retry returns the first order                                                                     |
+| `getOrderStatus(gatewayOrderId)`                                                   | `{ gatewayOrderId, status: 'PENDING' \| 'PAID' \| 'FAILED', amountPaise, method }` (`method`: `upi`, `card`, … for analytics only)                                                                           |
+| `verifyWebhook(rawBody, headers)`                                                  | the verified `GatewayEvent` (`payment` or `refund`: ids and states only, with the provider's own `eventId` for the delivery), or `null` for a bad signature or an unknown body shape                         |
+| `refund({ gatewayOrderId, refundId, amountPaise, note })`                          | `{ refundId, gatewayRefundId, status: 'PENDING' \| 'PROCESSED' \| 'FAILED', amountPaise }` (`gatewayRefundId`: the provider's reference). Idempotent on `refundId` (ours): a repeat returns the first refund |
+| `getRefund(gatewayOrderId, refundId)`                                              | the same shape, read back; `null` when the provider has no refund under our id (the refund job creates it only then)                                                                                         |
 
 Rules for every adapter:
 
@@ -64,8 +67,9 @@ The cost is one table that exists in production, empty.
   or an unknown order is an `IntegrationError` that is not retryable.
 - **Signing.** A webhook is signed with HMAC-SHA256 of the raw body, hex, in the `x-fake-signature` header, keyed by
   `FAKE_GATEWAY_SECRET` (`signFakeWebhook`). The secret defaults only when `APP_ENV=local`; when it is unset (staging
-  without it) the fake signs nothing and verifies no webhook. The page does not post its webhook yet: that arrives
-  with the webhook route in P5 PR 10.
+  without it) the fake signs nothing and verifies no webhook. Using the page also posts a signed
+  `payment` webhook to the order's `notifyUrl`, fire and forget (`postFakeWebhook`; a failure is logged `warn`, "Fake
+  webhook not delivered" or "Fake webhook refused"), as a provider would; the browser's return confirms the payment too.
 - **Retention.** `purge_fake_gateway_orders` deletes rows older than 7 days nightly, in its
   own pg_cron job, `purge-fake-gateway-orders` ([JOBS.md](JOBS.md#schedules)).
 
@@ -89,8 +93,7 @@ Tests: [TESTING.md](TESTING.md).
 
 ## The ledger
 
-A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Nothing posts to
-it yet: the money transitions that do (confirming a payment, settling an order, refunds) arrive from P5 PR 05 on, and
+A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Posting so far: `confirm_payment`, `request_refund` and `mark_refund_processed`; settling an order arrives with P5 PR 14 and on, and
 no route reads it. Tables, columns and grants: [SCHEMA.md](SCHEMA.md#ledger_accounts).
 
 **Rules.**
@@ -149,9 +152,8 @@ asserts it is empty at its end, and the reconciler runs it nightly (P5 PR 21).
 What a customer gets back when they cancel (P5.8, P5 PR 04). Each store has versions of a policy, one active; a store
 with none uses `STANDARD` as version 0 (decision D15). Every order keeps the policy it was placed under
 (`orders.policy_snapshot`), and a cancellation is always judged on that snapshot, never on the store's policy of the
-day. The customer cancels with [`POST /api/orders/:id/cancel`](API.md#post-ordersidcancel) (P7-B PR 05b) for an order
-with no online payment, the only kind the app places today: there is nothing to refund, and the minutes count from
-placing. Cancelling a paid order, with its refund, arrives in PR 16.
+day. The customer cancels with [`POST /api/orders/:id/cancel`](API.md#post-ordersidcancel) (P7-B PR 05b) for any
+order placed under terms, paid or not; the minutes count from `orders.paid_at` (`created_at` for an order from before P5).
 
 Code: `server/src/domain/cancellation.ts` (pure: the templates, the guardrails, the sentence, the evaluator),
 `server/src/services/policy.service.ts`, `server/src/schemas/cancellationPolicy.schema.ts`; the table and
@@ -208,6 +210,49 @@ changes nothing. A version is never edited afterwards. A new branch starts with 
 as its own version 1 (`create_store_from_template`); there is no push of a policy to existing branches: each store's
 manager or owner sets it there.
 
+## Cancelling
+
+P5 PR 16–17 (P5.7, P5.8). One SQL function, [`cancel_order`](SCHEMA.md#cancel_order), moves the order to `CANCELLED`, puts
+the stock back, refunds and posts any fee, in one transaction. The customer calls it through
+[`POST /api/orders/:id/cancel`](API.md#post-ordersidcancel), the store through
+[`POST /api/stores/:storeId/orders/:orderId/cancel`](API.md#post-storesstoreidordersorderidstart-ready-cancel).
+
+- **Who, from where.** The customer from `AWAITING_ACCEPTANCE`, `PLACED` or `PREPARING`, as their
+  [terms](#cancellation-policies) allow; the store from `PLACED` or `PREPARING`. The customer's call names the status they
+  saw: if the café moved the order since, it is refused (409 `NOT_CANCELLABLE`) rather than refunded by the wrong stage's terms.
+- **Forced 100%.** A store's cancel, and any cancel before acceptance, refund the whole payment whatever the percentage
+  asked for says.
+- **Stock.** With the 8-argument `cancel_order`, it goes back only before `PREPARING` (`return_order_stock`, which also
+  zeroes `reserved_quantity`). A cancelled `PREPARING` order keeps its reservation: the food was used. The retained
+  5-argument overload (through `update_order_status`) restores stock even from `PREPARING` and leaves `reserved_quantity`.
+- **Refund.** `least(left of the payment, round(total × percent / 100))`, reason `STORE_CANCELLED` or `CUSTOMER_CANCELLED`
+  ([Refunds](#refunds)). `refundPercent` and `refundPaise` of the order's `cancel` field tell the customer the amount
+  before they cancel (`percentOfPaise`, the same rounding).
+- **Fee.** What is left of the payment after the refund is kept. It is posted as `CANCELLATION_FEE` (key
+  `CANCELLATION_FEE:<order>`): debit `CUSTOMER_FUNDS` for the fee, credit the store's `VENDOR_PAYABLE` for the fee less
+  the commission and `PLATFORM_REVENUE` for `round(fee × commission_bps / 10000)`, half up (the last row of the
+  [postings](#the-ledger)). While `max_cancellation_fee_percent` is 0 ([No fees](#cancellation-policies)) the fee is always 0 and nothing is posted.
+- **Bound to what was shown.** The customer's cancel carries the refund percentage the page showed; a cancel the terms
+  now judge worse is refused (409 `CANCEL_TERMS_CHANGED`) and nothing moves, so a fee is never kept that the customer
+  did not see. Raising the fee cap above 0 needs `min_client_version` raised first
+  ([CONFIGURATION.md](CONFIGURATION.md)): a client from before this sends no percentage.
+- **Before the fee cap goes above 0.** Fees are off today, and four gaps open only once they are on, each to close
+  first (CodeRabbit on #316, accepted for now):
+  1. `min_client_version` raised to a client that sends the confirmed percentage;
+  2. the cap enforced in SQL too, so a decision taken under a higher cap (another instance's 10 s settings cache, a
+     request in flight) cannot keep more than the cap allows when it commits;
+  3. the policy editor reading the store's saved rules, not the public copy capped at today's maximum, so a manager
+     changing only a window cannot rewrite a saved fee rule to a full refund;
+  4. the 5-argument `cancel_order` dropped, so no rollback can pair an old read with a new write or return stock already
+     used in `PREPARING`.
+- **No paid payment.** An order placed before P5 moves status and stock only.
+- **Record.** `orders.status_reason` is the store's reason (`OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING`, `OTHER`; none sent is
+  `OTHER`) or `CUSTOMER_CANCELLED`; `status_note` is the store's note. `order.cancelled` carries `by` and `reason`
+  ([JOBS.md](JOBS.md#order-events)).
+
+The store's manager sets the terms in the policy tab of the manage screen (`policy.edit`,
+[PERMISSIONS.md](PERMISSIONS.md#store-roles)); the customer's Cancel order sheet shows "You'll get ₹X back".
+
 ## Holds
 
 A checkout takes its stock at once and keeps it while the customer pays (P5.2, P5 PR 05). The order is `PENDING_PAYMENT`
@@ -216,9 +261,9 @@ the stock, held in the database: nothing in the API keeps a timer.
 
 Code: SQL only. `create_checkout`, `abandon_checkout`, `expire_holds`, `run_order_deadlines` and `purge_cron_history`
 are in [SCHEMA.md](SCHEMA.md#create_checkout); the schedules are in [JOBS.md](JOBS.md#schedules). The checkout route
-that calls `create_checkout` is `POST /api/checkout` ([Checkout](#checkout)); `place_order` still calls it too, through the old route.
+that calls `create_checkout` is `POST /api/checkout` ([Checkout](#checkout)); `place_order` is gone.
 
-- **Taking it.** `create_checkout` is `place_order`'s body (stock, prices, modifiers, store open and pause checks),
+- **Taking it.** `create_checkout` (stock, prices, modifiers, store open and pause checks; it was `place_order`'s body),
   with the order left unpaid. Two checkouts for the last unit race inside the transaction and one wins. A checkout
   waits for an item whose stock an abandon is already returning (the abandon holds that item's lock), so that unit is
   not refused. A checkout that locks a sold-out item before the abandon does can still be refused.
@@ -242,10 +287,10 @@ that calls `create_checkout` is `POST /api/checkout` ([Checkout](#checkout)); `p
 - **The policy snapshot.** With a policy version, `create_checkout` refuses with `POLICY_CHANGED` when the store's
   active version is no longer the one the customer was shown, and otherwise stores the policy as shown
   (`orders.policy_snapshot`, the site's maximum fee applied) and its id. Every later cancellation is judged by that
-  snapshot ([Cancellation policies](#cancellation-policies)). `place_order` stores it too since P7-B PR 05b, without the
-  version check (the old route asks for no consent); orders from before that have none and their customers cannot cancel.
-- **The old route.** `place_order` now calls `create_checkout` and at once marks the order `PLACED` and paid, so it
-  leaves an `order.checkout_started` event as well as `order.placed`.
+  snapshot ([Cancellation policies](#cancellation-policies)). `place_order` stored it too from P7-B PR 05b, without the
+  version check (the old route asked for no consent); orders from before that have none and their customers cannot cancel.
+- **The old route.** `place_order` and `POST /api/orders` were dropped in P5 PR 13 ([SCHEMA.md](SCHEMA.md#place_order)):
+  an order is `PLACED` only when [`confirm_payment`](#confirming-a-payment) moves it there.
 
 ## Checkout
 
@@ -256,7 +301,7 @@ session. Code: `server/src/services/checkout.service.ts`; the table and the SQL 
 1. **Provider check.** `paymentGateway()` first: `none` is 409 `PAYMENTS_NOT_ENABLED` before anything is held. A
    store without the `real_payments` flag will answer the same once a real provider adapter exists (the flag and its
    check arrive with that adapter; today the only provider is the fake one).
-2. **Checks and pricing.** The same as `POST /orders` (`readOrderInputs`, `priceOrder`), then the policy version: the
+2. **Checks and pricing.** The cart's ([API.md](API.md#the-cart-the-order-fields-of-post-checkout-and-checkoutquote); `readOrderInputs`, `priceOrder`), then the policy version: the
    one sent must be the store's active one, else 409 `POLICY_CHANGED`. The snapshot kept is the policy as shown to the
    customer, the site's maximum fee applied ([Cancellation policies](#cancellation-policies)).
 3. **`create_checkout`.** Holds the stock and writes the order `PENDING_PAYMENT` ([Holds](#holds)).
@@ -266,7 +311,12 @@ session. Code: `server/src/services/checkout.service.ts`; the table and the SQL 
 5. **`attach_payment`.** Records the provider's order under the order's lock. If the hold ended meanwhile: 409
    `CHECKOUT_EXPIRED`.
 
-**The promised time.** The order's `estimated_ready_at` (P6 PR 1) is the wait `domain/eta.ts` computes for this cart and the queue (`eta.service.estimateFor`, through `order.service.cartEta`), not a store constant: `createOrder` counts the queue again at placement and passes that estimate's `high` to `place_order` as `p_promised_minutes`. It is a new estimate, so it can differ from the one `POST /api/checkout/quote` showed ([API.md](API.md#post-checkoutquote)) if the queue moved in between. The settings are in [CONFIGURATION.md](CONFIGURATION.md#store-settings). `confirm_payment` (P5 PR 08) will pass the same promise when it moves a paid checkout to `PLACED`.
+**The promised time.** The wait `domain/eta.ts` computes for this cart and the queue (`eta.service.estimateFor`, through
+`order.service.cartEta`) is counted again when the payment lands, not at checkout: `paidOrderEtaMinutes` passes that
+estimate's `high` to `confirm_payment` as `p_promised_minutes`. It is a new estimate, so it can differ from the one
+`POST /api/checkout/quote` showed ([API.md](API.md#post-checkoutquote)) if the queue moved in between. The settings are in
+[CONFIGURATION.md](CONFIGURATION.md#store-settings).
+
 **Failure.** If step 4 fails, the service calls `abandon_checkout(..., 'PAYMENT_FAILED', p_release_key)`: stock back,
 `idempotency_key` freed, so a retry with the same key starts afresh, and the answer is 503 `PAYMENT_UNAVAILABLE`. If
 another request with the same key has attached a payment meanwhile, the abandon changes nothing and that checkout
@@ -276,5 +326,110 @@ stays payable through the other request's session; this request still answers 50
 **Replay.** The same key and request answer the same order and a session for it again while it is `PENDING_PAYMENT`
 (steps 4 and 5 are idempotent), so a retried request after a lost response finds its payment.
 
+**Coming back.** The customer pays at the provider's page, which returns to `/orders/<id>`. The client calls
+`POST /api/orders/:id/payment/confirm` ([API.md](API.md#post-ordersidpaymentconfirm)); Try again is
+`POST /api/orders/:id/payment/session`, the same provider order again while the hold lasts. A customer who never comes
+back is confirmed by the provider's webhook ([Webhooks](#webhooks)).
+
 **Abandon.** `POST /api/orders/:id/abandon` ([API.md](API.md#post-ordersidabandon)) lets the customer end an unpaid
 checkout; it keeps the key.
+
+## Confirming a payment
+
+`confirm_payment` ([SCHEMA.md](SCHEMA.md#confirm_payment), P5.3, P5 PR 08) is the one function that turns a paid checkout
+into an order the kitchen sees. Three signals reach it, all through `confirmPaidOrder` in
+`server/src/services/payment.service.ts`: the customer's return (`POST /orders/:id/payment/confirm`), the provider's
+webhook (the worker, [Webhooks](#webhooks)) and, in P5 PR 20, the reconciler. `confirmPaidOrder` never believes the
+signal: it asks the payment's own provider for the order's status (`gatewayOf(payment.provider)`, never the current
+default), then:
+
+- `PAID`: `confirm_payment` with the provider's amount and method. The amount must equal the order's total, else
+  `PAYMENT_AMOUNT_MISMATCH` (an `InvariantError`: a person looks). A payment already paid changes nothing, so a
+  duplicate or late signal is harmless.
+- `FAILED`: `mark_payment_failed`. The order stays `PENDING_PAYMENT`; the customer may try again while the hold lasts,
+  because a provider order can still be paid after a failed attempt. A payment already paid is never marked failed.
+- `PENDING`: nothing yet; the confirm route answers 409 `PAYMENT_NOT_COMPLETED`.
+
+What `confirm_payment` does to the order: it becomes `PLACED` and paid (`paid_at`, the commission snapshotted from the
+store's `commission_bps` or the site's `default_commission_bps`, the promise `promised_ready_at` = now plus the cart's
+ETA, `sla_deadline` = the promise plus the store's `sla_buffer_minutes`), the ledger posts `PAYMENT_CONFIRMED`, and it
+gets its pickup token. `payment.confirmed`, then `order.placed`, are emitted. With the `acceptance_flow` flag on for the store
+(`payment.service` passes it as `p_acceptance_enabled`) and its `acceptance_mode` asking for it, the order is
+`AWAITING_ACCEPTANCE` instead ([Acceptance](#acceptance)), and `order.awaiting_acceptance` is emitted instead of
+`order.placed`; with the flag off every paid order is `PLACED`.
+
+**A late payment.** Money that lands on an `ABANDONED` order (the hold ran out or the customer left) takes the stock
+again, all lines or none. When it cannot, the order is `REJECTED` and the whole total is refunded (`LATE_PAYMENT`) with
+no pickup token: the customer is never charged for an order the kitchen cannot make.
+
+## Acceptance
+
+Acceptance (P5.5, P5 PR 14) lets a store look at a paid order before it commits to it. It is off until the
+`acceptance_flow` flag is on ([CONFIGURATION.md](CONFIGURATION.md#feature-flags)). Code: SQL (`accept_order`,
+`reject_order`, `expire_acceptance`, [SCHEMA.md](SCHEMA.md#accept_order-reject_order-and-expire_acceptance)), the routes
+[`accept` and `reject`](API.md#post-storesstoreidordersorderidaccept-reject), `server/src/services/order.service.ts`.
+
+- **Which orders wait.** The store's `acceptanceMode` ([CONFIGURATION.md](CONFIGURATION.md#store-settings)): `AUTO`
+  none, `LIMITED_ITEMS` those with a stock-tracked item, `ALL` every one. `confirm_payment` then writes
+  `AWAITING_ACCEPTANCE` and `acceptance_deadline` = `paid_at` plus `acceptanceTimeoutSeconds`. The payment is already
+  `PAID` and the money is in `CUSTOMER_FUNDS`; the order keeps its stock and has its pickup token.
+- **Accept.** `PLACED`, event `order.accepted`. The promise (`promised_ready_at`) was made at payment and does not move.
+- **Reject.** `REJECTED` with a reason (`OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING`, `OTHER`) and an optional note of at most
+  200 characters. The stock goes back and the whole payment is refunded (`REJECTED_BY_STORE`) in the same transaction.
+  The board's reject sheet can also mark the order's items sold out, after the rejection succeeds.
+- **Time-out.** The pg_cron job `acceptance-deadlines` runs `expire_acceptance` every minute: an order past its deadline
+  is rejected the same way with `ACCEPTANCE_TIMEOUT` (refund reason `ACCEPTANCE_TIMEOUT`). Release can take a minute
+  past the deadline. An order another transaction holds (the store accepting at that moment) is skipped.
+- **The race.** Everything locks the order row first, so an accept and the time-out are served one after the other: the
+  first wins, and the second finds the new status (an accept after a rejection is 409 `INVALID_STATUS_TRANSITION`).
+  Repeating the winning move is 200 and does nothing.
+- **Who is told.** The store on `order.awaiting_acceptance` (push), the customer in-app, then pushed on `order.accepted`
+  or `order.rejected` ([JOBS.md](JOBS.md#notifications)). The order page shows a countdown to `acceptanceDeadline`.
+
+**Decision.** Context: the plan added the deadline sweep to `run_order_deadlines()`. Decision: a pg_cron job of its own.
+Consequence: see [SCHEMA.md](SCHEMA.md#accept_order-reject_order-and-expire_acceptance); the sweep and the holds fail
+and lock independently.
+
+## Refunds
+
+A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only for a payment that is `PAID` or
+`PARTIALLY_REFUNDED`, and never for more than was paid (`REFUND_EXCEEDS_PAYMENT`). Three steps:
+
+1. **Asked.** A transition function calls `request_refund` inside its own transaction ([SCHEMA.md](SCHEMA.md#refund-functions)):
+   the `refunds` row `REQUESTED`, the ledger moves the money `CUSTOMER_FUNDS` → `REFUNDS_PAYABLE`, and `refund.requested`
+   is emitted. No route calls it. So far `confirm_payment` does (the late payment), `reject_order` (a rejection or the acceptance time-out) and `cancel_order`: a customer's cancel
+   (`CUSTOMER_CANCELLED`) and a store's (`STORE_CANCELLED`) refund what is left of the payment in the same transaction
+   as the move to `CANCELLED`, the policy's share of the order's total, all of it for a store's cancel and before acceptance ([Cancelling](#cancelling)).
+2. **Carried out.** The worker's `q_payments` consumer runs `processRefund` ([JOBS.md](JOBS.md#payments)): it asks the
+   payment's own provider for the refund by our id and creates it only if there is none, so a retried job never refunds
+   twice. `PROCESSED` marks it (`mark_refund_processed`: the ledger moves `REFUNDS_PAYABLE` → `GATEWAY_CLEARING`,
+   `payments.refunded_paise` grows, the payment is `PARTIALLY_REFUNDED` or `REFUNDED`); `PENDING` leaves it `PROCESSING`
+   for the provider's webhook; a failure is retried with backoff.
+3. **Given up.** After `REFUND_MAX_ATTEMPTS` (8, about a day) the refund is `MANUAL_REVIEW`, a `refund.manual_review`
+   event is emitted and the worker logs an `error` line. The money stays owed in `REFUNDS_PAYABLE`; a person refunds it
+   by hand.
+
+When a refund is `PROCESSED` the customer gets a push "₹X refunded" (`refund.processed`, [JOBS.md](JOBS.md#order-events))
+and the order's `refunds` list shows it ([API.md](API.md#response-dtos)). The copy never promises a time: banks differ.
+
+## Webhooks
+
+`POST /api/webhooks/:provider` ([API.md](API.md#post-webhooksprovider), P5.4, P5 PR 10) is how a provider tells us about
+a payment or a refund when the customer is not on the page.
+
+1. The route runs ahead of the JSON body parser and the client-version gate, behind its own per-IP limiter
+   (`RATE_LIMIT_WEBHOOK_MAX`), and reads the raw body (256 KB at most).
+2. The provider's adapter `verifyWebhook` checks the signature on the raw bytes. A bad one: 400, a `warn` line, nothing
+   kept. The event carries ids and states only.
+3. `record_payment_event` keeps it once in `payment_events` (the provider's `eventId` is the key, so a redelivery is
+   ignored) and emits `payment.webhook_received`; the route answers 200 at once.
+4. The worker's `handlePaymentEvent` acts on it: a payment event runs `confirmPaidOrder`, which asks the provider again;
+   a refund event re-reads the refund and marks it processed. It records an `outcome` (`CONFIRMED`, `FAILED`,
+   `PENDING`, `REFUND_PROCESSED`, `UNKNOWN_ORDER`, `IGNORED`). An event for a payment we do not know is
+   `UNKNOWN_ORDER` and dropped.
+
+**Decision.** Context: the signature is over the exact bytes, the provider retries a delivery we refuse, and the work
+(asking the provider, taking row locks) must not run inside the request. Decision: the route verifies and keeps, and a
+queue does the work; the payment's status is always re-read from the provider, never taken from the event. Consequence:
+a forged or replayed event can at worst cause one extra provider lookup; the inbox is kept 30 days
+([JOBS.md](JOBS.md#retention)).

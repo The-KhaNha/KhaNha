@@ -261,7 +261,6 @@ const LAYOUT_ROUTES: {
       ],
     },
   },
-  { path: '/orders/o1/success', role: 'CUSTOMER' },
   // The order page's hero changes its whole layout with the status.
   ...(['PLACED', 'PREPARING', 'READY', 'COLLECTED', 'CANCELLED'] as const).map((status) => ({
     path: '/orders/o1',

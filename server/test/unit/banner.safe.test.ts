@@ -131,6 +131,11 @@ describe('open late today', () => {
     const later = { state: 'CLOSED' as const, nextChangeAt: at(60), label: null };
     expect(kinds(empty, { lateCloseAt, open: later })).toEqual(['OPEN_LATE']);
   });
+
+  it('names tomorrow when the late close is after midnight', () => {
+    const lateCloseAt = new Date('2026-12-18T19:30:00Z'); // 01:00 IST on the 19th
+    expect(buildBanner(empty, ctx({ lateCloseAt }))[0]?.title).toBe('Open till 1:00 AM tomorrow');
+  });
 });
 
 describe('new on the menu', () => {

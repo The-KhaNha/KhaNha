@@ -30,11 +30,17 @@ vi.mock('../features/orders/StaffBoard', () => ({
   StaffBoard: ({
     onVerify,
     onChangeStatus,
+    onReject,
     actionErrors,
     connectionAction,
   }: {
+    onReject?: (o: unknown, choice: unknown) => void;
     onVerify?: (o: unknown) => void;
-    onChangeStatus: (o: never, status: 'PREPARING') => void;
+    onChangeStatus: (
+      o: never,
+      status: 'PREPARING' | 'CANCELLED',
+      cancel?: { reason: string; note?: string },
+    ) => void;
     actionErrors: Record<string, string>;
     connectionAction?: React.ReactNode;
   }) => {
@@ -48,6 +54,28 @@ vi.mock('../features/orders/StaffBoard', () => ({
         )}
         <button type="button" onClick={() => onChangeStatus({ id: 'o1' } as never, 'PREPARING')}>
           Start
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onChangeStatus({ id: 'o1' } as never, 'CANCELLED', {
+              reason: 'TOO_BUSY',
+              note: 'back at 5',
+            })
+          }
+        >
+          Cancel with a reason
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onReject?.(
+              { id: 'o1', items: [{ menuItemId: 'm1' }] },
+              { reason: 'OUT_OF_STOCK', soldOut: true },
+            )
+          }
+        >
+          Reject
         </button>
         <p data-testid="action-errors">{JSON.stringify(actionErrors)}</p>
         {connectionAction}
@@ -99,6 +127,13 @@ const command = vi.hoisted(() => vi.fn());
 vi.mock('../services/orders', async (original) => ({
   ...(await original<typeof import('../services/orders')>()),
   commandOrder: command,
+  rejectOrder: rejectCall,
+}));
+const rejectCall = vi.hoisted(() => vi.fn());
+const soldOutCall = vi.hoisted(() => vi.fn());
+vi.mock('../services/stock', async (original) => ({
+  ...(await original<typeof import('../services/stock')>()),
+  markSoldOut: soldOutCall,
 }));
 const pause = vi.hoisted(() => vi.fn());
 vi.mock('../services/stores', async (original) => ({
@@ -466,6 +501,70 @@ describe('a failed status change', () => {
         o1: 'Order not found.',
       }),
     );
+  });
+});
+
+describe("a store's cancel", () => {
+  it("sends the sheet's reason and note to the cancel command", async () => {
+    board.orders = [{ id: 'o1', status: 'PLACED', store: { id: 's1' } }] as never[];
+    command.mockReset().mockResolvedValue({ id: 'o1', status: 'CANCELLED' });
+    signInAt('cafe');
+    render(
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel with a reason' })),
+    );
+    expect(command).toHaveBeenCalledExactlyOnceWith('id-cafe', 'o1', 'cancel', {
+      reason: 'TOO_BUSY',
+      note: 'back at 5',
+    });
+    board.orders = [];
+  });
+});
+
+describe('rejecting an order and marking its items sold out', () => {
+  it('raises a page notice that a poll does not clear and Dismiss removes, when the stock call fails', async () => {
+    const rejected = {
+      id: 'o1',
+      orderNumber: 7,
+      pickup: { token: 'A-017' },
+      status: 'REJECTED',
+      items: [{ menuItemId: 'm1' }],
+    };
+    rejectCall.mockResolvedValue(rejected);
+    soldOutCall.mockRejectedValue(new ApiError(500, 'INTERNAL', 'Boom.'));
+    board.mutate.mockClear();
+    signInAt('cafe');
+    const ui = (
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(ui);
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    const notice = await screen.findByText(
+      "Order A-017 rejected, but the items weren't marked sold out.",
+    );
+    expect(notice.closest('[role="status"]')).not.toBeNull();
+    // Not on the card: the rejected card moves to the Done lane.
+    expect(JSON.parse(screen.getByTestId('action-errors').textContent ?? '{}')).toEqual({});
+    expect(soldOutCall).toHaveBeenCalledWith('id-cafe', ['m1']);
+    const apply = board.mutate.mock.calls[0]![0] as (list: unknown[]) => { status: string }[];
+    expect(apply([{ id: 'o1', status: 'AWAITING_ACCEPTANCE' }])[0]!.status).toBe('REJECTED');
+
+    // A later poll re-renders the page; the notice stays.
+    rerender(ui);
+    expect(screen.getByText(/Order A-017 rejected/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/Order A-017 rejected/)).toBeNull();
   });
 });
 

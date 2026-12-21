@@ -4,6 +4,7 @@ import {
   HIDDEN_STATUSES,
   LISTED_STATUSES,
   exitsOf,
+  sourcesOf,
 } from '../domain/orderMachine';
 import {
   cancellableUntil,
@@ -14,18 +15,24 @@ import { prepOrder } from '../domain/prepOrder';
 import { accessFor, can, type Capability } from '../domain/permissions';
 import { LIMITS } from '../schemas/limits';
 import { OTHERS_CATEGORY } from '../schemas/menuItem.schema';
-import { type CreateOrderInput, type PickupInput, type QuoteInput } from '../schemas/order.schema';
+import {
+  type PickupInput,
+  type QuoteInput,
+  type RejectOrderInput,
+  type RejectReason,
+  type StatedReason,
+} from '../schemas/order.schema';
 import type { OrderPrepDto } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
 import { ORDER_STATUSES, type OrderStatus } from '../types/enums';
 import {
   AppError,
-  idempotencyKeyReused,
   insufficientStock,
   itemUnavailable,
   modifierInvalid,
   modifierRequired,
+  cancelTermsChanged,
   notCancellable,
   notFound,
   pickupCodeInvalid,
@@ -38,7 +45,7 @@ import {
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { codeMatches, pickupCodesOn } from '../utils/pickupCode';
-import { paiseToRupees } from '../utils/money';
+import { paiseToRupees, percentOfPaise } from '../utils/money';
 import {
   TIMELINE_TYPES,
   actorUserId,
@@ -49,14 +56,11 @@ import {
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { invalidate } from '../utils/cache';
 import { priceLine } from '../domain/pricing';
-import { saveFirstPhone } from './auth.service';
 import { isEnabled } from './flags.service';
 import { estimateFor, invalidateStoreEta } from './eta.service';
 import { invalidateMenus } from './menu.service';
 import { invalidateStoreDisplay } from './pickup.service';
 import { loadItemModifiers, type ItemModifiers } from './modifier.service';
-import { simulatePayment } from './payment.service';
-import { storePolicy } from './policy.service';
 import { getSettings } from './settings.service';
 import { describeWhen } from '../domain/schedule';
 import { computeOpenState, loadSchedule } from './schedule.service';
@@ -64,10 +68,12 @@ import { getStore } from './store.service';
 import { getStoreSettings } from './storeSettings.service';
 
 /**
- * The states the staff status route moves between. Accepting and rejecting (P5 PR 14) and a late collection (PR 18)
- * get their own moves when they ship, with the refund and settlement that go with them.
+ * The states the staff commands move between: accepting and rejecting (P5 PR 14, accept_order and reject_order) and the
+ * board's moves. A late collection (PR 18) joins when it ships, with the settlement that goes with it.
  */
 const STAFF_ROUTE_STATUSES: readonly OrderStatus[] = [
+  'AWAITING_ACCEPTANCE',
+  'REJECTED',
   'PLACED',
   'PREPARING',
   'READY',
@@ -94,8 +100,8 @@ const ACTIVE_ORDERS_HARD_MAX = 500;
 type MenuItem = Tables<'menu_items'>;
 
 /**
- * One checked line, in the shape the place_order database function takes. `unit_price_paise` is the price this request
- * charged for: place_order stores its own read of menu_items and refuses the order (PRICE_CHANGED) if that differs.
+ * One checked line, in the shape the create_checkout database function takes. `unit_price_paise` is the price this request
+ * charged for: create_checkout stores its own read of menu_items and refuses the order (PRICE_CHANGED) if that differs.
  */
 type OrderLine = {
   menu_item_id: string;
@@ -104,12 +110,6 @@ type OrderLine = {
   unit_price_paise: number;
   modifier_option_ids: string[];
 };
-
-/** What createOrder placed, and whether it was placed now or already existed under the same idempotency key. */
-interface PlacedOrder {
-  order: OrderWithDetails;
-  replayed: boolean;
-}
 
 interface UpdatedOrder {
   order: OrderWithDetails;
@@ -121,7 +121,7 @@ interface UpdatedOrder {
 type OrderReads = Awaited<ReturnType<typeof readOrderInputs>>;
 
 /**
- * The reads createOrder and createCheckout start from. None depends on another, so they go out together: one round
+ * The reads createCheckout and quoteCheckout start from. None depends on another, so they go out together: one round
  * trip to the database instead of one each (test/api/order-reads.test.ts).
  */
 export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
@@ -189,7 +189,7 @@ export async function priceOrder(reads: OrderReads, input: QuoteInput) {
 }
 
 /**
- * A refusal from place_order or create_checkout as the customer's error: the same answers the checks before it give.
+ * A refusal from create_checkout as the customer's error: the same answers the checks before it give.
  * Anything else is returned as it is.
  */
 export function placementError(err: unknown, store: { name: string; timezone: string }): unknown {
@@ -228,80 +228,6 @@ export function placementError(err: unknown, store: { name: string; timezone: st
   return err;
 }
 
-/**
- * Places a paid order (the old route, until PR 13). Prices are read from the database, never from the request:
- * store must be open -> validate items -> price lines (and match any price the customer saw) -> total ->
- * simulated payment -> place_order, which checks the store, availability and prices again under its own locks.
- * A repeated `idempotencyKey` returns the order that key already placed (the fast path below; place_order settles
- * the race of two simultaneous repeats), so a retry after a lost response never charges or reserves twice.
- *
- * place_order reserves the stock and writes the order in ONE transaction, so a refused order (sold out, or a price
- * changed since the charge) leaves no order rows and no stock decrements behind.
- */
-export async function createOrder(
-  user: AuthUser,
-  input: CreateOrderInput,
-  ctx: RequestContext,
-): Promise<PlacedOrder> {
-  const reads = await readOrderInputs(user, input);
-  const { existing, store, customerName, modifiersOn } = reads;
-
-  // A replay answers the order the key placed, even at a store that has stopped trading since.
-  if (existing && existing.store_id === store.id && matchesRequest(existing, input))
-    return { order: existing, replayed: true };
-  // A store that is not trading (a draft, suspended, archived) takes no orders and is not there to the public: refused
-  // before any other check, so no answer tells it apart from an unknown id.
-  if (store.status !== 'ACTIVE') throw notFound('Store not found.');
-  // The same key at another store, or for another order, is never a replay.
-  if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
-
-  const { lines, totalPaise } = await priceOrder(reads, input);
-  // The promise for this cart and the queue now (P6.1); place_order bounds it and starts the clock.
-  const eta = await cartEta(reads, input);
-  // The cancellation terms of this moment, which the order keeps whatever the café or an admin changes later.
-  const policy = await storePolicy(store);
-  // A real gateway would be charged here. With one, a refusal from place_order (sold out, price changed) must refund it.
-  const paymentStatus = await simulatePayment(totalPaise);
-
-  let orderId: string;
-  try {
-    ({ data: orderId } = await supabaseAdmin
-      .rpc('place_order', {
-        p_user_id: user.id,
-        p_store_id: store.id,
-        p_customer_name: customerName,
-        p_customer_phone: input.customerPhone,
-        p_note: input.note,
-        p_payment_status: paymentStatus,
-        p_lines: lines,
-        p_idempotency_key: input.idempotencyKey,
-        // Recorded with the order.placed event the function emits in the same transaction.
-        p_actor: ctx.actor,
-        p_request_id: ctx.requestId,
-        p_modifiers_enabled: modifiersOn,
-        p_promised_minutes: eta.high,
-        p_policy_snapshot: { ...policy },
-      })
-      .throwOnError());
-  } catch (err) {
-    throw placementError(err, store);
-  } finally {
-    // Placed or refused for stock, the cached menu's stock counts are out of date either way; the queue may have grown.
-    invalidateMenus(store.id);
-    invalidateStoreEta(store.id);
-  }
-
-  const { data: order } = await selectOrders().eq('id', orderId).single().throwOnError();
-  // place_order answers a key it already saw (two requests racing past the check above) with the stored order, which
-  // must be the same order this request asked for.
-  if (input.idempotencyKey && !matchesRequest(order, input, customerName)) {
-    throw idempotencyKeyReused(order.id, order.order_number);
-  }
-  // Only now: a request refused above must not leave its number on the profile.
-  await saveFirstPhone(user.id, input.customerPhone, ctx);
-  return { order, replayed: false };
-}
-
 /** The wait for this cart at its store now (P6.1): each line's item's extra time, from the items already read. */
 export function cartEta(reads: OrderReads, input: QuoteInput) {
   const offsets = new Map(reads.menuItems.map((item) => [item.id, item.prep_offset_minutes]));
@@ -312,6 +238,29 @@ export function cartEta(reads: OrderReads, input: QuoteInput) {
       prepOffset: offsets.get(line.menuItemId) ?? 0,
     })),
   );
+}
+
+/**
+ * The promise for a paid order as its money lands (P6.1): its lines at its store, with the queue as it is now; the
+ * high end, as the placement used to pass it. confirmPaidOrder hands it to confirm_payment.
+ */
+export async function paidOrderEtaMinutes(orderId: string, storeId: string): Promise<number> {
+  const [store, { data: lines }] = await Promise.all([
+    getStore(storeId),
+    supabaseAdmin
+      .from('order_items')
+      .select('quantity, item:menu_items (prep_offset_minutes)')
+      .eq('order_id', orderId)
+      .throwOnError(),
+  ]);
+  const eta = await estimateFor(
+    store,
+    lines.map((line) => ({
+      quantity: line.quantity,
+      prepOffset: line.item?.prep_offset_minutes ?? 0,
+    })),
+  );
+  return eta.high;
 }
 
 /** When a pause ends, for STORE_PAUSED's message; null for a pause until resumed. */
@@ -325,11 +274,11 @@ function pausedBack(until: Date | null, now: Date, timeZone: string) {
  */
 export function matchesRequest(
   order: OrderWithDetails,
-  input: CreateOrderInput,
+  input: QuoteInput,
   customerName = input.customerName,
 ): boolean {
   // Line by line: each requested line has its own stored line of the same item, quantity and requested options (as the
-  // request named them, sorted; the defaults place_order added are not part of the comparison, P3.2).
+  // request named them, sorted; the defaults create_checkout added are not part of the comparison, P3.2).
   const unused = [...order.order_items];
   const sameItems =
     input.items.length === unused.length &&
@@ -468,17 +417,25 @@ export async function getOrderDetail(user: AuthUser, id: string) {
   return { order, forOwner, timeline, cancel };
 }
 
+/** What the customer may do about their order now: cancel until `until` (null: while this status lasts), getting back
+ * refundPercent of the total, refundPaise. */
+export interface CustomerCancel {
+  until: Date | null;
+  refundPercent: number;
+  refundPaise: number;
+}
+
 /**
- * Whether the order's customer may cancel it now, under the terms it was placed with, and until when; null when they
- * may not. The minutes count from placing, which is when POST /orders pays.
+ * Whether the order's customer may cancel it now, under the terms it was placed with, until when and for how much; null
+ * when they may not. The minutes count from paying.
  */
-async function customerCancel(order: OrderWithDetails): Promise<{ until: Date | null } | null> {
-  // shortcut: an order with an online payment is refused, because nothing refunds it yet; P5 PR 16 adds the refund.
-  if (order.payment !== null || !statusesLeadingTo('CANCELLED').includes(order.status)) return null;
+async function customerCancel(order: OrderWithDetails): Promise<CustomerCancel | null> {
+  // The order machine's customer moves, AWAITING_ACCEPTANCE among them (always free: the store has not said yes).
+  if (!sourcesOf('CANCELLED', 'CUSTOMER').includes(order.status)) return null;
   const [{ data: kept }, settings] = await Promise.all([
     supabaseAdmin
       .from('orders')
-      .select('policy_snapshot')
+      .select('policy_snapshot, paid_at')
       .eq('id', order.id)
       .single()
       .throwOnError(),
@@ -486,17 +443,27 @@ async function customerCancel(order: OrderWithDetails): Promise<{ until: Date | 
   ]);
   // Placed before orders kept their terms.
   if (kept.policy_snapshot === null) return null;
-  // Written only by place_order and create_checkout, from the policy this API computed.
+  // Written only by create_checkout, from the policy this API computed.
   const terms = kept.policy_snapshot as unknown as PolicySnapshot;
-  const judged = { status: order.status, paidAt: new Date(order.created_at) };
-  const { allowed } = evaluateCancellation(
+  // The minutes count from paying (cancel_order refunds the payment); an order from before P5 was paid as it was placed.
+  const judged = { status: order.status, paidAt: new Date(kept.paid_at ?? order.created_at) };
+  const { allowed, refundPercent } = evaluateCancellation(
     terms,
     judged,
     { by: 'CUSTOMER' },
     new Date(),
     settings.max_cancellation_fee_percent,
   );
-  return allowed ? { until: cancellableUntil(terms, judged) } : null;
+  if (!allowed) return null;
+  return {
+    until: cancellableUntil(terms, judged),
+    refundPercent,
+    // cancel_order's own rounding of the same share; nothing for an order with no paid payment (placed through the
+    // retired simulated order route, paid at the counter), which cancel_order refunds nothing.
+    refundPaise: ['PAID', 'PARTIALLY_REFUNDED'].includes(order.payment?.state ?? '')
+      ? percentOfPaise(order.total_paise, refundPercent)
+      : 0,
+  };
 }
 
 /**
@@ -507,16 +474,27 @@ export async function cancelOwnOrder(
   user: AuthUser,
   id: string,
   ctx: RequestContext,
+  /** The refund percentage the customer was shown and confirmed; a cancel that would now give less is refused. */
+  shownPercent?: number,
 ): Promise<UpdatedOrder> {
   const order = await getOrder(user, id);
   // Someone who works at the store can read the order, but only its customer cancels it here.
   if (order.user_id !== user.id) throw notFound('Order not found.');
   if (order.status === 'CANCELLED') return { order, repeated: true };
-  if (!(await customerCancel(order))) throw notCancellable();
+  const terms = await customerCancel(order);
+  if (!terms) throw notCancellable();
+  // cancel_order commits exactly this judgement's percentage (or 100), so checking it here binds the refund to what
+  // the customer confirmed.
+  if (shownPercent !== undefined && terms.refundPercent < shownPercent) throw cancelTermsChanged();
 
   let changed: boolean;
   try {
-    changed = await transition(id, 'CANCELLED', ctx, [order.status]);
+    // The status judged here: a move since (the café started it) is refused, not refunded by the wrong stage's terms.
+    changed = await cancel(id, ctx, {
+      by: 'CUSTOMER',
+      expected: order.status,
+      refundPercent: terms.refundPercent,
+    });
   } catch (err) {
     if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION')) throw notCancellable();
     throw err;
@@ -633,6 +611,8 @@ export async function updateOrderStatus(
   storeId: string,
   /** How a collection was verified (P6.2); without one, a hand-over checked by name (MANUAL). */
   pickup?: PickupInput,
+  /** Why the store rejects (P5.5) or cancels (P5.8); required for REJECTED, OTHER when a cancel gives none. */
+  stated?: StatedReason,
 ): Promise<UpdatedOrder> {
   if (!isUuid(id)) throw notFound('Order not found.');
   // The order's store decides who may move it. Its store never changes, so reading it first leaves no race.
@@ -651,7 +631,19 @@ export async function updateOrderStatus(
     changed =
       nextStatus === 'COLLECTED'
         ? await collect(id, pickup ?? { method: 'MANUAL' }, ctx)
-        : await transition(id, nextStatus, ctx);
+        : nextStatus === 'PLACED'
+          ? await accept(id, ctx)
+          : nextStatus === 'REJECTED'
+            ? await reject(id, { reason: stated?.reason ?? 'OTHER', note: stated?.note }, ctx)
+            : nextStatus === 'CANCELLED'
+              ? await cancel(id, ctx, {
+                  by: 'STORE',
+                  expected: null,
+                  refundPercent: 100,
+                  reason: stated?.reason ?? 'OTHER',
+                  note: stated?.note,
+                })
+              : await transition(id, nextStatus, ctx);
   } catch (err) {
     if (err instanceof AppError) throw err;
     if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Order not found.');
@@ -681,8 +673,8 @@ async function finishMove(
     invalidateStoreEta(storeId);
     invalidateStoreDisplay(storeId);
   }
-  // Cancelling puts the items back in stock (a repeated cancel moved nothing, so a retry would not get here again).
-  const restocked = changed && nextStatus === 'CANCELLED';
+  // Cancelling and rejecting put the items back in stock (a repeat moved nothing, so a retry would not get here again).
+  const restocked = changed && (nextStatus === 'CANCELLED' || nextStatus === 'REJECTED');
   let order: OrderWithDetails;
   try {
     ({ data: order } = await selectOrders().eq('id', id).single().throwOnError());
@@ -696,7 +688,7 @@ async function finishMove(
   return { order, repeated: !changed };
 }
 
-/** update_order_status: true when the order moved now, false for a repeat. */
+/** update_order_status: true when the order moved now, false for a repeat. Cancels go through cancel(). */
 async function transition(
   id: string,
   nextStatus: OrderStatus,
@@ -713,6 +705,64 @@ async function transition(
     })
     .throwOnError();
   return changed;
+}
+
+/**
+ * cancel_order: the refund share applied to the total and any fee posted, in one transaction with the status and the
+ * stock (back only before PREPARING). The store's cancel is always 100%. True when cancelled now, false for a repeat.
+ */
+async function cancel(
+  id: string,
+  ctx: RequestContext,
+  how: {
+    by: 'CUSTOMER' | 'STORE';
+    /** The status the customer saw; null for the store, which may cancel from either of its statuses. */
+    expected: OrderStatus | null;
+    refundPercent: number;
+    reason?: RejectReason;
+    note?: string;
+  },
+): Promise<boolean> {
+  const { data: cancelled } = await supabaseAdmin
+    .rpc('cancel_order', {
+      p_order_id: id,
+      // The generated type has no null for a defaulted argument; SQL takes null as "no expectation".
+      p_expected_status: how.expected as OrderStatus,
+      p_by: how.by,
+      p_refund_percent: how.refundPercent,
+      p_reason: how.reason,
+      p_note: how.note,
+      p_actor: ctx.actor,
+      p_request_id: ctx.requestId,
+    })
+    .throwOnError();
+  return cancelled;
+}
+
+/** accept_order (AWAITING_ACCEPTANCE → PLACED): true when accepted now, false for a repeat. */
+async function accept(id: string, ctx: RequestContext): Promise<boolean> {
+  const { data: accepted } = await supabaseAdmin
+    .rpc('accept_order', { p_order_id: id, p_actor: ctx.actor, p_request_id: ctx.requestId })
+    .throwOnError();
+  return accepted;
+}
+
+/** reject_order: the stock back and the whole payment refunded, in one transaction. False for a repeat. */
+async function reject(
+  id: string,
+  rejection: RejectOrderInput,
+  ctx: RequestContext,
+): Promise<boolean> {
+  const { data: rejected } = await supabaseAdmin
+    .rpc('reject_order', {
+      p_order_id: id,
+      p_reason: rejection.reason,
+      p_note: rejection.note,
+      p_actor: ctx.actor,
+      p_request_id: ctx.requestId,
+    })
+    .throwOnError();
+  return rejected;
 }
 
 /**
@@ -748,7 +798,7 @@ function statusesLeadingTo(target: OrderStatus): OrderStatus[] {
  * plus its options' (domain/pricing.ts; with `modifiers` null, the store offers none and options sent are refused).
  */
 function priceLines(
-  requested: CreateOrderInput['items'],
+  requested: QuoteInput['items'],
   byId: Map<string, MenuItem>,
   storeId: string,
   maxQuantity: number,

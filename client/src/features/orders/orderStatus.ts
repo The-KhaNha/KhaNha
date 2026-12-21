@@ -247,7 +247,7 @@ export function stepIndex(status: OrderStatus): number {
 }
 
 /** Staff dashboard filter tabs. */
-export type StaffFilterKey = 'ALL' | 'NEW' | 'PREPARING' | 'READY' | 'COLLECTED';
+export type StaffFilterKey = 'ALL' | 'ACCEPT' | 'NEW' | 'PREPARING' | 'READY' | 'COLLECTED';
 
 export interface StaffFilter {
   key: StaffFilterKey;
@@ -258,7 +258,9 @@ export interface StaffFilter {
 
 export const STAFF_FILTERS: readonly StaffFilter[] = [
   { key: 'ALL', label: tr('All'), statuses: null },
-  { key: 'NEW', label: tr('New'), statuses: ['PLACED', 'AWAITING_ACCEPTANCE'] },
+  // Paid orders the store has not answered yet (P5.5): first, because each one runs a clock.
+  { key: 'ACCEPT', label: tr('To accept'), statuses: ['AWAITING_ACCEPTANCE'] },
+  { key: 'NEW', label: tr('New'), statuses: ['PLACED'] },
   { key: 'PREPARING', label: tr('Preparing'), statuses: ['PREPARING'] },
   { key: 'READY', label: tr('Ready'), statuses: ['READY'] },
   // Finished orders: collected, cancelled, rejected and not collected together, so the tab is "Done".
@@ -335,6 +337,9 @@ export function isLate(
 /** The timeline's words, for the customer's page and the board's sheet; `by` is added where it is known. */
 export const TIMELINE_LABEL: Record<OrderTimelineEntry['type'], string> = {
   placed: tr('Placed'),
+  awaiting_acceptance: tr('Waiting for the café'),
+  accepted: tr('Accepted'),
+  rejected: tr('Rejected'),
   preparing: tr('Being prepared'),
   ready: tr('Ready for pickup'),
   collected: tr('Collected'),

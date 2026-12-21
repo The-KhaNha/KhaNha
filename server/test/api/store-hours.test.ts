@@ -7,7 +7,14 @@ import { getSchedule, getSchedules } from '../../src/services/schedule.service';
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
-import { createTestUser, deleteTestStores, type TestUser, expectError } from '../setup/helpers';
+import {
+  createTestUser,
+  deleteTestStores,
+  type TestUser,
+  expectError,
+  deleteOrders,
+} from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const store = { open: '', ended: '', week: '', bulk: '' };
@@ -23,8 +30,7 @@ const time = (ms: number) => utc(ms).slice(11, 16);
 const isoDay = (ms: number) => ((new Date(ms).getUTCDay() + 6) % 7) + 1;
 
 const order = (storeId: string, menuItemId: string) =>
-  api()
-    .post('/api/orders')
+  paidOrderRequest()
     .set({ Authorization: `Bearer ${customer.token}` })
     .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId, quantity: 1 }] });
 
@@ -112,7 +118,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const ids = Object.values(store).filter(Boolean);
-  await supabaseAdmin.from('orders').delete().in('store_id', ids);
+  await deleteOrders('store_id', ids);
   await supabaseAdmin.from('menu_items').delete().in('store_id', ids);
   await deleteTestStores(ids, [brandId], [customer]);
 });

@@ -1,7 +1,8 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { env } from '../../utils/env';
 import { IntegrationError } from '../../utils/errors';
+import { logger } from '../../utils/logger';
 import { asDatabaseUnavailable, raisedByDatabase, supabaseAdmin } from '../../utils/supabase';
 import type { GatewayEvent, GatewayPaymentStatus, GatewayRefund, PaymentGateway } from './port';
 
@@ -21,11 +22,13 @@ export function signFakeWebhook(rawBody: string | Buffer): string {
 const eventSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('payment'),
+    eventId: z.uuid(),
     gatewayOrderId: z.uuid(),
     status: z.enum(['PENDING', 'PAID', 'FAILED']),
   }),
   z.object({
     kind: z.literal('refund'),
+    eventId: z.uuid(),
     gatewayOrderId: z.uuid(),
     refundId: z.string().min(1).max(100),
     status: z.enum(['PENDING', 'PROCESSED', 'FAILED']),
@@ -63,8 +66,9 @@ async function findOrder(gatewayOrderId: string, operation: string) {
 
 /**
  * What the payment page's buttons (and tests) do: the customer paid, failed or walked away. A paid order stays paid,
- * as at a real provider. Returns where the browser goes next. Posting the signed webhook arrives with the webhook
- * route (P5 PR 10). null for an id the fake never issued.
+ * as at a real provider. Like a provider, the fake then posts its signed webhook to the order's notify URL (P5 PR 10),
+ * without waiting for it: the browser's return confirms the payment too, and the reconciler catches one that is lost.
+ * Returns where the browser goes next; null for an id the fake never issued.
  */
 export async function setFakeOutcome(
   gatewayOrderId: string,
@@ -72,7 +76,7 @@ export async function setFakeOutcome(
 ): Promise<{ returnUrl: string } | null> {
   const { data: order } = await supabaseAdmin
     .from('fake_gateway_orders')
-    .select('status, return_url')
+    .select('status, return_url, notify_url')
     .eq('id', gatewayOrderId)
     .maybeSingle()
     .throwOnError();
@@ -84,8 +88,34 @@ export async function setFakeOutcome(
       .eq('id', gatewayOrderId)
       .neq('status', 'PAID')
       .throwOnError();
+    if (status !== 'PENDING')
+      void postFakeWebhook(order.notify_url, {
+        kind: 'payment',
+        eventId: randomUUID(),
+        gatewayOrderId,
+        status,
+      });
   }
   return { returnUrl: order.return_url };
+}
+
+/** One signed delivery, as a provider makes it. A failure is only logged: nothing here is the truth about a payment. */
+async function postFakeWebhook(notifyUrl: string, event: GatewayEvent): Promise<void> {
+  try {
+    const body = JSON.stringify(event);
+    const res = await fetch(notifyUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body),
+      },
+      body,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) logger.warn({ status: res.status, kind: event.kind }, 'Fake webhook refused');
+  } catch (err) {
+    logger.warn({ err, kind: event.kind }, 'Fake webhook not delivered');
+  }
 }
 
 /** The page's view of one order; null for an id the fake never issued. */
@@ -101,9 +131,15 @@ export async function fakeOrderForPage(
   return data && { amountPaise: data.amount_paise, status: data.status as GatewayPaymentStatus };
 }
 
-function refundOf(refundId: string, value: unknown): GatewayRefund {
+function refundOf(gatewayOrderId: string, refundId: string, value: unknown): GatewayRefund {
   const refund = value as { amountPaise: number; status: GatewayRefund['status'] };
-  return { refundId, amountPaise: refund.amountPaise, status: refund.status };
+  // The fake keeps refunds under our id; its own reference is that id within its order.
+  return {
+    refundId,
+    gatewayRefundId: `fake_rf_${gatewayOrderId.slice(0, 8)}_${refundId}`,
+    amountPaise: refund.amountPaise,
+    status: refund.status,
+  };
 }
 
 /**
@@ -152,6 +188,7 @@ export function fakeGateway(): PaymentGateway {
         gatewayOrderId,
         status: order.status as GatewayPaymentStatus,
         amountPaise: order.amount_paise,
+        method: 'test',
       };
     },
 
@@ -166,7 +203,7 @@ export function fakeGateway(): PaymentGateway {
             p_amount_paise: amountPaise,
           })
           .throwOnError();
-        return refundOf(refundId, data);
+        return refundOf(gatewayOrderId, refundId, data);
       } catch (err) {
         if (raisedByDatabase(err, 'NOT_FOUND')) throw refused('refund', 'unknown gateway order');
         if (raisedByDatabase(err, 'FAKE_REFUND_REFUSED')) throw refused('refund', 'refund refused');
@@ -177,8 +214,7 @@ export function fakeGateway(): PaymentGateway {
     async getRefund(gatewayOrderId, refundId) {
       const order = await findOrder(gatewayOrderId, 'getRefund');
       const refund = (order.refunds as Record<string, unknown>)[refundId];
-      if (!refund) throw refused('getRefund', 'unknown refund');
-      return refundOf(refundId, refund);
+      return refund ? refundOf(gatewayOrderId, refundId, refund) : null;
     },
   };
   // The port promises an IntegrationError when the provider is unreachable; for the fake that is the database. The job

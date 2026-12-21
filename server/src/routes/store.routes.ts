@@ -27,8 +27,10 @@ import {
   updateMenuItemSchema,
 } from '../schemas/menuItem.schema';
 import {
+  cancelStoreOrderSchema,
   collectOrderSchema,
   listOrdersQuerySchema,
+  rejectOrderSchema,
   verifyPickupSchema,
 } from '../schemas/order.schema';
 import { updateStoreSettingsSchema } from '../schemas/storeSettings.schema';
@@ -94,7 +96,23 @@ storesRouter.post(
   requireAuth,
   requireStore('orders.transition'),
   writeLimiter,
+  validate(cancelStoreOrderSchema),
   orders.cancelStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/accept',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  orders.acceptStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/reject',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  validate(rejectOrderSchema),
+  orders.rejectStoreOrder,
 );
 // The customer's number, one order at a time, audited.
 storesRouter.post(

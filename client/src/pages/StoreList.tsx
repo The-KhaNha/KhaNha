@@ -18,7 +18,8 @@ export function StoreListPage() {
 
   // Only on a fresh answer: leaving on a saved one would drop the refresh, and the saved list would never learn of a
   // second store.
-  if (stores?.length === 1 && updatedAt !== null)
+  // A platform notice keeps the one-store list on screen: the store page has no banner, so the notice would be lost.
+  if (stores?.length === 1 && updatedAt !== null && !banner?.length)
     return <Navigate to={`/s/${stores[0]!.slug}`} replace />;
 
   return (

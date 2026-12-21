@@ -83,6 +83,25 @@ describe('StoreListPage', () => {
     expect(screen.getByText('Store page')).toBeInTheDocument();
   });
 
+  it('stays on a single store when a platform notice is up, so it is seen', () => {
+    state.stores = [summary('a', 'Alpha', null)];
+    state.banner = [
+      {
+        id: 'n1',
+        kind: 'ANNOUNCEMENT',
+        title: 'Exams week',
+        body: null,
+        imageUrl: null,
+        menuItemId: null,
+        orderWindowRunId: null,
+      },
+    ];
+    Element.prototype.scrollTo = vi.fn();
+    renderHome();
+    expect(screen.queryByText('Store page')).toBeNull();
+    expect(screen.getByText('Exams week')).toBeInTheDocument();
+  });
+
   it('stays on a saved single store until a fresh answer, so the refresh is not dropped', () => {
     state.stores = [summary('a', 'Alpha', null)];
     state.updatedAt = null;

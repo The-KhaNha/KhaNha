@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
+import { IconButton } from '../components/IconButton';
 import { buttonClasses } from '../components/Button';
 import { PageBoundary } from '../components/PageBoundary';
 import type { Order, OrderStatus } from '../types/api';
@@ -28,10 +29,13 @@ import {
   matchesSearch,
   queueOrder,
   visibleActionErrors,
+  type CancelChoice,
+  type RejectChoice,
   type StaffActionError,
 } from '../features/orders/staffBoardRules';
 import { ApiError } from '../services/api';
-import { collectOrder, commandOrder, type OrderCommand } from '../services/orders';
+import { collectOrder, commandOrder, rejectOrder, type OrderCommand } from '../services/orders';
+import { markSoldOut } from '../services/stock';
 import { StockList } from '../features/stock/StockList';
 import { canSeeStock } from '../features/stock/stockRules';
 import { useMyBrands } from '../features/manage/useManage';
@@ -42,6 +46,7 @@ import { PushAsk } from '../features/notifications/PushAsk';
 import { rememberStore } from '../lib/hosts';
 import { errorText } from '../lib/errorText';
 import { tr, useT } from '../lib/i18n';
+import { pickupHeadline } from '../features/orders/pickupRules';
 
 // The ticket in full opens on a tap, like the check at the counter below: not part of the board's first paint.
 const OrderDetailSheet = lazy(() =>
@@ -67,6 +72,7 @@ const LEAVE_MS = 220;
 
 /** The board command for a target status. No entry, no move: an unknown target never falls through to a cancel. */
 const COMMAND_FOR: Partial<Record<OrderStatus, OrderCommand>> = {
+  PLACED: 'accept',
   PREPARING: 'start',
   READY: 'ready',
   CANCELLED: 'cancel',
@@ -124,6 +130,9 @@ export function StaffDashboardPage() {
   const stockView = view === 'stock' && maySeeStock;
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
   const [actionErrors, setActionErrors] = useState<Record<string, StaffActionError>>({});
+  // Follow-up failures of a rejection (the stock call). Page-level and kept until dismissed: the rejected card
+  // leaves for the Done lane, and a poll must not clear it.
+  const [soldOutNotices, setSoldOutNotices] = useState<{ id: string; token: string }[]>([]);
   const [leavingIds, setLeavingIds] = useState<ReadonlySet<string>>(new Set());
   const leaveTimers = useRef<number[]>([]);
 
@@ -192,37 +201,87 @@ export function StaffDashboardPage() {
       leaveTimers.current.push(window.setTimeout(retry, LEAVE_MS));
   }
 
-  async function changeStatus(order: Order, status: OrderStatus) {
+  async function changeStatus(order: Order, status: OrderStatus, cancel?: CancelChoice) {
+    await runAction(order, async (sid) => {
+      // The commands, not the status patch: a hand-over without the code check is a MANUAL collect.
+      const command = COMMAND_FOR[status];
+      if (status !== 'COLLECTED' && !command) throw new Error(`No board command for ${status}`);
+      return command
+        ? commandOrder(sid, order.id, command, command === 'cancel' ? cancel : undefined)
+        : collectOrder(sid, order.id, { method: 'MANUAL' });
+    });
+  }
+
+  async function reject(order: Order, { soldOut, ...body }: RejectChoice) {
+    await runAction(
+      order,
+      (sid) => rejectOrder(sid, order.id, body),
+      // After the rejection, which puts the order's units back: marking them sold out first would be undone. The order
+      // is rejected and refunded whatever this does, so its failure gets its own message and the card shows REJECTED.
+      soldOut
+        ? {
+            run: (sid, updated) =>
+              markSoldOut(
+                sid,
+                updated.items.map((item) => item.menuItemId),
+              ),
+          }
+        : undefined,
+    );
+  }
+
+  /** One board action on one order: pending while it runs, its failure shown on that card, the result in place. */
+  async function runAction(
+    order: Order,
+    act: (storeId: string) => Promise<Order>,
+    followUp?: {
+      run: (storeId: string, updated: Order) => Promise<unknown>;
+      /** `run` failing raises a page notice, not a card error: the order's own change already stands. */
+    },
+  ) {
     if (!storeId) return;
     setPendingIds((prev) => new Set(prev).add(order.id));
     setActionErrors((prev) => {
       const { [order.id]: _removed, ...rest } = prev;
       return rest;
     });
+    let updated: Order;
     try {
-      // The commands, not the status patch: a hand-over without the code check is a MANUAL collect.
-      const command = COMMAND_FOR[status];
-      if (status !== 'COLLECTED' && !command) throw new Error(`No board command for ${status}`);
-      applyUpdated(
-        command
-          ? await commandOrder(storeId, order.id, command)
-          : await collectOrder(storeId, order.id, { method: 'MANUAL' }),
-      );
+      updated = await act(storeId);
     } catch (err) {
-      const message = errorText(err, tr('Something went wrong.'));
-      const unreachable = err instanceof ApiError && err.isUnreachable;
-      setActionErrors((prev) => ({
-        ...prev,
-        [order.id]: { message, unreachable, at: Date.now() },
-      }));
+      showActionError(order, errorText(err, tr('Something went wrong.')), err);
       if (err instanceof ApiError && err.code === 'INVALID_STATUS_TRANSITION') retry();
-    } finally {
-      setPendingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(order.id);
-        return next;
-      });
+      leavePending(order);
+      return;
     }
+    applyUpdated(updated);
+    if (followUp) {
+      try {
+        await followUp.run(storeId, updated);
+      } catch {
+        const token = pickupHeadline(updated);
+        setSoldOutNotices((prev) =>
+          prev.some((n) => n.id === updated.id) ? prev : [...prev, { id: updated.id, token }],
+        );
+      }
+    }
+    leavePending(order);
+  }
+
+  function showActionError(order: Order, message: string, err: unknown) {
+    const unreachable = err instanceof ApiError && err.isUnreachable;
+    setActionErrors((prev) => ({
+      ...prev,
+      [order.id]: { message, unreachable, at: Date.now() },
+    }));
+  }
+
+  function leavePending(order: Order) {
+    setPendingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(order.id);
+      return next;
+    });
   }
 
   // One function for the board's whole life, so memoised cards are not re-rendered by a new prop on every poll; it
@@ -231,8 +290,16 @@ export function StaffDashboardPage() {
   useEffect(() => {
     changeStatusRef.current = changeStatus;
   });
-  const onChangeStatus = useCallback((o: Order, status: OrderStatus) => {
-    void changeStatusRef.current(o, status);
+  const onChangeStatus = useCallback((o: Order, status: OrderStatus, cancel?: CancelChoice) => {
+    void changeStatusRef.current(o, status, cancel);
+  }, []);
+
+  const rejectRef = useRef(reject);
+  useEffect(() => {
+    rejectRef.current = reject;
+  });
+  const onReject = useCallback((o: Order, choice: RejectChoice) => {
+    void rejectRef.current(o, choice);
   }, []);
 
   const onVerify = useCallback((o: Order) => setVerifying(o), []);
@@ -329,6 +396,27 @@ export function StaffDashboardPage() {
             {t('Using saved café settings — reconnecting')}
           </p>
         )}
+        {soldOutNotices.map((n) => (
+          <div
+            key={n.id}
+            role="status"
+            className="mb-4 flex items-start gap-3 rounded-2xl bg-gold-50 px-4 py-3 text-gold-700"
+          >
+            <p className="min-w-0 flex-1 wrap-anywhere text-sm font-semibold leading-snug">
+              {t("Order {token} rejected, but the items weren't marked sold out.", {
+                token: n.token,
+              })}
+            </p>
+            {/* 44px to tap; the negative margins keep the notice's compact corner. */}
+            <IconButton
+              label={t('Dismiss')}
+              tone="gold"
+              onClick={() => setSoldOutNotices((prev) => prev.filter((x) => x.id !== n.id))}
+              className="-mr-3 -mt-2.5"
+              icon={<X className="h-4 w-4" aria-hidden />}
+            />
+          </div>
+        ))}
         {waitingForSettings && storeId ? (
           settings.failed ? (
             <div className="mx-auto max-w-md space-y-4">
@@ -371,6 +459,8 @@ export function StaffDashboardPage() {
             onRetry={retry}
             onShowAll={() => selectFilter('ALL')}
             onChangeStatus={onChangeStatus}
+            onReject={onReject}
+            canEditStock={maySeeStock}
             onVerify={pickupChecked ? onVerify : undefined}
             onOpen={onOpen}
             layout="lanes"
@@ -392,6 +482,8 @@ export function StaffDashboardPage() {
               error={shownErrors[opened.id]}
               offline={error !== null && orders !== null}
               onChangeStatus={onChangeStatus}
+              onReject={onReject}
+              canEditStock={maySeeStock}
               onVerify={pickupChecked ? onVerify : undefined}
               onClose={() => setOpenId(null)}
             />

@@ -1,9 +1,12 @@
 import type { RequestHandler, Response } from 'express';
 import { currentStore, currentUser, requestContext } from '../middleware/auth';
 import type {
-  CreateOrderInput,
+  CancelOwnOrderInput,
+  CancelStoreOrderInput,
   ListOrdersQuery,
   PickupInput,
+  RejectOrderInput,
+  StatedReason,
   VerifyPickupInput,
 } from '../schemas/order.schema';
 import * as orderService from '../services/order.service';
@@ -14,23 +17,6 @@ import { toOrderDetailDto, toOrderDto } from '../utils/serializers';
 
 type OrderParams = { id: string };
 type StoreOrderParams = { storeId: string; orderId: string };
-
-export const createOrder: BodyHandler<CreateOrderInput> = async (req, res) => {
-  const placed = await orderService.createOrder(currentUser(req), req.body, requestContext(req));
-  const order = toOrderDto(placed.order);
-  req.log.info(
-    {
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      lines: order.items.length,
-      total: order.total,
-    },
-    // A replay is the same order answered again (a retried request): the same shape, so the client's one path
-    // handles both, but a distinct message so a burst of them shows up in the logs.
-    placed.replayed ? 'Order placement replayed' : 'Order placed',
-  );
-  res.status(201).json({ order });
-};
 
 export const listOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
   const orders = await orderService.listOrders(currentUser(req), req.query.status);
@@ -55,12 +41,16 @@ export const getOrder: RequestHandler<OrderParams> = async (req, res) => {
   res.json({ order: toOrderDetailDto(order, timeline, forOwner, showCode, cancel) });
 };
 
-/** POST /api/orders/:id/cancel: the customer cancels their own order, under the terms it was placed with. */
-export const cancelOrder: RequestHandler<OrderParams> = async (req, res) => {
+/**
+ * POST /api/orders/:id/cancel: the customer cancels their own order, under the terms it was placed with, refused when
+ * it would now refund less than they were shown.
+ */
+export const cancelOrder: BodyHandler<CancelOwnOrderInput, OrderParams> = async (req, res) => {
   const { order: updated, repeated } = await orderService.cancelOwnOrder(
     currentUser(req),
     req.params.id,
     requestContext(req),
+    req.body?.refundPercent,
   );
   const order = toOrderDto(updated);
   req.log.info(
@@ -84,8 +74,14 @@ export const startStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
   moveOrder(req, res, req.params.orderId, 'PREPARING');
 export const readyStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
   moveOrder(req, res, req.params.orderId, 'READY');
-export const cancelStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
-  moveOrder(req, res, req.params.orderId, 'CANCELLED');
+// A reason and a note are optional (a client deployed before P5.8 sends no body); always a full refund.
+export const cancelStoreOrder: BodyHandler<CancelStoreOrderInput, StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'CANCELLED', undefined, req.body);
+// Acceptance (P5.5): a paid order waiting in AWAITING_ACCEPTANCE; a rejection refunds it in full.
+export const acceptStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'PLACED');
+export const rejectStoreOrder: BodyHandler<RejectOrderInput, StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'REJECTED', undefined, req.body);
 
 /**
  * POST /api/stores/:storeId/orders/:orderId/reveal-phone, after requireStore('orders.viewCustomerPhone'): the number,
@@ -126,6 +122,7 @@ async function moveOrder(
   orderId: string,
   nextStatus: OrderStatus,
   pickup?: PickupInput,
+  stated?: StatedReason,
 ): Promise<void> {
   const ctx = requestContext(req);
   const storeId = currentStore(req).id;
@@ -136,6 +133,7 @@ async function moveOrder(
     ctx,
     storeId,
     pickup,
+    stated,
   );
   const order = toOrderDto(updated);
   req.log.info(
@@ -146,6 +144,7 @@ async function moveOrder(
       storeId: order.store.id,
       by: ctx.actor.id,
       ...(pickup && { pickupMethod: pickup.method }),
+      ...(stated?.reason && { reason: stated.reason }),
     },
     // A repeat answers the same 200 (a retried request, a second device), but changed nothing: told apart in the logs,
     // like a replayed placement.
