@@ -26,6 +26,8 @@ interface StaffOrderCardProps {
   onChangeStatus: (order: Order, status: OrderStatus, cancel?: CancelChoice) => void;
   /** Turns an order that waits for the store down, with the reason picked in the sheet; Accept is `onChangeStatus(order, 'PLACED')`. */
   onReject?: (order: Order, choice: RejectChoice) => void;
+  /** Whether the caller may mark items sold out (stock.update); the reject sheet offers it only then. */
+  canEditStock?: boolean;
   /** Set where the pickup code is checked (flag `pickup_qr`): a READY order's hand-over opens the check instead. */
   onVerify?: (order: Order) => void;
   /** True when this order arrived after the first fetch: plays the arrival flash once. */
@@ -51,6 +53,7 @@ function OrderCard({
   error,
   onChangeStatus,
   onReject,
+  canEditStock = false,
   onVerify,
   fresh = false,
   leaving = false,
@@ -240,6 +243,7 @@ function OrderCard({
               confirmLabel={t('Reject and refund')}
               soldOutOption
               busy={pending}
+              canEditStock={canEditStock}
               onCancel={() => setRejecting(false)}
               onConfirm={(choice) => {
                 onReject(order, choice);
@@ -326,6 +330,7 @@ export const StaffOrderCard = memo(
     a.onOpen === b.onOpen &&
     a.onChangeStatus === b.onChangeStatus &&
     a.onReject === b.onReject &&
+    a.canEditStock === b.canEditStock &&
     a.onVerify === b.onVerify,
 );
 

@@ -37,6 +37,8 @@ interface StaffBoardProps {
   onShowAll: () => void;
   onChangeStatus: (order: Order, status: OrderStatus, cancel?: CancelChoice) => void;
   onReject?: (order: Order, choice: RejectChoice) => void;
+  /** Whether the caller may mark items sold out (stock.update); the reject sheet offers it only then. */
+  canEditStock?: boolean;
   onVerify?: (order: Order) => void;
   /** Opens an order's detail sheet. */
   onOpen?: (order: Order) => void;
@@ -74,6 +76,7 @@ export function StaffBoard({
   onShowAll,
   onChangeStatus,
   onReject,
+  canEditStock,
   onVerify,
   onOpen,
   layout = 'grid',
@@ -183,6 +186,7 @@ export function StaffBoard({
             leaving={leavingIds.has(order.id)}
             onChangeStatus={onChangeStatus}
             onReject={onReject}
+            canEditStock={canEditStock}
             onVerify={onVerify}
             onOpen={onOpen}
             offline={offline}

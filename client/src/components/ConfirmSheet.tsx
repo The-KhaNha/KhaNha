@@ -33,7 +33,13 @@ export function ConfirmSheet({
   const cancel = busy ? undefined : onCancel;
 
   return (
-    <Sheet labelledBy="confirm-title" describedBy="confirm-text" onClose={onCancel} locked={busy}>
+    <Sheet
+      labelledBy="confirm-title"
+      describedBy="confirm-text"
+      onClose={onCancel}
+      locked={busy}
+      className="max-h-[90dvh] overflow-y-auto overscroll-contain"
+    >
       <h2 id="confirm-title" className="text-title font-extrabold leading-tight">
         {title}
       </h2>

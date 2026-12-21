@@ -36,7 +36,10 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
   const t = useT();
   const { data, isLoading, error, reload, mutate } = useStoreSettings(storeId);
   // Store-aware, like the board: the acceptance settings show only where the flag is on for this store.
-  const acceptance = useStoreFeatures(storeId).features?.acceptance_flow === true;
+  // A failed read is not "off": the form stays usable and the acceptance part offers Retry instead of vanishing.
+  const flags = useStoreFeatures(storeId);
+  const acceptance = flags.features?.acceptance_flow === true;
+  const acceptanceState = flags.features ? 'ready' : flags.failed ? 'failed' : 'loading';
   if (isLoading)
     return (
       <Card as="section" padding="lg" className="mt-4" aria-busy aria-label={t('Loading settings')}>
@@ -58,6 +61,8 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
       storeId={storeId}
       settings={data}
       acceptance={acceptance}
+      acceptanceState={acceptanceState}
+      onRetryFeatures={flags.retry}
       onSaved={(s) => mutate(() => s)}
     />
   );
@@ -67,11 +72,15 @@ function SettingsForm({
   storeId,
   settings,
   acceptance,
+  acceptanceState,
+  onRetryFeatures,
   onSaved,
 }: {
   storeId: string;
   settings: StoreSettings;
   acceptance: boolean;
+  acceptanceState: 'ready' | 'loading' | 'failed';
+  onRetryFeatures: () => void;
   onSaved: (s: StoreSettings) => void;
 }) {
   const t = useT();
@@ -130,7 +139,12 @@ function SettingsForm({
     setSaving(true);
     setSaveError(null);
     try {
-      onSaved(await updateStoreSettings(storeId, changes));
+      const next = await updateStoreSettings(storeId, changes);
+      onSaved(next);
+      // The server's normalised values (`0120` is stored as 120), so the draft equals what is loaded and the leave
+      // warning goes quiet.
+      setDraft(toStoreDraft(next));
+      setAccDraft(toAcceptanceDraft(next));
       setSaved(true);
     } catch (err) {
       // A 400 carries the API's own bounds ("must be between 1 and 50"): kept as it is, drawn through t().
@@ -161,6 +175,22 @@ function SettingsForm({
             </p>
           )}
         </fieldset>
+        {acceptanceState === 'loading' && (
+          <div aria-busy aria-label={t('Loading settings')}>
+            <Skeleton className="h-11 w-full rounded-control" />
+          </div>
+        )}
+        {acceptanceState === 'failed' && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 border-t border-line/70 pt-4"
+          >
+            <p className="text-caption text-muted">{t("Acceptance settings didn't load")}</p>
+            <Button type="button" variant="secondary" onClick={onRetryFeatures}>
+              {t('Retry')}
+            </Button>
+          </div>
+        )}
         {acceptance && (
           <fieldset className="space-y-5 border-t border-line/70 pt-4">
             <legend className="text-sm font-extrabold text-ink">{t('Accepting orders')}</legend>

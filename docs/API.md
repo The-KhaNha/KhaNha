@@ -905,8 +905,8 @@ waiting for the store (`AWAITING_ACCEPTANCE`, [PAYMENTS.md](PAYMENTS.md#acceptan
   `reason`. The order then reads `statusReason`; the note stays on the store's side.
 - Answers are as for [start, ready and cancel](#post-storesstoreidordersorderidstart-ready-cancel): 200 `{ order:
 OrderDto }`; a repeat (accepting a `PLACED` order, rejecting a `REJECTED` one) is 200 and writes and emits nothing;
-  403, 404 and 401 the same; 409 `INVALID_STATUS_TRANSITION` when the order is in any other status, including a
-  rejection that the deadline made first. A malformed `reject` body is 400 `VALIDATION_ERROR`.
+  403, 404 and 401 the same; 409 `INVALID_STATUS_TRANSITION` when the order is in any other status; `accept` also
+  gets it after a rejection that the deadline made first (`reject` on any `REJECTED` order is the 200 repeat). A malformed `reject` body is 400 `VALIDATION_ERROR`.
 - The board command log line `Order status changed` adds `reason` for a rejection or a cancel ([LOGGING.md](LOGGING.md)).
 - Time-outs are not a route: `expire_acceptance` rejects with `ACCEPTANCE_TIMEOUT` ([JOBS.md](JOBS.md#schedules)).
 

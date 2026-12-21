@@ -14,6 +14,8 @@ interface StaffRejectSheetProps {
   /** Whether a stock reason may also mark the items sold out: a rejection does, a cancellation does not. */
   soldOutOption: boolean;
   busy: boolean;
+  /** Whether the caller may mark items sold out; without it the option is not offered (the call would be a 403). */
+  canEditStock?: boolean;
   onConfirm: (choice: RejectChoice) => void;
   onCancel: () => void;
 }
@@ -28,6 +30,7 @@ export function StaffRejectSheet({
   confirmLabel,
   soldOutOption,
   busy,
+  canEditStock = false,
   onConfirm,
   onCancel,
 }: StaffRejectSheetProps) {
@@ -50,7 +53,10 @@ export function StaffRejectSheet({
       onCancel={onCancel}
       onConfirm={() =>
         body &&
-        onConfirm({ ...body, soldOut: soldOutOption && soldOut && reason === 'OUT_OF_STOCK' })
+        onConfirm({
+          ...body,
+          soldOut: soldOutOption && canEditStock && soldOut && reason === 'OUT_OF_STOCK',
+        })
       }
     >
       <fieldset className="mt-4 space-y-1">
@@ -68,7 +74,7 @@ export function StaffRejectSheet({
           </label>
         ))}
       </fieldset>
-      {soldOutOption && reason === 'OUT_OF_STOCK' && (
+      {soldOutOption && canEditStock && reason === 'OUT_OF_STOCK' && (
         <label className="mt-2 flex min-h-11 items-center gap-3 text-body">
           <input
             type="checkbox"
@@ -81,7 +87,7 @@ export function StaffRejectSheet({
       )}
       <Textarea
         className="mt-3"
-        label={t('Note for the customer (optional)')}
+        label={t("Note for the café's records (optional)")}
         hint={`${note.trim().length}/${REJECT_NOTE_MAX}`}
         rows={2}
         value={note}
