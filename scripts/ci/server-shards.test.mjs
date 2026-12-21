@@ -36,3 +36,18 @@ test('a gap in the shard list, or a hard-coded total, is caught', () => {
     /must run --shard/,
   );
 });
+
+// Each shard keeps outgoing connections above Supabase's ports (an image pull once held 54322 on a fresh runner):
+// a port moved into the reserved-for-outgoing range would bring the clash back.
+test("every Supabase port is below the shards' outgoing range", () => {
+  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const range = ci.match(/ip_local_port_range="(\d+) (\d+)"/);
+  assert.ok(range, 'server-tests no longer sets ip_local_port_range');
+  const config = readFileSync(
+    new URL('../../server/supabase/config.toml', import.meta.url),
+    'utf8',
+  );
+  const ports = [...config.matchAll(/^\s*(?:port|shadow_port) = (\d+)/gm)].map((m) => Number(m[1]));
+  assert.ok(ports.length > 3, 'no ports found in supabase/config.toml');
+  assert.ok(Math.max(...ports) < Number(range[1]), `a Supabase port is at or above ${range[1]}`);
+});

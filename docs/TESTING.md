@@ -433,7 +433,7 @@ run one at a time against one database (`fileParallelism: false`), about 11 minu
 and past its 15-minute limit on a busy runner, so the job is a matrix of four: each starts its own stack and runs
 `vitest --shard=<n>/<N>`, a quarter of the files (by a hash of the path, not by duration, so the shards are uneven:
 3.5 to 6 minutes a job, setup included, on the first run; the workflow took under 7 minutes). The total comes from `strategy.job-total`, and
-`scripts/ci/server-shards.test.mjs` keeps the shard list exactly 1..N, so no slice of the files goes unrun. Add a
+`scripts/ci/server-shards.test.mjs` keeps the shard list exactly 1..N, so no slice of the files goes unrun. Each job first moves Linux's outgoing (ephemeral) ports to 55000–60999: Supabase's 54320–54329 sit inside the default range, and an outgoing connection once held 54322 so the database could not start (the same test keeps every `config.toml` port below that range). Add a
 shard when the slowest passes about 7 minutes. `db:start:ci`'s `-x` list names
 the CLI's containers, which change between CLI versions (check `pnpm exec supabase start --help` after a CLI bump).
 
