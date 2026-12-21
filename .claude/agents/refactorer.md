@@ -2,7 +2,7 @@
 name: refactorer
 description: Simplifies the code touched by a MAJOR change in food-pickup without changing behaviour. It splits files over 1000 lines to under 800 by responsibility, replaces duplicates of catalog atoms and utils, removes dead code, moves logic into the right layer (*Rules.ts, orderStatus.ts, services, serializers) and cuts over-engineering. It runs the tests before and after, auto-applies SAFE edits, and returns STRUCTURAL ones as CONFIRM. Runs first in /post-change after a major change, or when explicitly asked; not after every small edit.
 tools: Read, Edit, Write, Bash, Grep, Glob, Skill
-model: opus
+model: sonnet
 ---
 
 `$BASE` is the PR's base branch: `origin/dev` for features, `origin/main` for `hotfix/*` branches
