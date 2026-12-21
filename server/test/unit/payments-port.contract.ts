@@ -71,6 +71,37 @@ export function gatewayContract(make: () => PaymentGateway, driver: GatewayDrive
       );
     });
 
+    it('lists a paid order and its refund in the settlement report of their day, and not of another', async () => {
+      const gateway = make();
+      const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
+      await driver.pay(gatewayOrderId);
+      const refundId = randomUUID();
+      await gateway.refund({ gatewayOrderId, refundId, amountPaise: 4_000, note: 'test' });
+      const hour = 60 * 60 * 1000;
+      const now = Date.now();
+      const mine = (items: Awaited<ReturnType<PaymentGateway['listSettlements']>>) =>
+        items.filter((item) => item.gatewayOrderId === gatewayOrderId);
+      const today = mine(
+        await gateway.listSettlements({ from: new Date(now - hour), to: new Date(now + hour) }),
+      );
+      expect(today).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'PAYMENT',
+            amountPaise: 10_000,
+            feePaise: expect.any(Number),
+          }),
+          expect.objectContaining({ kind: 'REFUND', refundId, amountPaise: 4_000 }),
+        ]),
+      );
+      expect(today).toHaveLength(2);
+      const yesterday = await gateway.listSettlements({
+        from: new Date(now - 25 * hour),
+        to: new Date(now - 24 * hour),
+      });
+      expect(mine(yesterday)).toEqual([]);
+    });
+
     it('refuses to refund an order that was not paid', async () => {
       const gateway = make();
       const { gatewayOrderId } = await gateway.createOrder(newOrder());

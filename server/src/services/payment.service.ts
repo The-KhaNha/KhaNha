@@ -19,7 +19,7 @@ import { invalidateStoreDisplay } from './pickup.service';
 
 /** Who confirms a payment: the customer back from the payment page, or the worker (a webhook, the reconciler). */
 export interface PaymentContext {
-  actor: RequestContext['actor'] | { type: 'SYSTEM' };
+  actor: RequestContext['actor'] | { type: 'SYSTEM' | 'RECONCILER' };
   requestId: string | null;
 }
 
@@ -167,7 +167,10 @@ export async function processRefund(refundId: string, attempt: number, log: Logg
 }
 
 /** true when it was marked now; false for a repeat, or for a refund id that is not ours (a webhook's). */
-async function markRefundProcessed(refundId: string, gatewayRefundId: string): Promise<boolean> {
+export async function markRefundProcessed(
+  refundId: string,
+  gatewayRefundId: string,
+): Promise<boolean> {
   try {
     const { data: changed } = await supabaseAdmin
       .rpc('mark_refund_processed', { p_refund_id: refundId, p_gateway_refund_id: gatewayRefundId })

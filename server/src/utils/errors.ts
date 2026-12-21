@@ -265,6 +265,10 @@ export const complaintAnswered = (): AppError =>
     'This complaint has already been answered or handed over. Refresh to see it.',
   );
 
+/** An admin's retry of a refund the provider has already paid (POST /api/admin/refunds/:id/retry). */
+export const refundProcessed = (): AppError =>
+  new AppError(409, 'INVALID_STATUS_TRANSITION', 'This refund was processed already.');
+
 /** The checkout is no longer waiting for payment (its hold ran out, or it was let go): start a new one. */
 export const checkoutExpired = (orderId: string, orderNumber: number): AppError =>
   new AppError(

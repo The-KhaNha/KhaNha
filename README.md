@@ -217,7 +217,8 @@ Menu items can carry a `stockQuantity` (`null` = not tracked, which is the defau
 
 ## Ports
 
-Client `5173` (`VITE_DEV_PORT`), API `8000` (`PORT`), worker health `8001` (`WORKER_HEALTH_PORT`), local Supabase
+Client `5173` (`VITE_DEV_PORT`), API `8000` (`PORT`), worker health `8001` (`WORKER_HEALTH_PORT`), reconciler health `8002`
+(`RECONCILER_HEALTH_PORT`), local Supabase
 `54321` (`SUPABASE_URL`); `start.sh` reads them from the env files and kills whatever holds 8000/8001/5173 first.
 `docker compose up web api worker` serves the web app on `8080`.
 
@@ -228,6 +229,7 @@ Client `5173` (`VITE_DEV_PORT`), API `8000` (`PORT`), worker health `8001` (`WOR
 | root    | `./start.sh [--seed]`                                                                   | Start (and optionally reseed) everything                                                                                                                                                                                                                                                                 |
 | server/ | `pnpm run dev`                                                                          | API with reload (tsx watch) on :8000                                                                                                                                                                                                                                                                     |
 | server/ | `pnpm run dev:worker` / `start:worker`                                                  | The job worker (tsx watch / built) with `GET /health` on :8001                                                                                                                                                                                                                                           |
+| server/ | `pnpm run dev:reconciler` / `start:reconciler`                                          | The payment reconciler (tsx watch / built) with `GET /health` on :8002; `start.sh` does not start it                                                                                                                                                                                                     |
 | server/ | `pnpm run seed`                                                                         | Reset demo data (see above)                                                                                                                                                                                                                                                                              |
 | server/ | `pnpm run typecheck`                                                                    | `tsc --noEmit`                                                                                                                                                                                                                                                                                           |
 | server/ | `pnpm run lint`                                                                         | ESLint                                                                                                                                                                                                                                                                                                   |

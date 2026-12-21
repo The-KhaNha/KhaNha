@@ -1,5 +1,5 @@
 # Local containers: the API and web images against the Supabase stack on the host (`pnpm run db:start` in server/).
-#   docker compose up --build web api worker        then http://localhost:8080
+#   docker compose up --build web api worker reconciler        then http://localhost:8080
 # See docs/DEPLOYMENT.md "Local compose". The variables below default to that local stack; ./run.sh staging sets
 # them to run the same images against the staging project instead.
 services:
@@ -63,6 +63,21 @@ services:
       start_period: 10s
       retries: 3
 
+  # The payment reconciler (src/reconciler.ts, P5.10): the same image again, over q_reconciliation only.
+  reconciler:
+    <<: *api
+    command: ['node', 'dist/src/reconciler.js']
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'wget -qO- "http://127.0.0.1:$${RECONCILER_HEALTH_PORT:-8002}/health" > /dev/null || exit 1',
+        ]
+      interval: 15s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
   # S3-compatible media store (P3.3) for trying the s3 store locally; the tests use it too. MinIO no longer publishes
   # images, so this is RustFS. Start it with `docker compose up -d media`, then `pnpm run media:bucket` in server/
   # (docs/DEPLOYMENT.md "Media storage").
@@ -75,9 +90,6 @@ services:
       RUSTFS_SECRET_KEY: rustfsadmin
     volumes:
       - media-data:/data
-
-  # Later phases add these (scheduled jobs are pg_cron, so they need no container):
-  # reconciler:  # payment reconciliation (P5.10)
 
 volumes:
   media-data:

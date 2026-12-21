@@ -66,7 +66,12 @@ flowchart LR
   end
 
   subgraph Worker["Worker :8001 health (server/src/worker.ts)"]
-    Runner["runQueue per handler<br/>(notifyHandler)"]
+    Runner["runQueue per handler<br/>(notify, media, payments)"]
+  end
+
+  subgraph Reconciler["Reconciler :8002 health (server/src/reconciler.ts)"]
+    ReconRunner["runQueue over q_reconciliation<br/>(sweeps, nightly settlement match)"]
+    Gateway["payment provider<br/>(gatewayFor)"]
   end
 
   subgraph Supabase["Supabase project (local / staging / production)"]
@@ -93,12 +98,14 @@ flowchart LR
   PostgREST --> PG
   GoTrue -->|"auth.users + trigger"| PG
   Runner -->|"queue_read / delete / retry (pgmq)"| PostgREST
+  ReconRunner -->|"queue_read, confirm / settle / record (rpc)"| PostgREST
+  ReconRunner -->|"status, refunds, settlement report"| Gateway
   SBJS -.->|"publishable key: permission denied on every table"| PostgREST
 ```
 
 The browser talks to Supabase **only** to sign in, refresh its token and sign out. All data goes through the API. The publishable key shipped in the bundle cannot read or write any table (see [Access control](#11-access-control)).
 
-The worker is a second process from the same image: it reads the pgmq queues in Postgres and has no HTTP surface but `GET /health` ([JOBS.md](JOBS.md#the-worker-process)).
+Three processes run from the same image ([ADR-005](adr/005-modular-monolith-three-processes.md)): the API, the worker and the reconciler. The worker reads the pgmq queues in Postgres and has no HTTP surface but `GET /health` ([JOBS.md](JOBS.md#the-worker-process)). The reconciler is the same runner over `q_reconciliation` alone: every ten minutes it heals payments and refunds a lost signal left behind, and nightly it matches the provider's settlement report ([JOBS.md](JOBS.md#the-reconciler), [PAYMENTS.md](PAYMENTS.md#reconciliation)).
 
 The API logs every request with pino. Each request gets an id, echoed in the `x-request-id` response header, and every log line inside the request carries it; the client logs that id when a call fails. See [LOGGING.md](LOGGING.md).
 

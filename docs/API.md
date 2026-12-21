@@ -149,6 +149,10 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | PATCH  | `/admin/flags/:key`                                         | user + ADMIN                             | path: `key`; body: [`updateFlagSchema`](#patch-adminflagskey)                | 200 `{ flag: FeatureFlagDto }`                                 |
 | GET    | `/admin/complaints`                                         | user + ADMIN                             | query: [`listComplaintsQuerySchema`](#complaints)                            | 200 `{ complaints: HandledComplaintDto[] }`                    |
 | POST   | `/admin/complaints/:complaintId/resolve`                    | user + ADMIN                             | body: [`resolveComplaintSchema`](#complaints)                                | 200 `{ complaint: HandledComplaintDto }`                       |
+| GET    | `/admin/recon/exceptions`                                   | user + ADMIN                             | query `status?` ([reconciliation](#reconciliation))                          | 200 `{ exceptions: ReconExceptionDto[] }`                      |
+| POST   | `/admin/recon/exceptions/:exceptionId/resolve`              | user + ADMIN                             | body `{ note }` ([reconciliation](#reconciliation))                          | 200 `{ exception: ReconExceptionDto }`                         |
+| GET    | `/admin/refunds`                                            | user + ADMIN                             | query `state?` ([reconciliation](#reconciliation))                           | 200 `{ refunds: AdminRefundDto[] }`                            |
+| POST   | `/admin/refunds/:refundId/retry`                            | user + ADMIN                             | path: `refundId` ([reconciliation](#reconciliation))                         | 200 `{ refund: AdminRefundDto }`                               |
 | GET    | `/admin/brands`                                             | user + ADMIN                             | none                                                                         | 200 `{ brands: AdminBrandDto[] }`                              |
 | POST   | `/admin/brands`                                             | user + ADMIN                             | body: [`createBrandSchema`](#post-adminbrands)                               | 201 `{ brand: AdminBrandDto }`                                 |
 | POST   | `/admin/brands/:brandId/invites`                            | user + ADMIN                             | body: [`createBrandInviteSchema`](#post-adminbrandsbrandidinvites)           | 201 `{ invite: BrandInviteDto, token: string }`                |
@@ -1497,6 +1501,40 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | 403    | `FORBIDDEN`        | caller is not `ADMIN`                                        |
 | 403    | `MFA_REQUIRED`     | `ADMIN` without an `aal2` token                              |
 | 404    | `NOT_FOUND`        | no flag has that key                                         |
+
+### Reconciliation
+
+What the reconciler found that did not agree about money, and refunds a person must look at (P5.10;
+[PAYMENTS.md](PAYMENTS.md#reconciliation) has the runbook). No screen until P7.4, so these DTOs have no client copy yet
+(`NO_CLIENT_COPY` in `scripts/ci/check-dto-parity.mjs`). All four are `requireAuth` → `requireAdmin`, answer
+`Cache-Control: no-store`, and are read straight from the database. Code: `admin.controller` → `recon.service`;
+schemas `server/src/schemas/recon.schema.ts`.
+
+`ReconExceptionDto`: `{ id, kind, provider, orderId, detail, createdAt, resolvedAt, resolvedBy, resolutionNote }`;
+`detail` holds ids, amounts in paise and states. `AdminRefundDto`: `{ id, orderId, paymentId, amountPaise, reason,
+state, attempts, lastError, gatewayRefundId, createdAt, updatedAt, processedAt }`.
+
+- **`GET /admin/recon/exceptions?status=open|resolved`**: open ones (the default) newest first, or resolved ones by
+  when they were resolved; at most 100 (`ADMIN_RECON_LIST_MAX`).
+- **`POST /admin/recon/exceptions/:exceptionId/resolve`** with `{ note }` (1–500 characters, trimmed; required): closes
+  it (`resolve_recon_exception`), writing one `audit_log` row (`recon_exception.resolved`) naming the admin. A repeat on
+  one already resolved is 200 with the first note and no second row. Logs `info` "Reconciliation exception resolved".
+- **`GET /admin/refunds?state=`**: refunds in that `refund_state`, or every refund not yet `PROCESSED` when none is
+  given; newest first, at most 100.
+- **`POST /admin/refunds/:refundId/retry`**: a `MANUAL_REVIEW` refund back to `REQUESTED` with `refund.requested`
+  emitted (`retry_refund`), so the worker tries it again with fresh attempts; one `audit_log` row
+  (`refund.state_changed`). A refund already `REQUESTED` or `PROCESSING` is 200 with nothing changed. Logs `info`
+  "Refund retried".
+
+| Status | Code                        | When                                                              |
+| ------ | --------------------------- | ----------------------------------------------------------------- |
+| 200    |                             | as above                                                          |
+| 400    | `VALIDATION_ERROR`          | an unknown `status` or `state`; a note missing, blank or over 500 |
+| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                             |
+| 403    | `FORBIDDEN`                 | caller is not `ADMIN`                                             |
+| 403    | `MFA_REQUIRED`              | `ADMIN` without an `aal2` token                                   |
+| 404    | `NOT_FOUND`                 | no exception or refund has that id (a malformed id too)           |
+| 409    | `INVALID_STATUS_TRANSITION` | a retry of a refund already `PROCESSED`                           |
 
 ### Restaurant onboarding (admin)
 

@@ -161,19 +161,40 @@ A failed send is logged once by the runner as "Job failed, retrying" or "Job dea
 
 ### The worker process
 
-| Line                         | Level   | Fields                                                            | When                                                                                     |
-| ---------------------------- | ------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| "Food Pickup worker running" | `info`  | `healthPort`, `queues`, `logLevel`, `version`, `commit`           | the health port is listening                                                             |
-| "Worker loop crashed"        | `error` | `err`                                                             | a `runQueue` loop threw (it should not); the process then exits 1                        |
-| "Process metrics"            | `info`  | memory and queue totals ([above](#shipping-and-the-metrics-line)) | every `PROCESS_METRICS_LOG_MS`                                                           |
-| "Shutting down"              | `info`  | `signal`                                                          | SIGTERM or SIGINT, once: API and worker alike (`utils/shutdown.ts`); repeats are ignored |
-| "Shutdown failed"            | `error` | `err`                                                             | the stop function rejected; exit 1                                                       |
+The reconciler (`src/reconciler.ts`) is the same process code with its own handler, so the lines below are its own too,
+told apart by `process`.
+
+| Line                         | Level   | Fields                                                                                        | When                                                                                     |
+| ---------------------------- | ------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| "Food Pickup worker running" | `info`  | `process` (`worker` or `reconciler`), `healthPort`, `queues`, `logLevel`, `version`, `commit` | the health port is listening (both job processes, `jobs/process.ts`)                     |
+| "Worker loop crashed"        | `error` | `err`, `process`                                                                              | a `runQueue` loop threw (it should not); the process then exits 1                        |
+| "Process metrics"            | `info`  | memory and queue totals ([above](#shipping-and-the-metrics-line))                             | every `PROCESS_METRICS_LOG_MS`                                                           |
+| "Shutting down"              | `info`  | `signal`                                                                                      | SIGTERM or SIGINT, once: API and worker alike (`utils/shutdown.ts`); repeats are ignored |
+| "Shutdown failed"            | `error` | `err`                                                                                         | the stop function rejected; exit 1                                                       |
 
 `GET /health` and a failed `queue_metrics` read are deliberately not logged: it is a polling path, and the depth is
 `null` in the body when the read fails. A handler's own lines (`notifyHandler`'s `info` "Order event" and "Complaint event"; `mediaHandler`'s `info` "Photo processed" with
 `uploadId` and `variants`, and `warn` "Photo refused" with `uploadId` and `failure`, a photo that can never be processed; `info` "Media swept" with
 `uploads` and `failed`, once a night, and `warn` "Media sweep skipped an upload" with `err` and `uploadId`:
 expected, but worth noticing; `paymentsHandler`'s `info` "Payment event handled" and `error` "Refund needs manual review" with `refundId` and `attempts`, the last attempt of a refund, which then waits for a person) use the logger it is given.
+
+### The reconciler
+
+| Line                                           | Level   | Fields                                                                                                            | When                                                                                                |
+| ---------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| "Reconciler healed"                            | `info`  | `paymentsConfirmed`, `paymentsFailed`, `refundsProcessed`, `refundsRequeued`, `unrefundedOrders`, `ordersSettled` | a sweep changed something; `debug` "Reconciler found nothing to heal" otherwise (every ten minutes) |
+| "Paid order closed without a refund"           | `error` | `exceptionId`, `orderId`, `orderNumber`                                                                           | the sweep found a `PAID_ORDER_NOT_REFUNDED`, once per order: a bug                                  |
+| "Reconciler could not check a payment"         | `warn`  | `err`, `orderId`                                                                                                  | the provider would not answer for one payment; the next sweep asks again                            |
+| "Reconciler found a payment it cannot confirm" | `error` | `err`, `orderId`                                                                                                  | `confirmPaidOrder` raised an `InvariantError` (the amount does not match the total)                 |
+| "Reconciler could not look up a refund"        | `warn`  | `err`, `refundId`                                                                                                 | the provider would not answer for one refund                                                        |
+| "Reconciliation exception"                     | `error` | `exceptionId`, `kind`, `orderId`, `day`, `provider`                                                               | the nightly match recorded an exception (P8.7 alarms on it)                                         |
+| "Settlement reconciled"                        | `info`  | `day`, `provider`, `matched`, `mismatched`, `feePaise`                                                            | once a night                                                                                        |
+| "Settlement day already reconciled"            | `info`  | `day`, `provider`                                                                                                 | a repeated `recon.settlement` for a day that ran                                                    |
+| "No payment provider to reconcile"             | `info`  | `day`                                                                                                             | `PAYMENT_PROVIDER=none`                                                                             |
+| "Reconciliation event not handled"             | `warn`  | `eventType`                                                                                                       | a `recon.*` event the handler does not know                                                         |
+
+The admin routes log `info` "Reconciliation exception resolved" (`exceptionId`, `kind`, `by`) and "Refund retried"
+(`refundId`, `orderId`, `by`); a repeat logs nothing, and the note stays in `audit_log`.
 
 ## Client error reports
 

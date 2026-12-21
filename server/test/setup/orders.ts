@@ -79,7 +79,8 @@ export function useOrdersFixture(): void {
     await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
     await Promise.all([customer1, customer2, staff].map((user) => deleteTestUser(user)));
     resetDemoData();
-  });
+    // The same reseed as beforeAll, and as slow on a loaded machine: the 10 s default timed it out (P5 PR 21).
+  }, 30_000);
 }
 
 export function auth(token: string): { Authorization: string } {

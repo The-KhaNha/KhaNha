@@ -5,6 +5,8 @@ import { flagRulesSchema } from '../schemas/admin.schema';
 import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
 import type {
+  AdminRefundDto,
+  ReconExceptionDto,
   AuditEntryDto,
   CancellationPolicyDto,
   ComplaintDto,
@@ -499,6 +501,37 @@ function toPickupDto(order: OrderWithDetails, token: string, forOwner: boolean) 
       ? pickupCode(order.id)
       : null;
   return { token, code, qrPayload: code && qrPayload(order.id, code) };
+}
+
+export function toReconExceptionDto(row: Tables<'recon_exceptions'>): ReconExceptionDto {
+  return {
+    id: row.id,
+    kind: row.kind,
+    provider: row.provider,
+    orderId: row.order_id,
+    detail: row.detail as Record<string, unknown>,
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at,
+    resolvedBy: row.resolved_by,
+    resolutionNote: row.resolution_note,
+  };
+}
+
+export function toAdminRefundDto(row: Tables<'refunds'>): AdminRefundDto {
+  return {
+    id: row.id,
+    orderId: row.order_id,
+    paymentId: row.payment_id,
+    amountPaise: row.amount_paise,
+    reason: row.reason,
+    state: row.state,
+    attempts: row.attempts,
+    lastError: row.last_error,
+    gatewayRefundId: row.gateway_refund_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    processedAt: row.processed_at,
+  };
 }
 
 export function toAuditEntryDto(entry: Tables<'audit_log'>): AuditEntryDto {
