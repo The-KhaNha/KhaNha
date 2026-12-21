@@ -1272,6 +1272,8 @@ export type Database = {
           promised_ready_at: string | null;
           sla_deadline: string | null;
           status: Database['public']['Enums']['order_status'];
+          status_note: string | null;
+          status_reason: string | null;
           store_id: string;
           store_name: string;
           total_paise: number;
@@ -1304,6 +1306,8 @@ export type Database = {
           promised_ready_at?: string | null;
           sla_deadline?: string | null;
           status?: Database['public']['Enums']['order_status'];
+          status_note?: string | null;
+          status_reason?: string | null;
           store_id: string;
           store_name: string;
           total_paise: number;
@@ -1335,6 +1339,8 @@ export type Database = {
           promised_ready_at?: string | null;
           sla_deadline?: string | null;
           status?: Database['public']['Enums']['order_status'];
+          status_note?: string | null;
+          status_reason?: string | null;
           store_id?: string;
           store_name?: string;
           total_paise?: number;
@@ -1464,6 +1470,7 @@ export type Database = {
       profiles: {
         Row: {
           created_at: string;
+          deleted_at: string | null;
           email: string;
           id: string;
           name: string;
@@ -1473,6 +1480,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           created_at?: string;
+          deleted_at?: string | null;
           email: string;
           id: string;
           name: string;
@@ -1481,6 +1489,7 @@ export type Database = {
         };
         Update: {
           created_at?: string;
+          deleted_at?: string | null;
           email?: string;
           id?: string;
           name?: string;
@@ -2198,6 +2207,10 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      accept_order: {
+        Args: { p_actor?: Json; p_order_id: string; p_request_id?: string };
+        Returns: boolean;
+      };
       accept_store_invite: {
         Args: {
           p_actor?: Json;
@@ -2432,6 +2445,10 @@ export type Database = {
         };
         Returns: boolean;
       };
+      delete_own_account: {
+        Args: { p_actor?: Json; p_request_id?: string; p_user_id: string };
+        Returns: boolean;
+      };
       emit_event: {
         Args: {
           p_actor: Json;
@@ -2449,6 +2466,7 @@ export type Database = {
         Returns: string;
       };
       escalate_complaints: { Args: { p_limit?: number; p_now?: string }; Returns: number };
+      expire_acceptance: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       expire_holds: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       fake_gateway_refund: {
         Args: { p_amount_paise: number; p_id: string; p_refund_id: string };
@@ -2636,6 +2654,16 @@ export type Database = {
         };
         Returns: boolean;
       };
+      reject_order: {
+        Args: {
+          p_actor?: Json;
+          p_note?: string;
+          p_order_id: string;
+          p_reason: string;
+          p_request_id?: string;
+        };
+        Returns: boolean;
+      };
       reorder_menu: {
         Args: { p_actor?: Json; p_item_ids: string[]; p_request_id?: string; p_store_id: string };
         Returns: undefined;
@@ -2659,6 +2687,7 @@ export type Database = {
         Args: { p_actor?: Json; p_now?: string; p_request_id?: string; p_store_id: string };
         Returns: boolean;
       };
+      return_order_stock: { Args: { p_order_id: string }; Returns: undefined };
       reveal_customer_phone: {
         Args: { p_actor: Json; p_order_id: string; p_request_id?: string; p_store_id: string };
         Returns: string;

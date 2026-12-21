@@ -28,6 +28,8 @@ const order = (status: Order['status'] = 'PLACED', updatedAt = now): Order => ({
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  acceptanceDeadline: null,
+  statusReason: null,
   refunds: [],
   payment: null,
   pickup: null,

@@ -206,6 +206,9 @@ export interface ModifierGroupDto {
   }[];
 }
 
+/** Why an order ended where it did (orders.status_reason): a store's rejection reason, or the deadline's. */
+export type StatusReason = 'OUT_OF_STOCK' | 'TOO_BUSY' | 'CLOSING' | 'OTHER' | 'ACCEPTANCE_TIMEOUT';
+
 /** A store's own limits (GET/PATCH /api/stores/:storeId/settings), edited by its manager or owner. */
 export interface StoreSettingsDto {
   maxQuantityPerItem: number;
@@ -229,6 +232,13 @@ export interface StoreSettingsDto {
   etaMaxMinutes: number;
   /** Orders placed within this many minutes are lined up alike dishes together (P7-B.8); 0 = oldest first. */
   prepGroupMinutes: number;
+  /** Which paid orders wait for the store to accept them (P5.5, with the acceptance_flow flag): never, those holding a
+   * stock-tracked item, or all. */
+  acceptanceMode: 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
+  /** How long the store has to accept, in seconds; then the order is rejected and refunded. */
+  acceptanceTimeoutSeconds: number;
+  /** Minutes past the promised time after which an order counts as late. */
+  slaBufferMinutes: number;
 }
 
 /** One hand-made stock change (GET /api/stores/:storeId/stock-movements). Sales are not movements. */
@@ -393,6 +403,13 @@ export interface OrderDto {
   items: OrderItemDto[];
   /** While the order waits for payment, when its hold ends and its stock goes back; null otherwise. */
   holdExpiresAt: string | null;
+  /** While the order waits for the store to accept it (P5.5), until when; then it is rejected and refunded. */
+  acceptanceDeadline: string | null;
+  /**
+   * Why the order ended where it did: on a REJECTED order OUT_OF_STOCK, TOO_BUSY, CLOSING, OTHER or ACCEPTANCE_TIMEOUT;
+   * null when none was recorded (a late payment's rejection, an older order).
+   */
+  statusReason: StatusReason | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
   /**
@@ -416,7 +433,16 @@ export interface OrderDto {
  * Events are kept 30 days, so an older order has an empty timeline.
  */
 export interface OrderTimelineEntryDto {
-  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  /** awaiting_acceptance: paid, waiting for the store; accepted / rejected: its answer (P5.5). */
+  type:
+    | 'awaiting_acceptance'
+    | 'accepted'
+    | 'rejected'
+    | 'placed'
+    | 'preparing'
+    | 'ready'
+    | 'collected'
+    | 'cancelled';
   at: string;
   by: string;
 }

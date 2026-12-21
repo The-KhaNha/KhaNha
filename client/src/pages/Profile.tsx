@@ -18,6 +18,7 @@ import { ConfirmSheet } from '../components/ConfirmSheet';
 import { EmptyState } from '../components/EmptyState';
 import { PoliciesLink } from '../components/PoliciesLink';
 import { currentSessionEpoch, selectUser, useAuthStore } from '../features/auth/authStore';
+import { DeleteAccount } from '../features/auth/DeleteAccount';
 import { ApiError } from '../services/api';
 import { leaveStore } from '../services/manage';
 import type { User } from '../types/api';
@@ -35,7 +36,7 @@ export function ProfilePage() {
   const user = useAuthStore(selectUser);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   // Order history is a customer page: from staff or admin it would leave the host.
   const customer = currentSection(pathname, window.location, runtimeEnv.hosts) === 'customer';
   // Lives here, not in YourStores: a refusal's re-read can leave no stores, and the message must outlive the list.
@@ -43,11 +44,16 @@ export function ProfilePage() {
   const [editingPhone, setEditingPhone] = useState(false);
 
   if (!user) {
+    const deleted = (state as { accountDeleted?: boolean } | null)?.accountDeleted === true;
     return (
       <EmptyState
         icon={UserRound}
-        title="You're not signed in"
-        description="Sign in to see your profile, track orders and check out faster."
+        title={deleted ? 'Your account has been deleted' : "You're not signed in"}
+        description={
+          deleted
+            ? 'Your details are gone. You can create a new account at any time.'
+            : 'Sign in to see your profile, track orders and check out faster.'
+        }
         action={
           <>
             <ButtonLink to="/login?next=%2Fprofile" size="lg">
@@ -170,6 +176,8 @@ export function ProfilePage() {
       >
         Log out
       </Button>
+
+      <DeleteAccount />
 
       {/* Policies and contact is a row above; the foot carries the two documents that are not. */}
       <PoliciesLink current="policies" />

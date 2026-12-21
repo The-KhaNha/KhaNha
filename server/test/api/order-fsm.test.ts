@@ -24,7 +24,7 @@ import { paidOrderRequest } from '../setup/payments';
 
 // The transitions this suite expects, written out: "the table is the service's" below holds the service to it, and
 // client orderStatus.test.ts holds the staff board's buttons to the same copy.
-// The payment states (P5) have no staff-route moves yet: store-orders.test.ts holds the route to that.
+// The payment states (P5): accept and reject leave AWAITING_ACCEPTANCE (store-orders.test.ts walks every pair).
 const NEXT: Record<OrderStatus, OrderStatus[]> = {
   PLACED: ['PREPARING', 'CANCELLED'],
   PREPARING: ['READY', 'CANCELLED'],
@@ -32,7 +32,7 @@ const NEXT: Record<OrderStatus, OrderStatus[]> = {
   COLLECTED: [],
   CANCELLED: [],
   PENDING_PAYMENT: [],
-  AWAITING_ACCEPTANCE: [],
+  AWAITING_ACCEPTANCE: ['PLACED', 'REJECTED'],
   REJECTED: [],
   EXPIRED: [],
   ABANDONED: [],

@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STORE_SETTING_BOUNDS } from '../../src/schemas/storeSettings.schema';
+import { SETTINGS_SELECT } from '../../src/services/storeSettings.service';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
@@ -105,6 +106,9 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       etaBufferMinutes: 3,
       etaMaxMinutes: 90,
       prepGroupMinutes: 5,
+      acceptanceMode: 'LIMITED_ITEMS',
+      acceptanceTimeoutSeconds: 300,
+      slaBufferMinutes: 10,
     });
   });
 
@@ -173,6 +177,37 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
     expect(data.changes).toHaveProperty('last_order_minutes_before_close');
     expect(data.changes).toHaveProperty('prep_group_minutes');
     await patch(store.a, { prepGroupMinutes: 5 });
+  });
+
+  // The class of the gap CodeRabbit found on #314: a setting added to the endpoint but not to the trigger changed
+  // unrecorded (the eta_* ones since P6.1, acceptance's in P5 PR 14).
+  it('audits every setting the endpoint returns: the trigger watches each column', () => {
+    const [trigger] = localSql<{ def: string }>(
+      `select pg_get_triggerdef(oid) as def from pg_trigger where tgname = 'stores_settings_audit'`,
+    );
+    const def = trigger?.def ?? '';
+    // AFTER UPDATE OF <the columns that fire it> ON public.stores … audit_row_change('<action>', '<columns recorded>')
+    const fires = (def.match(/UPDATE OF (.*?) ON public\.stores/)?.[1] ?? '').split(', ');
+    const recorded = [...def.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    const missing = SETTINGS_SELECT.split(',')
+      .map((column) => column.trim())
+      .filter((column) => !fires.includes(column) || !recorded.includes(column));
+    expect(missing).toEqual([]);
+  });
+
+  it('records a change of an acceptance setting alone', async () => {
+    await patch(store.a, { acceptanceTimeoutSeconds: 240 });
+    const { data } = await supabaseAdmin
+      .from('audit_log')
+      .select('changes')
+      .eq('action', 'store_settings.changed')
+      .eq('entity_id', store.a)
+      .order('id', { ascending: false })
+      .limit(1)
+      .single()
+      .throwOnError();
+    expect(data.changes).toHaveProperty('acceptance_timeout_seconds');
+    await patch(store.a, { acceptanceTimeoutSeconds: 300 });
   });
 
   it('is not part of the public store', async () => {

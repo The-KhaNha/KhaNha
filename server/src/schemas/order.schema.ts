@@ -186,3 +186,19 @@ export const collectOrderSchema = z.discriminatedUnion(
 );
 
 export type PickupInput = z.infer<typeof collectOrderSchema>;
+
+/** Why a store turns down an order it must accept (P5.5): reject_order refunds it in full either way. */
+export const REJECT_REASONS = ['OUT_OF_STOCK', 'TOO_BUSY', 'CLOSING', 'OTHER'] as const;
+export const REJECT_NOTE_MAX = 200;
+
+/** POST /api/stores/:storeId/orders/:orderId/reject. */
+export const rejectOrderSchema = z.strictObject({
+  reason: z.enum(REJECT_REASONS, { error: `reason must be one of ${REJECT_REASONS.join(', ')}.` }),
+  note: z
+    .string('note must be text.')
+    .trim()
+    .max(REJECT_NOTE_MAX, `note must be at most ${REJECT_NOTE_MAX} characters.`)
+    .optional(),
+});
+
+export type RejectOrderInput = z.infer<typeof rejectOrderSchema>;

@@ -154,6 +154,8 @@ test('the kitchen ticket names the options at full size', async ({ page }) => {
     note: null,
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    acceptanceDeadline: null,
+    statusReason: null,
     payment: null,
     refunds: [],
     pickup: null,
