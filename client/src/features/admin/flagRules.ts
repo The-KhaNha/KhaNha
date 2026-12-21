@@ -5,6 +5,7 @@ const NAMES: Record<string, string> = {
   modifiers: 'Dish options',
   pickup_qr: 'Pickup code check',
   notifications_push: 'Phone notifications',
+  notifications_whatsapp: 'WhatsApp order updates',
 };
 
 export function flagName(key: string): string {

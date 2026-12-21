@@ -22,7 +22,7 @@ const insertedOrderIds: string[] = [];
 const bearer = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   [admin, staff, customer] = await Promise.all([
     createTestUser('ADMIN'),
     createTestUser('STAFF'),
@@ -35,7 +35,7 @@ afterAll(async () => {
     await deleteOrders('id', insertedOrderIds);
   }
   await Promise.all([deleteTestUser(admin), deleteTestUser(staff), deleteTestUser(customer)]);
-  resetDemoData();
+  await resetDemoData();
 });
 
 testAuthMatrix('GET /api/admin/settings', (http) => http.get('/api/admin/settings'));
@@ -85,6 +85,7 @@ describe('admin settings: read and validate', () => {
         complaintWindowHours: 24,
         complaintReviewLimit: 2,
         orderWindowHorizonWeeks: 4,
+        whatsappMonthlyTemplateCap: 0,
         maxActiveAnnouncements: 3,
         maxBannerSlides: 5,
         newItemDays: 7,
@@ -133,6 +134,11 @@ describe('admin settings: read and validate', () => {
     [{ complaintReviewLimit: 21 }, 'Complaint review limit must be at most 20'],
     [{ orderWindowHorizonWeeks: 0 }, 'Pre-order weeks ahead must be at least 1'],
     [{ orderWindowHorizonWeeks: 13 }, 'Pre-order weeks ahead must be at most 12'],
+    [{ whatsappMonthlyTemplateCap: -1 }, 'WhatsApp messages a month must be at least 0'],
+    [
+      { whatsappMonthlyTemplateCap: 1_000_001 },
+      'WhatsApp messages a month must be at most 1000000',
+    ],
     [{ maxActiveAnnouncements: 11 }, 'Posted slides per store must be at most 10'],
     [{ maxBannerSlides: 0 }, 'Slides on a banner must be at least 1'],
     [{ newItemDays: 31 }, 'New item days must be at most 30'],

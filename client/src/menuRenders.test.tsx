@@ -63,6 +63,7 @@ const menu: MenuResponse = {
     etaMinutes: { low: 10, high: 15 },
     pickupWindowMinutes: 30,
     cancellationPolicy: STANDARD_POLICY,
+    whatsapp: null,
   },
   popular: [],
   categories: [

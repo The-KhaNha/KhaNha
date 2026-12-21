@@ -39,6 +39,7 @@ export const updateSettingsSchema = z
     complaintWindowHours: integer('Complaint window', 1, 168).optional(),
     complaintReviewLimit: integer('Complaint review limit', 0, 20).optional(),
     orderWindowHorizonWeeks: integer('Pre-order weeks ahead', 1, 12).optional(),
+    whatsappMonthlyTemplateCap: integer('WhatsApp messages a month', 0, 1_000_000).optional(),
     maxActiveAnnouncements: integer('Posted slides per store', 1, 10).optional(),
     maxBannerSlides: integer('Slides on a banner', 1, 8).optional(),
     newItemDays: integer('New item days', 1, 30).optional(),
@@ -96,6 +97,7 @@ export const AUDIT_ENTITY_TYPES = [
   'order_window',
   'order_window_run',
   'announcement',
+  'store_whatsapp',
 ] as const;
 
 const timestamp = (name: string) =>

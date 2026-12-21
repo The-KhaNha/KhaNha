@@ -16,6 +16,8 @@ export interface UserDto {
   id: string;
   name: string;
   email: string;
+  /** The person proved the inbox (an emailed code, an email change, or Google): P15 part 03. */
+  emailVerified: boolean;
   phone: string | null;
   role: Role;
   createdAt: string;
@@ -30,6 +32,26 @@ export interface UserDto {
   }[];
   /** The brands this account owns: OWNER of every store of each (ADR-001). */
   ownedBrands: { id: string; name: string; slug: string }[];
+  /** The phone number was shown to be this account's (a linked WhatsApp chat from it, P7-B.3a). */
+  phoneVerified: boolean;
+  /** A WhatsApp chat is linked, and order updates are on for it (P7-B.3a). */
+  whatsapp: { linked: boolean; updates: boolean };
+}
+
+/** GET/PATCH /api/admin/stores/whatsapp: a store's WhatsApp number as an admin sets it (P7-B.3a). */
+export interface StoreWhatsAppDto {
+  storeId: string;
+  storeName: string;
+  brandName: string;
+  phoneNumberId: string | null;
+  number: string | null;
+  status: 'OFF' | 'PENDING' | 'LIVE';
+}
+
+/** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
+export interface WhatsAppLinkDto {
+  url: string;
+  expiresAt: string;
 }
 
 export interface StoreDto {
@@ -57,6 +79,8 @@ export interface StoreDto {
   pickupWindowMinutes: number;
   /** The store's active cancellation policy, under the site's maximum fee; version 0 is the default (P5 PR 04). */
   cancellationPolicy: CancellationPolicyDto;
+  /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); null otherwise. */
+  whatsapp: { number: string } | null;
 }
 
 /** A cancellation policy as the customer reads it: the generated sentence and the rules it came from. */
@@ -388,6 +412,8 @@ export interface SiteSettingsDto {
   complaintReviewLimit: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
+  whatsappMonthlyTemplateCap: number;
   /** The banner (P7-B.4): posted slides not yet ended per store (1–10), and slides on one banner (1–8). */
   maxActiveAnnouncements: number;
   maxBannerSlides: number;

@@ -110,12 +110,15 @@ describe('profiles made from Auth metadata keep the API bounds', () => {
 });
 
 describe('direct sign-up', () => {
-  it('is closed: accounts are made only through the API (local config.toml)', async () => {
+  // Sign-up is open in config.toml only for Google: hook_before_user_created refuses every other provider. A stack
+  // started from an older config.toml refuses it with GoTrue's own message.
+  it('is closed to email and password: accounts are made only through the API', async () => {
     const { data, error } = await throwawayClient().auth.signUp({
       email: `direct-${randomUUID()}@example.test`,
       password: `pw-${randomUUID()}`,
     });
     if (data.user) created.push(data.user.id);
-    expect(error?.message).toMatch(/signups? not allowed/i);
+    expect(data.user).toBeNull();
+    expect(error?.message).toMatch(/continue with Google|signups? not allowed/i);
   });
 });

@@ -17,6 +17,7 @@ import { CategoryChips, type MenuSection } from '../features/menu/CategoryChips'
 import { AddToCartProvider } from '../features/cart/AddToCart';
 import { ItemDetailSheet } from '../features/menu/ItemDetailSheet';
 import { useStoreMenu } from '../features/stores/useStoreMenu';
+import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { NotFoundPage } from './NotFound';
 import { formatPrepRange } from '../lib/format';
 import { LCP_IMAGE_PROPS, photoSrcSet } from '../lib/photo';
@@ -246,6 +247,9 @@ export function MenuPage() {
           )}
         </div>
       </FoodPhotoGate>
+
+      {/* Below the menu: the cover above is the page's largest paint, and ordering comes first. */}
+      <WhatsAppAsk storeId={store.id} number={store.whatsapp?.number ?? null} className="mt-8" />
 
       <ItemDetailSheet item={selected} onClose={closeSheet} groups={menu.modifierGroups} />
     </AddToCartProvider>

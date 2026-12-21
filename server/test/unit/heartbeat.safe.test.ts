@@ -46,7 +46,7 @@ describe('startHeartbeat', () => {
 
 // processes_handle trusts a beat for p_max_age: at least three beats, so one missed or slow beat never pauses a job.
 it('the database waits through several missed beats before it pauses a job', () => {
-  const sql = readFileSync('supabase/migrations/20261221130000_order_deadlines.sql', 'utf8');
+  const sql = readFileSync('supabase/migrations/20261221150000_order_deadlines.sql', 'utf8');
   const minutes = Number(/p_max_age interval default interval '(\d+) minutes'/.exec(sql)?.[1]);
   expect(minutes * 60).toBeGreaterThanOrEqual(PROCESS_HEARTBEAT_SECONDS * 3);
 });

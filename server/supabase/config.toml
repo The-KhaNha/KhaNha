@@ -160,7 +160,12 @@ site_url = "http://localhost:5173"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["http://localhost:5173"]
+# Google sign-in returns to /auth/callback (P15 part 05); 5199 is the dev port when 5173 is taken.
+additional_redirect_urls = [
+  "http://localhost:5173",
+  "http://localhost:5173/auth/callback",
+  "http://localhost:5199/auth/callback",
+]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to auth.external_url.
@@ -172,10 +177,10 @@ enable_refresh_token_rotation = true
 # Allows refresh tokens to be reused after expiry, up to the specified interval in seconds.
 # Requires enable_refresh_token_rotation = true.
 refresh_token_reuse_interval = 10
-# Accounts are made only through POST /api/auth/register (auth.admin.createUser, unaffected by this): a direct
-# signup with the bundled publishable key would skip the API's checks. Hosted projects: Authentication > Sign In /
-# Providers > "Allow new users to sign up" off (docs/DEPLOYMENT.md).
-enable_signup = false
+# On so Google can make an account (P15 part 05). Every other direct sign-up (email, phone, magic link) is refused by
+# the before_user_created hook below: those would skip POST /api/auth/register's checks (auth.admin.createUser, which
+# runs no hook). Hosted projects: the hook first, then "Allow new users to sign up" on (docs/DEPLOYMENT.md).
+enable_signup = true
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
 # Allow/disallow testing manual linking of accounts
@@ -295,6 +300,10 @@ max_frequency = "5s"
 inactivity_timeout = "168h"
 
 # This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/hook_before_user_created"
+
 # [auth.hook.before_user_created]
 # enabled = true
 # uri = "pg-functions://postgres/auth/before-user-created-hook"
@@ -339,6 +348,15 @@ max_frequency = "5s"
 # Use an external OAuth provider. The full list of providers are: `apple`, `azure`, `bitbucket`,
 # `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
 # `twitter`, `x`, `slack`, `spotify`, `workos`, `zoom`.
+# P15 part 05. Off locally: the CLI refuses to start with an empty client_id. To try it, create a Google OAuth client
+# (redirect URI http://127.0.0.1:54321/auth/v1/callback), set the two variables and enabled = true, and restart.
+# Hosted projects: Authentication > Sign In / Providers > Google (docs/DEPLOYMENT.md).
+[auth.external.google]
+enabled = false
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+skip_nonce_check = false
+
 [auth.external.apple]
 enabled = false
 client_id = ""

@@ -4,7 +4,7 @@ import { APP_VERSION } from './version';
 
 /**
  * How often the API and the worker record what they handle (process_heartbeats). A database job that needs a newer
- * process waits for a beat within two minutes (processes_handle, 20261221130000_order_deadlines.sql): four beats, so
+ * process waits for a beat within two minutes (processes_handle, 20261221150000_order_deadlines.sql): four beats, so
  * one missed beat does not pause it (heartbeat.safe.test.ts holds the two together).
  */
 export const PROCESS_HEARTBEAT_SECONDS = 30;

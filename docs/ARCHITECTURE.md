@@ -248,7 +248,7 @@ sequenceDiagram
   end
 ```
 
-The account is created already confirmed and no email is sent, so the customer can order straight away. Direct sign-ups with the publishable key (`supabase.auth.signUp`) would skip the API's validation, so public sign-ups are off (locally in `server/supabase/config.toml`, and a required step on hosted projects, [DEPLOYMENT.md](DEPLOYMENT.md#production-first-time-setup)). The trigger also keeps the profile's name and phone inside the API's bounds for any account, however it was made ([SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)).
+The account is created already confirmed and no email is sent, so the customer can order straight away. Direct sign-ups with the publishable key (`supabase.auth.signUp`) would skip the API's validation, so every new user but Google's is refused by the `before_user_created` hook (`hook_before_user_created`); sign-up itself is on so that Google can create an account (locally in `server/supabase/config.toml`, and a required step on hosted projects, [DEPLOYMENT.md](DEPLOYMENT.md#production-first-time-setup)). Proving the email (an emailed code or Google) is separate and recorded on the profile: [PERMISSIONS.md](PERMISSIONS.md#email-proof). The trigger also keeps the profile's name and phone inside the API's bounds for any account, however it was made ([SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)).
 
 ### 3.3 Sign-in
 
@@ -1030,7 +1030,11 @@ and a phone is offline. **Decision:** the worker turns the event into rows and p
 change, and `create_notification` writes the row and queues every push in one transaction; each push is re-checked
 before it is sent. **Consequences:** a slow or dead push service never slows an order; a stale push (over 10 minutes) is
 dropped rather than shown late; push stays off until VAPID keys exist and the `notifications_push` flag is on. Rules,
-statuses and retry policy: [JOBS.md](JOBS.md#notifications).
+statuses and retry policy: [JOBS.md](JOBS.md#notifications). WhatsApp (P7-B.3a,
+[ADR-013](adr/013-whatsapp-cloud-api.md)) is a third channel on the same path: `create_notification` also queues one
+`whatsapp.send` for a linked, opted-in customer of a café whose number is live, and `whatsappHandler` sends the template
+from that café's number ([JOBS.md](JOBS.md#whatsapp)). Messages in arrive at a signed webhook that only stores them;
+the worker acts on them.
 
 ```mermaid
 sequenceDiagram

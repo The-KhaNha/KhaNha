@@ -725,7 +725,7 @@ and `ledger_integrity()` stays empty.
 Docs: `docs/PAYMENTS.md`, `docs/SCHEMA.md`, `docs/JOBS.md`, `docs/API.md`, `docs/CONFIGURATION.md`.
 Intent: `--server minor`.
 
-**As built (21 December 2026, `20261221130000_order_deadlines.sql`), where it differs from the above:**
+**As built (21 December 2026, `20261221150000_order_deadlines.sql`), where it differs from the above:**
 
 - No `ready_order`: `update_order_status` itself records `ready_at` and `pickup_deadline` when it moves an order to
   `READY`, so every path to READY (the API deployed before this one too) starts the counter's clock.

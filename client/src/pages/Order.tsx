@@ -16,6 +16,7 @@ import { CancelOrder } from '../features/orders/CancelOrder';
 import { OrderHero } from '../features/orders/OrderHero';
 import {
   amountLabel,
+  isTerminal,
   isWatched,
   timelineEntries,
   timelineLabel,
@@ -30,6 +31,7 @@ import { useOrder } from '../features/orders/useOrder';
 import { PaymentStep } from '../features/checkout/PaymentStep';
 import { isAwaitingPayment } from '../features/checkout/paymentRules';
 import { useSettleCheckout } from '../features/checkout/useSettleCheckout';
+import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { APP_TITLE } from '../config/app';
 import { buzz } from '../lib/buzz';
 
@@ -141,6 +143,7 @@ export function OrderPage() {
       />
 
       {asksForPushOnOrder(order.status) && <PushAsk />}
+      {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} />}
 
       <Card padding="lg">
         <StatusTracker status={order.status} />

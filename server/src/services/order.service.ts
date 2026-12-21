@@ -42,6 +42,7 @@ import {
   storeClosed,
   storePaused,
   validationError,
+  verificationRequired,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { codeMatches, pickupCodesOn } from '../utils/pickupCode';
@@ -157,6 +158,22 @@ export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
       isEnabled('modifiers', { storeId: input.storeId }),
     ]);
   return { existing, settings, store, schedule, customerName, menuItems, modifiersOn };
+}
+
+/**
+ * P15 part 06: while verify_email_to_order is on, an account whose email is not proved may not place an order (a replay
+ * of one already placed still answers). The client opens its verify sheet and places the order again.
+ */
+export async function requireVerifiedToOrder(user: AuthUser, storeId: string): Promise<void> {
+  const ctx = { userId: user.id, role: user.role, storeId };
+  if (!(await isEnabled('verify_email_to_order', ctx))) return;
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('email_verified_at')
+    .eq('id', user.id)
+    .single()
+    .throwOnError();
+  if (data.email_verified_at === null) throw verificationRequired({ email: true, phone: false });
 }
 
 /**
