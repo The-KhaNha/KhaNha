@@ -3,7 +3,7 @@ import * as auth from '../controllers/auth.controller';
 import * as complaint from '../controllers/complaint.controller';
 import * as notification from '../controllers/notification.controller';
 import * as team from '../controllers/team.controller';
-import { requireAuth } from '../middleware/auth';
+import { allowDeletedAccount, requireAuth } from '../middleware/auth';
 import { complaintLimiter, inviteAcceptLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { updateMeSchema } from '../schemas/auth.schema';
@@ -18,6 +18,8 @@ import { acceptInviteSchema } from '../schemas/team.schema';
 export const meRouter = Router();
 
 meRouter.patch('/', requireAuth, writeLimiter, validate(updateMeSchema), auth.updateMe);
+// Self-service deletion (ROADMAP P9.4): no body; delete_own_account decides whether the account may go.
+meRouter.delete('/', allowDeletedAccount, requireAuth, writeLimiter, auth.deleteMe);
 
 // The token travels in the body: the access log keeps the path, and field redaction (REDACT_PATHS) covers the body.
 meRouter.post(

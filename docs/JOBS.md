@@ -165,6 +165,12 @@ Nothing subscribes to them yet.
 | `brand.owner_invited` | an admin issues (or replaces) a brand's owner invite, from `create_brand_invite`               | `{ brandId }`; never the email |
 | `brand.owner_joined`  | an invited owner accepts, in `accept_brand_invite` (`aggregateId` is the invite, no `storeId`) | `{ brandId }`                  |
 
+## Account events
+
+`account.deleted` is emitted by [`delete_own_account`](SCHEMA.md#delete_own_account) (`DELETE /api/me`) with the
+profile as `aggregateId` and no `storeId`; payload `{ ordersAnonymised, storesLeft }` (counts and store ids, never a
+name, email or phone). Nothing subscribes to it yet.
+
 ## Menu events
 
 `menu.changed` (`aggregateId` and `storeId`: the store; payload `{ itemIds }`) is emitted by the `menu_items_emit_changed`
@@ -356,6 +362,12 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `fake_gateway_orders`   | 7 days (`purge_fake_gateway_orders`, nightly, job `purge-fake-gateway-orders`; [PAYMENTS.md](PAYMENTS.md#the-fake-provider)) |
 
 ## Runbook
+
+**An account deleted halfway.** `DELETE /api/me` answers 503 when the profile was anonymised but the auth user could not
+be soft-deleted, and the person may leave instead of trying again; the API logs it at `error`
+(`IntegrationError` `supabase-auth deleteUser`, with the request id). Then `profiles.deleted_at` is set while the auth
+user still holds the email, which blocks a new sign-up with it. Finish it from the dashboard (Authentication → the user
+→ Delete) or with `auth.admin.deleteUser(id, true)`; the sign-in is already refused by `requireAuth`.
 
 Local: `cd server && pnpm exec supabase db query "<sql>"`. Staging: the dashboard's SQL editor. Production is the
 user's.

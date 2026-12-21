@@ -20,3 +20,11 @@ export const updateMe: BodyHandler<UpdateMeInput> = async (req, res) => {
   req.log.info({ userId: profile.id }, 'Phone number changed');
   res.json({ user: toUserDto(profile) });
 };
+
+/** DELETE /api/me: the caller's own account. 204; the client signs out locally. */
+export const deleteMe: RequestHandler = async (req, res) => {
+  const { id } = currentUser(req);
+  await authService.deleteAccount(id, requestContext(req));
+  req.log.info({ userId: id }, 'Account deleted');
+  res.status(204).end();
+};

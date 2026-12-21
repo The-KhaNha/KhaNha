@@ -322,6 +322,25 @@ Code: `requireAuth` → `writeLimiter` → `validate(updateMeSchema)` → `auth.
 The write carries the `x-actor` and `x-request-id` headers, but `profiles_audit` watches `role` only, so a phone
 change leaves no `audit_log` row and no number is kept there.
 
+### DELETE /me
+
+Code: `allowDeletedAccount` → `requireAuth` → `writeLimiter` → `auth.controller.deleteMe` → `auth.service.deleteAccount`.
+Deletes the caller's own account (ROADMAP P9.4, the Privacy policy's erasure); no body. First
+[`delete_own_account`](SCHEMA.md#delete_own_account) anonymises the profile and the caller's orders and deletes what was
+kept only for them, then the auth user is soft-deleted (`auth.admin.deleteUser(id, true)`: GoTrue obfuscates its email,
+ends its sessions and frees the address for a new sign-up). From then on `requireAuth` answers 401 to the account's
+tokens on every route but this one, so a retry after a failed soft delete can finish it.
+
+| Status | Code                   | When                                                                                                                        |
+| ------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 204    |                        | deleted; the client signs out locally                                                                                       |
+| 401    | `UNAUTHORIZED`         | not signed in, or the account is already gone from Supabase Auth                                                            |
+| 409    | `ACCOUNT_IN_USE`       | the account is still needed: a live order, a payment or refund not finished, an open complaint, a brand it owns, or `ADMIN` |
+| 429    | `RATE_LIMITED`         | the write limit                                                                                                             |
+| 503    | `UPSTREAM_UNAVAILABLE` | the profile is anonymised but the auth user could not be soft-deleted: the same sign-in may call again to finish            |
+
+The message of a 409 names the reason in words for the person; the client shows it as is.
+
 ### GET /stores, /stores/:storeRef, /stores/:storeRef/menu, /stores/:storeRef/hours
 
 Public, cached (see Caching) and ETag'd. Code: `store.controller` → `store.service` (`listStores`,
@@ -1920,6 +1939,7 @@ shape carries a `kind`, and the client narrows on it.
 | 400    | `PICKUP_CODE_INVALID`       | `POST /stores/:storeId/orders/verify-pickup` and `…/collect`: the code matches no order that can be collected here (one answer for a wrong code, another store's order, a collected order). "That code does not match an order ready here."                                                                                                                                                                                        |
 | 423    | `PICKUP_LOCKED`             | `POST …/collect`: five wrong codes for the order; only `MANUAL` collects it. Logged at `warn`. "Too many wrong codes for this order. Check the name and token to hand it over."                                                                                                                                                                                                                                                    |
 | 409    | `PICKUP_CODES_OFF`          | `verify-pickup`, and `collect` with `QR` or `CODE`: no `PICKUP_CODE_SECRET` in this environment. "Pickup codes are not set up here. Check the name and token to hand it over."                                                                                                                                                                                                                                                     |
+| 409    | `ACCOUNT_IN_USE`            | `DELETE /me`: something still needs the account (a live order, money still moving, an open complaint, a brand it owns, the `ADMIN` role); the message says which                                                                                                                                                                                                                                                                   |
 | 500    | `INTERNAL`                  | anything else ("Something went wrong. Please try again."), logged with its stack                                                                                                                                                                                                                                                                                                                                                   |
 | 503    | `UPSTREAM_UNAVAILABLE`      | any route when the database or Supabase Auth cannot be reached (an `IntegrationError`): "The service is temporarily unavailable. Please try again in a moment.", with `Retry-After: 5`; logged once at `error` with the cause chain                                                                                                                                                                                                |
 

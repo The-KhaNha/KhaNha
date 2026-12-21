@@ -1,10 +1,17 @@
 import type { AuthError } from '@supabase/supabase-js';
 import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
 import type { RequestContext } from '../types/auth';
-import { AppError, notFound, validationError } from '../utils/errors';
+import {
+  accountInUse,
+  AppError,
+  IntegrationError,
+  notFound,
+  validationError,
+  type AccountInUseReason,
+} from '../utils/errors';
 import { logger } from '../utils/logger';
 import type { ProfileWithStanding } from '../utils/serializers';
-import { supabaseAdmin } from '../utils/supabase';
+import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { audited } from './team.service';
 
 /**
@@ -50,6 +57,27 @@ export async function updateMe(
 ): Promise<ProfileWithStanding> {
   await audited(supabaseAdmin.from('profiles').update({ phone }).eq('id', id), ctx).throwOnError();
   return getProfile(id);
+}
+
+/**
+ * DELETE /api/me (ROADMAP P9.4): delete_own_account removes what identifies the person and refuses while the account
+ * is still needed; then the auth user is soft-deleted (GoTrue obfuscates its email and ends its sessions). In that
+ * order, because a failed soft delete leaves the person signed in to try again, where the reverse would leave their
+ * data behind with no way back in. The retry finds the profile deleted and goes straight on to the auth user.
+ */
+export async function deleteAccount(id: string, ctx: RequestContext): Promise<void> {
+  try {
+    await supabaseAdmin
+      .rpc('delete_own_account', { p_user_id: id, p_actor: ctx.actor, p_request_id: ctx.requestId })
+      .throwOnError();
+  } catch (err) {
+    const refused = raisedByDatabase(err, 'ACCOUNT_IN_USE');
+    if (refused) throw accountInUse(refused.reason as AccountInUseReason);
+    if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Account not found.');
+    throw err;
+  }
+  const { error } = await supabaseAdmin.auth.admin.deleteUser(id, true);
+  if (error) throw new IntegrationError('supabase-auth', 'deleteUser', true, { cause: error });
 }
 
 /** Under the browser's request timeout (15 s by default): an order that stands must not wait on an optional save. */

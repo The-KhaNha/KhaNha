@@ -1464,6 +1464,7 @@ export type Database = {
       profiles: {
         Row: {
           created_at: string;
+          deleted_at: string | null;
           email: string;
           id: string;
           name: string;
@@ -1473,6 +1474,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           created_at?: string;
+          deleted_at?: string | null;
           email: string;
           id: string;
           name: string;
@@ -1481,6 +1483,7 @@ export type Database = {
         };
         Update: {
           created_at?: string;
+          deleted_at?: string | null;
           email?: string;
           id?: string;
           name?: string;
@@ -2430,6 +2433,10 @@ export type Database = {
           p_store_id: string;
           p_window_id: string;
         };
+        Returns: boolean;
+      };
+      delete_own_account: {
+        Args: { p_actor?: Json; p_request_id?: string; p_user_id: string };
         Returns: boolean;
       };
       emit_event: {
