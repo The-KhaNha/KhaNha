@@ -8,19 +8,22 @@ import type { CancellationPolicy, User } from '../types/api';
 const state = vi.hoisted(() => ({
   policy: null as CancellationPolicy | null,
   maxFee: 0,
+  error: null as ApiError | null,
   mutate: vi.fn(),
+  retry: vi.fn(),
 }));
 vi.mock('../features/stores/useStores', async () => {
   const { useState } = await import('react');
   return {
     // As the real hook: the saved policy comes back through `mutate`.
     useStoreByRef: () => {
-      const [policy, setPolicy] = useState(state.policy);
+      const [saved, setPolicy] = useState<CancellationPolicy | null>(null);
+      const policy = saved ?? state.policy;
       return {
         store: policy && { cancellationPolicy: policy },
         isLoading: false,
-        error: null,
-        retry: vi.fn(),
+        error: state.error,
+        retry: state.retry,
         mutate: (
           change: (s: { cancellationPolicy: CancellationPolicy } | undefined) => unknown,
         ) => {
@@ -61,6 +64,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   state.policy = standard;
   state.maxFee = 0;
+  state.error = null;
 });
 
 describe('ManagePolicyTab', () => {
@@ -131,6 +135,57 @@ describe('ManagePolicyTab', () => {
     fireEvent.click(screen.getByLabelText(/Flexible/));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('A refund cannot grow.');
+  });
+
+  it('follows a refreshed policy while the form is untouched, and never saves over it stale', () => {
+    const strict = { ...standard, version: 2, template: 'STRICT' as const, rules: [] };
+    const { rerender } = render(<ManagePolicyTab store={store} />);
+    expect(screen.getByLabelText(/Standard/)).toBeChecked();
+    state.policy = strict;
+    rerender(<ManagePolicyTab store={store} />);
+    expect(screen.getByLabelText(/Strict/)).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('keeps an edit made before a refresh, and compares to the newest policy', () => {
+    const { rerender } = render(<ManagePolicyTab store={store} />);
+    fireEvent.click(screen.getByLabelText(/Flexible/));
+    state.policy = { ...standard, version: 2, template: 'FLEXIBLE', rules: [] };
+    rerender(<ManagePolicyTab store={store} />);
+    expect(screen.getByLabelText(/Flexible/)).toBeChecked();
+    // The edit now equals the loaded policy: nothing left to save.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('shows a refresh error with a retry while a cached policy fills the form', () => {
+    state.error = new ApiError(0, 'UNREACHABLE', 'offline');
+    render(<ManagePolicyTab store={store} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Couldn't refresh the policy/);
+    expect(screen.getByLabelText(/Standard/)).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(state.retry).toHaveBeenCalled();
+  });
+
+  it('shows a custom policy the form cannot represent read-only, until it is replaced', async () => {
+    state.policy = {
+      version: 3,
+      template: 'CUSTOM',
+      summary: 'Free within 5 minutes, then a full refund.',
+      rules: [
+        { stage: 'PLACED', customerMayCancel: true, refundPercent: 100, withinMinutesOfPayment: 5 },
+        { stage: 'PLACED', customerMayCancel: true, refundPercent: 100 },
+        { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+      ],
+    };
+    render(<ManagePolicyTab store={store} />);
+    expect(screen.getByText(/rules the editor can't show/)).toBeInTheDocument();
+    expect(screen.getByText(/Free within 5 minutes, then a full refund\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace with a simpler policy' }));
+    expect(screen.getByLabelText(/Custom/)).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(svc.setCancellationPolicy).not.toHaveBeenCalled();
   });
 
   it('shows a retry when the store did not load', () => {

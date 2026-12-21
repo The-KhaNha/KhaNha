@@ -298,6 +298,35 @@ describe('a fee kept (the site maximum raised from 0)', () => {
     expect(await feeLines(other.id)).toEqual([]);
   });
 
+  it('refuses a cancel that would refund less than the customer was shown, and commits nothing', async () => {
+    await setSite({ max_cancellation_fee_percent: 50 });
+    await setPolicy({
+      template: 'CUSTOM',
+      rules: [
+        { stage: 'PLACED', customerMayCancel: true, refundPercent: 50 },
+        { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+      ],
+    });
+    const { id, total } = await place();
+    expect((await detail(id)).cancel).toMatchObject({ refundPercent: 50 });
+    const confirm = (body: object) =>
+      api().post(`/api/orders/${id}/cancel`).set(auth(customer1.token)).send(body);
+
+    // The page showed a full refund (an earlier free window): the fresh judgement gives half, so nothing is committed.
+    expectError(await confirm({ refundPercent: 100 }), 409, 'CANCEL_TERMS_CHANGED');
+    expect(await refundsOf(id)).toEqual([]);
+    expect((await detail(id)).status).toBe('PLACED');
+    expectError(await confirm({ refundPercent: 101 }), 400, 'VALIDATION_ERROR');
+    expectError(await confirm({ refundPercent: 50, extra: true }), 400, 'VALIDATION_ERROR');
+
+    // Confirming what it gives now goes through.
+    expect((await confirm({ refundPercent: 50 })).status).toBe(200);
+    expect(await refundsOf(id)).toEqual([
+      { amount_paise: Math.round(total / 2), reason: 'CUSTOMER_CANCELLED' },
+    ]);
+    expect(await integrity()).toEqual([]);
+  });
+
   it('a policy that keeps the whole amount creates no refund row and posts all of it as the fee', async () => {
     await setSite({ max_cancellation_fee_percent: 100 });
     await supabaseAdmin

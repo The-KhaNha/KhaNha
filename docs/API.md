@@ -547,7 +547,8 @@ is placed.
 Code: `requireAuth` → `writeLimiter` → `order.controller.cancelOrder` → `order.service.cancelOwnOrder` →
 `cancel_order` RPC. The customer cancels their own order (P7-B PR 05b), judged by the cancellation terms the
 order was placed with ([PAYMENTS.md](PAYMENTS.md#cancellation-policies)), the free minutes counted from payment
-(`orders.paid_at`; `created_at` for an order from before P5). No body. It works from `AWAITING_ACCEPTANCE` (always a full
+(`orders.paid_at`; `created_at` for an order from before P5). Body, optional: `{ refundPercent }`, a whole number 0–100,
+the `cancel.refundPercent` the customer was shown and confirmed (a client deployed before it sends no body). It works from `AWAITING_ACCEPTANCE` (always a full
 refund: the store has not said yes), `PLACED` and `PREPARING` (as the terms allow), and refunds the policy's share of the
 total ([PAYMENTS.md](PAYMENTS.md#cancelling)). Answers 200 `{ order: OrderDto }`, with `status: "CANCELLED"` and
 `statusReason: "CUSTOMER_CANCELLED"`; `order.cancelled` is emitted and the refund is asked for, all in the same
@@ -562,6 +563,10 @@ stage's terms. The items go back in stock only before `PREPARING`.
   moves the order while this request runs.
 - 409 `NOT_CANCELLABLE` too for an order placed before orders kept their terms. An order with an online payment is
   cancellable like any other and is refunded.
+- 409 `CANCEL_TERMS_CHANGED` when `refundPercent` was sent and the terms judged now refund less (the café started it, a
+  cheaper window began): nothing is cancelled or refunded, and the client reloads the order to show the new amount.
+  `cancel_order` commits exactly the percentage judged here (or 100), so the refund is never below what was confirmed.
+- 400 `VALIDATION_ERROR` for a `refundPercent` that is not a whole number 0–100, or any other field.
 - A repeat is 200 with the order as it is, moves no stock and emits no event.
 
 ### Complaints
@@ -874,8 +879,8 @@ until the PR that writes it adds its route ([ARCHITECTURE.md](ARCHITECTURE.md#84
 | `CANCELLED` | none                     |
 
 The service passes every status that may move to the requested one as `p_from_statuses`. The database locks the
-order row, so two staff devices pressing at once are served one after the other. Cancelling puts the order's
-tracked stock back in the same transaction (see [SCHEMA.md](SCHEMA.md#update_order_status)).
+order row, so two staff devices pressing at once are served one after the other. Cancelling before `PREPARING` puts the order's
+tracked stock back in the same transaction; a cancelled `PREPARING` order keeps its reservation (see [SCHEMA.md](SCHEMA.md#cancel_order)).
 
 A repeat is not an error. When the order already has the status a command moves it to, the answer is 200 with the order unchanged: nothing is written, no stock moves and no event is
 emitted. This makes a retry after a lost answer, and two devices pressing the same button, safe. Only a real invalid
@@ -1945,6 +1950,7 @@ shape carries a `kind`, and the client narrows on it.
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
+| 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |
 | 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel, or it was placed before orders kept their terms. "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                                          |
 | 409    | `COMPLAINT_WINDOW_CLOSED`   | `POST /orders/:id/complaints`: the order is not collected, or the window is over. "This order can no longer be reported to the café here. Please write to the grievance officer."                                                                                                                                                                                                                                                  |
 | 409    | `COMPLAINT_EXISTS`          | `POST /orders/:id/complaints`, `POST /me/complaints`: "You have already reported a problem with this order.", or "You already have 5 complaints waiting for an answer. …"                                                                                                                                                                                                                                                          |

@@ -32,6 +32,7 @@ import {
   itemUnavailable,
   modifierInvalid,
   modifierRequired,
+  cancelTermsChanged,
   notCancellable,
   notFound,
   pickupCodeInvalid,
@@ -470,6 +471,8 @@ export async function cancelOwnOrder(
   user: AuthUser,
   id: string,
   ctx: RequestContext,
+  /** The refund percentage the customer was shown and confirmed; a cancel that would now give less is refused. */
+  shownPercent?: number,
 ): Promise<UpdatedOrder> {
   const order = await getOrder(user, id);
   // Someone who works at the store can read the order, but only its customer cancels it here.
@@ -477,6 +480,9 @@ export async function cancelOwnOrder(
   if (order.status === 'CANCELLED') return { order, repeated: true };
   const terms = await customerCancel(order);
   if (!terms) throw notCancellable();
+  // cancel_order commits exactly this judgement's percentage (or 100), so checking it here binds the refund to what
+  // the customer confirmed.
+  if (shownPercent !== undefined && terms.refundPercent < shownPercent) throw cancelTermsChanged();
 
   let changed: boolean;
   try {

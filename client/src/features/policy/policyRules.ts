@@ -107,6 +107,26 @@ export function toPolicyDraft(rules: PolicyRule[]): PolicyDraft {
   return { PLACED: stage('PLACED'), PREPARING: stage('PREPARING') };
 }
 
+/**
+ * Whether the form can show these rules without losing any: each editable stage is one rule with no window, or one
+ * rule with a window followed by "no cancellation" (exactly what `draftRules` writes). Anything else (a free window
+ * then a full refund, say) would be flattened by the form, so the editor shows it read-only.
+ */
+export function isRepresentable(rules: PolicyRule[]): boolean {
+  return EDITABLE_STAGES.every((name) => {
+    const staged = rules.filter((r) => r.stage === name);
+    const [first, second] = staged;
+    if (!first) return false;
+    if (staged.length === 1) return first.withinMinutesOfPayment === undefined;
+    return (
+      staged.length === 2 &&
+      first.withinMinutesOfPayment !== undefined &&
+      second?.withinMinutesOfPayment === undefined &&
+      second?.customerMayCancel === false
+    );
+  });
+}
+
 const whole = (s: string): number | null => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : null);
 
 /** A stage's rules: inside the window the refund, then no cancellation; with no window, the refund until it ends. */

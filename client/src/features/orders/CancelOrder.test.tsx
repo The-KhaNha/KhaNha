@@ -59,14 +59,15 @@ describe('CancelOrder', () => {
     expect(screen.getByText('Nothing comes back')).toBeInTheDocument();
   });
 
-  it('asks first, and hands the cancelled order over', async () => {
+  it('asks first, confirms the refund it showed, and hands the cancelled order over', async () => {
     const cancelled = { id: 'o1', status: 'CANCELLED' };
     cancelOrder.mockResolvedValue(cancelled);
-    render(view({ until: null }));
+    render(view({ until: null, refundPaise: 15600, refundPercent: 80 }));
     await open();
     expect(cancelOrder).not.toHaveBeenCalled();
     await confirm();
-    expect(cancelOrder).toHaveBeenCalledExactlyOnceWith('o1');
+    // The server refuses if it would now refund less than the 80% on screen (CANCEL_TERMS_CHANGED).
+    expect(cancelOrder).toHaveBeenCalledExactlyOnceWith('o1', 80);
     expect(onCancelled).toHaveBeenCalledExactlyOnceWith(cancelled);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
