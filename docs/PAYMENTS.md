@@ -236,6 +236,15 @@ the stock back, refunds and posts any fee, in one transaction. The customer call
   now judge worse is refused (409 `CANCEL_TERMS_CHANGED`) and nothing moves, so a fee is never kept that the customer
   did not see. Raising the fee cap above 0 needs `min_client_version` raised first
   ([CONFIGURATION.md](CONFIGURATION.md)): a client from before this sends no percentage.
+- **Before the fee cap goes above 0.** Fees are off today, and four gaps open only once they are on, each to close
+  first (CodeRabbit on #316, accepted for now):
+  1. `min_client_version` raised to a client that sends the confirmed percentage;
+  2. the cap enforced in SQL too, so a decision taken under a higher cap (another instance's 10 s settings cache, a
+     request in flight) cannot keep more than the cap allows when it commits;
+  3. the policy editor reading the store's saved rules, not the public copy capped at today's maximum, so a manager
+     changing only a window cannot rewrite a saved fee rule to a full refund;
+  4. the 5-argument `cancel_order` dropped, so no rollback can pair an old read with a new write or return stock already
+     used in `PREPARING`.
 - **No paid payment.** An order placed before P5 moves status and stock only.
 - **Record.** `orders.status_reason` is the store's reason (`OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING`, `OTHER`; none sent is
   `OTHER`) or `CUSTOMER_CANCELLED`; `status_note` is the store's note. `order.cancelled` carries `by` and `reason`

@@ -157,6 +157,18 @@ describe('ManagePolicyTab', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
+  it('keeps CUSTOM chosen after a custom field is edited, whatever template a refresh brings', () => {
+    state.policy = { ...standard, template: 'CUSTOM' };
+    const { rerender } = render(<ManagePolicyTab store={store} />);
+    const windowField = screen.getAllByLabelText('Free window (minutes after paying)')[0];
+    if (!windowField) throw new Error('no free-window field');
+    fireEvent.change(windowField, { target: { value: '7' } });
+    state.policy = { ...standard, version: 2, template: 'STRICT', rules: [] };
+    rerender(<ManagePolicyTab store={store} />);
+    expect(screen.getByLabelText(/Custom/)).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   it('shows a refresh error with a retry while a cached policy fills the form', () => {
     state.error = new ApiError(0, 'UNREACHABLE', 'offline');
     render(<ManagePolicyTab store={store} />);

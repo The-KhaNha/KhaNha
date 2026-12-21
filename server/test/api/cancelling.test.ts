@@ -241,6 +241,33 @@ describe("the customer's cancel", () => {
     expect(await refundsOf(id)).toEqual([{ amount_paise: total, reason: 'CUSTOMER_CANCELLED' }]);
   });
 
+  it('promises no refund amount for an order with no paid payment (placed through the retired place_order)', async () => {
+    const placed = await place();
+    const { data: kept } = await supabaseAdmin
+      .from('orders')
+      .select('policy_snapshot')
+      .eq('id', placed.id)
+      .single()
+      .throwOnError();
+    const { data } = await supabaseAdmin
+      .from('orders')
+      .insert({
+        user_id: customer1.id,
+        store_id: storeId,
+        store_name: 'Cancelling',
+        customer_name: 'Test',
+        total_paise: 10_000,
+        estimated_ready_at: new Date().toISOString(),
+        status: 'PLACED',
+        policy_snapshot: kept.policy_snapshot,
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    // cancel_order refunds nothing without a payment: the quote must not promise any.
+    expect((await detail(data.id)).cancel).toMatchObject({ refundPaise: 0 });
+  });
+
   it("is 404 for another customer's order", async () => {
     const { id } = await place();
     expectError(await customerCancel(id, customer2.token), 404, 'NOT_FOUND');

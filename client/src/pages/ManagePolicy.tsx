@@ -130,7 +130,8 @@ function PolicyForm({
     edit(() =>
       setEdits((e) => {
         const d = e.draft ?? toPolicyDraft(policy.rules);
-        return { ...e, draft: { ...d, [stage]: { ...d[stage], ...patch } } };
+        // An edit to a custom field is a choice of CUSTOM: a refreshed policy of another template must not hide it.
+        return { template: 'CUSTOM', draft: { ...d, [stage]: { ...d[stage], ...patch } } };
       }),
     );
 
