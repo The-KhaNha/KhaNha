@@ -1,5 +1,5 @@
 // deleteOrders (test/setup/helpers.ts) runs in most suites' teardown through deleteTestStores. Its CLI path
-// (localExec, a `supabase db query` process per call) runs only when an order matches: run for every teardown, it
+// (localExec, a psql process per call) runs only when an order matches: run for every teardown, it
 // made the CI server-tests job ~30% slower and past its timeout (#313). Local only.
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
