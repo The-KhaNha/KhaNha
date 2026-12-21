@@ -37,12 +37,12 @@ import {
 import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
 import { attemptCart, useCheckoutKeyStore } from '../features/checkout/checkoutKeyStore';
 import { useConfig } from '../features/config/useConfig';
+import { openPaymentSession } from '../features/checkout/paymentSession';
 import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
 import { useMenu } from '../features/menu/useMenu';
 import { ApiError } from '../services/api';
 import { createCheckout } from '../services/checkout';
 import { cn } from '../lib/cn';
-import { leavePage } from '../lib/leavePage';
 import { formatPrepRange, formatPrice } from '../lib/format';
 import { scrollBehavior } from '../lib/useReducedMotion';
 import { optionsLabel } from '../features/menu/modifierRules';
@@ -247,7 +247,7 @@ export function CheckoutPage() {
       if (!user?.phone) void refreshProfile(epoch);
       if (payment) {
         setLeaving(true);
-        leavePage(payment.session.url);
+        await openPaymentSession(payment.session);
         return;
       }
       // A replay of a checkout already paid: the order is placed, nothing left to pay.
@@ -277,6 +277,8 @@ export function CheckoutPage() {
         focusField(apiField);
         return;
       }
+      // A hand-off that failed (the provider's SDK did not load) leaves the page usable: Pay is the retry.
+      setLeaving(false);
       setError(apiError);
       setSubmitting(false);
     }

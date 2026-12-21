@@ -5,9 +5,9 @@ import { Card } from '../../components/Card';
 import { ErrorState } from '../../components/ErrorState';
 import { ApiError } from '../../services/api';
 import { abandonCheckout, confirmPayment, newPaymentSession } from '../../services/checkout';
-import { leavePage } from '../../lib/leavePage';
 import type { Order } from '../../types/api';
 import { useCheckoutKeyStore } from './checkoutKeyStore';
+import { openPaymentSession } from './paymentSession';
 
 type Step = 'confirming' | 'notCompleted' | 'expired' | ApiError;
 
@@ -77,7 +77,7 @@ export function PaymentStep({ order, onOrder }: PaymentStepProps) {
     try {
       const { order: current, payment } = await newPaymentSession(order.id);
       if (payment) {
-        leavePage(payment.session.url);
+        await openPaymentSession(payment.session);
         return;
       }
       // Paid meanwhile (the provider's webhook got there first).

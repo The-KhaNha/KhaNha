@@ -1,0 +1,80 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CheckoutSession } from '../../types/api';
+
+const leavePage = vi.hoisted(() => vi.fn<(url: string) => void>());
+vi.mock('../../lib/leavePage', () => ({ leavePage }));
+
+// The module remembers its load, so each test gets a fresh one.
+let openPaymentSession: typeof import('./paymentSession').openPaymentSession;
+
+const SDK: CheckoutSession = {
+  mode: 'sdk',
+  provider: 'cashfree',
+  sessionId: 'session_abc',
+  environment: 'sandbox',
+};
+
+const scripts = () => document.head.querySelectorAll('script[src*="cashfree"]');
+const lastScript = () => scripts()[scripts().length - 1] as HTMLScriptElement;
+
+beforeEach(async () => {
+  vi.resetModules();
+  ({ openPaymentSession } = await import('./paymentSession'));
+  leavePage.mockReset();
+  document.head.innerHTML = '';
+  delete window.Cashfree;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('openPaymentSession', () => {
+  it('leaves for a redirect session without loading any SDK', async () => {
+    await openPaymentSession({ mode: 'redirect', url: '/api/fake-gateway/g1' });
+    expect(leavePage).toHaveBeenCalledWith('/api/fake-gateway/g1');
+    expect(scripts()).toHaveLength(0);
+  });
+
+  it('loads the SDK once across two calls and hands it the session, mode and _self', async () => {
+    const checkout = vi.fn().mockResolvedValue(undefined);
+    const cashfree = vi.fn(() => ({ checkout }));
+    const first = openPaymentSession(SDK);
+    const second = openPaymentSession({ ...SDK, environment: 'production' });
+    expect(scripts()).toHaveLength(1);
+    expect(lastScript().src).toBe('https://sdk.cashfree.com/js/v3/cashfree.js');
+    window.Cashfree = cashfree;
+    lastScript().onload?.(new Event('load'));
+    await Promise.all([first, second]);
+    expect(scripts()).toHaveLength(1);
+    expect(cashfree).toHaveBeenNthCalledWith(1, { mode: 'sandbox' });
+    expect(cashfree).toHaveBeenNthCalledWith(2, { mode: 'production' });
+    expect(checkout).toHaveBeenCalledWith({
+      paymentSessionId: 'session_abc',
+      redirectTarget: '_self',
+    });
+    expect(leavePage).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the script fails to load, and a later call tries again', async () => {
+    const failed = openPaymentSession(SDK);
+    lastScript().onerror?.(new Event('error'));
+    await expect(failed).rejects.toMatchObject({ code: 'PAYMENT_SDK_UNAVAILABLE' });
+    expect(scripts()).toHaveLength(0);
+
+    const retry = openPaymentSession(SDK);
+    expect(scripts()).toHaveLength(1);
+    window.Cashfree = () => ({ checkout: vi.fn().mockResolvedValue(undefined) });
+    lastScript().onload?.(new Event('load'));
+    await expect(retry).resolves.toBeUndefined();
+  });
+
+  it('rejects when the SDK never answers', async () => {
+    vi.useFakeTimers();
+    const stalled = openPaymentSession(SDK);
+    const assertion = expect(stalled).rejects.toMatchObject({ code: 'PAYMENT_SDK_UNAVAILABLE' });
+    await vi.advanceTimersByTimeAsync(60 * 1000);
+    await assertion;
+    expect(scripts()).toHaveLength(0);
+  });
+});

@@ -42,10 +42,10 @@ Rules for every adapter:
 | `paymentGateway()`     | a new checkout. Reads `PAYMENT_PROVIDER` on every call. With `none` it throws `paymentsNotEnabled()`, 409 `PAYMENTS_NOT_ENABLED` ([API.md](API.md#error-codes)) |
 | `gatewayFor(provider)` | a payment that already exists (status checks, refunds, reconciliation): its own provider, never the default. Each adapter is built once, as `mediaStore()` is   |
 
-`PAYMENT_PROVIDER` is `none` or `fake`; unset, it is `none` in production and `fake` elsewhere
+`PAYMENT_PROVIDER` is `none`, `fake` or `cashfree`; unset, it is `none` in production and `fake` elsewhere
 ([CONFIGURATION.md](CONFIGURATION.md#deployment-settings), [DEPLOYMENT.md](DEPLOYMENT.md#server-environment-variables)).
-`productionProblems` in `utils/env.ts` refuses `fake` when `APP_ENV=production`: the API and worker exit. Nothing else
-in the API needs a provider, so production starts and serves menus with `none`.
+`productionProblems` in `utils/env.ts` refuses `fake` and `cashfree` when `APP_ENV=production`: the API and worker
+exit. Nothing else in the API needs a provider, so production starts and serves menus with `none`.
 
 ## The fake provider
 
@@ -77,17 +77,63 @@ To pay locally: with `PAYMENT_PROVIDER` unset (so `fake`) and the API running, o
 (`http://localhost:8000/api/fake-gateway/<gatewayOrderId>`) and press Pay. `POST /api/checkout` returns that session
 (`payment.session.url`); tests and scripts may also create the order through `fakeGateway().createOrder(...)`.
 
+## Cashfree (the sandbox spike)
+
+P4 step 5's first provider ([P4_PAYMENT_SELECTION.md](../plans/P4_PAYMENT_SELECTION.md#step-5--the-sandbox-spike)):
+`integrations/payments/cashfree.ts`, merged dark. It runs with Cashfree's **test** keys on staging and a developer's
+machine, and nowhere money is real: `productionProblems` refuses `PAYMENT_PROVIDER=cashfree`, and `CASHFREE_ENV`
+stays `sandbox` until ADR-003 names the provider (G1). Facts are from cashfree.com/docs, API version `2026-01-01`.
+
+- **Keys.** `CASHFREE_APP_ID` and `CASHFREE_SECRET_KEY`, the test environment's App ID and Secret Key (merchant
+  dashboard, Test mode, Developers → API Keys; Cashfree generates test keys before the account is activated). The env
+  schema refuses `PAYMENT_PROVIDER=cashfree` without both. Sent as `x-client-id` and `x-client-secret` with
+  `x-api-version`; never logged.
+- **Units and ids.** Cashfree takes decimal rupees (`order_amount: 123.45`): `paiseToDecimalRupees` and
+  `decimalRupeesToPaise` in `utils/money.ts` convert, exactly. Our order id is Cashfree's `order_id`, so it is the
+  `gatewayOrderId`; our refund id loses its dashes for Cashfree's `refund_id` (at most 40 characters) and is
+  regrouped on the way back.
+- **Session.** Cashfree has no plain checkout URL. `createOrder` returns
+  `{ mode: 'sdk', provider: 'cashfree', sessionId, environment }`: the checkout page loads Cashfree's JS SDK only then
+  and calls `checkout({ paymentSessionId, redirectTarget: '_self' })`; Cashfree returns the browser to our
+  `returnUrl`. The web image's CSP allows the SDK's hosts only when `PAYMENT_SDK_ORIGINS` is set
+  ([DEPLOYMENT.md](DEPLOYMENT.md)).
+- **Idempotency.** A retried create is Cashfree's 409 `order_already_exists`; the adapter reads the first order back
+  and refuses it if the amount differs. A retried refund under the same id is read back the same way.
+- **Customer.** Cashfree requires `customer_phone` (ten digits; the adapter keeps the last ten) and an alphanumeric
+  `customer_id` (our user id without dashes). Checkout always has the phone.
+- **Calls.** `fetch` with a 10 s deadline. Reads are retried up to three times on a transport failure, a 429 or a 5xx;
+  writes never. Every failure is an `IntegrationError` (`provider: 'cashfree'`): retryable when Cashfree could not be
+  reached or answered 429/5xx, not otherwise. One `debug` line per call: operation, status, duration.
+- **Status.** `ACTIVE` is `PENDING`, `PAID` is `PAID`, `EXPIRED` and `TERMINATED` are `FAILED`. A paid order's method
+  is the `payment_group` of its `SUCCESS` payment (`GET /orders/{id}/payments`).
+- **Webhooks.** `POST /api/webhooks/cashfree`. The signature is Base64 of HMAC-SHA256 over `x-webhook-timestamp`
+  followed by the raw body, keyed by the Secret Key, compared in constant time. Cashfree sends no delivery id, so the
+  inbox key is the attempt with its state: `payment:<cf_payment_id>:<payment_status>` or
+  `refund:<cf_refund_id>:<refund_status>`. The event is read from the payload's `data.payment` or `data.refund`, not
+  from its `type`. `SUCCESS` is `PAID`; `FAILED`, `USER_DROPPED`, `CANCELLED` and `VOID` are `FAILED`. A refund's
+  `SUCCESS` is `PROCESSED`, `CANCELLED` and `REJECTED` are `FAILED`, the rest `PENDING`.
+- **Not yet known.** Whether Cashfree accepts a hold-length `order_expiry_time`, and how the sandbox sets a refund's
+  outcome from `refund_note` (its docs say `SUCCESS`, `FAILED`, `PENDING`): the live run on staging records both.
+  Create Refund needs the caller's IP whitelisted (403 `ip_not_whitelisted`): staging's egress address goes on
+  Cashfree's list before refunds are tried.
+
+Tests: `server/test/unit/payments-cashfree.safe.test.ts` runs the contract suite against an emulator of Cashfree's
+documented API, then its unit conversion, headers, retries and webhook mapping; with test keys in `server/.env` it also
+runs the parts a test can drive against the real sandbox (creating, reading, refusing a changed amount).
+
 ## The contract suite
 
 `server/test/unit/payments-port.contract.ts` exports `gatewayContract(make, driver)`, the suite every adapter must
 pass. It is not a `.test.ts` file: each adapter's test calls it with a factory and a `GatewayDriver` (`pay` does what a
-person would at the provider's page; `signedWebhook` signs a body as the provider would). The fake runs it in
-`server/test/api/payments-fake.test.ts`; a real adapter's PR runs it against the provider's sandbox. It checks that:
+person would at the provider's page; `signedWebhook` writes and signs the provider's own body for a payment outcome).
+The fake runs it in `server/test/api/payments-fake.test.ts`, Cashfree in `server/test/unit/payments-cashfree.safe.test.ts`.
+It checks that:
 
-- creating an order twice with one `orderId` returns one gateway order, a `redirect` session and `PENDING`;
+- creating an order twice with one `orderId` returns one gateway order, a `redirect` or `sdk` session and `PENDING`;
 - a status read of an unknown id fails as an `IntegrationError`;
 - a refund is idempotent on our refund id, never exceeds what was paid, and an unpaid order refuses one;
-- a signed webhook verifies to its event and a tampered body, or one with no signature, verifies to `null`.
+- a signed webhook verifies to its event, the same event (and id) on a redelivery, and a body one byte longer, or one
+  with no signature, verifies to `null`.
 
 Tests: [TESTING.md](TESTING.md).
 
