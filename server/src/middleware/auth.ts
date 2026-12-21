@@ -40,17 +40,6 @@ export function verifyBearer(req: Request): Promise<Verification> {
   return pending;
 }
 
-const deletionRetries = new WeakSet<Request>();
-
-/**
- * Before requireAuth on DELETE /api/me only: a deleted profile's own retry gets through, to finish deleting its auth
- * user when the first attempt's soft delete failed. Its sessions end with that delete, so nothing else is reachable.
- */
-export const allowDeletedAccount: RequestHandler = (req, _res, next) => {
-  deletionRetries.add(req);
-  next();
-};
-
 /**
  * Requires a valid Supabase Auth access token for a user whose profile still exists; attaches `req.user`.
  * The token is checked against the project's JWKS, so tokens from another project (e.g. staging vs production) fail.
@@ -80,7 +69,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     .throwOnError();
   // A deleted account (DELETE /api/me) keeps its row for its orders; its access token, valid for up to an hour, and the
   // session check's cached "ok" must not outlive it on any process.
-  if (!profile || (profile.deleted_at && !deletionRetries.has(req)))
+  if (!profile || profile.deleted_at)
     throw unauthorized('That account no longer exists. Please sign in again.');
 
   await enforceSessionIdle(auth.jwtClaims?.session_id, profile.id, token, req.log);

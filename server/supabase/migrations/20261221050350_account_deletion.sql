@@ -12,8 +12,7 @@ alter table public.profiles add column deleted_at timestamptz;
 -- Refuses with ACCOUNT_IN_USE (detail.reason) while anything still needs the person: a live order, money still moving
 -- for them (a payment not settled or a refund not finished), an open complaint, a brand they own (an admin hands it
 -- over first) or the ADMIN role (another admin removes it first, so the site never loses its last one by accident).
--- Returns true when it anonymised now, false when the profile was already deleted: the API's retry after a failed auth
--- delete lands here and goes on to delete the auth user again.
+-- Returns true when it anonymised now, false when the profile was already deleted (a repeat changes and emits nothing).
 create function public.delete_own_account(
   p_user_id uuid,
   p_actor jsonb default null,
@@ -98,3 +97,32 @@ $$;
 
 revoke execute on function public.delete_own_account(uuid, jsonb, text) from public, anon, authenticated;
 grant execute on function public.delete_own_account(uuid, jsonb, text) to service_role;
+
+-- q_accounts: the worker soft-deletes the auth user from account.deleted when the API's own attempt failed (an Auth
+-- outage), so a deletion never stops halfway with the email still taken.
+select pgmq.create('q_accounts');
+insert into public.event_subscriptions (event_type, queue_name) values ('account.deleted', 'q_accounts');
+
+-- An order for a deleted account: a checkout already past requireAuth when the deletion committed. KEY SHARE waits for
+-- delete_own_account's FOR UPDATE and then re-reads the committed row, so this sees deleted_at; the foreign key's own
+-- lock comes after BEFORE triggers, too late to stop the insert. Definer: a row lock needs UPDATE on profiles.
+create function public.orders_refuse_deleted_account()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform 1 from public.profiles where id = new.user_id and deleted_at is null for key share;
+  if not found then
+    raise exception using message = 'UNAUTHORIZED';
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.orders_refuse_deleted_account() from public, anon, authenticated;
+
+create trigger orders_refuse_deleted_account
+  before insert on public.orders
+  for each row execute function public.orders_refuse_deleted_account();

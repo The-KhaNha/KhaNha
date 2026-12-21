@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { accountsHandler } from '../../src/jobs/accounts';
+import type { QueueMessage } from '../../src/jobs/runner';
+import type { TablesInsert } from '../../src/types/database';
+import { logger } from '../../src/utils/logger';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
@@ -8,6 +12,7 @@ import {
   deleteOrders,
   deleteTestUser,
   expectError,
+  localSql,
   testAuthMatrix,
   throwawayClient,
   type TestUser,
@@ -212,23 +217,52 @@ describe('DELETE /api/me', () => {
     expectError(await deleteMe(user), 409, 'ACCOUNT_IN_USE');
   });
 
-  it('when the auth delete fails, answers 503 and the same sign-in can finish it', async () => {
+  it('when Supabase Auth fails, the deletion stands and q_accounts finishes the auth user', async () => {
     const user = await fresh();
-    const real = supabaseAdmin.auth.admin.deleteUser.bind(supabaseAdmin.auth.admin);
-    const spy = vi.spyOn(supabaseAdmin.auth.admin, 'deleteUser').mockResolvedValueOnce({
+    vi.spyOn(supabaseAdmin.auth.admin, 'deleteUser').mockResolvedValueOnce({
       data: { user: null },
       error: Object.assign(new Error('auth down'), { status: 500 }),
-    } as unknown as Awaited<ReturnType<typeof real>>);
+    } as unknown as Awaited<ReturnType<typeof supabaseAdmin.auth.admin.deleteUser>>);
 
-    expect((await deleteMe(user)).status).toBe(503);
-    expect((await profileOf(user)).deleted_at).not.toBeNull();
-    // Anything else is refused already; only the retry gets through.
-    expectError(await api().get('/api/auth/me').set(auth(user.token)), 401, 'UNAUTHORIZED');
-
-    spy.mockImplementation(real);
     expect((await deleteMe(user)).status).toBe(204);
-    const { data } = await supabaseAdmin.auth.admin.getUserById(user.id);
-    expect(data.user?.email).not.toBe(user.email);
+    expect((await profileOf(user)).deleted_at).not.toBeNull();
+    expectError(await api().get('/api/auth/me').set(auth(user.token)), 401, 'UNAUTHORIZED');
+    const before = await supabaseAdmin.auth.admin.getUserById(user.id);
+    expect(before.data.user?.email).toBe(user.email);
+
+    // The event reached the worker's queue in the deletion's transaction.
+    const queued = localSql<{ n: number }>(
+      `select count(*)::int as n from pgmq.q_q_accounts where message ->> 'aggregateId' = '${user.id}'`,
+    );
+    expect(queued[0]?.n).toBe(1);
+
+    vi.restoreAllMocks();
+    const message = (type: string) =>
+      ({
+        msgId: 1,
+        attempt: 1,
+        enqueuedAt: new Date().toISOString(),
+        event: { type, aggregateId: user.id },
+      }) as unknown as QueueMessage<unknown>;
+    const ctx = { log: logger, signal: new AbortController().signal };
+    await accountsHandler.handle(message('account.deleted'), ctx);
+    const after = await supabaseAdmin.auth.admin.getUserById(user.id);
+    expect(after.data.user?.email).not.toBe(user.email);
+    // A second delivery (at least once) changes nothing and does not fail.
+    await expect(accountsHandler.handle(message('account.deleted'), ctx)).resolves.toBeUndefined();
+  });
+
+  it('refuses an order inserted for a deleted account (a checkout already past requireAuth)', async () => {
+    const [gone, live] = await Promise.all([fresh(), fresh()]);
+    expect((await deleteMe(gone)).status).toBe(204);
+    // BEFORE INSERT runs ahead of the not-null checks: the deleted account is refused first, a live one gets as far as
+    // the missing columns.
+    const insert = (user: TestUser) =>
+      supabaseAdmin
+        .from('orders')
+        .insert({ user_id: user.id } as unknown as TablesInsert<'orders'>);
+    expect((await insert(gone)).error?.message).toBe('UNAUTHORIZED');
+    expect((await insert(live)).error?.message).toMatch(/null value/);
   });
 
   it('is scoped to the caller: another account is untouched', async () => {

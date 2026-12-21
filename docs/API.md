@@ -324,20 +324,20 @@ change leaves no `audit_log` row and no number is kept there.
 
 ### DELETE /me
 
-Code: `allowDeletedAccount` → `requireAuth` → `writeLimiter` → `auth.controller.deleteMe` → `auth.service.deleteAccount`.
+Code: `requireAuth` → `writeLimiter` → `auth.controller.deleteMe` → `auth.service.deleteAccount`.
 Deletes the caller's own account (ROADMAP P9.4, the Privacy policy's erasure); no body. First
 [`delete_own_account`](SCHEMA.md#delete_own_account) anonymises the profile and the caller's orders and deletes what was
 kept only for them, then the auth user is soft-deleted (`auth.admin.deleteUser(id, true)`: GoTrue obfuscates its email,
-ends its sessions and frees the address for a new sign-up). From then on `requireAuth` answers 401 to the account's
-tokens on every route but this one, so a retry after a failed soft delete can finish it.
+ends its sessions and frees the address for a new sign-up). From the first step `requireAuth` answers 401 to the
+account's tokens. When Supabase Auth fails on the second, the answer is still 204: the deletion stands, and the worker's
+`q_accounts` finishes the auth user from the `account.deleted` event ([JOBS.md](JOBS.md#account-events)).
 
-| Status | Code                   | When                                                                                                                        |
-| ------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 204    |                        | deleted; the client signs out locally                                                                                       |
-| 401    | `UNAUTHORIZED`         | not signed in, or the account is already gone from Supabase Auth                                                            |
-| 409    | `ACCOUNT_IN_USE`       | the account is still needed: a live order, a payment or refund not finished, an open complaint, a brand it owns, or `ADMIN` |
-| 429    | `RATE_LIMITED`         | the write limit                                                                                                             |
-| 503    | `UPSTREAM_UNAVAILABLE` | the profile is anonymised but the auth user could not be soft-deleted: the same sign-in may call again to finish            |
+| Status | Code             | When                                                                                                                        |
+| ------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 204    |                  | deleted; the client signs out locally                                                                                       |
+| 401    | `UNAUTHORIZED`   | not signed in, or the account is already gone from Supabase Auth                                                            |
+| 409    | `ACCOUNT_IN_USE` | the account is still needed: a live order, a payment or refund not finished, an open complaint, a brand it owns, or `ADMIN` |
+| 429    | `RATE_LIMITED`   | the write limit                                                                                                             |
 
 The message of a 409 names the reason in words for the person; the client shows it as is.
 

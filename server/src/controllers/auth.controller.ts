@@ -24,7 +24,8 @@ export const updateMe: BodyHandler<UpdateMeInput> = async (req, res) => {
 /** DELETE /api/me: the caller's own account. 204; the client signs out locally. */
 export const deleteMe: RequestHandler = async (req, res) => {
   const { id } = currentUser(req);
-  await authService.deleteAccount(id, requestContext(req));
-  req.log.info({ userId: id }, 'Account deleted');
+  const authUserDeleted = await authService.deleteAccount(id, requestContext(req));
+  // authUserDeleted false: Supabase Auth failed just now, and q_accounts finishes it from the event.
+  req.log.info({ userId: id, authUserDeleted }, 'Account deleted');
   res.status(204).end();
 };
