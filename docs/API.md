@@ -319,11 +319,12 @@ change leaves no `audit_log` row and no number is kept there.
 
 Code: `requireAuth` → `writeLimiter` → `auth.controller.verifyEmail` → `auth.service.verifyEmail` → `mark_email_verified`
 ([SCHEMA.md](SCHEMA.md#mark_email_verified)). No body. The proof is the bearer token's own `amr` claim, checked by
-`domain/emailProof.ts`: an emailed code (`otp`) or a Google sign-in (`oauth`), made within the last
+`domain/emailProof.ts`: a fresh emailed code (`otp`), made within the last
 `EMAIL_PROOF_MAX_AGE_SECONDS` (600 s, with 60 s of clock grace the other way), and the token's `email` is the profile's
-([PERMISSIONS.md](PERMISSIONS.md#email-proof)). The profile's `email_verified_at` is set once and `account.email_verified`
-emitted; a repeat is 200 and changes nothing. A Google proof on an account that has a password also clears that
-password and ends every other session ([PERMISSIONS.md](PERMISSIONS.md#email-proof)).
+([PERMISSIONS.md](PERMISSIONS.md#email-proof)). An `oauth` token proves nothing here: Google is proved by the database
+when it is linked. The profile's `email_verified_at` is set once and `account.email_verified` emitted; a repeat is 200
+and changes nothing. If the write reports no change because the address moved meanwhile, the answer is
+`EMAIL_PROOF_INVALID`.
 
 | Status | Code                  | When                                                                                                       |
 | ------ | --------------------- | ---------------------------------------------------------------------------------------------------------- |

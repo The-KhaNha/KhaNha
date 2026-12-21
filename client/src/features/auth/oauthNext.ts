@@ -23,7 +23,11 @@ export function takeOAuthNext(): string | null {
   try {
     const next = sessionStorage.getItem(OAUTH_NEXT_KEY);
     sessionStorage.removeItem(OAUTH_NEXT_KEY);
-    return safeNext(next);
+    const path = safeNext(next);
+    // The URL parser drops tabs/newlines, so `/\t/host` becomes `//host`; replaceState would throw on it.
+    if (!path || new URL(path, window.location.origin).origin !== window.location.origin)
+      return null;
+    return path;
   } catch {
     return null;
   }

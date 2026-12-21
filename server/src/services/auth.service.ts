@@ -3,7 +3,6 @@ import { emailProof } from '../domain/emailProof';
 import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
 import type { RequestContext } from '../types/auth';
 import { AppError, emailProofInvalid, notFound, validationError } from '../utils/errors';
-import { isUuid } from '../utils/ids';
 import { logger } from '../utils/logger';
 import type { ProfileWithStanding } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
@@ -73,33 +72,20 @@ export async function verifyEmail(
   if (!method) throw emailProofInvalid();
   if (profile.email_verified_at) return profile;
 
-  // The Google session itself is kept; the password and every other session end with the proof (the SQL function).
-  const keepSession = method === 'oauth' && (await hasPassword(id)) ? sessionIdOf(claims) : null;
-  await supabaseAdmin
+  const { data: marked } = await supabaseAdmin
     .rpc('mark_email_verified', {
       p_user_id: id,
       p_email: profile.email,
       p_method: method,
-      ...(keepSession && { p_keep_session: keepSession }),
       p_actor: ctx.actor,
       p_request_id: ctx.requestId,
     })
     .throwOnError();
-  return getProfile(id);
-}
-
-/** The token's session id; a Google token without one cannot be kept apart from the sessions ended. */
-function sessionIdOf(claims: Record<string, unknown>): string {
-  const id = claims.session_id;
-  if (typeof id !== 'string' || !isUuid(id)) throw emailProofInvalid();
-  return id;
-}
-
-/** Whether the account can sign in with a password: it holds Supabase's `email` identity. */
-async function hasPassword(id: string): Promise<boolean> {
-  const { data, error } = await supabaseAdmin.auth.admin.getUserById(id);
-  if (error) throw error;
-  return (data.user.identities ?? []).some((identity) => identity.provider === 'email');
+  const updated = await getProfile(id);
+  // false: the address changed after the proof was read (stale proof), or a concurrent repeat verified it first.
+  const sameAddress = updated.email.toLowerCase() === profile.email.toLowerCase();
+  if (!marked && !(updated.email_verified_at && sameAddress)) throw emailProofInvalid();
+  return updated;
 }
 
 /** Under the browser's request timeout (15 s by default): an order that stands must not wait on an optional save. */

@@ -14,8 +14,8 @@ type CodeField = 'current' | 'next';
 
 /**
  * Changes the account's email (P15 part 04): the new address, then two emailed codes, one sent to each inbox; the
- * change lands once both are in. `onChanged` gets the new address after the profile is read again. Mount it only
- * while it is open.
+ * change lands once both are in. `onChanged` gets the new address once the profile has been read again; if that read
+ * fails, Retry reads it again (the codes are spent and never sent twice). Mount it only while it is open.
  */
 export function ChangeEmailSheet({
   email,
@@ -39,6 +39,10 @@ export function ChangeEmailSheet({
   const [errors, setErrors] = useState<{ email?: string } & Partial<Record<CodeField, string>>>({});
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // The change landed but the profile read after it failed: only that read is left to do.
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  // The session the change was made under, so a retried read never lands on an account that signed in since.
+  const changeEpoch = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -102,15 +106,29 @@ export function ChangeEmailSheet({
         return;
       }
     }
-    await refreshProfile(epoch);
+    changeEpoch.current = epoch;
+    const refreshed = await refreshProfile(epoch);
     if (!mounted.current) return;
     if (landed) {
-      onChanged(newEmail);
+      if (refreshed) onChanged(newEmail);
+      else {
+        setRefreshFailed(true);
+        setBusy(false);
+      }
       return;
     }
     // Both codes taken yet no change: they were for an older request. Start again.
     setFailure('Those codes are for an earlier request. Send new codes.');
     setBusy(false);
+  }
+
+  async function retryRefresh() {
+    if (busy || !newEmail) return;
+    setBusy(true);
+    const refreshed = await refreshProfile(changeEpoch.current);
+    if (!mounted.current) return;
+    if (refreshed) onChanged(newEmail);
+    else setBusy(false);
   }
 
   const alert = failure && (
@@ -144,7 +162,31 @@ export function ChangeEmailSheet({
       <h2 id={titleId} className="text-title font-extrabold leading-tight">
         Change email
       </h2>
-      {newEmail === null ? (
+      {refreshFailed ? (
+        <div className="mt-4">
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-2xl bg-brand-50 px-4 py-3 text-sm font-medium text-brand-700"
+          >
+            <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span>Your email changed, but we couldn't refresh your profile.</span>
+          </div>
+          <div className="mt-5 space-y-2 pb-2">
+            <Button size="lg" fullWidth loading={busy} onClick={() => void retryRefresh()}>
+              Retry
+            </Button>
+            <Button
+              size="lg"
+              fullWidth
+              variant="secondary"
+              aria-disabled={busy || undefined}
+              onClick={busy ? undefined : onClose}
+            >
+              Close
+            </Button>
+          </div>
+        </div>
+      ) : newEmail === null ? (
         <form onSubmit={requestChange} noValidate className="mt-4">
           <p className="wrap-anywhere text-body text-muted">
             We'll send a code to {email} and another to the new address. You'll need both.

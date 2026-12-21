@@ -239,4 +239,22 @@ describe('/join', () => {
     expect(accept).not.toHaveBeenCalled();
     expect(screen.getByRole('link', { name: 'Go Home' })).toHaveAttribute('href', '/');
   });
+
+  it('signed in with no token (a Google round-trip loses it): asks for the invite link again', async () => {
+    window.history.replaceState(null, '', '/join');
+    state.user = { id: 'u' };
+    await renderJoin();
+    expect(
+      screen.getByText("You're signed in. Open your invite link again to join."),
+    ).toBeInTheDocument();
+  });
+
+  it('a refused token does not ask for the link again', async () => {
+    state.user = { id: 'u' };
+    const { ApiError } = await import('../services/api');
+    accept.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'gone'));
+    await renderJoin();
+    expect(await screen.findByText(/no longer valid/)).toBeInTheDocument();
+    expect(screen.queryByText(/Open your invite link again/)).toBeNull();
+  });
 });

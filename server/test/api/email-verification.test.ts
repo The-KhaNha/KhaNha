@@ -1,5 +1,4 @@
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { verifyEmail } from '../../src/services/auth.service';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -68,17 +67,14 @@ async function events(user: TestUser, type: string) {
   return data;
 }
 
-/** The claims a Google sign-in carries, on the session of `token` (a password session stands in for Google's). */
-function googleClaims(user: TestUser, token: string): Record<string, unknown> {
-  const { session_id } = JSON.parse(
-    Buffer.from(token.split('.')[1] ?? '', 'base64url').toString(),
-  ) as { session_id: string };
-  return {
-    email: user.email,
-    session_id,
-    amr: [{ method: 'oauth', timestamp: Math.floor(Date.now() / 1000) }],
-    app_metadata: { providers: ['email', 'google'] },
-  };
+/** What Supabase Auth writes when Google signs in: the identity row (the trigger under test runs on it). */
+function addGoogleIdentity(user: TestUser, email = user.email, verified = true): void {
+  localExec(
+    `insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
+     values ('g-${user.id}', '${user.id}',
+       jsonb_build_object('sub', 'g-${user.id}', 'email', '${email}', 'email_verified', ${verified}),
+       'google', now(), now())`,
+  );
 }
 
 const unverify = (user: TestUser) =>
@@ -130,6 +126,30 @@ describe('POST /api/me/email/verified', () => {
     expect(await verifiedAt(user)).toBeNull();
   });
 
+  it('refuses a proof whose address changed before it was recorded', async () => {
+    const user = await createTestUser();
+    extra.push(user);
+    const token = await otpToken(user.email);
+    const realRpc = supabaseAdmin.rpc.bind(supabaseAdmin);
+    // The address moves between the proof check and the write: the write finds nothing to verify.
+    vi.spyOn(supabaseAdmin, 'rpc').mockImplementation(((fn: string, args: object) =>
+      fn !== 'mark_email_verified'
+        ? realRpc(fn as never, args as never)
+        : {
+            throwOnError: async () => {
+              await supabaseAdmin
+                .from('profiles')
+                .update({ email: `moved-${user.email}` })
+                .eq('id', user.id)
+                .throwOnError();
+              return realRpc(fn as never, args as never).throwOnError();
+            },
+          }) as never);
+    expectError(await markVerified(token), 400, 'EMAIL_PROOF_INVALID');
+    vi.restoreAllMocks();
+    expect(await verifiedAt(user)).toBeNull();
+  });
+
   it("a second account's proof never verifies the first", async () => {
     const [first, second] = [await createTestUser(), await createTestUser()];
     extra.push(first, second);
@@ -139,8 +159,8 @@ describe('POST /api/me/email/verified', () => {
   });
 });
 
-describe('Google proving a never-verified password account (part 05)', () => {
-  it("ends the account's password and other sessions, then verifies", async () => {
+describe('Google proving the address (part 05)', () => {
+  it('on a never-verified password account: clears the password, ends every session, verifies', async () => {
     const user = await createTestUser();
     extra.push(user);
     const other = await throwawayClient().auth.signInWithPassword({
@@ -148,24 +168,10 @@ describe('Google proving a never-verified password account (part 05)', () => {
       password: user.password,
     });
     if (other.error) throw other.error;
-    // Google's session: a password session stands in for it, with the claims a Google sign-in carries.
-    const google = await throwawayClient().auth.signInWithPassword({
-      email: user.email,
-      password: user.password,
-    });
-    if (google.error) throw google.error;
-    const ctx = {
-      actor: { type: 'USER' as const, id: user.id, role: 'CUSTOMER' as const },
-      requestId: 'r',
-    };
 
-    const profile = await verifyEmail(
-      user.id,
-      googleClaims(user, google.data.session.access_token),
-      ctx,
-    );
+    addGoogleIdentity(user);
 
-    expect(profile.email_verified_at).not.toBeNull();
+    expect(await verifiedAt(user)).not.toBeNull();
     const old = await throwawayClient().auth.signInWithPassword({
       email: user.email,
       password: user.password,
@@ -175,12 +181,10 @@ describe('Google proving a never-verified password account (part 05)', () => {
       refresh_token: other.data.session.refresh_token,
     });
     expect(refreshed.error).not.toBeNull();
-    // The Google sign-in itself stays.
-    const kept = await throwawayClient().auth.refreshSession({
-      refresh_token: google.data.session.refresh_token,
-    });
-    expect(kept.error).toBeNull();
     expect(await events(user, 'account.secured')).toHaveLength(1);
+    expect(await events(user, 'account.email_verified')).toEqual([
+      { type: 'account.email_verified', payload: { method: 'google' } },
+    ]);
   });
 
   it('leaves an account already verified alone', async () => {
@@ -191,17 +195,36 @@ describe('Google proving a never-verified password account (part 05)', () => {
       .update({ email_verified_at: new Date().toISOString() })
       .eq('id', user.id)
       .throwOnError();
-    const ctx = {
-      actor: { type: 'USER' as const, id: user.id, role: 'CUSTOMER' as const },
-      requestId: 'r',
-    };
-    await verifyEmail(user.id, googleClaims(user, user.token), ctx);
+    addGoogleIdentity(user);
     const login = await throwawayClient().auth.signInWithPassword({
       email: user.email,
       password: user.password,
     });
     expect(login.error).toBeNull();
     expect(await events(user, 'account.secured')).toHaveLength(0);
+  });
+
+  it("proves nothing when Google has not verified the address, or it is not the profile's", async () => {
+    const [unverified, other] = [await createTestUser(), await createTestUser()];
+    extra.push(unverified, other);
+    addGoogleIdentity(unverified, unverified.email, false);
+    addGoogleIdentity(other, `someone-else-${other.email}`);
+    expect(await verifiedAt(unverified)).toBeNull();
+    expect(await verifiedAt(other)).toBeNull();
+    for (const user of [unverified, other]) {
+      const login = await throwawayClient().auth.signInWithPassword({
+        email: user.email,
+        password: user.password,
+      });
+      expect(login.error).toBeNull();
+    }
+  });
+
+  it('a Google session proves nothing to the endpoint', async () => {
+    const user = await createTestUser();
+    extra.push(user);
+    // A password token stands in; what matters is that no amr but a fresh emailed code is taken.
+    expectError(await markVerified(user.token), 400, 'EMAIL_PROOF_INVALID');
   });
 });
 
@@ -322,9 +345,9 @@ describe('the before_user_created hook (part 05)', () => {
       `public.hook_before_user_created(jsonb_build_object('user', jsonb_build_object('app_metadata', jsonb_build_object('provider', ${provider === null ? 'null' : `'${provider}'`}))))`;
     localExec(`do $$ begin
       if ${answer('google')} <> '{}'::jsonb then raise exception 'google refused'; end if;
-      if (${answer('email')}) -> 'error' ->> 'http_code' <> '403' then raise exception 'email allowed'; end if;
-      if (${answer('phone')}) -> 'error' ->> 'http_code' <> '403' then raise exception 'phone allowed'; end if;
-      if (${answer(null)}) -> 'error' ->> 'http_code' <> '403' then raise exception 'no provider allowed'; end if;
+      if (${answer('email')}) -> 'error' ->> 'http_code' is distinct from '403' then raise exception 'email allowed'; end if;
+      if (${answer('phone')}) -> 'error' ->> 'http_code' is distinct from '403' then raise exception 'phone allowed'; end if;
+      if (${answer(null)}) -> 'error' ->> 'http_code' is distinct from '403' then raise exception 'no provider allowed'; end if;
     end $$`);
   });
 });

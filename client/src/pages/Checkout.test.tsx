@@ -4,8 +4,18 @@ import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutQuote, CreateOrderInput, MenuItem, MenuResponse, User } from '../types/api';
 
+// The session's user, read before a verification retry places the order (null = no session).
+const sessionUserId = vi.hoisted(() => ({ current: null as string | null }));
 vi.mock('../lib/supabase', () => ({
-  getSupabase: () => Promise.reject(new Error('not in this test')),
+  getSupabase: () =>
+    Promise.resolve({
+      auth: {
+        getSession: () =>
+          Promise.resolve({
+            data: { session: sessionUserId.current && { user: { id: sessionUserId.current } } },
+          }),
+      },
+    }),
   mayHaveSession: () => false,
 }));
 // The real useMenu/useResource run; only the request is faked (pending unless a test answers it).
@@ -972,6 +982,7 @@ describe('CheckoutPage when ordering needs a verified email', () => {
   beforeEach(() => {
     sessionStorage.clear();
     createOrder.mockReset();
+    sessionUserId.current = 'u1';
     sendEmailCode.mockReset();
     sendEmailCode.mockResolvedValue(undefined);
     verifyEmailCode.mockReset();
@@ -1005,6 +1016,8 @@ describe('CheckoutPage when ordering needs a verified email', () => {
     );
     createOrder.mockReturnValueOnce(new Promise(() => {}));
     verifyEmailCode.mockResolvedValue({ user: account(true) });
+    // The sheet reads the profile again after the proof; that read is what the store keeps.
+    fetchMe.mockResolvedValue({ user: account(true) });
     await renderReady();
     fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
 
@@ -1022,6 +1035,26 @@ describe('CheckoutPage when ordering needs a verified email', () => {
     expect(second).toBe(first);
     expect(useAuthStore.getState().user?.emailVerified).toBe(true);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not place the order when another tab signed in a different account', async () => {
+    createOrder.mockRejectedValueOnce(
+      new ApiError(403, 'VERIFICATION_REQUIRED', 'Please verify your email before ordering.', {
+        kind: 'verification',
+        email: true,
+        phone: false,
+      }),
+    );
+    verifyEmailCode.mockResolvedValue({ user: account(true) });
+    sessionUserId.current = 'someone-else';
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /Place order/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Verify your email to order' });
+    fireEvent.change(within(sheet).getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Verify' }));
+
+    expect(await screen.findByText(/signed in as someone else/)).toBeInTheDocument();
+    expect(createOrder).toHaveBeenCalledTimes(1);
   });
 
   it('shows a phone-only refusal as a plain error (its sheet is a later part)', async () => {

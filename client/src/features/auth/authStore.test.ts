@@ -258,6 +258,29 @@ describe('authStore.setPhone', () => {
   });
 });
 
+describe('authStore.adoptSession: a newer session wins', () => {
+  it('does not overwrite it with a late success, nor sign it out on a late failure', async () => {
+    const other = { ...me, id: 'u2' };
+    let release: (value: { user: User }) => void = () => {};
+    let fail: (reason: Error) => void = () => {};
+    fetchMe
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)))
+      .mockResolvedValueOnce({ user: other });
+    const lateOk = useAuthStore.getState().adoptSession('a');
+    const lateFail = useAuthStore.getState().adoptSession('b');
+    await useAuthStore.getState().adoptSession('c');
+    signOut.mockClear();
+    release({ user: me });
+    await lateOk;
+    expect(useAuthStore.getState().user?.id).toBe('u2');
+    fail(new Error('down'));
+    await expect(lateFail).rejects.toThrow('down');
+    expect(useAuthStore.getState().user?.id).toBe('u2');
+    expect(signOut).not.toHaveBeenCalled();
+  });
+});
+
 describe('authStore.refreshProfile', () => {
   it('stores what the server answers, and a hydrate read started before it does not win', async () => {
     session.current = { access_token: 'tok' };
@@ -333,17 +356,24 @@ describe('authStore.refreshProfile', () => {
     expect(useAuthStore.getState().user?.phone).toBe('+919123456780');
   });
 
-  it('changes nothing when the read fails or the session ended meanwhile', async () => {
+  it('changes nothing, and says so, when the read fails or the session ended meanwhile', async () => {
     useAuthStore.setState({ user: me, token: 'tok' });
     const epoch = currentSessionEpoch();
     fetchMe.mockRejectedValueOnce(new Error('offline'));
-    await useAuthStore.getState().refreshProfile(epoch);
+    await expect(useAuthStore.getState().refreshProfile(epoch)).resolves.toBe(false);
     expect(useAuthStore.getState().user).toEqual(me);
     useAuthStore.getState().logout();
     useAuthStore.setState({ user: { ...me, id: 'u2' }, token: 'tok2' });
     fetchMe.mockResolvedValueOnce({ user: { ...me, phone: '+919123456780' } });
-    await useAuthStore.getState().refreshProfile(epoch);
+    await expect(useAuthStore.getState().refreshProfile(epoch)).resolves.toBe(false);
     expect(useAuthStore.getState().user?.phone).toBeNull();
+  });
+
+  it('says true only once a fresh profile is stored', async () => {
+    useAuthStore.setState({ user: me, token: 'tok' });
+    fetchMe.mockResolvedValueOnce({ user: { ...me, email: 'new@example.test' } });
+    await expect(useAuthStore.getState().refreshProfile(currentSessionEpoch())).resolves.toBe(true);
+    expect(useAuthStore.getState().user?.email).toBe('new@example.test');
   });
 });
 

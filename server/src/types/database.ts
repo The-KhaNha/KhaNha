@@ -2322,7 +2322,6 @@ export type Database = {
         Args: {
           p_actor: Json;
           p_email: string;
-          p_keep_session?: string;
           p_method: string;
           p_request_id: string;
           p_user_id: string;

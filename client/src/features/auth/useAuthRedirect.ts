@@ -9,9 +9,17 @@ export function homeHere(user: User): string {
   return homeOnHost(homeFor(user), window.location.host, runtimeEnv.hosts);
 }
 
-/** `next` when it stays inside the app (a path, never `//host`), otherwise null. */
+/**
+ * `next` when it stays inside the app (a path, never `//host`), otherwise null. Parsed as the browser will: it strips tabs
+ * and newlines and reads `\` as `/`, so `/\t/evil.example` would otherwise leave the origin.
+ */
 export function safeNext(next: string | null | undefined): string | null {
-  return next && next.startsWith('/') && !next.startsWith('//') ? next : null;
+  if (!next || !next.startsWith('/') || next.startsWith('//')) return null;
+  try {
+    return new URL(next, window.location.origin).origin === window.location.origin ? next : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

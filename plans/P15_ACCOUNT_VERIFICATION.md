@@ -54,8 +54,8 @@ Emails, phone numbers, codes and tokens are never logged (CLAUDE.md §19); each 
   links, email-change links and phone-change codes (`updateUser({ phone })`, `verifyOtp({ type: 'phone_change' })`)
   are generated, expired, rate limited and checked by Supabase Auth. We store no code and write no code table.
 - **How the server learns an email was proved.** After `verifyOtp` the session's access token carries
-  `amr: [{ method: 'otp', timestamp }]`; after Google it carries `oauth`. `POST /api/me/email/verified` sets
-  `email_verified_at` only when the token's `amr` holds `otp` or Google `oauth` from the last 10 minutes and the
+  `amr: [{ method: 'otp', timestamp }]`; `POST /api/me/email/verified` sets
+  `email_verified_at` only when the token's `amr` holds `otp` from the last 10 minutes (Google is proved in the database, see part 05) and the
   token's email is the profile's. The check reads the token the JWKS middleware already verified.
 - **The order gate is on the server.** `create_checkout`'s service checks the flags and the profile before the RPC
   and answers 403 `VERIFICATION_REQUIRED` with `details: { email: boolean, phone: boolean }` (what is still
@@ -174,11 +174,10 @@ automatic identity linking decides; and PKCE with `detectSessionInUrl`.
   the PKCE flow); a callback route that finishes the session and runs the normal `login` path in `authStore`.
 - `handle_new_user()` already takes `name` from the metadata Google sends; a Google account has no phone and is asked
   for one at checkout (`PhoneSheet`, as for staging accounts today).
-- After a Google sign-in the client calls `POST /api/me/email/verified` (the `oauth` case). When it finds a
-  never-verified account with a password, the server ends the other sessions and replaces the password
-  (`auth.admin`), and emits `account.secured`.
+- Linking Google verifies the address in the database (`on_auth_identity_google`). When the account also has a
+  password, the same trigger clears it, ends the other sessions and emits `account.secured`.
 
-Tests: the endpoint's `oauth` case; the takeover case (a password account made first, then Google with the same
+Tests: the Google verification case; the takeover case (a password account made first, then Google with the same
 address: the old password no longer signs in); sign-up by email through the public API stays refused; the button
 works with JavaScript chunks loaded lazily (supabase-js is not in the entry chunk). **Done when** a Google sign-in
 works on staging with a test Google account, and the takeover test is green.
@@ -187,7 +186,7 @@ works on staging with a test Google account, and the takeover test is green.
 
 - Google goes through a dedicated PKCE client finished on `/auth/callback`.
 - Sign-up is opened with the `before_user_created` hook, not with `[auth.email] enable_signup = false`: Supabase documents that `[auth] enable_signup = false` also blocks Google, and `[auth.email] enable_signup = false` disables email login ([hook docs](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook), [external.go](https://github.com/supabase/auth/blob/master/internal/api/external.go)). The hook refuses every new user whose provider is not `google`; `/auth/register` is unaffected (`auth.admin.createUser` runs no hook).
-- The takeover defense is done in SQL (`mark_email_verified(..., p_keep_session)`), because an admin password change ends the Google session too.
+- Google proves the address in the database, not through the endpoint: the trigger `on_auth_identity_google` runs `handle_google_identity()` after the identity row is inserted. It sets `email_verified_at` and, when the account also has a password, clears it and ends every session (the Google session is issued after the identity row, so it stays), emitting `account.secured`. Decided after CodeRabbit's review on #320 (the user chose the trigger): the defense no longer depends on the callback finishing. `mark_email_verified` lost `p_keep_session`, `POST /api/me/email/verified` accepts only a fresh emailed code (`otp`), and the callback no longer calls it.
 - Hazard for part 07: Supabase writes `amr: otp` for phone codes as well as email codes. Part 07 must tell them apart before it enables `phone_change` ([PERMISSIONS.md](../docs/PERMISSIONS.md#email-proof)).
 
 ### Part 06 — Verify the email to order

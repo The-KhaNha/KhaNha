@@ -111,11 +111,6 @@ export async function verifyEmailCode(email: string, code: string): Promise<{ us
   }
 }
 
-/** After a Google sign-in: the session's own proof (amr `oauth`) marks the email verified (P15 part 05). */
-export function markEmailVerified(): Promise<{ user: User }> {
-  return request<{ user: User }>('/me/email/verified', { method: 'POST' });
-}
-
 /**
  * Starts changing the account's email (P15 part 04). With double_confirm_changes on, the current and the new address
  * each get a code; the change lands once both are entered (confirmEmailChange).

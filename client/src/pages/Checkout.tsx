@@ -40,6 +40,7 @@ import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
 import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { useMenu } from '../features/menu/useMenu';
 import { ApiError } from '../services/api';
+import { getSupabase } from '../lib/supabase';
 import { createOrder } from '../services/orders';
 import { cn } from '../lib/cn';
 import { formatPrepRange, formatPrice } from '../lib/format';
@@ -267,6 +268,26 @@ export function CheckoutPage() {
       setError(apiError);
       setSubmitting(false);
     }
+  }
+
+  /** The sheet can stay open for minutes; another tab may have signed in someone else, whose token placeOrder sends. */
+  async function retryAfterVerify(verifiedId: string) {
+    setVerifyingEmail(false);
+    const session = await getSupabase()
+      .then((supabase) => supabase.auth.getSession())
+      .catch(() => null);
+    const sessionUser = session?.data.session?.user.id;
+    if (sessionUser && sessionUser !== verifiedId) {
+      setError(
+        new ApiError(
+          0,
+          'ACCOUNT_CHANGED',
+          'You signed in as someone else in another tab. Reload to continue.',
+        ),
+      );
+      return;
+    }
+    void placeOrder();
   }
 
   function handleSubmit(event: FormEvent) {
@@ -529,10 +550,7 @@ export function CheckoutPage() {
           email={user.email}
           title="Verify your email to order"
           intro="Your cart is saved. Once your email is verified, we place your order."
-          onVerified={() => {
-            setVerifyingEmail(false);
-            void placeOrder();
-          }}
+          onVerified={() => void retryAfterVerify(user.id)}
           onClose={() => setVerifyingEmail(false)}
         />
       )}

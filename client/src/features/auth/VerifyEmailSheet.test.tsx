@@ -6,16 +6,17 @@ vi.mock('../../lib/supabase', () => ({
   getSupabase: () => Promise.reject(new Error('not in this test')),
   mayHaveSession: () => false,
 }));
-const { sendEmailCode, verifyEmailCode } = vi.hoisted(() => ({
+const { sendEmailCode, verifyEmailCode, fetchMe } = vi.hoisted(() => ({
   sendEmailCode: vi.fn<(email: string) => Promise<void>>(),
   verifyEmailCode: vi.fn<(email: string, code: string) => Promise<{ user: User }>>(),
+  fetchMe: vi.fn<() => Promise<{ user: User }>>(),
 }));
 vi.mock('../../services/auth', () => ({
   sendEmailCode,
   verifyEmailCode,
   signIn: vi.fn(),
   signOut: vi.fn(async () => {}),
-  fetchMe: vi.fn(),
+  fetchMe,
   register: vi.fn(),
 }));
 const { ApiError } = await import('../../services/api');
@@ -43,6 +44,7 @@ beforeEach(() => {
   sendEmailCode.mockReset();
   sendEmailCode.mockResolvedValue(undefined);
   verifyEmailCode.mockReset();
+  fetchMe.mockReset();
   onVerified.mockReset();
   onClose.mockReset();
   useAuthStore.setState({ user: user(false), token: 't' });
@@ -69,14 +71,20 @@ describe('VerifyEmailSheet', () => {
     expect(onVerified).not.toHaveBeenCalled();
   });
 
-  it('stores the verified profile and calls onVerified', async () => {
+  it('reads the profile again (not the verify answer, which may predate a phone change) and calls onVerified', async () => {
+    // The phone was saved while the code was being typed; the verify answer was built before that.
+    useAuthStore.setState({ user: { ...user(false), phone: '9876543210' } });
     verifyEmailCode.mockResolvedValueOnce({ user: user(true) });
+    fetchMe.mockResolvedValueOnce({ user: { ...user(true), phone: '9876543210' } });
     open();
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: ' 123456 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(onVerified).toHaveBeenCalled());
     expect(verifyEmailCode).toHaveBeenCalledWith('ravi@example.com', '123456');
-    expect(useAuthStore.getState().user?.emailVerified).toBe(true);
+    expect(useAuthStore.getState().user).toMatchObject({
+      emailVerified: true,
+      phone: '9876543210',
+    });
   });
 
   it('waits out the countdown before another code can be sent', async () => {

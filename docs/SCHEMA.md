@@ -1223,17 +1223,24 @@ years).
 
 ### mark_email_verified
 
-`mark_email_verified(p_user_id, p_email, p_method, p_actor, p_request_id, p_keep_session default null)`, security
-definer, `EXECUTE` for `service_role` only. Called by `auth.service.verifyEmail` after the API checked the token's proof
+`mark_email_verified(p_user_id, p_email, p_method, p_actor, p_request_id)`, security definer, `EXECUTE` for
+`service_role` only. Called by `auth.service.verifyEmail` after the API checked the token's proof
 ([PERMISSIONS.md](PERMISSIONS.md#email-proof)). It sets `app.actor` and `app.request_id`, then sets
 `profiles.email_verified_at = now()` where it is null and `lower(email) = lower(p_email)`, and emits
-`account.email_verified` with `{ method: 'otp' | 'oauth' }` (no address). It returns `true`, or `false` (nothing
-changed) for a repeat or an address that is no longer the profile's. P0001 messages: none.
+`account.email_verified` with `{ method: 'otp' }` (no address). It returns `true`, or `false` (nothing changed) for a
+repeat or an address that is no longer the profile's; the API answers a `false` with `EMAIL_PROOF_INVALID`. P0001
+messages: none. It does no password or session work.
 
-With `p_keep_session` (a Google proof on an account with a password: the takeover defense) it also, in the same
-transaction, sets `auth.users.encrypted_password = null`, deletes every `auth.sessions` row of the user but that one,
-and emits `account.secured` (no payload). It is done here, not through `auth.admin`, because an admin password change
-ends the Google session too.
+### handle_google_identity
+
+`handle_google_identity()`, plpgsql, security definer, `EXECUTE` revoked from `public`, `anon`, `authenticated`. The
+trigger `on_auth_identity_google` runs it after each insert on `auth.identities` where `provider = 'google'`. When
+the identity's `identity_data.email_verified` is true and its address is the profile's, it sets
+`profiles.email_verified_at` (where null) and emits `account.email_verified` with `{ method: 'google' }`. If the
+account also holds an `email` identity (a password), it also sets `auth.users.encrypted_password = null`, deletes
+every `auth.sessions` row of the user and emits `account.secured` (no payload). The Google session is issued after the
+identity row, so it survives. It all runs in the linking transaction, so the takeover defense does not depend on the
+browser finishing `/auth/callback`. It raises nothing (no P0001).
 
 ### hook_before_user_created
 

@@ -34,7 +34,7 @@ export function VerifyEmailSheet({
   onVerified,
   onClose,
 }: VerifyEmailSheetProps) {
-  const setProfile = useAuthStore((s) => s.setProfile);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const titleId = useId();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string>();
@@ -90,8 +90,9 @@ export function VerifyEmailSheet({
     setBusy(true);
     const epoch = currentSessionEpoch();
     try {
-      const { user } = await verifyEmailCode(email, code.trim());
-      setProfile(user, epoch);
+      await verifyEmailCode(email, code.trim());
+      // Read again rather than store the answer: a phone saved meanwhile must not be overwritten.
+      await refreshProfile(epoch);
       if (mounted.current) onVerified();
     } catch (err) {
       if (!mounted.current) return;

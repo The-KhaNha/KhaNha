@@ -107,6 +107,30 @@ describe('ChangeEmailSheet', () => {
     expect(useAuthStore.getState().user?.email).toBe('new@example.com');
   });
 
+  it('when the profile read after the change fails, waits and retries only that read', async () => {
+    confirmEmailChange.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    fetchMe.mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', "We couldn't reach the server."));
+    await toCodes();
+    fireEvent.change(screen.getByLabelText('Code sent to old@example.com'), {
+      target: { value: '111111' },
+    });
+    fireEvent.change(screen.getByLabelText('Code sent to new@example.com'), {
+      target: { value: '222222' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Your email changed, but we couldn't refresh your profile.",
+    );
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().user?.email).toBe('old@example.com');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith('new@example.com'));
+    expect(confirmEmailChange).toHaveBeenCalledTimes(2);
+    expect(fetchMe).toHaveBeenCalledTimes(2);
+    expect(useAuthStore.getState().user?.email).toBe('new@example.com');
+  });
+
   it('on a retry, sends only the code that was not yet accepted', async () => {
     confirmEmailChange
       .mockResolvedValueOnce(false)

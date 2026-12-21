@@ -39,15 +39,11 @@ describe('emailProof (P15 part 03)', () => {
     expect(emailProof({ amr: [{ method: 'otp', timestamp: NOW }] }, EMAIL, NOW)).toBeNull();
   });
 
-  it('takes Google only when the account holds a google identity', () => {
+  it('takes no Google session: Google proves an address in the database as the identity is added', () => {
     const oauth = [{ method: 'oauth', timestamp: NOW }];
     expect(
       emailProof(claims(oauth, { app_metadata: { providers: ['email', 'google'] } }), EMAIL, NOW),
-    ).toBe('oauth');
-    expect(
-      emailProof(claims(oauth, { app_metadata: { providers: ['github'] } }), EMAIL, NOW),
     ).toBeNull();
-    expect(emailProof(claims(oauth), EMAIL, NOW)).toBeNull();
   });
 
   it('looks past an older method to a fresh proof', () => {

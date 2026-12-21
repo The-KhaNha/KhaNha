@@ -44,13 +44,12 @@ interface AuthState {
   removeMembership: (storeId: string, epoch?: number) => void;
   /** Records the phone number the API just saved; `epoch` as in removeMembership. */
   setPhone: (phone: string | null, epoch: number) => void;
-  /** Stores the profile the API just answered with (an email proof); `epoch` as in removeMembership. */
-  setProfile: (user: User, epoch: number) => void;
   /**
-   * Reads the profile afresh after a change the API made as a side effect (the order that saved a first phone), and
-   * stores what the server answers. Best effort: a failure changes nothing; `epoch` as in removeMembership.
+   * Reads the profile afresh after a change the API made (the order that saved a first phone, a proved or changed
+   * email), and stores what the server answers. Best effort: a failure changes nothing; `epoch` as in removeMembership.
+   * True only when a fresh profile was stored.
    */
-  refreshProfile: (epoch: number) => Promise<void>;
+  refreshProfile: (epoch: number) => Promise<boolean>;
 }
 
 let hydrating: Promise<void> | null = null;
@@ -117,13 +116,16 @@ export const useAuthStore = create<AuthState>()(
       async adoptSession(accessToken) {
         watchAuth().catch(() => undefined);
         sessionEpoch += 1;
+        const epoch = sessionEpoch;
         try {
           const { user } = await fetchMe();
+          // The person signed in as someone else (or out) while this read was out: leave that session alone.
+          if (epoch !== sessionEpoch) return user;
           set({ user, token: accessToken });
           markActive();
           return user;
         } catch (err) {
-          get().clearSession();
+          if (epoch === sessionEpoch) get().clearSession();
           throw err;
         }
       },
@@ -180,24 +182,19 @@ export const useAuthStore = create<AuthState>()(
         set({ user: { ...user, phone } });
       },
 
-      setProfile(next, epoch) {
-        const user = get().user;
-        // Another account signed in meanwhile: this answer is not about it.
-        if (!user || epoch !== sessionEpoch || user.id !== next.id) return;
-        grantsVersion += 1;
-        set({ user: next });
-      },
-
       async refreshProfile(epoch) {
         // A change made under a session that has ended says nothing about this one: leave its own reads alone.
-        if (epoch !== sessionEpoch) return;
+        if (epoch !== sessionEpoch) return false;
         // Bumped first: a read already in flight began before the change, so it reads again instead of winning.
         grantsVersion += 1;
         try {
           const user = await readProfile();
-          if (user && get().user) set({ user });
+          if (!user || !get().user) return false;
+          set({ user });
+          return true;
         } catch {
           // Best effort: the persisted profile stays, and a 401 is handled in the API layer.
+          return false;
         }
       },
 
