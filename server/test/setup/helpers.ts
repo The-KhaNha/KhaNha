@@ -353,6 +353,9 @@ export async function deleteTestStores(
 
 // The board's commands (P6.4): since P6 PR 5 the only way an order moves through the API.
 const COMMAND_FOR: Partial<Record<OrderStatus, string>> = {
+  // Acceptance (P5.5): accept leads to PLACED, reject (with a reason) to REJECTED.
+  PLACED: 'accept',
+  REJECTED: 'reject',
   PREPARING: 'start',
   READY: 'ready',
   CANCELLED: 'cancel',
@@ -371,7 +374,8 @@ export function moveOrder(
   const command = COMMAND_FOR[status];
   if (!command) throw new Error(`No command moves an order to ${status}.`);
   const req = http.post(`/api/stores/${storeId}/orders/${orderId}/${command}`);
-  return status === 'COLLECTED' ? req.send({ method: 'MANUAL' }) : req;
+  if (status === 'COLLECTED') return req.send({ method: 'MANUAL' });
+  return status === 'REJECTED' ? req.send({ reason: 'OTHER' }) : req;
 }
 
 /**

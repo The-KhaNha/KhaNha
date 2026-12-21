@@ -62,7 +62,7 @@ client/
     │   ├── menu/           useMenu, useStore, CategoryChips, ItemDetailSheet
     │   ├── stores/         useStores, useStoreByRef, useStoreMenu, useStoreDisplay, storeRules, savedFeatures, HomeHero
     │   ├── version/        versionStore (the 426 "outdated" flag), OutdatedBanner
-    │   └── orders/         orderStatus, useOrder, useOrders, pickupRules, PickupCard, CancelOrder, VerifyPickup, useQrScanner, OrderHero, StaffHeader, PauseControl, StaffFilters, StaffBoard (lanes), StaffOrderCard, OrderDetailSheet (lazy), OrderTimeline, useOrderAlert
+    │   └── orders/         orderStatus, useOrder, useOrders, pickupRules, PickupCard, CancelOrder, VerifyPickup, useQrScanner, OrderHero, StaffHeader, PauseControl, StaffFilters, StaffBoard (lanes), StaffOrderCard, StaffAcceptCountdown, StaffRejectSheet, OrderDetailSheet (lazy), OrderTimeline, useOrderAlert
     ├── lib/                framework-free helpers and generic hooks (supabase, logger, useResource, format, uuid, sessionDraft, safeStorage, leavePage, i18n, ...)
     ├── pages/              one component per route
     ├── services/           the only modules that call the API

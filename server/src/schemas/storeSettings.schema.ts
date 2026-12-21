@@ -15,7 +15,13 @@ export const STORE_SETTING_BOUNDS = {
   etaMaxMinutes: { min: 10, max: 240 },
   // P7-B.8, domain/prepOrder.ts; 0 = off.
   prepGroupMinutes: { min: 0, max: 30 },
+  // Acceptance (P5.5) and the promise's grace (P5.9).
+  acceptanceTimeoutSeconds: { min: 60, max: 900 },
+  slaBufferMinutes: { min: 0, max: 60 },
 } as const;
+
+/** public.acceptance_mode. */
+export const ACCEPTANCE_MODES = ['AUTO', 'LIMITED_ITEMS', 'ALL'] as const;
 
 const setting = (name: string, { min, max }: { min: number; max: number }) =>
   z
@@ -47,6 +53,16 @@ export const updateStoreSettingsSchema = z
       'Minutes to group alike orders',
       STORE_SETTING_BOUNDS.prepGroupMinutes,
     ),
+    acceptanceMode: z
+      .enum(ACCEPTANCE_MODES, {
+        error: `acceptanceMode must be one of ${ACCEPTANCE_MODES.join(', ')}.`,
+      })
+      .optional(),
+    acceptanceTimeoutSeconds: setting(
+      'Time to accept',
+      STORE_SETTING_BOUNDS.acceptanceTimeoutSeconds,
+    ),
+    slaBufferMinutes: setting('Late after', STORE_SETTING_BOUNDS.slaBufferMinutes),
     staffCanEditStock: z.boolean('staffCanEditStock must be true or false.').optional(),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {

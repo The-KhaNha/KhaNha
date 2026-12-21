@@ -4,6 +4,8 @@ import {
   codeFromScan,
   codeInPairs,
   customerCopyFor,
+  formatCountdown,
+  secondsLeft,
   describeRefund,
   isCompleteCode,
   orderNumberRef,
@@ -77,5 +79,14 @@ describe('a cancelled order that was paid', () => {
     ['MANUAL_REVIEW', 'Refund being checked'],
   ] as const)('reads a %s refund as "%s" with its amount in rupees', (state, label) => {
     expect(describeRefund({ ...refund, state })).toBe(`${label} · ₹120`);
+  });
+});
+
+describe('countdown', () => {
+  it('formats m:ss and never goes below 0:00', () => {
+    expect(formatCountdown(151)).toBe('2:31');
+    expect(formatCountdown(5)).toBe('0:05');
+    expect(secondsLeft('2026-12-20T10:00:00Z', Date.parse('2026-12-20T10:00:09Z'))).toBe(0);
+    expect(secondsLeft('2026-12-20T10:02:31Z', Date.parse('2026-12-20T10:00:00Z'))).toBe(151);
   });
 });

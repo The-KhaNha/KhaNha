@@ -1,6 +1,11 @@
 import type { RequestHandler, Response } from 'express';
 import { currentStore, currentUser, requestContext } from '../middleware/auth';
-import type { ListOrdersQuery, PickupInput, VerifyPickupInput } from '../schemas/order.schema';
+import type {
+  ListOrdersQuery,
+  PickupInput,
+  RejectOrderInput,
+  VerifyPickupInput,
+} from '../schemas/order.schema';
 import * as orderService from '../services/order.service';
 import * as pickupService from '../services/pickup.service';
 import type { OrderStatus } from '../types/enums';
@@ -64,6 +69,11 @@ export const readyStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
   moveOrder(req, res, req.params.orderId, 'READY');
 export const cancelStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
   moveOrder(req, res, req.params.orderId, 'CANCELLED');
+// Acceptance (P5.5): a paid order waiting in AWAITING_ACCEPTANCE; a rejection refunds it in full.
+export const acceptStoreOrder: RequestHandler<StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'PLACED');
+export const rejectStoreOrder: BodyHandler<RejectOrderInput, StoreOrderParams> = (req, res) =>
+  moveOrder(req, res, req.params.orderId, 'REJECTED', undefined, req.body);
 
 /**
  * POST /api/stores/:storeId/orders/:orderId/reveal-phone, after requireStore('orders.viewCustomerPhone'): the number,
@@ -104,6 +114,7 @@ async function moveOrder(
   orderId: string,
   nextStatus: OrderStatus,
   pickup?: PickupInput,
+  rejection?: RejectOrderInput,
 ): Promise<void> {
   const ctx = requestContext(req);
   const storeId = currentStore(req).id;
@@ -114,6 +125,7 @@ async function moveOrder(
     ctx,
     storeId,
     pickup,
+    rejection,
   );
   const order = toOrderDto(updated);
   req.log.info(
@@ -124,6 +136,7 @@ async function moveOrder(
       storeId: order.store.id,
       by: ctx.actor.id,
       ...(pickup && { pickupMethod: pickup.method }),
+      ...(rejection && { reason: rejection.reason }),
     },
     // A repeat answers the same 200 (a retried request, a second device), but changed nothing: told apart in the logs,
     // like a replayed placement.

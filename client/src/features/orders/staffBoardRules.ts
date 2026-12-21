@@ -1,4 +1,5 @@
-import type { Order } from '../../types/api';
+import type { Order, RejectReason } from '../../types/api';
+import { tr } from '../../lib/i18n';
 import { STAFF_FILTERS, isTerminal, matchesFilter, type StaffFilterKey } from './orderStatus';
 
 /** Active orders oldest-first (fair queue); finished orders newest-first after them. */
@@ -27,6 +28,7 @@ export function queueOrder(orders: readonly Order[]): Order[] {
 export function countByFilter(orders: readonly Order[]): Record<StaffFilterKey, number> {
   const counts: Record<StaffFilterKey, number> = {
     ALL: 0,
+    ACCEPT: 0,
     NEW: 0,
     PREPARING: 0,
     READY: 0,
@@ -64,7 +66,7 @@ export function visibleActionErrors(
   );
 }
 
-/** The board's columns: the New, Preparing, Ready and Done filters (a "To accept" lane joins when P5 PR 14 lands). */
+/** The board's columns: the To accept, New, Preparing, Ready and Done filters. */
 export const LANES = STAFF_FILTERS.filter((f) => f.statuses !== null);
 
 type LaneKey = Exclude<StaffFilterKey, 'ALL'>;
@@ -89,12 +91,19 @@ export function matchesSearch(order: Order, query: string): boolean {
 
 /** The orders per lane after the search, each lane in queue order (Done newest first). */
 export function laneOrders(orders: readonly Order[], query: string): Record<LaneKey, Order[]> {
-  const lanes: Record<LaneKey, Order[]> = { NEW: [], PREPARING: [], READY: [], COLLECTED: [] };
+  const lanes: Record<LaneKey, Order[]> = {
+    ACCEPT: [],
+    NEW: [],
+    PREPARING: [],
+    READY: [],
+    COLLECTED: [],
+  };
   for (const order of orders) {
     const lane = laneOf(order.status);
     if (lane !== null && matchesSearch(order, query)) lanes[lane].push(order);
   }
   return {
+    ACCEPT: queueOrder(lanes.ACCEPT),
     NEW: queueOrder(lanes.NEW),
     PREPARING: queueOrder(lanes.PREPARING),
     READY: queueOrder(lanes.READY),
@@ -112,3 +121,31 @@ export function newPlacedOrders(
 
 /** From this width the board shows its lanes side by side, and the page drops the filter chips they replace. */
 export const LANES_MEDIA = '(min-width: 768px)';
+
+/** The reasons a store gives for turning an order down, in the order the picker lists them. */
+export const REJECT_REASONS: readonly { key: RejectReason; label: string }[] = [
+  { key: 'OUT_OF_STOCK', label: tr('Out of stock') },
+  { key: 'TOO_BUSY', label: tr('Too busy right now') },
+  { key: 'CLOSING', label: tr('Closing soon') },
+  { key: 'OTHER', label: tr('Something else') },
+];
+
+/** What the reject sheet hands the board: the rejection, and whether to mark the order's items sold out after it. */
+export interface RejectChoice {
+  reason: RejectReason;
+  note?: string;
+  soldOut: boolean;
+}
+
+/** The API's bound on the note a store may leave with a rejection. */
+export const REJECT_NOTE_MAX = 200;
+
+/** The body of a rejection, or null while it is not sendable: no reason chosen yet, or a note over the bound. */
+export function rejectBody(
+  reason: RejectReason | null,
+  note: string,
+): { reason: RejectReason; note?: string } | null {
+  const trimmed = note.trim();
+  if (reason === null || trimmed.length > REJECT_NOTE_MAX) return null;
+  return trimmed === '' ? { reason } : { reason, note: trimmed };
+}

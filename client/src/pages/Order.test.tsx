@@ -15,6 +15,8 @@ const order = (status: OrderStatus): Order => ({
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  acceptanceDeadline: null,
+  statusReason: null,
   refunds: [],
   payment: null,
   pickup: null,

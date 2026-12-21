@@ -4,8 +4,10 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { StatusBadge } from '../../components/StatusBadge';
 import { cn } from '../../lib/cn';
+import { useCountdown } from '../../lib/useCountdown';
 import { statusMeta } from './orderStatus';
 import {
+  awaitingCopy,
   customerCopyFor,
   describeRefund,
   orderNumberRef,
@@ -29,6 +31,9 @@ interface OrderHeroProps {
 export function OrderHero({ order, entrance = false, onReorder, reordering }: OrderHeroProps) {
   const meta = statusMeta(order.status);
   const enter = entrance ? 'animate-scale-in' : undefined;
+  const left = useCountdown(
+    order.status === 'AWAITING_ACCEPTANCE' ? order.acceptanceDeadline : null,
+  );
 
   if (order.status === 'READY') {
     return (
@@ -158,7 +163,11 @@ export function OrderHero({ order, entrance = false, onReorder, reordering }: Or
         </span>
         <div className="min-w-0 wrap-break-word">
           <p className="text-body font-bold">{meta.customerTitle}</p>
-          <p className="text-caption text-muted">{meta.customerCopy}</p>
+          <p className="text-caption text-muted">
+            {order.status === 'AWAITING_ACCEPTANCE'
+              ? awaitingCopy(order.store.name, left)
+              : customerCopyFor(order)}
+          </p>
         </div>
       </div>
       <RefundLines order={order} />
