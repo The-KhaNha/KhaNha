@@ -23,6 +23,8 @@ const EXPECTED: Record<string, Capability> = {
   'POST /:storeId/orders/verify-pickup': 'orders.transition',
   'POST /:storeId/orders/:orderId/collect': 'orders.transition',
   'GET /:storeId/orders/:orderId': 'orders.view',
+  'POST /:storeId/orders/:orderId/accept': 'orders.transition',
+  'POST /:storeId/orders/:orderId/reject': 'orders.transition',
   'POST /:storeId/orders/:orderId/start': 'orders.transition',
   'POST /:storeId/orders/:orderId/ready': 'orders.transition',
   'POST /:storeId/orders/:orderId/cancel': 'orders.transition',

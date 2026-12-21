@@ -11,6 +11,7 @@ import type { RequestContext } from '../types/auth';
 import { InvariantError, RetryableError } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
+import { isEnabled } from './flags.service';
 import { invalidateStoreEta } from './eta.service';
 import { invalidateMenus } from './menu.service';
 import { paidOrderEtaMinutes } from './order.service';
@@ -81,8 +82,8 @@ export async function confirmPaidOrder(
         p_amount_paise: status.amountPaise,
         p_method: status.method,
         p_paid_at: new Date().toISOString(),
-        // Acceptance (P5.5) reads the acceptance_flow flag here once it ships; until then every paid order is PLACED.
-        p_acceptance_enabled: false,
+        // With the flag off every paid order is PLACED; on, the store's acceptance mode decides (P5.5).
+        p_acceptance_enabled: await isEnabled('acceptance_flow', { storeId }),
         p_promised_minutes: await paidOrderEtaMinutes(orderId, storeId),
         p_actor: ctx.actor,
         p_request_id: ctx.requestId ?? undefined,

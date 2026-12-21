@@ -490,6 +490,8 @@ describe('envelope and DTO keys', () => {
         'store',
         'items',
         'holdExpiresAt',
+        'acceptanceDeadline',
+        'statusReason',
         'payment',
         'refunds',
         'pickup',

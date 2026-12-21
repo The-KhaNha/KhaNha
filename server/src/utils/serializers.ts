@@ -27,6 +27,7 @@ import type {
   OrderTimelineEntryDto,
   SiteSettingsDto,
   StoreDto,
+  StatusReason,
   StoreSettingsDto,
   OrderWindowDto,
   OrderWindowRunLocalDto,
@@ -53,6 +54,7 @@ export function selectOrders() {
     .select(
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
+       acceptance_deadline, status_reason,
        store:stores!inner (slug, brand_id),
        payment:payments (state, provider),
        refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
@@ -115,6 +117,9 @@ export type StoreSettings = Pick<
   | 'eta_buffer_minutes'
   | 'eta_max_minutes'
   | 'prep_group_minutes'
+  | 'acceptance_mode'
+  | 'acceptance_timeout_seconds'
+  | 'sla_buffer_minutes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -131,6 +136,9 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     etaBufferMinutes: settings.eta_buffer_minutes,
     etaMaxMinutes: settings.eta_max_minutes,
     prepGroupMinutes: settings.prep_group_minutes,
+    acceptanceMode: settings.acceptance_mode,
+    acceptanceTimeoutSeconds: settings.acceptance_timeout_seconds,
+    slaBufferMinutes: settings.sla_buffer_minutes,
   };
 }
 
@@ -401,6 +409,12 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
       order.status === 'PENDING_PAYMENT' && order.hold_expires_at
         ? toIso(order.hold_expires_at)
         : null,
+    acceptanceDeadline:
+      order.status === 'AWAITING_ACCEPTANCE' && order.acceptance_deadline
+        ? toIso(order.acceptance_deadline)
+        : null,
+    // Written only by reject_order, which checks its reason against this list.
+    statusReason: order.status_reason as StatusReason | null,
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
     refunds: order.refunds.map((refund) => ({
       amountPaise: refund.amount_paise,
@@ -415,7 +429,16 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
 }
 
 /** The moments an order's timeline shows (P6.4), as `order.<type>` domain events. */
-export const TIMELINE_TYPES = ['placed', 'preparing', 'ready', 'collected', 'cancelled'] as const;
+export const TIMELINE_TYPES = [
+  'awaiting_acceptance',
+  'accepted',
+  'rejected',
+  'placed',
+  'preparing',
+  'ready',
+  'collected',
+  'cancelled',
+] as const;
 
 /** One timeline event as read from domain_events, and the first names of the members who caused them. */
 export interface OrderTimeline {
