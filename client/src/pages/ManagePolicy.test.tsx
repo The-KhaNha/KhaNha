@@ -124,7 +124,8 @@ describe('ManagePolicyTab', () => {
     expect(leave()).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Saved');
-    expect(leave()).toBe(false);
+    // The listener goes in a passive effect, which can run just after "Saved" reaches the DOM.
+    await waitFor(() => expect(leave()).toBe(false));
   });
 
   it('shows the server refusal and keeps the form', async () => {
