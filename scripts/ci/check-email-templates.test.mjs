@@ -14,7 +14,7 @@ const config = readFileSync(join(server, 'supabase/config.toml'), 'utf8');
 const REQUIRED = {
   'template.recovery': '{{ .Token }}',
   'template.magic_link': '{{ .Token }}',
-  'template.email_change': '{{ .ConfirmationURL }}',
+  'template.email_change': '{{ .Token }}',
 };
 
 /** `[auth.email.<kind>.<name>]` sections that are not commented out, with their content_path. */

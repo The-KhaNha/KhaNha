@@ -1,19 +1,41 @@
 import { CircleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
-import { Input } from '../../components/Input';
 import { Sheet } from '../../components/Sheet';
 import { ApiError } from '../../services/api';
-import { updateMe } from '../../services/auth';
+import {
+  confirmPhoneChange,
+  requestPhoneChange,
+  resendPhoneCode,
+  updateMe,
+} from '../../services/auth';
 import { currentSessionEpoch, useAuthStore } from './authStore';
+import { PhoneField } from './PhoneField';
+import { normalizePhone } from './phoneRules';
 import { validatePhone } from './validation';
+import { VerifyCodeSheet } from './VerifyCodeSheet';
 
-/** Adds or changes the account's phone number. Mount it only while it is open. */
-export function PhoneSheet({ phone, onClose }: { phone: string | null; onClose: () => void }) {
+interface PhoneSheetProps {
+  phone: string | null;
+  onClose: () => void;
+  /** The number was proved and the stored profile says so (checkout places its order again, with this number). */
+  onVerified?: (phone: string) => void;
+  title?: string;
+}
+
+/**
+ * Adds, changes or proves the account's phone number (P15 part 07): a customer's number is proved by a 6-digit code
+ * on WhatsApp (Supabase Auth's phone change) before it becomes theirs; an admin, who never verifies a phone, saves it
+ * as before. Mount it only while it is open.
+ */
+export function PhoneSheet({ phone, onClose, onVerified, title }: PhoneSheetProps) {
   const setPhone = useAuthStore((s) => s.setPhone);
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
   const titleId = useId();
   const [value, setValue] = useState(phone ?? '');
+  // The number a code was sent to: the sheet moves on to the code.
+  const [asked, setAsked] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -37,6 +59,13 @@ export function PhoneSheet({ phone, onClose }: { phone: string | null; onClose: 
     setBusy(true);
     const epoch = currentSessionEpoch();
     try {
+      if (!isAdmin) {
+        // What the picker shows (a restored 9876543210 is +919876543210), for the code, the resend and the proof.
+        const phone = normalizePhone(value);
+        await requestPhoneChange(phone);
+        if (mounted.current) setAsked(phone);
+        return;
+      }
       const { user } = await updateMe({ phone: value.trim() });
       if (mounted.current) {
         setPhone(user.phone, epoch);
@@ -51,6 +80,20 @@ export function PhoneSheet({ phone, onClose }: { phone: string | null; onClose: 
     }
   }
 
+  if (asked)
+    return (
+      <VerifyCodeSheet
+        destination={asked}
+        via="WhatsApp"
+        sendOnOpen={false}
+        send={() => resendPhoneCode(asked)}
+        verify={(code) => confirmPhoneChange(asked, code)}
+        title="Verify your number"
+        onVerified={onVerified ? () => onVerified(asked) : onClose}
+        onClose={onClose}
+      />
+    );
+
   return (
     <Sheet
       labelledBy={titleId}
@@ -59,23 +102,20 @@ export function PhoneSheet({ phone, onClose }: { phone: string | null; onClose: 
       className="max-h-[90dvh] overflow-y-auto"
     >
       <h2 id={titleId} className="text-title font-extrabold leading-tight">
-        {phone ? 'Change phone number' : 'Add a phone number'}
+        {title ?? (phone ? 'Change phone number' : 'Add a phone number')}
       </h2>
       <form onSubmit={handleSubmit} noValidate className="mt-4">
-        <Input
+        <PhoneField
           data-autofocus
           label="Phone"
-          type="tel"
           name="phone"
-          autoComplete="tel"
-          inputMode="tel"
-          placeholder="98765 43210"
           value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-            if (error) setError(validatePhone(e.target.value));
+          onChange={(next) => {
+            setValue(next);
+            if (error) setError(validatePhone(next));
           }}
           error={error}
+          hint={isAdmin ? undefined : "We'll send a code on WhatsApp"}
         />
         {failure && (
           <div
@@ -88,7 +128,7 @@ export function PhoneSheet({ phone, onClose }: { phone: string | null; onClose: 
         )}
         <div className="mt-5 space-y-2 pb-2">
           <Button type="submit" size="lg" fullWidth loading={busy}>
-            Save
+            {isAdmin ? 'Save' : 'Send code'}
           </Button>
           <Button
             size="lg"

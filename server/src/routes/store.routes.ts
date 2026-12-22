@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as announcements from '../controllers/announcement.controller';
 import * as complaint from '../controllers/complaint.controller';
 import * as orderWindow from '../controllers/orderWindow.controller';
 import { getStoreFeatures } from '../controllers/config.controller';
@@ -10,13 +11,16 @@ import * as orders from '../controllers/order.controller';
 import * as store from '../controllers/store.controller';
 import * as stock from '../controllers/stock.controller';
 import * as team from '../controllers/team.controller';
+import * as chat from '../controllers/whatsappChat.controller';
 import { requireAuth, requireStore } from '../middleware/auth';
 import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { auditQuerySchema } from '../schemas/admin.schema';
+import { createAnnouncementSchema, updateAnnouncementSchema } from '../schemas/announcement.schema';
 import { decideComplaintSchema, listComplaintsQuerySchema } from '../schemas/complaint.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
 import { createUploadSchema } from '../schemas/media.schema';
+import { chatReplySchema } from '../schemas/whatsapp.schema';
 import { saveModifierGroupSchema, setItemModifierGroupsSchema } from '../schemas/modifier.schema';
 import {
   bulkAvailabilitySchema,
@@ -179,6 +183,29 @@ storesRouter.post(
   validate(decideComplaintSchema),
   complaint.decideComplaint,
 );
+// The WhatsApp inbox (P7-B.3b): chats a customer handed to the café with "Message the café".
+storesRouter.get('/:storeId/chats', requireAuth, requireStore('chat.reply'), chat.listChats);
+storesRouter.get(
+  '/:storeId/chats/:chatId/messages',
+  requireAuth,
+  requireStore('chat.reply'),
+  chat.chatThread,
+);
+storesRouter.post(
+  '/:storeId/chats/:chatId/messages',
+  requireAuth,
+  requireStore('chat.reply'),
+  writeLimiter,
+  validate(chatReplySchema),
+  chat.replyToChat,
+);
+storesRouter.post(
+  '/:storeId/chats/:chatId/release',
+  requireAuth,
+  requireStore('chat.reply'),
+  writeLimiter,
+  chat.releaseChat,
+);
 // Pre-orders (P7-B.5): a store's order windows and their dated runs, for its managers and owner.
 storesRouter.get(
   '/:storeId/order-windows',
@@ -222,6 +249,36 @@ storesRouter.patch(
   writeLimiter,
   validate(changeOrderWindowRunSchema),
   orderWindow.changeOrderWindowRun,
+);
+// The banner's posted slides (P7-B.4): today's special, a holiday, an announcement, a promotion.
+storesRouter.get(
+  '/:storeId/announcements',
+  requireAuth,
+  requireStore('announcements.manage'),
+  announcements.listAnnouncements,
+);
+storesRouter.post(
+  '/:storeId/announcements',
+  requireAuth,
+  requireStore('announcements.manage'),
+  writeLimiter,
+  validate(createAnnouncementSchema),
+  announcements.createAnnouncement,
+);
+storesRouter.patch(
+  '/:storeId/announcements/:announcementId',
+  requireAuth,
+  requireStore('announcements.manage'),
+  writeLimiter,
+  validate(updateAnnouncementSchema),
+  announcements.updateAnnouncement,
+);
+storesRouter.delete(
+  '/:storeId/announcements/:announcementId',
+  requireAuth,
+  requireStore('announcements.manage'),
+  writeLimiter,
+  announcements.deleteAnnouncement,
 );
 // Opening hours (P2.4): the week is replaced whole; exceptions are added and removed one at a time.
 storesRouter.put(

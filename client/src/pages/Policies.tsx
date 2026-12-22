@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Card } from '../components/Card';
+import { PoliciesLink } from '../components/PoliciesLink';
 import { ErrorState } from '../components/ErrorState';
 import { Skeleton } from '../components/Skeleton';
 import { useAuthStore } from '../features/auth/authStore';
@@ -133,6 +134,8 @@ export function PoliciesPage() {
           />
         </Section>
       )}
+
+      <PoliciesLink current="policies" />
     </div>
   );
 }

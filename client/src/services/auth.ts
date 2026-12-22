@@ -1,6 +1,6 @@
 import type { AuthError, Session } from '@supabase/supabase-js';
 import type { User } from '../types/api';
-import { clearStoredSession, isolatedSupabase } from '../lib/supabase';
+import { clearStoredSession, isolatedSupabase, oauthSupabase } from '../lib/supabase';
 import { ApiError, loadSupabase, request } from './api';
 
 export interface RegisterInput {
@@ -87,6 +87,97 @@ export async function resetPassword(email: string, code: string, password: strin
   }
 }
 
+/**
+ * Emails a 6-digit code to the account's own address (P15 part 03). Never makes an account: shouldCreateUser is off,
+ * and the before_user_created hook refuses one anyway.
+ */
+export async function sendEmailCode(email: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: { shouldCreateUser: false },
+  });
+  if (error) throw describeAuthError(error);
+}
+
+/**
+ * Proves the inbox with the emailed code: the server checks it with Supabase Auth for the account's own address (a
+ * session's own `otp` proves nothing, since a phone code looks the same). 400 CODE_INVALID for a wrong or expired one.
+ */
+export function verifyEmailCode(code: string): Promise<{ user: User }> {
+  return request<{ user: User }>('/me/email/verified', { method: 'POST', body: { code } });
+}
+
+/**
+ * Starts proving a phone number (P15 part 07): Supabase Auth sends a 6-digit code to it on WhatsApp (its Send SMS hook
+ * calls the API). The number is the account's only once the code is entered (confirmPhoneChange). 409 PHONE_TAKEN
+ * when another account holds it.
+ */
+export async function requestPhoneChange(phone: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.updateUser({ phone });
+  if (error) throw describeAuthError(error);
+}
+
+/** Another code for a phone change already asked for. */
+export async function resendPhoneCode(phone: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.resend({ type: 'phone_change', phone });
+  if (error) throw describeAuthError(error);
+}
+
+/** The WhatsApp code of a phone change: the number becomes the account's, verified (a database trigger copies it). */
+export async function confirmPhoneChange(phone: string, code: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.verifyOtp({ phone, token: code, type: 'phone_change' });
+  if (error) throw describeAuthError(error);
+}
+
+/**
+ * Starts changing the account's email (P15 part 04). With double_confirm_changes on, the current and the new address
+ * each get a code; the change lands once both are entered (confirmEmailChange).
+ */
+export async function requestEmailChange(newEmail: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.updateUser({ email: newEmail });
+  if (error) throw describeAuthError(error);
+}
+
+/**
+ * One of the two codes of an email change, for the address it was sent to. True once the change has landed (the
+ * second code): Supabase answers the first with no session.
+ */
+export async function confirmEmailChange(email: string, code: string): Promise<boolean> {
+  const supabase = await loadSupabase();
+  const { data, error } = await supabase.auth.verifyOtp({
+    email,
+    token: code,
+    type: 'email_change',
+  });
+  if (error) throw describeAuthError(error);
+  return data.session !== null;
+}
+
+/** Leaves for Google (P15 part 05); it comes back to /auth/callback, which must be in Supabase's redirect list. */
+export async function startGoogleSignIn(): Promise<void> {
+  await loadSupabase();
+  const supabase = await oauthSupabase();
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: `${window.location.origin}/auth/callback` },
+  });
+  if (error) throw describeAuthError(error);
+}
+
+/** Spends the code Google's redirect brought back, once; the session lands in the browser's storage. */
+export async function finishGoogleSignIn(code: string): Promise<Session> {
+  await loadSupabase();
+  const supabase = await oauthSupabase();
+  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+  if (error) throw describeAuthError(error);
+  return data.session;
+}
+
 function describeAuthError(error: AuthError): ApiError {
   // The name check isAuthRetryableFetchError() does, without importing supabase-js's runtime into the entry chunk.
   if (error.name === 'AuthRetryableFetchError') {
@@ -110,6 +201,38 @@ function describeAuthError(error: AuthError): ApiError {
     case 'otp_expired':
       // Supabase gives a wrong code and an expired one the same code.
       return new ApiError(400, 'CODE_INVALID', 'That code is wrong or has expired.');
+    case 'email_exists':
+      // The same words as sign-up's EMAIL_TAKEN.
+      return new ApiError(
+        409,
+        'EMAIL_TAKEN',
+        'An account with this email already exists. Try signing in.',
+        {
+          field: 'email',
+        },
+      );
+    case 'phone_exists':
+      return new ApiError(
+        409,
+        'PHONE_TAKEN',
+        'This number is already verified on another account.',
+        {
+          field: 'phone',
+        },
+      );
+    case 'sms_send_failed':
+    case 'hook_timeout':
+    case 'hook_timeout_after_retry':
+      // The hook could not hand the code to WhatsApp (or refused: an admin, a number another account proved).
+      return new ApiError(
+        503,
+        'CODE_NOT_SENT',
+        "We couldn't send the code on WhatsApp. Check the number and try again.",
+      );
+    case 'email_address_invalid':
+      return new ApiError(400, 'VALIDATION_ERROR', 'Please enter a valid email address.', {
+        field: 'email',
+      });
     case 'same_password':
       return new ApiError(400, 'SAME_PASSWORD', 'That is already your password. Sign in with it.');
     case 'weak_password':

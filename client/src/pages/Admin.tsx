@@ -17,9 +17,11 @@ import {
 } from '../features/admin/settingsRules';
 import { EscalatedComplaints } from '../features/admin/EscalatedComplaints';
 import { FeatureSwitches } from '../features/admin/FeatureSwitches';
+import { PlatformNotices } from '../features/admin/PlatformNotices';
 import { Restaurants } from '../features/admin/Restaurants';
 import { SecondFactor } from '../features/admin/SecondFactor';
 import { StagingTeam } from '../features/admin/StagingTeam';
+import { StoreWhatsApp } from '../features/admin/StoreWhatsApp';
 import { useSiteSettings } from '../features/admin/useSiteSettings';
 import { ApiError } from '../services/api';
 import { updateSiteSettings } from '../services/admin';
@@ -56,7 +58,9 @@ export function AdminPage() {
         onOwnerChanged={() => setOwnersChangedAt(Date.now())}
       />
       <Restaurants key={verifiedAt} reloadSignal={ownersChangedAt} />
+      <StoreWhatsApp key={`whatsapp-${verifiedAt}`} />
       <FeatureSwitches key={`flags-${verifiedAt}`} />
+      <PlatformNotices key={`notices-${verifiedAt}`} />
       <div>
         <h2 className="text-xl font-extrabold">Site settings</h2>
         <p className="mt-1 text-sm text-muted">

@@ -73,7 +73,8 @@ async function open(
         p_order_id: orderId,
         p_max_open: OPEN_COMPLAINTS_MAX,
         p_actor: ctx.actor,
-        p_request_id: ctx.requestId,
+        // A job-originated write (the WhatsApp chat) may have no request: recorded null, as other jobs record it.
+        p_request_id: ctx.requestId || undefined,
       })
       .throwOnError();
     return await getComplaint(id);

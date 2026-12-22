@@ -5,6 +5,7 @@ import { Button } from '../components/Button';
 import { IconButton } from '../components/IconButton';
 import { Input } from '../components/Input';
 import { AuthCard } from '../features/auth/AuthCard';
+import { GoogleSignInButton } from '../features/auth/GoogleSignInButton';
 import { REGISTER_DRAFT_KEY, selectUser, useAuthStore } from '../features/auth/authStore';
 import { homeHere, useAuthRedirect } from '../features/auth/useAuthRedirect';
 import { errorOnBlur, errorOnChange, validateEmail } from '../features/auth/validation';
@@ -127,6 +128,7 @@ export function LoginPage() {
           Sign in
         </Button>
       </form>
+      <GoogleSignInButton onError={setServerError} consent />
     </AuthCard>
   );
 }

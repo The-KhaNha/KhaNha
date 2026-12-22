@@ -177,6 +177,12 @@ afterEach(async () => {
 
 afterAll(async () => {
   localExec(
+    `delete from pgmq.q_q_notifications where message->>'type' = 'pickup.reminder'
+       and message->>'storeId' in (${Object.values(store)
+         .map((id) => `'${id}'`)
+         .join(',')})`,
+  );
+  localExec(
     `delete from pgmq.q_q_notifications where message->>'type' = 'push.send'
        and message->'payload'->>'notificationId' in (
          select id::text from public.notifications where user_id in (${users.map((u) => `'${u.id}'`).join(',')}))`,
@@ -243,6 +249,110 @@ describe('order events become notifications', () => {
     const event = await eventOf(byCustomer.id, 'order.cancelled');
     await handle({ ...event, actor: { type: 'USER', id: customer.id } });
     expect(await rowsFor(byCustomer.id)).toEqual([]);
+  });
+});
+
+describe('the promise and the pickup window (P5.9)', () => {
+  /** The pickup.reminder messages queued for this order, with the second they become visible. */
+  const remindersFor = (orderId: string) =>
+    localSql<{ msg_id: number; vt: string; message: DomainEvent<unknown> }>(
+      `select msg_id, vt, message from pgmq.q_q_notifications
+        where message->>'type' = 'pickup.reminder' and message->>'aggregateId' = '${orderId}'
+        order by msg_id`,
+    );
+  const deadlineOf = async (orderId: string) => {
+    const { data } = await supabaseAdmin
+      .from('orders')
+      .select('sla_deadline, pickup_deadline')
+      .eq('id', orderId)
+      .single()
+      .throwOnError();
+    return data;
+  };
+  const minuteAfter = (iso: string | null) =>
+    new Date(Date.parse(iso ?? '') + 60 * 1000).toISOString();
+
+  it('tells the customer when the café is late, once, with a full refund to cancel for', async () => {
+    const order = await place();
+    const { sla_deadline } = await deadlineOf(order.id);
+    await supabaseAdmin
+      .rpc('detect_sla_breaches', { p_now: minuteAfter(sla_deadline), p_limit: 500 })
+      .throwOnError();
+    const breached = await eventOf(order.id, 'order.sla_breached');
+    await handle(breached);
+    await handle(breached);
+    const rows = await rowsFor(order.id);
+    expect(rows.filter((row) => row.type === 'order.late')).toEqual([
+      expect.objectContaining({
+        user_id: customer.id,
+        title: `${order.pickup.token} is running late`,
+        body: 'Notify a is behind. Cancel for a full refund, or keep waiting.',
+      }),
+    ]);
+  });
+
+  it('queues a reminder for ten minutes before the window ends, sent once and only while still READY', async () => {
+    const order = await place();
+    await move(order.id, 'PREPARING');
+    await move(order.id, 'READY');
+    const ready = await eventOf(order.id, 'order.ready');
+    await handle(ready);
+    await handle(ready);
+    const queued = remindersFor(order.id);
+    // A repeat of order.ready queues the same reminder (same event id), which makes one row.
+    expect(queued).toHaveLength(2);
+    expect(new Set(queued.map((q) => q.message.eventId)).size).toBe(1);
+    const { pickup_deadline } = await deadlineOf(order.id);
+    const remindAt = Date.parse(pickup_deadline ?? '') - 10 * 60 * 1000;
+    expect(Math.abs(Date.parse(queued[0]?.vt ?? '') - remindAt)).toBeLessThan(5 * 1000);
+
+    for (const { message } of queued) await handle(message);
+    expect((await rowsFor(order.id)).filter((row) => row.type === 'pickup.reminder')).toEqual([
+      expect.objectContaining({
+        user_id: customer.id,
+        title: `${order.pickup.token} is still waiting for you`,
+      }),
+    ]);
+
+    // Collected before the reminder came due: it says nothing.
+    const collected = await place();
+    await move(collected.id, 'PREPARING');
+    await move(collected.id, 'READY');
+    await handle(await eventOf(collected.id, 'order.ready'));
+    await move(collected.id, 'COLLECTED');
+    const pending = remindersFor(collected.id);
+    expect(pending).toHaveLength(1);
+    for (const { message } of pending) await handle(message);
+    expect((await rowsFor(collected.id)).some((row) => row.type === 'pickup.reminder')).toBe(false);
+  });
+
+  it('queues no reminder when the window is too short to leave a minute before it', async () => {
+    localExec(`update public.stores set pickup_window_minutes = 10 where id = '${store.a}'`);
+    onTestFinished(() =>
+      localExec(`update public.stores set pickup_window_minutes = 30 where id = '${store.a}'`),
+    );
+    const order = await place();
+    await move(order.id, 'PREPARING');
+    await move(order.id, 'READY');
+    await handle(await eventOf(order.id, 'order.ready'));
+    expect(remindersFor(order.id)).toEqual([]);
+  });
+
+  it('tells the customer an uncollected order expired and the café was paid', async () => {
+    const order = await place();
+    await move(order.id, 'PREPARING');
+    await move(order.id, 'READY');
+    const { pickup_deadline } = await deadlineOf(order.id);
+    await supabaseAdmin
+      .rpc('expire_pickup_windows', { p_now: minuteAfter(pickup_deadline), p_limit: 500 })
+      .throwOnError();
+    await handle(await eventOf(order.id, 'order.expired'));
+    expect((await rowsFor(order.id)).filter((row) => row.type === 'order.expired')).toEqual([
+      expect.objectContaining({
+        user_id: customer.id,
+        title: `${order.pickup.token} wasn't collected`,
+      }),
+    ]);
   });
 });
 

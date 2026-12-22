@@ -5,6 +5,9 @@ import { flagRulesSchema } from '../schemas/admin.schema';
 import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
 import type {
+  AdminRefundDto,
+  ReconExceptionDto,
+  AnnouncementDto,
   AuditEntryDto,
   CancellationPolicyDto,
   ComplaintDto,
@@ -54,9 +57,9 @@ export function selectOrders() {
     .select(
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
-       acceptance_deadline, status_reason,
+       acceptance_deadline, status_reason, promised_ready_at, sla_breached_at, ready_at, pickup_deadline,
        store:stores!inner (slug, brand_id),
-       payment:payments (state, provider),
+       payment:payments (state, provider, gateway_order_id),
        refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
        order_items (id, line_number, menu_item_id, name, category, unit_price_paise, base_unit_price_paise, quantity,
          line_total_paise, image_url, requested_modifier_option_ids,
@@ -88,6 +91,7 @@ export function toUserDto(profile: ProfileWithStanding): UserDto {
     id: profile.id,
     name: profile.name,
     email: profile.email,
+    emailVerified: profile.email_verified_at !== null,
     phone: profile.phone,
     role: profile.role,
     createdAt: toIso(profile.created_at),
@@ -99,6 +103,11 @@ export function toUserDto(profile: ProfileWithStanding): UserDto {
       staffCanEditStock: store.staff_can_edit_stock,
     })),
     ownedBrands: profile.brands.map(({ id, name, slug }) => ({ id, name, slug })),
+    phoneVerified: profile.phone_verified_at !== null,
+    whatsapp: {
+      linked: profile.whatsapp_id !== null,
+      updates: profile.whatsapp_id !== null && profile.whatsapp_opt_in_at !== null,
+    },
   };
 }
 
@@ -117,9 +126,12 @@ export type StoreSettings = Pick<
   | 'eta_buffer_minutes'
   | 'eta_max_minutes'
   | 'prep_group_minutes'
+  | 'whatsapp_inbox_enabled'
+  | 'banner_auto_off'
   | 'acceptance_mode'
   | 'acceptance_timeout_seconds'
   | 'sla_buffer_minutes'
+  | 'pickup_window_minutes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -136,9 +148,29 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     etaBufferMinutes: settings.eta_buffer_minutes,
     etaMaxMinutes: settings.eta_max_minutes,
     prepGroupMinutes: settings.prep_group_minutes,
+    whatsappInboxEnabled: settings.whatsapp_inbox_enabled,
+    // The column's check holds only these names.
+    bannerAutoOff: settings.banner_auto_off as StoreSettingsDto['bannerAutoOff'],
     acceptanceMode: settings.acceptance_mode,
     acceptanceTimeoutSeconds: settings.acceptance_timeout_seconds,
     slaBufferMinutes: settings.sla_buffer_minutes,
+    pickupWindowMinutes: settings.pickup_window_minutes,
+  };
+}
+
+export function toAnnouncementDto(row: Tables<'announcements'>): AnnouncementDto {
+  return {
+    id: row.id,
+    // The column's check holds only these kinds.
+    kind: row.kind as AnnouncementDto['kind'],
+    title: row.title,
+    body: row.body,
+    imageUrl: row.image_url,
+    menuItemId: row.menu_item_id,
+    position: row.position,
+    startsAt: toIso(row.starts_at),
+    endsAt: row.ends_at === null ? null : toIso(row.ends_at),
+    createdAt: toIso(row.created_at),
   };
 }
 
@@ -241,6 +273,12 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     complaintWindowHours: settings.complaint_window_hours,
     complaintReviewLimit: settings.complaint_review_limit,
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
+    whatsappMonthlyTemplateCap: settings.whatsapp_monthly_template_cap,
+    maxActiveAnnouncements: settings.max_active_announcements,
+    maxBannerSlides: settings.max_banner_slides,
+    newItemDays: settings.new_item_days,
+    trendingWindowMinutes: settings.trending_window_minutes,
+    trendingMinOrders: settings.trending_min_orders,
     grievanceOfficerName: settings.grievance_officer_name,
     grievanceOfficerDesignation: settings.grievance_officer_designation,
     grievanceOfficerEmail: settings.grievance_officer_email,
@@ -281,7 +319,12 @@ export function toStoreDto(
     imageUrl: store.image_url,
     ...open,
     ...etaFields(eta),
+    pickupWindowMinutes: store.pickup_window_minutes,
     cancellationPolicy,
+    whatsapp:
+      store.whatsapp_status === 'LIVE' && store.whatsapp_number
+        ? { number: store.whatsapp_number }
+        : null,
   };
 }
 
@@ -300,6 +343,9 @@ export function toManagedStoreDto(store: Tables<'stores'>): ManagedStoreDto {
     area: store.area,
     address: store.address_line,
     contactPhone: store.contact_phone,
+    supportWhatsappNumber: store.support_whatsapp_number,
+    whatsappNumber:
+      store.whatsapp_status === 'LIVE' && store.whatsapp_number ? store.whatsapp_number : null,
     tagline: store.tagline,
     description: store.description,
     imageUrl: store.image_url,
@@ -415,6 +461,10 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
         : null,
     // Written only by reject_order and cancel_order, which check their reasons against this list.
     statusReason: order.status_reason as StatusReason | null,
+    promisedReadyAt: order.promised_ready_at && toIso(order.promised_ready_at),
+    slaBreachedAt: order.sla_breached_at && toIso(order.sla_breached_at),
+    readyAt: order.ready_at && toIso(order.ready_at),
+    pickupDeadline: order.pickup_deadline && toIso(order.pickup_deadline),
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
     refunds: order.refunds.map((refund) => ({
       amountPaise: refund.amount_paise,
@@ -492,6 +542,37 @@ function toPickupDto(order: OrderWithDetails, token: string, forOwner: boolean) 
       ? pickupCode(order.id)
       : null;
   return { token, code, qrPayload: code && qrPayload(order.id, code) };
+}
+
+export function toReconExceptionDto(row: Tables<'recon_exceptions'>): ReconExceptionDto {
+  return {
+    id: row.id,
+    kind: row.kind,
+    provider: row.provider,
+    orderId: row.order_id,
+    detail: row.detail as Record<string, unknown>,
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at,
+    resolvedBy: row.resolved_by,
+    resolutionNote: row.resolution_note,
+  };
+}
+
+export function toAdminRefundDto(row: Tables<'refunds'>): AdminRefundDto {
+  return {
+    id: row.id,
+    orderId: row.order_id,
+    paymentId: row.payment_id,
+    amountPaise: row.amount_paise,
+    reason: row.reason,
+    state: row.state,
+    attempts: row.attempts,
+    lastError: row.last_error,
+    gatewayRefundId: row.gateway_refund_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    processedAt: row.processed_at,
+  };
 }
 
 export function toAuditEntryDto(entry: Tables<'audit_log'>): AuditEntryDto {

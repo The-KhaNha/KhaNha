@@ -26,6 +26,8 @@ interface AuthState {
    */
   token: string | null;
   login: (email: string, password: string) => Promise<User>;
+  /** Finishes a sign-in whose session supabase-js already holds (Google, P15 part 05), as login does after signIn. */
+  adoptSession: (accessToken: string) => Promise<User>;
   register: (input: RegisterInput) => Promise<User>;
   logout: () => void;
   /** Validates the stored Supabase session against GET /api/auth/me on app start. */
@@ -44,10 +46,11 @@ interface AuthState {
   /** Records the phone number the API just saved; `epoch` as in removeMembership. */
   setPhone: (phone: string | null, epoch: number) => void;
   /**
-   * Reads the profile afresh after a change the API made as a side effect (the order that saved a first phone), and
-   * stores what the server answers. Best effort: a failure changes nothing; `epoch` as in removeMembership.
+   * Reads the profile afresh after a change the API made (the order that saved a first phone, a proved or changed
+   * email), and stores what the server answers. Best effort: a failure changes nothing; `epoch` as in removeMembership.
+   * True only when a fresh profile was stored.
    */
-  refreshProfile: (epoch: number) => Promise<void>;
+  refreshProfile: (epoch: number) => Promise<boolean>;
 }
 
 let hydrating: Promise<void> | null = null;
@@ -111,6 +114,23 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
+      async adoptSession(accessToken) {
+        watchAuth().catch(() => undefined);
+        sessionEpoch += 1;
+        const epoch = sessionEpoch;
+        try {
+          const { user } = await fetchMe();
+          // The person signed in as someone else (or out) while this read was out: leave that session alone.
+          if (epoch !== sessionEpoch) return user;
+          set({ user, token: accessToken });
+          markActive();
+          return user;
+        } catch (err) {
+          if (epoch === sessionEpoch) get().clearSession();
+          throw err;
+        }
+      },
+
       async register(input) {
         await registerRequest(input);
         return get().login(input.email, input.password);
@@ -165,14 +185,17 @@ export const useAuthStore = create<AuthState>()(
 
       async refreshProfile(epoch) {
         // A change made under a session that has ended says nothing about this one: leave its own reads alone.
-        if (epoch !== sessionEpoch) return;
+        if (epoch !== sessionEpoch) return false;
         // Bumped first: a read already in flight began before the change, so it reads again instead of winning.
         grantsVersion += 1;
         try {
           const user = await readProfile();
-          if (user && get().user) set({ user });
+          if (!user || !get().user) return false;
+          set({ user });
+          return true;
         } catch {
           // Best effort: the persisted profile stays, and a 401 is handled in the API layer.
+          return false;
         }
       },
 

@@ -53,7 +53,19 @@ describe('POST /api/auth/register', () => {
       ownedBrands: [],
     });
     expect(Object.keys(res.body.user).sort()).toEqual(
-      ['id', 'name', 'email', 'phone', 'role', 'createdAt', 'memberships', 'ownedBrands'].sort(),
+      [
+        'id',
+        'name',
+        'email',
+        'emailVerified',
+        'phone',
+        'role',
+        'createdAt',
+        'memberships',
+        'ownedBrands',
+        'phoneVerified',
+        'whatsapp',
+      ].sort(),
     );
   });
 
@@ -93,7 +105,8 @@ describe('POST /api/auth/register', () => {
     it('normalises spaces before storing', async () => {
       const res = await register(payload({ phone: '98765 43210' }));
       expect(res.status).toBe(201);
-      expect(res.body.user.phone).toBe('9876543210');
+      // A bare 10-digit number is an Indian one: stored with +91 (P15).
+      expect(res.body.user.phone).toBe('+919876543210');
     });
   });
 
@@ -171,7 +184,19 @@ describe('GET /api/auth/me', () => {
       expect(res.status).toBe(200);
       expect(res.body.user.id).toBe(user.id);
       expect(Object.keys(res.body.user).sort()).toEqual(
-        ['id', 'name', 'email', 'phone', 'role', 'createdAt', 'memberships', 'ownedBrands'].sort(),
+        [
+          'id',
+          'name',
+          'email',
+          'emailVerified',
+          'phone',
+          'role',
+          'createdAt',
+          'memberships',
+          'ownedBrands',
+          'phoneVerified',
+          'whatsapp',
+        ].sort(),
       );
     } finally {
       await deleteTestUser(user);

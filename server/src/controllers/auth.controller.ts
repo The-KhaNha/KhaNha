@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express';
 import { currentUser, requestContext } from '../middleware/auth';
-import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
+import type { RegisterInput, UpdateMeInput, VerifyEmailInput } from '../schemas/auth.schema';
 import * as authService from '../services/auth.service';
 import type { BodyHandler } from '../types/http';
 import { toUserDto } from '../utils/serializers';
@@ -18,6 +18,16 @@ export const me: RequestHandler = async (req, res) => {
 export const updateMe: BodyHandler<UpdateMeInput> = async (req, res) => {
   const profile = await authService.updateMe(currentUser(req).id, req.body, requestContext(req));
   req.log.info({ userId: profile.id }, 'Phone number changed');
+  res.json({ user: toUserDto(profile) });
+};
+
+/** POST /api/me/email/verified: the emailed code, checked here with Supabase Auth, marks the email verified. */
+export const verifyEmail: BodyHandler<VerifyEmailInput> = async (req, res) => {
+  const profile = await authService.verifyEmail(
+    currentUser(req).id,
+    req.body.code,
+    requestContext(req),
+  );
   res.json({ user: toUserDto(profile) });
 };
 

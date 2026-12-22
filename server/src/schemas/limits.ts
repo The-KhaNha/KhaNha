@@ -46,7 +46,14 @@ export const LIMITS = {
   legal: { nameMax: 80, emailMax: 254, phoneMax: 30, sellerNameMax: 120, addressMax: 300 },
   // A complaint's text and the answer to it (P7-B.7), as the CHECK constraints on public.complaints.
   complaint: { bodyMax: 1000, noteMax: 500 },
+  // A banner's posted slide (P7-B.4), as the CHECK constraints on public.announcements.
+  announcement: { titleMax: 60, bodyMax: 200 },
+  // An admin's note resolving a reconciliation exception (P5.10), as recon_exceptions.resolution_note's CHECK.
+  recon: { noteMax: 500 },
 } as const;
+
+/** Most rows an admin reconciliation list returns (docs/CONFIGURATION.md, platform constant), newest first. */
+export const ADMIN_RECON_LIST_MAX = 100;
 
 /** Most unanswered complaints one customer may have with the grievance officer (docs/CONFIGURATION.md, platform constant). */
 export const OPEN_COMPLAINTS_MAX = 5;

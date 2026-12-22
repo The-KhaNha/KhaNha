@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { waNumber } from './whatsapp.schema';
 import { phoneField, typedText, visibleLength } from './common';
 import { LIMITS } from './limits';
 
@@ -67,6 +68,8 @@ export const updateStoreProfileSchema = z
       .nullable()
       .transform((value) => value ?? null)
       .optional(),
+    // The café's own WhatsApp number (P7-B.3b), digits with the country code; null clears it.
+    supportWhatsappNumber: waNumber.nullable().optional(),
     // A processed upload of this store (POST …/media/uploads); null removes the photo, absent keeps it.
     imageUploadId: z.uuid('imageUploadId must be an upload id.').nullable().optional(),
   })

@@ -6,8 +6,7 @@ only the fake provider exists. Every order is `POST /api/checkout` ([Checkout](#
 confirmed ([Confirming a payment](#confirming-a-payment)); `POST /api/orders` is gone. Production runs
 `PAYMENT_PROVIDER=none` and refuses a checkout (409 `PAYMENTS_NOT_ENABLED`) until go-live.
 
-**Known gap until the next PR.** Collecting a paid order posts no settlement, so `ledger_integrity()` flags such orders
-(`ORDER_FUNDS_MISMATCH`). Settlement and the SLA arrive in P5 PRs 15 to 21. Cancels already refund
+Collecting or expiring a paid order settles it ([Settlement](#settlement-and-the-pickup-window)); a cancel refunds
 ([Refunds](#refunds)).
 
 Code: `server/src/integrations/payments/` (`port.ts`, `fake.ts`, `index.ts`), `server/src/routes/fakeGateway.routes.ts`,
@@ -42,10 +41,10 @@ Rules for every adapter:
 | `paymentGateway()`     | a new checkout. Reads `PAYMENT_PROVIDER` on every call. With `none` it throws `paymentsNotEnabled()`, 409 `PAYMENTS_NOT_ENABLED` ([API.md](API.md#error-codes)) |
 | `gatewayFor(provider)` | a payment that already exists (status checks, refunds, reconciliation): its own provider, never the default. Each adapter is built once, as `mediaStore()` is   |
 
-`PAYMENT_PROVIDER` is `none` or `fake`; unset, it is `none` in production and `fake` elsewhere
+`PAYMENT_PROVIDER` is `none`, `fake`, `cashfree` or `razorpay`; unset, it is `none` in production and `fake` elsewhere
 ([CONFIGURATION.md](CONFIGURATION.md#deployment-settings), [DEPLOYMENT.md](DEPLOYMENT.md#server-environment-variables)).
-`productionProblems` in `utils/env.ts` refuses `fake` when `APP_ENV=production`: the API and worker exit. Nothing else
-in the API needs a provider, so production starts and serves menus with `none`.
+`productionProblems` in `utils/env.ts` refuses `fake`, `cashfree` and `razorpay` when `APP_ENV=production`: the API and worker
+exit. Nothing else in the API needs a provider, so production starts and serves menus with `none`.
 
 ## The fake provider
 
@@ -77,24 +76,136 @@ To pay locally: with `PAYMENT_PROVIDER` unset (so `fake`) and the API running, o
 (`http://localhost:8000/api/fake-gateway/<gatewayOrderId>`) and press Pay. `POST /api/checkout` returns that session
 (`payment.session.url`); tests and scripts may also create the order through `fakeGateway().createOrder(...)`.
 
+## Cashfree (the sandbox spike)
+
+P4 step 5's first provider ([P4_PAYMENT_SELECTION.md](../plans/P4_PAYMENT_SELECTION.md#step-5--the-sandbox-spike)):
+`integrations/payments/cashfree.ts`, merged dark. It runs with Cashfree's **test** keys on staging and a developer's
+machine, and nowhere money is real: `productionProblems` refuses `PAYMENT_PROVIDER=cashfree`, and `CASHFREE_ENV`
+stays `sandbox` until ADR-003 names the provider (G1). Facts are from cashfree.com/docs, API version `2026-01-01`.
+
+- **Keys.** `CASHFREE_APP_ID` and `CASHFREE_SECRET_KEY`, the test environment's App ID and Secret Key (merchant
+  dashboard, Test mode, Developers → API Keys; Cashfree generates test keys before the account is activated). The env
+  schema refuses `PAYMENT_PROVIDER=cashfree` without both. Sent as `x-client-id` and `x-client-secret` with
+  `x-api-version`; never logged.
+- **Units and ids.** Cashfree takes decimal rupees (`order_amount: 123.45`): `paiseToDecimalRupees` and
+  `decimalRupeesToPaise` in `utils/money.ts` convert, exactly. Our order id is Cashfree's `order_id`, so it is the
+  `gatewayOrderId`; our refund id loses its dashes for Cashfree's `refund_id` (at most 40 characters) and is
+  regrouped on the way back.
+- **Session.** Cashfree has no plain checkout URL. `createOrder` returns
+  `{ mode: 'sdk', provider: 'cashfree', sessionId, environment }`: the checkout page loads Cashfree's JS SDK only then
+  and calls `checkout({ paymentSessionId, redirectTarget: '_self' })`; Cashfree returns the browser to our
+  `returnUrl`. The web image's CSP allows the SDK's hosts only when `PAYMENT_SDK_ORIGINS` is set
+  ([DEPLOYMENT.md](DEPLOYMENT.md)).
+- **Idempotency.** A retried create is Cashfree's 409 `order_already_exists`; the adapter reads the first order back
+  and refuses it if the amount differs. A retried refund under the same id is read back the same way.
+- **Customer.** Cashfree requires `customer_phone` (ten digits; the adapter keeps the last ten) and an alphanumeric
+  `customer_id` (our user id without dashes). Checkout always has the phone.
+- **Calls.** `fetch` with a 10 s deadline. Reads are retried up to three times on a transport failure, a 429 or a 5xx;
+  writes never. Every failure is an `IntegrationError` (`provider: 'cashfree'`): retryable when Cashfree could not be
+  reached or answered 429/5xx, not otherwise. One `debug` line per call: operation, status, duration.
+- **Status.** `ACTIVE` is `PENDING`, `PAID` is `PAID`, `EXPIRED` and `TERMINATED` are `FAILED`. A paid order's method
+  is the `payment_group` of its `SUCCESS` payment (`GET /orders/{id}/payments`).
+- **Webhooks.** `POST /api/webhooks/cashfree`. The signature is Base64 of HMAC-SHA256 over `x-webhook-timestamp`
+  followed by the raw body, keyed by the Secret Key, compared in constant time. Cashfree sends no delivery id, so the
+  inbox key is the attempt with its state: `payment:<cf_payment_id>:<payment_status>` or
+  `refund:<cf_refund_id>:<refund_status>`. The event is read from the payload's `data.payment` or `data.refund`, not
+  from its `type`. `SUCCESS` is `PAID`; `FAILED`, `USER_DROPPED`, `CANCELLED` and `VOID` are `FAILED`. A refund's
+  `SUCCESS` is `PROCESSED`, `CANCELLED` and `REJECTED` are `FAILED`, the rest `PENDING`.
+- **Switching it on.** A client built before the `sdk` session mode only follows `session.url`, so an open tab of it
+  could hold a checkout it cannot pay. Before `PAYMENT_PROVIDER` names an SDK provider on an environment, raise
+  `min_client_version` to the first release with this adapter ([API.md](API.md#client-version-gate)): a user step, as
+  in [DEPLOYMENT.md](DEPLOYMENT.md). A checkout made under the previous provider keeps it, replay included.
+- **Test on staging, live in production** (the user, 22 December 2026). With `PAYMENT_PROVIDER=cashfree` the env schema
+  requires `CASHFREE_ENV=sandbox` wherever `APP_ENV` is local or staging, and `production` only in production, so
+  staging's keys can never reach Cashfree's live API; production still refuses the provider until G1.
+- **Not yet known.** Whether Cashfree accepts a hold-length `order_expiry_time`, and how the sandbox sets a refund's
+  outcome from `refund_note` (its docs say `SUCCESS`, `FAILED`, `PENDING`): the live run on staging records both.
+  Create Refund needs the caller's IP whitelisted (403 `ip_not_whitelisted`): staging's egress address goes on
+  Cashfree's list before refunds are tried.
+
+Tests: `server/test/unit/payments-cashfree.safe.test.ts` runs the contract suite against an emulator of Cashfree's
+documented API, then its unit conversion, headers, retries and webhook mapping; with test keys in `server/.env` it also
+runs the parts a test can drive against the real sandbox (creating, reading, refusing a changed amount).
+
+## Razorpay (the test-mode spike)
+
+P4 step 5's Razorpay adapter ([P4_PAYMENT_SELECTION.md](../plans/P4_PAYMENT_SELECTION.md#step-5--the-sandbox-spike),
+PR 04): `integrations/payments/razorpay.ts`, merged dark beside Cashfree's, which stays for a later switch back. It
+runs with Razorpay's **test** keys on staging and a developer's machine: `productionProblems` refuses
+`PAYMENT_PROVIDER=razorpay` until the adapter is completed for live keys (G3). Facts are from razorpay.com/docs/api
+(orders, refunds, webhooks), read 21 December 2026.
+
+- **Keys.** `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (dashboard, Test Mode, Account & Settings → API Keys), sent as
+  Basic auth, and `RAZORPAY_WEBHOOK_SECRET`, the secret typed beside the webhook URL in the dashboard. The env schema
+  refuses `PAYMENT_PROVIDER=razorpay` without all three. **Staging is always test mode, production always live** (the
+  user, 22 December 2026): the key id must be `rzp_test_…` wherever `APP_ENV` is local or staging and `rzp_live_…` in
+  production, which still refuses the provider until G3. Test or live is the key itself: one base URL,
+  `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
+- **Switching away, or rolling back.** The nightly job carries only the day; the worker reads the provider when it
+  runs. Before `PAYMENT_PROVIDER` leaves `razorpay` on staging, or a release without this adapter is put back: (1) let
+  Razorpay's work finish: no `payments` row of provider `razorpay` in `CREATED` or `PENDING` and no refund of one short
+  of `PROCESSED` (the sweep and the webhooks finish them; a stuck one goes through the runbook below); (2) let the
+  night after the last Razorpay payment run, or run each missed day by hand with Razorpay still selected
+  (`select public.emit_recon_settlement('<day + 1>T12:00:00+05:30')` emits `recon.settlement` for that day) and check
+  that `recon_runs` holds a `razorpay` row for it. Only then switch. Switching back later does not catch a day up by
+  itself: emit it again as in (2).
+- **Units and ids.** Razorpay takes paise: nothing is converted. Razorpay names the order (`order_…`, the
+  `gatewayOrderId`); ours is its `receipt` (at most 40 characters). Razorpay does **not** keep receipts unique: a
+  repeated one makes another order (seen in test mode, 22 December 2026), and `GET /orders?receipt=` lags by seconds.
+- **Session.** `createOrder` returns `{ mode: 'sdk', provider: 'razorpay', keyId, orderId, returnUrl, prefill }` (`prefill`: the
+  checkout's name and phone, digits and a leading `+`, filled into the popup so it skips its contact step; never sent
+  to Razorpay's API): the checkout
+  page loads `https://checkout.razorpay.com/v1/checkout.js` only then and opens the order in Razorpay's popup. Paid
+  (`handler`) or closed (`modal.ondismiss`), the customer goes to `returnUrl`, the order's page, which confirms with our
+  API; the popup's signed response is not used, because the status read below is the truth.
+- **Idempotency.** Orders take no idempotency key and the receipt is not one, so a retry is never sent as a create:
+  the checkout passes the provider order it has attached (`gatewayOrderId` on `createOrder`), which the adapter reads
+  back by id (consistent) and refuses if the amount differs. Only a checkout with nothing attached creates an order;
+  two such requests at once each make one, and the one whose `attach_payment` loses answers with the winner's order
+  (`checkout.service`), so the order nothing records is never offered. A refund carries our
+  refund id as `X-Refund-Idempotency` and as its `receipt` (unique per payment), and the order id in its `notes`; a
+  refused repeat is read back from the payment's refunds by receipt.
+- **Status.** An order is `created`, `attempted` or `paid`; only `paid` is `PAID`. A Razorpay order never fails: an
+  attempt fails, the customer may try again in the popup, and our hold ends the order. A paid order's method is the
+  `method` of its captured payment (`GET /orders/{id}/payments`), which refunds are made against.
+- **Calls.** As Cashfree's: `fetch` with a 10 s deadline, reads retried up to three times on a transport failure, a 429
+  or a 5xx, writes never; `IntegrationError` with `provider: 'razorpay'`; one `debug` line per call.
+- **Webhooks.** `POST /api/webhooks/razorpay`, the URL set once in the dashboard (Razorpay ignores a per-order notify
+  URL). The signature is hex HMAC-SHA256 of the raw body keyed by the webhook secret, compared in constant time; the
+  inbox key is `x-razorpay-event-id`. Subscribe to `payment.captured`, `payment.failed`, `order.paid`,
+  `refund.processed` and `refund.failed`. A refund event is read back to our id by its `receipt` and to the order by
+  its `notes.order_id` (or the payment it carries).
+- **Not yet known.** Automatic capture must be on in the dashboard (Account & Settings → Payment capture), or a payment
+  stays `authorized` and the order never turns `paid`; the live run confirms it. Checkout's CSP origins:
+  `PAYMENT_SDK_ORIGINS=https://checkout.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com` is the
+  starting value, and staging's CSP violations name any more. Settlements (`GET /settlements`,
+  `/settlements/recon/combined`) wait for P5 PR 20's reconciler port.
+
+Tests: `server/test/unit/payments-razorpay.safe.test.ts` runs the contract suite against an emulator of Razorpay's
+documented API, then its receipts, idempotency header, retries and webhook mapping; with `rzp_test_` keys in
+`server/.env` it also runs creating, reading and refusing a changed amount against Razorpay's test mode.
+
 ## The contract suite
 
 `server/test/unit/payments-port.contract.ts` exports `gatewayContract(make, driver)`, the suite every adapter must
 pass. It is not a `.test.ts` file: each adapter's test calls it with a factory and a `GatewayDriver` (`pay` does what a
-person would at the provider's page; `signedWebhook` signs a body as the provider would). The fake runs it in
-`server/test/api/payments-fake.test.ts`; a real adapter's PR runs it against the provider's sandbox. It checks that:
+person would at the provider's page; `signedWebhook` writes and signs the provider's own body for a payment outcome).
+The fake runs it in `server/test/api/payments-fake.test.ts`, Cashfree in `server/test/unit/payments-cashfree.safe.test.ts`,
+Razorpay in `server/test/unit/payments-razorpay.safe.test.ts`.
+It checks that:
 
-- creating an order twice with one `orderId` returns one gateway order, a `redirect` session and `PENDING`;
+- a create retried with the `gatewayOrderId` it returned answers that gateway order again, with a `redirect` or `sdk`
+  session and `PENDING` (a provider idempotent on our `orderId` may ignore it; Razorpay is not);
 - a status read of an unknown id fails as an `IntegrationError`;
 - a refund is idempotent on our refund id, never exceeds what was paid, and an unpaid order refuses one;
-- a signed webhook verifies to its event and a tampered body, or one with no signature, verifies to `null`.
+- a signed webhook verifies to its event, the same event (and id) on a redelivery, and a body one byte longer, or one
+  with no signature, verifies to `null`.
 
 Tests: [TESTING.md](TESTING.md).
 
 ## The ledger
 
-A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Posting so far: `confirm_payment`, `request_refund` and `mark_refund_processed`; settling an order arrives with P5 PR 14 and on, and
-no route reads it. Tables, columns and grants: [SCHEMA.md](SCHEMA.md#ledger_accounts).
+A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Posting so far: `confirm_payment`, `request_refund`, `mark_refund_processed`, `cancel_order` (the fee), `post_order_settled` and `record_settlement` (the gateway's fees); no route reads it. Tables, columns and grants: [SCHEMA.md](SCHEMA.md#ledger_accounts).
 
 **Rules.**
 
@@ -135,11 +246,12 @@ its transition):
 | full refund requested (before settling) | `CUSTOMER_FUNDS` 20000        | `REFUNDS_PAYABLE` 20000                                                 |
 | refund processed                        | `REFUNDS_PAYABLE` 20000       | `GATEWAY_CLEARING` 20000                                                |
 | vendor paid                             | `VENDOR_PAYABLE(store)` 18000 | `GATEWAY_CLEARING` 18000                                                |
-| gateway fee                             | `GATEWAY_FEES` n              | `GATEWAY_CLEARING` n                                                    |
+| gateway fee (nightly match), GST g      | `GATEWAY_FEES` n, g           | `GATEWAY_CLEARING` n + g                                                |
 | cancellation with a 50% fee kept        | `CUSTOMER_FUNDS` 20000        | `REFUNDS_PAYABLE` 10000, `VENDOR_PAYABLE` 9000, `PLATFORM_REVENUE` 1000 |
 
 **Integrity.** `ledger_integrity()` returns one row per violation; none is healthy. Every money function's test file
-asserts it is empty at its end, and the reconciler runs it nightly (P5 PR 21).
+asserts it is empty at its end, and the reconciler runs it nightly and records each violation as an exception
+([Reconciliation](#reconciliation)).
 
 | Violation                | Means                                                                                                                                                                        |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -220,12 +332,12 @@ the stock back, refunds and posts any fee, in one transaction. The customer call
 - **Who, from where.** The customer from `AWAITING_ACCEPTANCE`, `PLACED` or `PREPARING`, as their
   [terms](#cancellation-policies) allow; the store from `PLACED` or `PREPARING`. The customer's call names the status they
   saw: if the café moved the order since, it is refused (409 `NOT_CANCELLABLE`) rather than refunded by the wrong stage's terms.
-- **Forced 100%.** A store's cancel, and any cancel before acceptance, refund the whole payment whatever the percentage
-  asked for says.
+- **Forced 100%.** A store's cancel, any cancel before acceptance, and any cancel after the café broke its promise
+  ([the breach](#the-promise-and-its-breach)) refund the whole payment whatever the percentage asked for says.
 - **Stock.** With the 8-argument `cancel_order`, it goes back only before `PREPARING` (`return_order_stock`, which also
   zeroes `reserved_quantity`). A cancelled `PREPARING` order keeps its reservation: the food was used. The retained
   5-argument overload (through `update_order_status`) restores stock even from `PREPARING` and leaves `reserved_quantity`.
-- **Refund.** `least(left of the payment, round(total × percent / 100))`, reason `STORE_CANCELLED` or `CUSTOMER_CANCELLED`
+- **Refund.** `least(left of the payment, round(total × percent / 100))`, reason `STORE_CANCELLED`, `CUSTOMER_CANCELLED` or, after a breach, `SLA_BREACH`
   ([Refunds](#refunds)). `refundPercent` and `refundPaise` of the order's `cancel` field tell the customer the amount
   before they cancel (`percentOfPaise`, the same rounding).
 - **Fee.** What is left of the payment after the refund is kept. It is posted as `CANCELLATION_FEE` (key
@@ -307,9 +419,11 @@ session. Code: `server/src/services/checkout.service.ts`; the table and the SQL 
 3. **`create_checkout`.** Holds the stock and writes the order `PENDING_PAYMENT` ([Holds](#holds)).
 4. **`gateway.createOrder`**, outside any transaction (a slow provider must not hold row locks). `returnUrl` is the
    first `CLIENT_ORIGIN` + `/orders/<id>`; `notifyUrl` is the first `CLIENT_ORIGIN` + `/api/webhooks/<provider>` (the app
-   and the API share one origin, `/api` is proxied). The provider's create is idempotent on our order id.
+   and the API share one origin, `/api` is proxied). A replay passes the provider order already attached
+   (`gatewayOrderId`); the fake's and Cashfree's creates are idempotent on our order id, Razorpay's is not.
 5. **`attach_payment`.** Records the provider's order under the order's lock. If the hold ended meanwhile: 409
-   `CHECKOUT_EXPIRED`.
+   `CHECKOUT_EXPIRED`. If another request with the key attached a different provider order first, this one answers
+   with that order's session (asked of the provider by its id), never its own.
 
 **The promised time.** The wait `domain/eta.ts` computes for this cart and the queue (`eta.service.estimateFor`, through
 `order.service.cartEta`) is counted again when the payment lands, not at checkout: `paidOrderEtaMinutes` passes that
@@ -339,7 +453,7 @@ checkout; it keeps the key.
 `confirm_payment` ([SCHEMA.md](SCHEMA.md#confirm_payment), P5.3, P5 PR 08) is the one function that turns a paid checkout
 into an order the kitchen sees. Three signals reach it, all through `confirmPaidOrder` in
 `server/src/services/payment.service.ts`: the customer's return (`POST /orders/:id/payment/confirm`), the provider's
-webhook (the worker, [Webhooks](#webhooks)) and, in P5 PR 20, the reconciler. `confirmPaidOrder` never believes the
+webhook (the worker, [Webhooks](#webhooks)) and the reconciler ([Reconciliation](#reconciliation)). `confirmPaidOrder` never believes the
 signal: it asks the payment's own provider for the order's status (`gatewayOf(payment.provider)`, never the current
 default), then:
 
@@ -390,6 +504,47 @@ Acceptance (P5.5, P5 PR 14) lets a store look at a paid order before it commits 
 Consequence: see [SCHEMA.md](SCHEMA.md#accept_order-reject_order-and-expire_acceptance); the sweep and the holds fail
 and lock independently.
 
+## The promise and its breach
+
+P5 PR 18 (P5.9). `confirm_payment` makes the promise: `promised_ready_at` (the cart's ETA) and `sla_deadline` (the
+promise plus the store's `sla_buffer_minutes`). The pg_cron job `sla-breaches` runs `detect_sla_breaches` every minute:
+an order still `PLACED` or `PREPARING` past its `sla_deadline` gets `sla_breached_at` (once) and `order.sla_breached` is
+emitted ([JOBS.md](JOBS.md#order-deadlines)). The customer is told ("running late").
+
+From then on the café is at fault: the customer may cancel for a full refund (`refundPercent` 100) whatever the store's
+policy and its cancel window say, and `cancel_order` forces 100% in SQL as an `SLA_BREACH` refund
+([Cancelling](#cancelling)). An order cancelled before a breach, or one that was never late, follows its policy.
+
+## Settlement and the pickup window
+
+P5 PR 18 (P5.6, P5.9). Code: SQL ([SCHEMA.md](SCHEMA.md#order-deadlines)), `server/src/services/order.service.ts` (the
+staff status route), `server/src/services/pickup.service.ts`.
+
+- **The window.** When an order becomes `READY`, `update_order_status` records `ready_at` and `pickup_deadline` = now
+  plus the store's `pickup_window_minutes` (10 to 240, default 30, a [store setting](CONFIGURATION.md#store-settings)).
+  Every path to `READY` does, so there is no separate function. A reminder is queued for ten minutes before the
+  deadline ([JOBS.md](JOBS.md#order-deadlines)).
+- **Expiry.** The pg_cron job `pickup-windows` runs `expire_pickup_windows` every minute: a `READY` order past its
+  `pickup_deadline` goes through `expire_order` to `EXPIRED` (`order.expired`) and is settled as if collected, because
+  the food was made. Release can take a minute past the deadline.
+- **Settlement.** `collect_order` (to `COLLECTED`) and `expire_order` call `post_order_settled` in the same transaction.
+  It locks the order and posts `ORDER_SETTLED` (key `ORDER_SETTLED:<order>`): it debits `CUSTOMER_FUNDS` for what the
+  order still holds there (its payment less every refund and fee already taken out, the ledger's own balance), credits
+  the store's `VENDOR_PAYABLE` for that less the commission, and `PLATFORM_REVENUE` for
+  `round(held × commission_bps / 10000)` (the order's snapshotted `commission_bps`), the second row of the
+  [postings](#the-ledger). A zero line is left out.
+- **Once.** `settled_at` is set under the order's lock, so a second call returns false and posts nothing. An order with
+  no payment in `PAID` or `PARTIALLY_REFUNDED` moves no money but is stamped all the same, so the reconciler never
+  revisits it. A status other than `COLLECTED` or `EXPIRED` is refused (`INVALID_STATUS_TRANSITION`).
+- **Late collection.** Staff may collect an `EXPIRED` order (`EXPIRED` → `COLLECTED`, [API.md](API.md#post-storesstoreidordersorderidstart-ready-cancel)).
+  It was settled when it expired, so no money moves again. [`verifyPickup`](API.md#post-storesstoreidpickupverify) finds an expired order for 24 hours
+  counted from its `pickup_deadline` (from `updated_at` for one that expired before deadlines were recorded).
+
+**Decision.** Context: the plan put the two sweeps inside `run_order_deadlines()` and added a `ready_order` function.
+Decision: each sweep is a pg_cron job of its own (`sla-breaches`, `pickup-windows`), and `update_order_status` itself
+records the window on `READY`. Consequence: one failing sweep never undoes another's minute, and an API deployed before
+this change still starts the counter's clock.
+
 ## Refunds
 
 A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only for a payment that is `PAID` or
@@ -407,10 +562,72 @@ A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only 
    for the provider's webhook; a failure is retried with backoff.
 3. **Given up.** After `REFUND_MAX_ATTEMPTS` (8, about a day) the refund is `MANUAL_REVIEW`, a `refund.manual_review`
    event is emitted and the worker logs an `error` line. The money stays owed in `REFUNDS_PAYABLE`; a person refunds it
-   by hand.
+   by hand. The same happens at once when a refund the provider accepted as `PENDING` later fails (its webhook, outcome
+   `REFUND_FAILED`): the provider keeps our id as failed, so a retry under it would only read the failure back.
 
 When a refund is `PROCESSED` the customer gets a push "₹X refunded" (`refund.processed`, [JOBS.md](JOBS.md#order-events))
 and the order's `refunds` list shows it ([API.md](API.md#response-dtos)). The copy never promises a time: banks differ.
+
+## Reconciliation
+
+The reconciler (P5.10, P5 PRs 20 and 21) is the third process ([JOBS.md](JOBS.md#the-reconciler)). It finds money that
+a lost signal left behind and heals it, but only through the functions a webhook or a job would have used, and every
+change it makes carries `actor.type = 'RECONCILER'`. Nothing it does is new money logic.
+
+**Every ten minutes (`recon.sweep`).** Thresholds are platform constants in `server/src/jobs/reconcile.ts`
+([CONFIGURATION.md](CONFIGURATION.md)).
+
+| Finds                                                                                                                           | Does                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a payment not `PAID` (`CREATED`, `PENDING`, `EXPIRED`, `FAILED`) whose hold ended in the last 24 hours                          | `confirmPaidOrder`: `PAID` confirms it (a missed webhook; a late one is refunded by `confirm_payment`), `FAILED` marks it, `PENDING` leaves it abandoned; a `FAILED` one is asked again, as the customer may have retried and paid |
+| a refund `PROCESSING` for over an hour                                                                                          | looks it up (`getRefund`): `PROCESSED` → `mark_refund_processed`; otherwise queued again                                                                                                                                           |
+| a refund `REQUESTED` for over 15 minutes with no `refund.requested` waiting in `q_payments` (its job was dead-lettered or lost) | `requeue_refund`: emits `refund.requested` again                                                                                                                                                                                   |
+| a `REJECTED` or `CANCELLED` order whose payment is still wholly `PAID`, with no refund and no cancellation fee                  | a `PAID_ORDER_NOT_REFUNDED` exception and an `error` line. It is a bug, so nothing heals it                                                                                                                                        |
+| a `COLLECTED` or `EXPIRED` order unsettled 15 minutes after its move                                                            | `post_order_settled` (`settle_unsettled_orders`)                                                                                                                                                                                   |
+
+**Nightly (`recon.settlement`, 03:37 IST, for yesterday in India).** The provider's settlement report
+(`listSettlements({ from, to })` on the port; the fake builds it from `fake_gateway_orders`: a paid order on its
+`paid_at`, a refund on its `processedAt`, a fee from `fee_paise`; Razorpay's is its payments and refunds of the window
+(`GET /v1/payments`, `GET /v1/refunds`, 100 a page): each captured payment with its fee less the GST in it, which the
+ledger adds back, and each processed refund whose receipt is ours, its order read through its payment, the refunds listed from
+`RAZORPAY_REFUND_LOOKBACK_DAYS` (14) before the window because Razorpay stamps a refund with its creation and processes
+it days later; Cashfree's is not built while Razorpay is the
+provider, so its `listSettlements` refuses and the night's run fails loudly) is matched item by item against `payments` and
+`refunds` by `record_settlement`, in one transaction:
+
+- a report line belongs to the day we confirmed it (the payment's `paid_at`, the refund's `processed_at`), the
+  provider's time only while ours has none: Razorpay's times are creations, so a refund processed days after it was
+  made, or a payment captured after midnight, is matched on the day we recorded it, its fee posted then;
+- each report line of the day is `MATCHED`, `MISSING_OURS` (we have no such payment or refund), `AMOUNT_MISMATCH` or
+  `STATE_MISMATCH` (ours is not paid, or the refund not processed); each payment we confirmed that day (`paid_at`) and
+  each refund we processed (`processed_at`) that the report does not hold is `MISSING_THEIRS`. The report is read 6 hours
+  either side of the day, so a payment confirmed just across midnight is not missing;
+- a matched payment's fee posts `GATEWAY_FEE` (key `GATEWAY_FEE:<order>`): `GATEWAY_FEES` debited the fee and the GST
+  on it (`GATEWAY_FEE_GST_BPS`, 18%), `GATEWAY_CLEARING` credited both;
+- `ledger_integrity()` runs, and each violation is an exception too;
+- every mismatch and violation is a `recon_exceptions` row and an `error` line "Reconciliation exception" (P8.7 alarms
+  on it). The run is unique per provider and day (`recon_runs`), so a repeated night changes nothing. An exception still
+  open is not recorded twice.
+
+**Runbook.** Admins list open exceptions with `GET /api/admin/recon/exceptions` and close one with a note
+(`POST /api/admin/recon/exceptions/:id/resolve`, audited) once it is dealt with ([API.md](API.md#reconciliation)).
+
+| Kind                                                                 | Means                                                                                 | Do                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MISSING_OURS`                                                       | the provider settled money we have no payment or refund for                           | find it in the provider's dashboard by `gatewayOrderId`; a payment for an order we never made is refunded there by hand; then resolve with what was done                                                                                                                                                                                                                                                                             |
+| `MISSING_THEIRS`                                                     | we recorded a payment or refund the provider's report does not hold                   | check the provider's dashboard: if it appears on the next day's report it was late (resolve); if the provider has no such money, the order was never paid: raise it with the provider                                                                                                                                                                                                                                                |
+| `AMOUNT_MISMATCH`                                                    | both sides have it, for different amounts                                             | compare `theirAmountPaise` and `ourAmountPaise`; the order's total is ours to trust; raise the difference with the provider                                                                                                                                                                                                                                                                                                          |
+| `STATE_MISMATCH`                                                     | the provider settled it, ours is not paid (or the refund not processed)               | usually a lost signal the sweep heals within ten minutes: check the payment or refund again; if it is still not paid, confirm it from the provider's status. A payment with a fee: the fee posts by itself once the sweep confirms it (`post_late_gateway_fees`), which closes the exception. A refund, or a payment with no fee: once ours agrees, resolve it with a note (`POST /api/admin/recon/exceptions/:exceptionId/resolve`) |
+| `PAID_ORDER_NOT_REFUNDED`                                            | an order was rejected or cancelled and its money kept with no refund asked for: a bug | refund the customer by hand at the provider, record the bug, then resolve                                                                                                                                                                                                                                                                                                                                                            |
+| `UNBALANCED_TRANSACTION`, `NEGATIVE_BALANCE`, `ORDER_FUNDS_MISMATCH` | a `ledger_integrity()` violation ([The ledger](#the-ledger))                          | find the transaction or order (`refId`); an unsettled `COLLECTED` order is settled by the next sweep; anything else is corrected by a reversing posting, never an edit                                                                                                                                                                                                                                                               |
+
+A refund given up as `MANUAL_REVIEW` is listed by `GET /api/admin/refunds?state=MANUAL_REVIEW`; once the cause is fixed,
+`POST /api/admin/refunds/:id/retry` sends it back to `REQUESTED` (audited) and the worker tries it again.
+
+**Decision.** Context: the reconciler runs every ten minutes in its own process and may run twice at once. Decision:
+each sweep calls the same SQL a webhook or job would, under row locks with `skip locked`, and records exceptions by an
+open-problem key. Consequence: a duplicate sweep or a repeated night changes nothing, and the reconciler cannot move
+money in a way the rest of the app does not.
 
 ## Webhooks
 
@@ -424,8 +641,9 @@ a payment or a refund when the customer is not on the page.
 3. `record_payment_event` keeps it once in `payment_events` (the provider's `eventId` is the key, so a redelivery is
    ignored) and emits `payment.webhook_received`; the route answers 200 at once.
 4. The worker's `handlePaymentEvent` acts on it: a payment event runs `confirmPaidOrder`, which asks the provider again;
-   a refund event re-reads the refund and marks it processed. It records an `outcome` (`CONFIRMED`, `FAILED`,
-   `PENDING`, `REFUND_PROCESSED`, `UNKNOWN_ORDER`, `IGNORED`). An event for a payment we do not know is
+   a refund event re-reads the refund and marks it processed, or gives it up to `MANUAL_REVIEW` when the provider failed
+   it. It records an `outcome` (`CONFIRMED`, `FAILED`, `PENDING`, `REFUND_PROCESSED`, `REFUND_FAILED`, `UNKNOWN_ORDER`,
+   `IGNORED`). An event for a payment we do not know is
    `UNKNOWN_ORDER` and dropped.
 
 **Decision.** Context: the signature is over the exact bytes, the provider retries a delivery we refuse, and the work

@@ -112,6 +112,24 @@ vi.mock('../features/orders/useOrders', () => ({
 vi.mock('../features/stock/StockList', () => ({
   StockList: ({ store }: { store: { id: string } }) => <p>Stock list of {store.id}</p>,
 }));
+const chatsRead = vi.hoisted(() => ({
+  data: null as null | { inbox: boolean; chats: unknown[] },
+  enabled: [] as boolean[],
+  error: null as null | { message: string; isUnreachable: boolean },
+  reload: vi.fn(),
+}));
+vi.mock('../features/whatsapp/useChats', () => ({
+  useChats: (_storeId: string, enabled: boolean) => {
+    chatsRead.enabled.push(enabled);
+    return {
+      data: chatsRead.data,
+      isLoading: false,
+      error: chatsRead.error,
+      reload: chatsRead.reload,
+    };
+  },
+}));
+vi.mock('../features/whatsapp/WhatsAppInbox', () => ({ default: () => <p>The inbox</p> }));
 vi.mock('../features/stores/useStores', () => ({
   useStores: () => ({
     stores: null,
@@ -159,6 +177,7 @@ function signInAt(...slugs: string[]) {
       id: 'u',
       name: 'U',
       email: 'u@example.test',
+      emailVerified: true,
       phone: null,
       role: 'CUSTOMER',
       createdAt: '2026-11-01T00:00:00Z',
@@ -606,5 +625,72 @@ describe('starting an order from a batch (P7-B.8)', () => {
     await start(null);
     act(() => vi.advanceTimersByTime(300));
     expect(board.retry).not.toHaveBeenCalled();
+  });
+});
+
+describe('the WhatsApp tab', () => {
+  const features = settingsRead.current.features;
+  afterEach(() => {
+    settingsRead.current.features = features;
+    chatsRead.data = null;
+    chatsRead.enabled = [];
+    chatsRead.error = null;
+  });
+  const renderBoard = () => {
+    signInAt('cafe');
+    const tree = () => (
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree());
+    return () => rerender(tree());
+  };
+
+  it('asks for the chats only while the store has whatsapp_chat on', () => {
+    renderBoard();
+    expect(chatsRead.enabled).not.toContain(true);
+    settingsRead.current.features = { ...features, whatsapp_chat: true };
+    renderBoard();
+    expect(chatsRead.enabled).toContain(true);
+  });
+
+  it('is absent while the inbox is off', () => {
+    settingsRead.current.features = { ...features, whatsapp_chat: true };
+    chatsRead.data = { inbox: false, chats: [] };
+    renderBoard();
+    expect(screen.queryByRole('button', { name: /WhatsApp/ })).not.toBeInTheDocument();
+  });
+
+  it('counts the chats waiting and swaps the board for the inbox', async () => {
+    settingsRead.current.features = { ...features, whatsapp_chat: true };
+    chatsRead.data = { inbox: true, chats: [{}, {}] };
+    renderBoard();
+    act(() => screen.getByRole('button', { name: 'WhatsApp (2)' }).click());
+    expect(await screen.findByText('The inbox')).toBeInTheDocument();
+    act(() => screen.getByRole('button', { name: 'Orders' }).click());
+    expect(screen.queryByText('The inbox')).not.toBeInTheDocument();
+  });
+
+  it('shows the chats load error with a retry before any answer', () => {
+    settingsRead.current.features = { ...features, whatsapp_chat: true };
+    chatsRead.error = { message: 'down', isUnreachable: false };
+    renderBoard();
+    expect(screen.getByText("Can't load the WhatsApp chats")).toBeInTheDocument();
+    act(() => screen.getByRole('button', { name: /Retry/ }).click());
+    expect(chatsRead.reload).toHaveBeenCalled();
+  });
+
+  it('keeps an open inbox mounted when a poll reports the inbox off', async () => {
+    settingsRead.current.features = { ...features, whatsapp_chat: true };
+    chatsRead.data = { inbox: true, chats: [] };
+    const poll = renderBoard();
+    act(() => screen.getByRole('button', { name: 'WhatsApp' }).click());
+    expect(await screen.findByText('The inbox')).toBeInTheDocument();
+    chatsRead.data = { inbox: false, chats: [] };
+    poll();
+    expect(screen.getByText('The inbox')).toBeInTheDocument();
   });
 });

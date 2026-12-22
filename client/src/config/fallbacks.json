@@ -5,8 +5,12 @@
     "cancellation_by_customer": false,
     "modifiers": false,
     "notifications_push": false,
+    "notifications_whatsapp": true,
     "order_windows": false,
-    "pickup_qr": false
+    "google_sign_in": false,
+    "pickup_qr": false,
+    "whatsapp_chat": true,
+    "whatsapp_ordering": false
   },
   "payment": null,
   "limits": {
@@ -89,6 +93,16 @@
       "sellerNameMax": 120,
       "addressMax": 300
     },
-    "complaint": { "bodyMax": 1000, "noteMax": 500 }
+    "complaint": {
+      "bodyMax": 1000,
+      "noteMax": 500
+    },
+    "announcement": {
+      "titleMax": 60,
+      "bodyMax": 200
+    },
+    "recon": {
+      "noteMax": 500
+    }
   }
 }

@@ -66,7 +66,12 @@ flowchart LR
   end
 
   subgraph Worker["Worker :8001 health (server/src/worker.ts)"]
-    Runner["runQueue per handler<br/>(notifyHandler)"]
+    Runner["runQueue per handler<br/>(notify, media, payments)"]
+  end
+
+  subgraph Reconciler["Reconciler :8002 health (server/src/reconciler.ts)"]
+    ReconRunner["runQueue over q_reconciliation<br/>(sweeps, nightly settlement match)"]
+    Gateway["payment provider<br/>(gatewayFor)"]
   end
 
   subgraph Supabase["Supabase project (local / staging / production)"]
@@ -93,12 +98,14 @@ flowchart LR
   PostgREST --> PG
   GoTrue -->|"auth.users + trigger"| PG
   Runner -->|"queue_read / delete / retry (pgmq)"| PostgREST
+  ReconRunner -->|"queue_read, confirm / settle / record (rpc)"| PostgREST
+  ReconRunner -->|"status, refunds, settlement report"| Gateway
   SBJS -.->|"publishable key: permission denied on every table"| PostgREST
 ```
 
 The browser talks to Supabase **only** to sign in, refresh its token and sign out. All data goes through the API. The publishable key shipped in the bundle cannot read or write any table (see [Access control](#11-access-control)).
 
-The worker is a second process from the same image: it reads the pgmq queues in Postgres and has no HTTP surface but `GET /health` ([JOBS.md](JOBS.md#the-worker-process)).
+Three processes run from the same image ([ADR-005](adr/005-modular-monolith-three-processes.md)): the API, the worker and the reconciler. The worker reads the pgmq queues in Postgres and has no HTTP surface but `GET /health` ([JOBS.md](JOBS.md#the-worker-process)). The reconciler is the same runner over `q_reconciliation` alone: every ten minutes it heals payments and refunds a lost signal left behind, and nightly it matches the provider's settlement report ([JOBS.md](JOBS.md#the-reconciler), [PAYMENTS.md](PAYMENTS.md#reconciliation)).
 
 The API logs every request with pino. Each request gets an id, echoed in the `x-request-id` response header, and every log line inside the request carries it; the client logs that id when a call fails. See [LOGGING.md](LOGGING.md).
 
@@ -248,7 +255,7 @@ sequenceDiagram
   end
 ```
 
-The account is created already confirmed and no email is sent, so the customer can order straight away. Direct sign-ups with the publishable key (`supabase.auth.signUp`) would skip the API's validation, so public sign-ups are off (locally in `server/supabase/config.toml`, and a required step on hosted projects, [DEPLOYMENT.md](DEPLOYMENT.md#production-first-time-setup)). The trigger also keeps the profile's name and phone inside the API's bounds for any account, however it was made ([SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)).
+The account is created already confirmed and no email is sent, so the customer can order straight away. Direct sign-ups with the publishable key (`supabase.auth.signUp`) would skip the API's validation, so every new user but Google's is refused by the `before_user_created` hook (`hook_before_user_created`); sign-up itself is on so that Google can create an account (locally in `server/supabase/config.toml`, and a required step on hosted projects, [DEPLOYMENT.md](DEPLOYMENT.md#production-first-time-setup)). Proving the email (an emailed code or Google) is separate and recorded on the profile: [PERMISSIONS.md](PERMISSIONS.md#email-proof). The trigger also keeps the profile's name and phone inside the API's bounds for any account, however it was made ([SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)).
 
 ### 3.3 Sign-in
 
@@ -1030,7 +1037,11 @@ and a phone is offline. **Decision:** the worker turns the event into rows and p
 change, and `create_notification` writes the row and queues every push in one transaction; each push is re-checked
 before it is sent. **Consequences:** a slow or dead push service never slows an order; a stale push (over 10 minutes) is
 dropped rather than shown late; push stays off until VAPID keys exist and the `notifications_push` flag is on. Rules,
-statuses and retry policy: [JOBS.md](JOBS.md#notifications).
+statuses and retry policy: [JOBS.md](JOBS.md#notifications). WhatsApp (P7-B.3a,
+[ADR-013](adr/013-whatsapp-cloud-api.md)) is a third channel on the same path: `create_notification` also queues one
+`whatsapp.send` for a linked, opted-in customer of a café whose number is live, and `whatsappHandler` sends the template
+from that café's number ([JOBS.md](JOBS.md#whatsapp)). Messages in arrive at a signed webhook that only stores them;
+the worker acts on them ([WhatsApp chat](#whatsapp-chat)).
 
 ```mermaid
 sequenceDiagram
@@ -1057,6 +1068,33 @@ sequenceDiagram
   Dev-->>WP: 201, or 404 and 410 (revoke), or 429 and 5xx (retry)
   Dev->>SW: push event, shows the notification
 ```
+
+### WhatsApp chat
+
+P7-B.3b/3c (D11, D12). Every message to a café's number is the bot's, a second front door that never has rules of
+its own: it reads the menu the website serves and answers as the linked profile through the website's services.
+The website comes first and keeps coming back: the greeting is the café, its open state and an **Order on the
+website** link button, then **Message the café**, **Call** and **My orders**, then a list with **Order in WhatsApp**
+(`whatsapp_ordering`) and **Help**; every reply about ordering carries the website link.
+
+```mermaid
+flowchart LR
+  M[message to a café number] --> W[worker: handleInbound]
+  W -->|LINK / STOP| L[link_whatsapp / opt-out]
+  W -->|anything else| B[botTurn, pure]
+  B -->|My orders, Report a problem| S[order.service / complaint.service as the linked profile]
+  B -->|Message the café| X{inbox on? own number?}
+  X -->|inbox| I[chat STAFF: the board WhatsApp tab answers]
+  X -->|own number| N[wa.me link to the café own number]
+  B -->|Order in WhatsApp| C[chat cart: items and quantities, no price]
+  C -->|Review and pay| Web[the website prices and takes the order]
+```
+
+With the inbox on and an own number the customer chooses; with neither the button is not offered. While the staff
+have a chat the bot only listens for "Back to the menu"; `hand_back_chats` returns a chat left 24 hours. What the
+chat does not do goes to the website with the item's own link (`/s/<slug>/menu?item=<id>` opens it): an item with a
+required option, options, a note, and every pre-order. Code: `domain/whatsappBot.ts`, `services/whatsappChat.service.ts`;
+the jobs side is [JOBS.md](JOBS.md#whatsapp), the routes [API.md](API.md#whatsapp).
 
 ## 9. Server request pipeline and error handling
 

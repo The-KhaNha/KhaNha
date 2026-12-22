@@ -4,6 +4,8 @@
 
 Accepted (2026-10-24), by the user.
 
+Amended (2026-12-21), proposed in P7-B PR 21: WhatsApp is a third channel behind the same notification rows.
+
 ## Date
 
 2026-09-28
@@ -35,6 +37,10 @@ load tests show that polling drives database load or cost.
   A 304 still runs the query, so polling is the expected hot spot in P9.1.
 - If realtime is added later, ETag polling stays as the fallback for flaky networks, and CLAUDE.md §2b/§2c change in
   the same change.
+- **WhatsApp is a third channel** (amended 2026-12-21, [ADR-013](013-whatsapp-cloud-api.md)). `create_notification`
+  queues one `whatsapp.send` beside the pushes when the customer's chat is linked and opted in, `notifications_whatsapp`
+  is on and the store's number is live; the in-app row stays the record, and a repeated event queues nothing. Each
+  message is a paid template from the café's number, under a monthly cap, so only the moments that matter go there.
 
 ## Links
 

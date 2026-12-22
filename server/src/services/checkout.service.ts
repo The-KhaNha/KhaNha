@@ -26,6 +26,7 @@ import {
   placementError,
   priceOrder,
   readOrderInputs,
+  requireVerifiedToOrder,
 } from './order.service';
 import { storePolicy } from './policy.service';
 import { getStore } from './store.service';
@@ -76,12 +77,16 @@ export async function createCheckout(
   const reads = await readOrderInputs(user, input);
   const { existing, store, settings, customerName, modifiersOn } = reads;
 
-  // A replay: the order this key checked out, and a session for it again while it still waits for payment.
-  if (existing && existing.store_id === store.id && matchesRequest(existing, input))
-    return { ...(await pay(existing, gateway, user, ctx)), replayed: true };
+  // A replay: the order this key checked out, and a session for it again while it still waits for payment, through the
+  // provider its payment was made with (the default may have been switched since, as staging does between spikes).
+  if (existing && existing.store_id === store.id && matchesRequest(existing, input)) {
+    const own = () => (existing.payment ? gatewayOf(existing.payment.provider) : gateway);
+    return { ...(await pay(existing, own, user, ctx)), replayed: true };
+  }
   // A store that is not trading is not there to the public; the same key for another order is never a replay.
   if (store.status !== 'ACTIVE') throw notFound('Store not found.');
   if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
+  await requireVerifiedToOrder(user, store.id, input.customerPhone);
 
   // The policy the customer is shown now (the site's maximum fee applied): the snapshot the order keeps.
   const policy = await storePolicy(store);
@@ -128,7 +133,7 @@ export async function createCheckout(
     throw idempotencyKeyReused(order.id, order.order_number);
   // Only now, and after the provider accepted: a request refused above or by the provider must not leave its number on
   // the profile.
-  const paying = await pay(order, gateway, user, ctx);
+  const paying = await pay(order, () => gateway, user, ctx);
   await saveFirstPhone(user.id, input.customerPhone, ctx);
   return { ...paying, replayed: false };
 }
@@ -139,7 +144,9 @@ export async function createCheckout(
  */
 async function pay(
   order: OrderWithDetails,
-  gateway: PaymentGateway,
+  // Resolved only once a session is needed: a paid or expired order answers without its provider, whose keys may be
+  // gone since (a spike's provider switched off).
+  gatewayFor: () => PaymentGateway,
   user: AuthUser,
   ctx: RequestContext,
 ): Promise<Omit<Checkout, 'replayed'>> {
@@ -150,6 +157,7 @@ async function pay(
   // that has a payment.
   if (new Date(order.hold_expires_at).getTime() <= Date.now())
     throw checkoutExpired(order.id, order.order_number);
+  const gateway = gatewayFor();
 
   // The app and the API share one origin in every environment (/api is proxied), so both addresses are the app's.
   const origin = env.CLIENT_ORIGIN[0];
@@ -166,6 +174,10 @@ async function pay(
       returnUrl: `${origin}/orders/${order.id}`,
       notifyUrl: `${origin}/api/webhooks/${gateway.provider}`,
       expiresAt: new Date(order.hold_expires_at),
+      // A replay's attached provider order: a provider whose create is not idempotent (Razorpay) answers it again.
+      ...(order.payment?.provider === gateway.provider && {
+        gatewayOrderId: order.payment.gateway_order_id,
+      }),
     });
   } catch (err) {
     // Let the checkout go so a retry with the same key starts afresh, unless another request with the key has attached
@@ -205,18 +217,45 @@ async function pay(
     // The hold ran out while the provider was asked: nothing to pay for any more.
     if (raisedByDatabase(err, 'CHECKOUT_EXPIRED'))
       throw checkoutExpired(order.id, order.order_number);
-    throw err;
+    // Another request with this key attached its own provider order first (a provider whose create is not idempotent
+    // makes one per request): answer with that one, never with the order this request made, which nothing records.
+    const winner = await loadOrder(order.id);
+    if (
+      winner.payment?.provider === gateway.provider &&
+      winner.payment.gateway_order_id !== created.gatewayOrderId
+    ) {
+      created = await gateway.createOrder({
+        orderId: order.id,
+        amountPaise: order.total_paise,
+        customer: {
+          id: user.id,
+          name: order.customer_name,
+          // As the first create: Razorpay's popup is prefilled from it (review).
+          ...(order.customer_phone && { phone: order.customer_phone }),
+        },
+        returnUrl: `${origin}/orders/${order.id}`,
+        notifyUrl: `${origin}/api/webhooks/${gateway.provider}`,
+        expiresAt: new Date(order.hold_expires_at),
+        gatewayOrderId: winner.payment.gateway_order_id,
+      });
+    } else throw err;
   }
 
-  // Abandoned by the customer while the provider was asked: no session for it.
+  // Abandoned by the customer, or its hold run out, while the provider was asked: no session for it. A recovered
+  // session never passed attach_payment's expiry check (the attach conflict is raised first; review).
   const loaded = await loadOrder(order.id);
-  if (loaded.status === 'ABANDONED') throw checkoutExpired(loaded.id, loaded.order_number);
+  const holdEnds = loaded.hold_expires_at ?? order.hold_expires_at;
+  if (
+    loaded.status === 'ABANDONED' ||
+    (loaded.status === 'PENDING_PAYMENT' && new Date(holdEnds).getTime() <= Date.now())
+  )
+    throw checkoutExpired(loaded.id, loaded.order_number);
   return {
     order: loaded,
     payment: {
       provider: gateway.provider,
       session: created.session,
-      expiresAt: new Date(order.hold_expires_at).toISOString(),
+      expiresAt: new Date(holdEnds).toISOString(),
     },
   };
 }
@@ -291,8 +330,12 @@ export async function newPaymentSession(
   ctx: RequestContext,
 ): Promise<Omit<Checkout, 'replayed'>> {
   const own = await ownOrder(user, id);
-  const gateway = own.payment ? gatewayOf(own.payment.provider) : paymentGateway();
-  return pay(own, gateway, user, ctx);
+  return pay(
+    own,
+    () => (own.payment ? gatewayOf(own.payment.provider) : paymentGateway()),
+    user,
+    ctx,
+  );
 }
 
 /** The customer's own order; anyone else's is 404, as a missing one is. */

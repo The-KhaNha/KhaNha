@@ -3,6 +3,7 @@ import budget from '../perf-budget.json' with { type: 'json' };
 import type { OrderStatus, Role, User } from '../src/types/api';
 import {
   config,
+  menu,
   mockApi,
   noHorizontalOverflow,
   seedCart,
@@ -243,6 +244,9 @@ const LAYOUT_ROUTES: {
       ),
     ready: (page) => expect(page.getByText('Asha Raghunathan Venkataraman')).toBeVisible(),
   },
+  // Static documents: the longest pages a customer reads, and the KYC reviewer's first stop.
+  { path: '/legal/terms' },
+  { path: '/legal/privacy' },
   { path: '/orders', role: 'CUSTOMER' },
   { path: '/profile', role: 'CUSTOMER' },
   // "Your stores", with a name long enough to wrap beside its Leave button.
@@ -685,15 +689,36 @@ for (const status of ['PLACED', 'READY', 'COLLECTED'] as const) {
 // routes (everything jumped 16px down and back), and the staff header wrapped when "Connecting…" became "Updated just
 // now" (the board jumped 36px). The staff board's first poll is held back so its loading state paints first.
 // Held to 0.01: the web font's own swap moves a line by a pixel (about 0.001); a real jump is 0.025 and up.
-for (const { path, role, width } of [
+for (const { path, role, width, banner } of [
   { path: '/login', width: 360 },
+  // The banner draws once the menu answers, at the height its slides share: nothing under it moves (P7-B.4).
+  { path: '/s/cafe/menu', width: 360, banner: true },
   { path: '/register', width: 360 },
   // Whether the header's clock cluster fits beside the wordmark depends on the width: check the phone range.
   ...[360, 390, 412].map((width) => ({ path: '/staff/cafe', role: 'STAFF' as const, width })),
-]) {
+] as { path: string; role?: Role; width: number; banner?: boolean }[]) {
   test(`${path} at ${width}px: loading the page moves nothing`, async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'layout-shift entries are Chromium-only');
     await page.setViewportSize({ width, height: 640 });
+    if (banner)
+      await page.route('**/api/stores/cafe/menu', (route) =>
+        route.fulfill({
+          json: {
+            ...menu,
+            banner: [
+              {
+                id: 'a1',
+                kind: 'SPECIAL',
+                title: 'Paneer roll, today only',
+                body: 'Fresh at noon',
+                imageUrl: null,
+                menuItemId: null,
+                orderWindowRunId: null,
+              },
+            ],
+          },
+        }),
+      );
     if (role) {
       await signIn(page, role);
       await page.route(/\/api\/(stores\/s1\/)?orders/, async (route) => {
@@ -796,10 +821,11 @@ test("a store page's View Menu is on the first screen of a 640px phone", async (
 });
 
 // The sheet stood 894px tall in a 640px viewport at 200% text and did not scroll: its title and input were cut off.
+// An admin's sheet saves the number as is (a customer's goes on to a WhatsApp code, which needs Supabase Auth).
 test('the phone number sheet at 200% text: all of it can be reached, and it saves', async ({
   page,
 }) => {
-  await signIn(page, 'CUSTOMER');
+  await signIn(page, 'ADMIN');
   let saves = 0;
   await page.route('**/api/me', (route) =>
     ++saves === 1 ? route.abort() : route.fulfill({ json: { user: { phone: '9876543210' } } }),
@@ -814,7 +840,7 @@ test('the phone number sheet at 200% text: all of it can be reached, and it save
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet.getByText('Please enter your phone number.')).toBeVisible();
   await expect.poll(async () => (await sheet.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
-  await sheet.getByLabel('Phone').fill('98765 43210');
+  await sheet.getByLabel('Phone', { exact: true }).fill('98765 43210');
   await sheet.getByRole('button', { name: 'Save' }).click();
   // The save that never reached the server: its message fits the sheet, above a Save that still works.
   const failure = sheet.getByRole('alert');

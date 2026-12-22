@@ -46,6 +46,8 @@ const envSchema = z
     PORT: z.coerce.number().int().positive().default(8000),
     /** The worker process's GET /health (src/worker.ts); the API never listens on it. */
     WORKER_HEALTH_PORT: z.coerce.number().int().positive().default(8001),
+    /** The reconciler process's GET /health (src/reconciler.ts): its own, so both run side by side on one machine. */
+    RECONCILER_HEALTH_PORT: z.coerce.number().int().positive().default(8002),
     /** The "Process metrics" line's period (utils/processMetrics.ts); CloudWatch's alarms read one line per period. */
     PROCESS_METRICS_LOG_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(300_000),
     /** How long public reads (menu, store, site settings) stay in the per-process cache. 0 turns it off. */
@@ -65,6 +67,12 @@ const envSchema = z
     RATE_LIMIT_UPLOAD_MAX: z.coerce.number().int().min(0).default(20),
     /** Pickup code checks per signed-in account per window (P6.2): each is a guess at six digits. */
     RATE_LIMIT_PICKUP_VERIFY_MAX: z.coerce.number().int().min(0).default(30),
+    /**
+     * Email codes checked per signed-in account per window (P15 part 03). The server checks each with Supabase Auth from
+     * its own address, so every account shares Supabase's per-address budget for code checks: one account must not
+     * spend it for everyone.
+     */
+    RATE_LIMIT_EMAIL_CODE_MAX: z.coerce.number().int().min(0).default(3),
     /** Complaints written per signed-in account per window (P7-B.7): each one is a person's work to read. */
     RATE_LIMIT_COMPLAINT_MAX: z.coerce.number().int().min(0).default(5),
     /**
@@ -109,14 +117,90 @@ const envSchema = z
     /**
      * Which payment provider new checkouts use (P5.1): `fake` (a provider of our own, for local, CI and staging) or
      * `none` (no provider: every checkout is 409 PAYMENTS_NOT_ENABLED). Unset: `none` in production, else `fake`.
-     * `fake` is refused in production. P4's winner joins the list with its adapter.
+     * `fake` is refused in production. `cashfree` and `razorpay` are P4's sandbox spikes (step 5): refused in
+     * production too until the chosen one's adapter is completed for live keys (G3).
      */
-    PAYMENT_PROVIDER: z.enum(['none', 'fake'], 'PAYMENT_PROVIDER must be none or fake.').optional(),
+    PAYMENT_PROVIDER: z
+      .enum(
+        ['none', 'fake', 'cashfree', 'razorpay'],
+        'PAYMENT_PROVIDER must be none, fake, cashfree or razorpay.',
+      )
+      .optional(),
+    /** Cashfree's Payment Gateway keys (P4 step 5): its test environment's App ID and Secret Key. Secrets: never logged. */
+    CASHFREE_APP_ID: z.string().min(1).optional(),
+    CASHFREE_SECRET_KEY: z.string().min(1).optional(),
+    /**
+     * Which Cashfree environment the keys belong to. Tied to APP_ENV below (the user, 22 December 2026): `sandbox`
+     * wherever APP_ENV is local or staging, `production` only in production, which refuses the provider until G1.
+     */
+    CASHFREE_ENV: z
+      .enum(['sandbox', 'production'], 'CASHFREE_ENV must be sandbox or production.')
+      .default('sandbox'),
+    /**
+     * Razorpay's API key (test mode: the key decides, one base URL) and its webhook secret, set in the dashboard beside
+     * the webhook URL (P4 step 5). Secrets, apart from the key id, which Checkout.js is given: never logged.
+     */
+    // Test keys on a laptop and on staging, live keys only in production (tied to APP_ENV below).
+    RAZORPAY_KEY_ID: z
+      .string()
+      .regex(
+        /^rzp_(test|live)_/,
+        'RAZORPAY_KEY_ID must be a Razorpay key (rzp_test_… or rzp_live_…).',
+      )
+      .optional(),
+    RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
     /** Signs the fake provider's webhooks. Unset outside local: the fake signs nothing and accepts no webhook. */
     FAKE_GATEWAY_SECRET: z
       .string()
       .min(16, 'FAKE_GATEWAY_SECRET must be at least 16 characters.')
       .optional(),
+    /**
+     * WhatsApp (P7-B.3a, integrations/whatsapp/, ADR-013): `meta` (Meta's Cloud API), `fake` (in memory, for local, CI
+     * and staging) or `none` (no WhatsApp: the webhook is 404 and nothing is sent). Unset: `none` in production, else
+     * `fake`. `fake` is refused in production.
+     */
+    WHATSAPP_PROVIDER: z
+      .enum(['none', 'fake', 'meta'], 'WHATSAPP_PROVIDER must be none, fake or meta.')
+      .optional(),
+    /** The system user's token for the platform's business account: sends from every café's number. A secret. */
+    WHATSAPP_ACCESS_TOKEN: z.string().min(1).optional(),
+    /** The Meta app's secret: the key of each webhook's X-Hub-Signature-256. A secret. */
+    WHATSAPP_APP_SECRET: z
+      .string()
+      .min(16, 'WHATSAPP_APP_SECRET must be at least 16 characters.')
+      .optional(),
+    /** The string typed into the app's webhook settings, which Meta echoes when it verifies the webhook. */
+    WHATSAPP_VERIFY_TOKEN: z
+      .string()
+      .min(16, 'WHATSAPP_VERIFY_TOKEN must be at least 16 characters.')
+      .optional(),
+    /**
+     * Meta's id of the platform's own WhatsApp number (P15 part 07): phone codes go from it, not from a café's. Unset:
+     * no code can be sent (the Send SMS hook answers 409 WHATSAPP_NOT_AVAILABLE and Supabase Auth reports the failure).
+     */
+    WHATSAPP_PLATFORM_PHONE_NUMBER_ID: z
+      .string()
+      .regex(
+        /^\d{1,32}$/,
+        'WHATSAPP_PLATFORM_PHONE_NUMBER_ID is the digits Meta shows for the number.',
+      )
+      .optional(),
+    /**
+     * The Send SMS hook's secret as Supabase shows it (`v1,whsec_<base64>`): the key of each call's Standard Webhooks
+     * signature (P15 part 07). A secret. Unset locally: the published value supabase/config.toml uses.
+     */
+    AUTH_SMS_HOOK_SECRET: z
+      .string()
+      .regex(
+        /^v1,whsec_[A-Za-z0-9+/=]{16,}$/,
+        'AUTH_SMS_HOOK_SECRET must look like v1,whsec_<base64>.',
+      )
+      .optional(),
+    /** Inbound WhatsApp messages handled per sender per window (P7-B.3a); the rest are dropped. */
+    RATE_LIMIT_WHATSAPP_INBOUND_MAX: z.coerce.number().int().min(0).default(30),
+    // Per address on Meta's webhook, kept apart from RATE_LIMIT_IP_MAX: Meta delivers from a small pool of addresses.
+    RATE_LIMIT_WHATSAPP_WEBHOOK_MAX: z.coerce.number().int().min(0).default(6000),
     /**
      * The origins CORS allows, comma-separated (P8 PR 05b): production's three hosts each keep their own sign-in, so
      * each is its own origin. One URL is a list of one.
@@ -169,11 +253,63 @@ const envSchema = z
   })
   .refine(
     (env) =>
+      env.PAYMENT_PROVIDER !== 'cashfree' ||
+      Boolean(env.CASHFREE_APP_ID && env.CASHFREE_SECRET_KEY),
+    {
+      message: 'PAYMENT_PROVIDER=cashfree needs CASHFREE_APP_ID and CASHFREE_SECRET_KEY.',
+      path: ['CASHFREE_APP_ID'],
+    },
+  )
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== 'razorpay' ||
+      Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET),
+    {
+      message:
+        'PAYMENT_PROVIDER=razorpay needs RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET.',
+      path: ['RAZORPAY_KEY_ID'],
+    },
+  )
+  // Staging is always test mode and production always live (the user, 22 December 2026): a test key in production
+  // would take no real money, a live one on staging or a laptop would. Checked for the provider in use: a laptop's
+  // test keys must not stop `pnpm run seed --production`, which loads the same server/.env.
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== 'razorpay' ||
+      !env.RAZORPAY_KEY_ID ||
+      env.RAZORPAY_KEY_ID.startsWith(env.APP_ENV === 'production' ? 'rzp_live_' : 'rzp_test_'),
+    {
+      message:
+        'RAZORPAY_KEY_ID must be a live key (rzp_live_…) in production and a test key (rzp_test_…) everywhere else.',
+      path: ['RAZORPAY_KEY_ID'],
+    },
+  )
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== 'cashfree' ||
+      env.CASHFREE_ENV === (env.APP_ENV === 'production' ? 'production' : 'sandbox'),
+    {
+      message: 'CASHFREE_ENV must be production in production and sandbox everywhere else.',
+      path: ['CASHFREE_ENV'],
+    },
+  )
+  .refine(
+    (env) =>
       new Set([env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].map(Boolean))
         .size === 1,
     {
       message: 'Set all three of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none.',
       path: ['VAPID_PUBLIC_KEY'],
+    },
+  )
+  .refine(
+    (env) =>
+      env.WHATSAPP_PROVIDER !== 'meta' ||
+      Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_APP_SECRET && env.WHATSAPP_VERIFY_TOKEN),
+    {
+      message:
+        'WHATSAPP_PROVIDER=meta needs WHATSAPP_ACCESS_TOKEN, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN.',
+      path: ['WHATSAPP_PROVIDER'],
     },
   )
   .transform((env) => ({
@@ -185,6 +321,23 @@ const envSchema = z
     FAKE_GATEWAY_SECRET:
       env.FAKE_GATEWAY_SECRET ??
       (env.APP_ENV === 'local' ? 'local-fake-gateway-secret' : undefined),
+    WHATSAPP_PROVIDER: env.WHATSAPP_PROVIDER ?? (env.APP_ENV === 'production' ? 'none' : 'fake'),
+    // Published, like the fake gateway's: only a developer's machine may sign and verify with them.
+    WHATSAPP_APP_SECRET:
+      env.WHATSAPP_APP_SECRET ??
+      (env.APP_ENV === 'local' ? 'local-whatsapp-app-secret' : undefined),
+    WHATSAPP_VERIFY_TOKEN:
+      env.WHATSAPP_VERIFY_TOKEN ??
+      (env.APP_ENV === 'local' ? 'local-whatsapp-verify-token' : undefined),
+    // Published, like the fake gateway's: the local stack's supabase/config.toml signs with it.
+    AUTH_SMS_HOOK_SECRET:
+      env.AUTH_SMS_HOOK_SECRET ??
+      (env.APP_ENV === 'local'
+        ? 'v1,whsec_bG9jYWwtYXV0aC1zbXMtaG9vay1zZWNyZXQta2V5ISE='
+        : undefined),
+    WHATSAPP_PLATFORM_PHONE_NUMBER_ID:
+      env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID ??
+      (env.APP_ENV === 'local' ? '100000000000001' : undefined),
     // Published, like the fake gateway's: only a developer's machine may use it.
     PICKUP_CODE_SECRET:
       env.PICKUP_CODE_SECRET ??
@@ -238,6 +391,7 @@ export function productionProblems(
     | 'MEDIA_STORAGE'
     | 'PAYMENT_PROVIDER'
     | 'ADMIN_MFA_REQUIRED'
+    | 'WHATSAPP_PROVIDER'
   >,
 ): string[] {
   if (e.APP_ENV !== 'production') return [];
@@ -258,9 +412,21 @@ export function productionProblems(
     problems.push(
       'ADMIN_MFA_REQUIRED=false lets a leaked admin password alone change the whole site: production needs it on.',
     );
+  if (e.PAYMENT_PROVIDER === 'cashfree')
+    problems.push(
+      'PAYMENT_PROVIDER=cashfree is the sandbox spike (P4 step 5): production waits for ADR-003 and the completed adapter.',
+    );
+  if (e.PAYMENT_PROVIDER === 'razorpay')
+    problems.push(
+      'PAYMENT_PROVIDER=razorpay is the test-mode spike (P4 step 5): production waits for the completed adapter (G3).',
+    );
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(
       'PAYMENT_PROVIDER=fake marks orders paid with no money: production uses a real provider or none.',
+    );
+  if (e.WHATSAPP_PROVIDER === 'fake')
+    problems.push(
+      'WHATSAPP_PROVIDER=fake sends no message and lets anyone with the published secret post to the webhook: production uses meta or none.',
     );
   return problems;
 }

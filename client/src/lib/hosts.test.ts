@@ -35,6 +35,10 @@ describe('sectionOfPath', () => {
     ['/profile', null],
     ['/notifications', null],
     ['/policies', null],
+    ['/legal/terms', null],
+    ['/legal/privacy', null],
+    // Google returns to the host the sign-in began on, whose storage holds the PKCE verifier.
+    ['/auth/callback', null],
   ])('%s is %s', (path, section) => {
     expect(sectionOfPath(path)).toBe(section);
   });

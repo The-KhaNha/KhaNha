@@ -53,10 +53,11 @@ Emails, phone numbers, codes and tokens are never logged (CLAUDE.md §19); each 
 - **Supabase does the codes.** Email codes (`signInWithOtp` with `shouldCreateUser: false`, `verifyOtp`), reset
   links, email-change links and phone-change codes (`updateUser({ phone })`, `verifyOtp({ type: 'phone_change' })`)
   are generated, expired, rate limited and checked by Supabase Auth. We store no code and write no code table.
-- **How the server learns an email was proved.** After `verifyOtp` the session's access token carries
-  `amr: [{ method: 'otp', timestamp }]`; after Google it carries `oauth`. `POST /api/me/email/verified` sets
-  `email_verified_at` only when the token's `amr` holds `otp` or Google `oauth` from the last 10 minutes and the
-  token's email is the profile's. The check reads the token the JWKS middleware already verified.
+- **How the server learns an email was proved.** The client sends the 6-digit code to `POST /api/me/email/verified`;
+  the server spends it with Supabase Auth (`verifyOtp` type `email`, on a client of its own) for the profile's address
+  and then sets `email_verified_at` (Google is proved in the database, see part 05). The token's `amr` is not trusted:
+  Supabase writes the same `otp` for an email code, a phone-change code and a sign-in by phone code (decided with PR 3,
+  22 December 2026, when phone sign-in was accepted).
 - **The order gate is on the server.** `create_checkout`'s service checks the flags and the profile before the RPC
   and answers 403 `VERIFICATION_REQUIRED` with `details: { email: boolean, phone: boolean }` (what is still
   missing). The client shows the matching verify sheet and retries. A new error code is additive; a deployed client
@@ -129,16 +130,16 @@ the code's session. See `docs/ARCHITECTURE.md` 3.3b and `docs/PERMISSIONS.md` "S
 
 - Migration: `profiles.email_verified_at timestamptz` (null for every existing row: nobody has proved one yet).
   UserDto gains `emailVerified: boolean` (additive; the client copy changes in the same PR).
-- `POST /api/me/email/verified` (rate limited): the `amr` check in [Cross-cutting decisions](#cross-cutting-decisions);
+- `POST /api/me/email/verified` (rate limited, body `{ code }`): the server-checked code in [Cross-cutting decisions](#cross-cutting-decisions);
   sets the column through a SQL function that sets `app.actor` and `app.request_id` and emits `account.email_verified`.
   Repeated, it is 200 and emits nothing.
 - Client: a `VerifyCodeSheet` (6-digit input, `autocomplete="one-time-code"`, resend with a countdown, the retry
   path) used by Profile's "Verify" badge and shown straight after sign-up ("Verify later" closes it). It calls
-  `signInWithOtp({ email, options: { shouldCreateUser: false } })`, then `verifyOtp({ email, token, type: 'email' })`,
-  then the endpoint, then `refreshProfile`.
+  `signInWithOtp({ email, options: { shouldCreateUser: false } })` to send the code, then sends the typed code to the
+  endpoint (the server spends it with Supabase Auth; the client never calls `verifyOtp` for it), then `refreshProfile`.
 
-Tests: a token without `otp`, with an old `otp`, or for another email is refused; a second call emits no event; a
-second account cannot verify the first's address; e2e: sign up, read the code from Inbucket, see "Verified".
+Tests: no code, a wrong or expired code, or another account's code is refused (a session's own `otp` proves nothing);
+a second call emits no event; a second account cannot verify the first's address; e2e: sign up, read the code from Inbucket, see "Verified".
 **Done when** that walk is green and `domain_events` holds one `account.email_verified`.
 
 ### Part 04 — Change the email
@@ -157,6 +158,8 @@ Tests: the trigger moves both columns and emits once; an address another account
 shows the new email after the second link; no email lands in `audit_log` or a log line. **Done when** the e2e walk
 (both links read from Inbucket) shows the new address on the profile.
 
+**Decided while building PR 2.** The email change is two codes, not links: the `email_change` template shows a 6-digit `{{ .Token }}`, both the old and the new address get one, and the app asks for both (secure email change). The trigger `handle_user_email_change` sets `email_verified_at` once Supabase writes the new address.
+
 ### Part 05 — Sign in with Google
 
 - [ ] Merged (the user merges: it links identities)
@@ -172,14 +175,20 @@ automatic identity linking decides; and PKCE with `detectSessionInUrl`.
   the PKCE flow); a callback route that finishes the session and runs the normal `login` path in `authStore`.
 - `handle_new_user()` already takes `name` from the metadata Google sends; a Google account has no phone and is asked
   for one at checkout (`PhoneSheet`, as for staging accounts today).
-- After a Google sign-in the client calls `POST /api/me/email/verified` (the `oauth` case). When it finds a
-  never-verified account with a password, the server ends the other sessions and replaces the password
-  (`auth.admin`), and emits `account.secured`.
+- Linking Google verifies the address in the database (`on_auth_identity_google`). When the account also has a
+  password, the same trigger clears it, ends the other sessions and emits `account.secured`.
 
-Tests: the endpoint's `oauth` case; the takeover case (a password account made first, then Google with the same
+Tests: the Google verification case; the takeover case (a password account made first, then Google with the same
 address: the old password no longer signs in); sign-up by email through the public API stays refused; the button
 works with JavaScript chunks loaded lazily (supabase-js is not in the entry chunk). **Done when** a Google sign-in
 works on staging with a test Google account, and the takeover test is green.
+
+**Decided while building PR 2.**
+
+- Google goes through a dedicated PKCE client finished on `/auth/callback`.
+- Sign-up is opened with the `before_user_created` hook, not with `[auth.email] enable_signup = false`: Supabase documents that `[auth] enable_signup = false` also blocks Google, and `[auth.email] enable_signup = false` disables email login ([hook docs](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook), [external.go](https://github.com/supabase/auth/blob/master/internal/api/external.go)). The hook refuses every new user whose provider is not `google`; `/auth/register` is unaffected (`auth.admin.createUser` runs no hook).
+- Google proves the address in the database, not through the endpoint: the trigger `on_auth_identity_google` runs `handle_google_identity()` after the identity row is inserted. It sets `email_verified_at` and, when the account also has a password, clears it and ends every session (the Google session is issued after the identity row, so it stays), emitting `account.secured`. Decided after CodeRabbit's review on #320 (the user chose the trigger): the defense no longer depends on the callback finishing. `mark_email_verified` lost `p_keep_session`, `POST /api/me/email/verified` accepts only a fresh emailed code (`otp`), and the callback no longer calls it.
+- Hazard for part 07: Supabase writes `amr: otp` for phone codes as well as email codes. Resolved in part 07: the server checks the emailed code itself instead of reading `amr` ([PERMISSIONS.md](../docs/PERMISSIONS.md#email-proof)).
 
 ### Part 06 — Verify the email to order
 
@@ -205,14 +214,20 @@ Depends on P7-B PR 19 (the WhatsApp port, the fake, Meta's adapter). `/before-wr
   `POST /api/webhooks/auth-sms`. The route checks the signature against the raw body in constant time, then sends
   the code through the WhatsApp port as Meta's **authentication** template (copy-code button) from the **platform's
   number** (not a café's), and answers 200. Mounted ahead of `express.json()` like the other webhooks.
-- `[auth.sms] enable_signup = false` and phone sign-in stays off: the phone is never a way in.
+- `[auth.sms] enabled = true` (the CLI deprecates `[auth.sms] enable_signup`; the hook closes phone sign-up). Decided 22 December 2026 (the user): a confirmed number may sign
+  in by code, which is acceptable; no account is ever created by phone (`hook_before_user_created` refuses it), and a
+  phone sign-in cannot verify an email (the server checks the email code itself). Supabase's own phone codes are used,
+  not ours. The code goes to `sms.phone`, the number being proved (the new number for a change).
+- Every number is stored with its country code (the user, 22 December 2026): a bare 10-digit number gets `+91`, in the
+  migration's backfill of `profiles.phone`, the API's `phoneNumber` schema and `profile_phone()`. The client's
+  `PhoneField` sends `+<code><digits>`. There is no partial unique index on `profiles.phone`: Supabase's
+  `auth.users.phone` uniqueness and the hook's `PHONE_TAKEN` check hold "one person, one phone".
 - Profile and `PhoneSheet`: "Change phone" → `updateUser({ phone })` → code step → `verifyOtp({ phone, token,
 type: 'phone_change' })`. A trigger `after update of phone, phone_confirmed_at on auth.users` copies the number to
   `profiles.phone`, sets `phone_verified_at`, and emits `account.phone_verified` (no number in the payload).
 - `PATCH /api/me` keeps working for deployed clients; it clears `phone_verified_at` when the number changes.
   UserDto gains `phoneVerified: boolean`.
-- Local and CI use the fake: it keeps the last code per number in memory, and a dev-only
-  `GET /api/fake-whatsapp/last-code` lets the e2e read it.
+- Local and CI use the fake sender, which records what would have been sent.
 
 Tests: an unsigned or wrongly signed hook call sends nothing; a code reaches the fake once; a number verified on
 another account is 409 `PHONE_TAKEN`; `PATCH /api/me` clears the mark; the code and the number never appear in a
@@ -222,8 +237,8 @@ log line. **Done when** a number is changed and verified end to end through the 
 
 - [ ] Merged (the user merges: checkout)
 
-- Flag `verify_phone_to_order` (off); the same 403 with `details.phone = true`; checkout opens the phone sheet's
-  code step. The order's `customerPhone` is the verified number. An `ADMIN` is not asked (the exemption in
+- Flag `verify_phone_to_order` (off, in part 07's migration); the same 403 with `details.phone = true` (both may be true;
+  the email is proved first); checkout opens `PhoneSheet`. The order's `customerPhone` must equal the verified number. An `ADMIN` is not asked (the exemption in
   [Cross-cutting decisions](#cross-cutting-decisions)).
 
 Tests: as part 06, for the phone, and both missing at once (email first, then phone); an admin with an unverified
@@ -232,13 +247,14 @@ green.
 
 ## User steps (cannot be done from the repository)
 
-| Step                                                                                                            | Needed by   |
-| --------------------------------------------------------------------------------------------------------------- | ----------- |
-| SES: verify the sending domain (DKIM, SPF, DMARC), request production access, create SMTP credentials           | part 01     |
-| Put the SMTP settings on the hosted Supabase projects (staging, then production)                                | part 01     |
-| Google Cloud: OAuth consent screen, a web client, redirect URI `https://<project>.supabase.co/auth/v1/callback` | part 05     |
-| Meta: a platform WhatsApp number and an approved authentication template                                        | part 07     |
-| Turn on `verify_email_to_order`, then `verify_phone_to_order`, in each environment from the admin page          | part 06, 08 |
+| Step                                                                                                                        | Needed by   |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| SES: verify the sending domain (DKIM, SPF, DMARC), request production access, create SMTP credentials                       | part 01     |
+| Put the SMTP settings on the hosted Supabase projects (staging, then production)                                            | part 01     |
+| Google Cloud: OAuth consent screen, a web client, redirect URI `https://<project>.supabase.co/auth/v1/callback`             | part 05     |
+| Meta: a platform WhatsApp number and an approved authentication template named `phone_code`                                 | part 07     |
+| Supabase: Phone provider on, Send SMS hook to `https://<api>/api/webhooks/auth-sms`, its secret into `AUTH_SMS_HOOK_SECRET` | part 07     |
+| Turn on `verify_email_to_order`, then `verify_phone_to_order`, in each environment from the admin page                      | part 06, 08 |
 
 ## Not in P15
 

@@ -1,3 +1,4 @@
+import { withCountryCode } from '../schemas/common';
 import {
   ACTIVE_STATUSES,
   FINISHED_STATUSES,
@@ -42,6 +43,7 @@ import {
   storeClosed,
   storePaused,
   validationError,
+  verificationRequired,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { codeMatches, pickupCodesOn } from '../utils/pickupCode';
@@ -68,11 +70,13 @@ import { getStore } from './store.service';
 import { getStoreSettings } from './storeSettings.service';
 
 /**
- * The states the staff commands move between: accepting and rejecting (P5 PR 14, accept_order and reject_order) and the
- * board's moves. A late collection (PR 18) joins when it ships, with the settlement that goes with it.
+ * The states the staff commands move between: accepting and rejecting (P5 PR 14, accept_order and reject_order), the
+ * board's moves, and a late collection (EXPIRED → COLLECTED, P5 PR 18: collect_order, which moves no money for an
+ * order already settled when it expired).
  */
 const STAFF_ROUTE_STATUSES: readonly OrderStatus[] = [
   'AWAITING_ACCEPTANCE',
+  'EXPIRED',
   'REJECTED',
   'PLACED',
   'PREPARING',
@@ -155,6 +159,39 @@ export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
       isEnabled('modifiers', { storeId: input.storeId }),
     ]);
   return { existing, settings, store, schedule, customerName, menuItems, modifiersOn };
+}
+
+/**
+ * P15 parts 06 and 08: while verify_email_to_order is on, an account whose email is not proved may not place an order;
+ * while verify_phone_to_order is on, the order's contact number must be the account's proved one (an admin is not asked:
+ * docs/PERMISSIONS.md). Both missing are named at once; the client proves the email first, then the number it was
+ * given, and places the order again. A replay of one already placed still answers (checked before this).
+ */
+export async function requireVerifiedToOrder(
+  user: AuthUser,
+  storeId: string,
+  customerPhone?: string,
+): Promise<void> {
+  const ctx = { userId: user.id, role: user.role, storeId };
+  const [emailOn, phoneOn] = await Promise.all([
+    isEnabled('verify_email_to_order', ctx),
+    // An admin still owed a second factor is a customer for now (requireAuth), but never verifies a phone either.
+    user.role === 'ADMIN' || user.adminMfaPending ? false : isEnabled('verify_phone_to_order', ctx),
+  ]);
+  if (!emailOn && !phoneOn) return;
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('email_verified_at, phone, phone_verified_at')
+    .eq('id', user.id)
+    .single()
+    .throwOnError();
+  const email = emailOn && data.email_verified_at === null;
+  // Digits only: 919876543210 and +919876543210 are the same number.
+  const digits = (value: string | null) => (value ?? '').replace(/\D/g, '');
+  const phone =
+    phoneOn &&
+    (data.phone_verified_at === null || digits(customerPhone ?? data.phone) !== digits(data.phone));
+  if (email || phone) throw verificationRequired({ email, phone });
 }
 
 /**
@@ -296,7 +333,10 @@ export function matchesRequest(
   return (
     sameItems &&
     (customerName === undefined || customerName === order.customer_name) &&
-    input.customerPhone === order.customer_phone &&
+    // An order saved before numbers kept their country code holds 9876543210 or 447700900123: the same numbers.
+    (input.customerPhone === undefined
+      ? order.customer_phone === null
+      : withCountryCode(input.customerPhone) === withCountryCode(order.customer_phone)) &&
     (input.note ?? null) === order.note
   );
 }
@@ -309,15 +349,17 @@ export function matchesRequest(
 export async function listOrders(
   user: AuthUser,
   status?: OrderStatus,
+  /** One café's only (the WhatsApp bot's "My orders"): filtered before the history limit applies. */
+  storeId?: string,
 ): Promise<OrderWithDetails[]> {
   if (status && HIDDEN_STATUSES.includes(status)) return [];
   const settings = await getSettings();
-  const { data: orders } = await selectOrders()
+  let query = selectOrders()
     .order('created_at', { ascending: false })
     .eq('user_id', user.id)
-    .in('status', status ? [status] : LISTED_STATUSES)
-    .limit(settings.customer_order_history_limit)
-    .throwOnError();
+    .in('status', status ? [status] : LISTED_STATUSES);
+  if (storeId) query = query.eq('store_id', storeId);
+  const { data: orders } = await query.limit(settings.customer_order_history_limit).throwOnError();
   return orders;
 }
 
@@ -394,6 +436,21 @@ async function withPrep(orders: OrderWithDetails[]): Promise<StoreOrder[]> {
   return orders.map((order) => ({ ...order, prep: places.get(order.id) ?? null }));
 }
 
+/** The pickup tokens of the store's orders among `ids` (the WhatsApp inbox names a chat by its order's token). */
+export async function pickupTokens(
+  storeId: string,
+  ids: string[],
+): Promise<Map<string, string | null>> {
+  if (ids.length === 0) return new Map();
+  const { data } = await supabaseAdmin
+    .from('orders')
+    .select('id, pickup_token')
+    .in('id', ids)
+    .eq('store_id', storeId)
+    .throwOnError();
+  return new Map(data.map((order) => [order.id, order.pickup_token]));
+}
+
 /**
  * The customer who placed it, or a caller whose access at its store holds `orders.view`. Any other order looks exactly
  * like a missing one (404), so ids cannot be probed.
@@ -432,6 +489,11 @@ export interface CustomerCancel {
 async function customerCancel(order: OrderWithDetails): Promise<CustomerCancel | null> {
   // The order machine's customer moves, AWAITING_ACCEPTANCE among them (always free: the store has not said yes).
   if (!sourcesOf('CANCELLED', 'CUSTOMER').includes(order.status)) return null;
+  // The café broke its promise (detect_sla_breaches): cancellable for a full refund whatever the terms say, as long as
+  // the order can still be cancelled at all. cancel_order forces 100% too.
+  if (order.sla_breached_at) {
+    return { until: null, refundPercent: 100, refundPaise: order.total_paise };
+  }
   const [{ data: kept }, settings] = await Promise.all([
     supabaseAdmin
       .from('orders')

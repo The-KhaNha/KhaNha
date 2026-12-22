@@ -1,11 +1,23 @@
 /** The providers an adapter exists for. `none` is not one: it is the absence of a provider (production until G3). */
-export type PaymentProvider = 'fake';
+export type PaymentProvider = 'fake' | 'cashfree' | 'razorpay';
 
-/** Where the customer goes to pay. An `sdk` mode is added by the provider's adapter only if P4's spike needs it. */
-export interface CheckoutSession {
-  mode: 'redirect';
-  url: string;
-}
+/**
+ * Where the customer goes to pay: a page to send the browser to, or a session the provider's own script opens (P4
+ * step 5: Cashfree has no plain redirect URL; its JS SDK takes the session id and sends the browser to its page;
+ * Razorpay's Checkout.js opens its order in a popup with the public key id).
+ */
+export type CheckoutSession =
+  | { mode: 'redirect'; url: string }
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' }
+  | {
+      mode: 'sdk';
+      provider: 'razorpay';
+      keyId: string;
+      orderId: string;
+      returnUrl: string;
+      /** The customer's checkout details, filled into the popup so it does not ask for them again. */
+      prefill?: { name?: string; contact?: string };
+    };
 
 export type GatewayPaymentStatus = 'PENDING' | 'PAID' | 'FAILED';
 export type GatewayRefundStatus = 'PENDING' | 'PROCESSED' | 'FAILED';
@@ -20,6 +32,12 @@ export interface CreateGatewayOrder {
   /** Where the provider posts its webhooks. */
   notifyUrl: string;
   expiresAt: Date;
+  /**
+   * The provider order already attached to this checkout, if any: its session is answered instead of a new order.
+   * A provider whose create is idempotent on `orderId` (fake, Cashfree) may ignore it; Razorpay's is not (a repeated
+   * receipt makes another order), so it reads this one back instead.
+   */
+  gatewayOrderId?: string;
 }
 
 export interface GatewayOrderStatus {
@@ -53,8 +71,30 @@ export type GatewayEvent =
       status: GatewayRefundStatus;
     };
 
+/**
+ * One line of a provider's settlement report (P5.10): money it settled for us, a payment in or a refund out, by our
+ * ids. `settledAt` decides the day it belongs to; `feePaise` is what the provider kept for it, before GST.
+ */
+export type SettlementItem =
+  | {
+      kind: 'PAYMENT';
+      gatewayOrderId: string;
+      amountPaise: number;
+      feePaise: number;
+      settledAt: string;
+    }
+  | {
+      kind: 'REFUND';
+      gatewayOrderId: string;
+      /** Ours: the refund's idempotency key. */
+      refundId: string;
+      amountPaise: number;
+      feePaise: number;
+      settledAt: string;
+    };
+
 /** The providers an adapter exists for, to check a provider name read from the database or a URL. */
-const PAYMENT_PROVIDERS: readonly PaymentProvider[] = ['fake'];
+const PAYMENT_PROVIDERS: readonly PaymentProvider[] = ['fake', 'cashfree', 'razorpay'];
 
 export function isPaymentProvider(value: string): value is PaymentProvider {
   return (PAYMENT_PROVIDERS as readonly string[]).includes(value);
@@ -85,4 +125,6 @@ export interface PaymentGateway {
   }): Promise<GatewayRefund>;
   /** null when the provider has no refund under our id: the refund job creates it only then. */
   getRefund(gatewayOrderId: string, refundId: string): Promise<GatewayRefund | null>;
+  /** Everything the provider settled with `settledAt` in [from, to): the nightly reconciliation's report. */
+  listSettlements(range: { from: Date; to: Date }): Promise<SettlementItem[]>;
 }

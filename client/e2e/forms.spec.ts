@@ -211,6 +211,7 @@ for (const width of [360, 1280]) {
       id: 'u9',
       name: 'Ravi',
       email: 'ravi@example.com',
+      emailVerified: true,
       phone: '9876543210',
       role: 'CUSTOMER',
       createdAt: new Date().toISOString(),
@@ -263,7 +264,8 @@ for (const width of [360, 1280]) {
     expect(registered).toMatchObject({
       email: user.email,
       name: user.name,
-      phone: '98765 43210',
+      // The country picker's code joins the number (P15).
+      phone: '+919876543210',
     });
     await expect(page.getByText('Cold Coffee')).toBeVisible();
     await expect(page.getByRole('button', { name: /^Pay · ₹240/ })).toBeEnabled();

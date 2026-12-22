@@ -100,6 +100,18 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     config: { ...column, title: 'Policies', topBar: { title: 'Policies', backTo: '/' } },
   },
   {
+    pattern: '/legal/terms',
+    config: { ...column, title: 'Terms of use', topBar: { title: 'Terms of use', backTo: '/' } },
+  },
+  {
+    pattern: '/legal/privacy',
+    config: {
+      ...column,
+      title: 'Privacy policy',
+      topBar: { title: 'Privacy policy', backTo: '/' },
+    },
+  },
+  {
     pattern: '/profile',
     config: { ...column, title: 'Profile', topBar: { title: 'Profile', backTo: '/' } },
   },
@@ -128,6 +140,7 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
   { pattern: '/login', config: { ...fullScreen, title: 'Sign in' } },
   { pattern: '/register', config: { ...fullScreen, title: 'Create your account' } },
   { pattern: '/forgot-password', config: { ...fullScreen, title: 'Forgot password' } },
+  { pattern: '/auth/callback', config: { ...fullScreen, title: 'Signing in' } },
   { pattern: '/join', config: { ...fullScreen, title: 'Join the team' } },
   { pattern: '/join/owner', config: { ...fullScreen, title: 'Set up your restaurant' } },
   // A TV on the wall: no top bar, tabs or cart.

@@ -12,6 +12,10 @@ const WEBHOOK_BODY_LIMIT = '256kb';
  */
 export const webhookRouter = Router();
 
+// Meta's WhatsApp webhook and Supabase Auth's Send SMS hook are not payment providers: each has its own raw-body route
+// (webhooks.routes.ts), mounted later in app.ts, so this router steps aside for them.
+webhookRouter.all(['/whatsapp', '/auth-sms'], (_req, _res, next) => next('router'));
+
 webhookRouter.post(
   '/:provider',
   webhookLimiter,

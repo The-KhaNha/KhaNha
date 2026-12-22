@@ -12,14 +12,21 @@ const { leaveStore } = vi.hoisted(() => ({
 }));
 vi.mock('../services/manage', () => ({ leaveStore }));
 // The sign-out the store starts needs no supabase-js here.
-const { updateMe, fetchMe, deleteMe } = vi.hoisted(() => ({
+const { updateMe, fetchMe, deleteMe, requestPhoneChange, confirmPhoneChange } = vi.hoisted(() => ({
   updateMe: vi.fn<(input: { phone: string }) => Promise<{ user: User }>>(),
+  requestPhoneChange: vi.fn<(phone: string) => Promise<void>>(),
+  confirmPhoneChange: vi.fn<(phone: string, code: string) => Promise<void>>(),
   fetchMe: vi.fn<() => Promise<{ user: User }>>(),
   deleteMe: vi.fn<() => Promise<void>>(),
 }));
 vi.mock('../services/auth', () => ({
   updateMe,
   fetchMe,
+  requestPhoneChange,
+  confirmPhoneChange,
+  resendPhoneCode: vi.fn(),
+  sendEmailCode: vi.fn(() => new Promise(() => {})),
+  requestEmailChange: vi.fn(),
   deleteMe,
   signIn: vi.fn(),
   signOut: vi.fn(async () => {}),
@@ -31,10 +38,11 @@ const { ProfilePage } = await import('./Profile');
 
 // The page shows the account, the stores it works at (each can be left) and signs out; the phone number is the one
 // field that can be changed here.
-const user = (over: Partial<User> = {}): User => ({
+const customer = (over: Partial<User> = {}): User => ({
   id: 'u1',
   name: 'Anishka Rao',
   email: 'a@example.com',
+  emailVerified: true,
   phone: null,
   role: 'CUSTOMER',
   createdAt: '2026-11-01T00:00:00Z',
@@ -64,6 +72,8 @@ beforeEach(() => {
   deleteMe.mockReset();
   useAuthStore.setState({ user: null, token: null, logout, hydrate });
 });
+
+const user = customer;
 
 describe('the profile page', () => {
   it('asks a signed-out visitor to sign in, returning here after', () => {
@@ -128,7 +138,8 @@ describe('the profile page', () => {
   });
 });
 
-describe('changing the phone number', () => {
+describe('changing the phone number (an admin, who never verifies one: saved as is)', () => {
+  const user = (over: Partial<User> = {}) => customer({ role: 'ADMIN', ...over });
   const openSheet = (name: string) => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name }));
@@ -147,7 +158,7 @@ describe('changing the phone number', () => {
     fireEvent.change(sheet.getByLabelText('Phone'), { target: { value: ' 91234 56780 ' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('9123456780')).toBeInTheDocument();
-    expect(updateMe).toHaveBeenCalledWith({ phone: '91234 56780' });
+    expect(updateMe).toHaveBeenCalledWith({ phone: '+919123456780' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
@@ -231,6 +242,65 @@ describe('changing the phone number', () => {
     expect(useAuthStore.getState().user?.phone).toBe('9123456780');
     expect(screen.getByText('9123456780')).toBeInTheDocument();
     expect(screen.queryByText('9876543210')).not.toBeInTheDocument();
+  });
+});
+
+describe('proving a number (a customer, P15 part 07)', () => {
+  beforeEach(() => {
+    requestPhoneChange.mockReset();
+    confirmPhoneChange.mockReset();
+    fetchMe.mockReset();
+    updateMe.mockReset();
+  });
+  const openSheet = () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a phone number' }));
+    return within(screen.getByRole('dialog', { name: 'Add a phone number' }));
+  };
+
+  it('sends a code on WhatsApp, then makes the number theirs once it is entered', async () => {
+    useAuthStore.setState({ user: customer() });
+    requestPhoneChange.mockResolvedValue();
+    confirmPhoneChange.mockResolvedValue();
+    fetchMe.mockResolvedValue({ user: customer({ phone: '+919123456780', phoneVerified: true }) });
+    const sheet = openSheet();
+    fireEvent.change(sheet.getByLabelText('Phone'), { target: { value: '91234 56780' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Send code' }));
+    await waitFor(() => expect(requestPhoneChange).toHaveBeenCalledWith('+919123456780'));
+    const code = within(await screen.findByRole('dialog', { name: 'Verify your number' }));
+    expect(code.getByText(/to \+919123456780 on WhatsApp/)).toBeInTheDocument();
+    fireEvent.change(code.getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.click(code.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(confirmPhoneChange).toHaveBeenCalledWith('+919123456780', '123456'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(useAuthStore.getState().user?.phone).toBe('+919123456780');
+    expect(updateMe).not.toHaveBeenCalled();
+  });
+
+  it('asks the code for the number as the picker shows it (+91), for a number saved without its code', async () => {
+    useAuthStore.setState({ user: customer({ phone: '9876543210' }) });
+    requestPhoneChange.mockResolvedValue();
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify phone number' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Verify your phone number' }));
+    fireEvent.click(sheet.getByRole('button', { name: 'Send code' }));
+    await waitFor(() => expect(requestPhoneChange).toHaveBeenCalledWith('+919876543210'));
+  });
+
+  it('shows a number another account proved on the field, and stays on it', async () => {
+    useAuthStore.setState({ user: customer() });
+    requestPhoneChange.mockRejectedValueOnce(
+      new ApiError(409, 'PHONE_TAKEN', 'This number is already verified on another account.', {
+        field: 'phone',
+      }),
+    );
+    const sheet = openSheet();
+    fireEvent.change(sheet.getByLabelText('Phone'), { target: { value: '9123456780' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Send code' }));
+    expect(
+      await sheet.findByText('This number is already verified on another account.'),
+    ).toBeInTheDocument();
+    expect(sheet.getByLabelText('Phone')).toHaveAttribute('aria-invalid', 'true');
   });
 });
 
@@ -381,5 +451,30 @@ describe('your stores', () => {
       expect(logout).not.toHaveBeenCalled();
       expect(screen.getByText('Anishka Rao')).toBeInTheDocument();
     });
+  });
+});
+
+describe('the email on the profile', () => {
+  it('marks a verified email and offers only a change', () => {
+    useAuthStore.setState({ user: user() });
+    renderPage();
+    expect(screen.getByText('Verified')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Verify email' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change email' })).toBeVisible();
+  });
+
+  it('offers to verify an unverified email, in a sheet', async () => {
+    useAuthStore.setState({ user: user({ emailVerified: false }) });
+    renderPage();
+    expect(screen.queryByText('Verified')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByRole('dialog', { name: 'Verify your email' })).toBeVisible();
+  });
+
+  it('opens the change sheet', async () => {
+    useAuthStore.setState({ user: user() });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
+    expect(await screen.findByRole('dialog', { name: 'Change email' })).toBeVisible();
   });
 });

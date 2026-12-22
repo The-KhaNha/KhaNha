@@ -1,6 +1,8 @@
 import { Router, type RequestHandler } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as announcements from '../controllers/announcement.controller';
 import * as complaint from '../controllers/complaint.controller';
+import * as whatsapp from '../controllers/whatsapp.controller';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
@@ -14,7 +16,17 @@ import {
   updateFlagSchema,
   updateSettingsSchema,
 } from '../schemas/admin.schema';
+import {
+  createPlatformAnnouncementSchema,
+  updatePlatformAnnouncementSchema,
+} from '../schemas/announcement.schema';
 import { listComplaintsQuerySchema, resolveComplaintSchema } from '../schemas/complaint.schema';
+import { storeIdParamsSchema, storeWhatsAppSchema } from '../schemas/whatsapp.schema';
+import {
+  listReconExceptionsQuerySchema,
+  listRefundsQuerySchema,
+  resolveReconExceptionSchema,
+} from '../schemas/recon.schema';
 
 export const adminRouter = Router();
 
@@ -37,6 +49,48 @@ adminRouter.post(
   validate(resolveComplaintSchema),
   complaint.resolveComplaint,
 );
+// A café's WhatsApp number (P7-B.3a): the one Meta approved, recorded by an admin and set LIVE.
+adminRouter.get('/stores/whatsapp', whatsapp.listStoreWhatsApp);
+adminRouter.patch(
+  '/stores/:storeId/whatsapp',
+  writeLimiter,
+  validate(storeIdParamsSchema, 'params'),
+  validate(storeWhatsAppSchema),
+  whatsapp.setStoreWhatsApp,
+);
+// The platform's notices on the store list (P7-B.4): announcements with no store.
+adminRouter.get('/announcements', announcements.listAnnouncements);
+adminRouter.post(
+  '/announcements',
+  writeLimiter,
+  validate(createPlatformAnnouncementSchema),
+  announcements.createAnnouncement,
+);
+adminRouter.patch(
+  '/announcements/:announcementId',
+  writeLimiter,
+  validate(updatePlatformAnnouncementSchema),
+  announcements.updateAnnouncement,
+);
+adminRouter.delete(
+  '/announcements/:announcementId',
+  writeLimiter,
+  announcements.deleteAnnouncement,
+);
+// Reconciliation (P5.10): what did not agree about money, and refunds a person must look at. No screen until P7.4.
+adminRouter.get(
+  '/recon/exceptions',
+  validate(listReconExceptionsQuerySchema, 'query'),
+  admin.listReconExceptions,
+);
+adminRouter.post(
+  '/recon/exceptions/:exceptionId/resolve',
+  writeLimiter,
+  validate(resolveReconExceptionSchema),
+  admin.resolveReconException,
+);
+adminRouter.get('/refunds', validate(listRefundsQuerySchema, 'query'), admin.listRefunds);
+adminRouter.post('/refunds/:refundId/retry', writeLimiter, admin.retryRefund);
 // Restaurant onboarding (P7.4a): brands and their owner invites; accepting one is /api/me (PR 02).
 adminRouter.get('/brands', admin.listBrands);
 adminRouter.post('/brands', writeLimiter, validate(createBrandSchema), admin.createBrand);

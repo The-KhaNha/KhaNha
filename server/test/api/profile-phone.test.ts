@@ -92,9 +92,9 @@ describe('the phone an order is placed with', () => {
   ])('%s saves it to a profile with none, and never over one', async (_route, order) => {
     await setPhone(customer1, null);
     expect((await order('98765 43210')).status).toBe(201);
-    expect(await phoneOf(customer1)).toBe('9876543210');
+    expect(await phoneOf(customer1)).toBe('+919876543210');
     expect((await order('9123456780')).status).toBe(201);
-    expect(await phoneOf(customer1)).toBe('9876543210');
+    expect(await phoneOf(customer1)).toBe('+919876543210');
   });
 
   it.each([undefined, '', '  '])(
@@ -161,7 +161,7 @@ describe('edge cases of the first save', () => {
       checkout(customer1, '9123456780'),
     ]);
     expect(res.map((r) => r.status)).toEqual([201, 201]);
-    expect(['9876543210', '9123456780']).toContain(await phoneOf(customer1));
+    expect(['+919876543210', '+919123456780']).toContain(await phoneOf(customer1));
   });
 
   it('a request refused for reusing a key never leaves its number on the profile', async () => {
@@ -176,7 +176,10 @@ describe('edge cases of the first save', () => {
         })),
       );
       expect(placed.map((p) => p.status).sort()).toEqual([201, 409]);
-      expect(await phoneOf(customer1)).toBe(placed.find((p) => p.status === 201)?.customerPhone);
+      // Stored with its country code (P15): a bare 10-digit number is an Indian one.
+      expect(await phoneOf(customer1)).toBe(
+        `+91${placed.find((p) => p.status === 201)?.customerPhone ?? ''}`,
+      );
     }
   });
 

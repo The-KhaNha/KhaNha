@@ -5,7 +5,7 @@ import { LoginPage } from '../../pages/Login';
 import { RegisterPage } from '../../pages/Register';
 import type { User } from '../../types/api';
 import { useAuthStore } from './authStore';
-import { useAuthRedirect } from './useAuthRedirect';
+import { safeNext, useAuthRedirect } from './useAuthRedirect';
 
 // The three hosts (lib/hosts.ts) are off unless a case turns them on, with this page's host as the customer one.
 const hosts = vi.hoisted(() => ({}) as Record<string, string | undefined>);
@@ -59,6 +59,13 @@ describe('useAuthRedirect', () => {
     signInAt('/login', staff);
     expect(screen.getByText('at /staff')).toBeInTheDocument();
   });
+
+  it.each(['/\t/evil.example', '/\\evil.example', '/\n/evil.example'])(
+    'refuses %j: browsers strip tabs and newlines and read a backslash as a slash',
+    (next) => {
+      expect(safeNext(next)).toBeNull();
+    },
+  );
 
   it('ignores a ?next that leaves the app', () => {
     signInAt('/login?next=%2F%2Fevil.example', customer);

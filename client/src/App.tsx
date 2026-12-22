@@ -54,12 +54,16 @@ const RegisterPage = lazy(() =>
 const ForgotPasswordPage = lazy(() =>
   import('./pages/ForgotPassword').then((m) => ({ default: m.ForgotPasswordPage })),
 );
+const AuthCallbackPage = lazy(() =>
+  import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallbackPage })),
+);
 const NotificationsPage = lazy(() =>
   import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })),
 );
 const PoliciesPage = lazy(() =>
   import('./pages/Policies').then((m) => ({ default: m.PoliciesPage })),
 );
+const LegalPage = lazy(() => import('./pages/Legal').then((m) => ({ default: m.LegalPage })));
 const AdminPage = lazy(() => import('./pages/Admin').then((m) => ({ default: m.AdminPage })));
 const JoinPage = lazy(() => import('./pages/Join').then((m) => ({ default: m.JoinPage })));
 const ManageStorePage = lazy(() =>
@@ -176,9 +180,15 @@ function AppShell() {
             />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/policies" element={<PoliciesPage />} />
+            <Route path="/legal/terms" element={<LegalPage name="terms" />} />
+            <Route path="/legal/privacy" element={<LegalPage name="privacy" />} />
+            {/* The addresses a payment provider's KYC reviewer looks for (P4 PR 01); /policies already holds both. */}
+            <Route path="/legal/refunds" element={<Navigate to="/policies" replace />} />
+            <Route path="/legal/contact" element={<Navigate to="/policies" replace />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/join" element={<JoinPage />} />
             <Route path="/join/owner" element={<JoinPage kind="owner" />} />
             <Route

@@ -373,7 +373,6 @@ describe('ledger_integrity', () => {
       .single()
       .throwOnError();
     const total = Number(order.total_paise);
-    const commission = total / 10;
 
     // Paid through confirm_payment (P5 PR 08), which posted PAYMENT_CONFIRMED for the total.
     expect(await integrity()).toEqual([]);
@@ -394,19 +393,32 @@ describe('ledger_integrity', () => {
     expect(extra).toBeTruthy();
     expect(await integrity()).toEqual([]);
 
-    // Collected but not settled: the customer's money is still held.
+    // Collecting settles the store's share in the same transaction (P5 PR 18): nothing is left held.
     for (const next of ['PREPARING', 'READY', 'COLLECTED'] as const)
       await moveStatus(order.id, next).expect(200);
+    const { data: settled } = await supabaseAdmin
+      .from('ledger_transactions')
+      .select('id')
+      .eq('order_id', order.id)
+      .eq('kind', 'ORDER_SETTLED')
+      .throwOnError();
+    expect(settled).toHaveLength(1);
+    expect(await integrity()).toEqual([]);
+
+    // Money still held for a collected order is wrong.
+    await post('TEST_HELD', order.id, [
+      dr('GATEWAY_CLEARING', total),
+      cr('CUSTOMER_FUNDS', total),
+    ]).throwOnError();
     expect(await integrity()).toEqual([
       expect.objectContaining({
         violation: 'ORDER_FUNDS_MISMATCH',
         detail: { status: 'COLLECTED', heldPaise: total, expectedPaise: 0 },
       }),
     ]);
-    await post('ORDER_SETTLED', order.id, [
+    await post('TEST_REVERSAL', order.id, [
       dr('CUSTOMER_FUNDS', total),
-      cr('VENDOR_PAYABLE', total - commission, storeId),
-      cr('PLATFORM_REVENUE', commission),
+      cr('GATEWAY_CLEARING', total),
     ]).throwOnError();
     expect(await integrity()).toEqual([]);
   });
