@@ -83,6 +83,7 @@ it has (so a visible store answers 403), else none. An ADMIN who is also a STAFF
 | `settings.edit`            |       | yes     | yes   |       |
 | `policy.edit`              |       | yes     | yes   |       |
 | `complaints.decide`        |       | yes     | yes   |       |
+| `chat.reply`               | yes   | yes     | yes   |       |
 | `menu.edit`                |       | yes     | yes   |       |
 | `store.profile`            |       | yes     | yes   |       |
 | `store.publish`            |       |         | yes   |       |
@@ -272,6 +273,17 @@ merely equals a profile's links nothing. Linking never verifies an admin's phone
 off. It cannot place, read, cancel or change an order, see another customer's anything, or act for a store. Which
 café's number a message came to decides nothing about whose account it is: the chat's id is the same at every café.
 A café's number is set only by an admin; owners and managers cannot change it.
+
+From P7-B.3b a linked chat also reads, in that café's chat only, its own orders there ("My orders", an order's status)
+and opens a complaint about its own collected order ("Report a problem"), each through the website's services as that
+profile with no store access, so another account's order or another café's is "not found". An unlinked chat reads
+nothing and is offered the link. Anyone may browse the menu and build a cart in a chat (`whatsapp_ordering`): it
+holds no price and places nothing; the website prices and takes the order.
+
+`chat.reply` (STAFF, MANAGER, OWNER; P7-B.3b) guards the store's WhatsApp inbox, `/api/stores/:storeId/chats` and its
+messages, reply and release ([API.md](API.md#whatsapp)): whoever is at the counter answers. ADMIN has no store power
+here either. A customer's number and WhatsApp id never reach a browser, staff included. The café's own WhatsApp
+number is `store.profile` and the inbox switch `settings.edit` (MANAGER, OWNER).
 
 ## Server
 

@@ -74,6 +74,8 @@ const PAYMENT_AND_PICKUP_KEYS = [
   'senderPhone',
   'sender_phone',
   'from_user_id',
+  'senderName',
+  'sender_name',
   'linkCode',
   'code_hash',
   'WHATSAPP_ACCESS_TOKEN',

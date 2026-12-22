@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { INBOUND_TEXT_MAX } from '../integrations/whatsapp/port';
+import { typedText, visibleLength } from './common';
 import { LIMITS } from './limits';
 
 /** How long a link code may be sent from WhatsApp (a platform constant: the plan's "Settings" list). */
@@ -12,7 +13,7 @@ const phoneNumberId = z
   .string('Enter the phone number id Meta shows.')
   .regex(/^\d{1,32}$/, 'The phone number id is the digits Meta shows for the number.');
 // Digits with the country code, as wa.me wants it; a leading + and spaces are dropped first.
-const waNumber = z
+export const waNumber = z
   .string('Enter the WhatsApp number.')
   .transform((value) => value.replace(/[\s()+-]/g, ''))
   .pipe(
@@ -48,14 +49,33 @@ export type WhatsAppLinkCodeInput = z.infer<typeof whatsappLinkCodeSchema>;
 export const whatsappUpdatesSchema = z.object({ updates: z.boolean() }).strict();
 export type WhatsAppUpdatesInput = z.infer<typeof whatsappUpdatesSchema>;
 
+/** POST /api/stores/:storeId/chats/:chatId/messages: a member's reply, sent as WhatsApp text (up to 4096). */
+export const chatReplySchema = z
+  .object({
+    body: typedText(INBOUND_TEXT_MAX, `Keep it under ${INBOUND_TEXT_MAX} characters.`).refine(
+      (value) => visibleLength(value) > 0,
+      'Write a message first.',
+    ),
+    // One per draft, kept until it is sent: the same key again never sends the reply twice.
+    clientKey: z.uuid('The reply key is not valid.').optional(),
+  })
+  .strict();
+export type ChatReplyInput = z.infer<typeof chatReplySchema>;
+
 /** POST /api/fake-whatsapp/inbound (not in production): a message as a customer would send it to a café's number. */
 export const fakeWhatsAppInboundSchema = z
   .object({
     phoneNumberId,
     from: z.string().regex(/^\d{6,20}$/),
     fromUserId: z.string().min(1).max(160).optional(),
-    text: z.string().min(1).max(INBOUND_TEXT_MAX),
+    text: z.string().min(1).max(INBOUND_TEXT_MAX).optional(),
+    /** A tap on one of the bot's buttons or list rows, by its id, in place of a text. */
+    replyId: z.string().min(1).max(256).optional(),
+    name: z.string().min(1).max(100).optional(),
     messageId: z.string().min(1).max(256).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => (v.text === undefined) !== (v.replyId === undefined), {
+    message: 'Send a text or a replyId.',
+  });
 export type FakeWhatsAppInboundInput = z.infer<typeof fakeWhatsAppInboundSchema>;

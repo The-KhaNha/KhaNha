@@ -105,3 +105,38 @@ describe('ManageProfileTab', () => {
     expect(screen.getByLabelText('Tagline')).toBeInTheDocument();
   });
 });
+
+describe("ManageProfileTab: the café's WhatsApp", () => {
+  it('shows the live number as a wa.me link and a QR code to print', async () => {
+    render(
+      <ManageProfileTab store={{ ...store, whatsappNumber: '919812345678' }} onSaved={onSaved} />,
+    );
+    expect(screen.getByRole('link', { name: 'wa.me/919812345678' })).toHaveAttribute(
+      'href',
+      'https://wa.me/919812345678',
+    );
+    expect(
+      await screen.findByRole('img', { name: 'QR code for your café’s WhatsApp' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows nothing without a live number', () => {
+    render(<ManageProfileTab store={{ ...store, whatsappNumber: null }} onSaved={onSaved} />);
+    expect(screen.queryByRole('link', { name: /wa\.me/ })).not.toBeInTheDocument();
+  });
+
+  it("saves the café's own number, and a blank one clears it", async () => {
+    api.updateStoreProfile.mockResolvedValue(store);
+    render(
+      <ManageProfileTab
+        store={{ ...store, supportWhatsappNumber: '919812345678' }}
+        onSaved={onSaved}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/Café WhatsApp number/), { target: { value: ' ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.updateStoreProfile).toHaveBeenCalledWith('s1', { supportWhatsappNumber: null }),
+    );
+  });
+});

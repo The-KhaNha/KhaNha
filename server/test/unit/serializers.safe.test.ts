@@ -64,6 +64,8 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     whatsapp_phone_number_id: null,
     whatsapp_number: null,
     whatsapp_status: 'OFF',
+    support_whatsapp_number: null,
+    whatsapp_inbox_enabled: true,
     accepting_orders: true,
     paused_until: null,
     commission_bps: null,

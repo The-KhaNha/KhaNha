@@ -8,7 +8,9 @@
     "notifications_whatsapp": true,
     "order_windows": false,
     "google_sign_in": false,
-    "pickup_qr": false
+    "pickup_qr": false,
+    "whatsapp_chat": true,
+    "whatsapp_ordering": false
   },
   "payment": null,
   "limits": {
