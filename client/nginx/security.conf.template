@@ -5,7 +5,8 @@ add_header X-Frame-Options "DENY" always;
 add_header Strict-Transport-Security "max-age=86400" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Permissions-Policy "camera=(self)" always;
-# connect-src: the bucket the browser posts photo uploads to (empty when uploads go through the API). img-src stays
+# PAYMENT_SDK_ORIGINS: the origins of a payment provider's browser SDK (script-src, connect-src, frame-src), space
+# separated; empty unless the operator turns such a provider on. connect-src: the bucket the browser posts photo uploads to (empty when uploads go through the API). img-src stays
 # 'self' (photos come from /media on this origin) plus blob:, the upload's local preview of the chosen photo. Enforcing since P8 closed (14 Dec 2026), after
 # staging and production showed no violation (docs/DEPLOYMENT.md); a new host the client loads from is added here first.
-add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; worker-src 'self'; img-src 'self' data: blob:; connect-src 'self' ${SUPABASE_URL} ${MEDIA_UPLOAD_ORIGIN}; frame-ancestors 'none'; base-uri 'self'" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' ${PAYMENT_SDK_ORIGINS}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; worker-src 'self'; img-src 'self' data: blob:; connect-src 'self' ${SUPABASE_URL} ${MEDIA_UPLOAD_ORIGIN} ${PAYMENT_SDK_ORIGINS}; frame-src 'self' ${PAYMENT_SDK_ORIGINS}; frame-ancestors 'none'; base-uri 'self'" always;

@@ -34,7 +34,7 @@ const NEXT: Record<OrderStatus, OrderStatus[]> = {
   PENDING_PAYMENT: [],
   AWAITING_ACCEPTANCE: ['PLACED', 'REJECTED'],
   REJECTED: [],
-  EXPIRED: [],
+  EXPIRED: ['COLLECTED'],
   ABANDONED: [],
 };
 // The statuses an order placed through the API can reach today.

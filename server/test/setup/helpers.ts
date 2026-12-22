@@ -1,14 +1,18 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OrderStatus, Role, StoreRole } from '../../src/types/enums';
+import { resetSiteSettings as resetSiteSettingsRow, seedDemo } from '../../scripts/seed';
 import { invalidate } from '../../src/utils/cache';
 import { env } from '../../src/utils/env';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { resolveTestTarget } from './target';
 import { api } from './api';
+import { sqlStatement } from './sqlStatement';
 
 export interface TestUser {
   id: string;
@@ -136,12 +140,23 @@ export async function deleteTestUser(user: TestUser | undefined): Promise<void> 
   if (error) throw error;
 }
 
-/** Wipes orders and restores the demo store, menu and accounts (`pnpm run seed`). Local only. */
-export function resetDemoData(): void {
+/**
+ * Wipes orders and restores the demo store, menu and accounts (`pnpm run seed`), in-process: a `tsx` process per call
+ * cost a few seconds, about 65 times a run. Local only.
+ */
+export async function resetDemoData(): Promise<void> {
   if (resolveTestTarget() !== 'local') throw new Error('resetDemoData is destructive: local only.');
-  execFileSync('pnpm', ['exec', 'tsx', 'scripts/seed.ts'], { stdio: 'ignore' });
+  await seedDemo();
   // The seed rewrote the menu behind the API's back; drop the in-process read cache (utils/cache.ts).
   invalidate();
+}
+
+/** site_settings back to the seeded defaults, for a suite that changes nothing else (a full seed costs seconds). */
+export async function resetSiteSettings(): Promise<void> {
+  if (resolveTestTarget() !== 'local')
+    throw new Error('resetSiteSettings is destructive: local only.');
+  await resetSiteSettingsRow();
+  invalidate('site_settings');
 }
 
 /**
@@ -162,36 +177,55 @@ export async function oldestStoreId(): Promise<string> {
   return data.id;
 }
 
-/**
- * Runs one row-returning SQL statement on the local database as `postgres`, for what the API cannot reach: pgmq,
- * `cron.job`, the catalogs. Local only.
- */
-export function localSql<Row>(sql: string): Row[] {
+// psql straight at the local database: `supabase db query` costs a CLI process (~1.1 s) per call, and the suites make
+// over a hundred of them. The port is the CLI's own (supabase/config.toml [db]); the local password is fixed.
+const LOCAL_DB_PORT = /\[db\][^[]*?\nport = (\d+)/.exec(
+  readFileSync(join(__dirname, '../../supabase/config.toml'), 'utf8'),
+)?.[1];
+if (!LOCAL_DB_PORT) throw new Error('supabase/config.toml has no [db] port');
+const LOCAL_DB_URL = `postgresql://postgres:postgres@127.0.0.1:${LOCAL_DB_PORT}/postgres`;
+
+/** Runs SQL through psql; a database error is thrown with the database's own message (psql prints it on stderr). */
+function psql(sql: string): string {
   if (resolveTestTarget() !== 'local')
     throw new Error('localSql reaches past the API: local only.');
-  const out = execFileSync(
-    'pnpm',
-    ['exec', 'supabase', 'db', 'query', '--output-format', 'json', sql],
-    {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  // A bare array, or `{ rows, boundary, warning }` in some local shells. Anything else throws: an empty fallback let
-  // the lockdown test pass in CI without checking anything.
-  const parsed = JSON.parse(out) as Row[] | { rows?: Row[] };
-  const rows = Array.isArray(parsed) ? parsed : parsed.rows;
-  if (!rows) throw new Error(`localSql: no rows in the CLI's output: ${out.slice(0, 200)}`);
-  return rows;
+  try {
+    return execFileSync(
+      'psql',
+      [LOCAL_DB_URL, '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', sql],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+  } catch (error) {
+    const stderr = String((error as { stderr?: unknown }).stderr ?? '');
+    throw new Error(stderr.trim() || String(error), { cause: error });
+  }
 }
 
-/** Runs one statement that returns no rows (a `do` block) on the local database as `postgres`. Local only. */
+/**
+ * Runs one SQL statement on the local database as `postgres`, for what the API cannot reach: pgmq, `cron.job`, the
+ * catalogs. A query (or a write with `returning`) gives its rows as JSON values; any other statement (`truncate`)
+ * gives none. One statement only: several would hide all but one result. Local only.
+ */
+export function localSql<Row>(sql: string): Row[] {
+  const { body, returnsRows } = sqlStatement(sql);
+  if (!returnsRows) {
+    psql(body);
+    return [];
+  }
+  // The newlines keep a trailing `--` comment from swallowing the closing parenthesis.
+  const out = psql(`with t as (\n${body}\n) select coalesce(json_agg(t), '[]'::json) from t`);
+  // Anything but a JSON array throws: an empty fallback once let the lockdown test pass without checking anything.
+  const rows = JSON.parse(out) as unknown;
+  if (!Array.isArray(rows)) throw new Error(`localSql: not a row list: ${out.slice(0, 200)}`);
+  return rows as Row[];
+}
+
+/** Runs statements that return no rows (a `do` block, a transaction) on the local database as `postgres`. Local only. */
 export function localExec(sql: string): void {
-  if (resolveTestTarget() !== 'local')
-    throw new Error('localExec reaches past the API: local only.');
-  execFileSync('pnpm', ['exec', 'supabase', 'db', 'query', sql], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  psql(sql);
 }
 
 /**
@@ -346,6 +380,14 @@ export async function deleteTestStores(
   // A branch's groups are copied with its items (copy_template_modifiers); options and links cascade.
   await supabaseAdmin.from('modifier_groups').delete().in('store_id', storeIds).throwOnError();
   await Promise.all(users.map((user) => deleteTestUser(user)));
+  // A settled order (P5 PR 18) or a kept fee made the store's VENDOR_PAYABLE; its entries went with the orders, and
+  // the account is as append-only as they are.
+  if (storeIds.length > 0 && storeIds.every((id) => /^[0-9a-f-]{36}$/i.test(id)))
+    localExec(`do $$ begin
+      alter table public.ledger_accounts disable trigger ledger_accounts_no_change;
+      delete from public.ledger_accounts where store_id in (${storeIds.map((id) => `'${id}'`).join(', ')});
+      alter table public.ledger_accounts enable trigger ledger_accounts_no_change;
+    end $$`);
   await supabaseAdmin.from('stores').delete().in('id', storeIds).throwOnError();
   await supabaseAdmin.from('brands').delete().in('id', brandIds).throwOnError();
   invalidate();

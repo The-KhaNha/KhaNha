@@ -224,6 +224,15 @@ The server redacts these paths to `[Redacted]` (`REDACT_PATHS` in `server/src/ut
 - payment and pickup secrets, ahead of P5: `signature`, `checksum`, `secret`, `apiKey`, `api_key`, `key_secret`,
   `webhookSecret`, `webhook_secret`, `vpa`, `pickupCode`, `pickup_code`, `customerPhone`, `customer_phone`, and
   `headers.authorization` (an outbound call's headers), each at the top level and one level down
+- WhatsApp (P7-B.3a): `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, a chat's id (`waId`,
+  `wa_id`, `whatsappId`, `whatsapp_id`, `from_user_id`), the sender's number (`senderPhone`, `sender_phone`), a link
+  code (`linkCode`, `code_hash`), and a message's text, which no line names at all. Webhook lines carry counts only
+  (`received`, `stored`, `repeats`, `unknownNumber`, `limited`); a send logs `notificationId` and the template name;
+  a Meta error keeps only its status and code, never the body (it may echo the recipient).
+  `server/test/api/whatsapp.test.ts` fails if a number, a chat id, a code or a text reaches a log line. From P7-B.3b
+  also the name WhatsApp shows for a sender (`senderName`, `sender_name`); the bot logs only the event row id and
+  what it did, a staff reply only the store, the chat id and the member, and `server/test/api/whatsappChat.test.ts`
+  fails if a text or a name reaches a line.
 - Web Push (P6.3): `VAPID_PRIVATE_KEY`, and a push subscription's `endpoint` (a capability URL: whoever has it can push
   to that device) and `p256dh` (its encryption key), each at the top level and one level down
 

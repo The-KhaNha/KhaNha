@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AUTO_SLIDES } from '../domain/banner';
 
 /** The CHECK constraints on public.stores' settings columns (test/api/store-settings.test.ts keeps them equal). */
 export const STORE_SETTING_BOUNDS = {
@@ -18,6 +19,8 @@ export const STORE_SETTING_BOUNDS = {
   // Acceptance (P5.5) and the promise's grace (P5.9).
   acceptanceTimeoutSeconds: { min: 60, max: 900 },
   slaBufferMinutes: { min: 0, max: 60 },
+  // How long a READY order waits at the counter before it expires and the store is paid (P5.9).
+  pickupWindowMinutes: { min: 10, max: 240 },
 } as const;
 
 /** public.acceptance_mode. */
@@ -63,7 +66,15 @@ export const updateStoreSettingsSchema = z
       STORE_SETTING_BOUNDS.acceptanceTimeoutSeconds,
     ),
     slaBufferMinutes: setting('Late after', STORE_SETTING_BOUNDS.slaBufferMinutes),
+    pickupWindowMinutes: setting('Collect within', STORE_SETTING_BOUNDS.pickupWindowMinutes),
     staffCanEditStock: z.boolean('staffCanEditStock must be true or false.').optional(),
+    whatsappInboxEnabled: z.boolean('whatsappInboxEnabled must be true or false.').optional(),
+    // The banner's automatic slides this café switched off (P7-B.4); the whole list, an empty one turns all back on.
+    bannerAutoOff: z
+      .array(z.enum(AUTO_SLIDES, `bannerAutoOff holds only ${AUTO_SLIDES.join(', ')}.`))
+      .max(AUTO_SLIDES.length)
+      .transform((names) => [...new Set(names)])
+      .optional(),
   })
   .refine((input) => Object.values(input).some((value) => value !== undefined), {
     message: 'Send at least one setting to change.',

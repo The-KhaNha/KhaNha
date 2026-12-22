@@ -109,14 +109,54 @@ const envSchema = z
     /**
      * Which payment provider new checkouts use (P5.1): `fake` (a provider of our own, for local, CI and staging) or
      * `none` (no provider: every checkout is 409 PAYMENTS_NOT_ENABLED). Unset: `none` in production, else `fake`.
-     * `fake` is refused in production. P4's winner joins the list with its adapter.
+     * `fake` is refused in production. `cashfree` is P4's sandbox spike (step 5): refused in production too until
+     * ADR-003 names the provider and its adapter is completed for live keys.
      */
-    PAYMENT_PROVIDER: z.enum(['none', 'fake'], 'PAYMENT_PROVIDER must be none or fake.').optional(),
+    PAYMENT_PROVIDER: z
+      .enum(['none', 'fake', 'cashfree'], 'PAYMENT_PROVIDER must be none, fake or cashfree.')
+      .optional(),
+    /** Cashfree's Payment Gateway keys (P4 step 5): its test environment's App ID and Secret Key. Secrets: never logged. */
+    CASHFREE_APP_ID: z.string().min(1).optional(),
+    CASHFREE_SECRET_KEY: z.string().min(1).optional(),
+    /**
+     * Which Cashfree environment the keys belong to: only `sandbox` until G1, in every APP_ENV, so live keys on staging
+     * or a laptop cannot reach Cashfree's live API. The adapter's completion for live keys adds `production`.
+     */
+    CASHFREE_ENV: z
+      .enum(
+        ['sandbox'],
+        'CASHFREE_ENV must be sandbox until the adapter is completed for live keys (G1).',
+      )
+      .default('sandbox'),
     /** Signs the fake provider's webhooks. Unset outside local: the fake signs nothing and accepts no webhook. */
     FAKE_GATEWAY_SECRET: z
       .string()
       .min(16, 'FAKE_GATEWAY_SECRET must be at least 16 characters.')
       .optional(),
+    /**
+     * WhatsApp (P7-B.3a, integrations/whatsapp/, ADR-013): `meta` (Meta's Cloud API), `fake` (in memory, for local, CI
+     * and staging) or `none` (no WhatsApp: the webhook is 404 and nothing is sent). Unset: `none` in production, else
+     * `fake`. `fake` is refused in production.
+     */
+    WHATSAPP_PROVIDER: z
+      .enum(['none', 'fake', 'meta'], 'WHATSAPP_PROVIDER must be none, fake or meta.')
+      .optional(),
+    /** The system user's token for the platform's business account: sends from every café's number. A secret. */
+    WHATSAPP_ACCESS_TOKEN: z.string().min(1).optional(),
+    /** The Meta app's secret: the key of each webhook's X-Hub-Signature-256. A secret. */
+    WHATSAPP_APP_SECRET: z
+      .string()
+      .min(16, 'WHATSAPP_APP_SECRET must be at least 16 characters.')
+      .optional(),
+    /** The string typed into the app's webhook settings, which Meta echoes when it verifies the webhook. */
+    WHATSAPP_VERIFY_TOKEN: z
+      .string()
+      .min(16, 'WHATSAPP_VERIFY_TOKEN must be at least 16 characters.')
+      .optional(),
+    /** Inbound WhatsApp messages handled per sender per window (P7-B.3a); the rest are dropped. */
+    RATE_LIMIT_WHATSAPP_INBOUND_MAX: z.coerce.number().int().min(0).default(30),
+    // Per address on Meta's webhook, kept apart from RATE_LIMIT_IP_MAX: Meta delivers from a small pool of addresses.
+    RATE_LIMIT_WHATSAPP_WEBHOOK_MAX: z.coerce.number().int().min(0).default(6000),
     /**
      * The origins CORS allows, comma-separated (P8 PR 05b): production's three hosts each keep their own sign-in, so
      * each is its own origin. One URL is a list of one.
@@ -169,11 +209,30 @@ const envSchema = z
   })
   .refine(
     (env) =>
+      env.PAYMENT_PROVIDER !== 'cashfree' ||
+      Boolean(env.CASHFREE_APP_ID && env.CASHFREE_SECRET_KEY),
+    {
+      message: 'PAYMENT_PROVIDER=cashfree needs CASHFREE_APP_ID and CASHFREE_SECRET_KEY.',
+      path: ['CASHFREE_APP_ID'],
+    },
+  )
+  .refine(
+    (env) =>
       new Set([env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].map(Boolean))
         .size === 1,
     {
       message: 'Set all three of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none.',
       path: ['VAPID_PUBLIC_KEY'],
+    },
+  )
+  .refine(
+    (env) =>
+      env.WHATSAPP_PROVIDER !== 'meta' ||
+      Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_APP_SECRET && env.WHATSAPP_VERIFY_TOKEN),
+    {
+      message:
+        'WHATSAPP_PROVIDER=meta needs WHATSAPP_ACCESS_TOKEN, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN.',
+      path: ['WHATSAPP_PROVIDER'],
     },
   )
   .transform((env) => ({
@@ -185,6 +244,14 @@ const envSchema = z
     FAKE_GATEWAY_SECRET:
       env.FAKE_GATEWAY_SECRET ??
       (env.APP_ENV === 'local' ? 'local-fake-gateway-secret' : undefined),
+    WHATSAPP_PROVIDER: env.WHATSAPP_PROVIDER ?? (env.APP_ENV === 'production' ? 'none' : 'fake'),
+    // Published, like the fake gateway's: only a developer's machine may sign and verify with them.
+    WHATSAPP_APP_SECRET:
+      env.WHATSAPP_APP_SECRET ??
+      (env.APP_ENV === 'local' ? 'local-whatsapp-app-secret' : undefined),
+    WHATSAPP_VERIFY_TOKEN:
+      env.WHATSAPP_VERIFY_TOKEN ??
+      (env.APP_ENV === 'local' ? 'local-whatsapp-verify-token' : undefined),
     // Published, like the fake gateway's: only a developer's machine may use it.
     PICKUP_CODE_SECRET:
       env.PICKUP_CODE_SECRET ??
@@ -238,6 +305,7 @@ export function productionProblems(
     | 'MEDIA_STORAGE'
     | 'PAYMENT_PROVIDER'
     | 'ADMIN_MFA_REQUIRED'
+    | 'WHATSAPP_PROVIDER'
   >,
 ): string[] {
   if (e.APP_ENV !== 'production') return [];
@@ -258,9 +326,17 @@ export function productionProblems(
     problems.push(
       'ADMIN_MFA_REQUIRED=false lets a leaked admin password alone change the whole site: production needs it on.',
     );
+  if (e.PAYMENT_PROVIDER === 'cashfree')
+    problems.push(
+      'PAYMENT_PROVIDER=cashfree is the sandbox spike (P4 step 5): production waits for ADR-003 and the completed adapter.',
+    );
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(
       'PAYMENT_PROVIDER=fake marks orders paid with no money: production uses a real provider or none.',
+    );
+  if (e.WHATSAPP_PROVIDER === 'fake')
+    problems.push(
+      'WHATSAPP_PROVIDER=fake sends no message and lets anyone with the published secret post to the webhook: production uses meta or none.',
     );
   return problems;
 }

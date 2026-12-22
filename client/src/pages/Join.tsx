@@ -122,9 +122,17 @@ export function JoinPage({ kind = 'team' }: JoinPageProps) {
         title="Invite link"
         message={INVALID}
         actions={
-          <ButtonLink to="/" size="lg">
-            Go Home
-          </ButtonLink>
+          <>
+            {/* Signed in, but the token is gone: a Google sign-in (a full-page round-trip) dropped it from memory. */}
+            {!token && user && (
+              <p className="text-body text-muted">
+                You're signed in. Open your invite link again to join.
+              </p>
+            )}
+            <ButtonLink to="/" size="lg">
+              Go Home
+            </ButtonLink>
+          </>
         }
       />
     );

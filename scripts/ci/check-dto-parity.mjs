@@ -29,6 +29,8 @@ export const CLIENT_OPTIONAL = [
   /modifiers\[\]\.optionId\?$/,
   // Also the membership Join.tsx adds from POST /me/invites/accept, whose answer carries no store settings.
   /^UserDto\.memberships\[\]\.staffCanEditStock\?$/,
+  // A profile persisted in fp_auth before P7-B.3a.
+  /^UserDto\.(phoneVerified|whatsapp)\?$/,
 ];
 
 /** The client name for a server type: `XDto` is `X`; a type without the suffix keeps its name. */

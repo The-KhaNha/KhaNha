@@ -1,0 +1,73 @@
+import type { StoreWhatsApp, WhatsAppChat, WhatsAppChatMessage, WhatsAppLink } from '../types/api';
+import { request } from './api';
+
+/** A fresh link that opens `storeId`'s WhatsApp chat with "LINK <code>" typed in (P7-B.3a). */
+export async function createWhatsAppLink(storeId: string): Promise<WhatsAppLink> {
+  const { link } = await request<{ link: WhatsAppLink }>('/me/whatsapp/link-code', {
+    method: 'POST',
+    body: { storeId },
+  });
+  return link;
+}
+
+/** Order updates on WhatsApp on or off for the caller's linked chat. */
+export async function setWhatsAppUpdates(updates: boolean): Promise<void> {
+  await request<null>('/me/whatsapp', { method: 'PATCH', body: { updates } });
+}
+
+/** Unlinks the caller's chat. */
+export async function disconnectWhatsApp(): Promise<void> {
+  await request<null>('/me/whatsapp', { method: 'DELETE' });
+}
+
+/** Admin: every store's WhatsApp number. */
+export async function fetchStoreWhatsApp(): Promise<StoreWhatsApp[]> {
+  const { stores } = await request<{ stores: StoreWhatsApp[] }>('/admin/stores/whatsapp');
+  return stores;
+}
+
+/** Admin: records the number Meta approved for a store, and its state. */
+export async function setStoreWhatsApp(
+  storeId: string,
+  body: Pick<StoreWhatsApp, 'phoneNumberId' | 'number' | 'status'>,
+): Promise<StoreWhatsApp> {
+  const { store } = await request<{ store: StoreWhatsApp }>(
+    `/admin/stores/${encodeURIComponent(storeId)}/whatsapp`,
+    { method: 'PATCH', body },
+  );
+  return store;
+}
+
+const chats = (storeId: string, path = '') => `/stores/${encodeURIComponent(storeId)}/chats${path}`;
+
+/** The store's WhatsApp inbox: whether it is on, and the chats handed to its staff (P7-B.3b). */
+export const fetchChats = (storeId: string) =>
+  request<{ inbox: boolean; chats: WhatsAppChat[] }>(chats(storeId));
+
+/** One chat with its newest messages, oldest first. */
+export const fetchChatThread = (storeId: string, chatId: string) =>
+  request<{ chat: WhatsAppChat; messages: WhatsAppChatMessage[] }>(
+    chats(storeId, `/${encodeURIComponent(chatId)}/messages`),
+  );
+
+/** A staff reply, sent from the café's number. */
+export async function sendChatReply(
+  storeId: string,
+  chatId: string,
+  body: string,
+  /** One per draft, kept until it is sent: the server never sends the same draft twice. */
+  clientKey: string,
+): Promise<WhatsAppChatMessage> {
+  const { message } = await request<{ message: WhatsAppChatMessage }>(
+    chats(storeId, `/${encodeURIComponent(chatId)}/messages`),
+    { method: 'POST', body: { body, clientKey } },
+  );
+  return message;
+}
+
+/** "Hand back to the bot": the chat leaves the inbox. */
+export async function releaseChat(storeId: string, chatId: string): Promise<void> {
+  await request<null>(chats(storeId, `/${encodeURIComponent(chatId)}/release`), {
+    method: 'POST',
+  });
+}

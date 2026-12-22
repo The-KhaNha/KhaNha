@@ -16,6 +16,8 @@ export interface StoreProfileInput {
   area?: string | null;
   addressLine?: string | null;
   contactPhone?: string | null;
+  /** The café's own WhatsApp number (P7-B.3b); null clears it. */
+  supportWhatsappNumber?: string | null;
   /** A processed upload of this store; null removes the photo, absent keeps it. */
   imageUploadId?: string | null;
 }

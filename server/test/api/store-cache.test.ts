@@ -25,7 +25,7 @@ const stockOf = async (name: string) =>
   (await menuOf()).categories.flatMap((c) => c.items).find((i) => i.name === name)!.stockQuantity;
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   customer = await createTestUser('CUSTOMER');
   staff = await createTestUser('STAFF');
   storeId = await oldestStoreId();
@@ -37,7 +37,7 @@ afterAll(async () => {
   await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
   await deleteTestUser(customer);
   await deleteTestUser(staff);
-  resetDemoData();
+  await resetDemoData();
 });
 
 describe('each public store key is served from cache', () => {

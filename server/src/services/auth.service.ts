@@ -1,9 +1,11 @@
 import type { AuthError } from '@supabase/supabase-js';
+import { emailProof } from '../domain/emailProof';
 import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
 import type { RequestContext } from '../types/auth';
 import {
   accountInUse,
   AppError,
+  emailProofInvalid,
   IntegrationError,
   notFound,
   validationError,
@@ -55,8 +57,52 @@ export async function updateMe(
   { phone }: UpdateMeInput,
   ctx: RequestContext,
 ): Promise<ProfileWithStanding> {
-  await audited(supabaseAdmin.from('profiles').update({ phone }).eq('id', id), ctx).throwOnError();
+  // Only a changed number is written, and it is not verified: a linked WhatsApp chat (or P15's code) showed the old
+  // one was theirs, not this one. The same number again changes nothing.
+  await audited(
+    supabaseAdmin
+      .from('profiles')
+      .update({ phone, phone_verified_at: null })
+      .eq('id', id)
+      .or(`phone.is.null,phone.neq."${phone}"`),
+    ctx,
+  ).throwOnError();
   return getProfile(id);
+}
+
+/**
+ * POST /api/me/email/verified (P15 parts 03 and 05): the caller's token proves the profile's address (emailProof), so
+ * it is recorded as verified. A repeat is 200 and changes nothing.
+ *
+ * A Google sign-in that proves an address never verified, on an account that has a password, may be its real owner
+ * taking it back from whoever registered the address: that password and every other session are ended before the
+ * address counts as proved. The owner, now signed in with Google, sets a password through forgot password if wanted.
+ */
+export async function verifyEmail(
+  id: string,
+  claims: Record<string, unknown>,
+  ctx: RequestContext,
+  now = Date.now(),
+): Promise<ProfileWithStanding> {
+  const profile = await getProfile(id);
+  const method = emailProof(claims, profile.email, Math.floor(now / 1000));
+  if (!method) throw emailProofInvalid();
+  if (profile.email_verified_at) return profile;
+
+  const { data: marked } = await supabaseAdmin
+    .rpc('mark_email_verified', {
+      p_user_id: id,
+      p_email: profile.email,
+      p_method: method,
+      p_actor: ctx.actor,
+      p_request_id: ctx.requestId,
+    })
+    .throwOnError();
+  const updated = await getProfile(id);
+  // false: the address changed after the proof was read (stale proof), or a concurrent repeat verified it first.
+  const sameAddress = updated.email.toLowerCase() === profile.email.toLowerCase();
+  if (!marked && !(updated.email_verified_at && sameAddress)) throw emailProofInvalid();
+  return updated;
 }
 
 /**
