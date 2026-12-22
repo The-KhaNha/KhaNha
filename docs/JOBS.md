@@ -180,7 +180,7 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   `domain/whatsappBot.ts`, saves what the turn changed of the chat's mode, state and cart, records a message for the
   inbox while the staff have the chat, opens a complaint for "Report a problem", then sends the replies in order from
   the café's number (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A message to a number
-  the café no longer holds (it changed before the worker got there) is marked handled and answered by no one. A
+  the café no longer holds (it changed before the worker got there; read from the database, not the cached store) is marked handled and answered by no one. A
   handover is stamped when its turn commits, so the inbox's 24 hours (`hand_back_chats`) start when the staff can see
   it. A complaint from the chat counts against `RATE_LIMIT_COMPLAINT_MAX` per account, in the worker's own memory (as
   a second API instance counts on its own); the same message's retry after its complaint committed finds that

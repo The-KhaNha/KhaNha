@@ -292,3 +292,94 @@ describe('(g) the inbox has 24 hours from when the chat reached it', () => {
     );
   });
 });
+
+describe('review round 1 (#340)', () => {
+  it('a new handover committed while a reply is being reserved stops the reply: 409, nothing sent, the key free', async () => {
+    const { chat } = await handedOver();
+    const seen = chat.handed_over_at as string;
+    // Fires inside the reply's insert: as if the customer handed the chat over again just before it.
+    localExec(`create or replace function public.test_rehandover_${tag}() returns trigger language plpgsql as $f$
+      begin update public.whatsapp_chats set handed_over_at = now() + interval '1 second' where id = new.chat_id;
+      return new; end $f$;
+      create trigger test_rehandover_${tag} before insert on public.whatsapp_messages
+        for each row when (new.direction = 'OUT') execute function public.test_rehandover_${tag}();`);
+    const before = app.fake.sent.length;
+    try {
+      expectError(
+        await reply(chat.id, { body: 'For the old one', handedOverAt: seen, clientKey: chat.id }),
+        409,
+        'CHAT_HANDED_OVER_AGAIN',
+      );
+    } finally {
+      localExec(`drop trigger test_rehandover_${tag} on public.whatsapp_messages;
+        drop function public.test_rehandover_${tag}();`);
+    }
+    expect(app.fake.sent.length).toBe(before);
+    const { data } = await supabaseAdmin
+      .from('whatsapp_messages')
+      .select('id')
+      .eq('chat_id', chat.id)
+      .eq('direction', 'OUT')
+      .throwOnError();
+    expect(data).toEqual([]);
+  });
+
+  it('a hand-back that changed nothing while the staff still have the chat is 409, never 204', async () => {
+    const { chat } = await handedOver();
+    // The database keeps microseconds; a time equal to the millisecond passes the first check, then matches no row.
+    const exact = '2026-12-22T10:00:00.123456+00:00';
+    await supabaseAdmin
+      .from('whatsapp_chats')
+      .update({ handed_over_at: exact })
+      .eq('id', chat.id)
+      .throwOnError();
+    expectError(
+      await release(chat.id, { handedOverAt: '2026-12-22T10:00:00.123Z' }),
+      409,
+      'CHAT_HANDED_OVER_AGAIN',
+    );
+    expect((await chatOf('a', chat.wa_id)).mode).toBe('STAFF');
+    // Already with the bot: a repeated hand-back is still 204.
+    expect((await release(chat.id, { handedOverAt: exact })).status).toBe(204);
+    expect((await release(chat.id, { handedOverAt: exact })).status).toBe(204);
+  });
+
+  it("a message to the café's new number is answered even while the worker's cached store has the old one", async () => {
+    const from = sender();
+    await send('a', from, 'hi'); // the store is in the worker's cache now
+    const moved = String(randomInt(1e9, 9e9));
+    await supabaseAdmin
+      .from('stores')
+      .update({ whatsapp_phone_number_id: moved })
+      .eq('id', store.a)
+      .throwOnError();
+    const before = app.fake.sent.length;
+    try {
+      await request(server)
+        .post('/api/fake-whatsapp/inbound')
+        .send({ phoneNumberId: moved, from, name: NAME, text: 'menu' })
+        .expect(200);
+      for (const event of await drain()) await runJob(event);
+    } finally {
+      await supabaseAdmin
+        .from('stores')
+        .update({ whatsapp_phone_number_id: numberId.a })
+        .eq('id', store.a)
+        .throwOnError();
+      app.invalidate();
+    }
+    expect(app.fake.sent.length).toBeGreaterThan(before);
+  });
+
+  it("a grievance officer's complaint in the same words is not the chat's own complaint", async () => {
+    const { hasOrderComplaint } = await import('../../src/services/complaint.service.js');
+    const id = await order(other, 'a', true);
+    const body = `to the officer ${tag}`;
+    const res = await request(server)
+      .post('/api/me/complaints')
+      .set(as(other))
+      .send({ kind: 'OTHER', body, orderId: id });
+    expect(res.status).toBe(201);
+    expect(await hasOrderComplaint(other.id, id, body)).toBe(false);
+  });
+});

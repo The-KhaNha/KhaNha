@@ -142,8 +142,9 @@ export async function chatTurn(
 ): Promise<string> {
   const sender = whatsAppSender();
   const store = row.store_id ? await chatStore(row.store_id) : null;
-  // The café's number changed since the message came in: the customer wrote to a number it no longer answers on.
-  if (!sender || !store || store.whatsapp_phone_number_id !== row.phone_number_id) {
+  // The café's number changed since the message came in (read now, not from the cache): the customer wrote to a number
+  // it no longer answers on.
+  if (!sender || !store || (await currentNumber(store.id)) !== row.phone_number_id) {
     await markHandled(row.id);
     return 'seen';
   }
@@ -199,6 +200,17 @@ export async function chatTurn(
       .throwOnError();
     chatRow = fresh;
   }
+}
+
+/** The store's WhatsApp number as the database holds it now: a cached store may predate an admin's change. */
+async function currentNumber(storeId: string) {
+  const { data } = await supabaseAdmin
+    .from('stores')
+    .select('whatsapp_phone_number_id')
+    .eq('id', storeId)
+    .single()
+    .throwOnError();
+  return data.whatsapp_phone_number_id;
 }
 
 /** Marks a message the bot will not answer (the chat is off for its store) as handled. */
@@ -536,6 +548,18 @@ export async function replyToChat(
   if (error?.code === '23505')
     return replyToChat(storeId, chatId, body, userId, { clientKey, handedOverAt }, now);
   if (error) throw error;
+  // Checked again now the reply is reserved: a release and a new handover between the first read and the insert keep
+  // it from going out under the new one. One after this point meets a send already under way.
+  const reserved = await storeChat(storeId, chatId);
+  if (reserved.mode !== 'STAFF' || !sameHandover(reserved, handedOverAt)) {
+    await supabaseAdmin
+      .from('whatsapp_messages')
+      .delete()
+      .eq('id', saved.id)
+      .eq('pending', true)
+      .throwOnError();
+    throw reserved.mode !== 'STAFF' ? chatNotInInbox() : chatHandedOverAgain();
+  }
   try {
     await sender.sendText(store.whatsapp_phone_number_id, chat.wa_id, body);
   } catch (err) {
@@ -598,5 +622,8 @@ export async function releaseChat(
     .eq('mode', 'STAFF');
   // A handover between the read and this write is left with the inbox too.
   if (handedOverAt !== undefined) release = release.eq('handed_over_at', handedOverAt);
-  await release.throwOnError();
+  const { data: released } = await release.select('id').throwOnError();
+  if (released.length > 0 || handedOverAt === undefined) return;
+  // Nothing changed: already with the bot (idempotent), or handed over again between the read and the write.
+  if ((await storeChat(storeId, chatId)).mode === 'STAFF') throw chatHandedOverAgain();
 }

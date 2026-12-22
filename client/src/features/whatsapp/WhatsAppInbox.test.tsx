@@ -234,6 +234,33 @@ describe('WhatsAppInbox', () => {
     },
   );
 
+  it('keeps a draft on the handover it was written under; after the 409, sending again adopts the new one', async () => {
+    const first = hours(-2);
+    const next = hours(-0.5);
+    thread.current = {
+      ...thread.current,
+      data: { chat: chat({ handedOverAt: first }), messages: [] },
+    };
+    svc.sendChatReply
+      .mockRejectedValueOnce(new ApiError(409, 'CHAT_HANDED_OVER_AGAIN', 'Asked again.'))
+      .mockResolvedValue(message('Sorry, here now', 'OUT'));
+    const { rerender } = render(<WhatsAppInbox storeId="s1" chats={list()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'Sorry, here now' } });
+    // A poll brings the customer's new handover while the draft is open.
+    thread.current = {
+      ...thread.current,
+      data: { chat: chat({ handedOverAt: next }), messages: [] },
+    };
+    rerender(<WhatsAppInbox storeId="s1" chats={list()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Asked again.');
+    expect(svc.sendChatReply.mock.calls[0]?.[4]).toBe(first);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(svc.sendChatReply).toHaveBeenCalledTimes(2));
+    expect(svc.sendChatReply.mock.calls[1]?.[4]).toBe(next);
+  });
+
   it('sends a failed draft again under the same key, and a changed one under a new key', async () => {
     svc.sendChatReply
       .mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'Offline.'))

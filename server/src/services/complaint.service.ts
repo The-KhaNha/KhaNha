@@ -52,7 +52,10 @@ export const reportOrder = (
   ctx: RequestContext,
 ) => open(user, { ...input, orderId }, true, ctx);
 
-/** Whether the customer has a complaint about the order in these words (the WhatsApp chat's retry of one message). */
+/**
+ * Whether the customer has the store's complaint about the order (one per order) in these words: the WhatsApp chat's
+ * retry of one message. One to the grievance officer is not it: the café has nothing to act on.
+ */
 export async function hasOrderComplaint(userId: string, orderId: string, body: string) {
   const { data } = await supabaseAdmin
     .from('complaints')
@@ -60,6 +63,7 @@ export async function hasOrderComplaint(userId: string, orderId: string, body: s
     .eq('user_id', userId)
     .eq('order_id', orderId)
     .eq('body', body)
+    .not('store_id', 'is', null)
     .limit(1)
     .throwOnError();
   return data.length > 0;
