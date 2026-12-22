@@ -31,21 +31,29 @@ afterAll(async () => {
   await Promise.all(extra.map((user) => deleteTestUser(user)));
 });
 
-/** A token proved by an emailed code: what VerifyCodeSheet's isolated client holds after verifyOtp. */
-async function otpToken(email: string): Promise<string> {
+/** A fresh emailed code for the address, as Supabase Auth would mail it (generateLink sends nothing). */
+async function emailCode(email: string): Promise<string> {
   const { data, error } = await supabaseAdmin.auth.admin.generateLink({ type: 'magiclink', email });
   if (error) throw error;
+  return data.properties.email_otp;
+}
+
+/** A session opened by an emailed code: its token's amr says `otp`, as a phone code's does. */
+async function otpToken(email: string): Promise<string> {
   const verified = await throwawayClient().auth.verifyOtp({
     email,
-    token: data.properties.email_otp,
+    token: await emailCode(email),
     type: 'email',
   });
   if (verified.error || !verified.data.session) throw verified.error ?? new Error('No session');
   return verified.data.session.access_token;
 }
 
-const markVerified = (token: string) =>
-  api().post('/api/me/email/verified').set(auth(token)).send();
+const markVerified = (token: string, code?: string) =>
+  api()
+    .post('/api/me/email/verified')
+    .set(auth(token))
+    .send(code === undefined ? {} : { code });
 
 async function verifiedAt(user: TestUser): Promise<string | null> {
   const { data } = await supabaseAdmin
@@ -87,19 +95,28 @@ const unverify = (user: TestUser) =>
 testAuthMatrix('POST /api/me/email/verified', (http) => http.post('/api/me/email/verified'));
 
 describe('POST /api/me/email/verified', () => {
-  it('refuses a password session: it proves nothing about the inbox', async () => {
+  it('takes only the emailed code: none is 400, a wrong one is CODE_INVALID', async () => {
     const user = await createTestUser();
     extra.push(user);
-    expectError(await markVerified(user.token), 400, 'EMAIL_PROOF_INVALID');
+    expectError(await markVerified(user.token), 400, 'VALIDATION_ERROR');
+    expectError(await markVerified(user.token, '000000'), 400, 'CODE_INVALID');
+    expect(await verifiedAt(user)).toBeNull();
+  });
+
+  it("a session opened by a code proves nothing by itself (a phone code's token looks the same)", async () => {
+    const user = await createTestUser();
+    extra.push(user);
+    const token = await otpToken(user.email);
+    expectError(await markVerified(token, '000000'), 400, 'CODE_INVALID');
     expect(await verifiedAt(user)).toBeNull();
   });
 
   it('marks the email verified after an emailed code, once', async () => {
     const user = await createTestUser();
     extra.push(user);
-    const token = await otpToken(user.email);
+    const code = await emailCode(user.email);
 
-    const first = await markVerified(token);
+    const first = await markVerified(user.token, code);
     expect(first.status).toBe(200);
     expect(first.body.user.emailVerified).toBe(true);
     expect(await verifiedAt(user)).not.toBeNull();
@@ -108,7 +125,7 @@ describe('POST /api/me/email/verified', () => {
     ]);
 
     // A repeat is 200 and emits nothing.
-    const again = await markVerified(token);
+    const again = await markVerified(user.token, code);
     expect(again.status).toBe(200);
     expect(await events(user, 'account.email_verified')).toHaveLength(1);
   });
@@ -116,20 +133,20 @@ describe('POST /api/me/email/verified', () => {
   it("refuses a code for an address that is no longer the profile's", async () => {
     const user = await createTestUser();
     extra.push(user);
-    const token = await otpToken(user.email);
+    const code = await emailCode(user.email);
     await supabaseAdmin
       .from('profiles')
       .update({ email: `other-${user.email}` })
       .eq('id', user.id)
       .throwOnError();
-    expectError(await markVerified(token), 400, 'EMAIL_PROOF_INVALID');
+    expectError(await markVerified(user.token, code), 400, 'CODE_INVALID');
     expect(await verifiedAt(user)).toBeNull();
   });
 
   it('refuses a proof whose address changed before it was recorded', async () => {
     const user = await createTestUser();
     extra.push(user);
-    const token = await otpToken(user.email);
+    const code = await emailCode(user.email);
     const realRpc = supabaseAdmin.rpc.bind(supabaseAdmin);
     // The address moves between the proof check and the write: the write finds nothing to verify.
     vi.spyOn(supabaseAdmin, 'rpc').mockImplementation(((fn: string, args: object) =>
@@ -145,7 +162,7 @@ describe('POST /api/me/email/verified', () => {
               return realRpc(fn as never, args as never).throwOnError();
             },
           }) as never);
-    expectError(await markVerified(token), 400, 'EMAIL_PROOF_INVALID');
+    expectError(await markVerified(user.token, code), 400, 'EMAIL_PROOF_INVALID');
     vi.restoreAllMocks();
     expect(await verifiedAt(user)).toBeNull();
   });
@@ -153,7 +170,13 @@ describe('POST /api/me/email/verified', () => {
   it("a second account's proof never verifies the first", async () => {
     const [first, second] = [await createTestUser(), await createTestUser()];
     extra.push(first, second);
-    expect((await markVerified(await otpToken(second.email))).status).toBe(200);
+    // The second's code, sent by the first, is checked against the first's address: it proves nothing.
+    expectError(
+      await markVerified(first.token, await emailCode(second.email)),
+      400,
+      'CODE_INVALID',
+    );
+    expect((await markVerified(second.token, await emailCode(second.email))).status).toBe(200);
     expect(await verifiedAt(first)).toBeNull();
     expect(await verifiedAt(second)).not.toBeNull();
   });
@@ -218,13 +241,6 @@ describe('Google proving the address (part 05)', () => {
       });
       expect(login.error).toBeNull();
     }
-  });
-
-  it('a Google session proves nothing to the endpoint', async () => {
-    const user = await createTestUser();
-    extra.push(user);
-    // A password token stands in; what matters is that no amr but a fresh emailed code is taken.
-    expectError(await markVerified(user.token), 400, 'EMAIL_PROOF_INVALID');
   });
 });
 
@@ -317,7 +333,9 @@ describe('verify_email_to_order (part 06)', () => {
     expectError(refused, 403, 'VERIFICATION_REQUIRED');
     expect(refused.body.error.details).toEqual({ kind: 'verification', email: true, phone: false });
 
-    expect((await markVerified(await otpToken(customer2.email))).status).toBe(200);
+    expect((await markVerified(customer2.token, await emailCode(customer2.email))).status).toBe(
+      200,
+    );
     expect((await placeOrder(customer2)).status).toBe(201);
   });
 

@@ -30,7 +30,9 @@ function run(statuses, { wait = 2, args = ['0.2.3-abc1234', '0.3.1-abc1234'], en
   writeFileSync(join(dir, 'aws'), fake);
   chmodSync(join(dir, 'aws'), 0o755);
   writeFileSync(join(dir, 'statuses'), statuses.join('\n') + '\n');
-  const started = Date.now();
+  // The monotonic clock: Date.now() follows the wall clock, which can step (WSL resyncs it), and once read a 3 s wait
+  // as 1.2 s.
+  const started = process.hrtime.bigint();
   const r = spawnSync('bash', [script, ...args], {
     encoding: 'utf8',
     env: {
@@ -45,7 +47,7 @@ function run(statuses, { wait = 2, args = ['0.2.3-abc1234', '0.3.1-abc1234'], en
     status: r.status,
     out: r.stdout + r.stderr,
     calls: readFileSync(join(dir, 'calls'), 'utf8'),
-    seconds: (Date.now() - started) / 1000,
+    seconds: Number(process.hrtime.bigint() - started) / 1e9,
   };
 }
 
@@ -74,7 +76,7 @@ test('status errors are retried, not taken as the end', () => {
 });
 
 test('Cancelling is waited through, and after Cancelled the whole window passes before it returns', () => {
-  // bash's SECONDS counts whole seconds, so a window of N can end up to a second early in real time: wait 3, expect 2.
+  // The script's clock counts whole seconds, so a window of N can end up to a second early in real time: wait 3, expect 2.
   const r = run(['InProgress', 'Cancelling', 'Cancelling', 'Cancelled'], { wait: 3 });
   assert.equal(r.status, 1);
   assert.match(r.out, /cancelled; waiting/);

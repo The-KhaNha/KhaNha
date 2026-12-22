@@ -162,6 +162,17 @@ export const webhookLimiter = createRateLimiter({
   keyBy: 'ip',
 });
 
+/**
+ * Email codes checked, per signed-in account (RATE_LIMIT_EMAIL_CODE_MAX): the server checks them with Supabase Auth
+ * from one address, so all accounts draw on that address's budget (services/auth.service.ts checkEmailCode).
+ */
+export const emailCodeLimiter = createRateLimiter({
+  name: 'email-code',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_EMAIL_CODE_MAX,
+  keyBy: 'user',
+});
+
 /** Complaints written, per signed-in account (RATE_LIMIT_COMPLAINT_MAX), to a store and to the officer together. */
 export const complaintLimiter = createRateLimiter({
   name: 'complaint',

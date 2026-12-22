@@ -1,3 +1,4 @@
+import { withCountryCode } from '../schemas/common';
 import {
   ACTIVE_STATUSES,
   FINISHED_STATUSES,
@@ -161,19 +162,36 @@ export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
 }
 
 /**
- * P15 part 06: while verify_email_to_order is on, an account whose email is not proved may not place an order (a replay
- * of one already placed still answers). The client opens its verify sheet and places the order again.
+ * P15 parts 06 and 08: while verify_email_to_order is on, an account whose email is not proved may not place an order;
+ * while verify_phone_to_order is on, the order's contact number must be the account's proved one (an admin is not asked:
+ * docs/PERMISSIONS.md). Both missing are named at once; the client proves the email first, then the number it was
+ * given, and places the order again. A replay of one already placed still answers (checked before this).
  */
-export async function requireVerifiedToOrder(user: AuthUser, storeId: string): Promise<void> {
+export async function requireVerifiedToOrder(
+  user: AuthUser,
+  storeId: string,
+  customerPhone?: string,
+): Promise<void> {
   const ctx = { userId: user.id, role: user.role, storeId };
-  if (!(await isEnabled('verify_email_to_order', ctx))) return;
+  const [emailOn, phoneOn] = await Promise.all([
+    isEnabled('verify_email_to_order', ctx),
+    // An admin still owed a second factor is a customer for now (requireAuth), but never verifies a phone either.
+    user.role === 'ADMIN' || user.adminMfaPending ? false : isEnabled('verify_phone_to_order', ctx),
+  ]);
+  if (!emailOn && !phoneOn) return;
   const { data } = await supabaseAdmin
     .from('profiles')
-    .select('email_verified_at')
+    .select('email_verified_at, phone, phone_verified_at')
     .eq('id', user.id)
     .single()
     .throwOnError();
-  if (data.email_verified_at === null) throw verificationRequired({ email: true, phone: false });
+  const email = emailOn && data.email_verified_at === null;
+  // Digits only: 919876543210 and +919876543210 are the same number.
+  const digits = (value: string | null) => (value ?? '').replace(/\D/g, '');
+  const phone =
+    phoneOn &&
+    (data.phone_verified_at === null || digits(customerPhone ?? data.phone) !== digits(data.phone));
+  if (email || phone) throw verificationRequired({ email, phone });
 }
 
 /**
@@ -315,7 +333,10 @@ export function matchesRequest(
   return (
     sameItems &&
     (customerName === undefined || customerName === order.customer_name) &&
-    input.customerPhone === order.customer_phone &&
+    // An order saved before numbers kept their country code holds 9876543210 or 447700900123: the same numbers.
+    (input.customerPhone === undefined
+      ? order.customer_phone === null
+      : withCountryCode(input.customerPhone) === withCountryCode(order.customer_phone)) &&
     (input.note ?? null) === order.note
   );
 }

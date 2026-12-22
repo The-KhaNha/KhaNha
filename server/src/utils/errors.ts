@@ -47,6 +47,8 @@ export type ErrorCode =
   | 'REPLY_UNCONFIRMED'
   | 'EMAIL_PROOF_INVALID'
   | 'VERIFICATION_REQUIRED'
+  | 'PHONE_TAKEN'
+  | 'CODE_INVALID'
   | 'ACCOUNT_IN_USE'
   | 'INTERNAL';
 
@@ -561,6 +563,16 @@ export const mfaRequired = (): AppError =>
  */
 export const emailProofInvalid = (): AppError =>
   new AppError(400, 'EMAIL_PROOF_INVALID', 'We could not confirm your email. Ask for a new code.');
+
+/** An emailed code that is wrong, expired or already used (P15 part 03); the same words the client shows for its own. */
+export const codeInvalid = (): AppError =>
+  new AppError(400, 'CODE_INVALID', 'That code is wrong or has expired.', { field: 'code' });
+
+/** A number another customer's account has proved already: one person, one phone (P15, the user, 18 December 2026). */
+export const phoneTaken = (): AppError =>
+  new AppError(409, 'PHONE_TAKEN', 'This number is already verified on another account.', {
+    field: 'phone',
+  });
 
 /** Ordering needs what `details` names proved first (flags verify_email_to_order, verify_phone_to_order). */
 export const verificationRequired = (needs: Omit<VerificationDetails, 'kind'>): AppError =>

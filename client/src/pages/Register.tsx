@@ -5,6 +5,7 @@ import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { AuthCard } from '../features/auth/AuthCard';
 import { GoogleSignInButton } from '../features/auth/GoogleSignInButton';
+import { PhoneField } from '../features/auth/PhoneField';
 import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { REGISTER_DRAFT_KEY, selectUser, useAuthStore } from '../features/auth/authStore';
 import { homeHere, useAuthRedirect } from '../features/auth/useAuthRedirect';
@@ -140,15 +141,11 @@ export function RegisterPage() {
           onBlur={() => validateField('email')}
           error={errors.email}
         />
-        <Input
+        <PhoneField
           label="Phone"
-          type="tel"
           name="phone"
-          autoComplete="tel"
-          inputMode="tel"
-          placeholder="98765 43210"
           value={values.phone}
-          onChange={(e) => update('phone', e.target.value)}
+          onChange={(next) => update('phone', next)}
           onBlur={() => validateField('phone')}
           error={errors.phone}
         />
