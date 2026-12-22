@@ -68,6 +68,14 @@ decision.
 
 **Skills** (`.claude/skills/`): `/post-change`, `/fix-coderabbit`, `/resolve-conflicts`, `/before-write`,
 `/new-endpoint`, `/db-migration`, `/break`.
+**Project MCP** (`.mcp.json`): `razorpay`, Razorpay's own MCP server (`razorpay/razorpay-mcp-server`, its Docker image
+pinned to a commit tag) in **test mode only**, through `scripts/mcp/razorpay.sh`: it reads `RAZORPAY_KEY_ID` and
+`RAZORPAY_KEY_SECRET` from `server/.env` (gitignored, never printed, passed to the container by name), refuses any key
+that is not `rzp_test_`, and needs Docker running. Claude Code asks once before it starts a project server. Use it to
+read what the adapter did (orders, payments, refunds) or set up test data; never as a source of truth for our state,
+which the database holds. `scripts/mcp/razorpay.test.mjs` (root `pnpm test`) holds the test-key guard and keeps the
+secret off command lines. Razorpay's hosted MCP is not used: it is live mode only.
+
 **Vendor skills** (`.claude/skills/cashfree-*`): reference for the Cashfree adapter (P4; `server/src/integrations/payments/cashfree.ts`): webhooks, refunds, the REST APIs, the web SDK, go-live, security review, common mistakes, settlements and reconciliation, testing. From Cashfree's own `@cashfreepayments/agent-skills` (v0.3.2, 22 Dec 2026), renamed `cashfree-*` and kept one level deep. Left out: its CLAUDE.md manifest (CLAUDE.md stays static), the products we do not use, and `getting-started` and `progress-and-skill-feedback`, which run its telemetry command. Their links to skills we did not take (payouts, backend SDKs, token vault) lead nowhere. To refresh: run `npx @cashfreepayments/agent-skills add skills --frameworks claude-code --path <scratch dir>` outside the repo, then copy these nine over again. Cashfree's facts win over ours only when its docs agree; our adapter's tests are the truth for what we send.
 
 ### What counts as a major change
