@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Rules for working in food-pickup. `CLAUDE.md` holds the standing rules and stays static during ordinary development;
+Rules for working in KhaNha. `CLAUDE.md` holds the standing rules and stays static during ordinary development;
 `.claude/rules/` holds the rules for one part of the repository and loads when you touch its files (`frontend.md`
 for `client/`, `backend.md` for `server/`, Dockerfiles, nginx and compose, `workflow.md` for `.claude/`, `.github/`,
 `.changes/`, `scripts/`, `.agents/`, `.codex/`, `AGENTS.md` and `package.json`); `docs/` holds how things are today;
@@ -27,7 +27,7 @@ The user must always see what you are thinking and what background work is doing
 
 ## 2. Production context
 
-food-pickup is a **live production app**: campus-café pickup ordering. Customers browse the menu, order and track
+KhaNha is a **live production app**: campus-café pickup ordering. Customers browse the menu, order and track
 pickup; staff move orders through PLACED → PREPARING → READY → COLLECTED (or CANCELLED). Profile roles: CUSTOMER and
 ADMIN (site-wide operator, `/admin` site settings; no staff powers). At a store, a person is its brand's OWNER
 (`brands.owner_id`), or a MANAGER or STAFF member (`store_memberships`; the board is `/staff`, `/manage` for owners and

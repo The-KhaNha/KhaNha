@@ -1,6 +1,6 @@
 # Configuration
 
-Every value that changes how food-pickup behaves, where it lives and who may change it. One registry, so no limit is
+Every value that changes how KhaNha behaves, where it lives and who may change it. One registry, so no limit is
 hard-coded in two places. Add a row here in the same change that adds a setting (CLAUDE.md §6).
 
 ## Tiers
@@ -122,6 +122,11 @@ P15 (account verification) adds three flags, all off: two in `20261221130000_ema
 ## Deployment settings
 
 A blank value (`RATE_LIMIT_IP_MAX=`) counts as unset and takes the default; write `0` to turn a limit off.
+
+The secrets below whose default is "a published value when `APP_ENV=local`" (`FAKE_GATEWAY_SECRET`,
+`WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `AUTH_SMS_HOOK_SECRET`, `PICKUP_CODE_SECRET`) are listed once, in
+`LOCAL_DEFAULTS` (`utils/env.ts`). Anywhere but local, setting one to its published value is refused at start: the
+process names the variable, never the value (`env.safe.test.ts`).
 
 | Variable                            | Default                                                                                  | Bounds                                                                                        | Read by                                                                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

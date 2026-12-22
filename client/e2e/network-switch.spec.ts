@@ -32,7 +32,7 @@ test('code that never arrives ends in Try again after one reload, never a loop',
     if (request.resourceType() === 'document') loads += 1;
   });
   await page.goto('/s/cafe/menu');
-  await expect(page.getByText("Food Pickup didn't load")).toBeVisible();
+  await expect(page.getByText("KhaNha didn't load")).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   // A phone's large-text setting: the message grows with the button (rem, as the app's own sizes), not stuck in px.
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));

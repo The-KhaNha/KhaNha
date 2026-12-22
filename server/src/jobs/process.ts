@@ -65,7 +65,7 @@ export function startJobProcess(
         commit: GIT_COMMIT,
       },
       // One constant message for both processes: `process` tells them apart.
-      'Food Pickup worker running',
+      'KhaNha worker running',
     );
   });
 

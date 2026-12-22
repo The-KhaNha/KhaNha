@@ -186,7 +186,8 @@ Every suite calls `api()` (a Supertest client), never `request(createApp())` dir
 
 All test runs share the local Supabase database, and a destructive suite reseeds it (`resetDemoData()`), which wipes
 every non-demo account — including a parallel run's test users, whose requests then fail with 401. A `globalSetup`
-therefore takes a file lock (`<tmpdir>/food-pickup-server-tests.lock`) before any suite runs and releases it after;
+therefore takes a file lock (`<tmpdir>/food-pickup-server-tests.lock`, the name from before the rename, so a checkout of an older branch
+shares it) before any suite runs and releases it after;
 a second concurrent `pnpm test` waits (up to 5 minutes) instead of corrupting the first run's data. A lock left behind
 by a crashed run is detected (its pid is gone) and cleared automatically.
 
@@ -506,6 +507,14 @@ local secret in `server/.env.example`, and two fakes the scrubber test feeds in 
 A real key anywhere else, `.env.example` included, still fails. Scheduled runs use `main`'s copy of a workflow, so the
 weekly run starts once the first release brings this file to `main`. CodeQL is not run: it
 needed GitHub Code Security while the repository was private, and is not set up yet (ADR-011).
+
+### PR assignment (`pr-assign.yml`)
+
+Each PR opened or reopened by a person is assigned to its author, and to no one else (the user, 22 December 2026); a
+bot's PR is left alone. It runs on `pull_request_target`, so the workflow file from the base branch runs with a token
+that may write `pull-requests`; nothing from the PR is checked out. The Open PR queue project
+(https://github.com/orgs/The-KhaNha/projects/1) adds new PRs with its own Auto-add workflow (set in the project's
+settings) and moves a merged or closed one to Done.
 
 ### Break testing (`/break`)
 

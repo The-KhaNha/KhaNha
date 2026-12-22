@@ -78,7 +78,7 @@
       failed = true;
       setTimeout(function () {
         if (leaving || reloadOnce()) return;
-        offerRetry("Food Pickup didn't load. Check your connection and try again.");
+        offerRetry("KhaNha didn't load. Check your connection and try again.");
         // Not while leaving: a reload would replace the navigation the person has started.
         window.addEventListener(
           'online',
