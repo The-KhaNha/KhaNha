@@ -15,6 +15,23 @@ export function resolveMediaStorage(
   return setting ?? (appEnv === 'local' ? 'local' : 's3');
 }
 
+/**
+ * The secrets a developer's machine uses when none is set: published (here and in supabase/config.toml), so each is
+ * safe only where nothing real can be reached with it. Anywhere but APP_ENV=local, each must be set, and never to its
+ * published value (secret scanning flagged the SMS hook's, 22 December 2026).
+ */
+export const LOCAL_DEFAULTS = {
+  FAKE_GATEWAY_SECRET: 'local-fake-gateway-secret',
+  WHATSAPP_APP_SECRET: 'local-whatsapp-app-secret',
+  WHATSAPP_VERIFY_TOKEN: 'local-whatsapp-verify-token',
+  // The local stack's supabase/config.toml signs the Send SMS hook with it.
+  AUTH_SMS_HOOK_SECRET: 'v1,whsec_bG9jYWwtYXV0aC1zbXMtaG9vay1zZWNyZXQta2V5ISE=',
+  PICKUP_CODE_SECRET: 'local-pickup-code-secret-0123456789abcdef',
+} as const;
+
+const localDefault = (appEnv: string, key: keyof typeof LOCAL_DEFAULTS) =>
+  appEnv === 'local' ? LOCAL_DEFAULTS[key] : undefined;
+
 const envSchema = z
   .object({
     /** Which Supabase project this process talks to. `pnpm run seed` refuses to wipe `production`. */
@@ -265,36 +282,34 @@ const envSchema = z
       path: ['WHATSAPP_PROVIDER'],
     },
   )
+  .superRefine((env, ctx) => {
+    if (env.APP_ENV === 'local') return;
+    for (const [key, value] of Object.entries(LOCAL_DEFAULTS))
+      if (env[key as keyof typeof LOCAL_DEFAULTS] === value)
+        ctx.addIssue({
+          code: 'custom',
+          message: `${key} is the published local value: set a secret of its own on ${env.APP_ENV}.`,
+          path: [key],
+        });
+  })
   .transform((env) => ({
     ...env,
     LOG_LEVEL: env.LOG_LEVEL ?? (env.APP_ENV === 'local' ? 'debug' : 'info'),
     MEDIA_STORAGE: resolveMediaStorage(env.APP_ENV, env.MEDIA_STORAGE),
     PAYMENT_PROVIDER: env.PAYMENT_PROVIDER ?? (env.APP_ENV === 'production' ? 'none' : 'fake'),
-    // A published value is safe only where the fake's webhooks cannot reach anything real: a developer's machine.
     FAKE_GATEWAY_SECRET:
-      env.FAKE_GATEWAY_SECRET ??
-      (env.APP_ENV === 'local' ? 'local-fake-gateway-secret' : undefined),
+      env.FAKE_GATEWAY_SECRET ?? localDefault(env.APP_ENV, 'FAKE_GATEWAY_SECRET'),
     WHATSAPP_PROVIDER: env.WHATSAPP_PROVIDER ?? (env.APP_ENV === 'production' ? 'none' : 'fake'),
-    // Published, like the fake gateway's: only a developer's machine may sign and verify with them.
     WHATSAPP_APP_SECRET:
-      env.WHATSAPP_APP_SECRET ??
-      (env.APP_ENV === 'local' ? 'local-whatsapp-app-secret' : undefined),
+      env.WHATSAPP_APP_SECRET ?? localDefault(env.APP_ENV, 'WHATSAPP_APP_SECRET'),
     WHATSAPP_VERIFY_TOKEN:
-      env.WHATSAPP_VERIFY_TOKEN ??
-      (env.APP_ENV === 'local' ? 'local-whatsapp-verify-token' : undefined),
-    // Published, like the fake gateway's: the local stack's supabase/config.toml signs with it.
+      env.WHATSAPP_VERIFY_TOKEN ?? localDefault(env.APP_ENV, 'WHATSAPP_VERIFY_TOKEN'),
     AUTH_SMS_HOOK_SECRET:
-      env.AUTH_SMS_HOOK_SECRET ??
-      (env.APP_ENV === 'local'
-        ? 'v1,whsec_bG9jYWwtYXV0aC1zbXMtaG9vay1zZWNyZXQta2V5ISE='
-        : undefined),
+      env.AUTH_SMS_HOOK_SECRET ?? localDefault(env.APP_ENV, 'AUTH_SMS_HOOK_SECRET'),
     WHATSAPP_PLATFORM_PHONE_NUMBER_ID:
       env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID ??
       (env.APP_ENV === 'local' ? '100000000000001' : undefined),
-    // Published, like the fake gateway's: only a developer's machine may use it.
-    PICKUP_CODE_SECRET:
-      env.PICKUP_CODE_SECRET ??
-      (env.APP_ENV === 'local' ? 'local-pickup-code-secret-0123456789abcdef' : undefined),
+    PICKUP_CODE_SECRET: env.PICKUP_CODE_SECRET ?? localDefault(env.APP_ENV, 'PICKUP_CODE_SECRET'),
   }));
 
 type Env = z.infer<typeof envSchema>;

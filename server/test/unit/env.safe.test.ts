@@ -2,7 +2,12 @@
 // or on a process exiting (a bad env, refuseUnsafeProduction) spawns a child.
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { parseEnv, productionProblems, resolveMediaStorage } from '../../src/utils/env';
+import {
+  LOCAL_DEFAULTS,
+  parseEnv,
+  productionProblems,
+  resolveMediaStorage,
+} from '../../src/utils/env';
 
 const base = {
   APP_ENV: 'local',
@@ -89,6 +94,33 @@ describe('parseEnv SEED_STAFF_PASSWORD bound', () => {
     const value = 'twelvechars0';
     expect(value).toHaveLength(12);
     expect(parse({ SEED_STAFF_PASSWORD: value }).ok).toBe(true);
+  });
+});
+
+describe('the published local secrets', () => {
+  const published = Object.entries(LOCAL_DEFAULTS);
+
+  it('fill in each one on a developer machine', () => {
+    const result = parse();
+    if (!result.ok) throw new Error(result.problems);
+    for (const [key, value] of published)
+      expect(result.env[key as keyof typeof LOCAL_DEFAULTS]).toBe(value);
+  });
+
+  it.each(['staging', 'production'])(
+    'are refused on %s, each by name and never by value',
+    (appEnv) => {
+      for (const [key, value] of published) {
+        const text = problems({ APP_ENV: appEnv, [key]: value });
+        expect(text).toContain(`${key} is the published local value`);
+        expect(text).not.toContain(value);
+      }
+    },
+  );
+
+  it('leave a secret of its own alone off local', () => {
+    const result = parse({ APP_ENV: 'staging', PICKUP_CODE_SECRET: 'a'.repeat(40) });
+    if (!result.ok) expect(result.problems).not.toContain('PICKUP_CODE_SECRET');
   });
 });
 
