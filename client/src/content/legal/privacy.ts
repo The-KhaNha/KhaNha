@@ -27,12 +27,13 @@ export const privacy: LegalDocument = {
             'Your payments: the amount, whether the payment and any refund succeeded, the kind of payment (for example UPI or card) and the payment provider’s reference numbers. You pay on the payment provider’s own page, so we never see or store your card number, CVV, UPI PIN or bank login.',
             'Your complaints: what you write and any photos you choose to attach.',
             'Notifications, if you turn them on: the delivery address your browser gives us for them, and your browser’s name and version.',
+            'WhatsApp, if you use it with us: the WhatsApp number you link to your account, your WhatsApp profile name, the messages you send to a café’s number or ours, and whether you agreed to get order updates on WhatsApp.',
             'Security and service records: when each of your sign-ins was last used, so a device left idle is signed out; and records of the requests your device makes, which can include its IP address and browser type.',
             'Error reports: if the app fails, the page you were on and a technical description of the fault. Before a report leaves your device, email addresses, phone numbers and sign-in details are removed from it.',
             'If you work at a café: what you do in the staff and management screens, such as moving an order on or changing a menu item, is recorded against your account.',
           ],
         },
-        'We do not collect your location, your contacts, or anything from other apps on your device.',
+        'We do not collect your location, your contacts, or anything from other apps on your device, other than the WhatsApp messages you choose to send us.',
       ],
     },
     {
@@ -66,6 +67,7 @@ export const privacy: LegalDocument = {
             'The café you order from: your name, the order, its note and the order’s phone number, so it can prepare the order and reach you about it. Café staff see the phone numbers of their own café’s orders only, and each time they open one, that is recorded.',
             'Our service providers, who handle data only on our instructions and under contract: Supabase (our database and sign-in) and Amazon Web Services (our servers, photo storage and logs); the payment provider that takes your payment and sends any refund; and the email service that delivers your password-reset codes.',
             'Your browser’s push service (run by, for example, Google, Apple or Mozilla), only if you turn on notifications, to deliver them to you.',
+            'Meta, which runs WhatsApp, only if you use WhatsApp with us: the order updates you agreed to get there, and our replies to the messages you send.',
             'Google Fonts, from which the app loads its typeface. Your browser’s request for the font shows your IP address to Google, and Google’s privacy policy covers that request.',
             'Courts, the police, tax and other authorities, when the law requires us to.',
             'A business that takes over ours, if it is sold or merged, which must then keep to this policy.',
@@ -76,7 +78,7 @@ export const privacy: LegalDocument = {
     {
       heading: 'Where it is stored',
       blocks: [
-        'Our database, files and servers are in India, in the Mumbai region of Supabase and Amazon Web Services. Some of the providers above, such as Google and the browser push services, may handle the little data they receive outside India, as the law allows except for countries the Government of India restricts.',
+        'Our database, files and servers are in India, in the Mumbai region of Supabase and Amazon Web Services. Some of the providers above, such as Google, Meta and the browser push services, may handle the little data they receive outside India, as the law allows except for countries the Government of India restricts.',
       ],
     },
     {
@@ -84,10 +86,11 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           list: [
-            'Your account: while it is open. When you delete it, your name, email and phone number are removed at once, from your orders too, and your notifications, devices and sign-ins are deleted; the orders themselves stay, without your details, for as long as the law requires.',
+            'Your account: while it is open. When you delete it, your name, email and phone number are removed at once, from your orders too, and your notifications, devices and sign-ins are deleted; the copy of your email held by our sign-in provider is removed at the same time, or, if that provider cannot be reached just then, as soon as it can. The orders themselves stay, without your details, for as long as the law requires.',
             'Orders, payments and refunds: for as long as tax and accounting law requires, currently up to eight years after the end of the financial year, and only for that purpose once your account is closed.',
             'Complaints: the complaint with the order’s records; any photos for 90 days after the complaint is closed.',
             'In-app notifications: 30 days.',
+            'WhatsApp: the messages you exchange with a café or with us, 90 days; records of the updates we sent you, 62 days; the technical notices WhatsApp sends us about messages, 14 days; your linked number, until you unlink it or delete your account.',
             'Notification delivery details: until you turn notifications off or your browser withdraws them.',
             'Sign-in activity: until that sign-in ends.',
             'Server records of requests: 30 days.',

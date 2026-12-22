@@ -4,13 +4,21 @@ import { Button } from '../../components/Button';
 import { useConfig } from '../config/useConfig';
 import { ApiError } from '../../services/api';
 import { startGoogleSignIn } from '../../services/auth';
+import { ConsentNotice } from './ConsentNotice';
 import { stashOAuthNext } from './oauthNext';
 
 /**
  * "Continue with Google" for Login and Register (P15 part 05), shown only while the `google_sign_in` flag is on. Keeps
  * the page's ?next for /auth/callback; a failure to leave for Google goes to `onError`, the page's own alert.
  */
-export function GoogleSignInButton({ onError }: { onError: (message: string | null) => void }) {
+export function GoogleSignInButton({
+  onError,
+  consent = false,
+}: {
+  onError: (message: string | null) => void;
+  /** Login passes it: a first Google sign-in creates an account, so the policy is shown before it (Register has its own). */
+  consent?: boolean;
+}) {
   const on = useConfig().features.google_sign_in === true;
   const [params] = useSearchParams();
   const [leaving, setLeaving] = useState(false);
@@ -45,6 +53,7 @@ export function GoogleSignInButton({ onError }: { onError: (message: string | nu
       >
         Continue with Google
       </Button>
+      {consent && <ConsentNotice action="continuing with Google" />}
     </>
   );
 }

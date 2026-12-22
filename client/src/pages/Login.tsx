@@ -128,7 +128,7 @@ export function LoginPage() {
           Sign in
         </Button>
       </form>
-      <GoogleSignInButton onError={setServerError} />
+      <GoogleSignInButton onError={setServerError} consent />
     </AuthCard>
   );
 }

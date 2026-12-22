@@ -1,9 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { AuthCard } from '../features/auth/AuthCard';
+import { ConsentNotice } from '../features/auth/ConsentNotice';
 import { GoogleSignInButton } from '../features/auth/GoogleSignInButton';
 import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { REGISTER_DRAFT_KEY, selectUser, useAuthStore } from '../features/auth/authStore';
@@ -167,12 +168,7 @@ export function RegisterPage() {
         <Button type="submit" size="lg" fullWidth loading={submitting} className="mt-2">
           Create account
         </Button>
-        {/* A sentence, never a ticked box: pressing the button is the consent (rule 4(9)). A new tab keeps the form. */}
-        <p className="text-center text-caption text-muted">
-          By signing up, you agree to our <ConsentLink to="/legal/terms">Terms of use</ConsentLink>{' '}
-          and <ConsentLink to="/policies">order policies</ConsentLink>, and have read our{' '}
-          <ConsentLink to="/legal/privacy">Privacy policy</ConsentLink>.
-        </p>
+        <ConsentNotice action="signing up" />
       </form>
       <GoogleSignInButton onError={setServerError} />
       {created && (
@@ -184,18 +180,5 @@ export function RegisterPage() {
         />
       )}
     </AuthCard>
-  );
-}
-
-/** A link in the consent sentence. A new tab keeps what was typed in the form. */
-function ConsentLink({ to, children }: { to: string; children: ReactNode }) {
-  return (
-    <Link
-      to={to}
-      target="_blank"
-      className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-    >
-      {children}
-    </Link>
   );
 }
