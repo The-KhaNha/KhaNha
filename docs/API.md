@@ -858,7 +858,7 @@ endpoint sends `prep`.
 Code: `requireAuth` → `requireStore('settings.edit')` → `store.controller.getStoreSettings` →
 `storeSettings.service.getStoreSettings`. Returns `{ settings: StoreSettingsDto }`: `maxQuantityPerItem` (1–50, default
 10), `lowStockThreshold` (0–50, 5), `staffOrderListLimit` (1–500, 100), `lastOrderMinutesBeforeClose` (0–240, 0;
-stored only, enforced from P2 PR 06), `staffCanEditStock` (boolean, default true: whether staff may change stock) and the six wait settings of P6 PR 1: `etaBaseMinutes` (1–120, 15), `etaExtraItemMinutes` (0–10, 1), `etaParallelOrders` (1–20, 2), `etaQueueMinutes` (0–20, 3), `etaBufferMinutes` (0–30, 3) and `etaMaxMinutes` (10–240, 90), and `prepGroupMinutes` (0–30, 5; 0 = off, P7-B.8), `bannerAutoOff` (the automatic banner slides switched off, any of `CLOSING_SOON`, `OPEN_LATE`, `PREORDER`, `NEW`, `TRENDING`; default `[]`, P7-B.4) and the four of P5.5 and P5.9: `acceptanceMode` (`AUTO`, `LIMITED_ITEMS` or `ALL`, default `LIMITED_ITEMS`), `acceptanceTimeoutSeconds` (60–900, 300), `slaBufferMinutes` (0–60, 10) and `pickupWindowMinutes` (10–240, 30: how long a `READY` order waits at the counter before it expires, P5.9) ([CONFIGURATION.md](CONFIGURATION.md#store-settings)). Read through the 10 s cache (`store_settings:<id>`). `settings.edit` is held by
+stored only, enforced from P2 PR 06), `staffCanEditStock` (boolean, default true: whether staff may change stock) and the six wait settings of P6 PR 1: `etaBaseMinutes` (1–120, 15), `etaExtraItemMinutes` (0–10, 1), `etaParallelOrders` (1–20, 2), `etaQueueMinutes` (0–20, 3), `etaBufferMinutes` (0–30, 3) and `etaMaxMinutes` (10–240, 90), and `prepGroupMinutes` (0–30, 5; 0 = off, P7-B.8), `bannerAutoOff` (the automatic banner slides switched off, any of `CLOSING_SOON`, `OPEN_LATE`, `PREORDER`, `NEW`, `TRENDING`; default `[]`, P7-B.4) and the four of P5.5 and P5.9: `acceptanceMode` (`AUTO`, `LIMITED_ITEMS` or `ALL`, default `LIMITED_ITEMS`), `acceptanceTimeoutSeconds` (60–900, 300), `slaBufferMinutes` (0–60, 10) and `pickupWindowMinutes` (10–240, 30: how long a `READY` order waits at the counter before it expires, P5.9), and `whatsappInboxEnabled` (boolean, default true: "Message the café" may hand a WhatsApp chat to the staff inbox, P7-B.3b; audited as `store_chat.changed`) ([CONFIGURATION.md](CONFIGURATION.md#store-settings)). Read through the 10 s cache (`store_settings:<id>`). `settings.edit` is held by
 MANAGER and OWNER (staff: 403; a store the caller may not know: 404). The public store (`GET /stores`) never shows them;
 only `MenuResponse.rules` carries two.
 
@@ -1331,7 +1331,9 @@ Code: `requireAuth` → `requireStore('store.profile')` → `writeLimiter` → `
 (staff: 403); a manager cannot edit a brand template through it, only the brand's owner can (below).
 
 Body, at least one field, unknown fields 400: `name` (2–80), `tagline` (at most 120), `description` (at most 300), `area`
-(at most 60), `addressLine` (at most 200) and `contactPhone` (the phone rule of [Shared field rules](#shared-field-rules)).
+(at most 60), `addressLine` (at most 200), `contactPhone` (the phone rule of [Shared field rules](#shared-field-rules)) and
+`supportWhatsappNumber` (P7-B.3b: 10–15 digits with the country code, spaces, `+` and dashes dropped; `null` clears it;
+audited as `store_chat.changed`).
 `imageUploadId` (uuid, optional) sets the store photo to a processed upload of the same store (`POST /stores/:storeId/media/uploads`, then the worker; another store's, unknown, unprocessed or swept uploads are 400 `UPLOAD_INVALID`, `details.reason: 'state'`); `null` removes the photo, absent keeps it. The store keeps `image_url` only (its widest variant, no srcset). A blank or `null` `area`, `addressLine` or `contactPhone` clears it. The slug and the status are never edited here. A published (`ACTIVE`) store cannot clear its `addressLine` (400, `details: { field: 'addressLine' }`): unpublish first. The brand's owner may also edit the template's profile, whose tagline and description new branches copy.
 Answers `{ store: ManagedStoreDto }`. The write goes through the Data API with the `x-actor` and `x-request-id`
 headers: `stores_audit` leaves a `store.changed` audit row, and `stores_changed` emits a `store.changed` event
@@ -1752,7 +1754,7 @@ token. While `WHATSAPP_PROVIDER=none` both methods fall through to the ordinary 
 
 **The fake (`POST /api/fake-whatsapp/inbound`, not in production).** Exists only while `WHATSAPP_PROVIDER=fake`
 (production refuses `fake`, so it never exists there), mounted before the client version gate. Body:
-`{ phoneNumberId, from, fromUserId?, text, messageId? }`. It builds the body Meta would send, signs it with
+`{ phoneNumberId, from, fromUserId?, name?, text?, replyId?, messageId? }` (one of `text` or `replyId`, a tap on one of the bot's buttons or rows). It builds the body Meta would send, signs it with
 `WHATSAPP_APP_SECRET` and hands it to the same code as the real webhook; answers
 `{ delivered, received, stored, repeats, unknownNumber, limited }` (`delivered: false` when no secret is set).
 
@@ -1779,6 +1781,41 @@ token. While `WHATSAPP_PROVIDER=none` both methods fall through to the ordinary 
   dropped): 200 `{ store: StoreWhatsAppDto }`. Audited (`store_whatsapp.changed`); 404 for an unknown store or a
   template; 409 `WHATSAPP_NUMBER_TAKEN`. The public store read cache is invalidated, so `StoreDto.whatsapp`
   follows at once.
+
+**The bot (P7-B.3b/3c).** Not an endpoint: the worker answers every message to a `LIVE` number of an `ACTIVE` store
+while `whatsapp_chat` is on, after `LINK` and `STOP` ([ARCHITECTURE.md](ARCHITECTURE.md#whatsapp-chat),
+`domain/whatsappBot.ts`). "My orders" and an order's status answer a linked chat only, through `order.service` as that
+profile (no store access), for this café's orders; anything else is "not found". "Report a problem" opens a complaint
+as the customer through `complaint.service.reportOrder` (kind `OTHER`, the actor marked `channel: 'whatsapp'`).
+
+**The inbox (`/api/stores/:storeId/chats`, P7-B.3b).** `requireStore('chat.reply')` (STAFF, MANAGER, OWNER); every
+answer `no-store`; another store's chat is 404. A customer's number or WhatsApp id is never in an answer: a chat is
+named by `customerName` (WhatsApp's profile name) and the order's pickup token.
+
+- `GET /stores/:storeId/chats`: 200 `{ inbox: boolean, chats: WhatsAppChatDto[] }`. `inbox` is false (and `chats`
+  empty) unless `whatsapp_chat` is on, the store's number is `LIVE` and `whatsappInboxEnabled`; the board shows its
+  WhatsApp tab only while it is true. The chats handed to the staff, newest message first, at most 100.
+  `WhatsAppChatDto`: `{ id, customerName, orderId, orderToken, mode, lastInboundAt, handedOverAt, windowClosesAt }`
+  (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `lastInboundAt`.
+- `GET /stores/:storeId/chats/:chatId/messages`: 200 `{ chat: WhatsAppChatDto, messages: WhatsAppChatMessageDto[] }`,
+  the newest 200, oldest first. `WhatsAppChatMessageDto`: `{ id, direction: 'IN' | 'OUT', body, createdAt, pending }`;
+  `pending` is a staff reply Meta never answered (its send still running, or timed out), which may not have reached
+  the customer (the board shows it "Not confirmed"). 409 `CHAT_NOT_IN_INBOX` when the store's `whatsappInboxEnabled`
+  or its `whatsapp_chat` flag is off: a switched-off inbox is read by no one.
+- `POST /stores/:storeId/chats/:chatId/messages` `{ body, clientKey? }` (`body` 1–4096 characters, not blank;
+  `clientKey` a uuid, one per draft, kept until it is sent): 201 `{ message: WhatsAppChatMessageDto }`, sent as a text
+  from the café's number. The reply is saved (`pending`) before it is sent and confirmed only by Meta's answer: the
+  same `clientKey` again returns a confirmed reply, and while it is still pending is 409 `REPLY_UNCONFIRMED`; it is
+  never sent twice. A timeout keeps it pending; only Meta's definite refusal removes it, so the draft can be sent
+  again. `writeLimiter`. 409 `WHATSAPP_NOT_AVAILABLE` when the number is not `LIVE`, the `whatsapp_chat` flag is off
+  for the store, or `WHATSAPP_PROVIDER=none`; 409 `CHAT_NOT_IN_INBOX` when the
+  chat is back with the bot or the store's `whatsappInboxEnabled` is off; 409 `CHAT_WINDOW_CLOSED` once 24 hours have
+  passed since the customer last wrote; a provider failure is 503 `UPSTREAM_UNAVAILABLE` with `Retry-After: 5`.
+- `POST /stores/:storeId/chats/:chatId/release`: 204; the chat goes back to the bot and leaves the list. Idempotent:
+  a chat the bot already has is left as it is.
+  `writeLimiter`. Switching `whatsappInboxEnabled` off (`PATCH /stores/:storeId/settings`) does the same to every
+  chat of the store the staff have, and a customer writing to such a chat gets the bot again.
+  `hand_back_chats` does the same on its own after 24 hours without a staff reply.
 
 ## Response DTOs
 
@@ -1888,7 +1925,9 @@ lineage; null for a branch's own item or a template's own). The public menu neve
 
 `ManagedStoreDto` (a store as its owner and managers see it, any status): `id`, `slug`, `name`, `status` (`DRAFT`,
 `ACTIVE`, `SUSPENDED`, `ARCHIVED`), `isTemplate`, `area`, `address` (both string \| null), `contactPhone` (string \|
-null), `tagline`, `description`, `imageUrl` (string \| null), `createdAt` (client: `ManagedStore`).
+null), `supportWhatsappNumber` (string \| null: the café's own WhatsApp number, P7-B.3b), `whatsappNumber` (string \|
+null: the store's WhatsApp number while it is `LIVE`, for its `wa.me` link and QR code), `tagline`, `description`,
+`imageUrl` (string \| null), `createdAt` (client: `ManagedStore`).
 
 `MyBrandDto`: `{ id, name, slug, template: ManagedStoreDto | null, stores: ManagedStoreDto[] }`, the branches without the
 template (client: `MyBrand`).
@@ -2139,6 +2178,9 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
 | 409    | `WHATSAPP_NOT_AVAILABLE`    | `POST /me/whatsapp/link-code` for a store with no `LIVE` number, or while `notifications_whatsapp` is off or `WHATSAPP_PROVIDER=none`: "This café is not on WhatsApp yet.", no `details`                                                                                                                                                                                                                                           |
 | 409    | `WHATSAPP_NUMBER_TAKEN`     | `PATCH /admin/stores/:storeId/whatsapp` with a phone number id another store holds; `details: { field: 'phoneNumberId' }`                                                                                                                                                                                                                                                                                                          |
+| 409    | `CHAT_NOT_IN_INBOX`         | `POST /stores/:storeId/chats/:chatId/messages` to a chat the bot has again (handed back, timed out, or the store's inbox switched off): "This chat went back to the bot.", no `details`; nothing is sent                                                                                                                                                                                                                           |
+| 409    | `REPLY_UNCONFIRMED`         | `POST /stores/:storeId/chats/:chatId/messages` with the `clientKey` of a reply still pending (its send running, or timed out with no answer from Meta): "This reply may not have reached the customer. Check the chat before you write it again.", no `details`; nothing is sent                                                                                                                                                   |
+| 409    | `CHAT_WINDOW_CLOSED`        | `POST /stores/:storeId/chats/:chatId/messages` 24 hours or more after the customer last wrote: "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.", no `details`; nothing is sent                                                                                                                                                                                                         |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
 | 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |

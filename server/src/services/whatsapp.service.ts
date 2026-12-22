@@ -22,6 +22,7 @@ import { supabaseAdmin } from '../utils/supabase';
 import { isEnabled } from './flags.service';
 import { notificationForSend, orderFacts, whatsappOn } from './notification.service';
 import { getActiveStore, invalidateStore } from './store.service';
+import { chatTurn, touchChat } from './whatsappChat.service';
 import { audited } from './team.service';
 
 // WhatsApp (P7-B.3a, ADR-013, docs/JOBS.md "WhatsApp"). Phone numbers, WhatsApp ids, message texts and link codes
@@ -92,6 +93,7 @@ export async function receiveWebhook(
         p_type: message.type,
         p_body: message.text as string,
         p_request_id: requestId,
+        p_sender_name: message.senderName ?? undefined,
       })
       .throwOnError();
     if (data === 'NEW') counts.stored += 1;
@@ -191,6 +193,24 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
 const LINK_COMMAND = new RegExp(`^LINK\\s+([${CODE_ALPHABET}]{${CODE_LENGTH}})$`, 'i');
 
+const isStop = (row: { type: string; body: string | null }) =>
+  row.type === 'text' && /^stop$/i.test((row.body ?? '').trim());
+
+/** Whether a LINK sent before this message is still unhandled (its job failed or has not run). */
+async function linkWaiting(row: { wa_id: string; received_at: string }) {
+  const { data } = await supabaseAdmin
+    .from('whatsapp_events')
+    .select('body')
+    .eq('wa_id', row.wa_id)
+    .eq('type', 'text')
+    .is('handled_at', null)
+    .not('store_id', 'is', null)
+    .lt('received_at', row.received_at)
+    .ilike('body', 'link%')
+    .throwOnError();
+  return data.some((event) => LINK_COMMAND.test((event.body ?? '').trim()));
+}
+
 export const hashLinkCode = (code: string) =>
   createHash('sha256').update(code.toUpperCase()).digest('hex');
 
@@ -280,13 +300,16 @@ const REPLY = {
 
 /**
  * One stored inbound message (`whatsapp.received`). `LINK <code>` links the chat, `STOP` clears its consent and
- * nothing else; anything else is marked seen (the bot comes with P7-B.3b). Done once: a redelivered job finds the row
- * handled. The reply goes after the row is marked, so a retry never repeats a link's answer; a failed reply is lost.
+ * nothing else; anything else is the bot's (whatsappChat.service.ts chatTurn, which marks the row handled in the same
+ * transaction as the turn, so a failed turn is retried). Done once: a redelivered job finds the row handled. A
+ * command's reply goes after the row is marked, so a retry never repeats an answer; a failed reply is lost.
  */
 export async function handleInbound(eventRowId: string, requestId: string | null, log: Logger) {
   const { data: row } = await supabaseAdmin
     .from('whatsapp_events')
-    .select('id, wa_id, sender_phone, body, handled_at, phone_number_id, received_at')
+    .select(
+      'id, store_id, wa_id, sender_phone, sender_name, type, body, handled_at, phone_number_id, received_at',
+    )
     .eq('id', eventRowId)
     .maybeSingle()
     .throwOnError();
@@ -305,7 +328,13 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     .order('received_at')
     .limit(1)
     .throwOnError();
-  if (older[0]) await handleInbound(older[0].id, requestId, log);
+  // A message waits for the ones before it (a complaint's text needs its "Report a problem" tap). Only a STOP goes
+  // past an older failure, and never past a LINK still waiting: that LINK says whose updates the STOP turns off.
+  if (older[0])
+    await handleInbound(older[0].id, requestId, log).catch(async (err: unknown) => {
+      if (!isStop(row) || (await linkWaiting(row))) throw err;
+      log.warn({ err, eventRowId: older[0]?.id }, 'Older WhatsApp message failed');
+    });
 
   // The chat's two keys: Meta's business-scoped id when it sent one (else the number), and the number. A chat linked
   // while Meta sent only the number moves to the id the first time it arrives with one.
@@ -319,7 +348,8 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     if (error && error.code !== '23505') throw error;
   }
 
-  const text = (row.body ?? '').trim();
+  // A tap's id is never a command: only typed text is.
+  const text = row.type === 'text' ? (row.body ?? '').trim() : '';
   const link = LINK_COMMAND.exec(text);
   let reply: keyof typeof REPLY | null = null;
   if (link?.[1]) {
@@ -332,7 +362,7 @@ export async function handleInbound(eventRowId: string, requestId: string | null
       })
       .throwOnError();
     reply = data as 'LINKED' | 'INVALID' | 'TAKEN';
-  } else if (/^stop$/i.test(text)) {
+  } else if (isStop(row)) {
     const { data: stopped } = await supabaseAdmin
       .from('profiles')
       .update({ whatsapp_opt_in_at: null })
@@ -342,6 +372,13 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     reply = stopped.length > 0 ? 'STOPPED' : 'NOT_LINKED';
   }
 
+  if (!reply) {
+    const handled = await chatTurn(row, requestId, log);
+    log.info({ eventRowId, command: 'none', handled }, 'WhatsApp message handled');
+    return handled;
+  }
+  // The customer wrote: an open chat's window runs from this message too. Before the mark, so a failure here is retried.
+  await touchChat(row);
   const { data: marked } = await supabaseAdmin
     .from('whatsapp_events')
     .update({ handled_at: new Date().toISOString() })
@@ -350,13 +387,13 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     .select('id')
     .throwOnError();
   const sender = whatsAppSender();
-  if (reply && marked.length > 0 && sender) {
+  if (marked.length > 0 && sender) {
     await sender.sendText(row.phone_number_id, row.wa_id, REPLY[reply]).catch((err: unknown) => {
       log.warn({ err, eventRowId, reply }, 'WhatsApp reply failed');
     });
   }
-  log.info({ eventRowId, command: reply ?? 'none' }, 'WhatsApp message handled');
-  return reply ?? 'seen';
+  log.info({ eventRowId, command: reply, handled: reply }, 'WhatsApp message handled');
+  return reply;
 }
 
 type SendResult = 'sent' | 'skipped' | 'capped';

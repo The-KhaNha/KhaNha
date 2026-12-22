@@ -328,15 +328,17 @@ export function matchesRequest(
 export async function listOrders(
   user: AuthUser,
   status?: OrderStatus,
+  /** One café's only (the WhatsApp bot's "My orders"): filtered before the history limit applies. */
+  storeId?: string,
 ): Promise<OrderWithDetails[]> {
   if (status && HIDDEN_STATUSES.includes(status)) return [];
   const settings = await getSettings();
-  const { data: orders } = await selectOrders()
+  let query = selectOrders()
     .order('created_at', { ascending: false })
     .eq('user_id', user.id)
-    .in('status', status ? [status] : LISTED_STATUSES)
-    .limit(settings.customer_order_history_limit)
-    .throwOnError();
+    .in('status', status ? [status] : LISTED_STATUSES);
+  if (storeId) query = query.eq('store_id', storeId);
+  const { data: orders } = await query.limit(settings.customer_order_history_limit).throwOnError();
   return orders;
 }
 
@@ -411,6 +413,21 @@ async function withPrep(orders: OrderWithDetails[]): Promise<StoreOrder[]> {
     for (const [id, prep] of lined) places.set(id, prep);
   }
   return orders.map((order) => ({ ...order, prep: places.get(order.id) ?? null }));
+}
+
+/** The pickup tokens of the store's orders among `ids` (the WhatsApp inbox names a chat by its order's token). */
+export async function pickupTokens(
+  storeId: string,
+  ids: string[],
+): Promise<Map<string, string | null>> {
+  if (ids.length === 0) return new Map();
+  const { data } = await supabaseAdmin
+    .from('orders')
+    .select('id, pickup_token')
+    .in('id', ids)
+    .eq('store_id', storeId)
+    .throwOnError();
+  return new Map(data.map((order) => [order.id, order.pickup_token]));
 }
 
 /**

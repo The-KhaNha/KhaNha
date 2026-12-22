@@ -760,6 +760,45 @@ const hi: Record<string, string> = {
   'No pickup coming up': 'कोई पिकअप आने वाला नहीं',
   'Open {name}': '{name} खोलें',
   Change: 'बदलें',
+  // The WhatsApp inbox, the café's number and the inbox switch (P7-B.3b)
+  WhatsApp: 'व्हाट्सऐप',
+  "Chats didn't refresh": 'चैट ताज़ा नहीं हुईं',
+  'Not confirmed': 'पुष्टि नहीं हुई',
+  "Messages didn't refresh": 'संदेश ताज़ा नहीं हुए',
+  "Can't load the WhatsApp chats": 'व्हाट्सऐप चैट लोड नहीं हो पाईं',
+  'WhatsApp ({n})': 'व्हाट्सऐप ({n})',
+  'Opening the chats…': 'चैट खुल रही हैं…',
+  'WhatsApp customer': 'व्हाट्सऐप ग्राहक',
+  'Loading chats': 'चैट लोड हो रही हैं',
+  "Chats didn't load": 'चैट लोड नहीं हुईं',
+  'No one is waiting': 'कोई इंतज़ार नहीं कर रहा',
+  'When a customer taps “Message the café” on WhatsApp, their chat shows here.':
+    'जब कोई ग्राहक व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाता है, तो उसकी चैट यहाँ दिखती है।',
+  Chats: 'चैट',
+  'Order {token}': 'ऑर्डर {token}',
+  'All chats': 'सभी चैट',
+  'Hand back to the bot': 'बॉट को वापस दें',
+  'About order {token}': 'ऑर्डर {token} के बारे में',
+  'Loading messages': 'मैसेज लोड हो रहे हैं',
+  "Messages didn't load": 'मैसेज लोड नहीं हुए',
+  'More than 24 hours since this customer wrote: WhatsApp will not deliver a reply until they write again.':
+    'इस ग्राहक के लिखे 24 घंटे से ज़्यादा हो गए: जब तक वे फिर नहीं लिखते, व्हाट्सऐप जवाब नहीं पहुँचाएगा।',
+  Reply: 'जवाब',
+  'Café WhatsApp number': 'कैफ़े का व्हाट्सऐप नंबर',
+  'Optional. A number someone at the café answers; the WhatsApp bot offers it to customers.':
+    'वैकल्पिक। ऐसा नंबर जिस पर कैफ़े में कोई जवाब देता है; व्हाट्सऐप बॉट इसे ग्राहकों को देता है।',
+  'Your café on WhatsApp': 'व्हाट्सऐप पर आपका कैफ़े',
+  'Customers who scan this or tap the link reach your café’s WhatsApp bot. Print it for the counter.':
+    'जो ग्राहक इसे स्कैन करते हैं या लिंक दबाते हैं, वे आपके कैफ़े के व्हाट्सऐप बॉट तक पहुँचते हैं। इसे काउंटर के लिए प्रिंट करें।',
+  'QR code for your café’s WhatsApp': 'आपके कैफ़े के व्हाट्सऐप का QR कोड',
+  'WhatsApp inbox': 'व्हाट्सऐप इनबॉक्स',
+  'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.':
+    'चालू: व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाने वाले ग्राहक बोर्ड के व्हाट्सऐप टैब में लिखते हैं।',
+  "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.":
+    'इस ग्राहक के लिखे 24 घंटे से ज़्यादा हो गए, इसलिए व्हाट्सऐप जवाब नहीं पहुँचाएगा।',
+  'This café is not on WhatsApp yet.': 'यह कैफ़े अभी व्हाट्सऐप पर नहीं है।',
+  'Chat not found.': 'चैट नहीं मिली।',
+  'This chat went back to the bot.': 'यह चैट वापस बॉट के पास चली गई।',
   // The banner (Manage → Banner)
   Banner: 'बैनर',
   'Change slide': 'स्लाइड बदलें',

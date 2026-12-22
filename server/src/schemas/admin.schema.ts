@@ -98,6 +98,7 @@ export const AUDIT_ENTITY_TYPES = [
   'order_window_run',
   'announcement',
   'store_whatsapp',
+  'store_chat',
 ] as const;
 
 const timestamp = (name: string) =>

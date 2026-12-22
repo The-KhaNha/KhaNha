@@ -63,6 +63,13 @@ export function metaWhatsAppSender(accessToken: string): WhatsAppSender {
     sendText: (from, to, text) => send(from, to, { type: 'text', text: { body: text } }),
     sendInteractive: (from, to, interactive) =>
       send(from, to, { type: 'interactive', interactive }),
+    sendContact: (from, to, { name, phone }) =>
+      send(from, to, {
+        type: 'contacts',
+        contacts: [
+          { name: { formatted_name: name, first_name: name }, phones: [{ phone, type: 'WORK' }] },
+        ],
+      }),
     sendTemplate: (from, to, template: TemplateMessage) =>
       send(from, to, {
         type: 'template',

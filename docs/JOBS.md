@@ -168,8 +168,22 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
 - **Messages in.** The webhook stores each message once (`record_whatsapp_event`) and `whatsapp.received` brings it
   to the handler, which reads the row: a chat linked by its number moves to Meta's business-scoped id once a
   message carries one, `LINK <code>` runs `link_whatsapp`, `STOP` clears the opt-in (matched by the id or the
-  number), anything else is only marked handled. The row is marked handled before the reply, so a failed reply is lost, never sent twice.
+  number), anything else is the bot's (below). The row is marked handled before the reply, so a failed reply is lost, never sent twice.
   Replies are free-form texts inside the 24-hour window the customer just opened.
+  A message waits for the same sender's older unhandled ones (each runs first, oldest first), so a complaint's text
+  follows its "Report a problem" tap; only a `STOP` goes on past an older one that fails, and never past a `LINK`
+  still unhandled, since that `LINK` says whose updates the `STOP` turns off.
+- **The chat (P7-B.3b/3c).** While `whatsapp_chat` is on for an `ACTIVE` store with a `LIVE` number, the handler
+  (`whatsappChat.service.chatTurn`) upserts the chat `(store_id, wa_id)` with `last_inbound_at`, loads only what this
+  message needs (`botNeeds`: the linked profile's orders at this café, one order, the menu), runs the pure
+  `domain/whatsappBot.ts`, saves what the turn changed of the chat's mode, state and cart, records a message for the
+  inbox while the staff have the chat, opens a complaint for "Report a problem", then sends the replies in order from
+  the café's number (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A tap on a button or row
+  arrives as its id (`type` `interactive`) and is never a command. The handler runs four jobs at once, so two
+  messages of one chat (or a turn and a staff release, the hand-back or the inbox switched off) can meet: the save is
+  a compare-and-set on `whatsapp_chats.version`, and a turn that lost reads the chat again and answers from that (up
+  to 5 times, then the job fails). Nothing is recorded or sent before its save wins. A chat the staff have while the
+  store's inbox is off goes back to the bot at its next message.
 
 ## Order deadlines
 
@@ -395,6 +409,8 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `purge-notifications`       | `22 21 * * *` (02:52 IST)  | `public.purge_notifications()`: keeps 30 days (P6.3)                                                                                                                                                                                                                                                  | `20261203044412_notifications.sql`    |
 | `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                                                                                                                                                                                                                                     | `20261102110929_session_activity.sql` |
 | `purge-whatsapp-events`     | `32 21 * * *` (03:02 IST)  | `public.purge_whatsapp_events()`: keeps 14 days (P7-B.3a)                                                                                                                                                                                                                                             | `20261221140000_whatsapp_numbers.sql` |
+| `purge-whatsapp-messages`   | `42 21 * * *` (03:12 IST)  | `public.purge_whatsapp_messages()`: keeps 90 days of the inbox (P7-B.3b)                                                                                                                                                                                                                              |
+| `hand-back-chats`           | `*/10 * * * *`             | `public.hand_back_chats()`: a chat the staff left 24 hours goes back to the bot (P7-B.3b)                                                                                                                                                                                                             |
 | `purge-whatsapp-sends`      | `37 21 * * *` (03:07 IST)  | deletes `whatsapp_sends` claimed more than 62 days ago, past the cap's month (P7-B.3a)                                                                                                                                                                                                                | `20261221140200_whatsapp_updates.sql` |
 | `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))                                                                                                                                                                                                                     | `20261113174022_media_sweep.sql`      |
 | `fill-order-window-runs`    | `45 21 * * *` (03:15 IST)  | `public.fill_order_window_runs()`: makes each live pre-order's runs up to `order_window_horizon_weeks` ahead; a run that exists is left alone ([SCHEMA.md](SCHEMA.md#order-window-functions))                                                                                                         | `20261218142543_order_windows.sql`    |
@@ -442,6 +458,8 @@ not honour a promise the job makes. Such a job waits instead, deployment-aware a
 | `notifications`         | 30 days (`purge_notifications`, nightly, job `purge-notifications`)                                                          |
 | `whatsapp_events`       | 14 days (`purge_whatsapp_events`, nightly, job `purge-whatsapp-events`)                                                      |
 | `whatsapp_sends`        | 62 days (job `purge-whatsapp-sends`)                                                                                         |
+| `whatsapp_messages`     | 90 days (`purge_whatsapp_messages`, nightly, job `purge-whatsapp-messages`)                                                  |
+| `whatsapp_chats`        | with its store; each message saves what it changed of its state and cart                                                     |
 | `whatsapp_link_codes`   | one row per account, replaced by the next code; gone with the account                                                        |
 | a handled queue message | deleted when handled, never archived                                                                                         |
 | `job_failures`          | until an operator replays or closes it                                                                                       |

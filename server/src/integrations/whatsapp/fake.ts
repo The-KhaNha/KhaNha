@@ -6,10 +6,11 @@ export interface FakeWhatsAppSender extends WhatsAppSender {
   sent: {
     from: string;
     to: string;
-    kind: 'text' | 'interactive' | 'template';
+    kind: 'text' | 'interactive' | 'template' | 'contact';
     text?: string;
     interactive?: Record<string, unknown>;
     template?: TemplateMessage;
+    contact?: { name: string; phone: string };
   }[];
   /** How it answers: a message id unless a test says otherwise (an error to throw). */
   answer: () => Error | null;
@@ -26,6 +27,7 @@ export function fakeWhatsAppSender(): FakeWhatsAppSender {
     sendInteractive: (from, to, interactive) =>
       record({ from, to, kind: 'interactive', interactive }),
     sendTemplate: (from, to, template) => record({ from, to, kind: 'template', template }),
+    sendContact: (from, to, contact) => record({ from, to, kind: 'contact', contact }),
   };
   function record(message: FakeWhatsAppSender['sent'][number]): Promise<string> {
     const failure = fake.answer();

@@ -29,7 +29,14 @@ export interface StoreContext {
  * writes will use another `type` (`actor_type` in the database). `storeRole` is the capacity a store-scoped request
  * acted in; the audit row records it as `actor_role` in place of the profile role.
  */
-type Actor = { type: 'USER'; id: string; role: Role; storeRole?: StoreAccess };
+type Actor = {
+  type: 'USER';
+  id: string;
+  role: Role;
+  storeRole?: StoreAccess;
+  /** A write made from a linked WhatsApp chat, as that profile (P7-B.3b): marks its event. */
+  channel?: 'whatsapp';
+};
 
 /** What a write records about the request behind it, built once per request by its controller. */
 export interface RequestContext {

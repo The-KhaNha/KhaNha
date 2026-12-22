@@ -124,6 +124,7 @@ export type StoreSettings = Pick<
   | 'eta_buffer_minutes'
   | 'eta_max_minutes'
   | 'prep_group_minutes'
+  | 'whatsapp_inbox_enabled'
   | 'banner_auto_off'
   | 'acceptance_mode'
   | 'acceptance_timeout_seconds'
@@ -145,6 +146,7 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     etaBufferMinutes: settings.eta_buffer_minutes,
     etaMaxMinutes: settings.eta_max_minutes,
     prepGroupMinutes: settings.prep_group_minutes,
+    whatsappInboxEnabled: settings.whatsapp_inbox_enabled,
     // The column's check holds only these names.
     bannerAutoOff: settings.banner_auto_off as StoreSettingsDto['bannerAutoOff'],
     acceptanceMode: settings.acceptance_mode,
@@ -339,6 +341,9 @@ export function toManagedStoreDto(store: Tables<'stores'>): ManagedStoreDto {
     area: store.area,
     address: store.address_line,
     contactPhone: store.contact_phone,
+    supportWhatsappNumber: store.support_whatsapp_number,
+    whatsappNumber:
+      store.whatsapp_status === 'LIVE' && store.whatsapp_number ? store.whatsapp_number : null,
     tagline: store.tagline,
     description: store.description,
     imageUrl: store.image_url,

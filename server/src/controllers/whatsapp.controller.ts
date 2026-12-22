@@ -44,10 +44,10 @@ export async function receiveWebhook(req: Request, res: Response): Promise<void>
 
 /**
  * POST /api/fake-whatsapp/inbound (only while WHATSAPP_PROVIDER is `fake`, which production refuses): builds the body
- * Meta would send for one text message, signs it with the app secret and delivers it the webhook's way.
+ * Meta would send for one text message or one tap on a button, signs it with the app secret and delivers it the webhook's way.
  */
 export const fakeInbound: BodyHandler<FakeWhatsAppInboundInput> = async (req, res) => {
-  const { phoneNumberId, from, fromUserId, text, messageId } = req.body;
+  const { phoneNumberId, from, fromUserId, text, replyId, name, messageId } = req.body;
   const raw = Buffer.from(
     JSON.stringify({
       object: 'whatsapp_business_account',
@@ -60,14 +60,22 @@ export const fakeInbound: BodyHandler<FakeWhatsAppInboundInput> = async (req, re
               value: {
                 messaging_product: 'whatsapp',
                 metadata: { display_phone_number: phoneNumberId, phone_number_id: phoneNumberId },
+                ...(name && { contacts: [{ profile: { name }, wa_id: from }] }),
                 messages: [
                   {
                     from,
                     ...(fromUserId && { from_user_id: fromUserId }),
                     id: messageId ?? `wamid.fake.${randomUUID()}`,
                     timestamp: String(Math.floor(Date.now() / 1000)),
-                    type: 'text',
-                    text: { body: text },
+                    ...(replyId === undefined
+                      ? { type: 'text', text: { body: text } }
+                      : {
+                          type: 'interactive',
+                          interactive: {
+                            type: 'button_reply',
+                            button_reply: { id: replyId, title: replyId },
+                          },
+                        }),
                   },
                 ],
               },
