@@ -111,6 +111,59 @@ describe('reconcileSettlement', () => {
     ]);
   });
 
+  it('matches a line on the day we confirmed it, whatever earlier time the provider stamped on it', async () => {
+    // Razorpay stamps creation times: a payment made just before midnight and paid after it, a refund made days before
+    // it was processed (review of #327).
+    const paid = await paidOrder();
+    const cancelled = await paidOrder();
+    expect((await moveStatus(cancelled.orderId, 'CANCELLED')).status).toBe(200);
+    const { data: refund } = await supabaseAdmin
+      .from('refunds')
+      .select('id')
+      .eq('order_id', cancelled.orderId)
+      .single()
+      .throwOnError();
+    await processRefund(refund.id, 1, log);
+    const fake = gatewayFor('fake');
+    const report = fake.listSettlements.bind(fake);
+    const dayStart = new Date(`${today()}T00:00:00+05:30`).getTime();
+    const hour = 60 * 60 * 1000;
+    vi.spyOn(fake, 'listSettlements').mockImplementation(async (range) =>
+      (await report(range)).map((item) =>
+        item.kind === 'REFUND'
+          ? { ...item, settledAt: new Date(dayStart - 72 * hour).toISOString() }
+          : item.gatewayOrderId === paid.gatewayOrderId
+            ? { ...item, feePaise: 500, settledAt: new Date(dayStart - hour).toISOString() }
+            : item,
+      ),
+    );
+    try {
+      const recorded = await reconcileSettlement(today(), log, 'fake');
+      // Earlier tests' orders of today match too: only this test's two lines are checked.
+      const { data: items } = await supabaseAdmin
+        .from('recon_items')
+        .select('kind, status, gateway_order_id, refund_id')
+        .eq('run_id', recorded?.runId ?? '')
+        .throwOnError();
+      const ours = items.filter(
+        (i) => i.gateway_order_id === paid.gatewayOrderId || i.refund_id === refund.id,
+      );
+      expect(ours.map((i) => `${i.kind}:${i.status}`).sort()).toEqual([
+        'PAYMENT:MATCHED',
+        'REFUND:MATCHED',
+      ]);
+      const { data: fee } = await supabaseAdmin
+        .from('ledger_transactions')
+        .select('id')
+        .eq('order_id', paid.orderId)
+        .eq('kind', 'GATEWAY_FEE')
+        .throwOnError();
+      expect(fee).toHaveLength(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('catches and names each injected mismatch and a ledger violation; a repeated run changes nothing', async () => {
     // MISSING_OURS: the provider settled an order we never made.
     const { data: stranger } = await supabaseAdmin

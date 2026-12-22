@@ -285,6 +285,26 @@ describe('POST /api/checkout', () => {
       expect(new Set(customers.map((c) => c.phone))).toEqual(new Set([customers[0]?.phone]));
       expect(customers[0]?.phone).toBeTruthy();
     });
+
+    it('a recovered session whose hold ran out meanwhile is 409 CHECKOUT_EXPIRED, never a session', async () => {
+      await setStock(5);
+      const create = perCreateProvider(true);
+      const body = checkoutBody();
+      const first = await checkout(customer1, body);
+      // The hold runs out while the replay's own create is asked; its attach then loses to the first one.
+      create.mockImplementationOnce(async (input) => {
+        localExec(
+          `update public.orders set hold_expires_at = now() - interval '1 second' where id = '${input.orderId}'`,
+        );
+        return {
+          gatewayOrderId: `late_${input.orderId}`,
+          session: { mode: 'redirect', url: `https://pay.example/late` },
+        };
+      });
+      const again = await checkout(customer1, body);
+      expectError(again, 409, 'CHECKOUT_EXPIRED');
+      expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
+    });
   });
 
   it('409 PAYMENTS_NOT_ENABLED, before any stock is held, when no provider is configured', async () => {

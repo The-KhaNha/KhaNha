@@ -241,15 +241,21 @@ async function pay(
     } else throw err;
   }
 
-  // Abandoned by the customer while the provider was asked: no session for it.
+  // Abandoned by the customer, or its hold run out, while the provider was asked: no session for it. A recovered
+  // session never passed attach_payment's expiry check (the attach conflict is raised first; review).
   const loaded = await loadOrder(order.id);
-  if (loaded.status === 'ABANDONED') throw checkoutExpired(loaded.id, loaded.order_number);
+  const holdEnds = loaded.hold_expires_at ?? order.hold_expires_at;
+  if (
+    loaded.status === 'ABANDONED' ||
+    (loaded.status === 'PENDING_PAYMENT' && new Date(holdEnds).getTime() <= Date.now())
+  )
+    throw checkoutExpired(loaded.id, loaded.order_number);
   return {
     order: loaded,
     payment: {
       provider: gateway.provider,
       session: created.session,
-      expiresAt: new Date(order.hold_expires_at).toISOString(),
+      expiresAt: new Date(holdEnds).toISOString(),
     },
   };
 }

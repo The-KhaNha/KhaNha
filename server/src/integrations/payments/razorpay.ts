@@ -68,6 +68,11 @@ const REFUND_STATUS: Record<string, GatewayRefundStatus> = {
 };
 /** The payments a refund is made against: captured, or captured and since refunded in part or whole. */
 const REFUNDABLE = new Set(['captured', 'refunded']);
+// Razorpay's refund carries only its creation time, and a normal refund is processed up to 5-7 working days later: each
+// night's report lists the refunds made this long before its window, so one processed since is in the report on the day
+// we recorded it processed (record_settlement assigns it there; review).
+// ponytail: a fixed lookback; a refund processed later than this reads as MISSING_THEIRS for a person to clear.
+export const RAZORPAY_REFUND_LOOKBACK_DAYS = 14;
 
 const orderSchema = z.object({
   id: z.string(),
@@ -287,7 +292,16 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
     async listSettlements(range): Promise<SettlementItem[]> {
       const [paid, refunds] = await Promise.all([
         listAll('/payments', range, settledPaymentSchema),
-        listAll('/refunds', range, settledRefundSchema),
+        listAll(
+          '/refunds',
+          {
+            from: new Date(
+              range.from.getTime() - RAZORPAY_REFUND_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
+            ),
+            to: range.to,
+          },
+          settledRefundSchema,
+        ),
       ]);
       const orderOf = new Map(paid.map((p) => [p.id, p.order_id]));
       const items: SettlementItem[] = [];

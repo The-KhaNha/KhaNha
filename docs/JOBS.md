@@ -336,8 +336,10 @@ What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
   healed" with the counts when anything changed, `debug` otherwise.
 - **`recon.settlement`** (cron `recon-settlement`, nightly, `emit_recon_settlement()`, payload `{ day }`: yesterday in
   India). `reconcileSettlement(day)` reads the environment's provider's report (`listSettlements`, the day widened by
-  `SETTLEMENT_LAG_HOURS`, 6, either side) and records it with `record_settlement` in one transaction. With
-  `PAYMENT_PROVIDER=none` it does nothing.
+  `SETTLEMENT_LAG_HOURS`, 6, either side) and records it with `record_settlement` in one transaction, each line on the
+  day we confirmed it ([PAYMENTS.md](PAYMENTS.md#reconciliation)). With `PAYMENT_PROVIDER=none` it does nothing. The
+  provider is read when the job runs, so switching it away from one that took payments needs that provider's days
+  run first ([PAYMENTS.md](PAYMENTS.md#razorpay-the-test-mode-spike), "Switching away, or rolling back").
 
 ## Queues and subscriptions
 

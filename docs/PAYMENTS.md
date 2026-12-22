@@ -141,6 +141,14 @@ runs with Razorpay's **test** keys on staging and a developer's machine: `produc
   user, 22 December 2026): the key id must be `rzp_test_…` wherever `APP_ENV` is local or staging and `rzp_live_…` in
   production, which still refuses the provider until G3. Test or live is the key itself: one base URL,
   `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
+- **Switching away, or rolling back.** The nightly job carries only the day; the worker reads the provider when it
+  runs. Before `PAYMENT_PROVIDER` leaves `razorpay` on staging, or a release without this adapter is put back: (1) let
+  Razorpay's work finish: no `payments` row of provider `razorpay` in `CREATED` or `PENDING` and no refund of one short
+  of `PROCESSED` (the sweep and the webhooks finish them; a stuck one goes through the runbook below); (2) let the
+  night after the last Razorpay payment run, or run each missed day by hand with Razorpay still selected
+  (`select public.emit_recon_settlement('<day + 1>T12:00:00+05:30')` emits `recon.settlement` for that day) and check
+  that `recon_runs` holds a `razorpay` row for it. Only then switch. Switching back later does not catch a day up by
+  itself: emit it again as in (2).
 - **Units and ids.** Razorpay takes paise: nothing is converted. Razorpay names the order (`order_…`, the
   `gatewayOrderId`); ours is its `receipt` (at most 40 characters). Razorpay does **not** keep receipts unique: a
   repeated one makes another order (seen in test mode, 22 December 2026), and `GET /orders?receipt=` lags by seconds.
@@ -581,10 +589,15 @@ change it makes carries `actor.type = 'RECONCILER'`. Nothing it does is new mone
 (`listSettlements({ from, to })` on the port; the fake builds it from `fake_gateway_orders`: a paid order on its
 `paid_at`, a refund on its `processedAt`, a fee from `fee_paise`; Razorpay's is its payments and refunds of the window
 (`GET /v1/payments`, `GET /v1/refunds`, 100 a page): each captured payment with its fee less the GST in it, which the
-ledger adds back, and each processed refund whose receipt is ours, its order read through its payment; Cashfree's is not built while Razorpay is the
+ledger adds back, and each processed refund whose receipt is ours, its order read through its payment, the refunds listed from
+`RAZORPAY_REFUND_LOOKBACK_DAYS` (14) before the window because Razorpay stamps a refund with its creation and processes
+it days later; Cashfree's is not built while Razorpay is the
 provider, so its `listSettlements` refuses and the night's run fails loudly) is matched item by item against `payments` and
 `refunds` by `record_settlement`, in one transaction:
 
+- a report line belongs to the day we confirmed it (the payment's `paid_at`, the refund's `processed_at`), the
+  provider's time only while ours has none: Razorpay's times are creations, so a refund processed days after it was
+  made, or a payment captured after midnight, is matched on the day we recorded it, its fee posted then;
 - each report line of the day is `MATCHED`, `MISSING_OURS` (we have no such payment or refund), `AMOUNT_MISMATCH` or
   `STATE_MISMATCH` (ours is not paid, or the refund not processed); each payment we confirmed that day (`paid_at`) and
   each refund we processed (`processed_at`) that the report does not hold is `MISSING_THEIRS`. The report is read 6 hours

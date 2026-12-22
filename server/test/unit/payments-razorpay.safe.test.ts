@@ -309,6 +309,21 @@ describe("the Razorpay adapter's settlement report", () => {
     expect(rp.requests.some((r) => r.path === `/payments/${payment.id}`)).toBe(true);
   });
 
+  it('lists a refund made days before the window and processed since (its time is its creation)', async () => {
+    const rp = emulator();
+    const gateway = razorpayGateway(config(rp.fetch));
+    const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
+    rp.pay(gatewayOrderId);
+    const payment = rp.orders.get(gatewayOrderId)!.payments[0]!;
+    const refundId = randomUUID();
+    await gateway.refund({ gatewayOrderId, refundId, amountPaise: 4_000, note: 'test' });
+    const tenDays = 10 * 24 * 60 * 60;
+    payment.created_at -= tenDays;
+    payment.refunds[0]!.created_at -= tenDays;
+    const items = await gateway.listSettlements(lastHour());
+    expect(items).toEqual([expect.objectContaining({ kind: 'REFUND', refundId })]);
+  });
+
   it("keeps to the report's exact range: a row from the second before it is left out", async () => {
     const rp = emulator();
     const gateway = razorpayGateway(config(rp.fetch));

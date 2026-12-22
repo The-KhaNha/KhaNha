@@ -1001,7 +1001,8 @@ are referenced by value, not foreign key, because the demo reset truncates them.
 | `created_at`     | timestamptz | no   | `now()`             |                                           |
 
 `recon_items`: one per report line of the day and one per payment or refund of ours the report left out; index
-`recon_items_run_idx (run_id)`.
+`recon_items_run_idx (run_id)`, and `recon_items_late_fee_idx (order_id, run_id)` on the unconfirmed payments with a fee
+(`kind = 'PAYMENT' and status = 'STATE_MISMATCH' and fee_paise > 0`), the rows `post_late_gateway_fees` scans.
 
 | Column               | Type   | Null | Notes                                                                              |
 | -------------------- | ------ | ---- | ---------------------------------------------------------------------------------- |
