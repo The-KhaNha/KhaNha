@@ -80,7 +80,7 @@ export async function createCheckout(
   // A replay: the order this key checked out, and a session for it again while it still waits for payment, through the
   // provider its payment was made with (the default may have been switched since, as staging does between spikes).
   if (existing && existing.store_id === store.id && matchesRequest(existing, input)) {
-    const own = existing.payment ? gatewayOf(existing.payment.provider) : gateway;
+    const own = () => (existing.payment ? gatewayOf(existing.payment.provider) : gateway);
     return { ...(await pay(existing, own, user, ctx)), replayed: true };
   }
   // A store that is not trading is not there to the public; the same key for another order is never a replay.
@@ -133,7 +133,7 @@ export async function createCheckout(
     throw idempotencyKeyReused(order.id, order.order_number);
   // Only now, and after the provider accepted: a request refused above or by the provider must not leave its number on
   // the profile.
-  const paying = await pay(order, gateway, user, ctx);
+  const paying = await pay(order, () => gateway, user, ctx);
   await saveFirstPhone(user.id, input.customerPhone, ctx);
   return { ...paying, replayed: false };
 }
@@ -144,7 +144,9 @@ export async function createCheckout(
  */
 async function pay(
   order: OrderWithDetails,
-  gateway: PaymentGateway,
+  // Resolved only once a session is needed: a paid or expired order answers without its provider, whose keys may be
+  // gone since (a spike's provider switched off).
+  gatewayFor: () => PaymentGateway,
   user: AuthUser,
   ctx: RequestContext,
 ): Promise<Omit<Checkout, 'replayed'>> {
@@ -155,6 +157,7 @@ async function pay(
   // that has a payment.
   if (new Date(order.hold_expires_at).getTime() <= Date.now())
     throw checkoutExpired(order.id, order.order_number);
+  const gateway = gatewayFor();
 
   // The app and the API share one origin in every environment (/api is proxied), so both addresses are the app's.
   const origin = env.CLIENT_ORIGIN[0];
@@ -296,8 +299,12 @@ export async function newPaymentSession(
   ctx: RequestContext,
 ): Promise<Omit<Checkout, 'replayed'>> {
   const own = await ownOrder(user, id);
-  const gateway = own.payment ? gatewayOf(own.payment.provider) : paymentGateway();
-  return pay(own, gateway, user, ctx);
+  return pay(
+    own,
+    () => (own.payment ? gatewayOf(own.payment.provider) : paymentGateway()),
+    user,
+    ctx,
+  );
 }
 
 /** The customer's own order; anyone else's is 404, as a missing one is. */

@@ -199,6 +199,23 @@ describe('the Cashfree adapter', () => {
     expect(cf.requests).toEqual([]);
   });
 
+  // decimalRupeesToPaise throws a RangeError, which the error handler would answer as a 500 of ours.
+  it('takes an amount that is not whole paise for a provider failure, not a crash of ours', async () => {
+    const cf = emulator();
+    const { gatewayOrderId } = await cashfreeGateway(config(cf.fetch)).createOrder(newOrder());
+    const odd = (async (input: string | URL | Request, init?: RequestInit) => {
+      const res = await cf.fetch(input, init);
+      const body = (await res.json()) as Record<string, unknown>;
+      return Response.json({ ...body, order_amount: 1.234 }, { status: res.status });
+    }) as typeof fetch;
+    await expect(cashfreeGateway(config(odd)).getOrderStatus(gatewayOrderId)).rejects.toMatchObject(
+      {
+        provider: 'cashfree',
+        retryable: false,
+      },
+    );
+  });
+
   it('retries a read on a 5xx and succeeds; never repeats a write', async () => {
     const cf = emulator();
     const gateway = cashfreeGateway(config(cf.fetch));
