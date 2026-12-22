@@ -13,7 +13,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Server types the client never reads as a type of its own. A type that gains a client copy must leave this list. */
-export const NO_CLIENT_COPY = new Set([]);
+// The reconciliation DTOs (P5.10) have no screen until P7.4, which adds their client copies.
+export const NO_CLIENT_COPY = new Set(['ReconExceptionDto', 'AdminRefundDto']);
 
 /**
  * Properties the server always sends and the client reads as optional, on purpose: a menu in `fp_cache`, a profile in

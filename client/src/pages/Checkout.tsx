@@ -37,14 +37,16 @@ import {
 import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
 import { attemptCart, useCheckoutKeyStore } from '../features/checkout/checkoutKeyStore';
 import { useConfig } from '../features/config/useConfig';
+import { usePaymentLauncher } from '../features/checkout/paymentSession';
 import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
+import { PhoneField } from '../features/auth/PhoneField';
+import { PhoneSheet } from '../features/auth/PhoneSheet';
 import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { useMenu } from '../features/menu/useMenu';
 import { ApiError } from '../services/api';
 import { getSupabase } from '../lib/supabase';
 import { createCheckout } from '../services/checkout';
 import { cn } from '../lib/cn';
-import { leavePage } from '../lib/leavePage';
 import { formatPrepRange, formatPrice } from '../lib/format';
 import { pickupWindowLine } from '../features/orders/pickupRules';
 import { scrollBehavior } from '../lib/useReducedMotion';
@@ -87,6 +89,7 @@ export function CheckoutPage() {
   const provider = useConfig().payment?.provider ?? null;
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const navigate = useNavigate();
+  const openPaymentSession = usePaymentLauncher();
   // Refreshes each line's stock limit from the live menu on arrival. Prices are left alone, except on the load a
   // PRICE_CHANGED refusal asks for: then the cart takes the new price, so the next Pay shows what it will charge.
   // Until that load lands, Pay stays off: the price on screen is the one the server just refused.
@@ -149,6 +152,7 @@ export function CheckoutPage() {
   const [error, setError] = useState<ApiError | null>(null);
   // Ordering needs a proved email (P15 part 06): the sheet proves it, then the same order is placed again.
   const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [verifyingPhone, setVerifyingPhone] = useState(false);
   // Back from the payment page can restore this page from the back/forward cache as it was left, mid-"Opening
   // payment…": Pay must work again (the same key answers with the same checkout).
   useEffect(() => {
@@ -213,10 +217,12 @@ export function CheckoutPage() {
     );
   }
 
-  async function placeOrder() {
+  /** `verifiedPhone`: the number the phone sheet just proved, which this render's draft may not hold yet. */
+  async function placeOrder(verifiedPhone?: string) {
+    const orderPhone = verifiedPhone ?? phone;
     const nextErrors = {
       name: validateName(name),
-      phone: validatePhone(phone),
+      phone: validatePhone(orderPhone),
       note: validateNote(note),
     };
     setErrors(nextErrors);
@@ -239,7 +245,7 @@ export function CheckoutPage() {
         items: orderItems(lines),
         ...(storeId ? { storeId } : {}),
         customerName: name.trim(),
-        customerPhone: phone.trim(),
+        customerPhone: orderPhone.trim(),
         ...(trimmedNote ? { note: trimmedNote } : {}),
         idempotencyKey: attempt.ensureKey(attemptCart(lines)),
         // The policy shown beside Pay; the default (version 0) only when the quote route is missing (mid-deploy).
@@ -252,7 +258,7 @@ export function CheckoutPage() {
       if (!user?.phone) void refreshProfile(epoch);
       if (payment) {
         setLeaving(true);
-        leavePage(payment.session.url);
+        await openPaymentSession(payment.session);
         return;
       }
       // A replay of a checkout already paid: the order is placed, nothing left to pay.
@@ -274,8 +280,14 @@ export function CheckoutPage() {
       }
       applyCartRefusal(apiError);
       // The key stays: the gate refused before any order was placed, so the retry after verifying is the same attempt.
+      // The email first, then the number: placing again after one proof answers what is still missing.
       if (apiError.code === 'VERIFICATION_REQUIRED' && apiError.details?.email === true) {
         setVerifyingEmail(true);
+        setSubmitting(false);
+        return;
+      }
+      if (apiError.code === 'VERIFICATION_REQUIRED' && apiError.details?.phone === true) {
+        setVerifyingPhone(true);
         setSubmitting(false);
         return;
       }
@@ -288,14 +300,17 @@ export function CheckoutPage() {
         focusField(apiField);
         return;
       }
+      // A hand-off that failed (the provider's SDK did not load) leaves the page usable: Pay is the retry.
+      setLeaving(false);
       setError(apiError);
       setSubmitting(false);
     }
   }
 
   /** The sheet can stay open for minutes; another tab may have signed in someone else, whose token placeOrder sends. */
-  async function retryAfterVerify(verifiedId: string) {
+  async function retryAfterVerify(verifiedId: string, verifiedPhone?: string) {
     setVerifyingEmail(false);
+    setVerifyingPhone(false);
     const session = await getSupabase()
       .then((supabase) => supabase.auth.getSession())
       .catch(() => null);
@@ -310,7 +325,7 @@ export function CheckoutPage() {
       );
       return;
     }
-    void placeOrder();
+    void placeOrder(verifiedPhone);
   }
 
   function handleSubmit(event: FormEvent) {
@@ -411,17 +426,13 @@ export function CheckoutPage() {
             onBlur={() => setErrors(errorOnBlur('name', validateName(name)))}
             error={errors.name}
           />
-          <Input
+          <PhoneField
             label="Phone"
-            type="tel"
             name="customerPhone"
-            autoComplete="tel"
-            inputMode="tel"
-            placeholder="98765 43210"
             value={phone}
-            onChange={(e) => {
-              draft.setField('phone', e.target.value);
-              setErrors(errorOnChange('phone', validatePhone(e.target.value)));
+            onChange={(next) => {
+              draft.setField('phone', next);
+              setErrors(errorOnChange('phone', validatePhone(next)));
             }}
             onBlur={() => setErrors(errorOnBlur('phone', validatePhone(phone)))}
             error={errors.phone}
@@ -583,6 +594,19 @@ export function CheckoutPage() {
           intro="Your cart is saved. Once your email is verified, we place your order."
           onVerified={() => void retryAfterVerify(user.id)}
           onClose={() => setVerifyingEmail(false)}
+        />
+      )}
+      {/* The order's number must be the account's proved one (verify_phone_to_order): proving it makes it theirs. */}
+      {verifyingPhone && user && (
+        <PhoneSheet
+          phone={phone}
+          title="Verify your number to order"
+          // The number proved in the sheet (it may have been changed there) is the order's from now on.
+          onVerified={(verified) => {
+            draft.setField('phone', verified);
+            void retryAfterVerify(user.id, verified);
+          }}
+          onClose={() => setVerifyingPhone(false)}
         />
       )}
     </>

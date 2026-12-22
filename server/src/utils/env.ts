@@ -46,6 +46,8 @@ const envSchema = z
     PORT: z.coerce.number().int().positive().default(8000),
     /** The worker process's GET /health (src/worker.ts); the API never listens on it. */
     WORKER_HEALTH_PORT: z.coerce.number().int().positive().default(8001),
+    /** The reconciler process's GET /health (src/reconciler.ts): its own, so both run side by side on one machine. */
+    RECONCILER_HEALTH_PORT: z.coerce.number().int().positive().default(8002),
     /** The "Process metrics" line's period (utils/processMetrics.ts); CloudWatch's alarms read one line per period. */
     PROCESS_METRICS_LOG_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(300_000),
     /** How long public reads (menu, store, site settings) stay in the per-process cache. 0 turns it off. */
@@ -65,6 +67,12 @@ const envSchema = z
     RATE_LIMIT_UPLOAD_MAX: z.coerce.number().int().min(0).default(20),
     /** Pickup code checks per signed-in account per window (P6.2): each is a guess at six digits. */
     RATE_LIMIT_PICKUP_VERIFY_MAX: z.coerce.number().int().min(0).default(30),
+    /**
+     * Email codes checked per signed-in account per window (P15 part 03). The server checks each with Supabase Auth from
+     * its own address, so every account shares Supabase's per-address budget for code checks: one account must not
+     * spend it for everyone.
+     */
+    RATE_LIMIT_EMAIL_CODE_MAX: z.coerce.number().int().min(0).default(3),
     /** Complaints written per signed-in account per window (P7-B.7): each one is a person's work to read. */
     RATE_LIMIT_COMPLAINT_MAX: z.coerce.number().int().min(0).default(5),
     /**
@@ -109,9 +117,25 @@ const envSchema = z
     /**
      * Which payment provider new checkouts use (P5.1): `fake` (a provider of our own, for local, CI and staging) or
      * `none` (no provider: every checkout is 409 PAYMENTS_NOT_ENABLED). Unset: `none` in production, else `fake`.
-     * `fake` is refused in production. P4's winner joins the list with its adapter.
+     * `fake` is refused in production. `cashfree` is P4's sandbox spike (step 5): refused in production too until
+     * ADR-003 names the provider and its adapter is completed for live keys.
      */
-    PAYMENT_PROVIDER: z.enum(['none', 'fake'], 'PAYMENT_PROVIDER must be none or fake.').optional(),
+    PAYMENT_PROVIDER: z
+      .enum(['none', 'fake', 'cashfree'], 'PAYMENT_PROVIDER must be none, fake or cashfree.')
+      .optional(),
+    /** Cashfree's Payment Gateway keys (P4 step 5): its test environment's App ID and Secret Key. Secrets: never logged. */
+    CASHFREE_APP_ID: z.string().min(1).optional(),
+    CASHFREE_SECRET_KEY: z.string().min(1).optional(),
+    /**
+     * Which Cashfree environment the keys belong to: only `sandbox` until G1, in every APP_ENV, so live keys on staging
+     * or a laptop cannot reach Cashfree's live API. The adapter's completion for live keys adds `production`.
+     */
+    CASHFREE_ENV: z
+      .enum(
+        ['sandbox'],
+        'CASHFREE_ENV must be sandbox until the adapter is completed for live keys (G1).',
+      )
+      .default('sandbox'),
     /** Signs the fake provider's webhooks. Unset outside local: the fake signs nothing and accepts no webhook. */
     FAKE_GATEWAY_SECRET: z
       .string()
@@ -136,6 +160,28 @@ const envSchema = z
     WHATSAPP_VERIFY_TOKEN: z
       .string()
       .min(16, 'WHATSAPP_VERIFY_TOKEN must be at least 16 characters.')
+      .optional(),
+    /**
+     * Meta's id of the platform's own WhatsApp number (P15 part 07): phone codes go from it, not from a café's. Unset:
+     * no code can be sent (the Send SMS hook answers 409 WHATSAPP_NOT_AVAILABLE and Supabase Auth reports the failure).
+     */
+    WHATSAPP_PLATFORM_PHONE_NUMBER_ID: z
+      .string()
+      .regex(
+        /^\d{1,32}$/,
+        'WHATSAPP_PLATFORM_PHONE_NUMBER_ID is the digits Meta shows for the number.',
+      )
+      .optional(),
+    /**
+     * The Send SMS hook's secret as Supabase shows it (`v1,whsec_<base64>`): the key of each call's Standard Webhooks
+     * signature (P15 part 07). A secret. Unset locally: the published value supabase/config.toml uses.
+     */
+    AUTH_SMS_HOOK_SECRET: z
+      .string()
+      .regex(
+        /^v1,whsec_[A-Za-z0-9+/=]{16,}$/,
+        'AUTH_SMS_HOOK_SECRET must look like v1,whsec_<base64>.',
+      )
       .optional(),
     /** Inbound WhatsApp messages handled per sender per window (P7-B.3a); the rest are dropped. */
     RATE_LIMIT_WHATSAPP_INBOUND_MAX: z.coerce.number().int().min(0).default(30),
@@ -193,6 +239,15 @@ const envSchema = z
   })
   .refine(
     (env) =>
+      env.PAYMENT_PROVIDER !== 'cashfree' ||
+      Boolean(env.CASHFREE_APP_ID && env.CASHFREE_SECRET_KEY),
+    {
+      message: 'PAYMENT_PROVIDER=cashfree needs CASHFREE_APP_ID and CASHFREE_SECRET_KEY.',
+      path: ['CASHFREE_APP_ID'],
+    },
+  )
+  .refine(
+    (env) =>
       new Set([env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].map(Boolean))
         .size === 1,
     {
@@ -227,6 +282,15 @@ const envSchema = z
     WHATSAPP_VERIFY_TOKEN:
       env.WHATSAPP_VERIFY_TOKEN ??
       (env.APP_ENV === 'local' ? 'local-whatsapp-verify-token' : undefined),
+    // Published, like the fake gateway's: the local stack's supabase/config.toml signs with it.
+    AUTH_SMS_HOOK_SECRET:
+      env.AUTH_SMS_HOOK_SECRET ??
+      (env.APP_ENV === 'local'
+        ? 'v1,whsec_bG9jYWwtYXV0aC1zbXMtaG9vay1zZWNyZXQta2V5ISE='
+        : undefined),
+    WHATSAPP_PLATFORM_PHONE_NUMBER_ID:
+      env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID ??
+      (env.APP_ENV === 'local' ? '100000000000001' : undefined),
     // Published, like the fake gateway's: only a developer's machine may use it.
     PICKUP_CODE_SECRET:
       env.PICKUP_CODE_SECRET ??
@@ -300,6 +364,10 @@ export function productionProblems(
   if (!e.ADMIN_MFA_REQUIRED)
     problems.push(
       'ADMIN_MFA_REQUIRED=false lets a leaked admin password alone change the whole site: production needs it on.',
+    );
+  if (e.PAYMENT_PROVIDER === 'cashfree')
+    problems.push(
+      'PAYMENT_PROVIDER=cashfree is the sandbox spike (P4 step 5): production waits for ADR-003 and the completed adapter.',
     );
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(

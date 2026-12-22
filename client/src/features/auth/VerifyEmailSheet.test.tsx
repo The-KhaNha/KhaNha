@@ -8,7 +8,7 @@ vi.mock('../../lib/supabase', () => ({
 }));
 const { sendEmailCode, verifyEmailCode, fetchMe } = vi.hoisted(() => ({
   sendEmailCode: vi.fn<(email: string) => Promise<void>>(),
-  verifyEmailCode: vi.fn<(email: string, code: string) => Promise<{ user: User }>>(),
+  verifyEmailCode: vi.fn<(code: string) => Promise<{ user: User }>>(),
   fetchMe: vi.fn<() => Promise<{ user: User }>>(),
 }));
 vi.mock('../../services/auth', () => ({
@@ -80,7 +80,8 @@ describe('VerifyEmailSheet', () => {
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: ' 123456 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(onVerified).toHaveBeenCalled());
-    expect(verifyEmailCode).toHaveBeenCalledWith('ravi@example.com', '123456');
+    // The server checks the code for the account's own address: only the code travels.
+    expect(verifyEmailCode).toHaveBeenCalledWith('123456');
     expect(useAuthStore.getState().user).toMatchObject({
       emailVerified: true,
       phone: '9876543210',

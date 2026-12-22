@@ -5,9 +5,14 @@ import * as notification from '../controllers/notification.controller';
 import * as team from '../controllers/team.controller';
 import * as whatsapp from '../controllers/whatsapp.controller';
 import { requireAuth } from '../middleware/auth';
-import { complaintLimiter, inviteAcceptLimiter, writeLimiter } from '../middleware/rateLimit';
+import {
+  complaintLimiter,
+  emailCodeLimiter,
+  inviteAcceptLimiter,
+  writeLimiter,
+} from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
-import { updateMeSchema } from '../schemas/auth.schema';
+import { updateMeSchema, verifyEmailSchema } from '../schemas/auth.schema';
 import { officerComplaintSchema } from '../schemas/complaint.schema';
 import {
   listNotificationsSchema,
@@ -20,8 +25,16 @@ import { whatsappLinkCodeSchema, whatsappUpdatesSchema } from '../schemas/whatsa
 export const meRouter = Router();
 
 meRouter.patch('/', requireAuth, writeLimiter, validate(updateMeSchema), auth.updateMe);
-// P15 part 03: no body; the proof is the bearer token's own (an emailed code or a Google sign-in).
-meRouter.post('/email/verified', requireAuth, writeLimiter, auth.verifyEmail);
+// P15 part 03: the emailed code, checked by the server with Supabase Auth (never the token's own amr, which a phone
+// code would satisfy too). The code travels in the body, which REDACT_PATHS covers.
+meRouter.post(
+  '/email/verified',
+  requireAuth,
+  writeLimiter,
+  emailCodeLimiter,
+  validate(verifyEmailSchema),
+  auth.verifyEmail,
+);
 // Self-service deletion (ROADMAP P9.4): no body; delete_own_account decides whether the account may go.
 meRouter.delete('/', requireAuth, writeLimiter, auth.deleteMe);
 

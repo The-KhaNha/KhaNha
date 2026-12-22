@@ -17,10 +17,13 @@ gatewayContract(() => gatewayFor('fake'), {
   pay: async (id) => {
     await setFakeOutcome(id, 'PAID');
   },
-  signedWebhook: (body) => ({
-    rawBody: Buffer.from(body),
-    headers: { [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body) },
-  }),
+  signedWebhook: ({ gatewayOrderId, status }) => {
+    const body = JSON.stringify({ kind: 'payment', eventId: randomUUID(), gatewayOrderId, status });
+    return {
+      rawBody: Buffer.from(body),
+      headers: { [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body) },
+    };
+  },
 });
 
 const provider = env.PAYMENT_PROVIDER;
@@ -29,7 +32,7 @@ afterEach(() => {
 });
 
 async function fakeOrder(returnUrl = 'http://localhost:5173/checkout/return?o=1') {
-  return gatewayFor('fake').createOrder({
+  const created = await gatewayFor('fake').createOrder({
     orderId: randomUUID(),
     amountPaise: 12_345,
     customer: { id: randomUUID() },
@@ -37,6 +40,9 @@ async function fakeOrder(returnUrl = 'http://localhost:5173/checkout/return?o=1'
     notifyUrl: 'http://localhost:8000/api/webhooks/payments',
     expiresAt: new Date(Date.now() + 600_000),
   });
+  // The fake's page is a redirect: its own, served by the API.
+  if (created.session.mode !== 'redirect') throw new Error('the fake gives a redirect session');
+  return { ...created, session: created.session };
 }
 
 describe('paymentGateway()', () => {
