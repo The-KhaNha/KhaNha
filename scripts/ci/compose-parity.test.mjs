@@ -3,7 +3,7 @@
 // Both files are resolved by `docker compose config`, so anchors and merges count exactly as compose reads them.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +42,23 @@ const load = () => ({
   prod: services('infra/host/compose.prod.yml'),
 });
 
-for (const name of ['api', 'web', 'worker']) {
+/** The host's services: each needs its command and health check to match, and a log group Terraform creates. */
+const HOST_SERVICES = ['api', 'web', 'worker', 'reconciler'];
+
+// A process left out of compose.prod.yml never runs in staging or production (the reconciler was, at first).
+test('the host runs every server process compose.yaml runs', { skip }, () => {
+  const { local, prod } = load();
+  const processes = Object.entries(local)
+    .filter(([, service]) => service.command?.some((arg) => /^dist\/src\/.+\.js$/.test(arg)))
+    .map(([name]) => name);
+  assert.ok(processes.length > 0);
+  for (const name of processes) {
+    assert.ok(prod[name], `compose.prod.yml has no ${name} service`);
+    assert.ok(HOST_SERVICES.includes(name), `${name} is missing from HOST_SERVICES`);
+  }
+});
+
+for (const name of HOST_SERVICES) {
   test(`${name}: same command and health check`, { skip }, () => {
     const { local, prod } = load();
     assert.ok(prod[name], `compose.prod.yml has no ${name} service`);
@@ -60,9 +76,28 @@ test('web reaches the API at the same address', { skip }, () => {
 // may create none: a service logging anywhere else would fail to start on the host.
 test('each production service ships its log to its own group, without blocking', { skip }, () => {
   const { prod } = load();
-  for (const name of ['api', 'web', 'worker']) {
+  for (const name of HOST_SERVICES) {
     assert.equal(prod[name].logging?.driver, 'awslogs', name);
     assert.equal(prod[name].logging.options['awslogs-group'], `/khanha/production/${name}`, name);
     assert.equal(prod[name].logging.options.mode, 'non-blocking', name);
+  }
+});
+
+// Docker's awslogs driver refuses to start a container whose group does not exist, and the host role creates none:
+// both roots must create a group for every host service.
+test('Terraform creates a log group for every host service, in both environments', () => {
+  const lists = {
+    production: /services\s*=\s*toset\(\[([^\]]*)\]\)/.exec(
+      readFileSync(join(root, 'infra/terraform/modules/observability/main.tf'), 'utf8'),
+    ),
+    staging:
+      /resource "aws_cloudwatch_log_group" "service" \{\s*for_each\s*=\s*toset\(\[([^\]]*)\]\)/.exec(
+        readFileSync(join(root, 'infra/terraform/envs/staging/main.tf'), 'utf8'),
+      ),
+  };
+  for (const [env, match] of Object.entries(lists)) {
+    assert.ok(match, `${env}: no log group list found`);
+    const groups = [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+    assert.deepEqual(groups, [...HOST_SERVICES].sort(), env);
   }
 });
