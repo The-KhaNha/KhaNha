@@ -61,7 +61,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | POST   | `/auth/register`                                            | none                                                          | body: [`registerSchema`](#post-authregister)                                 | 201 `{ user: UserDto }`                                        |
 | GET    | `/auth/me`                                                  | user                                                          | none                                                                         | 200 `{ user: UserDto }`                                        |
 | PATCH  | `/me`                                                       | user                                                          | body: [`updateMeSchema`](#patch-me)                                          | 200 `{ user: UserDto }`                                        |
-| POST   | `/me/email/verified`                                        | user                                                          | none (the token is the proof)                                                | 200 `{ user: UserDto }`                                        |
+| POST   | `/me/email/verified`                                        | user                                                          | body: `{ code }` (6 digits, [below](#post-meemailverified))                  | 200 `{ user: UserDto }`                                        |
 | GET    | `/stores`                                                   | none                                                          | query `area?`                                                                | 200 `{ stores: StoreSummaryDto[] }`                            |
 | GET    | `/stores/:storeRef`                                         | none                                                          | none                                                                         | 200 `{ store: StoreDto }`                                      |
 | GET    | `/stores/:storeRef/menu`                                    | none                                                          | none                                                                         | 200 `MenuResponse`                                             |
@@ -325,7 +325,9 @@ Code: `requireAuth` → `auth.controller.me` → `auth.service.getProfile`. Retu
 ### PATCH /me
 
 Code: `requireAuth` → `writeLimiter` → `validate(updateMeSchema)` → `auth.controller.updateMe` →
-`auth.service.updateMe`. Changes the caller's own phone number and nothing else.
+`auth.service.updateMe`. Changes the caller's own phone number, unproved (`phoneVerified: false`; the web client proves a
+customer's number by its WhatsApp code instead, P15). A changed number also takes the one Supabase Auth confirmed before
+out of `auth.users` (`profiles_forget_unproved_auth_phone`), so the old number is no longer a way in by code.
 
 | Field   | Type   | Rules                                                                                            |
 | ------- | ------ | ------------------------------------------------------------------------------------------------ |
@@ -345,21 +347,26 @@ again writes nothing.
 
 ### POST /me/email/verified
 
-Code: `requireAuth` → `writeLimiter` → `auth.controller.verifyEmail` → `auth.service.verifyEmail` → `mark_email_verified`
-([SCHEMA.md](SCHEMA.md#mark_email_verified)). No body. The proof is the bearer token's own `amr` claim, checked by
-`domain/emailProof.ts`: a fresh emailed code (`otp`), made within the last
-`EMAIL_PROOF_MAX_AGE_SECONDS` (600 s, with 60 s of clock grace the other way), and the token's `email` is the profile's
-([PERMISSIONS.md](PERMISSIONS.md#email-proof)). An `oauth` token proves nothing here: Google is proved by the database
-when it is linked. The profile's `email_verified_at` is set once and `account.email_verified` emitted; a repeat is 200
-and changes nothing. If the write reports no change because the address moved meanwhile, the answer is
+Code: `requireAuth` → `writeLimiter` → `validate(verifyEmailSchema)` → `auth.controller.verifyEmail` →
+`auth.service.verifyEmail` → `mark_email_verified` ([SCHEMA.md](SCHEMA.md#mark_email_verified)). Body `{ code }`, the
+6-digit code emailed to the profile's address. The server spends it with Supabase Auth (`verifyOtp` type `email`, on a
+client of its own, then ends the session that code opened) and the code must belong to the caller. The token's `amr`
+claim is not trusted: Supabase Auth writes the same `otp` for a phone code, so a sign-in by phone would pass for an
+email proof ([PERMISSIONS.md](PERMISSIONS.md#email-proof)). Google is proved by the database when it is linked. The
+profile's `email_verified_at` is set once and `account.email_verified` emitted; a repeat is 200 and changes nothing (the
+code is not spent). If the write reports no change because the address moved meanwhile, the answer is
 `EMAIL_PROOF_INVALID`.
 
-| Status | Code                  | When                                                                                                       |
-| ------ | --------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 200    |                       | `{ user: UserDto }` with `emailVerified: true`                                                             |
-| 400    | `EMAIL_PROOF_INVALID` | the token carries no fresh proof for this address ("We could not confirm your email. Ask for a new code.") |
-| 401    | `UNAUTHORIZED`        | not signed in                                                                                              |
-| 429    | `RATE_LIMITED`        | the write limit                                                                                            |
+| Status | Code                  | When                                                                                                                                                                                                                                                              |
+| ------ | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    |                       | `{ user: UserDto }` with `emailVerified: true`                                                                                                                                                                                                                    |
+| 400    | `VALIDATION_ERROR`    | no `code`, or not 6 digits                                                                                                                                                                                                                                        |
+| 400    | `CODE_INVALID`        | the code is wrong, expired or already used ("That code is wrong or has expired."), `details.field: 'code'`                                                                                                                                                        |
+| 429    | `RATE_LIMITED`        | more than `RATE_LIMIT_EMAIL_CODE_MAX` codes from this account in the window (`emailCodeLimiter`), or Supabase Auth's own limit on code checks refused: the server checks every code from one address, so that limit is shared by all accounts                     |
+| 400    | `EMAIL_PROOF_INVALID` | the code belongs to another account, or the address moved meanwhile                                                                                                                                                                                               |
+| 409    | `PHONE_TAKEN`         | `POST /webhooks/auth-sms`: the number is already verified on another customer's account (one person, one phone); "This number is already verified on another account.", `details.field: 'phone'`. The client sees Supabase Auth's `phone_exists` or a failed send |
+| 401    | `UNAUTHORIZED`        | not signed in                                                                                                                                                                                                                                                     |
+| 429    | `RATE_LIMITED`        | the write limit                                                                                                                                                                                                                                                   |
 
 ### DELETE /me
 
@@ -575,7 +582,7 @@ the cancellation policy version the customer was shown and agreed to). `storeId`
 | 201    | `CheckoutDto`: `{ order: OrderDto, payment: { provider, session, expiresAt } \| null }`; `session` is `{ mode: 'redirect', url }` or, for a provider whose browser script opens the payment, `{ mode: 'sdk', provider, … }` ([PAYMENTS.md](PAYMENTS.md#cashfree-the-sandbox-spike)); `expiresAt` is when the hold ends |
 | 400    | every cart refusal: `VALIDATION_ERROR` (a missing key or `policyVersion` included), `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `STORE_CLOSED`, `MODIFIER_*`, `BAD_REQUEST`                                                                                                                            |
 | 401    | `UNAUTHORIZED`                                                                                                                                                                                                                                                                                                         |
-| 403    | `VERIFICATION_REQUIRED` (flag `verify_email_to_order` on and the email not verified; `details: { email: true, phone: false }`; a replay of an order already placed still answers)                                                                                                                                      |
+| 403    | `VERIFICATION_REQUIRED` (flag `verify_email_to_order` on and the email not verified, or `verify_phone_to_order` on and `customerPhone` is not the account's verified phone, an admin exempt; `details: { email, phone }`, both may be true; a replay of an order already placed still answers)                         |
 | 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                                                                                                                                                     |
 | 409    | `PAYMENTS_NOT_ENABLED`, `POLICY_CHANGED`, `CHECKOUT_EXPIRED` (`details: { orderId, orderNumber }`), `IDEMPOTENCY_KEY_REUSED`, `STORE_PAUSED`, `PRICE_CHANGED`                                                                                                                                                          |
 | 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                                                                                                                                                    |
@@ -1755,6 +1762,26 @@ token. While `WHATSAPP_PROVIDER=none` both methods fall through to the ordinary 
   signature is checked and so to valid Meta deliveries too: over it, 429 `RATE_LIMITED` with `Retry-After`. The
   signature and the per-sender limit bound the rest.
 
+**The Send SMS hook (`POST /api/webhooks/auth-sms`, P15 part 07).** Supabase Auth calls it for every phone code (a
+phone change, or a sign-in by phone for a confirmed number); no SMS provider is set, the code goes out on WhatsApp.
+Code: `webhooks.routes.ts` (raw body, at most 20 KB) → `authHook.controller.authSms` →
+`phoneCode.service.deliverPhoneCode`. Mounted before `express.json` and the client version gate; the payments router
+([`POST /webhooks/:provider`](#post-webhooksprovider)) steps aside for it. The body is `{ user: { id }, sms: { otp, phone } }`
+(`phone` is digits only, the number being proved).
+
+- The Standard Webhooks signature (`webhook-id`, `webhook-timestamp`, `webhook-signature`, HMAC-SHA256 keyed with
+  `AUTH_SMS_HOOK_SECRET`) is checked first: missing or wrong is 401 `UNAUTHORIZED` and nothing is sent.
+- 403 `FORBIDDEN` for an admin (an admin never verifies a phone) and for a deleted or unknown account.
+- 409 `PHONE_TAKEN` when another non-admin profile already holds the number verified.
+- 409 `WHATSAPP_NOT_AVAILABLE` when no sender or `WHATSAPP_PLATFORM_PHONE_NUMBER_ID` is configured.
+- Otherwise it sends Meta's authentication template `phone_code` (the code in the body and on its copy-code button)
+  from `WHATSAPP_PLATFORM_PHONE_NUMBER_ID` to `sms.phone`, and answers 200 `{}`. Supabase Auth treats any other
+  answer as a failed send. The code and the number are never logged (`otp` is in `REDACT_PATHS`).
+- A customer's phone change is proved by the client through Supabase Auth directly (`updateUser({ phone })`, then
+  `verifyOtp` type `phone_change`); the trigger `on_auth_user_phone_confirmed` copies the confirmed number to
+  `profiles` and sets `phone_verified_at` ([SCHEMA.md](SCHEMA.md#handle_phone_confirmed)). No account is created by
+  phone.
+
 **The fake (`POST /api/fake-whatsapp/inbound`, not in production).** Exists only while `WHATSAPP_PROVIDER=fake`
 (production refuses `fake`, so it never exists there), mounted before the client version gate. Body:
 `{ phoneNumberId, from, fromUserId?, name?, text?, replyId?, messageId? }` (one of `text` or `replyId`, a tap on one of the bot's buttons or rows). It builds the body Meta would send, signs it with
@@ -2094,7 +2121,9 @@ From `server/src/schemas/common.ts` and `server/src/middleware/validate.ts`:
 - **Optional fields** (`optionalField`): a blank string, or one with no visible character (only whitespace, invisible
   characters or variation selectors), counts as not sent.
 - **Phone numbers** (`phone`, `customerPhone`): spaces, dashes and parentheses are stripped, then the value must match
-  `^\+?\d{10,15}$` ("Enter a valid phone number."). The normalised value is stored. Signing up, placing an order or a checkout, and
+  `^\+?\d{10,15}$` ("Enter a valid phone number."). A bare 10-digit number (or 11 with a trunk 0) is an Indian one and gets `+91`, and a bare 11–15-digit one is a whole international number that gets its `+` (`withCountryCode`, also how a replay and the order gate compare numbers) (every number is stored with its
+  country code, P15 part 08; the same rule is in `profile_phone()`, [SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)).
+  The normalised value is stored. Signing up, placing an order or a checkout, and
   `PATCH /me` require one ("Please enter your phone number."); `POST /checkout/quote` and a store's `contactPhone` do
   not. A profile with no number takes the one its next order is placed with (`saveFirstPhone`), never over an
   existing one, and only once the order is placed (a checkout the provider refuses saves none); the save is cut off after
@@ -2161,8 +2190,8 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `STORE_PAUSED`              | `POST /checkout` (the API's check, or `create_checkout`'s): "<store name> has paused new orders. Back at 3:40 PM."                                                                                                                                                                                                                                                                                                                 |
 | 401    | `UNAUTHORIZED`              | `requireAuth`                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 403    | `MFA_REQUIRED`              | `requireAdmin`: an `ADMIN` whose token is not `aal2` while `ADMIN_MFA_REQUIRED` is on ("Enter the code from your authenticator app to continue.")                                                                                                                                                                                                                                                                                  |
-| 400    | `EMAIL_PROOF_INVALID`       | `POST /me/email/verified`: no fresh emailed-code or Google proof for the profile's address; also a Google proof with no `session_id` claim on an account with a password                                                                                                                                                                                                                                                           |
-| 403    | `VERIFICATION_REQUIRED`     | `POST /checkout`: flag `verify_email_to_order` is on and the email is not verified; "Please verify your email before ordering.", `details: { email, phone }` (the phone half is reserved for P15 part 08)                                                                                                                                                                                                                          |
+| 400    | `EMAIL_PROOF_INVALID`       | `POST /me/email/verified`: the emailed code belongs to another account, or the address moved before it was recorded                                                                                                                                                                                                                                                                                                                |
+| 403    | `VERIFICATION_REQUIRED`     | `POST /checkout`: flag `verify_email_to_order` is on and the email is not verified, or `verify_phone_to_order` is on and `customerPhone` is not the account's verified phone (an admin is exempt); "Please verify your email before ordering.", `details: { email, phone }` (each true while it is still owed)                                                                                                                     |
 | 403    | `FORBIDDEN`                 | `requireAdmin`, `requireStore`; the team routes when acting on a manager without `team.manageManagers`                                                                                                                                                                                                                                                                                                                             |
 | 429    | `RATE_LIMITED`              | `middleware/rateLimit.ts`: more requests than the window allows from one account (writes) or one address (all of `/api`, `POST /auth/register`); "Too many requests. Please wait a minute and try again." with `Retry-After`, `RateLimit-Policy` and `RateLimit` headers and `details: { kind: 'rateLimit', retryAfterSeconds }` (`RateLimitDetails`). Logged at `warn` for the first refusal per key per window, `debug` after it |
 | 426    | `CLIENT_OUTDATED`           | every route mounted after the [client version gate](#client-version-gate): the client's `X-Client-Version` is below `site_settings.min_client_version`. "A new version of Food Pickup is available. Refresh the page to continue." Logged at `debug`                                                                                                                                                                               |

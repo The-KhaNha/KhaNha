@@ -1,16 +1,18 @@
-import type { AuthError } from '@supabase/supabase-js';
-import { emailProof } from '../domain/emailProof';
+import { createClient, type AuthError } from '@supabase/supabase-js';
 import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
 import type { RequestContext } from '../types/auth';
 import {
   accountInUse,
   AppError,
+  codeInvalid,
   emailProofInvalid,
+  rateLimited,
   IntegrationError,
   notFound,
   validationError,
   type AccountInUseReason,
 } from '../utils/errors';
+import { env } from '../utils/env';
 import { logger } from '../utils/logger';
 import type { ProfileWithStanding } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
@@ -71,29 +73,25 @@ export async function updateMe(
 }
 
 /**
- * POST /api/me/email/verified (P15 parts 03 and 05): the caller's token proves the profile's address (emailProof), so
- * it is recorded as verified. A repeat is 200 and changes nothing.
- *
- * A Google sign-in that proves an address never verified, on an account that has a password, may be its real owner
- * taking it back from whoever registered the address: that password and every other session are ended before the
- * address counts as proved. The owner, now signed in with Google, sets a password through forgot password if wanted.
+ * POST /api/me/email/verified (P15 part 03): the emailed code is checked here with Supabase Auth, for the profile's own
+ * address, so the inbox is what proves it. The token's `amr` is not trusted: Supabase Auth writes the same `otp` for a
+ * phone code, so a sign-in by phone would pass for an email proof. A repeat is 200 and changes nothing. (Google proves
+ * an address in the database instead, handle_google_identity.)
  */
 export async function verifyEmail(
   id: string,
-  claims: Record<string, unknown>,
+  code: string,
   ctx: RequestContext,
-  now = Date.now(),
 ): Promise<ProfileWithStanding> {
   const profile = await getProfile(id);
-  const method = emailProof(claims, profile.email, Math.floor(now / 1000));
-  if (!method) throw emailProofInvalid();
   if (profile.email_verified_at) return profile;
+  await checkEmailCode(id, profile.email, code);
 
   const { data: marked } = await supabaseAdmin
     .rpc('mark_email_verified', {
       p_user_id: id,
       p_email: profile.email,
-      p_method: method,
+      p_method: 'otp',
       p_actor: ctx.actor,
       p_request_id: ctx.requestId,
     })
@@ -104,6 +102,43 @@ export async function verifyEmail(
   if (!marked && !(updated.email_verified_at && sameAddress)) throw emailProofInvalid();
   return updated;
 }
+
+/**
+ * Spends the emailed code with Supabase Auth on a client of its own (never the shared admin client, whose session it
+ * would take), then ends the session the code opened: only the proof is wanted. A code for another account proves
+ * nothing for this one.
+ */
+async function checkEmailCode(id: string, email: string, code: string): Promise<void> {
+  const client = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  const { data, error } = await client.auth.verifyOtp({ email, token: code, type: 'email' });
+  if (error) throw emailCodeError(error);
+  if (data.session) {
+    await supabaseAdmin.auth.admin.signOut(data.session.access_token, 'local').catch(() => {
+      // The session expires with its token anyway; the proof stands.
+    });
+  }
+  if (data.user?.id !== id) throw emailProofInvalid();
+}
+
+/**
+ * What a refused email code tells the person. Supabase Auth's own rate limit (it counts code checks per address, and
+ * every check comes from this server) is a wait, never a wrong code; an unreachable Supabase Auth is retried.
+ */
+export function emailCodeError(error: AuthError): Error {
+  if (error.name === 'AuthRetryableFetchError')
+    return new IntegrationError('supabase', 'verify', true, { cause: error });
+  if (error.status === 429 || error.code === 'over_request_rate_limit')
+    return rateLimited('supabase-auth', 'ip', EMAIL_CODE_RETRY_SECONDS, true);
+  // Supabase Auth failed to judge the code at all: a retry, never "wrong code".
+  if ((error.status ?? 0) >= 500)
+    return new IntegrationError('supabase', 'verify', true, { cause: error });
+  return codeInvalid();
+}
+
+/** How long a person is asked to wait when Supabase Auth's own code-check limit refused (its window is minutes). */
+const EMAIL_CODE_RETRY_SECONDS = 60;
 
 /**
  * DELETE /api/me (ROADMAP P9.4): delete_own_account removes what identifies the person and refuses while the account

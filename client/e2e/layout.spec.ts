@@ -818,10 +818,11 @@ test("a store page's View Menu is on the first screen of a 640px phone", async (
 });
 
 // The sheet stood 894px tall in a 640px viewport at 200% text and did not scroll: its title and input were cut off.
+// An admin's sheet saves the number as is (a customer's goes on to a WhatsApp code, which needs Supabase Auth).
 test('the phone number sheet at 200% text: all of it can be reached, and it saves', async ({
   page,
 }) => {
-  await signIn(page, 'CUSTOMER');
+  await signIn(page, 'ADMIN');
   let saves = 0;
   await page.route('**/api/me', (route) =>
     ++saves === 1 ? route.abort() : route.fulfill({ json: { user: { phone: '9876543210' } } }),
@@ -836,7 +837,7 @@ test('the phone number sheet at 200% text: all of it can be reached, and it save
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet.getByText('Please enter your phone number.')).toBeVisible();
   await expect.poll(async () => (await sheet.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
-  await sheet.getByLabel('Phone').fill('98765 43210');
+  await sheet.getByLabel('Phone', { exact: true }).fill('98765 43210');
   await sheet.getByRole('button', { name: 'Save' }).click();
   // The save that never reached the server: its message fits the sheet, above a Save that still works.
   const failure = sheet.getByRole('alert');

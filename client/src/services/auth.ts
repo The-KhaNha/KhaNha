@@ -101,22 +101,36 @@ export async function sendEmailCode(email: string): Promise<void> {
 }
 
 /**
- * Proves the inbox with the emailed code, then hands the code's session to POST /api/me/email/verified as its proof
- * (the token's amr says `otp`). On a client of its own, as resetPassword: the browser's session is untouched, and the
- * code's session is ended either way.
+ * Proves the inbox with the emailed code: the server checks it with Supabase Auth for the account's own address (a
+ * session's own `otp` proves nothing, since a phone code looks the same). 400 CODE_INVALID for a wrong or expired one.
  */
-export async function verifyEmailCode(email: string, code: string): Promise<{ user: User }> {
-  await loadSupabase();
-  const supabase = await isolatedSupabase();
-  const verified = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
-  if (verified.error) throw describeAuthError(verified.error);
-  const proof = verified.data.session?.access_token;
-  try {
-    if (!proof) throw new ApiError(400, 'CODE_INVALID', 'That code is wrong or has expired.');
-    return await request<{ user: User }>('/me/email/verified', { method: 'POST', bearer: proof });
-  } finally {
-    void supabase.auth.signOut({ scope: 'local' });
-  }
+export function verifyEmailCode(code: string): Promise<{ user: User }> {
+  return request<{ user: User }>('/me/email/verified', { method: 'POST', body: { code } });
+}
+
+/**
+ * Starts proving a phone number (P15 part 07): Supabase Auth sends a 6-digit code to it on WhatsApp (its Send SMS hook
+ * calls the API). The number is the account's only once the code is entered (confirmPhoneChange). 409 PHONE_TAKEN
+ * when another account holds it.
+ */
+export async function requestPhoneChange(phone: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.updateUser({ phone });
+  if (error) throw describeAuthError(error);
+}
+
+/** Another code for a phone change already asked for. */
+export async function resendPhoneCode(phone: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.resend({ type: 'phone_change', phone });
+  if (error) throw describeAuthError(error);
+}
+
+/** The WhatsApp code of a phone change: the number becomes the account's, verified (a database trigger copies it). */
+export async function confirmPhoneChange(phone: string, code: string): Promise<void> {
+  const supabase = await loadSupabase();
+  const { error } = await supabase.auth.verifyOtp({ phone, token: code, type: 'phone_change' });
+  if (error) throw describeAuthError(error);
 }
 
 /**
@@ -196,6 +210,24 @@ function describeAuthError(error: AuthError): ApiError {
         {
           field: 'email',
         },
+      );
+    case 'phone_exists':
+      return new ApiError(
+        409,
+        'PHONE_TAKEN',
+        'This number is already verified on another account.',
+        {
+          field: 'phone',
+        },
+      );
+    case 'sms_send_failed':
+    case 'hook_timeout':
+    case 'hook_timeout_after_retry':
+      // The hook could not hand the code to WhatsApp (or refused: an admin, a number another account proved).
+      return new ApiError(
+        503,
+        'CODE_NOT_SENT',
+        "We couldn't send the code on WhatsApp. Check the number and try again.",
       );
     case 'email_address_invalid':
       return new ApiError(400, 'VALIDATION_ERROR', 'Please enter a valid email address.', {

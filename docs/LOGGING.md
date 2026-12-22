@@ -229,6 +229,8 @@ The server redacts these paths to `[Redacted]` (`REDACT_PATHS` in `server/src/ut
   code (`linkCode`, `code_hash`), and a message's text, which no line names at all. Webhook lines carry counts only
   (`received`, `stored`, `repeats`, `unknownNumber`, `limited`); a send logs `notificationId` and the template name;
   a Meta error keeps only its status and code, never the body (it may echo the recipient).
+  Phone codes (P15 part 07): `otp` and `AUTH_SMS_HOOK_SECRET` are redacted at the top level and one level down; the Send SMS hook
+  logs `Phone code sent` with the user id only, never the code or the number.
   `server/test/api/whatsapp.test.ts` fails if a number, a chat id, a code or a text reaches a log line. From P7-B.3b
   also the name WhatsApp shows for a sender (`senderName`, `sender_name`); the bot logs only the event row id and
   what it did, a staff reply only the store, the chat id and the member, and `server/test/api/whatsappChat.test.ts`
