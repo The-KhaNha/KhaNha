@@ -377,7 +377,11 @@ async function report(
     return null;
   } catch (err) {
     if (!(err instanceof AppError) || err.status >= 500) throw err;
-    if (err.code === 'COMPLAINT_EXISTS' && (await hasOrderComplaint(customer.id, orderId, body)))
+    // A retry after the window closed meets that refusal first; the complaint this message opened still stands.
+    if (
+      (err.code === 'COMPLAINT_EXISTS' || err.code === 'COMPLAINT_WINDOW_CLOSED') &&
+      (await hasOrderComplaint(customer.id, orderId, body))
+    )
       return null;
     return err.message;
   }
@@ -550,14 +554,20 @@ export async function replyToChat(
   if (error) throw error;
   // Checked again now the reply is reserved: a release and a new handover between the first read and the insert keep
   // it from going out under the new one. One after this point meets a send already under way.
-  const reserved = await storeChat(storeId, chatId);
-  if (reserved.mode !== 'STAFF' || !sameHandover(reserved, handedOverAt)) {
-    await supabaseAdmin
+  // Nothing has been sent until sendText starts: a failed check frees the reservation, so the key can be sent again.
+  const unreserve = () =>
+    supabaseAdmin
       .from('whatsapp_messages')
       .delete()
       .eq('id', saved.id)
       .eq('pending', true)
       .throwOnError();
+  const reserved = await storeChat(storeId, chatId).catch(async (err: unknown) => {
+    await unreserve();
+    throw err;
+  });
+  if (reserved.mode !== 'STAFF' || !sameHandover(reserved, handedOverAt)) {
+    await unreserve();
     throw reserved.mode !== 'STAFF' ? chatNotInInbox() : chatHandedOverAgain();
   }
   try {

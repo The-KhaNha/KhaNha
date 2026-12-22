@@ -7,7 +7,7 @@ import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { DomainEvent } from '../../src/jobs/runner';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { expectError, localExec } from '../setup/helpers';
+import { createTestUser, expectError, localExec } from '../setup/helpers';
 import {
   app,
   as,
@@ -29,6 +29,7 @@ import {
   tag,
   tap,
   useChatApp,
+  users,
   words,
 } from './whatsappChat.harness';
 
@@ -381,5 +382,87 @@ describe('review round 1 (#340)', () => {
       .send({ kind: 'OTHER', body, orderId: id });
     expect(res.status).toBe(201);
     expect(await hasOrderComplaint(other.id, id, body)).toBe(false);
+  });
+});
+
+describe('review round 2 (#340)', () => {
+  /** A customer of their own: the chat's complaint allowance (2 here) is theirs alone. */
+  const freshCustomer = async () => {
+    const user = await createTestUser();
+    users.push(user);
+    return user;
+  };
+
+  it('a retry after the complaint window closed still owns the complaint its first try opened', async () => {
+    const who = await freshCustomer();
+    const from = sender();
+    await link(who, from);
+    const text = `late-${tag}`;
+    const id = await order(who, 'a', true);
+    await tap('a', from, `R:${id}`);
+    const job = await deliver(from, { text });
+    localExec(`create or replace function public.test_fail_late_${tag}() returns trigger language plpgsql as $f$
+      begin if new.body = '${text}' then raise exception 'injected'; end if; return new; end $f$;
+      create trigger test_fail_late_${tag} before insert on public.whatsapp_messages
+        for each row execute function public.test_fail_late_${tag}();`);
+    try {
+      await expect(runJob(job)).rejects.toThrow();
+    } finally {
+      localExec(`drop trigger test_fail_late_${tag} on public.whatsapp_messages;
+        drop function public.test_fail_late_${tag}();`);
+    }
+    // The window closes before the job's retry.
+    await supabaseAdmin
+      .from('orders')
+      .update({ pickup_verified_at: hoursAgo(24 * 60) })
+      .eq('id', id)
+      .throwOnError();
+    const before = app.fake.sent.length;
+    await runJob(job);
+    expect(words(app.fake.sent.slice(before))).not.toContain('can no longer be reported');
+    expect((await chatOf('a', from)).mode).toBe('STAFF');
+  });
+
+  it("an order complaint an admin took for REVIEW_LIMIT is the chat's own; one to the officer is not", async () => {
+    const { hasOrderComplaint } = await import('../../src/services/complaint.service.js');
+    const who = await freshCustomer();
+    const id = await order(who, 'a', true);
+    const body = `review limit ${tag}`;
+    await supabaseAdmin
+      .from('complaints')
+      .insert({
+        user_id: who.id,
+        order_id: id,
+        store_id: null,
+        kind: 'OTHER',
+        body,
+        status: 'ESCALATED',
+        escalation_reason: 'REVIEW_LIMIT',
+        escalated_at: new Date().toISOString(),
+      })
+      .throwOnError();
+    expect(await hasOrderComplaint(who.id, id, body)).toBe(true);
+  });
+
+  it('a reply whose check after reserving fails frees its key: the same draft is sent, not REPLY_UNCONFIRMED', async () => {
+    const { chat } = await handedOver();
+    // Fires inside the reply's insert: the chat moves to the other café, so the re-read finds no chat here (404).
+    localExec(`create or replace function public.test_move_chat_${tag}() returns trigger language plpgsql as $f$
+      begin update public.whatsapp_chats set store_id = '${store.b}' where id = new.chat_id; return new; end $f$;
+      create trigger test_move_chat_${tag} before insert on public.whatsapp_messages
+        for each row when (new.direction = 'OUT') execute function public.test_move_chat_${tag}();`);
+    try {
+      expectError(await reply(chat.id, { body: 'Hello', clientKey: chat.id }), 404, 'NOT_FOUND');
+    } finally {
+      localExec(`drop trigger test_move_chat_${tag} on public.whatsapp_messages;
+        drop function public.test_move_chat_${tag}();`);
+    }
+    const { data } = await supabaseAdmin
+      .from('whatsapp_messages')
+      .select('id')
+      .eq('chat_id', chat.id)
+      .eq('direction', 'OUT')
+      .throwOnError();
+    expect(data).toEqual([]);
   });
 });

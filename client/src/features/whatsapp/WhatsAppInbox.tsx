@@ -184,12 +184,14 @@ function Thread({
     if (!body || busy || closed || gone) return;
     void act(async () => {
       if (sending.current?.body !== body) sending.current = { body, key: randomUuid() };
+      // Bound before the request, so a failed send keeps it: only the 409 lets the next send adopt a newer handover.
+      if (draftHandover.current === undefined) draftHandover.current = current.handedOverAt;
       const message = await sendChatReply(
         storeId,
         chat.id,
         body,
         sending.current.key,
-        draftHandover.current === undefined ? current.handedOverAt : draftHandover.current,
+        draftHandover.current,
       ).catch((err: unknown) => {
         // Meta never answered that send: the thread shows it "not confirmed", and sending again is the member's call.
         if (err instanceof ApiError && err.code === 'REPLY_UNCONFIRMED') {

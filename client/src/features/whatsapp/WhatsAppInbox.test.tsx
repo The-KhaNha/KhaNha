@@ -261,6 +261,36 @@ describe('WhatsAppInbox', () => {
     expect(svc.sendChatReply.mock.calls[1]?.[4]).toBe(next);
   });
 
+  it('after the 409, a resend that fails stays on the handover it adopted, even when a poll brings a newer one', async () => {
+    const at = { a: hours(-3), b: hours(-2), c: hours(-1) };
+    const showing = (handedOverAt: string) => {
+      thread.current = { ...thread.current, data: { chat: chat({ handedOverAt }), messages: [] } };
+    };
+    showing(at.a);
+    svc.sendChatReply
+      .mockRejectedValueOnce(new ApiError(409, 'CHAT_HANDED_OVER_AGAIN', 'Asked again.'))
+      .mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'Offline.'))
+      .mockResolvedValue(message('Back soon', 'OUT'));
+    const { rerender } = render(<WhatsAppInbox storeId="s1" chats={list()} />);
+    const send = async (calls: number) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(svc.sendChatReply).toHaveBeenCalledTimes(calls));
+      // A failed send keeps the draft, so Send comes back; a sent one clears it.
+      if (calls < 3)
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    };
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'Back soon' } });
+    await send(1); // 409 under A
+    showing(at.b);
+    rerender(<WhatsAppInbox storeId="s1" chats={list()} />);
+    await send(2); // the member adopts B; the send fails
+    showing(at.c);
+    rerender(<WhatsAppInbox storeId="s1" chats={list()} />);
+    await send(3);
+    expect(svc.sendChatReply.mock.calls.map((call) => call[4])).toEqual([at.a, at.b, at.b]);
+  });
+
   it('sends a failed draft again under the same key, and a changed one under a new key', async () => {
     svc.sendChatReply
       .mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'Offline.'))
