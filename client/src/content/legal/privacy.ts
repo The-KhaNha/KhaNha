@@ -67,7 +67,7 @@ export const privacy: LegalDocument = {
             'The café you order from: your name, the order, its note and the order’s phone number, so it can prepare the order and reach you about it. Café staff see the phone numbers of their own café’s orders only, and each time they open one, that is recorded.',
             'Our service providers, who handle data only on our instructions and under contract: Supabase (our database and sign-in) and Amazon Web Services (our servers, photo storage and logs); the payment provider that takes your payment and sends any refund; and the email service that delivers your password-reset codes.',
             'Your browser’s push service (run by, for example, Google, Apple or Mozilla), only if you turn on notifications, to deliver them to you.',
-            'Meta, which runs WhatsApp, only if you use WhatsApp with us: the order updates you agreed to get there, and our replies to the messages you send.',
+            'Meta, which runs WhatsApp: your phone number and a one-time code when you confirm a phone number (we send the code on WhatsApp); and, only if you use WhatsApp with us, the order updates you agreed to get there and our replies to the messages you send.',
             'Google Fonts, from which the app loads its typeface. Your browser’s request for the font shows your IP address to Google, and Google’s privacy policy covers that request.',
             'Courts, the police, tax and other authorities, when the law requires us to.',
             'A business that takes over ours, if it is sold or merged, which must then keep to this policy.',
