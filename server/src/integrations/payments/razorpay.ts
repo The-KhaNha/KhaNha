@@ -233,28 +233,22 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
   return {
     provider: 'razorpay',
 
-    async createOrder({ orderId, amountPaise, returnUrl }) {
-      const res = await call('createOrder', 'POST', '/orders', {
-        amount: amountPaise,
-        currency: 'INR',
-        // Ours, at most 40 characters (a uuid is 36), unique at Razorpay: the order's idempotency key.
-        receipt: orderId,
-      });
-      let order;
-      if (res.status === 400) {
-        // A retried create: the receipt is taken. Read the first order back by it.
-        const found = await call(
-          'createOrder',
-          'GET',
-          `/orders?receipt=${encodeURIComponent(orderId)}`,
-        );
-        order = expectOk('createOrder', found, collection(orderSchema)).items.find(
-          (o) => o.receipt === orderId,
-        );
-        if (!order) throw refused('createOrder', 'HTTP 400');
-      } else {
-        order = expectOk('createOrder', res, orderSchema);
-      }
+    async createOrder({ orderId, amountPaise, returnUrl, gatewayOrderId }) {
+      // Razorpay makes a new order for every create, a repeated receipt included (test mode, 22 December 2026), and
+      // its receipt filter lags by seconds, so a retry is never matched by receipt: the checkout passes the order it
+      // has already attached, which is read back by id (consistent), and only a checkout with none creates one.
+      const order = gatewayOrderId
+        ? await readOrder(gatewayOrderId, 'createOrder')
+        : expectOk(
+            'createOrder',
+            await call('createOrder', 'POST', '/orders', {
+              amount: amountPaise,
+              currency: 'INR',
+              // Ours, at most 40 characters (a uuid is 36): what the dashboard and a reconciliation match it by.
+              receipt: orderId,
+            }),
+            orderSchema,
+          );
       // A provider never charges a retry a different amount: an amount that moved is a bug on our side, loudly.
       if (order.amount !== amountPaise)
         throw refused('createOrder', 'amount differs from the first create');

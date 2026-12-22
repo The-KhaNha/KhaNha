@@ -166,6 +166,10 @@ async function pay(
       returnUrl: `${origin}/orders/${order.id}`,
       notifyUrl: `${origin}/api/webhooks/${gateway.provider}`,
       expiresAt: new Date(order.hold_expires_at),
+      // A replay's attached provider order: a provider whose create is not idempotent (Razorpay) answers it again.
+      ...(order.payment?.provider === gateway.provider && {
+        gatewayOrderId: order.payment.gateway_order_id,
+      }),
     });
   } catch (err) {
     // Let the checkout go so a retry with the same key starts afresh, unless another request with the key has attached
@@ -205,7 +209,23 @@ async function pay(
     // The hold ran out while the provider was asked: nothing to pay for any more.
     if (raisedByDatabase(err, 'CHECKOUT_EXPIRED'))
       throw checkoutExpired(order.id, order.order_number);
-    throw err;
+    // Another request with this key attached its own provider order first (a provider whose create is not idempotent
+    // makes one per request): answer with that one, never with the order this request made, which nothing records.
+    const winner = await loadOrder(order.id);
+    if (
+      winner.payment?.provider === gateway.provider &&
+      winner.payment.gateway_order_id !== created.gatewayOrderId
+    ) {
+      created = await gateway.createOrder({
+        orderId: order.id,
+        amountPaise: order.total_paise,
+        customer: { id: user.id, name: order.customer_name },
+        returnUrl: `${origin}/orders/${order.id}`,
+        notifyUrl: `${origin}/api/webhooks/${gateway.provider}`,
+        expiresAt: new Date(order.hold_expires_at),
+        gatewayOrderId: winner.payment.gateway_order_id,
+      });
+    } else throw err;
   }
 
   // Abandoned by the customer while the provider was asked: no session for it.

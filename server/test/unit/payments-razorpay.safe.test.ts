@@ -74,9 +74,8 @@ function emulator() {
       });
 
     if (method === 'POST' && path === '/orders') {
+      // A repeated receipt is a second order, as the real test mode does (seen 22 December 2026), not a 400.
       const b = body as { amount: number; receipt: string };
-      if ([...orders.values()].some((o) => o.receipt === b.receipt))
-        return badRequest('Duplicate request. This request has already been processed.');
       const order: EmulatedOrder = {
         id: `order_${next++}`,
         amount: b.amount,
@@ -247,17 +246,19 @@ describe('the Razorpay adapter', () => {
     });
   });
 
-  it('reads a retried create back by its receipt instead of opening a second order', async () => {
+  // Razorpay makes an order per create, a repeated receipt included (test mode, 22 December 2026): a retry that names
+  // the attached order reads it back by id and never opens a second one.
+  it('reads the attached order back by id on a retry instead of opening a second order', async () => {
     const rp = emulator();
     const gateway = razorpayGateway(config(rp.fetch));
     const input = newOrder();
-    await gateway.createOrder(input);
-    await gateway.createOrder(input);
+    const first = await gateway.createOrder(input);
+    const again = await gateway.createOrder({ ...input, gatewayOrderId: first.gatewayOrderId });
+    expect(again).toEqual(first);
     expect(rp.orders.size).toBe(1);
     expect(rp.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
       'POST /orders',
-      'POST /orders',
-      'GET /orders',
+      `GET /orders/${first.gatewayOrderId}`,
     ]);
   });
 
@@ -460,18 +461,22 @@ const live = razorpayConfigFromEnv();
 describe.skipIf(!live?.keyId.startsWith('rzp_test_'))('Razorpay test mode (live)', () => {
   const gateway = () => razorpayGateway(live as RazorpayConfig);
 
-  it('creates an order idempotently, reads it PENDING, and refuses a changed amount', async () => {
+  it('reads the attached order back on a retry, reads it PENDING, and refuses a changed amount', async () => {
     const input = newOrder(10_000);
     const first = await gateway().createOrder(input);
-    const again = await gateway().createOrder(input);
+    const again = await gateway().createOrder({ ...input, gatewayOrderId: first.gatewayOrderId });
     expect(again).toEqual(first);
     await expect(gateway().getOrderStatus(first.gatewayOrderId)).resolves.toMatchObject({
       status: 'PENDING',
       amountPaise: 10_000,
     });
-    await expect(gateway().createOrder({ ...input, amountPaise: 15_000 })).rejects.toBeInstanceOf(
-      IntegrationError,
-    );
+    await expect(
+      gateway().createOrder({
+        ...input,
+        amountPaise: 15_000,
+        gatewayOrderId: first.gatewayOrderId,
+      }),
+    ).rejects.toBeInstanceOf(IntegrationError);
     await expect(gateway().getRefund(first.gatewayOrderId, randomUUID())).resolves.toBeNull();
   });
 

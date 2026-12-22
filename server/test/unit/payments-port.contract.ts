@@ -32,11 +32,13 @@ const newOrder = (amountPaise = 25_000) => ({
  */
 export function gatewayContract(make: () => PaymentGateway, driver: GatewayDriver): void {
   describe(`PaymentGateway contract: ${make().provider}`, () => {
-    it('creates an order idempotently on our order id', async () => {
+    // The checkout passes the provider order it attached (a replay): every provider answers that one again, whether or
+    // not its create is idempotent on our order id (Razorpay's is not).
+    it('answers a retried create with the provider order the checkout attached', async () => {
       const gateway = make();
       const input = newOrder();
       const first = await gateway.createOrder(input);
-      const again = await gateway.createOrder(input);
+      const again = await gateway.createOrder({ ...input, gatewayOrderId: first.gatewayOrderId });
       expect(again.gatewayOrderId).toBe(first.gatewayOrderId);
       expect(['redirect', 'sdk']).toContain(first.session.mode);
       await expect(gateway.getOrderStatus(first.gatewayOrderId)).resolves.toEqual({
@@ -50,10 +52,10 @@ export function gatewayContract(make: () => PaymentGateway, driver: GatewayDrive
     it('refuses a retried create whose amount changed', async () => {
       const gateway = make();
       const input = newOrder(10_000);
-      await gateway.createOrder(input);
-      await expect(gateway.createOrder({ ...input, amountPaise: 15_000 })).rejects.toBeInstanceOf(
-        IntegrationError,
-      );
+      const { gatewayOrderId } = await gateway.createOrder(input);
+      await expect(
+        gateway.createOrder({ ...input, amountPaise: 15_000, gatewayOrderId }),
+      ).rejects.toBeInstanceOf(IntegrationError);
     });
 
     it('fails a status read of an unknown id as an IntegrationError', async () => {

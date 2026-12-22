@@ -24,6 +24,12 @@ export interface CreateGatewayOrder {
   /** Where the provider posts its webhooks. */
   notifyUrl: string;
   expiresAt: Date;
+  /**
+   * The provider order already attached to this checkout, if any: its session is answered instead of a new order.
+   * A provider whose create is idempotent on `orderId` (fake, Cashfree) may ignore it; Razorpay's is not (a repeated
+   * receipt makes another order), so it reads this one back instead.
+   */
+  gatewayOrderId?: string;
 }
 
 export interface GatewayOrderStatus {

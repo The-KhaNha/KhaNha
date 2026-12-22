@@ -135,13 +135,17 @@ runs with Razorpay's **test** keys on staging and a developer's machine: `produc
   G3. Test or live is the key itself: one base URL,
   `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
 - **Units and ids.** Razorpay takes paise: nothing is converted. Razorpay names the order (`order_…`, the
-  `gatewayOrderId`); ours is its `receipt` (at most 40 characters, unique at Razorpay).
+  `gatewayOrderId`); ours is its `receipt` (at most 40 characters). Razorpay does **not** keep receipts unique: a
+  repeated one makes another order (seen in test mode, 22 December 2026), and `GET /orders?receipt=` lags by seconds.
 - **Session.** `createOrder` returns `{ mode: 'sdk', provider: 'razorpay', keyId, orderId, returnUrl }`: the checkout
   page loads `https://checkout.razorpay.com/v1/checkout.js` only then and opens the order in Razorpay's popup. Paid
   (`handler`) or closed (`modal.ondismiss`), the customer goes to `returnUrl`, the order's page, which confirms with our
   API; the popup's signed response is not used, because the status read below is the truth.
-- **Idempotency.** Orders take no idempotency key: a retried create is a 400 for the taken receipt, and the adapter
-  reads the first order back with `GET /orders?receipt=` and refuses it if the amount differs. A refund carries our
+- **Idempotency.** Orders take no idempotency key and the receipt is not one, so a retry is never sent as a create:
+  the checkout passes the provider order it has attached (`gatewayOrderId` on `createOrder`), which the adapter reads
+  back by id (consistent) and refuses if the amount differs. Only a checkout with nothing attached creates an order;
+  two such requests at once each make one, and the one whose `attach_payment` loses answers with the winner's order
+  (`checkout.service`), so the order nothing records is never offered. A refund carries our
   refund id as `X-Refund-Idempotency` and as its `receipt` (unique per payment), and the order id in its `notes`; a
   refused repeat is read back from the payment's refunds by receipt.
 - **Status.** An order is `created`, `attempted` or `paid`; only `paid` is `PAID`. A Razorpay order never fails: an
@@ -173,7 +177,8 @@ The fake runs it in `server/test/api/payments-fake.test.ts`, Cashfree in `server
 Razorpay in `server/test/unit/payments-razorpay.safe.test.ts`.
 It checks that:
 
-- creating an order twice with one `orderId` returns one gateway order, a `redirect` or `sdk` session and `PENDING`;
+- a create retried with the `gatewayOrderId` it returned answers that gateway order again, with a `redirect` or `sdk`
+  session and `PENDING` (a provider idempotent on our `orderId` may ignore it; Razorpay is not);
 - a status read of an unknown id fails as an `IntegrationError`;
 - a refund is idempotent on our refund id, never exceeds what was paid, and an unpaid order refuses one;
 - a signed webhook verifies to its event, the same event (and id) on a redelivery, and a body one byte longer, or one
@@ -354,9 +359,11 @@ session. Code: `server/src/services/checkout.service.ts`; the table and the SQL 
 3. **`create_checkout`.** Holds the stock and writes the order `PENDING_PAYMENT` ([Holds](#holds)).
 4. **`gateway.createOrder`**, outside any transaction (a slow provider must not hold row locks). `returnUrl` is the
    first `CLIENT_ORIGIN` + `/orders/<id>`; `notifyUrl` is the first `CLIENT_ORIGIN` + `/api/webhooks/<provider>` (the app
-   and the API share one origin, `/api` is proxied). The provider's create is idempotent on our order id.
+   and the API share one origin, `/api` is proxied). A replay passes the provider order already attached
+   (`gatewayOrderId`); the fake's and Cashfree's creates are idempotent on our order id, Razorpay's is not.
 5. **`attach_payment`.** Records the provider's order under the order's lock. If the hold ended meanwhile: 409
-   `CHECKOUT_EXPIRED`.
+   `CHECKOUT_EXPIRED`. If another request with the key attached a different provider order first, this one answers
+   with that order's session (asked of the provider by its id), never its own.
 
 **The promised time.** The wait `domain/eta.ts` computes for this cart and the queue (`eta.service.estimateFor`, through
 `order.service.cartEta`) is counted again when the payment lands, not at checkout: `paidOrderEtaMinutes` passes that
