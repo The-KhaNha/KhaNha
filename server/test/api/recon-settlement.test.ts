@@ -4,6 +4,8 @@
 import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { gatewayFor } from '../../src/integrations/payments';
+import { FAKE_SETTLEMENT_PAGE } from '../../src/integrations/payments/fake';
 import { GATEWAY_FEE_GST_BPS, reconcileSettlement } from '../../src/jobs/reconcile';
 import { processRefund } from '../../src/services/payment.service';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -160,6 +162,27 @@ describe('reconcileSettlement', () => {
     const unsettled = await paidOrder();
     localExec(`update public.orders set status = 'COLLECTED' where id = '${unsettled.orderId}'`);
 
+    // A refund of ours the provider reports on another of its orders: not that order's (MISSING_OURS), and ours unseen
+    // on its own (MISSING_THEIRS); matching by the refund id alone would call it MATCHED.
+    const moved = await paidOrder();
+    expect((await moveStatus(moved.orderId, 'CANCELLED')).status).toBe(200);
+    const { data: movedRefund } = await supabaseAdmin
+      .from('refunds')
+      .select('id')
+      .eq('order_id', moved.orderId)
+      .single()
+      .throwOnError();
+    await processRefund(movedRefund.id, 1, log);
+    const host = await paidOrder();
+    localExec(
+      `do $$ begin
+         update public.fake_gateway_orders
+            set refunds = (select refunds from public.fake_gateway_orders where id = '${moved.gatewayOrderId}')
+          where id = '${host.gatewayOrderId}';
+         update public.fake_gateway_orders set refunds = '{}' where id = '${moved.gatewayOrderId}';
+       end $$`,
+    );
+
     const error = vi.spyOn(log, 'error');
     const recorded = await reconcileSettlement(today(), log, 'fake');
     expect(recorded).not.toBeNull();
@@ -177,6 +200,8 @@ describe('reconcileSettlement', () => {
     expect(found('AMOUNT_MISMATCH', wrongAmount.gatewayOrderId)).toBe(true);
     expect(found('STATE_MISMATCH', unconfirmed.id)).toBe(true);
     expect(found('ORDER_FUNDS_MISMATCH', unsettled.orderId)).toBe(true);
+    expect(found('MISSING_OURS', movedRefund.id)).toBe(true);
+    expect(found('MISSING_THEIRS', movedRefund.id)).toBe(true);
     // One error line per exception recorded, for the alarm.
     const lines = error.mock.calls.filter((call) => call[1] === 'Reconciliation exception');
     expect(lines).toHaveLength(exceptions.length);
@@ -197,6 +222,24 @@ describe('reconcileSettlement', () => {
     const before = await counts();
     expect(await reconcileSettlement(today(), log, 'fake')).toBeNull();
     expect(await counts()).toEqual(before);
+  });
+
+  it('reads the fake report past the Data API row cap', async () => {
+    const rows = FAKE_SETTLEMENT_PAGE + 1;
+    localExec(
+      `insert into public.fake_gateway_orders (order_id, amount_paise, status, return_url, notify_url, expires_at, paid_at)
+       select gen_random_uuid(), 100, 'PAID', 'http://x', 'http://x', now(), now() from generate_series(1, ${rows})`,
+    );
+    try {
+      const now = Date.now();
+      const report = await gatewayFor('fake').listSettlements({
+        from: new Date(now - 60 * 60 * 1000),
+        to: new Date(now + 60 * 60 * 1000),
+      });
+      expect(report.filter((item) => item.kind === 'PAYMENT').length).toBeGreaterThanOrEqual(rows);
+    } finally {
+      localExec("delete from public.fake_gateway_orders where return_url = 'http://x'");
+    }
   });
 
   it('does nothing without a provider', async () => {

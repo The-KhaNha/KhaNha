@@ -80,6 +80,20 @@ alter table public.fake_gateway_orders
   add column paid_at timestamptz,
   add column fee_paise bigint not null default 0 check (fee_paise >= 0);
 
+-- Rows from before this migration (staging runs the fake): a paid order's and a processed refund's last change is the
+-- closest record of when the money moved, so they land on a report day instead of reading as MISSING_THEIRS.
+update public.fake_gateway_orders set paid_at = updated_at where status = 'PAID' and paid_at is null;
+update public.fake_gateway_orders g
+   set refunds = (
+     select jsonb_object_agg(
+              e.key,
+              case when e.value ->> 'status' = 'PROCESSED' and not e.value ? 'processedAt'
+                   then e.value || jsonb_build_object('processedAt', to_jsonb(g.updated_at))
+                   else e.value end)
+       from jsonb_each(g.refunds) e
+   )
+ where g.refunds <> '{}'::jsonb;
+
 create function public.fake_gateway_orders_paid_at()
 returns trigger
 language plpgsql
@@ -215,7 +229,7 @@ begin
          d.gateway_order_id, d.refund_id, f.order_id, d.amount_paise, f.amount_paise, f.state::text, d.fee_paise
     from day_items d
     left join (public.refunds f join public.payments fp on fp.id = f.payment_id and fp.provider = p_provider)
-      on f.id = d.refund_id
+      on f.id = d.refund_id and fp.gateway_order_id = d.gateway_order_id
    where d.kind = 'REFUND'
   union all
   select v_run, 'PAYMENT', 'MISSING_THEIRS', p.gateway_order_id, null, p.order_id, null, p.amount_paise,
@@ -229,7 +243,10 @@ begin
     from public.refunds f
     join public.payments p on p.id = f.payment_id
    where p.provider = p_provider and f.processed_at >= p_from and f.processed_at < p_to
-     and not exists (select 1 from r where r.kind = 'REFUND' and r.refund_ref = f.id::text);
+     and not exists (
+       select 1 from r
+        where r.kind = 'REFUND' and r.refund_ref = f.id::text and r.gateway_order_id = p.gateway_order_id
+     );
 
   -- The gateway's fee on each matched payment, and the GST it charges on the fee: an expense, out of clearing.
   for v_item in

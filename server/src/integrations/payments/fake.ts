@@ -152,6 +152,9 @@ function refundOf(gatewayOrderId: string, refundId: string, value: unknown): Gat
   };
 }
 
+/** The Data API's row cap (supabase/config.toml [api] max_rows). */
+export const FAKE_SETTLEMENT_PAGE = 1000;
+
 /**
  * The fake's settlement report: every paid order with `paid_at` in the range (its fee is `fee_paise`, 0 unless a test
  * sets one) and every refund with `processedAt` in it. Tests inject mismatches by editing `fake_gateway_orders`.
@@ -163,13 +166,24 @@ async function listFakeSettlements({
   from: Date;
   to: Date;
 }): Promise<SettlementItem[]> {
-  const { data } = await supabaseAdmin
-    .from('fake_gateway_orders')
-    .select('id, amount_paise, fee_paise, paid_at, refunds')
-    .eq('status', 'PAID')
-    .gte('paid_at', new Date(from.getTime() - FAKE_KEEP_DAYS * DAY_MS).toISOString())
-    .lt('paid_at', to.toISOString())
-    .throwOnError();
+  // Paged by id: the Data API returns at most a thousand rows a request.
+  const data = [];
+  for (let after = '00000000-0000-0000-0000-000000000000'; ;) {
+    const { data: page } = await supabaseAdmin
+      .from('fake_gateway_orders')
+      .select('id, amount_paise, fee_paise, paid_at, refunds')
+      .eq('status', 'PAID')
+      .gte('paid_at', new Date(from.getTime() - FAKE_KEEP_DAYS * DAY_MS).toISOString())
+      .lt('paid_at', to.toISOString())
+      .gt('id', after)
+      .order('id')
+      .limit(FAKE_SETTLEMENT_PAGE)
+      .throwOnError();
+    data.push(...page);
+    const last = page.at(-1);
+    if (!last || page.length < FAKE_SETTLEMENT_PAGE) break;
+    after = last.id;
+  }
   const within = (iso: string | null | undefined): iso is string =>
     !!iso && Date.parse(iso) >= from.getTime() && Date.parse(iso) < to.getTime();
   const items: SettlementItem[] = [];

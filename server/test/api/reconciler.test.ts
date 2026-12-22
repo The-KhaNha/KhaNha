@@ -230,6 +230,37 @@ describe('runSweeps', () => {
     expect(states[abandoned.orderId]).not.toMatch(/PAID|FAILED/);
   });
 
+  it('confirms a FAILED payment the customer then paid on the same provider order', async () => {
+    const { orderId, holdExpiresAt } = await unconfirmedCheckout('FAILED');
+    const at = new Date(holdExpiresAt.getTime() + MINUTE);
+    expect((await runSweeps(log, at)).paymentsFailed).toBe(1);
+    await supabaseAdmin
+      .from('fake_gateway_orders')
+      .update({ status: 'PAID' })
+      .eq('order_id', orderId)
+      .throwOnError();
+    expect((await runSweeps(log, at)).paymentsConfirmed).toBe(1);
+    const { data } = await supabaseAdmin
+      .from('payments')
+      .select('state')
+      .eq('order_id', orderId)
+      .single()
+      .throwOnError();
+    expect(data.state).toBe('PAID');
+  });
+
+  it('reaches every eligible payment, however many stay eligible ahead of it', async () => {
+    // Abandoned ones (left by the cases above, and these) stay eligible each sweep; a page of one must not stall on them.
+    await unconfirmedCheckout('PENDING');
+    const paid = [
+      await unconfirmedCheckout('PAID'),
+      await unconfirmedCheckout('PAID'),
+      await unconfirmedCheckout('PAID'),
+    ];
+    const at = new Date(Math.max(...paid.map((p) => p.holdExpiresAt.getTime())) + MINUTE);
+    expect((await runSweeps(log, at, 1)).paymentsConfirmed).toBe(3);
+  });
+
   it('queues a REQUESTED refund again only once its job is gone', async () => {
     const { refundId } = await cancelledRefund();
     // Its job is still waiting: nothing to do.

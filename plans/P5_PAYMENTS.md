@@ -811,25 +811,6 @@ changes nothing; the admin routes' matrix.
 Docs: `docs/PAYMENTS.md` (reconciliation, the runbook for each exception kind), `docs/API.md`, `docs/SCHEMA.md`,
 `docs/JOBS.md`. Intent: `--server minor`.
 
-**As built (21 December 2026, PRs 20 and 21 as one PR: `20261221170000_reconciliation_queue.sql`,
-`20261221170100_reconciliation.sql`), where it differs from the above:**
-
-- `worker.ts`'s loops, health server and shutdown moved to `jobs/process.ts` (`startJobProcess`), which both entry
-  points call; the reconciler's health port is its own (`RECONCILER_HEALTH_PORT`, default 8002) so both run on one
-  machine. `start.sh` does not start the reconciler.
-- The payments sweep asks about payments `CREATED`, `PENDING` or `EXPIRED` whose hold ended within the last 24 hours.
-  A `PROCESSING` refund the provider has not paid is queued again (when no job for it waits), like a `REQUESTED` one.
-- The unrefunded-order check skips an order with a `CANCELLATION_FEE` posting: a cancel whose policy kept everything
-  has no refund row by design. Each is recorded once ever. `recon_exceptions` dedupes an open problem by `key`.
-- Actor `RECONCILER` reaches every function that takes one (`confirm_payment`, `mark_payment_failed`, `requeue_refund`,
-  `settle_unsettled_orders`, `record_settlement`); `mark_refund_processed` keeps emitting `refund.processed` as `SYSTEM`,
-  as it does for the webhook.
-- The fake keeps `paid_at` and `fee_paise` on `fake_gateway_orders` and `processedAt` in each refund, for its report.
-  The report is read 6 hours either side of the day, so a payment confirmed across midnight is not `MISSING_THEIRS`.
-- The recon tables reference payments and refunds by value: the demo reset truncates those.
-- No new error codes: a retry of a processed refund is 409 `INVALID_STATUS_TRANSITION`; a repeated resolve or retry is
-  200 with nothing changed. The two DTOs are in `NO_CLIENT_COPY` until P7.4 builds their screen.
-
 ## After G1: the provider's adapter
 
 Written out in full by [P4's step 6](P4_PAYMENT_SELECTION.md#step-6--the-decision-written-in-p47) once ADR-003

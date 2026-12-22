@@ -21,7 +21,7 @@ export const RECONCILER_CONTEXT: PaymentContext = {
 
 // The sweeps' thresholds (docs/PAYMENTS.md "Reconciliation"). Platform constants: they tune how soon a lost signal is
 // noticed, never what happens to the money.
-/** Rows one sweep takes of each kind; the rest wait ten minutes for the next. */
+/** Rows read per page; a sweep pages through every eligible row (eachPage). */
 export const SWEEP_BATCH = 100;
 /** How far back a payment whose hold ended is still asked about: a provider settles a late payment within hours. */
 export const PAYMENT_LOOKBACK_HOURS = 24;
@@ -53,32 +53,64 @@ export interface SweepResult {
 
 const ago = (now: Date, ms: number) => new Date(now.getTime() - ms).toISOString();
 
+const NO_ID = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * Every eligible row, a page at a time in id order. Rows that stay eligible (a provider still pending, a lookup that
+ * failed) never hide the rows behind them; each query's own window bounds the total.
+ */
+// ponytail: one sweep visits every eligible row; a persisted cursor if a sweep ever outgrows its visibility timeout.
+async function eachPage<T extends { id: string }>(
+  batch: number,
+  page: (afterId: string) => PromiseLike<{ data: T[] }>,
+  visit: (row: T) => Promise<void>,
+): Promise<void> {
+  let after = NO_ID;
+  for (;;) {
+    const { data } = await page(after);
+    for (const row of data) await visit(row);
+    const last = data.at(-1);
+    if (!last || data.length < batch) return;
+    after = last.id;
+  }
+}
+
 /**
  * Payments still unpaid after their hold ended, with a provider order: asked again through confirmPaidOrder, which a
  * webhook would have run. PAID confirms it (a late payment is refunded by confirm_payment); FAILED marks it; PENDING
- * leaves it abandoned.
+ * leaves it abandoned. A FAILED payment is asked too: the customer may have retried on the same provider order and
+ * paid.
  */
-async function sweepPayments(now: Date, log: Logger, result: SweepResult): Promise<void> {
-  const { data } = await supabaseAdmin
-    .from('payments')
-    .select('order_id, orders!inner (hold_expires_at)')
-    .in('state', ['CREATED', 'PENDING', 'EXPIRED'])
-    .lt('orders.hold_expires_at', now.toISOString())
-    .gte('orders.hold_expires_at', ago(now, PAYMENT_LOOKBACK_HOURS * HOUR_MS))
-    .limit(SWEEP_BATCH)
-    .throwOnError();
-  for (const { order_id: orderId } of data) {
+async function sweepPayments(
+  now: Date,
+  batch: number,
+  log: Logger,
+  result: SweepResult,
+): Promise<void> {
+  const page = (after: string) =>
+    supabaseAdmin
+      .from('payments')
+      .select('id, order_id, state, orders!inner (hold_expires_at)')
+      .in('state', ['CREATED', 'PENDING', 'EXPIRED', 'FAILED'])
+      .lt('orders.hold_expires_at', now.toISOString())
+      .gte('orders.hold_expires_at', ago(now, PAYMENT_LOOKBACK_HOURS * HOUR_MS))
+      .gt('id', after)
+      .order('id')
+      .limit(batch)
+      .throwOnError();
+  await eachPage(batch, page, async ({ order_id: orderId, state }) => {
     try {
       const status = await confirmPaidOrder(orderId, RECONCILER_CONTEXT);
       if (status === 'PAID') result.paymentsConfirmed += 1;
-      if (status === 'FAILED') result.paymentsFailed += 1;
+      // Counted when this sweep marked it, not each time a payment already FAILED is asked again.
+      if (status === 'FAILED' && state !== 'FAILED') result.paymentsFailed += 1;
     } catch (err) {
       // One payment the provider will not answer for must not stop the rest; the next sweep asks again.
       if (err instanceof InvariantError)
         log.error({ err, orderId }, 'Reconciler found a payment it cannot confirm');
       else log.warn({ err, orderId }, 'Reconciler could not check a payment');
     }
-  }
+  });
 }
 
 /**
@@ -86,15 +118,23 @@ async function sweepPayments(now: Date, log: Logger, result: SweepResult): Promi
  * (mark_refund_processed, as the webhook would), queued again otherwise. REQUESTED for 15 minutes: queued again
  * (requeue_refund), unless its job is still in q_payments.
  */
-async function sweepRefunds(now: Date, log: Logger, result: SweepResult): Promise<void> {
-  const { data: processing } = await supabaseAdmin
-    .from('refunds')
-    .select('id, payment:payments!inner (provider, gateway_order_id)')
-    .eq('state', 'PROCESSING')
-    .lt('updated_at', ago(now, REFUND_LOOKUP_AFTER_MINUTES * MINUTE_MS))
-    .limit(SWEEP_BATCH)
-    .throwOnError();
-  for (const refund of processing) {
+async function sweepRefunds(
+  now: Date,
+  batch: number,
+  log: Logger,
+  result: SweepResult,
+): Promise<void> {
+  const processing = (after: string) =>
+    supabaseAdmin
+      .from('refunds')
+      .select('id, payment:payments!inner (provider, gateway_order_id)')
+      .eq('state', 'PROCESSING')
+      .lt('updated_at', ago(now, REFUND_LOOKUP_AFTER_MINUTES * MINUTE_MS))
+      .gt('id', after)
+      .order('id')
+      .limit(batch)
+      .throwOnError();
+  await eachPage(batch, processing, async (refund) => {
     try {
       const found = await gatewayOf(refund.payment.provider).getRefund(
         refund.payment.gateway_order_id,
@@ -107,16 +147,22 @@ async function sweepRefunds(now: Date, log: Logger, result: SweepResult): Promis
     } catch (err) {
       log.warn({ err, refundId: refund.id }, 'Reconciler could not look up a refund');
     }
-  }
+  });
 
-  const { data: requested } = await supabaseAdmin
-    .from('refunds')
-    .select('id')
-    .eq('state', 'REQUESTED')
-    .lt('updated_at', ago(now, REFUND_REQUEUE_AFTER_MINUTES * MINUTE_MS))
-    .limit(SWEEP_BATCH)
-    .throwOnError();
-  for (const { id } of requested) if (await requeue(id)) result.refundsRequeued += 1;
+  // A REQUESTED refund whose job is still queued stays eligible: paging keeps it from hiding the rest.
+  const requested = (after: string) =>
+    supabaseAdmin
+      .from('refunds')
+      .select('id')
+      .eq('state', 'REQUESTED')
+      .lt('updated_at', ago(now, REFUND_REQUEUE_AFTER_MINUTES * MINUTE_MS))
+      .gt('id', after)
+      .order('id')
+      .limit(batch)
+      .throwOnError();
+  await eachPage(batch, requested, async ({ id }) => {
+    if (await requeue(id)) result.refundsRequeued += 1;
+  });
 }
 
 async function requeue(refundId: string): Promise<boolean> {
@@ -141,7 +187,11 @@ async function sweepUnrefunded(log: Logger, result: SweepResult): Promise<void> 
 }
 
 /** One recon.sweep: each sweep heals through the function a webhook or a job would have used, and only once. */
-export async function runSweeps(log: Logger, now = new Date()): Promise<SweepResult> {
+export async function runSweeps(
+  log: Logger,
+  now = new Date(),
+  batch = SWEEP_BATCH,
+): Promise<SweepResult> {
   const result: SweepResult = {
     paymentsConfirmed: 0,
     paymentsFailed: 0,
@@ -150,8 +200,8 @@ export async function runSweeps(log: Logger, now = new Date()): Promise<SweepRes
     unrefundedOrders: 0,
     ordersSettled: 0,
   };
-  await sweepPayments(now, log, result);
-  await sweepRefunds(now, log, result);
+  await sweepPayments(now, batch, log, result);
+  await sweepRefunds(now, batch, log, result);
   await sweepUnrefunded(log, result);
   const { data: settled } = await supabaseAdmin
     .rpc('settle_unsettled_orders', {

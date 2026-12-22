@@ -322,8 +322,10 @@ reconciler's lease: two reconcilers never run the same sweep together, and every
 What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
 
 - **`recon.sweep`** (cron `recon-sweep`, every 10 minutes, `emit_recon_sweep()`). `runSweeps` runs four sweeps, each
-  through the function a webhook or a job would have used, each as actor `RECONCILER`, at most `SWEEP_BATCH` (100) rows
-  of each kind: unpaid payments whose hold ended within `PAYMENT_LOOKBACK_HOURS` (24) → `confirmPaidOrder`; refunds
+  through the function a webhook or a job would have used, each as actor `RECONCILER`, paging through every eligible row
+  `SWEEP_BATCH` (100) at a time in id order, so rows that stay eligible never hide the rest: unpaid or failed payments
+  (a customer may retry on the same provider order and pay) whose hold ended within `PAYMENT_LOOKBACK_HOURS` (24) →
+  `confirmPaidOrder`; refunds
   `PROCESSING` for `REFUND_LOOKUP_AFTER_MINUTES` (60) → `getRefund`, then `mark_refund_processed` or `requeue_refund`;
   refunds `REQUESTED` for `REFUND_REQUEUE_AFTER_MINUTES` (15) → `requeue_refund` (only when no `refund.requested` for it
   is still in `q_payments`); `record_unrefunded_orders` (an `error` line each, never healed); and
