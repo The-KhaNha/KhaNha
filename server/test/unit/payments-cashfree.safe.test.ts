@@ -359,6 +359,7 @@ describe('Cashfree in the environment', () => {
         TRUST_PROXY_HOPS: 1,
         MEDIA_STORAGE: 's3',
         PAYMENT_PROVIDER: 'cashfree',
+        WHATSAPP_PROVIDER: 'none',
         ADMIN_MFA_REQUIRED: true,
       }),
     ).toEqual([expect.stringContaining('PAYMENT_PROVIDER=cashfree')]);

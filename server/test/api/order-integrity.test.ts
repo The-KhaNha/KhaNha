@@ -20,7 +20,7 @@ let customer: TestUser;
 let item: { id: string; store_id: string; name: string; price_paise: number };
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   customer = await createTestUser('CUSTOMER');
   ({ data: item } = await supabaseAdmin
     .from('menu_items')

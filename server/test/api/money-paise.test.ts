@@ -24,7 +24,7 @@ let orderId: string;
 beforeAll(async () => {
   // The seeded menu and an open store, whatever an earlier suite left behind (a closed store or an unavailable item
   // turns the POST /orders cases below into a 400).
-  resetDemoData();
+  await resetDemoData();
   customer = await createTestUser('CUSTOMER');
   // An available item without a stock count, so the order moves no stock.
   ({ data: item } = await supabaseAdmin

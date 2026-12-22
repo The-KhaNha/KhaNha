@@ -20,6 +20,7 @@ const customer = (): User => ({
   id: 'u1',
   name: 'Anishka',
   email: 'anishka@example.com',
+  emailVerified: true,
   phone: null,
   role: 'CUSTOMER',
   createdAt: new Date().toISOString(),

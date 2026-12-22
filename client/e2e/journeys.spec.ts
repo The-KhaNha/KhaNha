@@ -199,6 +199,7 @@ test('an invite link: sign in, land on the store board, and the token leaves the
     id: 'u2',
     name: 'Ravi',
     email: 'ravi@example.com',
+    emailVerified: true,
     phone: null,
     role: 'CUSTOMER',
     createdAt: new Date().toISOString(),

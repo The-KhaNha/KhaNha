@@ -16,6 +16,8 @@ export interface UserDto {
   id: string;
   name: string;
   email: string;
+  /** The person proved the inbox (an emailed code, an email change, or Google): P15 part 03. */
+  emailVerified: boolean;
   phone: string | null;
   role: Role;
   createdAt: string;
@@ -30,6 +32,51 @@ export interface UserDto {
   }[];
   /** The brands this account owns: OWNER of every store of each (ADR-001). */
   ownedBrands: { id: string; name: string; slug: string }[];
+  /** The phone number was shown to be this account's (a linked WhatsApp chat from it, P7-B.3a). */
+  phoneVerified: boolean;
+  /** A WhatsApp chat is linked, and order updates are on for it (P7-B.3a). */
+  whatsapp: { linked: boolean; updates: boolean };
+}
+
+/** GET/PATCH /api/admin/stores/whatsapp: a store's WhatsApp number as an admin sets it (P7-B.3a). */
+export interface StoreWhatsAppDto {
+  storeId: string;
+  storeName: string;
+  brandName: string;
+  phoneNumberId: string | null;
+  number: string | null;
+  status: 'OFF' | 'PENDING' | 'LIVE';
+}
+
+/** GET /api/stores/:storeId/chats: a chat handed to the café's staff (P7-B.3b). Never the customer's number. */
+export interface WhatsAppChatDto {
+  id: string;
+  /** The name WhatsApp shows for the customer; null when Meta sent none. */
+  customerName: string | null;
+  /** The order a "Report a problem" handed over with, and its pickup token. */
+  orderId: string | null;
+  orderToken: string | null;
+  mode: 'BOT' | 'STAFF';
+  lastInboundAt: string;
+  handedOverAt: string | null;
+  /** After this, WhatsApp will not deliver a reply (24 hours after the customer last wrote). */
+  windowClosesAt: string;
+}
+
+/** One message of a chat in the inbox: the customer's (IN) or the café's (OUT). */
+export interface WhatsAppChatMessageDto {
+  id: string;
+  direction: 'IN' | 'OUT';
+  body: string;
+  createdAt: string;
+  /** A staff reply whose send has no answer from Meta yet (running, or timed out): it may not have reached them. */
+  pending: boolean;
+}
+
+/** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
+export interface WhatsAppLinkDto {
+  url: string;
+  expiresAt: string;
 }
 
 export interface StoreDto {
@@ -55,6 +102,8 @@ export interface StoreDto {
   etaMinutes: { low: number; high: number };
   /** The store's active cancellation policy, under the site's maximum fee; version 0 is the default (P5 PR 04). */
   cancellationPolicy: CancellationPolicyDto;
+  /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); null otherwise. */
+  whatsapp: { number: string } | null;
 }
 
 /** A cancellation policy as the customer reads it: the generated sentence and the rules it came from. */
@@ -88,6 +137,10 @@ export interface ManagedStoreDto {
   area: string | null;
   address: string | null;
   contactPhone: string | null;
+  /** The café's own WhatsApp number, one a person answers (P7-B.3b); digits with the country code. */
+  supportWhatsappNumber: string | null;
+  /** The store's live WhatsApp number (P7-B.3a), for its wa.me link and QR code; null unless LIVE. */
+  whatsappNumber: string | null;
   tagline: string;
   description: string;
   imageUrl: string | null;
@@ -186,6 +239,56 @@ export interface MenuResponse {
   categories: MenuCategoryDto[];
   /** Every modifier group the menu's items offer, once (items name them by id); empty while `modifiers` is off. */
   modifierGroups: Record<string, ModifierGroupDto>;
+  /** The store banner's slides, built and in display order (P7-B.4); absent while the `announcements` flag is off. */
+  banner?: BannerSlideDto[];
+}
+
+/** GET /api/stores: the active stores, and the platform's notices (absent while the `announcements` flag is off). */
+export interface StoreListResponseDto {
+  stores: StoreSummaryDto[];
+  banner?: BannerSlideDto[];
+}
+
+/** A posted slide's kind (announcements.kind), then the automatic ones (domain/banner.ts). */
+export type BannerSlideKind =
+  | 'SPECIAL'
+  | 'HOLIDAY'
+  | 'ANNOUNCEMENT'
+  | 'PROMOTION'
+  | 'CLOSING_SOON'
+  | 'OPEN_LATE'
+  | 'PREORDER'
+  | 'NEW'
+  | 'TRENDING';
+
+/** One banner slide (P7-B.4). The client applies no rule of its own: it shows what is here, in this order. */
+export interface BannerSlideDto {
+  /** A posted slide's id (what a dismissal remembers); `auto:<KIND>` or `run:<id>` for an automatic one. */
+  id: string;
+  kind: BannerSlideKind;
+  title: string;
+  body: string | null;
+  /** A posted slide's photo (the widest variant); null: a text slide. */
+  imageUrl: string | null;
+  /** The slide's action opens this item of the menu; null: none. */
+  menuItemId: string | null;
+  /** A PREORDER slide's run: its action starts that pre-order. */
+  orderWindowRunId: string | null;
+}
+
+/** A posted slide as its editor reads it (GET …/announcements); only those not yet ended. */
+export interface AnnouncementDto {
+  id: string;
+  kind: 'SPECIAL' | 'HOLIDAY' | 'ANNOUNCEMENT' | 'PROMOTION';
+  title: string;
+  body: string | null;
+  imageUrl: string | null;
+  menuItemId: string | null;
+  position: number;
+  startsAt: string;
+  /** null: until it is taken down. */
+  endsAt: string | null;
+  createdAt: string;
 }
 
 /** A choice on an item (P3.2): "Size" (choose 1), "Add-ons" (up to 3). */
@@ -236,6 +339,10 @@ export interface StoreSettingsDto {
   etaMaxMinutes: number;
   /** Orders placed within this many minutes are lined up alike dishes together (P7-B.8); 0 = oldest first. */
   prepGroupMinutes: number;
+  /** "Message the café" on WhatsApp may hand a chat to the staff inbox (P7-B.3b). */
+  whatsappInboxEnabled: boolean;
+  /** The banner's automatic slides this café switched off (P7-B.4). */
+  bannerAutoOff: ('CLOSING_SOON' | 'OPEN_LATE' | 'PREORDER' | 'NEW' | 'TRENDING')[];
   /** Which paid orders wait for the store to accept them (P5.5, with the acceptance_flow flag): never, those holding a
    * stock-tracked item, or all. */
   acceptanceMode: 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
@@ -332,6 +439,16 @@ export interface SiteSettingsDto {
   complaintReviewLimit: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
+  whatsappMonthlyTemplateCap: number;
+  /** The banner (P7-B.4): posted slides not yet ended per store (1–10), and slides on one banner (1–8). */
+  maxActiveAnnouncements: number;
+  maxBannerSlides: number;
+  /** How long an item is "New on the menu", in days (1–30). */
+  newItemDays: number;
+  /** Trending: orders of the last this many minutes (30–720), in at least this many of them (2–100). */
+  trendingWindowMinutes: number;
+  trendingMinOrders: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */

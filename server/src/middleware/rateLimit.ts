@@ -1,5 +1,11 @@
 import type { RequestHandler } from 'express';
-import { ipKeyGenerator, rateLimit, type AugmentedRequest } from 'express-rate-limit';
+import {
+  ipKeyGenerator,
+  MemoryStore,
+  rateLimit,
+  type AugmentedRequest,
+  type Options,
+} from 'express-rate-limit';
 import { env } from '../utils/env';
 import { rateLimited } from '../utils/errors';
 import { verifyBearer } from './auth';
@@ -73,6 +79,18 @@ export const floodLimiter = createRateLimiter({
   windowMs: env.RATE_LIMIT_WINDOW_MS,
   limit: env.RATE_LIMIT_IP_MAX,
   keyBy: 'user',
+});
+
+/**
+ * Meta's WhatsApp webhook, per address (RATE_LIMIT_WHATSAPP_WEBHOOK_MAX): in place of the flood guard, with a ceiling
+ * far above what Meta's small pool of addresses sends (a 429 makes Meta back off for hours), so one address still
+ * cannot push unlimited unsigned bodies at it.
+ */
+export const whatsappWebhookLimiter = createRateLimiter({
+  name: 'whatsapp-webhook',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_WHATSAPP_WEBHOOK_MAX,
+  keyBy: 'ip',
 });
 
 /** Writes by a signed-in account: placing orders, moving them, saving settings (RATE_LIMIT_WRITE_MAX). */
@@ -151,3 +169,18 @@ export const complaintLimiter = createRateLimiter({
   limit: env.RATE_LIMIT_COMPLAINT_MAX,
   keyBy: 'user',
 });
+
+/**
+ * Inbound WhatsApp messages, per sender (RATE_LIMIT_WHATSAPP_INBOUND_MAX). The webhook always answers Meta 200 (any
+ * other answer is retried for days), so this is not a middleware: the webhook asks it per message, after the signature
+ * checked out, and a message over the limit is dropped before it is stored. express-rate-limit's own counter, keyed by
+ * the sender's id.
+ */
+export function whatsappInboundLimiter(limit = env.RATE_LIMIT_WHATSAPP_INBOUND_MAX) {
+  const store = new MemoryStore();
+  store.init({ windowMs: env.RATE_LIMIT_WINDOW_MS } as Options);
+  return async (sender: string): Promise<boolean> =>
+    limit === 0 || (await store.increment(`wa:${sender}`)).totalHits <= limit;
+}
+
+export const whatsappInboundAllowed = whatsappInboundLimiter();

@@ -25,6 +25,8 @@ const saved: StoreSettings = {
   acceptanceTimeoutSeconds: 300,
   slaBufferMinutes: 10,
   staffCanEditStock: false,
+  whatsappInboxEnabled: true,
+  bannerAutoOff: [],
 };
 
 describe('STORE_SETTING_FIELDS', () => {

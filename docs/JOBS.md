@@ -142,6 +142,45 @@ The error carries a fresh `Error("Push service answered <status>")`, never the l
 endpoint. "Push sent" is logged once per send (not per attempt that was skipped): P8.7 counts it
 ([LOGGING.md](LOGGING.md#jobs)). A repeat of an event writes no second row (the unique key) and so queues nothing.
 
+### WhatsApp
+
+P7-B.3a, [ADR-013](adr/013-whatsapp-cloud-api.md): the third channel beside the inbox and Web Push. Code:
+`jobs/whatsapp.ts` → `whatsapp.service`; the provider is the `WhatsAppSender` port (`integrations/whatsapp/`, `meta`
+or `fake`, none while `WHATSAPP_PROVIDER=none`).
+
+- **Order updates out.** `create_notification` queues one `whatsapp.send` (`{ notificationId }`, never a number) on
+  `q_whatsapp` beside the pushes, only for a customer template with a WhatsApp form (`order.confirmed` →
+  `order_confirmed` with the order label, the café and the pickup time; with `acceptance_flow` on, `order.accepted` →
+  `order_confirmed` too and `order.rejected` → `order_rejected`; `order.ready` → `order_ready`;
+  `order.cancelled` → `order_cancelled`), a linked and opted-in customer, `notifications_whatsapp` on and a `LIVE`
+  café. The handler checks all of that again (a STOP or an unlink since then sends nothing), skips a notification
+  older than the push staleness rule, takes a place under `whatsapp_monthly_template_cap` with `claim_whatsapp_send`
+  (`CAPPED` sends nothing and logs `info` "WhatsApp monthly cap reached"; `SENT` means a retry after Meta accepted it), and
+  sends the template **from the order's café's number** with a "View order" button that opens the order page.
+  A network error, 429, 5xx or one of Meta's throttling codes is retried with backoff, then dead-lettered; any other
+  refusal is dead-lettered at once. Only a confirmed refusal gives its place under the cap back; a retryable failure may
+  have been accepted, so it keeps its place, even dead-lettered, until the claim moves to another month or is purged. Templates are in English; Meta must approve each name before a café goes live
+  ([DEPLOYMENT.md](DEPLOYMENT.md#whatsapp)).
+- **Messages in.** The webhook stores each message once (`record_whatsapp_event`) and `whatsapp.received` brings it
+  to the handler, which reads the row: a chat linked by its number moves to Meta's business-scoped id once a
+  message carries one, `LINK <code>` runs `link_whatsapp`, `STOP` clears the opt-in (matched by the id or the
+  number), anything else is the bot's (below). The row is marked handled before the reply, so a failed reply is lost, never sent twice.
+  Replies are free-form texts inside the 24-hour window the customer just opened.
+  A message waits for the same sender's older unhandled ones (each runs first, oldest first), so a complaint's text
+  follows its "Report a problem" tap; only a `STOP` goes on past an older one that fails, and never past a `LINK`
+  still unhandled, since that `LINK` says whose updates the `STOP` turns off.
+- **The chat (P7-B.3b/3c).** While `whatsapp_chat` is on for an `ACTIVE` store with a `LIVE` number, the handler
+  (`whatsappChat.service.chatTurn`) upserts the chat `(store_id, wa_id)` with `last_inbound_at`, loads only what this
+  message needs (`botNeeds`: the linked profile's orders at this café, one order, the menu), runs the pure
+  `domain/whatsappBot.ts`, saves what the turn changed of the chat's mode, state and cart, records a message for the
+  inbox while the staff have the chat, opens a complaint for "Report a problem", then sends the replies in order from
+  the café's number (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A tap on a button or row
+  arrives as its id (`type` `interactive`) and is never a command. The handler runs four jobs at once, so two
+  messages of one chat (or a turn and a staff release, the hand-back or the inbox switched off) can meet: the save is
+  a compare-and-set on `whatsapp_chats.version`, and a turn that lost reads the chat again and answers from that (up
+  to 5 times, then the job fails). Nothing is recorded or sent before its save wins. A chat the staff have while the
+  store's inbox is off goes back to the bot at its next message.
+
 ## Store events
 
 Emitted by `pause_store` and `resume_store`, `create_store_from_template`, `set_cancellation_policy` and the `stores_changed` trigger ([SCHEMA.md](SCHEMA.md#stores)) in the same transaction as the change.
@@ -258,6 +297,7 @@ Backoff runs 300 s → 21600 s over the eight attempts, about a day.
 | `q_payments`      | `payment.webhook_received`, `refund.requested`                                                                        | `paymentsHandler` (`jobs/payments.ts`) | `20261220100300_payment_events.sql`   |
 | `q_accounts`      | `account.deleted`                                                                                                     | `accountsHandler` (`jobs/accounts.ts`) | `20261221050350_account_deletion.sql` |
 | `q_media`         | `media.uploaded`, `media.sweep` (not `media.*`: the handler's own `media.processed` / `media.failed` would come back) | `mediaHandler` (`jobs/media.ts`)       | `20261113170333_media_pipeline.sql`   |
+| `q_whatsapp`      | `whatsapp.received`; `create_notification` sends `whatsapp.send` to it directly                                       | `whatsappHandler` (`jobs/whatsapp.ts`) | `20261221140000_whatsapp_numbers.sql` |
 
 A queue is created with its first consumer, never ahead of it, in one migration: `select pgmq.create('q_<name>')`,
 then its `event_subscriptions` rows. A subscription naming a queue that does not exist makes `emit_event` raise, and
@@ -307,6 +347,7 @@ dead-lettered, logged with `invariant: true`. Log lines: [LOGGING.md](LOGGING.md
 | `paymentsHandler` | `q_payments`      | 2           | 60 s       | 8        | 300 s → 21600 s | `payment.webhook_received`: `handlePaymentEvent`; `refund.requested`: `processRefund` ([Payments](#payments))                                                                                             |
 | `accountsHandler` | `q_accounts`      | 1           | 60 s       | 30       | 60 s → 3600 s   | `account.deleted`: `softDeleteAuthUser` ([Account events](#account-events)); a user already soft-deleted is skipped                                                                                       |
 | `mediaHandler`    | `q_media`         | 1           | 120 s      | 5        | 10 s → 900 s    | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`                                                                      |
+| `whatsappHandler` | `q_whatsapp`      | 4           | 30 s       | 5        | 5 s → 900 s     | `whatsapp.send`: one template message ([WhatsApp](#whatsapp)); `whatsapp.received`: `LINK` or `STOP` from a customer's chat                                                                               |
 
 ## The worker process
 
@@ -345,6 +386,10 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `purge-domain-events`       | `17 21 * * *` (02:47 IST)  | `public.purge_domain_events()`                                                                                                                                                                                                                                                           | `20261024181904_outbox.sql`           |
 | `purge-notifications`       | `22 21 * * *` (02:52 IST)  | `public.purge_notifications()`: keeps 30 days (P6.3)                                                                                                                                                                                                                                     | `20261203044412_notifications.sql`    |
 | `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                                                                                                                                                                                                                        | `20261102110929_session_activity.sql` |
+| `purge-whatsapp-events`     | `32 21 * * *` (03:02 IST)  | `public.purge_whatsapp_events()`: keeps 14 days (P7-B.3a)                                                                                                                                                                                                                                | `20261221140000_whatsapp_numbers.sql` |
+| `purge-whatsapp-messages`   | `42 21 * * *` (03:12 IST)  | `public.purge_whatsapp_messages()`: keeps 90 days of the inbox (P7-B.3b)                                                                                                                                                                                                                 |
+| `hand-back-chats`           | `*/10 * * * *`             | `public.hand_back_chats()`: a chat the staff left 24 hours goes back to the bot (P7-B.3b)                                                                                                                                                                                                |
+| `purge-whatsapp-sends`      | `37 21 * * *` (03:07 IST)  | deletes `whatsapp_sends` claimed more than 62 days ago, past the cap's month (P7-B.3a)                                                                                                                                                                                                   | `20261221140200_whatsapp_updates.sql` |
 | `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))                                                                                                                                                                                                        | `20261113174022_media_sweep.sql`      |
 | `fill-order-window-runs`    | `45 21 * * *` (03:15 IST)  | `public.fill_order_window_runs()`: makes each live pre-order's runs up to `order_window_horizon_weeks` ahead; a run that exists is left alone ([SCHEMA.md](SCHEMA.md#order-window-functions))                                                                                            | `20261218142543_order_windows.sql`    |
 | `purge-payment-events`      | `32 21 * * *` (03:02 IST)  | `public.purge_payment_events()`: keeps 30 days (P5.4)                                                                                                                                                                                                                                    | `20261220100300_payment_events.sql`   |
@@ -365,6 +410,11 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `domain_events`         | 30 days (`purge_domain_events`, nightly)                                                                                     |
 | `notifications`         | 30 days (`purge_notifications`, nightly, job `purge-notifications`)                                                          |
+| `whatsapp_events`       | 14 days (`purge_whatsapp_events`, nightly, job `purge-whatsapp-events`)                                                      |
+| `whatsapp_sends`        | 62 days (job `purge-whatsapp-sends`)                                                                                         |
+| `whatsapp_messages`     | 90 days (`purge_whatsapp_messages`, nightly, job `purge-whatsapp-messages`)                                                  |
+| `whatsapp_chats`        | with its store; each message saves what it changed of its state and cart                                                     |
+| `whatsapp_link_codes`   | one row per account, replaced by the next code; gone with the account                                                        |
 | a handled queue message | deleted when handled, never archived                                                                                         |
 | `job_failures`          | until an operator replays or closes it                                                                                       |
 | `audit_log`             | 13 months; no purge job yet (P9.5)                                                                                           |

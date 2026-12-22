@@ -175,16 +175,11 @@ describe('validation', () => {
     });
   });
 
+  // The rejections are unit/schemas.safe.test.ts's; these show the stored column takes the maximum.
   describe('note bounds', () => {
     it('200 chars passes', async () => {
       const res = await placeOrder(customer1, { note: 'a'.repeat(200) });
       expect(res.status).toBe(201);
-    });
-
-    it('201 chars is rejected', async () => {
-      const res = await placeOrder(customer1, { note: 'a'.repeat(201) });
-      expect(res.status).toBe(400);
-      expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
   });
 
@@ -192,12 +187,6 @@ describe('validation', () => {
     it('60 chars passes', async () => {
       const res = await placeOrder(customer1, { customerName: 'a'.repeat(60) });
       expect(res.status).toBe(201);
-    });
-
-    it('61 chars is rejected', async () => {
-      const res = await placeOrder(customer1, { customerName: 'a'.repeat(61) });
-      expect(res.status).toBe(400);
-      expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
   });
 

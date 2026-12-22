@@ -42,6 +42,7 @@ import {
   storeClosed,
   storePaused,
   validationError,
+  verificationRequired,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { codeMatches, pickupCodesOn } from '../utils/pickupCode';
@@ -155,6 +156,22 @@ export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
       isEnabled('modifiers', { storeId: input.storeId }),
     ]);
   return { existing, settings, store, schedule, customerName, menuItems, modifiersOn };
+}
+
+/**
+ * P15 part 06: while verify_email_to_order is on, an account whose email is not proved may not place an order (a replay
+ * of one already placed still answers). The client opens its verify sheet and places the order again.
+ */
+export async function requireVerifiedToOrder(user: AuthUser, storeId: string): Promise<void> {
+  const ctx = { userId: user.id, role: user.role, storeId };
+  if (!(await isEnabled('verify_email_to_order', ctx))) return;
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('email_verified_at')
+    .eq('id', user.id)
+    .single()
+    .throwOnError();
+  if (data.email_verified_at === null) throw verificationRequired({ email: true, phone: false });
 }
 
 /**
@@ -309,15 +326,17 @@ export function matchesRequest(
 export async function listOrders(
   user: AuthUser,
   status?: OrderStatus,
+  /** One café's only (the WhatsApp bot's "My orders"): filtered before the history limit applies. */
+  storeId?: string,
 ): Promise<OrderWithDetails[]> {
   if (status && HIDDEN_STATUSES.includes(status)) return [];
   const settings = await getSettings();
-  const { data: orders } = await selectOrders()
+  let query = selectOrders()
     .order('created_at', { ascending: false })
     .eq('user_id', user.id)
-    .in('status', status ? [status] : LISTED_STATUSES)
-    .limit(settings.customer_order_history_limit)
-    .throwOnError();
+    .in('status', status ? [status] : LISTED_STATUSES);
+  if (storeId) query = query.eq('store_id', storeId);
+  const { data: orders } = await query.limit(settings.customer_order_history_limit).throwOnError();
   return orders;
 }
 
@@ -392,6 +411,21 @@ async function withPrep(orders: OrderWithDetails[]): Promise<StoreOrder[]> {
     for (const [id, prep] of lined) places.set(id, prep);
   }
   return orders.map((order) => ({ ...order, prep: places.get(order.id) ?? null }));
+}
+
+/** The pickup tokens of the store's orders among `ids` (the WhatsApp inbox names a chat by its order's token). */
+export async function pickupTokens(
+  storeId: string,
+  ids: string[],
+): Promise<Map<string, string | null>> {
+  if (ids.length === 0) return new Map();
+  const { data } = await supabaseAdmin
+    .from('orders')
+    .select('id, pickup_token')
+    .in('id', ids)
+    .eq('store_id', storeId)
+    .throwOnError();
+  return new Map(data.map((order) => [order.id, order.pickup_token]));
 }
 
 /**
