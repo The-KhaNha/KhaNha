@@ -6,7 +6,7 @@ import { pino } from 'pino';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gatewayFor } from '../../src/integrations/payments';
 import { FAKE_SETTLEMENT_PAGE } from '../../src/integrations/payments/fake';
-import { GATEWAY_FEE_GST_BPS, reconcileSettlement } from '../../src/jobs/reconcile';
+import { GATEWAY_FEE_GST_BPS, reconcileSettlement, runSweeps } from '../../src/jobs/reconcile';
 import { processRefund } from '../../src/services/payment.service';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -109,6 +109,59 @@ describe('reconcileSettlement', () => {
       'GATEWAY_FEES:DEBIT:500',
       `GATEWAY_FEES:DEBIT:${gst}`,
     ]);
+  });
+
+  it('matches a line on the day we confirmed it, whatever earlier time the provider stamped on it', async () => {
+    // Razorpay stamps creation times: a payment made just before midnight and paid after it, a refund made days before
+    // it was processed (review of #327).
+    const paid = await paidOrder();
+    const cancelled = await paidOrder();
+    expect((await moveStatus(cancelled.orderId, 'CANCELLED')).status).toBe(200);
+    const { data: refund } = await supabaseAdmin
+      .from('refunds')
+      .select('id')
+      .eq('order_id', cancelled.orderId)
+      .single()
+      .throwOnError();
+    await processRefund(refund.id, 1, log);
+    const fake = gatewayFor('fake');
+    const report = fake.listSettlements.bind(fake);
+    const dayStart = new Date(`${today()}T00:00:00+05:30`).getTime();
+    const hour = 60 * 60 * 1000;
+    vi.spyOn(fake, 'listSettlements').mockImplementation(async (range) =>
+      (await report(range)).map((item) =>
+        item.kind === 'REFUND'
+          ? { ...item, settledAt: new Date(dayStart - 72 * hour).toISOString() }
+          : item.gatewayOrderId === paid.gatewayOrderId
+            ? { ...item, feePaise: 500, settledAt: new Date(dayStart - hour).toISOString() }
+            : item,
+      ),
+    );
+    try {
+      const recorded = await reconcileSettlement(today(), log, 'fake');
+      // Earlier tests' orders of today match too: only this test's two lines are checked.
+      const { data: items } = await supabaseAdmin
+        .from('recon_items')
+        .select('kind, status, gateway_order_id, refund_id')
+        .eq('run_id', recorded?.runId ?? '')
+        .throwOnError();
+      const ours = items.filter(
+        (i) => i.gateway_order_id === paid.gatewayOrderId || i.refund_id === refund.id,
+      );
+      expect(ours.map((i) => `${i.kind}:${i.status}`).sort()).toEqual([
+        'PAYMENT:MATCHED',
+        'REFUND:MATCHED',
+      ]);
+      const { data: fee } = await supabaseAdmin
+        .from('ledger_transactions')
+        .select('id')
+        .eq('order_id', paid.orderId)
+        .eq('kind', 'GATEWAY_FEE')
+        .throwOnError();
+      expect(fee).toHaveLength(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('catches and names each injected mismatch and a ledger violation; a repeated run changes nothing', async () => {
@@ -240,6 +293,76 @@ describe('reconcileSettlement', () => {
     } finally {
       localExec("delete from public.fake_gateway_orders where return_url = 'http://x'");
     }
+  });
+
+  // The provider took its fee whatever our state was: once the sweep confirms the payment, the fee posts, once.
+  it('posts the fee of a payment the match found unconfirmed once the sweep confirms it, and closes its exception', async () => {
+    const res = await api()
+      .post('/api/checkout')
+      .set(auth(customer1.token))
+      .send({
+        ...orderBody(),
+        idempotencyKey: randomUUID(),
+        policyVersion: await activePolicyVersion(storeId),
+      });
+    expect(res.status).toBe(201);
+    const orderId = (res.body as { order: { id: string } }).order.id;
+    await supabaseAdmin
+      .from('fake_gateway_orders')
+      .update({ status: 'PAID', fee_paise: 300 })
+      .eq('order_id', orderId)
+      .throwOnError();
+    const fees = async () =>
+      (
+        await supabaseAdmin
+          .from('ledger_transactions')
+          .select('id', { count: 'exact', head: true })
+          .eq('order_id', orderId)
+          .eq('kind', 'GATEWAY_FEE')
+          .throwOnError()
+      ).count;
+
+    const recorded = await reconcileSettlement(today(), log, 'fake');
+    expect(recorded?.exceptions).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: 'STATE_MISMATCH', orderId })]),
+    );
+    expect(await fees()).toBe(0);
+    // Earlier cases leave a violation of their own on purpose: this fee must add none.
+    const before = await integrity();
+
+    const { data: order } = await supabaseAdmin
+      .from('orders')
+      .select('hold_expires_at')
+      .eq('id', orderId)
+      .single()
+      .throwOnError();
+    const after = new Date(new Date(order.hold_expires_at ?? '').getTime() + 60 * 1000);
+    // Two reconcilers sweeping together post it once and count it once. Earlier cases leave unconfirmed checkouts of
+    // their own; only this one has a fee.
+    const [one, two] = await Promise.all([runSweeps(log, after), runSweeps(log, after)]);
+    expect(one.lateFeesPosted + two.lateFeesPosted).toBe(1);
+    const { data: payment } = await supabaseAdmin
+      .from('payments')
+      .select('state')
+      .eq('order_id', orderId)
+      .single()
+      .throwOnError();
+    expect(payment.state).toBe('PAID');
+    expect(await fees()).toBe(1);
+    expect((await runSweeps(log, after)).lateFeesPosted).toBe(0);
+    expect(await fees()).toBe(1);
+    const { data: exception } = await supabaseAdmin
+      .from('recon_exceptions')
+      .select('resolved_at, resolution_note')
+      .eq('order_id', orderId)
+      .eq('kind', 'STATE_MISMATCH')
+      .single()
+      .throwOnError();
+    expect(exception.resolved_at).not.toBeNull();
+    const added = (await integrity()).filter(
+      (v) => !before.some((b) => b.violation === v.violation && b.ref_id === v.ref_id),
+    );
+    expect(added).toEqual([]);
   });
 
   it('does nothing without a provider', async () => {

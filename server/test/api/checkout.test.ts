@@ -236,6 +236,77 @@ describe('POST /api/checkout', () => {
     },
   );
 
+  // A provider whose create is not idempotent on our order id (Razorpay makes an order per create): the checkout passes
+  // the order it attached, and a request that lost the race to attach answers with the winner's, never its own.
+  describe('with a provider that makes an order per create', () => {
+    function perCreateProvider(ignoreFirstAttachedId = false) {
+      let made = 0;
+      let ignored = !ignoreFirstAttachedId;
+      return vi.spyOn(gatewayFor('fake'), 'createOrder').mockImplementation(async (input) => {
+        const id =
+          input.gatewayOrderId && ignored
+            ? input.gatewayOrderId
+            : `per_create_${made++}_${input.orderId}`;
+        if (input.gatewayOrderId) ignored = true;
+        return {
+          gatewayOrderId: id,
+          session: { mode: 'redirect', url: `https://pay.example/${id}` },
+        };
+      });
+    }
+    afterEach(() => vi.restoreAllMocks());
+
+    it('a replay names the attached order and gets its session, with one payment', async () => {
+      await setStock(5);
+      const create = perCreateProvider();
+      const body = checkoutBody();
+      const first = await checkout(customer1, body);
+      const again = await checkout(customer1, body);
+      expect(again.status).toBe(201);
+      expect(again.body.payment.session).toEqual(first.body.payment.session);
+      expect(create.mock.calls[1]?.[0].gatewayOrderId).toBe(`per_create_0_${first.body.order.id}`);
+      expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
+    });
+
+    it('a request whose own provider order lost the race answers with the attached one', async () => {
+      await setStock(5);
+      const create = perCreateProvider(true);
+      const body = checkoutBody();
+      const first = await checkout(customer1, body);
+      // The replay's create makes a new order (as a racing request's would); attaching it fails, so the attached
+      // order's session is answered instead.
+      const again = await checkout(customer1, body);
+      expect(again.status).toBe(201);
+      expect(again.body.payment.session).toEqual(first.body.payment.session);
+      expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
+      // Every create carries the same customer, the recovering one too: Razorpay's popup is prefilled from it.
+      const customers = create.mock.calls.map(([input]) => input.customer);
+      expect(customers.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(customers.map((c) => c.phone))).toEqual(new Set([customers[0]?.phone]));
+      expect(customers[0]?.phone).toBeTruthy();
+    });
+
+    it('a recovered session whose hold ran out meanwhile is 409 CHECKOUT_EXPIRED, never a session', async () => {
+      await setStock(5);
+      const create = perCreateProvider(true);
+      const body = checkoutBody();
+      const first = await checkout(customer1, body);
+      // The hold runs out while the replay's own create is asked; its attach then loses to the first one.
+      create.mockImplementationOnce(async (input) => {
+        localExec(
+          `update public.orders set hold_expires_at = now() - interval '1 second' where id = '${input.orderId}'`,
+        );
+        return {
+          gatewayOrderId: `late_${input.orderId}`,
+          session: { mode: 'redirect', url: `https://pay.example/late` },
+        };
+      });
+      const again = await checkout(customer1, body);
+      expectError(again, 409, 'CHECKOUT_EXPIRED');
+      expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
+    });
+  });
+
   it('409 PAYMENTS_NOT_ENABLED, before any stock is held, when no provider is configured', async () => {
     await setStock(5);
     const provider = env.PAYMENT_PROVIDER;
