@@ -188,6 +188,12 @@ describe('WhatsAppInbox', () => {
     await waitFor(() => expect(thread.current.mutate).toHaveBeenCalled());
     const append = vi.mocked(thread.current.mutate).mock.calls[0]![0];
     expect(append({ chat: chat(), messages: [sent] }).messages).toEqual([sent]);
+    // The poll caught it while pending: the confirmed answer replaces that copy, and a pending one never undoes it.
+    expect(append({ chat: chat(), messages: [{ ...sent, pending: true }] }).messages).toEqual([
+      sent,
+    ]);
+    const late = vi.mocked(thread.current.mutate).mock.calls[0]![0];
+    expect(late({ chat: chat(), messages: [sent] }).messages[0]?.pending).toBe(false);
   });
 
   it("shows the server's refusal, and hands the chat back to the bot", async () => {

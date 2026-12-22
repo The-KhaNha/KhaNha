@@ -191,8 +191,11 @@ function Thread({
       // A poll may already hold the reply: the same id twice would be a duplicate React key.
       thread.mutate((previous) => ({
         ...previous,
+        // The poll's copy may still say pending: the answer's confirmation wins, and a confirmed one never reverts.
         messages: previous.messages.some((m) => m.id === message.id)
-          ? previous.messages
+          ? previous.messages.map((m) =>
+              m.id === message.id ? { ...m, pending: m.pending && message.pending } : m,
+            )
           : [...previous.messages, message],
       }));
     });

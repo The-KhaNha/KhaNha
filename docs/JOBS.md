@@ -166,6 +166,9 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   message carries one, `LINK <code>` runs `link_whatsapp`, `STOP` clears the opt-in (matched by the id or the
   number), anything else is the bot's (below). The row is marked handled before the reply, so a failed reply is lost, never sent twice.
   Replies are free-form texts inside the 24-hour window the customer just opened.
+  A message waits for the same sender's older unhandled ones (each runs first, oldest first), so a complaint's text
+  follows its "Report a problem" tap; only a `STOP` goes on past an older one that fails, and never past a `LINK`
+  still unhandled, since that `LINK` says whose updates the `STOP` turns off.
 - **The chat (P7-B.3b/3c).** While `whatsapp_chat` is on for an `ACTIVE` store with a `LIVE` number, the handler
   (`whatsappChat.service.chatTurn`) upserts the chat `(store_id, wa_id)` with `last_inbound_at`, loads only what this
   message needs (`botNeeds`: the linked profile's orders at this café, one order, the menu), runs the pure

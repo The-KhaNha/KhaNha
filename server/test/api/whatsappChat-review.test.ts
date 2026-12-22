@@ -136,6 +136,8 @@ describe('review round 1: a turn commits whole, replies are never sent twice', (
       .send({ body: 'On its way', clientKey });
     expect([first.status, again.status]).toEqual([201, 201]);
     expect(again.body.message.id).toBe(first.body.message.id);
+    // Meta answered: the reply comes back confirmed, not as the row was saved before the send.
+    expect([first.body.message.pending, again.body.message.pending]).toEqual([false, false]);
     expect(app.fake.sent.length - before).toBe(1);
 
     // Saved, then no answer from Meta (a stop mid-send, or the first request still running): it stays pending.
@@ -268,6 +270,36 @@ describe('review round 1: a turn commits whole, replies are never sent twice', (
     expect((await pendingEvent(from)).handled_at).toBeNull();
     await runJob(job as DomainEvent<unknown>);
     expect((await pendingEvent(from)).handled_at).not.toBeNull();
+  });
+
+  it('an ordinary message waits behind an older one that fails; a STOP waits behind a LINK that fails', async () => {
+    const { from } = await handedOver();
+    const marker = `wait-${tag}`;
+    const linkText = 'LINK ABCD2345';
+    localExec(`create or replace function public.test_fail_wait_${tag}() returns trigger language plpgsql as $f$
+      begin if new.body in ('${marker}', '${linkText}') then raise exception 'injected'; end if; return new; end $f$;
+      create trigger test_fail_wait_${tag} before insert on public.whatsapp_messages
+        for each row execute function public.test_fail_wait_${tag}();
+      create trigger test_fail_wait_link_${tag} before update on public.whatsapp_events
+        for each row execute function public.test_fail_wait_${tag}();`);
+    try {
+      await deliver(from, marker);
+      await deliver(from, 'and one more thing');
+      const chatJobs = await drain();
+      await expect(runJob(chatJobs[chatJobs.length - 1] as DomainEvent<unknown>)).rejects.toThrow();
+      expect((await pendingEvent(from)).handled_at).toBeNull();
+
+      const linker = sender();
+      await deliver(linker, linkText);
+      await deliver(linker, 'STOP');
+      const linkJobs = await drain();
+      await expect(runJob(linkJobs[linkJobs.length - 1] as DomainEvent<unknown>)).rejects.toThrow();
+      expect((await pendingEvent(linker)).handled_at).toBeNull();
+    } finally {
+      localExec(`drop trigger test_fail_wait_${tag} on public.whatsapp_messages;
+        drop trigger test_fail_wait_link_${tag} on public.whatsapp_events;
+        drop function public.test_fail_wait_${tag}();`);
+    }
   });
 
   it("an older message that keeps failing does not hold up the sender's STOP", async () => {

@@ -193,6 +193,24 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
 const LINK_COMMAND = new RegExp(`^LINK\\s+([${CODE_ALPHABET}]{${CODE_LENGTH}})$`, 'i');
 
+const isStop = (row: { type: string; body: string | null }) =>
+  row.type === 'text' && /^stop$/i.test((row.body ?? '').trim());
+
+/** Whether a LINK sent before this message is still unhandled (its job failed or has not run). */
+async function linkWaiting(row: { wa_id: string; received_at: string }) {
+  const { data } = await supabaseAdmin
+    .from('whatsapp_events')
+    .select('body')
+    .eq('wa_id', row.wa_id)
+    .eq('type', 'text')
+    .is('handled_at', null)
+    .not('store_id', 'is', null)
+    .lt('received_at', row.received_at)
+    .ilike('body', 'link%')
+    .throwOnError();
+  return data.some((event) => LINK_COMMAND.test((event.body ?? '').trim()));
+}
+
 export const hashLinkCode = (code: string) =>
   createHash('sha256').update(code.toUpperCase()).digest('hex');
 
@@ -310,9 +328,11 @@ export async function handleInbound(eventRowId: string, requestId: string | null
     .order('received_at')
     .limit(1)
     .throwOnError();
-  // An older message that fails stays for its own job's retry: it never holds up this one (a STOP above all).
+  // A message waits for the ones before it (a complaint's text needs its "Report a problem" tap). Only a STOP goes
+  // past an older failure, and never past a LINK still waiting: that LINK says whose updates the STOP turns off.
   if (older[0])
-    await handleInbound(older[0].id, requestId, log).catch((err: unknown) => {
+    await handleInbound(older[0].id, requestId, log).catch(async (err: unknown) => {
+      if (!isStop(row) || (await linkWaiting(row))) throw err;
       log.warn({ err, eventRowId: older[0]?.id }, 'Older WhatsApp message failed');
     });
 
@@ -342,7 +362,7 @@ export async function handleInbound(eventRowId: string, requestId: string | null
       })
       .throwOnError();
     reply = data as 'LINKED' | 'INVALID' | 'TAKEN';
-  } else if (/^stop$/i.test(text)) {
+  } else if (isStop(row)) {
     const { data: stopped } = await supabaseAdmin
       .from('profiles')
       .update({ whatsapp_opt_in_at: null })

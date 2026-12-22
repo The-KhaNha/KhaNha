@@ -535,7 +535,7 @@ export async function replyToChat(
     throw err;
   }
   await confirmReply(saved.id, now);
-  return toMessageDto(saved);
+  return toMessageDto({ ...saved, pending: false });
 }
 
 /** The store's inbox as it is now (not the cached store): a send or a read obeys the café's switch at once. */
