@@ -172,6 +172,8 @@ describe('admin reconciliation routes', () => {
           .select('actor')
           .eq('type', 'refund.requested')
           .eq('aggregate_id', refundId)
+          // Oldest first: after[1] is the retry's (rows come back in no set order).
+          .order('occurred_at')
           .throwOnError()
       ).data;
     expect(await events()).toHaveLength(1);
