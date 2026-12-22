@@ -52,6 +52,20 @@ beforeEach(() => {
 });
 
 describe('"Continue with Google"', () => {
+  // A first Google sign-in creates an account: the policy is shown before it on Login too, and once on each page.
+  it.each([
+    ['/login', <LoginPage key="l" />],
+    ['/register', <RegisterPage key="r" />],
+  ] as const)('shows the privacy policy once on %s while google_sign_in is on', (path, page) => {
+    features.current = { google_sign_in: true };
+    at(path, page);
+    expect(screen.getAllByRole('link', { name: 'Privacy policy' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute(
+      'href',
+      '/legal/privacy',
+    );
+  });
+
   it.each([
     ['/login', <LoginPage key="l" />],
     ['/register', <RegisterPage key="r" />],

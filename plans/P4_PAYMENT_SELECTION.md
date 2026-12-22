@@ -100,6 +100,13 @@ Steps 1 to 3 run in parallel from day one. Steps 4 and 5 need pieces of P5 and P
 
 - [ ] Merged
 
+**Built 21 December 2026, as a draft text for the lawyer.** Two changes from the outline below: `/legal/refunds` and
+`/legal/contact` lead to `/policies`, which P7-B.7 built since and which already shows the refund and cancellation
+rules, the grievance officer and the business's name, address and email from the site settings; and the links sit in a
+footer (`PoliciesLink`) on Home, the store list, Profile, Policies and each document, with the sign-up sentence naming
+all three. The checkout link waits for P5's checkout work to settle. The lawyer's review replaces the text and moves
+each document's `effectiveFrom`.
+
 Every provider's KYC reviewer opens the business's website and looks for four pages, so they come before the
 application (the roadmap lists them under P5.11; they are needed here).
 

@@ -48,6 +48,7 @@ client/
     ├── vite-env.d.ts       typed import.meta.env
     ├── config/fallbacks.json  the server config's defaults and field bounds (the one client copy, parity-tested)
     ├── config/app.ts       APP_TITLE, the product name, named once
+    ├── content/legal/      the Terms and Privacy texts as typed data (LegalDocument), rendered by pages/Legal.tsx; changed by pull request, never a site setting; legal.test.ts fails on placeholder text
     ├── i18n/               the staff section's Hindi: hi.ts (the catalog, its own lazy chunk), serverMessages.ts (the server's fixed sentences, never imported), and the guards (coverage, hindiRender, hindiType and serverMessages tests); see "Language"
     ├── components/         shared presentational atoms (catalog: COMPONENTS.md)
     ├── features/
@@ -94,6 +95,10 @@ renders the shell straight away.
 | `/orders/:id/success`        | `OrderSuccessRedirect` → `/orders/:id` | none                                         | –                                  | –          | –           |
 | `/profile`                   | `ProfilePage`                          | none                                         | "Profile", back to `/`             | yes        | yes         | no       | column       | eager  |
 | `/policies`                  | `PoliciesPage`                         | none                                         | "Policies", back to `/`            | yes        | yes         | no       | column       | lazy   |
+| `/legal/terms`               | `LegalPage name="terms"`               | none                                         | "Terms of use", back to `/`        | yes        | yes         | no       | column       | lazy   |
+| `/legal/privacy`             | `LegalPage name="privacy"`             | none                                         | "Privacy policy", back to `/`      | yes        | yes         | no       | column       | lazy   |
+| `/legal/refunds`             | `Navigate` → `/policies`               | none                                         | –                                  | –          | –           |
+| `/legal/contact`             | `Navigate` → `/policies`               | none                                         | –                                  | –          | –           |
 | `/login`                     | `LoginPage`                            | none                                         | none                               | no         | no          | no       | full         | lazy   |
 | `/register`                  | `RegisterPage`                         | none                                         | none                               | no         | no          | no       | full         | lazy   |
 | `/auth/callback`             | `AuthCallbackPage`                     | none                                         | none                               | no         | no          | no       | full         | lazy   |
@@ -118,7 +123,7 @@ How the shell works (`App.tsx`, with the route table in `appShell.ts`):
   it must hold whatever the page turns out to show (`/orders/:id` is "Order details", whatever the order is doing);
   a page whose state outgrows it sets `document.title` itself and restores it on the way out (`Order`). The section
   (`currentSection` in `lib/hosts.ts`: the host's when the three hosts are set, else the path's, and for a shared path
-  (`/profile`, `/notifications`, `/policies`, `/login`, `/register`) the last section this tab showed, kept in sessionStorage
+  (`/profile`, `/notifications`, `/policies`, `/legal/*`, `/login`, `/register`) the last section this tab showed, kept in sessionStorage
   `fp_section`) then decides the chrome: the cart button and cart bar only in the customer section; staff and admin get a
   Profile icon in the top bar's right slot; `bottomNav` means "this page has the section's tabs" (customer: Home / Orders /
   Profile; staff: Home / Orders / Manage-if-allowed; admin: none). No staff or admin link points at a customer path: a
