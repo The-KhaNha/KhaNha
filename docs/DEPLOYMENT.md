@@ -590,7 +590,8 @@ the new tag.
    `scripts/ci/image-smoke.sh` on exactly those images (a push without the layer cache is a fresh build), and
    **migrates** ([Applying migrations](#applying-migrations): migrations before code, a rollback skips). Then it runs
    `scripts/ci/deploy-host.sh`: the SSM document `khanha-deploy` on the host, which returns to the parameter's
-   release by itself if the new one never answers `/api/ready`.
+   release by itself if the new one never answers `/api/ready` or its reconciler's container never turns healthy (a
+   fresh beat; the way back needs only `/api/ready`, since a release from before the hosted reconciler has none).
 4. **smoke**: `scripts/ci/deploy-smoke.sh` through `PRODUCTION_URL` (an Environment or repository variable;
    `https://khanha.in` when unset): `/api/health` reports the commit, `/api/ready` is 200, `/` is uncached and the
    script it names is immutable, `/runtime-env.js` names the production project (`PRODUCTION_REF`), and

@@ -387,4 +387,38 @@ describe('reconcileSettlement', () => {
     // 20:00 UTC is 01:30 on the 22nd in India: yesterday there is the 21st.
     expect(data.payload).toEqual({ day: '2026-12-21' });
   });
+
+  // A night whose tick never ran (a release's fence at 03:37, the host down) is asked for again on the nights after.
+  it('recon.settlement asks again for each of the three days before yesterday that has no run', async () => {
+    // Only record_settlement writes runs; the test stands in for it as the owner.
+    localExec("insert into public.recon_runs (provider, day) values ('fake', '2026-11-19')");
+    const before = new Date().toISOString();
+    await supabaseAdmin
+      .rpc('emit_recon_settlement', { p_now: '2026-11-21T20:00:00Z' })
+      .throwOnError();
+    const { data } = await supabaseAdmin
+      .from('domain_events')
+      .select('payload')
+      .eq('type', 'recon.settlement')
+      .gte('occurred_at', before)
+      .throwOnError();
+    // Yesterday is the 21st; of the 18th-20th, the 19th already has its run.
+    expect(data.map((e) => (e.payload as { day: string }).day).sort()).toEqual([
+      '2026-11-18',
+      '2026-11-20',
+      '2026-11-21',
+    ]);
+  });
+
+  it('skips a day already matched for the provider without asking the provider again', async () => {
+    // Only record_settlement writes runs; the test stands in for it as the owner.
+    localExec("insert into public.recon_runs (provider, day) values ('fake', '2026-11-17')");
+    const report = vi.spyOn(gatewayFor('fake'), 'listSettlements');
+    try {
+      expect(await reconcileSettlement('2026-11-17', log, 'fake')).toBeNull();
+      expect(report).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });

@@ -59,17 +59,30 @@ up() {
   return "$status"
 }
 
+# The reconciler serves nothing the smoke can reach: its container's own health check (compose.prod.yml, a fresh beat)
+# says whether it runs. Found by compose's service label, which needs none of the file's variables.
+reconciler_healthy() {
+  local id
+  id=$(docker ps -q --filter label=com.docker.compose.service=reconciler | head -n 1)
+  [ -n "$id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$id")" = healthy ]
+}
+
+# $1 "reconciler": the reconciler must be healthy too. A release is certified with it; the way back is not, since a
+# release from before the reconciler was hosted has none to start.
 ready() {
   local deadline=$((SECONDS + limit))
   for _ in $(seq "$tries"); do
-    if curl -fsS --max-time 5 -o /dev/null http://127.0.0.1/api/ready; then return 0; fi
+    if curl -fsS --max-time 5 -o /dev/null http://127.0.0.1/api/ready &&
+      { [ "${1:-}" != reconciler ] || reconciler_healthy; }; then
+      return 0
+    fi
     [ "$SECONDS" -lt "$deadline" ] || break
     sleep "$pause"
   done
   return 1
 }
 
-if up "$candidate" && ready; then
+if up "$candidate" && ready reconciler; then
   echo "apply-release: ready"
   exit 0
 fi

@@ -3,7 +3,7 @@
 // Both files are resolved by `docker compose config`, so anchors and merges count exactly as compose reads them.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,4 +100,26 @@ test('Terraform creates a log group for every host service, in both environments
     const groups = [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
     assert.deepEqual(groups, [...HOST_SERVICES].sort(), env);
   }
+});
+
+// Every process that runs the job runner (startJobProcess) logs its dead letters to its own group: each group needs a
+// metric filter into DeadLetters, or a dead letter there never reaches the alarm (the reconciler's did not; #333 review).
+test('the DeadLetters alarm hears every process that runs jobs', () => {
+  const runners = readdirSync(join(root, 'server/src'))
+    .filter((f) => /\.ts$/.test(f))
+    .filter((f) => /\bstartJobProcess\(/.test(readFileSync(join(root, 'server/src', f), 'utf8')))
+    .map((f) => f.replace(/\.ts$/, ''))
+    .sort();
+  assert.deepEqual(runners, ['reconciler', 'worker']);
+  const tf = readFileSync(join(root, 'infra/terraform/modules/observability/main.tf'), 'utf8');
+  // One chunk per metric filter, up to the next resource: HCL nests blocks and puts braces inside strings.
+  const heard = tf
+    .split(/^resource /m)
+    .filter((block) => block.startsWith('"aws_cloudwatch_log_metric_filter"'))
+    .filter(
+      (block) => block.includes('dead_letter_message') && /name\s*=\s*"DeadLetters"/.test(block),
+    )
+    .map((block) => /aws_cloudwatch_log_group\.service\["([^"]+)"\]/.exec(block)?.[1])
+    .sort();
+  assert.deepEqual(heard, runners);
 });

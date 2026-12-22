@@ -23,6 +23,12 @@ esac`,
   docker: `#!/bin/sh
 # Reads the password like the real one: exiting unread would SIGPIPE the piped aws, which pipefail turns into a failure.
 [ "$1" = login ] && { cat > /dev/null; exit 0; }
+# The reconciler's container and its health: unhealthy while the running tags are listed in RECONCILER_SICK.
+[ "$1" = ps ] && { echo c0ffee; exit 0; }
+if [ "$1" = inspect ]; then
+  case ",$RECONCILER_SICK," in *",$(cat "$STATE/current"),"*) echo unhealthy ;; *) echo healthy ;; esac
+  exit 0
+fi
 echo "$WEB_TAG $SERVER_TAG" >> "$STATE/ups"
 echo "up $WEB_TAG $SERVER_TAG" >> "$STATE/log"
 echo "$WEB_TAG $SERVER_TAG" > "$STATE/current"
@@ -38,7 +44,14 @@ case ",$NEVER_READY," in *",$(cat "$STATE/current"),"*) exit 22 ;; esac`,
 
 function run(
   args,
-  { release = '', neverReady = '', upFails = '', awsError = '', fenceFails = '' } = {},
+  {
+    release = '',
+    neverReady = '',
+    upFails = '',
+    awsError = '',
+    fenceFails = '',
+    reconcilerSick = '',
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'apply-release-'));
   for (const [name, body] of Object.entries(fakes)) {
@@ -57,6 +70,7 @@ function run(
       RENDER_ENV: 'true',
       FENCE_JOBS: join(dir, 'fence'),
       FENCE_FAILS: fenceFails,
+      RECONCILER_SICK: reconcilerSick,
       READY_TRIES: '2',
       READY_PAUSE: '0',
     },
@@ -119,6 +133,24 @@ test('clears the heartbeats before and after each start, the way back included',
     'up w0 s0',
     'fence',
   ]);
+});
+
+// The API can be ready while the reconciler never starts or never beats: the release must not be certified then, or CI
+// records its tags and a replaced host comes up on a release with no reconciliation (review of #333).
+test("a candidate whose reconciler is not healthy ends on the parameter's tags, with a non-zero exit", () => {
+  const { status, ups } = run(['w2', 's2'], { release: 'w0 s0', reconcilerSick: 'w2 s2' });
+  assert.notEqual(status, 0);
+  assert.deepEqual(ups, ['w2 s2', 'w0 s0']);
+});
+
+test('the way back needs only the API: a release from before the hosted reconciler has none', () => {
+  const { status, ups, output } = run(['w2', 's2'], {
+    release: 'w0 s0',
+    reconcilerSick: 'w2 s2,w0 s0',
+  });
+  assert.notEqual(status, 0);
+  assert.deepEqual(ups, ['w2 s2', 'w0 s0']);
+  assert.match(output, /back on w0 s0/);
 });
 
 test('a fence that fails warns and the release goes on', () => {

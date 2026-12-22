@@ -70,6 +70,21 @@ resource "aws_cloudwatch_log_metric_filter" "dead_letters" {
   }
 }
 
+# The reconciler runs the same job runner over q_reconciliation, in its own log group: its dead letters feed the same
+# metric, so the one DeadLetters alarm covers both (review of #333). Its own resource, so the worker's filter keeps its
+# address in the state.
+resource "aws_cloudwatch_log_metric_filter" "reconciler_dead_letters" {
+  name           = "DeadLetters-reconciler"
+  log_group_name = aws_cloudwatch_log_group.service["reconciler"].name
+  pattern        = "{ $.msg = \"${local.dead_letter_message}\" }"
+
+  metric_transformation {
+    name      = "DeadLetters"
+    namespace = var.namespace
+    value     = "1"
+  }
+}
+
 # --- Alarms ----------------------------------------------------------------------------------------------------------
 # Each one emails when it fires and again when it recovers. Missing data is not a breach (a quiet hour has no lines,
 # and the host being down is the status check's and CloudFront's to say), except for the queue age below.
