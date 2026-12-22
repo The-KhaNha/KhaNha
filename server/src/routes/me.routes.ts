@@ -3,6 +3,7 @@ import * as auth from '../controllers/auth.controller';
 import * as complaint from '../controllers/complaint.controller';
 import * as notification from '../controllers/notification.controller';
 import * as team from '../controllers/team.controller';
+import * as whatsapp from '../controllers/whatsapp.controller';
 import { requireAuth } from '../middleware/auth';
 import { complaintLimiter, inviteAcceptLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
@@ -14,10 +15,13 @@ import {
   pushSubscriptionSchema,
 } from '../schemas/notification.schema';
 import { acceptInviteSchema } from '../schemas/team.schema';
+import { whatsappLinkCodeSchema, whatsappUpdatesSchema } from '../schemas/whatsapp.schema';
 
 export const meRouter = Router();
 
 meRouter.patch('/', requireAuth, writeLimiter, validate(updateMeSchema), auth.updateMe);
+// P15 part 03: no body; the proof is the bearer token's own (an emailed code or a Google sign-in).
+meRouter.post('/email/verified', requireAuth, writeLimiter, auth.verifyEmail);
 // Self-service deletion (ROADMAP P9.4): no body; delete_own_account decides whether the account may go.
 meRouter.delete('/', requireAuth, writeLimiter, auth.deleteMe);
 
@@ -47,6 +51,23 @@ meRouter.post(
   validate(officerComplaintSchema),
   complaint.writeToOfficer,
 );
+
+// WhatsApp (P7-B.3a): a code to link a chat through a café's number, order updates on or off, and unlinking.
+meRouter.post(
+  '/whatsapp/link-code',
+  requireAuth,
+  writeLimiter,
+  validate(whatsappLinkCodeSchema),
+  whatsapp.createLinkCode,
+);
+meRouter.patch(
+  '/whatsapp',
+  requireAuth,
+  writeLimiter,
+  validate(whatsappUpdatesSchema),
+  whatsapp.setUpdates,
+);
+meRouter.delete('/whatsapp', requireAuth, writeLimiter, whatsapp.unlink);
 
 // Notifications (P6.3): the caller's own rows and devices, never cached (app.ts sends no-cache on every /api).
 meRouter.get(

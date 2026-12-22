@@ -228,3 +228,30 @@ export function openState(
     label: closedFor ? `Closed for ${closedFor.label}` : (opens ?? 'Closed'),
   };
 }
+
+/** "11:00 PM": a wall time in the store's zone, as describeWhen writes it. */
+export function localTime(target: Date, timeZone: string): string {
+  return formatter(timeZone, { hour: 'numeric', minute: '2-digit' }).format(target);
+}
+
+/**
+ * When the store closes today under a SPECIAL_HOURS exception that runs later than the week's own hours for today, or
+ * null: no such exception, a CLOSED one, or no weekly hours at all (always open, so nothing is "late"). The banner's
+ * "Open till 11:00 PM today" (P7-B.4).
+ */
+export function lateCloseToday(
+  hours: ScheduleHours[],
+  exceptions: ScheduleException[],
+  timeZone: string,
+  now: Date,
+): Date | null {
+  if (hours.length === 0) return null;
+  const today = localDay(now.getTime(), timeZone);
+  const special = exceptions.some(
+    (e) => e.kind === 'SPECIAL_HOURS' && dayOf(e.startsOn) <= today && today <= dayOf(e.endsOn),
+  );
+  if (!special) return null;
+  const lastEnd = (blocks: Block[]) => Math.max(-Infinity, ...blocks.map((b) => b.end));
+  const late = lastEnd(intervalsOn(today, hours, exceptions, timeZone));
+  return late > lastEnd(intervalsOn(today, hours, [], timeZone)) ? new Date(late) : null;
+}

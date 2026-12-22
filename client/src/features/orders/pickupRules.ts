@@ -1,7 +1,7 @@
-import { formatPrice } from '../../lib/format';
+import { formatPrice, formatTime } from '../../lib/format';
 import { interpolate, type Translate } from '../../lib/i18n';
 import type { Order, Refund } from '../../types/api';
-import { statusMeta } from './orderStatus';
+import { isLate, statusMeta } from './orderStatus';
 
 /** What an order is called at the counter: its pickup token (482; A-017 before December 2026), or `#number` for an order placed before tokens. */
 export function pickupHeadline(order: Pick<Order, 'orderNumber' | 'pickup'>): string {
@@ -62,7 +62,10 @@ export function describeRefund(refund: Refund, t: Translate = interpolate): stri
 }
 
 /** The store's reason on a rejected order, in the customer's words. */
-const REJECT_REASON_WORDS: Record<NonNullable<Order['statusReason']>, string> = {
+const REJECT_REASON_WORDS: Record<
+  Exclude<NonNullable<Order['statusReason']>, 'CUSTOMER_CANCELLED'>,
+  string
+> = {
   OUT_OF_STOCK: 'Out of stock',
   TOO_BUSY: 'Too busy right now',
   CLOSING: 'Closing soon',
@@ -92,12 +95,57 @@ export function awaitingCopy(storeName: string, left: number | null): string {
  * was charged (the CANCELLED copy is for an order cancelled before payment existed); a rejected one says why.
  */
 export function customerCopyFor(
-  order: Pick<Order, 'status' | 'refunds'> & Partial<Pick<Order, 'statusReason'>>,
+  order: Pick<Order, 'status' | 'refunds'> & Partial<Pick<Order, 'statusReason' | 'payment'>>,
 ): string {
+  const reason =
+    order.statusReason && order.statusReason !== 'CUSTOMER_CANCELLED'
+      ? REJECT_REASON_WORDS[order.statusReason]
+      : undefined;
+  // The café cancelled it, and said why.
+  if (order.status === 'CANCELLED' && reason)
+    return order.refunds.length > 0
+      ? `${reason}. The café cancelled this order. You'll get a full refund to the account you paid from.`
+      : `${reason}. The café cancelled this order.`;
   if (order.status === 'CANCELLED' && order.refunds.length > 0)
     return 'This order was cancelled. Your payment goes back to the account you paid from.';
-  const reason = order.statusReason ? REJECT_REASON_WORDS[order.statusReason] : undefined;
+  // Settlement pays the café only from a paid payment (post_order_settled); a counter order has none.
+  if (
+    order.status === 'EXPIRED' &&
+    (order.payment?.state === 'PAID' || order.payment?.state === 'PARTIALLY_REFUNDED')
+  )
+    return "Not collected. The café has been paid; if you're on your way, talk to them.";
   if (order.status === 'REJECTED' && reason)
     return `${reason}. You'll get a full refund to the account you paid from.`;
   return statusMeta(order.status).customerCopy;
+}
+
+/** "You'll get ₹195 back" before the tap; a policy that keeps everything says so. */
+export function refundLine(refundPaise: number): string {
+  if (refundPaise <= 0) return 'Nothing comes back';
+  // Whole rupees through the shared formatter; a part-rupee refund shows its paise rather than rounding up.
+  const amount =
+    refundPaise % 100 === 0 ? formatPrice(refundPaise / 100) : `₹${(refundPaise / 100).toFixed(2)}`;
+  return `You'll get ${amount} back`;
+}
+
+/**
+ * The late banner's offer (P5.9): after the server found the order late, and only while the server still offers a
+ * cancel (`order.cancel` is judged on every read), the customer may leave for a full refund.
+ */
+export function offersLateCancel(
+  order: Pick<Order, 'status' | 'slaBreachedAt'> & { cancel?: unknown },
+): boolean {
+  return isLate(order) && Boolean(order.cancel);
+}
+
+/** "Collect by 1:45 PM" while a READY order waits; the time is in the device's zone. Null for any other order. */
+export function collectByLine(order: Pick<Order, 'status' | 'pickupDeadline'>): string | null {
+  return order.status === 'READY' && order.pickupDeadline
+    ? `Collect by ${formatTime(order.pickupDeadline)}`
+    : null;
+}
+
+/** The checkout's promise of how long a ready order waits. */
+export function pickupWindowLine(minutes: number): string {
+  return `Collect within ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} of it being ready`;
 }

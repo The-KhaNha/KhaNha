@@ -17,6 +17,7 @@ import { OrderHero } from '../features/orders/OrderHero';
 import {
   amountLabel,
   isTerminal,
+  isWatched,
   timelineEntries,
   timelineLabel,
 } from '../features/orders/orderStatus';
@@ -30,6 +31,7 @@ import { useOrder } from '../features/orders/useOrder';
 import { PaymentStep } from '../features/checkout/PaymentStep';
 import { isAwaitingPayment } from '../features/checkout/paymentRules';
 import { useSettleCheckout } from '../features/checkout/useSettleCheckout';
+import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { APP_TITLE } from '../config/app';
 import { buzz } from '../lib/buzz';
 
@@ -107,7 +109,7 @@ export function OrderPage() {
         reordering={reorderingId === order.id}
       />
 
-      {error && isTerminal(order.status) ? (
+      {error && !isWatched(order.status) ? (
         // A finished order is not polled, so nothing but this would read it again.
         <div role="status" className="text-center text-caption text-muted">
           We couldn&rsquo;t refresh this order.{' '}
@@ -141,6 +143,7 @@ export function OrderPage() {
       />
 
       {asksForPushOnOrder(order.status) && <PushAsk />}
+      {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} />}
 
       <Card padding="lg">
         <StatusTracker status={order.status} />

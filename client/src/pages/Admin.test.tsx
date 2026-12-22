@@ -19,9 +19,12 @@ const admin = vi.hoisted(() => ({
   }),
   assignStagingTeam: vi.fn(),
 }));
+vi.mock('../services/announcements', () => ({ fetchAnnouncements: vi.fn().mockResolvedValue([]) }));
 vi.mock('../services/admin', () => admin);
 const complaints = vi.hoisted(() => ({ fetchEscalated: vi.fn().mockResolvedValue([]) }));
 vi.mock('../services/complaints', () => complaints);
+const whatsapp = vi.hoisted(() => ({ fetchStoreWhatsApp: vi.fn().mockResolvedValue([]) }));
+vi.mock('../services/whatsapp', () => whatsapp);
 // The real step talks to Supabase Auth (SecondFactor.test.tsx); here it only has to appear and report back.
 vi.mock('../features/admin/SecondFactor', () => ({
   SecondFactor: ({ onVerified }: { onVerified: () => void }) => (
@@ -57,6 +60,12 @@ const saved: SiteSettings = {
   complaintWindowHours: 24,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
+  whatsappMonthlyTemplateCap: 0,
+  maxActiveAnnouncements: 3,
+  maxBannerSlides: 5,
+  newItemDays: 7,
+  trendingWindowMinutes: 120,
+  trendingMinOrders: 5,
   grievanceOfficerName: '',
   grievanceOfficerDesignation: '',
   grievanceOfficerEmail: '',

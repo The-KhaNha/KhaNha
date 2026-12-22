@@ -26,6 +26,19 @@ describe('cached', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('takes a TTL computed from the loaded value', async () => {
+    vi.useFakeTimers();
+    const load = vi.fn(async () => ({ ttl: 500 }));
+    const ttl = (value: { ttl: number }) => value.ttl;
+    await cached('k', ttl, load);
+    vi.advanceTimersByTime(499);
+    await cached('k', ttl, load);
+    expect(load).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(2);
+    await cached('k', ttl, load);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a slow in-flight load shared past its TTL', async () => {
     vi.useFakeTimers();
     let resolve!: (value: string) => void;

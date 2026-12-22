@@ -82,11 +82,17 @@ const codeOf = (orderId: string) => {
 };
 const wrong = (code: string) => String((Number(code) + 1) % 10 ** 6).padStart(6, '0');
 
-/** An order at `key`'s store, written directly, for statuses the API cannot reach today (EXPIRED) and fixed ids. */
+/** An order at `key`'s store, written directly, for an EXPIRED order without the sweep, and fixed ids. */
 async function insertOrder(
   storeId: string,
   status: OrderStatus,
-  extra: { id?: string; updated_at?: string; pickup_token?: string; business_date?: string } = {},
+  extra: {
+    id?: string;
+    updated_at?: string;
+    pickup_token?: string;
+    business_date?: string;
+    pickup_deadline?: string;
+  } = {},
 ) {
   const { data } = await supabaseAdmin
     .from('orders')
@@ -350,6 +356,17 @@ describe('verify-pickup', () => {
     const res = await verify(codeOf(old));
     if (res.status === 200)
       expect((res.body.orders as Order[]).map((o) => o.id)).not.toContain(old);
+    else expectError(res, 400, 'PICKUP_CODE_INVALID');
+  });
+
+  it('counts the day from the pickup deadline: a wrong code, which moves updated_at, keeps no expired order open', async () => {
+    const stale = await insertOrder(store.a, 'EXPIRED', {
+      updated_at: new Date().toISOString(),
+      pickup_deadline: new Date(Date.now() - 30 * 3600 * 1000).toISOString(),
+    });
+    const res = await verify(codeOf(stale));
+    if (res.status === 200)
+      expect((res.body.orders as Order[]).map((o) => o.id)).not.toContain(stale);
     else expectError(res, 400, 'PICKUP_CODE_INVALID');
   });
 

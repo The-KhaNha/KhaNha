@@ -12,6 +12,10 @@ const WEBHOOK_BODY_LIMIT = '256kb';
  */
 export const webhookRouter = Router();
 
+// Meta's WhatsApp webhook is not a payment provider: it has its own raw-body router (webhooks.routes.ts), mounted later in
+// app.ts behind its own limiter, so this one steps aside for it.
+webhookRouter.all('/whatsapp', (_req, _res, next) => next('router'));
+
 webhookRouter.post(
   '/:provider',
   webhookLimiter,

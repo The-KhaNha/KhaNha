@@ -37,6 +37,7 @@ services:
       MEDIA_UPSTREAM: ${WEB_MEDIA_UPSTREAM:-http://api:8000}
       # The browser's view of the bucket it posts uploads to (CSP connect-src); empty with local storage.
       MEDIA_UPLOAD_ORIGIN: ${MEDIA_UPLOAD_ORIGIN:-}
+      PAYMENT_SDK_ORIGINS: ${PAYMENT_SDK_ORIGINS:-}
       # The browser's view of Supabase, not the container's.
       SUPABASE_URL: ${BROWSER_SUPABASE_URL:-http://127.0.0.1:54321}
       # The local key is VITE_SUPABASE_PUBLISHABLE_KEY in client/.env.development; the web container refuses to start

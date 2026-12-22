@@ -18,6 +18,10 @@ const order: Order = {
   estimatedReadyAt: now,
   holdExpiresAt: null,
   acceptanceDeadline: null,
+  promisedReadyAt: null,
+  slaBreachedAt: null,
+  readyAt: null,
+  pickupDeadline: null,
   statusReason: null,
   refunds: [],
   payment: null,
@@ -111,16 +115,13 @@ describe('StaffOrderCard on a long board', () => {
 
 describe('StaffOrderCard on the payment states', () => {
   // No staff move leaves these states yet (the status route refuses them), so the card offers no button.
-  it.each(['REJECTED', 'EXPIRED'] as const)(
-    '%s shows its label and no action or cancel button',
-    (status) => {
-      render(
-        <StaffOrderCard order={{ ...order, status }} pending={false} onChangeStatus={() => {}} />,
-      );
-      expect(screen.getByText(STATUS_META[status].label)).toBeInTheDocument();
-      expect(screen.queryByRole('button')).toBeNull();
-    },
-  );
+  it.each(['REJECTED'] as const)('%s shows its label and no action or cancel button', (status) => {
+    render(
+      <StaffOrderCard order={{ ...order, status }} pending={false} onChangeStatus={() => {}} />,
+    );
+    expect(screen.getByText(STATUS_META[status].label)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
 });
 
 describe('StaffOrderCard pickup token', () => {
@@ -284,5 +285,72 @@ describe('StaffOrderCard awaiting the café', () => {
       target: { value: 'a'.repeat(201) },
     });
     expect(screen.getByRole('button', { name: 'Reject and refund' })).toBeDisabled();
+  });
+
+  it('promises no refund when cancelling an order with no payment record', () => {
+    render(<StaffOrderCard order={order} pending={false} onChangeStatus={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }));
+    expect(screen.queryByText(/refunded in full/)).not.toBeInTheDocument();
+    expect(screen.getByText(/nothing will be refunded/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel and refund' })).not.toBeInTheDocument();
+  });
+
+  it('needs a reason before Cancel goes out, offers no sold-out option, and sends { reason, note }', () => {
+    const onChangeStatus = vi.fn();
+    render(
+      <StaffOrderCard
+        order={{ ...order, payment: { state: 'PAID', provider: 'cashfree' } }}
+        pending={false}
+        onChangeStatus={onChangeStatus}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }));
+    expect(screen.getByText(/will be refunded in full/)).toBeInTheDocument();
+    const confirm = screen.getByRole('button', { name: 'Cancel and refund' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Out of stock'));
+    expect(screen.queryByLabelText(/sold out/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Note for the café's records/), {
+      target: { value: ' sorry ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel and refund' }));
+    expect(onChangeStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'o1' }),
+      'CANCELLED',
+      {
+        reason: 'OUT_OF_STOCK',
+        note: 'sorry',
+      },
+    );
+  });
+});
+
+describe('StaffOrderCard late and not collected (P5.9)', () => {
+  const card = (o: Order, onChangeStatus = vi.fn()) =>
+    render(<StaffOrderCard order={o} pending={false} onChangeStatus={onChangeStatus} />);
+
+  it.each(['PLACED', 'PREPARING'] as const)('badges a %s order the server found late', (status) => {
+    card({ ...order, status, slaBreachedAt: now });
+    expect(screen.getByText('Late')).toBeInTheDocument();
+  });
+
+  it('shows no badge before a breach, or once the order is ready', () => {
+    const { rerender } = card(order);
+    expect(screen.queryByText('Late')).not.toBeInTheDocument();
+    rerender(
+      <StaffOrderCard
+        order={{ ...order, status: 'READY', slaBreachedAt: now }}
+        pending={false}
+        onChangeStatus={() => {}}
+      />,
+    );
+    expect(screen.queryByText('Late')).not.toBeInTheDocument();
+  });
+
+  it('offers "Collected late" on an expired order, which asks for COLLECTED', () => {
+    const onChangeStatus = vi.fn();
+    card({ ...order, status: 'EXPIRED' }, onChangeStatus);
+    fireEvent.click(screen.getByRole('button', { name: 'Collected late' }));
+    expect(onChangeStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'o1' }), 'COLLECTED');
   });
 });

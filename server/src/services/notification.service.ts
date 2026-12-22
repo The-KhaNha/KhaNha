@@ -1,12 +1,15 @@
+import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   complaintNotices,
+  PICKUP_REMINDER_MINUTES,
   quietReason,
   templatesFor,
   type OrderFacts,
   type OrderTemplate,
 } from '../domain/notifications';
 import { pushSender } from '../integrations/push';
+import { whatsAppSender } from '../integrations/whatsapp';
 import type { NotificationsPageDto } from '../types/api';
 import type { OrderStatus } from '../types/enums';
 import { toNotificationDto } from '../utils/serializers';
@@ -36,6 +39,39 @@ export async function pushOn(storeId: string | null, userId: string): Promise<bo
 }
 
 /**
+ * Whether order updates may go on WhatsApp to this user: a provider is configured and the flag is on for them. The
+ * chat being linked and opted in and the store's number being LIVE are create_notification's to check, with the row.
+ */
+export async function whatsappOn(storeId: string | null, userId: string): Promise<boolean> {
+  if (!whatsAppSender()) return false;
+  return isEnabled('notifications_whatsapp', { storeId: storeId ?? undefined, userId });
+}
+
+/** An order as a template needs it, with who it belongs to and where it stands; null once it is gone. */
+export async function orderFacts(orderId: string) {
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select(
+      'id, user_id, store_id, status, order_number, pickup_token, store_name, estimated_ready_at, store:stores (slug, timezone)',
+    )
+    .eq('id', orderId)
+    .maybeSingle()
+    .throwOnError();
+  if (!order) return null;
+  const facts: OrderFacts = {
+    id: order.id,
+    orderNumber: order.order_number,
+    pickupToken: order.pickup_token,
+    storeName: order.store_name,
+    storeSlug: order.store?.slug ?? null,
+    estimatedReadyAt: order.estimated_ready_at,
+    // The join is never empty (orders.store_id is a foreign key); the type cannot say so.
+    timezone: order.store?.timezone ?? 'Asia/Kolkata',
+  };
+  return { order, facts };
+}
+
+/**
  * Turns one order event into its notifications (docs/JOBS.md "Notifications"): each template the event raises, unless
  * it is stale or the order has moved on, becomes one row per recipient through create_notification, which also queues
  * the pushes. Idempotent: a repeat of the event writes nothing. Returns how many rows were written.
@@ -48,22 +84,11 @@ export async function notifyOrderEvent(
   const templates = templatesFor(event.type);
   if (templates.length === 0) return 0;
   const refund = event.type.startsWith('refund.') ? await refundOf(event.aggregateId) : null;
-  const orderId = refund ? refund.order_id : event.aggregateId;
-  const { data: order } = await supabaseAdmin
-    .from('orders')
-    .select(
-      'id, user_id, store_id, status, order_number, pickup_token, store_name, store:stores (slug)',
-    )
-    .eq('id', orderId)
-    .maybeSingle()
-    .throwOnError();
-  if (!order) return 0;
+  const found = await orderFacts(refund ? refund.order_id : event.aggregateId);
+  if (!found) return 0;
+  const { order } = found;
   const facts: OrderFacts = {
-    id: order.id,
-    orderNumber: order.order_number,
-    pickupToken: order.pickup_token,
-    storeName: order.store_name,
-    storeSlug: order.store?.slug ?? null,
+    ...found.facts,
     ...(refund && { refundPaise: refund.amount_paise }),
   };
 
@@ -86,6 +111,55 @@ export async function notifyOrderEvent(
     }
   }
   return written;
+}
+
+/**
+ * The pickup reminder (P5.9): on order.ready, a `pickup.reminder` for this order is queued to arrive
+ * PICKUP_REMINDER_MINUTES before its pickup deadline, and notifyOrderEvent sends it then only if the order is still
+ * READY. Its event id comes from order.ready's, so a repeat of that event (or of this job) makes one reminder row.
+ * Returns whether one was queued: none for an order that moved on, has no deadline, or whose window leaves less
+ * than a minute before the reminder.
+ */
+export async function schedulePickupReminder(
+  event: OrderEvent,
+  log: Logger,
+  now = Date.now(),
+): Promise<boolean> {
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select('id, store_id, status, pickup_deadline')
+    .eq('id', event.aggregateId)
+    .maybeSingle()
+    .throwOnError();
+  if (!order || order.status !== 'READY' || !order.pickup_deadline) return false;
+  const remindAt = Date.parse(order.pickup_deadline) - PICKUP_REMINDER_MINUTES * 60 * 1000;
+  const delaySeconds = Math.floor((remindAt - now) / 1000);
+  if (delaySeconds < 60) return false;
+  await supabaseAdmin
+    .rpc('queue_send_delayed', {
+      p_queue: 'q_notifications',
+      p_message: {
+        eventId: derivedEventId('pickup.reminder', event.eventId),
+        type: 'pickup.reminder',
+        aggregateId: order.id,
+        storeId: order.store_id,
+        payload: {},
+        actor: null,
+        requestId: event.requestId,
+        // When it is news: the stale check counts from here, not from order.ready.
+        occurredAt: new Date(remindAt).toISOString(),
+      },
+      p_delay_seconds: delaySeconds,
+    })
+    .throwOnError();
+  log.debug({ orderId: order.id, delaySeconds }, 'Pickup reminder queued');
+  return true;
+}
+
+/** A stable uuid for a message derived from an event: the same event always gives the same id. */
+function derivedEventId(kind: string, eventId: string): string {
+  const hex = createHash('sha256').update(`${kind}:${eventId}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 async function refundOf(refundId: string) {
@@ -171,6 +245,7 @@ async function writeNotification(
       p_push: template.push && (await pushOn(storeId, userId)),
       p_occurred_at: event.occurredAt,
       p_request_id: event.requestId ?? undefined,
+      p_whatsapp: template.whatsapp !== undefined && (await whatsappOn(storeId, userId)),
     })
     .throwOnError();
   return data;
@@ -211,6 +286,17 @@ export async function markNotificationsRead(userId: string): Promise<void> {
     .eq('user_id', userId)
     .is('read_at', null)
     .throwOnError();
+}
+
+/** One notification as a channel sends it (the WhatsApp handler); null once purged. */
+export async function notificationForSend(id: string) {
+  const { data } = await supabaseAdmin
+    .from('notifications')
+    .select('id, user_id, store_id, type, data')
+    .eq('id', id)
+    .maybeSingle()
+    .throwOnError();
+  return data;
 }
 
 /** An order's status, for the push handler's quiet rule. Null once the order is gone. */

@@ -1,7 +1,7 @@
 import { orderLineOptions } from '../menu/modifierRules';
 import { memo, useState, type AnimationEvent } from 'react';
 import { CircleAlert, CookingPot, MessageSquareText, UserRound } from 'lucide-react';
-import type { RejectChoice } from './staffBoardRules';
+import { hasRefundablePayment, type CancelChoice, type RejectChoice } from './staffBoardRules';
 import type { Order, OrderStatus } from '../../types/api';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -22,7 +22,8 @@ interface StaffOrderCardProps {
   pending: boolean;
   /** The last action's failure as the server wrote it; shown through `t()`. */
   error?: string;
-  onChangeStatus: (order: Order, status: OrderStatus) => void;
+  /** `cancel` rides along with `CANCELLED`: the reason the store picked. */
+  onChangeStatus: (order: Order, status: OrderStatus, cancel?: CancelChoice) => void;
   /** Turns an order that waits for the store down, with the reason picked in the sheet; Accept is `onChangeStatus(order, 'PLACED')`. */
   onReject?: (order: Order, choice: RejectChoice) => void;
   /** Whether the caller may mark items sold out (stock.update); the reject sheet offers it only then. */
@@ -63,7 +64,7 @@ function OrderCard({
   const t = useT();
   const meta = statusMeta(order.status);
   const finished = isTerminal(order.status);
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const awaiting = order.status === 'AWAITING_ACCEPTANCE';
   // Capture "fresh" at mount so later re-renders (polls, the clock) don't restart the flash.
@@ -71,7 +72,7 @@ function OrderCard({
   const nextStatus = meta.next;
   const verifying = onVerify !== undefined && order.status === 'READY';
   const Head = onOpen ? 'button' : 'div';
-  const late = now !== undefined && isLate(order, now);
+  const late = isLate(order);
   const batch = order.prep?.batch;
 
   function handleAnimationEnd(event: AnimationEvent<HTMLElement>) {
@@ -84,7 +85,7 @@ function OrderCard({
       onAnimationEnd={handleAnimationEnd}
       className={cn(
         'relative flex min-w-0 flex-col overflow-hidden rounded-card border bg-surface p-4 pl-5 shadow-card transition-opacity duration-200',
-        finished ? 'border-line/50 opacity-60' : 'border-line/70',
+        finished && !nextStatus ? 'border-line/50 opacity-60' : 'border-line/70',
         order.status === 'READY' && 'ring-2 ring-success-500/40',
         leaving ? 'animate-card-leave' : entering && 'ring-flash',
         // A card off screen skips style, layout and paint: a board of hundreds of orders scrolled and polled at 4x
@@ -238,12 +239,32 @@ function OrderCard({
           {rejecting && onReject && (
             <StaffRejectSheet
               order={order}
+              title={t('Reject this order?')}
+              confirmLabel={t('Reject and refund')}
+              soldOutOption
               busy={pending}
               canEditStock={canEditStock}
               onCancel={() => setRejecting(false)}
               onConfirm={(choice) => {
                 onReject(order, choice);
                 setRejecting(false);
+              }}
+            />
+          )}
+
+          {cancelling && (
+            <StaffRejectSheet
+              order={order}
+              title={t('Cancel this order?')}
+              confirmLabel={
+                hasRefundablePayment(order) ? t('Cancel and refund') : t('Cancel order')
+              }
+              soldOutOption={false}
+              busy={pending}
+              onCancel={() => setCancelling(false)}
+              onConfirm={({ reason, note }) => {
+                onChangeStatus(order, 'CANCELLED', { reason, note });
+                setCancelling(false);
               }}
             />
           )}
@@ -261,10 +282,10 @@ function OrderCard({
                 >
                   {verifying ? t('Hand over') : t(meta.actionLabel)}
                 </Button>
-                {meta.canCancel && !confirmingCancel && (
+                {meta.canCancel && (
                   <Button
                     variant="ghost-danger"
-                    onClick={() => setConfirmingCancel(true)}
+                    onClick={() => setCancelling(true)}
                     disabled={pending || offline}
                   >
                     {t('Cancel order')}
@@ -272,26 +293,6 @@ function OrderCard({
                 )}
               </div>
 
-              {meta.canCancel && confirmingCancel && (
-                <div className="flex items-center gap-2 animate-fade-in">
-                  <Button
-                    variant="danger"
-                    fullWidth
-                    loading={pending}
-                    disabled={offline}
-                    onClick={() => onChangeStatus(order, 'CANCELLED')}
-                  >
-                    {t('Yes, cancel order')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={() => setConfirmingCancel(false)}
-                    disabled={pending}
-                  >
-                    {t('Keep')}
-                  </Button>
-                </div>
-              )}
               {offline && (
                 <p className="text-center text-caption font-semibold text-muted">
                   {t('Offline: reconnect to update this order.')}
@@ -318,6 +319,7 @@ export const StaffOrderCard = memo(
     a.order.status === b.order.status &&
     a.order.updatedAt === b.order.updatedAt &&
     a.order.estimatedReadyAt === b.order.estimatedReadyAt &&
+    a.order.slaBreachedAt === b.order.slaBreachedAt &&
     a.order.acceptanceDeadline === b.order.acceptanceDeadline &&
     a.order.prep?.batch?.kind === b.order.prep?.batch?.kind &&
     a.order.prep?.batch?.label === b.order.prep?.batch?.label &&

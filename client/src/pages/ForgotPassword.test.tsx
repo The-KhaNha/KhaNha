@@ -45,6 +45,7 @@ const customer = {
   id: 'u1',
   name: 'Ravi',
   email: 'ravi@example.com',
+  emailVerified: true,
   phone: '9876543210',
   role: 'CUSTOMER',
   createdAt: '2026-12-18T00:00:00Z',

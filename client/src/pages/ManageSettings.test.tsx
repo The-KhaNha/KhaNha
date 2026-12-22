@@ -28,6 +28,9 @@ const saved = {
   etaBufferMinutes: 3,
   etaMaxMinutes: 90,
   prepGroupMinutes: 5,
+  staffCanEditStock: true,
+  whatsappInboxEnabled: true,
+  pickupWindowMinutes: 30,
 };
 const field = (name: RegExp) => screen.getByLabelText(name);
 
@@ -127,12 +130,71 @@ describe('ManageSettingsTab wait time', () => {
   });
 });
 
+describe('ManageSettingsTab pickup window', () => {
+  it('shows "Collect within" with the flag off, refuses an out-of-bounds value and saves a valid one', async () => {
+    svc.updateStoreSettings.mockResolvedValue({ ...saved, pickupWindowMinutes: 45 });
+    render(<ManageSettingsTab storeId="s1" />);
+    const window = await screen.findByLabelText(/Collect within/);
+    expect(window).toHaveValue('30');
+    fireEvent.change(window, { target: { value: '5' } });
+    expect(screen.getByText(/between 10 and 240/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(window, { target: { value: '45' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(svc.updateStoreSettings).toHaveBeenCalledWith('s1', { pickupWindowMinutes: 45 });
+  });
+});
+
+describe('the WhatsApp inbox switch', () => {
+  it('is hidden while whatsapp_chat is off for this store', async () => {
+    flags.features = { whatsapp_chat: false };
+    render(<ManageSettingsTab storeId="s1" />);
+    await screen.findByLabelText(/Low-stock/);
+    expect(screen.queryByRole('switch', { name: 'WhatsApp inbox' })).toBeNull();
+  });
+
+  it('saves as it flips, and shows the refusal', async () => {
+    flags.features = { whatsapp_chat: true };
+    svc.updateStoreSettings.mockResolvedValueOnce({ ...saved, whatsappInboxEnabled: false });
+    render(<ManageSettingsTab storeId="s1" />);
+    const toggle = await screen.findByRole('switch', { name: 'WhatsApp inbox' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+    expect(svc.updateStoreSettings).toHaveBeenCalledWith('s1', { whatsappInboxEnabled: false });
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    svc.updateStoreSettings.mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', 'No.'));
+    fireEvent.click(toggle);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No.');
+  });
+
+  it('keeps its own value when a slower form save answers with the older one', async () => {
+    flags.features = { whatsapp_chat: true };
+    let answerSwitch: (v: typeof saved) => void = () => {};
+    let answerForm: (v: typeof saved) => void = () => {};
+    svc.updateStoreSettings
+      .mockReturnValueOnce(new Promise((r) => (answerSwitch = r)))
+      .mockReturnValueOnce(new Promise((r) => (answerForm = r)));
+    render(<ManageSettingsTab storeId="s1" />);
+    const toggle = await screen.findByRole('switch', { name: 'WhatsApp inbox' });
+    fireEvent.click(toggle);
+    fireEvent.change(field(/Low-stock/), { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    answerSwitch({ ...saved, whatsappInboxEnabled: false });
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    answerForm({ ...saved, lowStockThreshold: 8 }); // read before the flip: still says on
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(field(/Low-stock/)).toHaveValue('8');
+  });
+});
+
 describe('ManageSettingsTab acceptance settings', () => {
   const withAcceptance = {
     ...saved,
     acceptanceMode: 'AUTO',
     acceptanceTimeoutSeconds: 300,
     slaBufferMinutes: 10,
+    pickupWindowMinutes: 30,
   };
 
   it('hides them while the flag is off', async () => {

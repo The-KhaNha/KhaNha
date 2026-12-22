@@ -24,7 +24,7 @@ let menuItemId: string; // Cold Coffee: no stock count
 let tracked: string; // Blueberry Muffin: stock-counted, so a cancel moves its stock back
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   const { data: rows } = await supabaseAdmin
     .from('menu_items')
     .select('id, name, store_id')
@@ -47,7 +47,7 @@ afterAll(async () => {
   if (resolveTestTarget() !== 'local') return;
   await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
   await Promise.all([admin, staff, customer].map((user) => deleteTestUser(user)));
-  resetDemoData();
+  await resetDemoData();
 });
 
 const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
@@ -268,13 +268,13 @@ describe('append-only', () => {
   });
 
   it("not even the table's owner can update, delete or truncate it", () => {
-    // The CLI prints the database's error on stdout, which the thrown error carries apart from its message.
+    // localSql throws with the database's own message.
     const refusal = (sql: string): string => {
       try {
         localSql(sql);
         return 'ran';
       } catch (error) {
-        return String((error as { stdout?: unknown }).stdout);
+        return (error as Error).message;
       }
     };
     for (const sql of [
