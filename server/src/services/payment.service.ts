@@ -170,10 +170,16 @@ export async function processRefund(refundId: string, attempt: number, log: Logg
 export async function markRefundProcessed(
   refundId: string,
   gatewayRefundId: string,
+  // The worker and the webhook leave it out (SYSTEM, the function's default); the reconciler passes its own.
+  ctx?: PaymentContext,
 ): Promise<boolean> {
   try {
     const { data: changed } = await supabaseAdmin
-      .rpc('mark_refund_processed', { p_refund_id: refundId, p_gateway_refund_id: gatewayRefundId })
+      .rpc('mark_refund_processed', {
+        p_refund_id: refundId,
+        p_gateway_refund_id: gatewayRefundId,
+        ...(ctx && { p_actor: ctx.actor, p_request_id: ctx.requestId ?? undefined }),
+      })
       .throwOnError();
     return changed;
   } catch (err) {

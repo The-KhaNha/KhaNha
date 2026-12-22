@@ -258,7 +258,10 @@ describe('runSweeps', () => {
       await unconfirmedCheckout('PAID'),
     ];
     const at = new Date(Math.max(...paid.map((p) => p.holdExpiresAt.getTime())) + MINUTE);
-    expect((await runSweeps(log, at, 1)).paymentsConfirmed).toBe(3);
+    // Each page is progress reported to the health check (JobContext.active), so a long sweep never reads as stuck.
+    const active = vi.fn();
+    expect((await runSweeps(log, at, 1, active)).paymentsConfirmed).toBe(3);
+    expect(active.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 
   it('queues a REQUESTED refund again only once its job is gone', async () => {
@@ -289,6 +292,14 @@ describe('runSweeps', () => {
       .single()
       .throwOnError();
     expect(data.state).toBe('PROCESSED');
+    // The heal is the reconciler's own, not the worker's or the webhook's SYSTEM.
+    const { data: events } = await supabaseAdmin
+      .from('domain_events')
+      .select('actor')
+      .eq('type', 'refund.processed')
+      .eq('aggregate_id', refundId)
+      .throwOnError();
+    expect(events.map((e) => (e.actor as { type: string }).type)).toEqual(['RECONCILER']);
   });
 
   it('settles a COLLECTED order left unsettled for 15 minutes, once', async () => {

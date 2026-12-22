@@ -3102,7 +3102,12 @@ export type Database = {
         Returns: boolean;
       };
       mark_refund_processed: {
-        Args: { p_gateway_refund_id: string; p_refund_id: string };
+        Args: {
+          p_actor?: Json;
+          p_gateway_refund_id: string;
+          p_refund_id: string;
+          p_request_id?: string;
+        };
         Returns: boolean;
       };
       mark_refund_retry: {

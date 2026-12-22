@@ -81,18 +81,20 @@ alter table public.fake_gateway_orders
   add column fee_paise bigint not null default 0 check (fee_paise >= 0);
 
 -- Rows from before this migration (staging runs the fake): a paid order's and a processed refund's last change is the
--- closest record of when the money moved, so they land on a report day instead of reading as MISSING_THEIRS.
-update public.fake_gateway_orders set paid_at = updated_at where status = 'PAID' and paid_at is null;
+-- closest record of when the money moved, so they land on a report day instead of reading as MISSING_THEIRS. One
+-- update reading the row as it was: a first update would fire fake_gateway_orders_set_updated_at and leave the
+-- second only now() to read (review).
 update public.fake_gateway_orders g
-   set refunds = (
-     select jsonb_object_agg(
-              e.key,
-              case when e.value ->> 'status' = 'PROCESSED' and not e.value ? 'processedAt'
-                   then e.value || jsonb_build_object('processedAt', to_jsonb(g.updated_at))
-                   else e.value end)
-       from jsonb_each(g.refunds) e
-   )
- where g.refunds <> '{}'::jsonb;
+   set paid_at = case when g.status = 'PAID' and g.paid_at is null then g.updated_at else g.paid_at end,
+       refunds = coalesce((
+         select jsonb_object_agg(
+                  e.key,
+                  case when e.value ->> 'status' = 'PROCESSED' and not e.value ? 'processedAt'
+                       then e.value || jsonb_build_object('processedAt', to_jsonb(g.updated_at))
+                       else e.value end)
+           from jsonb_each(g.refunds) e
+       ), g.refunds)
+ where (g.status = 'PAID' and g.paid_at is null) or g.refunds <> '{}'::jsonb;
 
 create function public.fake_gateway_orders_paid_at()
 returns trigger
@@ -451,3 +453,64 @@ select cron.schedule(
   'recon-settlement', '7 22 * * *',
   $$select public.emit_recon_settlement() where public.processes_handle(array['reconciler:recon.settlement'])$$
 );
+
+-- mark_refund_processed takes the actor and request id like every transition function, so a refund the reconciler
+-- finds paid is recorded as RECONCILER (review); the worker and the webhook keep SYSTEM, the default. From the body in
+-- 20261220100100_refunds.sql with only those two changed; dropped and created in this one transaction, and a caller
+-- passing the first two arguments (the API deployed before this) still reaches it.
+drop function public.mark_refund_processed(uuid, text);
+create function public.mark_refund_processed(
+  p_refund_id uuid,
+  p_gateway_refund_id text,
+  p_actor jsonb default '{"type": "SYSTEM"}'::jsonb,
+  p_request_id text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_payment_id uuid;
+  v_refund record;
+  v_payment record;
+begin
+  -- The payment first, then the refund: request_refund takes the payment's lock, so the two never wait in a circle.
+  select payment_id into v_payment_id from public.refunds where id = p_refund_id;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  select id, amount_paise, refunded_paise into v_payment from public.payments where id = v_payment_id for update;
+  select id, order_id, amount_paise, state into v_refund from public.refunds where id = p_refund_id for update;
+  if v_refund.state = 'PROCESSED' then
+    return false;
+  end if;
+
+  update public.refunds
+     set state = 'PROCESSED', processed_at = now(), gateway_refund_id = p_gateway_refund_id, last_error = null
+   where id = p_refund_id;
+  update public.payments
+     set refunded_paise = refunded_paise + v_refund.amount_paise,
+         state = case when refunded_paise + v_refund.amount_paise = amount_paise then 'REFUNDED'
+                      else 'PARTIALLY_REFUNDED' end::public.payment_state
+   where id = v_payment.id;
+
+  perform public.post_journal(
+    'REFUND_PROCESSED', v_refund.order_id,
+    jsonb_build_array(
+      jsonb_build_object('account', 'REFUNDS_PAYABLE', 'direction', 'DEBIT', 'amountPaise', v_refund.amount_paise),
+      jsonb_build_object('account', 'GATEWAY_CLEARING', 'direction', 'CREDIT', 'amountPaise', v_refund.amount_paise)
+    ),
+    'REFUND_PROCESSED:' || p_refund_id,
+    p_gateway_refund_id
+  );
+  perform public.emit_event(
+    'refund.processed', 'refund', p_refund_id, (select store_id from public.orders where id = v_refund.order_id),
+    jsonb_build_object('orderId', v_refund.order_id), p_actor, p_request_id
+  );
+  return true;
+end;
+$$;
+
+revoke execute on function public.mark_refund_processed(uuid, text, jsonb, text) from public, anon, authenticated;
+grant execute on function public.mark_refund_processed(uuid, text, jsonb, text) to service_role;

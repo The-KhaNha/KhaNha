@@ -412,7 +412,8 @@ message to one reader at a time.
 - **Consumers.** `WORKER_HANDLERS` in `jobs/handlers.ts`, which `worker.ts` passes to `startJobProcess` (`jobs/process.ts`): `notifyHandler`, `mediaHandler`, `paymentsHandler`, `accountsHandler` and `whatsappHandler`; the reconciler's `RECONCILER_HANDLERS` (`reconcileHandler`) sits beside it. `test/api/queue-consumers.test.ts` holds every pgmq queue to exactly one handler in the two lists, so a queue nobody reads fails CI. The worker also starts its heartbeat (`utils/heartbeat.ts`), stopped first on shutdown (`startJobProcess`'s `onStop`).
 - **`GET /health`** on `WORKER_HEALTH_PORT` (default 8001); any other path or method is 404. It answers 200 while every
   queue's loop made progress within `staleAfterSec = max(3 × POLL_SECONDS, visibilityTimeoutSec)`, else 503. Progress
-  is `RunOptions.onActive`: a read returned (a failed one too) or a job finished. Body:
+  is `RunOptions.onActive`: a read returned (a failed one too), a job finished, or a running job called `ctx.active()`
+  (the reconciler does after each page of a sweep, which can outlast its visibility timeout). Body:
   `{ ok, queues: [{ queue, lastActiveAt, stale, depth, oldestAgeSec }], version, commit }`. `depth` and `oldestAgeSec`
   come from `queue_metrics` with a 1 s timeout and are `null` when the database does not answer. It is liveness only:
   a database outage keeps the loops turning, so it never makes a healthy worker unhealthy. Code: `jobs/health.ts`.

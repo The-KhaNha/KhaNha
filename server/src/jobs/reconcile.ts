@@ -55,13 +55,19 @@ const ago = (now: Date, ms: number) => new Date(now.getTime() - ms).toISOString(
 
 const NO_ID = '00000000-0000-0000-0000-000000000000';
 
+/** Rows a page reads, and the call that tells the health check the sweep is still moving (JobContext.active). */
+interface Paging {
+  batch: number;
+  active: () => void;
+}
+
 /**
  * Every eligible row, a page at a time in id order. Rows that stay eligible (a provider still pending, a lookup that
  * failed) never hide the rows behind them; each query's own window bounds the total.
  */
 // ponytail: one sweep visits every eligible row; a persisted cursor if a sweep ever outgrows its visibility timeout.
 async function eachPage<T extends { id: string }>(
-  batch: number,
+  { batch, active }: Paging,
   page: (afterId: string) => PromiseLike<{ data: T[] }>,
   visit: (row: T) => Promise<void>,
 ): Promise<void> {
@@ -69,6 +75,8 @@ async function eachPage<T extends { id: string }>(
   for (;;) {
     const { data } = await page(after);
     for (const row of data) await visit(row);
+    // A sweep that pages through many rows can outlast its visibility timeout: each page is progress.
+    active();
     const last = data.at(-1);
     if (!last || data.length < batch) return;
     after = last.id;
@@ -83,7 +91,7 @@ async function eachPage<T extends { id: string }>(
  */
 async function sweepPayments(
   now: Date,
-  batch: number,
+  paging: Paging,
   log: Logger,
   result: SweepResult,
 ): Promise<void> {
@@ -96,9 +104,9 @@ async function sweepPayments(
       .gte('orders.hold_expires_at', ago(now, PAYMENT_LOOKBACK_HOURS * HOUR_MS))
       .gt('id', after)
       .order('id')
-      .limit(batch)
+      .limit(paging.batch)
       .throwOnError();
-  await eachPage(batch, page, async ({ order_id: orderId, state }) => {
+  await eachPage(paging, page, async ({ order_id: orderId, state }) => {
     try {
       const status = await confirmPaidOrder(orderId, RECONCILER_CONTEXT);
       if (status === 'PAID') result.paymentsConfirmed += 1;
@@ -120,7 +128,7 @@ async function sweepPayments(
  */
 async function sweepRefunds(
   now: Date,
-  batch: number,
+  paging: Paging,
   log: Logger,
   result: SweepResult,
 ): Promise<void> {
@@ -132,16 +140,16 @@ async function sweepRefunds(
       .lt('updated_at', ago(now, REFUND_LOOKUP_AFTER_MINUTES * MINUTE_MS))
       .gt('id', after)
       .order('id')
-      .limit(batch)
+      .limit(paging.batch)
       .throwOnError();
-  await eachPage(batch, processing, async (refund) => {
+  await eachPage(paging, processing, async (refund) => {
     try {
       const found = await gatewayOf(refund.payment.provider).getRefund(
         refund.payment.gateway_order_id,
         refund.id,
       );
       if (found?.status === 'PROCESSED') {
-        if (await markRefundProcessed(refund.id, found.gatewayRefundId))
+        if (await markRefundProcessed(refund.id, found.gatewayRefundId, RECONCILER_CONTEXT))
           result.refundsProcessed += 1;
       } else if (await requeue(refund.id)) result.refundsRequeued += 1;
     } catch (err) {
@@ -158,9 +166,9 @@ async function sweepRefunds(
       .lt('updated_at', ago(now, REFUND_REQUEUE_AFTER_MINUTES * MINUTE_MS))
       .gt('id', after)
       .order('id')
-      .limit(batch)
+      .limit(paging.batch)
       .throwOnError();
-  await eachPage(batch, requested, async ({ id }) => {
+  await eachPage(paging, requested, async ({ id }) => {
     if (await requeue(id)) result.refundsRequeued += 1;
   });
 }
@@ -191,7 +199,9 @@ export async function runSweeps(
   log: Logger,
   now = new Date(),
   batch = SWEEP_BATCH,
+  active: () => void = () => {},
 ): Promise<SweepResult> {
+  const paging: Paging = { batch, active };
   const result: SweepResult = {
     paymentsConfirmed: 0,
     paymentsFailed: 0,
@@ -200,8 +210,8 @@ export async function runSweeps(
     unrefundedOrders: 0,
     ordersSettled: 0,
   };
-  await sweepPayments(now, batch, log, result);
-  await sweepRefunds(now, batch, log, result);
+  await sweepPayments(now, paging, log, result);
+  await sweepRefunds(now, paging, log, result);
   await sweepUnrefunded(log, result);
   const { data: settled } = await supabaseAdmin
     .rpc('settle_unsettled_orders', {
@@ -305,9 +315,9 @@ export const reconcileHandler: JobHandler<unknown> = {
   visibilityTimeoutSec: 600,
   maxAttempts: 3,
   backoff: { baseSec: 60, maxSec: 600 },
-  async handle({ event }, { log }) {
+  async handle({ event }, { log, active }) {
     if (event.type === 'recon.sweep') {
-      await runSweeps(log);
+      await runSweeps(log, new Date(), SWEEP_BATCH, active);
       return;
     }
     if (event.type === 'recon.settlement') {
