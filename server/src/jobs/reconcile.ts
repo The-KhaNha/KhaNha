@@ -290,6 +290,9 @@ export async function reconcileSettlement(
 
 const settlementPayload = z.object({ day: z.iso.date() });
 
+/** The events reconcileHandler handles: the reconciler's heartbeat capabilities, which its cron jobs wait for. */
+export const RECONCILER_EVENTS = ['recon.sweep', 'recon.settlement'] as const;
+
 /**
  * `q_reconciliation` (docs/JOBS.md "The reconciler"): `recon.sweep` every ten minutes, `recon.settlement` nightly.
  * One at a time: pgmq shows a message to one reader, so two reconcilers never run the same one together, and every

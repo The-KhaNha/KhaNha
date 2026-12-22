@@ -318,7 +318,8 @@ Code: `server/src/reconciler.ts` → `jobs/reconcile.ts`. The third process
 ([ADR-005](adr/005-modular-monolith-three-processes.md) as amended on 17 November 2026): the same image and runner as
 the worker (`jobs/process.ts`), over `q_reconciliation` only, with its own `GET /health` on `RECONCILER_HEALTH_PORT`
 (default 8002) and the same shutdown. Command `node dist/src/reconciler.js` (`pnpm run dev:reconciler`,
-`start:reconciler`). `start.sh` does not run it. pgmq shows a message to one reader at a time, which is the
+`start:reconciler`). `start.sh` does not run it. It beats like the worker, and its two cron jobs queue only while it
+does ([Jobs that wait for their processes](#jobs-that-wait-for-their-processes)). pgmq shows a message to one reader at a time, which is the
 reconciler's lease: two reconcilers never run the same sweep together, and every heal is idempotent in SQL besides.
 What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
 
@@ -466,9 +467,10 @@ rollback puts the old code back on the new schema. A job a migration adds can th
 API serves: the older worker acknowledges an event it has no template for (the push is lost), and an older API does
 not honour a promise the job makes. Such a job waits instead, deployment-aware and with no manual step:
 
-- The API and the worker each call `record_heartbeat` every `PROCESS_HEARTBEAT_SECONDS` (30, `utils/heartbeat.ts`),
-  with what they handle: the worker the event types it has notification templates for (`handledEventTypes()`), the
-  API the behaviours listed in `API_CAPABILITIES`. One row per process in `process_heartbeats`, its `seen_at` the
+- The API, the worker and the reconciler each call `record_heartbeat` every `PROCESS_HEARTBEAT_SECONDS` (30,
+  `utils/heartbeat.ts`), with what they handle: the worker the event types it has notification templates for
+  (`handledEventTypes()`), the API the behaviours listed in `API_CAPABILITIES`, the reconciler `RECONCILER_EVENTS`
+  (`jobs/reconcile.ts`). One row per process in `process_heartbeats`, its `seen_at` the
   database's clock.
 - The job's command is gated: `select f(now()) where public.processes_handle(array['worker:<event>', 'api:<name>'])`.
   `processes_handle` is true when each named process beat within two minutes (four beats) with that capability, so the
@@ -476,7 +478,9 @@ not honour a promise the job makes. Such a job waits instead, deployment-aware a
   process that never beats. A skipped tick loses nothing; the next one does the work.
 - Gated now: `sla-breaches` on `api:cancel.sla_breach` only (the breach is the customer's right to cancel, which the
   order page offers from `sla_breached_at`; a worker that is down must not let a late order reach `READY` unflagged, so
-  a push an older worker drops costs no right) and `pickup-windows` on `worker:order.expired`.
+  a push an older worker drops costs no right), `pickup-windows` on `worker:order.expired`, and `recon-sweep` and
+  `recon-settlement` on `reconciler:recon.sweep` and `reconciler:recon.settlement` (a host that does not run the
+  reconciler queues nothing it would never read, and its jobs start on their own once one runs).
 - `test/api/process-heartbeats.test.ts` runs each gated command as `cron.job` holds it, with and without heartbeats,
   and fails when a job waits for a capability no process advertises (it would never run). A new job that emits a new
   event type, or relies on new API behaviour, gates on it the same way.

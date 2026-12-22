@@ -447,4 +447,7 @@ revoke execute on function public.emit_recon_settlement(timestamptz) from public
 grant execute on function public.emit_recon_settlement(timestamptz) to service_role;
 
 -- 22:07 UTC is 03:37 IST, after the night's purges.
-select cron.schedule('recon-settlement', '7 22 * * *', $$select public.emit_recon_settlement()$$);
+select cron.schedule(
+  'recon-settlement', '7 22 * * *',
+  $$select public.emit_recon_settlement() where public.processes_handle(array['reconciler:recon.settlement'])$$
+);

@@ -22,7 +22,16 @@ $$;
 revoke execute on function public.emit_recon_sweep() from public, anon, authenticated;
 grant execute on function public.emit_recon_sweep() to service_role;
 
-select cron.schedule('recon-sweep', '*/10 * * * *', $$select public.emit_recon_sweep()$$);
+-- The reconciler beats too (deployment-aware activation, 20261221160000_order_deadlines.sql): its jobs are queued only
+-- while one is running, so a host without it (or rolled back past it) queues nothing it would never read.
+alter table public.process_heartbeats
+  drop constraint process_heartbeats_process_check,
+  add constraint process_heartbeats_process_check check (process in ('api', 'worker', 'reconciler'));
+
+select cron.schedule(
+  'recon-sweep', '*/10 * * * *',
+  $$select public.emit_recon_sweep() where public.processes_handle(array['reconciler:recon.sweep'])$$
+);
 
 -- The settlement sweep's scan: handed-over or expired orders that never settled.
 create index orders_unsettled_idx on public.orders (updated_at)

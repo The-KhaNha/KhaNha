@@ -2240,8 +2240,8 @@ update skip locked`; sets `sla_breached_at = p_now` and emits `order.sla_breache
   `pgmq.send` the worker reads only after the delay; raises `VALIDATION_ERROR` outside 0 to 86400 seconds, and for any
   queue but `q_notifications` or any message whose `type` is not `pickup.reminder` (everything else goes through
   `emit_event`, which records the event and routes it by subscription).
-- `process_heartbeats` (RLS on, `service_role` only): one row per process, `process` (`api` or `worker`, the primary
-  key), `version`, `capabilities text[]` and `seen_at`. Written by `record_heartbeat(p_process text, p_version text,
+- `process_heartbeats` (RLS on, `service_role` only): one row per process, `process` (`api`, `worker` or `reconciler`
+  since `20261221170000_reconciliation_queue.sql`, the primary key), `version`, `capabilities text[]` and `seen_at`. Written by `record_heartbeat(p_process text, p_version text,
 p_capabilities text[]) returns void` (an upsert, `seen_at = now()`), every 30 s from each process
   (`utils/heartbeat.ts`).
 - `processes_handle(p_needs text[], p_max_age interval default '2 minutes') returns boolean` (stable): true when every
@@ -2296,7 +2296,9 @@ for: [PAYMENTS.md](PAYMENTS.md#reconciliation). All are `security definer`, `EXE
 
 - `emit_recon_sweep() returns uuid` and `emit_recon_settlement(p_now default now()) returns uuid`: emit `recon.sweep`
   and `recon.settlement` (`{ day }`: yesterday in India) as `SCHEDULER`; pg_cron jobs `recon-sweep` (`*/10 * * * *`) and
-  `recon-settlement` (`7 22 * * *` UTC, 03:37 IST).
+  `recon-settlement` (`7 22 * * *` UTC, 03:37 IST), each gated on a reconciler's heartbeat
+  (`processes_handle(array['reconciler:recon.sweep'])`, `…recon.settlement`;
+  [JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)).
 - `settle_unsettled_orders(p_now, p_after interval, p_limit, p_actor) returns integer`: `post_order_settled` for each
   `COLLECTED` or `EXPIRED` order with `settled_at` null and `updated_at` at least `p_after` before `p_now`, locked with
   `skip locked`. Returns how many it settled.
