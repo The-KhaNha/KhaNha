@@ -49,6 +49,8 @@ export interface SweepResult {
   refundsRequeued: number;
   unrefundedOrders: number;
   ordersSettled: number;
+  /** Fees of payments the nightly match found unconfirmed, posted once they were confirmed. */
+  lateFeesPosted: number;
 }
 
 const ago = (now: Date, ms: number) => new Date(now.getTime() - ms).toISOString();
@@ -209,6 +211,7 @@ export async function runSweeps(
     refundsRequeued: 0,
     unrefundedOrders: 0,
     ordersSettled: 0,
+    lateFeesPosted: 0,
   };
   await sweepPayments(now, paging, log, result);
   await sweepRefunds(now, paging, log, result);
@@ -222,6 +225,15 @@ export async function runSweeps(
     })
     .throwOnError();
   result.ordersSettled = settled;
+  // After the payments sweep, so a payment it confirmed just now has its fee posted in the same sweep.
+  const { data: lateFees } = await supabaseAdmin
+    .rpc('post_late_gateway_fees', {
+      p_gst_bps: GATEWAY_FEE_GST_BPS,
+      p_limit: SWEEP_BATCH,
+      p_actor: RECONCILER_CONTEXT.actor,
+    })
+    .throwOnError();
+  result.lateFeesPosted = lateFees;
   // A healthy database leaves every count at 0: then nothing above debug, every ten minutes.
   if (Object.values(result).some((count) => count > 0)) log.info(result, 'Reconciler healed');
   else log.debug(result, 'Reconciler found nothing to heal');

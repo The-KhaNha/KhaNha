@@ -3186,6 +3186,10 @@ export type Database = {
         };
         Returns: string;
       };
+      post_late_gateway_fees: {
+        Args: { p_actor?: Json; p_gst_bps: number; p_limit: number };
+        Returns: number;
+      };
       post_order_settled: { Args: { p_order_id: string }; Returns: boolean };
       price_order_line: {
         Args: {
