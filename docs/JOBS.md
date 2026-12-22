@@ -318,7 +318,8 @@ Code: `server/src/reconciler.ts` → `jobs/reconcile.ts`. The third process
 ([ADR-005](adr/005-modular-monolith-three-processes.md) as amended on 17 November 2026): the same image and runner as
 the worker (`jobs/process.ts`), over `q_reconciliation` only, with its own `GET /health` on `RECONCILER_HEALTH_PORT`
 (default 8002) and the same shutdown. Command `node dist/src/reconciler.js` (`pnpm run dev:reconciler`,
-`start:reconciler`). `start.sh` does not run it. It beats like the worker, and its two cron jobs queue only while it
+`start:reconciler`); the AWS host runs it as a container of its own (`infra/host/compose.prod.yml`), `start.sh` does
+not. It beats like the worker, and its two cron jobs queue only while it
 does ([Jobs that wait for their processes](#jobs-that-wait-for-their-processes)). pgmq shows a message to one reader at a time, which is the
 reconciler's lease: two reconcilers never run the same sweep together, and every heal is idempotent in SQL besides.
 What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).

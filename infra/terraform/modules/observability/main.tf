@@ -3,7 +3,7 @@
 # letters, 2 from the host's timer) and 1 dashboard. Adding an alarm or a metric starts billing past those counts.
 
 locals {
-  services = toset(["api", "web", "worker"])
+  services = toset(["api", "web", "worker", "reconciler"])
 
   # The "Process metrics" line (server/src/utils/processMetrics.ts) and the fields each metric reads.
   # server/test/logging.safe.test.ts reads these locals: renaming a field in the code without here fails it, so a
@@ -303,7 +303,7 @@ locals {
     }
     # Replace REQUEST_ID: the API's access line carries it as req.id, a job's lines as requestId.
     "one-request" = {
-      groups = ["api", "worker"]
+      groups = ["api", "worker", "reconciler"]
       query  = <<-EOT
         fields @timestamp, @log, level, msg
         | filter req.id = "REQUEST_ID" or requestId = "REQUEST_ID"
@@ -311,7 +311,7 @@ locals {
       EOT
     }
     "dead-letters" = {
-      groups = ["worker"]
+      groups = ["worker", "reconciler"]
       query  = <<-EOT
         fields @timestamp, queue, eventType, eventId, requestId, attempt, err.message
         | filter msg = "${local.dead_letter_message}"
