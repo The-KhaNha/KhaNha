@@ -16,6 +16,10 @@ const order = (status: OrderStatus): Order => ({
   estimatedReadyAt: now,
   holdExpiresAt: null,
   acceptanceDeadline: null,
+  promisedReadyAt: null,
+  slaBreachedAt: null,
+  readyAt: null,
+  pickupDeadline: null,
   statusReason: null,
   refunds: [],
   payment: null,
@@ -106,6 +110,13 @@ describe('OrderPage refresh that failed', () => {
     render(page());
     expect(screen.getByText(/reconnecting/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('says it is reconnecting on an expired one, which may still be collected late', () => {
+    state.error = { status: 503, message: 'x' };
+    state.order = order('EXPIRED');
+    render(page());
+    expect(screen.getByText(/reconnecting/)).toBeInTheDocument();
   });
 });
 

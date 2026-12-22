@@ -333,7 +333,7 @@ describe('the prep order (P7-B.8)', () => {
 
 describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/accept|reject|start|ready|cancel|collect", () => {
   // Every status, the payment states (P5) included: accept and reject (P5 PR 14) are the staff's only way out of
-  // AWAITING_ACCEPTANCE; a late collection (EXPIRED) waits for PR 18.
+  // AWAITING_ACCEPTANCE; a late collection (EXPIRED → COLLECTED) came with PR 18.
   const ALL = ORDER_STATUSES;
   const NEXT: Record<OrderStatus, OrderStatus[]> = {
     PLACED: ['PREPARING', 'CANCELLED'],
@@ -344,7 +344,7 @@ describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/accept
     PENDING_PAYMENT: [],
     AWAITING_ACCEPTANCE: ['PLACED', 'REJECTED'],
     REJECTED: [],
-    EXPIRED: [],
+    EXPIRED: ['COLLECTED'],
     ABANDONED: [],
   };
   // A repeat of a transition that already happened is 200 unchanged; only a status some move leads to has one

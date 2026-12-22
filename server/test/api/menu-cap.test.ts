@@ -15,7 +15,7 @@ const CATEGORY = 'Cap test';
 let storeId: string;
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   const { data: store } = await supabaseAdmin
     .from('stores')
     .select('id')
@@ -38,9 +38,9 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
+  // The extra items only: the last test's resetDemoData has already put the seeded menu back.
   await supabaseAdmin.from('menu_items').delete().eq('category', CATEGORY).throwOnError();
   invalidate();
-  resetDemoData();
 });
 
 describe('GET /api/stores/:ref/menu with a menu larger than the cap', () => {
@@ -146,7 +146,7 @@ describe('GET /api/stores/:ref/menu when the cap bites', () => {
 
 describe('resetDemoData (the test helper) with a menu larger than one response', () => {
   it('leaves exactly the seeded menu, however many other items the store has', async () => {
-    resetDemoData();
+    await resetDemoData();
     const { count: extra } = await supabaseAdmin
       .from('menu_items')
       .select('id', { count: 'exact', head: true })

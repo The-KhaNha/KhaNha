@@ -159,6 +159,54 @@ describe('POST /api/checkout', () => {
     expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
   });
 
+  it("a replay after the default provider was switched answers through the payment's own provider", async () => {
+    await setStock(5);
+    const body = checkoutBody();
+    const first = await checkout(customer1, body);
+    const saved = {
+      provider: env.PAYMENT_PROVIDER,
+      appId: env.CASHFREE_APP_ID,
+      secret: env.CASHFREE_SECRET_KEY,
+    };
+    env.PAYMENT_PROVIDER = 'cashfree';
+    env.CASHFREE_APP_ID = 'switched-app-id';
+    env.CASHFREE_SECRET_KEY = 'switched-secret';
+    const other = vi.spyOn(gatewayFor('cashfree'), 'createOrder');
+    try {
+      const again = await checkout(customer1, body);
+      expect(again.status).toBe(201);
+      expect(again.body.payment.session).toEqual(first.body.payment.session);
+      expect(other).not.toHaveBeenCalled();
+      expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
+    } finally {
+      env.PAYMENT_PROVIDER = saved.provider;
+      env.CASHFREE_APP_ID = saved.appId;
+      env.CASHFREE_SECRET_KEY = saved.secret;
+    }
+  });
+
+  // The payment's own provider is resolved only for a session: a replay that needs none never asks for its keys.
+  it("a replay that needs no session answers without the payment's provider, even with its keys gone", async () => {
+    await setStock(5);
+    const body = checkoutBody();
+    const first = await checkout(customer1, body);
+    const id = first.body.order.id as string;
+    localExec(`update public.payments set provider = 'cashfree' where order_id = '${id}';
+      update public.orders set hold_expires_at = now() - interval '1 minute' where id = '${id}';`);
+    const saved = { appId: env.CASHFREE_APP_ID, secret: env.CASHFREE_SECRET_KEY };
+    env.CASHFREE_APP_ID = undefined;
+    env.CASHFREE_SECRET_KEY = undefined;
+    try {
+      const again = await checkout(customer1, body);
+      // The hold ran out: CHECKOUT_EXPIRED, not a 503 for the missing Cashfree keys.
+      expect(again.status).toBe(409);
+      expect(again.body.error.code).toBe('CHECKOUT_EXPIRED');
+    } finally {
+      env.CASHFREE_APP_ID = saved.appId;
+      env.CASHFREE_SECRET_KEY = saved.secret;
+    }
+  });
+
   it.each([
     ['the café changed its policy', { policyVersion: 1 }],
     // An admin changed the Standard policy's free minutes: new terms under the same version.

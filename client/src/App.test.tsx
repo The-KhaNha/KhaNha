@@ -155,6 +155,7 @@ describe('shell by route', () => {
       user: {
         id: 'u1',
         email: 'a@example.com',
+        emailVerified: true,
         name: 'Asha',
         phone: null,
         role: 'ADMIN',
@@ -194,6 +195,7 @@ describe('shell by route', () => {
       user: {
         id: 'u1',
         email: 's@example.com',
+        emailVerified: true,
         name: 'Sam',
         phone: null,
         role: 'CUSTOMER',
@@ -226,6 +228,7 @@ describe('shell by route', () => {
       user: {
         id: 'u1',
         email: 'a@example.com',
+        emailVerified: true,
         name: 'Asha',
         phone: null,
         role: 'ADMIN',

@@ -121,9 +121,15 @@ const envSchema = z
     /** Cashfree's Payment Gateway keys (P4 step 5): its test environment's App ID and Secret Key. Secrets: never logged. */
     CASHFREE_APP_ID: z.string().min(1).optional(),
     CASHFREE_SECRET_KEY: z.string().min(1).optional(),
-    /** Which Cashfree environment the keys belong to; only `sandbox` until G1. */
+    /**
+     * Which Cashfree environment the keys belong to: only `sandbox` until G1, in every APP_ENV, so live keys on staging
+     * or a laptop cannot reach Cashfree's live API. The adapter's completion for live keys adds `production`.
+     */
     CASHFREE_ENV: z
-      .enum(['sandbox', 'production'], 'CASHFREE_ENV must be sandbox or production.')
+      .enum(
+        ['sandbox'],
+        'CASHFREE_ENV must be sandbox until the adapter is completed for live keys (G1).',
+      )
       .default('sandbox'),
     /**
      * Razorpay's API key (test mode: the key decides, one base URL) and its webhook secret, set in the dashboard beside
@@ -141,6 +147,30 @@ const envSchema = z
       .string()
       .min(16, 'FAKE_GATEWAY_SECRET must be at least 16 characters.')
       .optional(),
+    /**
+     * WhatsApp (P7-B.3a, integrations/whatsapp/, ADR-013): `meta` (Meta's Cloud API), `fake` (in memory, for local, CI
+     * and staging) or `none` (no WhatsApp: the webhook is 404 and nothing is sent). Unset: `none` in production, else
+     * `fake`. `fake` is refused in production.
+     */
+    WHATSAPP_PROVIDER: z
+      .enum(['none', 'fake', 'meta'], 'WHATSAPP_PROVIDER must be none, fake or meta.')
+      .optional(),
+    /** The system user's token for the platform's business account: sends from every café's number. A secret. */
+    WHATSAPP_ACCESS_TOKEN: z.string().min(1).optional(),
+    /** The Meta app's secret: the key of each webhook's X-Hub-Signature-256. A secret. */
+    WHATSAPP_APP_SECRET: z
+      .string()
+      .min(16, 'WHATSAPP_APP_SECRET must be at least 16 characters.')
+      .optional(),
+    /** The string typed into the app's webhook settings, which Meta echoes when it verifies the webhook. */
+    WHATSAPP_VERIFY_TOKEN: z
+      .string()
+      .min(16, 'WHATSAPP_VERIFY_TOKEN must be at least 16 characters.')
+      .optional(),
+    /** Inbound WhatsApp messages handled per sender per window (P7-B.3a); the rest are dropped. */
+    RATE_LIMIT_WHATSAPP_INBOUND_MAX: z.coerce.number().int().min(0).default(30),
+    // Per address on Meta's webhook, kept apart from RATE_LIMIT_IP_MAX: Meta delivers from a small pool of addresses.
+    RATE_LIMIT_WHATSAPP_WEBHOOK_MAX: z.coerce.number().int().min(0).default(6000),
     /**
      * The origins CORS allows, comma-separated (P8 PR 05b): production's three hosts each keep their own sign-in, so
      * each is its own origin. One URL is a list of one.
@@ -219,6 +249,16 @@ const envSchema = z
       path: ['VAPID_PUBLIC_KEY'],
     },
   )
+  .refine(
+    (env) =>
+      env.WHATSAPP_PROVIDER !== 'meta' ||
+      Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_APP_SECRET && env.WHATSAPP_VERIFY_TOKEN),
+    {
+      message:
+        'WHATSAPP_PROVIDER=meta needs WHATSAPP_ACCESS_TOKEN, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN.',
+      path: ['WHATSAPP_PROVIDER'],
+    },
+  )
   .transform((env) => ({
     ...env,
     LOG_LEVEL: env.LOG_LEVEL ?? (env.APP_ENV === 'local' ? 'debug' : 'info'),
@@ -228,6 +268,14 @@ const envSchema = z
     FAKE_GATEWAY_SECRET:
       env.FAKE_GATEWAY_SECRET ??
       (env.APP_ENV === 'local' ? 'local-fake-gateway-secret' : undefined),
+    WHATSAPP_PROVIDER: env.WHATSAPP_PROVIDER ?? (env.APP_ENV === 'production' ? 'none' : 'fake'),
+    // Published, like the fake gateway's: only a developer's machine may sign and verify with them.
+    WHATSAPP_APP_SECRET:
+      env.WHATSAPP_APP_SECRET ??
+      (env.APP_ENV === 'local' ? 'local-whatsapp-app-secret' : undefined),
+    WHATSAPP_VERIFY_TOKEN:
+      env.WHATSAPP_VERIFY_TOKEN ??
+      (env.APP_ENV === 'local' ? 'local-whatsapp-verify-token' : undefined),
     // Published, like the fake gateway's: only a developer's machine may use it.
     PICKUP_CODE_SECRET:
       env.PICKUP_CODE_SECRET ??
@@ -281,6 +329,7 @@ export function productionProblems(
     | 'MEDIA_STORAGE'
     | 'PAYMENT_PROVIDER'
     | 'ADMIN_MFA_REQUIRED'
+    | 'WHATSAPP_PROVIDER'
   >,
 ): string[] {
   if (e.APP_ENV !== 'production') return [];
@@ -312,6 +361,10 @@ export function productionProblems(
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(
       'PAYMENT_PROVIDER=fake marks orders paid with no money: production uses a real provider or none.',
+    );
+  if (e.WHATSAPP_PROVIDER === 'fake')
+    problems.push(
+      'WHATSAPP_PROVIDER=fake sends no message and lets anyone with the published secret post to the webhook: production uses meta or none.',
     );
   return problems;
 }

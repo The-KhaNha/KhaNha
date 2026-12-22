@@ -123,6 +123,7 @@ const PROFILE_COLUMN = {
   area: 'area',
   addressLine: 'address_line',
   contactPhone: 'contact_phone',
+  supportWhatsappNumber: 'support_whatsapp_number',
 } as const satisfies Record<
   Exclude<keyof UpdateStoreProfileInput, 'imageUploadId'>,
   keyof Tables<'stores'>

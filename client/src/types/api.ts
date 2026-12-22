@@ -23,6 +23,8 @@ export interface User {
   id: string;
   name: string;
   email: string;
+  /** The person proved the inbox (an emailed code, an email change, or Google): P15 part 03. */
+  emailVerified: boolean;
   phone: string | null;
   role: Role;
   createdAt: string; // ISO
@@ -37,6 +39,52 @@ export interface User {
   }[];
   /** The brands this account owns: OWNER of every store of each. */
   ownedBrands: { id: string; name: string; slug: string }[];
+  /** The phone number was shown to be this account's (a linked WhatsApp chat from it, P7-B.3a). Absent from a
+   * profile persisted in `fp_auth` before it. */
+  phoneVerified?: boolean;
+  /** A WhatsApp chat is linked, and order updates are on for it (P7-B.3a). Absent as phoneVerified is. */
+  whatsapp?: { linked: boolean; updates: boolean };
+}
+
+/** A store's WhatsApp number as an admin sets it (GET/PATCH /api/admin/stores/.../whatsapp, P7-B.3a). */
+export interface StoreWhatsApp {
+  storeId: string;
+  storeName: string;
+  brandName: string;
+  phoneNumberId: string | null;
+  number: string | null;
+  status: 'OFF' | 'PENDING' | 'LIVE';
+}
+
+/** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
+/** GET /api/stores/:storeId/chats: a chat handed to the café's staff (P7-B.3b). Never the customer's number. */
+export interface WhatsAppChat {
+  id: string;
+  /** The name WhatsApp shows for the customer; null when Meta sent none. */
+  customerName: string | null;
+  /** The order a "Report a problem" handed over with, and its pickup token. */
+  orderId: string | null;
+  orderToken: string | null;
+  mode: 'BOT' | 'STAFF';
+  lastInboundAt: string;
+  handedOverAt: string | null;
+  /** After this, WhatsApp will not deliver a reply (24 hours after the customer last wrote). */
+  windowClosesAt: string;
+}
+
+/** One message of a chat in the inbox: the customer's (IN) or the café's (OUT). */
+export interface WhatsAppChatMessage {
+  id: string;
+  direction: 'IN' | 'OUT';
+  body: string;
+  createdAt: string;
+  /** A staff reply whose send has no answer from Meta yet (running, or timed out): it may not have reached them. */
+  pending: boolean;
+}
+
+export interface WhatsAppLink {
+  url: string;
+  expiresAt: string;
 }
 
 /** What a customer sees of a store's hours. `isOpen` is true for OPEN and CLOSING_SOON. */
@@ -62,8 +110,12 @@ export interface Store {
   prepTimeMaxMinutes: number;
   /** The live wait for one typical item, queue included (P6.1); the two prep minutes above carry the same numbers. Copies cached before it were dropped by the v4 `CACHE_PREFIX`. */
   etaMinutes: { low: number; high: number };
+  /** Minutes a READY order waits at the counter before it expires and the café is paid (P5.9); copies cached before it were dropped by the v10 `CACHE_PREFIX`. */
+  pickupWindowMinutes: number;
   /** The store's cancellation policy (P5 PR 04); copies cached before it were dropped by the v3 `CACHE_PREFIX`. */
   cancellationPolicy: CancellationPolicy;
+  /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); v9 `CACHE_PREFIX`. */
+  whatsapp: { number: string } | null;
 }
 
 export type PolicyStage = 'AWAITING_ACCEPTANCE' | 'PLACED' | 'PREPARING' | 'READY';
@@ -114,6 +166,10 @@ export interface ManagedStore {
   area: string | null;
   address: string | null;
   contactPhone: string | null;
+  /** The café's own WhatsApp number, one a person answers (P7-B.3b); digits with the country code. */
+  supportWhatsappNumber: string | null;
+  /** The store's live WhatsApp number, for its wa.me link and QR code; null unless LIVE. */
+  whatsappNumber: string | null;
   tagline: string;
   description: string;
   imageUrl: string | null;
@@ -221,6 +277,56 @@ export interface MenuResponse {
   categories: MenuCategory[];
   /** Every modifier group the items offer, once. Optional: a menu persisted before the field existed. */
   modifierGroups?: Record<string, ModifierGroup>;
+  /** The store banner's slides, in display order (P7-B.4); absent while the server's `announcements` flag is off. */
+  banner?: BannerSlide[];
+}
+
+/** GET /api/stores: the active stores, and the platform's notices (absent while the flag is off). */
+export interface StoreListResponse {
+  stores: StoreSummary[];
+  banner?: BannerSlide[];
+}
+
+/** A posted slide's kind, then the automatic ones the server works out. */
+export type BannerSlideKind =
+  | 'SPECIAL'
+  | 'HOLIDAY'
+  | 'ANNOUNCEMENT'
+  | 'PROMOTION'
+  | 'CLOSING_SOON'
+  | 'OPEN_LATE'
+  | 'PREORDER'
+  | 'NEW'
+  | 'TRENDING';
+
+/** One banner slide, built by the server: the client shows it as it comes, in this order. */
+export interface BannerSlide {
+  /** A posted slide's id (what a dismissal remembers); `auto:<KIND>` or `run:<id>` for an automatic one. */
+  id: string;
+  kind: BannerSlideKind;
+  title: string;
+  body: string | null;
+  /** A posted slide's photo; null: a text slide. */
+  imageUrl: string | null;
+  /** Its action opens this item of the menu; null: none. */
+  menuItemId: string | null;
+  /** A PREORDER slide's run. */
+  orderWindowRunId: string | null;
+}
+
+/** A posted slide in its editor (GET …/announcements): the ones not yet ended. */
+export interface Announcement {
+  id: string;
+  kind: 'SPECIAL' | 'HOLIDAY' | 'ANNOUNCEMENT' | 'PROMOTION';
+  title: string;
+  body: string | null;
+  imageUrl: string | null;
+  menuItemId: string | null;
+  position: number;
+  startsAt: string;
+  /** null: until it is taken down. */
+  endsAt: string | null;
+  createdAt: string;
 }
 
 /** A choice on an item (server ModifierGroupDto): "Size" (choose 1), "Add-ons" (up to 3). */
@@ -313,8 +419,16 @@ export interface Order {
   payment: { state: PaymentState; provider: string } | null;
   /** While AWAITING_ACCEPTANCE, when the store's time to answer ends (ISO); null otherwise. */
   acceptanceDeadline: string | null;
-  /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; null for older rejections. */
-  statusReason: RejectReason | 'ACCEPTANCE_TIMEOUT' | null;
+  /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; on a CANCELLED one, `CUSTOMER_CANCELLED` or the store's `RejectReason`; null for older orders. */
+  statusReason: RejectReason | 'ACCEPTANCE_TIMEOUT' | 'CUSTOMER_CANCELLED' | null;
+  /** The time the café promised at payment (P5.9; `estimatedReadyAt` carries the same); null for older orders. */
+  promisedReadyAt: string | null;
+  /** When the café was found late (past its promise and grace): the customer may cancel for a full refund. */
+  slaBreachedAt: string | null;
+  /** When staff marked it ready; null before. */
+  readyAt: string | null;
+  /** Until when a READY order waits at the counter; then it expires and the café is paid. Null before READY. */
+  pickupDeadline: string | null;
   /** The order's refunds, oldest first (P5.7); empty for an order never refunded. */
   refunds: Refund[];
   /**
@@ -347,6 +461,9 @@ export interface OrderTimelineEntry {
 /** The owner may cancel now: until `until`, or, when it is null, for as long as the order is in this status. */
 export interface OrderCancel {
   until: string | null;
+  /** What comes back if they cancel now, in paise, and its share of the total (0–100); both from the order's policy snapshot. */
+  refundPaise: number;
+  refundPercent: number;
 }
 
 /** One order with its timeline (GET /api/orders/:id, GET /api/stores/:storeId/orders/:orderId). */
@@ -413,6 +530,7 @@ export interface ApiErrorDetails {
     | 'storeNotReady'
     | 'uploadInvalid'
     | 'menuFull'
+    | 'verification'
     | 'policyChanged';
   /** POLICY_CHANGED: the store's policy now, which the next Pay agrees to. */
   version?: number;
@@ -429,6 +547,9 @@ export interface ApiErrorDetails {
   missing?: string[];
   /** RATE_LIMITED: seconds until the window resets, the same number as the Retry-After header. */
   retryAfterSeconds?: number;
+  /** VERIFICATION_REQUIRED: what the account must still prove before it may order (P15 parts 06 and 08). */
+  email?: boolean;
+  phone?: boolean;
 }
 
 export interface ApiErrorEnvelope {
@@ -507,12 +628,18 @@ export interface StoreSettings {
   prepGroupMinutes: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
+  /** "Message the café" on WhatsApp may hand a chat to the staff inbox (P7-B.3b). */
+  whatsappInboxEnabled: boolean;
+  /** The banner's automatic slides this café switched off (P7-B.4). */
+  bannerAutoOff: ('CLOSING_SOON' | 'OPEN_LATE' | 'PREORDER' | 'NEW' | 'TRENDING')[];
   /** When the store is asked to accept a paid order (P5.5; flag `acceptance_flow`): never, only with a stock-tracked item, or always. */
   acceptanceMode: AcceptanceMode;
   /** Seconds the store has to answer before the order is rejected and refunded: 60 to 900. */
   acceptanceTimeoutSeconds: number;
   /** Minutes past its promise at which an order counts as late: 0 to 60. */
   slaBufferMinutes: number;
+  /** Minutes a READY order waits at the counter before it expires and the café is paid: 10 to 240. */
+  pickupWindowMinutes: number;
 }
 
 export type AcceptanceMode = 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
@@ -565,6 +692,15 @@ export interface SiteSettings {
   complaintReviewLimit: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
+  whatsappMonthlyTemplateCap: number;
+  /** The banner (P7-B.4): posted slides per store (1–10), slides on one banner (1–8), "new" for this many days (1–30), and
+   * trending over this many minutes (30–720) from this many orders (2–100). */
+  maxActiveAnnouncements: number;
+  maxBannerSlides: number;
+  newItemDays: number;
+  trendingWindowMinutes: number;
+  trendingMinOrders: number;
   /** The oldest client version the API serves; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
@@ -614,7 +750,11 @@ export interface Config {
   minClientVersion: string;
   features: Record<string, boolean>;
   payment: { provider: string; publicKey: string | null } | null;
-  limits: { maxLinesPerOrder: number };
+  limits: {
+    maxLinesPerOrder: number;
+    /** The highest fee (0–100%) a store's cancellation policy may keep (P5.8); the policy editor hides it at 0. */
+    maxCancellationFeePercent: number;
+  };
   /** Poll intervals in ms: one order's page, the customer's order list, the staff board. */
   polling: { orderMs: number; ordersMs: number; staffBoardMs: number };
   session: { idleDays: number };

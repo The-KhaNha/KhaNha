@@ -128,4 +128,42 @@ describe('openPaymentSession', () => {
     );
     await expect(failed).rejects.toMatchObject({ code: 'PAYMENT_SDK_UNAVAILABLE' });
   });
+
+  it('opens no Razorpay popup when the page that asked was left while its script loaded', async () => {
+    const controller = new AbortController();
+    const open = vi.fn();
+    const pending = openPaymentSession(
+      { mode: 'sdk', provider: 'razorpay', keyId: 'k', orderId: 'o', returnUrl: '/orders/o' },
+      controller.signal,
+    );
+    controller.abort();
+    window.Razorpay = class {
+      open = open;
+    };
+    (document.head.querySelector('script[src*="razorpay"]') as HTMLScriptElement).onload?.(
+      new Event('load'),
+    );
+    await expect(pending).resolves.toBeUndefined();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the SDK answers the checkout with an error', async () => {
+    const pending = openPaymentSession(SDK);
+    window.Cashfree = () => ({
+      checkout: vi.fn().mockResolvedValue({ error: { message: 'session expired' } }),
+    });
+    lastScript().onload?.(new Event('load'));
+    await expect(pending).rejects.toMatchObject({ code: 'PAYMENT_SDK_UNAVAILABLE' });
+  });
+
+  it('opens nothing when the page that asked was left while the SDK loaded', async () => {
+    const controller = new AbortController();
+    const checkout = vi.fn().mockResolvedValue(undefined);
+    const pending = openPaymentSession(SDK, controller.signal);
+    controller.abort();
+    window.Cashfree = () => ({ checkout });
+    lastScript().onload?.(new Event('load'));
+    await expect(pending).resolves.toBeUndefined();
+    expect(checkout).not.toHaveBeenCalled();
+  });
 });

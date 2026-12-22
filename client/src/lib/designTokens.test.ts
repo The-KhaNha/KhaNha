@@ -135,6 +135,8 @@ const RECIPES: { name: string; re: RegExp; allowed: Record<string, string> }[] =
 const SIDEWAYS_WITHOUT_FADE_ALLOWED: Record<string, string> = {
   '/src/components/PopularRail.tsx':
     'the next card peeks in at the edge, which says "more" by itself',
+  '/src/components/StoreBanner.tsx':
+    'full-width slides with dots under them, which say "more"; a fade would cover the slide text',
 };
 
 describe('sideways-scrolling rows', () => {

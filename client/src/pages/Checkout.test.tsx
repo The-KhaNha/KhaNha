@@ -4,8 +4,18 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutQuote, CheckoutInput, MenuItem, MenuResponse, User } from '../types/api';
 
+// The session's user, read before a verification retry places the order (null = no session).
+const sessionUserId = vi.hoisted(() => ({ current: null as string | null }));
 vi.mock('../lib/supabase', () => ({
-  getSupabase: () => Promise.reject(new Error('not in this test')),
+  getSupabase: () =>
+    Promise.resolve({
+      auth: {
+        getSession: () =>
+          Promise.resolve({
+            data: { session: sessionUserId.current && { user: { id: sessionUserId.current } } },
+          }),
+      },
+    }),
   mayHaveSession: () => false,
 }));
 // The real useMenu/useResource run; only the request is faked (pending unless a test answers it).
@@ -20,9 +30,16 @@ const leavePage = vi.hoisted(() => vi.fn<(url: string) => void>());
 vi.mock('../lib/leavePage', () => ({ leavePage }));
 // The profile read after a checkout that may have saved a first phone number.
 const fetchMe = vi.hoisted(() => vi.fn<() => Promise<{ user: User }>>());
+// The email proof the VERIFICATION_REQUIRED sheet runs (P15 part 06).
+const sendEmailCode = vi.hoisted(() => vi.fn<(email: string) => Promise<void>>());
+const verifyEmailCode = vi.hoisted(() =>
+  vi.fn<(email: string, code: string) => Promise<{ user: User }>>(),
+);
 vi.mock('../services/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/auth')>()),
   fetchMe,
+  sendEmailCode,
+  verifyEmailCode,
 }));
 const QUOTE: CheckoutQuote = {
   total: 180,
@@ -217,7 +234,9 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         prepTimeMinMinutes: 5,
         prepTimeMaxMinutes: 10,
         etaMinutes: { low: 5, high: 10 },
+        pickupWindowMinutes: 30,
         cancellationPolicy: STANDARD_POLICY,
+        whatsapp: null,
       },
       popular: [],
       categories: [{ name: 'Coffee', items: [espresso] }],
@@ -254,6 +273,24 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         },
       ],
     });
+  });
+
+  it("tells the customer how long a ready order waits, from the store's pickup window (P5.9)", async () => {
+    const menu = menuAt(90);
+    fetchMenu.mockResolvedValue({ ...menu, store: { ...menu.store, pickupWindowMinutes: 45 } });
+    await renderReady();
+    expect(
+      await screen.findByText('Collect within 45 minutes of it being ready'),
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing of a window when an older API sends none, and still shows the wait', async () => {
+    const menu = menuAt(90);
+    const { pickupWindowMinutes: _dropped, ...older } = menu.store;
+    fetchMenu.mockResolvedValue({ ...menu, store: older as typeof menu.store });
+    await renderReady();
+    expect(await screen.findByText(/^Ready in /)).toBeInTheDocument();
+    expect(screen.queryByText(/Collect within/)).not.toBeInTheDocument();
   });
 
   it('shows the server message, reloads the menu and shows the new price before the next Pay', async () => {
@@ -776,6 +813,7 @@ describe('CheckoutPage and the phone number', () => {
     id: 'u1',
     name: 'Ravi',
     email: 'ravi@example.com',
+    emailVerified: true,
     phone,
     role: 'CUSTOMER',
     createdAt: '2026-11-01T00:00:00Z',
@@ -1028,5 +1066,120 @@ describe('CheckoutPage with a Pay whose answer never came', () => {
     expect(screen.getByText(/Espresso/)).toBeInTheDocument();
     expect(screen.queryByText('Sold out')).not.toBeInTheDocument();
     expect(document.querySelector('[data-flagged]')).toBeNull();
+  });
+});
+
+describe('CheckoutPage when ordering needs a verified email', () => {
+  const account = (emailVerified: boolean): User => ({
+    id: 'u1',
+    name: 'Ravi',
+    email: 'ravi@example.com',
+    emailVerified,
+    phone: '9876543210',
+    role: 'CUSTOMER',
+    createdAt: '2026-11-01T00:00:00Z',
+    memberships: [],
+    ownedBrands: [],
+  });
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    createCheckout.mockReset();
+    sessionUserId.current = 'u1';
+    sendEmailCode.mockReset();
+    sendEmailCode.mockResolvedValue(undefined);
+    verifyEmailCode.mockReset();
+    useCheckoutDraftStore.getState().reset();
+    useCheckoutKeyStore.getState().reset();
+    useCheckoutDraftStore.getState().setField('name', 'Ravi');
+    useCheckoutDraftStore.getState().setField('phone', '9876543210');
+    useAuthStore.setState({ user: account(false), token: 't' });
+    useCartStore.setState({
+      lines: [
+        {
+          lineKey: 'i1',
+          menuItemId: 'i1',
+          options: [],
+          name: 'Espresso',
+          unitPrice: 90,
+          imageUrl: null,
+          quantity: 1,
+          maxQuantity: null,
+        },
+      ],
+    });
+  });
+
+  it('opens the verify sheet, then places the same order again under the same key', async () => {
+    createCheckout.mockRejectedValueOnce(
+      new ApiError(403, 'VERIFICATION_REQUIRED', 'Please verify your email before ordering.', {
+        kind: 'verification',
+        email: true,
+        phone: false,
+      }),
+    );
+    createCheckout.mockReturnValueOnce(new Promise(() => {}));
+    verifyEmailCode.mockResolvedValue({ user: account(true) });
+    // The sheet reads the profile again after the proof; that read is what the store keeps.
+    fetchMe.mockResolvedValue({ user: account(true) });
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Verify your email to order' });
+    expect(sendEmailCode).toHaveBeenCalledWith('ravi@example.com');
+    // The refusal is the sheet, not an error card; the cart is kept.
+    expect(screen.queryByText("Your order didn't go through.")).not.toBeInTheDocument();
+    expect(useCartStore.getState().lines).toHaveLength(1);
+
+    fireEvent.change(within(sheet).getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Verify' }));
+
+    await waitFor(() => expect(createCheckout).toHaveBeenCalledTimes(2));
+    const [first, second] = createCheckout.mock.calls.map(([input]) => input.idempotencyKey);
+    expect(second).toBe(first);
+    expect(useAuthStore.getState().user?.emailVerified).toBe(true);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not place the order when another tab signed in a different account', async () => {
+    createCheckout.mockRejectedValueOnce(
+      new ApiError(403, 'VERIFICATION_REQUIRED', 'Please verify your email before ordering.', {
+        kind: 'verification',
+        email: true,
+        phone: false,
+      }),
+    );
+    verifyEmailCode.mockResolvedValue({ user: account(true) });
+    fetchMe.mockResolvedValue({ user: account(true) });
+    sessionUserId.current = 'someone-else';
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Verify your email to order' });
+    fireEvent.change(within(sheet).getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Verify' }));
+
+    expect(await screen.findByText(/signed in as someone else/)).toBeInTheDocument();
+    expect(createCheckout).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a phone-only refusal as a plain error (its sheet is a later part)', async () => {
+    createCheckout.mockRejectedValueOnce(
+      new ApiError(
+        403,
+        'VERIFICATION_REQUIRED',
+        'Please verify your phone number before ordering.',
+        {
+          kind: 'verification',
+          email: false,
+          phone: true,
+        },
+      ),
+    );
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    expect(
+      await screen.findByText('Please verify your phone number before ordering.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

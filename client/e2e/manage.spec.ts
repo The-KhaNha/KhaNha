@@ -472,3 +472,109 @@ test('a manager sets up a weekly pre-order at 360px without typing a time', asyn
     pickupUntil: '20:30',
   });
 });
+
+test('a manager picks a cancellation policy at 360px, and the saved one is what customers read', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', {
+    memberships: [
+      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
+    ],
+  });
+  const put: unknown[] = [];
+  await page.route('**/api/stores/s1/cancellation-policy', (route) => {
+    const body = route.request().postDataJSON() as { rules: unknown[] };
+    put.push(body);
+    // As the API answers: the policy it saved, with the rules it was sent (an empty list is no policy the editor shows).
+    return route.fulfill({
+      json: {
+        cancellationPolicy: {
+          version: 2,
+          template: 'CUSTOM',
+          summary: 'Before preparing starts: a full refund. No cancellation once preparing starts.',
+          rules: body.rules,
+        },
+      },
+    });
+  });
+
+  await page.goto('/staff/cafe/manage/policy');
+  await expect(page.getByText('No cancellation once your order is placed.')).toBeVisible();
+  await page.getByLabel('Custom').check();
+  // The site allows no fee here, so there is no percentage to type.
+  await expect(page.getByLabel(/Refund \(%\)/)).toHaveCount(0);
+  await page.getByLabel('Free window (minutes after paying)').first().fill('');
+  await expect(page.getByRole('status').filter({ hasText: 'Customers will read' })).toContainText(
+    'Before preparing starts: a full refund',
+  );
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved')).toBeVisible();
+  expect(put[0]).toMatchObject({
+    template: 'CUSTOM',
+    rules: [
+      { stage: 'PLACED', customerMayCancel: true, refundPercent: 100 },
+      { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+    ],
+  });
+});
+
+test("a manager posts today's special at 360px and a customer sees it on the banner", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', {
+    memberships: [
+      { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
+    ],
+  });
+  const posted: Record<string, unknown>[] = [];
+  const saved: Record<string, unknown>[] = [];
+  await page.route('**/api/stores/s1/announcements', (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      posted.push(body);
+      saved.push({ id: 'a1', imageUrl: null, position: 0, createdAt: body.startsAt, ...body });
+      return route.fulfill({ status: 201, json: { announcement: saved[0] } });
+    }
+    return route.fulfill({ json: { announcements: saved } });
+  });
+  await page.route('**/api/stores/cafe/menu', (route) =>
+    route.fulfill({
+      json: {
+        ...menu,
+        banner: saved.map((s) => ({
+          id: s.id,
+          kind: s.kind,
+          title: s.title,
+          body: s.body,
+          imageUrl: null,
+          menuItemId: null,
+          orderWindowRunId: null,
+        })),
+      },
+    }),
+  );
+
+  await page.goto('/staff/cafe/manage/banner');
+  await expect(page.getByText('No posted slides')).toBeVisible();
+  await page.getByRole('button', { name: 'New slide' }).click();
+  await page.getByLabel('Title').fill('Paneer roll, today only');
+  await page.getByLabel('Text').fill('Fresh at noon');
+  await noHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Post' }).click();
+  await expect(page.getByRole('button', { name: 'Open Paneer roll, today only' })).toBeVisible();
+  await expect(page.getByRole('region', { name: "What's on" })).toBeVisible();
+  await noHorizontalOverflow(page);
+  expect(posted[0]).toMatchObject({ kind: 'SPECIAL', title: 'Paneer roll, today only' });
+
+  await page.goto('/s/cafe/menu');
+  const banner = page.getByRole('region', { name: "What's on" });
+  await expect(banner.getByText('Paneer roll, today only')).toBeVisible();
+  await banner.getByRole('button', { name: 'Hide this' }).click();
+  await expect(banner).toHaveCount(0);
+  await noHorizontalOverflow(page);
+});

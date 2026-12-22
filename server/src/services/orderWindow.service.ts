@@ -8,6 +8,7 @@ import type { OrderWindowDto } from '../types/api';
 import { modifierChoiceRequired, notFound, pickupOver, validationError } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { toOrderWindowDto } from '../utils/serializers';
+import { invalidateMenus } from './menu.service';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 
 /** A pre-order as SELECT reads it; times are Postgres's (HH:MM:SS), instants ISO. */
@@ -136,6 +137,8 @@ export async function saveOrderWindow(
   } catch (err) {
     throw mapped(err);
   }
+  // The menu's banner shows open runs (P7-B.4).
+  invalidateMenus(storeId);
   return getOrderWindow(storeId, id);
 }
 
@@ -158,6 +161,8 @@ export async function deleteOrderWindow(
   } catch (err) {
     throw mapped(err);
   }
+  // The menu's banner shows open runs (P7-B.4).
+  invalidateMenus(storeId);
 }
 
 /** "Change this one" or "Skip" on one run; answers with its pre-order. A repeat changes nothing. */
@@ -183,5 +188,7 @@ export async function changeOrderWindowRun(
   } catch (err) {
     throw mapped(err);
   }
+  // The menu's banner shows open runs (P7-B.4).
+  invalidateMenus(storeId);
   return getOrderWindow(storeId, windowId);
 }

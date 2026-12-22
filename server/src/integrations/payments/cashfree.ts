@@ -45,6 +45,14 @@ const integration = (operation: string, retryable: boolean, reason: string, caus
   new IntegrationError('cashfree', operation, retryable, {
     cause: cause ?? new Error(reason),
   });
+/** An amount Cashfree sent that is not whole paise is the provider's fault, never a 500 of ours. */
+const toPaise = (operation: string, rupees: number) => {
+  try {
+    return decimalRupeesToPaise(rupees);
+  } catch (err) {
+    throw integration(operation, false, 'amount is not a whole number of paise', err);
+  }
+};
 /** The provider refused or does not know the id: a retry would get the same answer. */
 const refused = (operation: string, reason: string) => integration(operation, false, reason);
 
@@ -163,7 +171,14 @@ export function cashfreeGateway(config: CashfreeConfig): PaymentGateway {
           ...(body !== undefined && { body: JSON.stringify(body) }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
-        const json: unknown = await res.json().catch(() => null);
+        // Read inside the try: a body that breaks off mid-stream is a transport failure (retryable), not a bad shape.
+        const text = await res.text();
+        let json: unknown = null;
+        try {
+          json = text ? JSON.parse(text) : null;
+        } catch {
+          json = null;
+        }
         logger.debug(
           { provider: 'cashfree', operation, status: res.status, ms: Date.now() - started },
           'Payment provider call',
@@ -197,11 +212,15 @@ export function cashfreeGateway(config: CashfreeConfig): PaymentGateway {
     return expectOk(operation, res, orderSchema);
   }
 
-  const toRefund = (refundId: string, r: z.infer<typeof refundSchema>): GatewayRefund => ({
+  const toRefund = (
+    operation: string,
+    refundId: string,
+    r: z.infer<typeof refundSchema>,
+  ): GatewayRefund => ({
     refundId,
     gatewayRefundId: String(r.cf_refund_id),
     status: REFUND_STATUS[r.refund_status] ?? 'PENDING',
-    amountPaise: decimalRupeesToPaise(r.refund_amount),
+    amountPaise: toPaise(operation, r.refund_amount),
   });
 
   async function getRefund(gatewayOrderId: string, refundId: string) {
@@ -211,7 +230,7 @@ export function cashfreeGateway(config: CashfreeConfig): PaymentGateway {
       `/orders/${encodeURIComponent(gatewayOrderId)}/refunds/${cfRefundId(refundId)}`,
     );
     if (res.status === 404) return null;
-    return toRefund(refundId, expectOk('getRefund', res, refundSchema));
+    return toRefund('getRefund', refundId, expectOk('getRefund', res, refundSchema));
   }
 
   return {
@@ -237,7 +256,7 @@ export function cashfreeGateway(config: CashfreeConfig): PaymentGateway {
           ? await readOrder(orderId, 'createOrder')
           : expectOk('createOrder', res, orderSchema);
       // A provider never charges a retry a different amount: an amount that moved is a bug on our side, loudly.
-      if (decimalRupeesToPaise(order.order_amount) !== amountPaise)
+      if (toPaise('createOrder', order.order_amount) !== amountPaise)
         throw refused('createOrder', 'amount differs from the first create');
       if (!order.payment_session_id) throw refused('createOrder', 'no payment session');
       return {
@@ -269,7 +288,7 @@ export function cashfreeGateway(config: CashfreeConfig): PaymentGateway {
       return {
         gatewayOrderId,
         status,
-        amountPaise: decimalRupeesToPaise(order.order_amount),
+        amountPaise: toPaise('getOrderStatus', order.order_amount),
         method,
       };
     },
@@ -327,7 +346,7 @@ export function cashfreeGateway(config: CashfreeConfig): PaymentGateway {
           throw refused('refund', 'refund id reused for a different refund');
         return first;
       }
-      return toRefund(refundId, expectOk('refund', res, refundSchema));
+      return toRefund('refund', refundId, expectOk('refund', res, refundSchema));
     },
 
     getRefund,

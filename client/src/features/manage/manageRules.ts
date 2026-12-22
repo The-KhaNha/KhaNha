@@ -28,9 +28,11 @@ export const MANAGE_TABS = [
   { path: 'profile', label: tr('Profile') },
   { path: 'hours', label: tr('Hours') },
   { path: 'settings', label: tr('Settings') },
+  { path: 'policy', label: tr('Cancellation') },
   { path: 'team', label: tr('Team') },
   { path: 'complaints', label: tr('Complaints') },
   { path: 'pre-orders', label: tr('Pre-orders') },
+  { path: 'banner', label: tr('Banner') },
 ] as const;
 
 /**
@@ -43,6 +45,9 @@ export function canEditSettings(user: User, store: Pick<StoreSummary, 'id' | 'br
     user.memberships.some((m) => m.storeId === store.id && m.role === 'MANAGER')
   );
 }
+
+/** `policy.edit`: MANAGER and OWNER, like `settings.edit`. */
+export const canEditPolicy = canEditSettings;
 
 /** `team.manageManagers`: the brand's OWNER. Everyone else on the team page deals with STAFF only. */
 export function canManageManagers(user: User, store: Pick<StoreSummary, 'brand'>): boolean {

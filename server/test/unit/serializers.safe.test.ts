@@ -22,9 +22,13 @@ function profile(overrides: Partial<ProfileWithStanding> = {}): ProfileWithStand
     id: 'user-1',
     name: 'Ann',
     email: 'ann@example.test',
+    email_verified_at: null,
     phone: '9876543210',
     role: 'CUSTOMER',
     created_at: '2026-09-25 10:00:00.123+00',
+    phone_verified_at: null,
+    whatsapp_id: null,
+    whatsapp_opt_in_at: null,
     deleted_at: null,
     ...overrides,
   };
@@ -57,12 +61,18 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     staff_order_list_limit: 100,
     last_order_minutes_before_close: 0,
     staff_can_edit_stock: true,
+    whatsapp_phone_number_id: null,
+    whatsapp_number: null,
+    whatsapp_status: 'OFF',
+    support_whatsapp_number: null,
+    whatsapp_inbox_enabled: true,
     accepting_orders: true,
     paused_until: null,
     commission_bps: null,
     acceptance_mode: 'LIMITED_ITEMS',
     acceptance_timeout_seconds: 300,
     sla_buffer_minutes: 10,
+    pickup_window_minutes: 30,
     pause_reason: null,
     paused_by: null,
     is_template: false,
@@ -73,6 +83,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     eta_buffer_minutes: 3,
     eta_max_minutes: 90,
     prep_group_minutes: 5,
+    banner_auto_off: [],
     ...overrides,
   };
 }
@@ -81,6 +92,7 @@ function menuItem(overrides: Partial<Tables<'menu_items'>> = {}): Tables<'menu_i
   return {
     id: 'item-1',
     store_id: 'store-1',
+    created_at: null,
     category: 'Coffee',
     name: 'Cold Coffee',
     description: 'Creamy chilled coffee',
@@ -118,6 +130,10 @@ function orderWithDetails(overrides: Partial<OrderWithDetails> = {}): OrderWithD
     hold_expires_at: null,
     acceptance_deadline: null,
     status_reason: null,
+    promised_ready_at: null,
+    sla_breached_at: null,
+    ready_at: null,
+    pickup_deadline: null,
     pickup_token: null,
     store: { slug: 'campus-cafe', brand_id: 'brand-1' },
     payment: null,
@@ -147,11 +163,27 @@ describe('toUserDto', () => {
       id: 'user-1',
       name: 'Ann',
       email: 'ann@example.test',
+      emailVerified: false,
       phone: '9876543210',
       role: 'CUSTOMER',
       createdAt: new Date('2026-09-25 10:00:00.123+00').toISOString(),
       memberships: [],
       ownedBrands: [],
+      phoneVerified: false,
+      whatsapp: { linked: false, updates: false },
+    });
+  });
+
+  it('says whether a WhatsApp chat is linked and its updates are on, never the chat itself (P7-B.3a)', () => {
+    const at = '2026-12-19T10:00:00Z';
+    const dto = toUserDto(
+      profile({ whatsapp_id: 'IN.1', whatsapp_opt_in_at: at, phone_verified_at: at }),
+    );
+    expect(dto).toMatchObject({ phoneVerified: true, whatsapp: { linked: true, updates: true } });
+    expect(JSON.stringify(dto)).not.toContain('IN.1');
+    expect(toUserDto(profile({ whatsapp_id: 'IN.1' })).whatsapp).toEqual({
+      linked: true,
+      updates: false,
     });
   });
 
@@ -181,6 +213,9 @@ describe('toUserDto', () => {
 
   it('passes through a null phone', () => {
     expect(toUserDto(profile({ phone: null })).phone).toBeNull();
+    expect(toUserDto(profile({ email_verified_at: '2026-12-19 10:00:00+00' })).emailVerified).toBe(
+      true,
+    );
   });
 });
 
@@ -210,8 +245,23 @@ describe('toStoreDto', () => {
       prepTimeMinMinutes: 12,
       prepTimeMaxMinutes: 15,
       etaMinutes: { low: 12, high: 15 },
+      pickupWindowMinutes: 30,
       cancellationPolicy: policy,
+      whatsapp: null,
     });
+  });
+
+  it("shows the café's WhatsApp number only while it is LIVE (P7-B.3a)", () => {
+    const eta = { low: 12, high: 15 };
+    const numbered = { whatsapp_phone_number_id: '1065', whatsapp_number: '919876543210' };
+    expect(
+      toStoreDto(store({ ...numbered, whatsapp_status: 'LIVE' }), open, policy, eta).whatsapp,
+    ).toEqual({
+      number: '919876543210',
+    });
+    expect(
+      toStoreDto(store({ ...numbered, whatsapp_status: 'PENDING' }), open, policy, eta).whatsapp,
+    ).toBeNull();
   });
 
   it('passes through a null image', () => {
@@ -394,6 +444,10 @@ describe('toOrderDto', () => {
       holdExpiresAt: null,
       acceptanceDeadline: null,
       statusReason: null,
+      promisedReadyAt: null,
+      slaBreachedAt: null,
+      readyAt: null,
+      pickupDeadline: null,
       payment: null,
       refunds: [],
       pickup: null,

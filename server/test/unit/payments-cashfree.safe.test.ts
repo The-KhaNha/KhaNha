@@ -199,6 +199,23 @@ describe('the Cashfree adapter', () => {
     expect(cf.requests).toEqual([]);
   });
 
+  // decimalRupeesToPaise throws a RangeError, which the error handler would answer as a 500 of ours.
+  it('takes an amount that is not whole paise for a provider failure, not a crash of ours', async () => {
+    const cf = emulator();
+    const { gatewayOrderId } = await cashfreeGateway(config(cf.fetch)).createOrder(newOrder());
+    const odd = (async (input: string | URL | Request, init?: RequestInit) => {
+      const res = await cf.fetch(input, init);
+      const body = (await res.json()) as Record<string, unknown>;
+      return Response.json({ ...body, order_amount: 1.234 }, { status: res.status });
+    }) as typeof fetch;
+    await expect(cashfreeGateway(config(odd)).getOrderStatus(gatewayOrderId)).rejects.toMatchObject(
+      {
+        provider: 'cashfree',
+        retryable: false,
+      },
+    );
+  });
+
   it('retries a read on a 5xx and succeeds; never repeats a write', async () => {
     const cf = emulator();
     const gateway = cashfreeGateway(config(cf.fetch));
@@ -223,6 +240,24 @@ describe('the Cashfree adapter', () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(IntegrationError);
     expect(err).toMatchObject({ retryable: true });
+    expect(calls).toBe(1);
+  });
+
+  it('reports a body that breaks off after the headers as retryable, not as a bad shape', async () => {
+    let calls = 0;
+    const broken = (async () => {
+      calls += 1;
+      const body = new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError('terminated'));
+        },
+      });
+      return new Response(body, { status: 200 });
+    }) as typeof fetch;
+    await expect(cashfreeGateway(config(broken)).createOrder(newOrder())).rejects.toMatchObject({
+      provider: 'cashfree',
+      retryable: true,
+    });
     expect(calls).toBe(1);
   });
 
@@ -318,6 +353,20 @@ describe('Cashfree in the environment', () => {
     ).toBe(true);
   });
 
+  it("refuses Cashfree's live environment in every APP_ENV until G1", () => {
+    for (const APP_ENV of ['local', 'staging'])
+      expect(
+        parseEnv({
+          ...base,
+          APP_ENV,
+          PAYMENT_PROVIDER: 'cashfree',
+          CASHFREE_APP_ID: 'a',
+          CASHFREE_SECRET_KEY: 'b',
+          CASHFREE_ENV: 'production',
+        }).ok,
+      ).toBe(false);
+  });
+
   it('is refused in production: the spike runs on staging and nowhere money is real', () => {
     expect(
       productionProblems({
@@ -327,6 +376,7 @@ describe('Cashfree in the environment', () => {
         TRUST_PROXY_HOPS: 1,
         MEDIA_STORAGE: 's3',
         PAYMENT_PROVIDER: 'cashfree',
+        WHATSAPP_PROVIDER: 'none',
         ADMIN_MFA_REQUIRED: true,
       }),
     ).toEqual([expect.stringContaining('PAYMENT_PROVIDER=cashfree')]);

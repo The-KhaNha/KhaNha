@@ -22,11 +22,28 @@ const key: string = publishableKey;
  * before it expires (by the device's clock: deviceClockFetch). All data comes from the API; the publishable key cannot
  * read or write any table (RLS).
  */
-export const supabase = createClient(projectUrl, key, { global: { fetch: deviceClockFetch } });
+export const supabase = createClient(projectUrl, key, {
+  global: { fetch: deviceClockFetch },
+  // Nothing signs in through a link any more (codes for resets and email changes; Google finishes on /auth/callback
+  // with oauthClient), so a ?code= in the URL is never this client's to spend.
+  auth: { detectSessionInUrl: false },
+});
 
 /**
- * A client whose session lives in memory only, for one password reset: the code's session never replaces the one this
- * browser stores, and a session another tab stores meanwhile is never the one whose password is set.
+ * Google sign-in (P15 part 05) with PKCE: the verifier and then the session go to the same storage key as `supabase`,
+ * so the session it makes is the browser's session. pages/AuthCallback.tsx spends the code once; nothing else does.
+ */
+export function oauthClient() {
+  return createClient(projectUrl, key, {
+    global: { fetch: deviceClockFetch },
+    auth: { flowType: 'pkce', detectSessionInUrl: false, autoRefreshToken: false },
+  });
+}
+
+/**
+ * A client whose session lives in memory only, for one emailed code (a password reset, an email proof): the code's
+ * session never replaces the one this browser stores, and a session another tab stores meanwhile is never the one the
+ * code acts on.
  */
 export function isolatedClient() {
   return createClient(projectUrl, key, {

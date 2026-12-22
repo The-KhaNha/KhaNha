@@ -7,7 +7,7 @@ import { ApiError } from '../../services/api';
 import { abandonCheckout, confirmPayment, newPaymentSession } from '../../services/checkout';
 import type { Order } from '../../types/api';
 import { useCheckoutKeyStore } from './checkoutKeyStore';
-import { openPaymentSession } from './paymentSession';
+import { usePaymentLauncher } from './paymentSession';
 
 type Step = 'confirming' | 'notCompleted' | 'expired' | ApiError;
 
@@ -34,6 +34,7 @@ export function PaymentStep({ order, onOrder }: PaymentStepProps) {
   const dropOwnKey = useCallback(() => {
     if (useCheckoutKeyStore.getState().orderId === order.id) dropKey();
   }, [order.id, dropKey]);
+  const openPaymentSession = usePaymentLauncher();
   const [step, setStep] = useState<Step>('confirming');
   const [busy, setBusy] = useState<'retry' | 'cancel' | null>(null);
   // Back from the payment page Try again opened can restore this page from the back/forward cache as it was left,

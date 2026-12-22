@@ -6,6 +6,7 @@ import {
   laneOrders,
   matchesSearch,
   REJECT_NOTE_MAX,
+  hasRefundablePayment,
   rejectBody,
   newPlacedOrders,
   queueOrder,
@@ -184,5 +185,22 @@ describe('rejectBody', () => {
     expect(rejectBody('OTHER', '  sorry ')).toEqual({ reason: 'OTHER', note: 'sorry' });
     expect(rejectBody('OTHER', 'a'.repeat(REJECT_NOTE_MAX))).not.toBeNull();
     expect(rejectBody('OTHER', 'a'.repeat(REJECT_NOTE_MAX + 1))).toBeNull();
+  });
+});
+
+describe('hasRefundablePayment', () => {
+  it('is true for a paid online payment, partly refunded or not', () => {
+    expect(hasRefundablePayment({ payment: null })).toBe(false);
+    expect(hasRefundablePayment({ payment: { state: 'PENDING', provider: 'cashfree' } })).toBe(
+      false,
+    );
+    expect(hasRefundablePayment({ payment: { state: 'PAID', provider: 'cashfree' } })).toBe(true);
+    // cancel_order refunds what is left of a partly refunded payment too.
+    expect(
+      hasRefundablePayment({ payment: { state: 'PARTIALLY_REFUNDED', provider: 'cashfree' } }),
+    ).toBe(true);
+    expect(hasRefundablePayment({ payment: { state: 'REFUNDED', provider: 'cashfree' } })).toBe(
+      false,
+    );
   });
 });

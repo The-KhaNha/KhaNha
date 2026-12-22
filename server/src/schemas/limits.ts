@@ -46,6 +46,8 @@ export const LIMITS = {
   legal: { nameMax: 80, emailMax: 254, phoneMax: 30, sellerNameMax: 120, addressMax: 300 },
   // A complaint's text and the answer to it (P7-B.7), as the CHECK constraints on public.complaints.
   complaint: { bodyMax: 1000, noteMax: 500 },
+  // A banner's posted slide (P7-B.4), as the CHECK constraints on public.announcements.
+  announcement: { titleMax: 60, bodyMax: 200 },
 } as const;
 
 /** Most unanswered complaints one customer may have with the grievance officer (docs/CONFIGURATION.md, platform constant). */

@@ -20,7 +20,7 @@ let admin: TestUser;
 let storeId: string;
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   [customer, admin] = await Promise.all([createTestUser('CUSTOMER'), createTestUser('ADMIN')]);
   const { data: store } = await supabaseAdmin
     .from('stores')
@@ -35,7 +35,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all([deleteTestUser(customer), deleteTestUser(admin)]);
-  resetDemoData();
+  await resetDemoData();
 });
 
 async function menuStockOf(name: string): Promise<number | null> {

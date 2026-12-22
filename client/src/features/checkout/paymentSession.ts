@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from 'react';
 import { leavePage } from '../../lib/leavePage';
 import { ApiError } from '../../services/api';
 import type { CheckoutSession } from '../../types/api';
@@ -67,15 +68,20 @@ function loadSdk(url: string, ready: () => boolean): Promise<void> {
  * Sends the customer to pay: a redirect session is a plain navigation; an SDK session loads its provider's script
  * (only now, so the cost is paid by the customers who use it). Cashfree's navigates to its own page; Razorpay's opens
  * a popup, and whether it is paid or closed the customer goes on to the order's page, which reads the outcome from
- * our API. Rejects with an ApiError when the script cannot be loaded, for the screen's own retry.
+ * our API. Rejects with an ApiError when the script cannot be loaded or reports an error, for the screen's own retry.
+ * Nothing opens once `signal` is aborted: the page that asked was left while the script loaded.
  */
-export async function openPaymentSession(session: CheckoutSession): Promise<void> {
+export async function openPaymentSession(
+  session: CheckoutSession,
+  signal?: AbortSignal,
+): Promise<void> {
   if (session.mode === 'redirect') {
     leavePage(session.url);
     return;
   }
   if (session.provider === 'razorpay') {
     await loadSdk(RAZORPAY_SDK_URL, () => Boolean(window.Razorpay));
+    if (signal?.aborted) return;
     const Razorpay = window.Razorpay;
     if (!Razorpay) throw unavailable();
     const done = () => leavePage(session.returnUrl);
@@ -88,10 +94,29 @@ export async function openPaymentSession(session: CheckoutSession): Promise<void
     return;
   }
   await loadSdk(CASHFREE_SDK_URL, () => Boolean(window.Cashfree));
+  if (signal?.aborted) return;
   const cashfree = window.Cashfree;
   if (!cashfree) throw unavailable();
-  await cashfree({ mode: session.environment }).checkout({
+  // The SDK resolves, not rejects, with { error } when it cannot open the session.
+  const result = await cashfree({ mode: session.environment }).checkout({
     paymentSessionId: session.sessionId,
     redirectTarget: '_self',
   });
+  if (result && typeof result === 'object' && 'error' in result && result.error)
+    throw unavailable();
+}
+
+/**
+ * openPaymentSession bound to the calling page's lifetime: once the page unmounts (Back while the SDK loads), the
+ * launch it started opens nothing. The controller is made in the effect, so StrictMode's rehearsal cannot leave it
+ * aborted.
+ */
+export function usePaymentLauncher(): (session: CheckoutSession) => Promise<void> {
+  const live = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    live.current = controller;
+    return () => controller.abort();
+  }, []);
+  return useCallback((session) => openPaymentSession(session, live.current?.signal), []);
 }

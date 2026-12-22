@@ -120,6 +120,7 @@ const settings = {
   etaBufferMinutes: 3,
   etaMaxMinutes: 90,
   prepGroupMinutes: 5,
+  pickupWindowMinutes: 30,
   staffCanEditStock: true,
 };
 

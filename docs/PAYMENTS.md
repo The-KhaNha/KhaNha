@@ -6,8 +6,7 @@ only the fake provider exists. Every order is `POST /api/checkout` ([Checkout](#
 confirmed ([Confirming a payment](#confirming-a-payment)); `POST /api/orders` is gone. Production runs
 `PAYMENT_PROVIDER=none` and refuses a checkout (409 `PAYMENTS_NOT_ENABLED`) until go-live.
 
-**Known gap until the next PR.** Collecting a paid order posts no settlement, so `ledger_integrity()` flags such orders
-(`ORDER_FUNDS_MISMATCH`). Settlement and the SLA arrive in P5 PRs 15 to 21. Cancels already refund
+Collecting or expiring a paid order settles it ([Settlement](#settlement-and-the-pickup-window)); a cancel refunds
 ([Refunds](#refunds)).
 
 Code: `server/src/integrations/payments/` (`port.ts`, `fake.ts`, `index.ts`), `server/src/routes/fakeGateway.routes.ts`,
@@ -112,6 +111,12 @@ stays `sandbox` until ADR-003 names the provider (G1). Facts are from cashfree.c
   `refund:<cf_refund_id>:<refund_status>`. The event is read from the payload's `data.payment` or `data.refund`, not
   from its `type`. `SUCCESS` is `PAID`; `FAILED`, `USER_DROPPED`, `CANCELLED` and `VOID` are `FAILED`. A refund's
   `SUCCESS` is `PROCESSED`, `CANCELLED` and `REJECTED` are `FAILED`, the rest `PENDING`.
+- **Switching it on.** A client built before the `sdk` session mode only follows `session.url`, so an open tab of it
+  could hold a checkout it cannot pay. Before `PAYMENT_PROVIDER` names an SDK provider on an environment, raise
+  `min_client_version` to the first release with this adapter ([API.md](API.md#client-version-gate)): a user step, as
+  in [DEPLOYMENT.md](DEPLOYMENT.md). A checkout made under the previous provider keeps it, replay included.
+- **Live keys.** `CASHFREE_ENV` accepts only `sandbox`, in every `APP_ENV`, so live keys on staging or a laptop cannot
+  reach Cashfree's live API; the adapter's completion for live keys (G1) adds `production`.
 - **Not yet known.** Whether Cashfree accepts a hold-length `order_expiry_time`, and how the sandbox sets a refund's
   outcome from `refund_note` (its docs say `SUCCESS`, `FAILED`, `PENDING`): the live run on staging records both.
   Create Refund needs the caller's IP whitelisted (403 `ip_not_whitelisted`): staging's egress address goes on
@@ -188,8 +193,7 @@ Tests: [TESTING.md](TESTING.md).
 
 ## The ledger
 
-A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Posting so far: `confirm_payment`, `request_refund` and `mark_refund_processed`; settling an order arrives with P5 PR 14 and on, and
-no route reads it. Tables, columns and grants: [SCHEMA.md](SCHEMA.md#ledger_accounts).
+A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Posting so far: `confirm_payment`, `request_refund`, `mark_refund_processed`, `cancel_order` (the fee) and `post_order_settled`; no route reads it. Tables, columns and grants: [SCHEMA.md](SCHEMA.md#ledger_accounts).
 
 **Rules.**
 
@@ -304,6 +308,49 @@ store's lock, audits it (`cancellation_policy.changed`) and emits `policy.change
 changes nothing. A version is never edited afterwards. A new branch starts with its brand template's active policy
 as its own version 1 (`create_store_from_template`); there is no push of a policy to existing branches: each store's
 manager or owner sets it there.
+
+## Cancelling
+
+P5 PR 16–17 (P5.7, P5.8). One SQL function, [`cancel_order`](SCHEMA.md#cancel_order), moves the order to `CANCELLED`, puts
+the stock back, refunds and posts any fee, in one transaction. The customer calls it through
+[`POST /api/orders/:id/cancel`](API.md#post-ordersidcancel), the store through
+[`POST /api/stores/:storeId/orders/:orderId/cancel`](API.md#post-storesstoreidordersorderidstart-ready-cancel).
+
+- **Who, from where.** The customer from `AWAITING_ACCEPTANCE`, `PLACED` or `PREPARING`, as their
+  [terms](#cancellation-policies) allow; the store from `PLACED` or `PREPARING`. The customer's call names the status they
+  saw: if the café moved the order since, it is refused (409 `NOT_CANCELLABLE`) rather than refunded by the wrong stage's terms.
+- **Forced 100%.** A store's cancel, any cancel before acceptance, and any cancel after the café broke its promise
+  ([the breach](#the-promise-and-its-breach)) refund the whole payment whatever the percentage asked for says.
+- **Stock.** With the 8-argument `cancel_order`, it goes back only before `PREPARING` (`return_order_stock`, which also
+  zeroes `reserved_quantity`). A cancelled `PREPARING` order keeps its reservation: the food was used. The retained
+  5-argument overload (through `update_order_status`) restores stock even from `PREPARING` and leaves `reserved_quantity`.
+- **Refund.** `least(left of the payment, round(total × percent / 100))`, reason `STORE_CANCELLED`, `CUSTOMER_CANCELLED` or, after a breach, `SLA_BREACH`
+  ([Refunds](#refunds)). `refundPercent` and `refundPaise` of the order's `cancel` field tell the customer the amount
+  before they cancel (`percentOfPaise`, the same rounding).
+- **Fee.** What is left of the payment after the refund is kept. It is posted as `CANCELLATION_FEE` (key
+  `CANCELLATION_FEE:<order>`): debit `CUSTOMER_FUNDS` for the fee, credit the store's `VENDOR_PAYABLE` for the fee less
+  the commission and `PLATFORM_REVENUE` for `round(fee × commission_bps / 10000)`, half up (the last row of the
+  [postings](#the-ledger)). While `max_cancellation_fee_percent` is 0 ([No fees](#cancellation-policies)) the fee is always 0 and nothing is posted.
+- **Bound to what was shown.** The customer's cancel carries the refund percentage the page showed; a cancel the terms
+  now judge worse is refused (409 `CANCEL_TERMS_CHANGED`) and nothing moves, so a fee is never kept that the customer
+  did not see. Raising the fee cap above 0 needs `min_client_version` raised first
+  ([CONFIGURATION.md](CONFIGURATION.md)): a client from before this sends no percentage.
+- **Before the fee cap goes above 0.** Fees are off today, and four gaps open only once they are on, each to close
+  first (CodeRabbit on #316, accepted for now):
+  1. `min_client_version` raised to a client that sends the confirmed percentage;
+  2. the cap enforced in SQL too, so a decision taken under a higher cap (another instance's 10 s settings cache, a
+     request in flight) cannot keep more than the cap allows when it commits;
+  3. the policy editor reading the store's saved rules, not the public copy capped at today's maximum, so a manager
+     changing only a window cannot rewrite a saved fee rule to a full refund;
+  4. the 5-argument `cancel_order` dropped, so no rollback can pair an old read with a new write or return stock already
+     used in `PREPARING`.
+- **No paid payment.** An order placed before P5 moves status and stock only.
+- **Record.** `orders.status_reason` is the store's reason (`OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING`, `OTHER`; none sent is
+  `OTHER`) or `CUSTOMER_CANCELLED`; `status_note` is the store's note. `order.cancelled` carries `by` and `reason`
+  ([JOBS.md](JOBS.md#order-events)).
+
+The store's manager sets the terms in the policy tab of the manage screen (`policy.edit`,
+[PERMISSIONS.md](PERMISSIONS.md#store-roles)); the customer's Cancel order sheet shows "You'll get ₹X back".
 
 ## Holds
 
@@ -444,6 +491,47 @@ Acceptance (P5.5, P5 PR 14) lets a store look at a paid order before it commits 
 Consequence: see [SCHEMA.md](SCHEMA.md#accept_order-reject_order-and-expire_acceptance); the sweep and the holds fail
 and lock independently.
 
+## The promise and its breach
+
+P5 PR 18 (P5.9). `confirm_payment` makes the promise: `promised_ready_at` (the cart's ETA) and `sla_deadline` (the
+promise plus the store's `sla_buffer_minutes`). The pg_cron job `sla-breaches` runs `detect_sla_breaches` every minute:
+an order still `PLACED` or `PREPARING` past its `sla_deadline` gets `sla_breached_at` (once) and `order.sla_breached` is
+emitted ([JOBS.md](JOBS.md#order-deadlines)). The customer is told ("running late").
+
+From then on the café is at fault: the customer may cancel for a full refund (`refundPercent` 100) whatever the store's
+policy and its cancel window say, and `cancel_order` forces 100% in SQL as an `SLA_BREACH` refund
+([Cancelling](#cancelling)). An order cancelled before a breach, or one that was never late, follows its policy.
+
+## Settlement and the pickup window
+
+P5 PR 18 (P5.6, P5.9). Code: SQL ([SCHEMA.md](SCHEMA.md#order-deadlines)), `server/src/services/order.service.ts` (the
+staff status route), `server/src/services/pickup.service.ts`.
+
+- **The window.** When an order becomes `READY`, `update_order_status` records `ready_at` and `pickup_deadline` = now
+  plus the store's `pickup_window_minutes` (10 to 240, default 30, a [store setting](CONFIGURATION.md#store-settings)).
+  Every path to `READY` does, so there is no separate function. A reminder is queued for ten minutes before the
+  deadline ([JOBS.md](JOBS.md#order-deadlines)).
+- **Expiry.** The pg_cron job `pickup-windows` runs `expire_pickup_windows` every minute: a `READY` order past its
+  `pickup_deadline` goes through `expire_order` to `EXPIRED` (`order.expired`) and is settled as if collected, because
+  the food was made. Release can take a minute past the deadline.
+- **Settlement.** `collect_order` (to `COLLECTED`) and `expire_order` call `post_order_settled` in the same transaction.
+  It locks the order and posts `ORDER_SETTLED` (key `ORDER_SETTLED:<order>`): it debits `CUSTOMER_FUNDS` for what the
+  order still holds there (its payment less every refund and fee already taken out, the ledger's own balance), credits
+  the store's `VENDOR_PAYABLE` for that less the commission, and `PLATFORM_REVENUE` for
+  `round(held × commission_bps / 10000)` (the order's snapshotted `commission_bps`), the second row of the
+  [postings](#the-ledger). A zero line is left out.
+- **Once.** `settled_at` is set under the order's lock, so a second call returns false and posts nothing. An order with
+  no payment in `PAID` or `PARTIALLY_REFUNDED` moves no money but is stamped all the same, so the reconciler never
+  revisits it. A status other than `COLLECTED` or `EXPIRED` is refused (`INVALID_STATUS_TRANSITION`).
+- **Late collection.** Staff may collect an `EXPIRED` order (`EXPIRED` → `COLLECTED`, [API.md](API.md#post-storesstoreidordersorderidstart-ready-cancel)).
+  It was settled when it expired, so no money moves again. [`verifyPickup`](API.md#post-storesstoreidpickupverify) finds an expired order for 24 hours
+  counted from its `pickup_deadline` (from `updated_at` for one that expired before deadlines were recorded).
+
+**Decision.** Context: the plan put the two sweeps inside `run_order_deadlines()` and added a `ready_order` function.
+Decision: each sweep is a pg_cron job of its own (`sla-breaches`, `pickup-windows`), and `update_order_status` itself
+records the window on `READY`. Consequence: one failing sweep never undoes another's minute, and an API deployed before
+this change still starts the counter's clock.
+
 ## Refunds
 
 A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only for a payment that is `PAID` or
@@ -453,7 +541,7 @@ A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only 
    the `refunds` row `REQUESTED`, the ledger moves the money `CUSTOMER_FUNDS` → `REFUNDS_PAYABLE`, and `refund.requested`
    is emitted. No route calls it. So far `confirm_payment` does (the late payment), `reject_order` (a rejection or the acceptance time-out) and `cancel_order`: a customer's cancel
    (`CUSTOMER_CANCELLED`) and a store's (`STORE_CANCELLED`) refund what is left of the payment in the same transaction
-   as the move to `CANCELLED`, always all of it while cancellation fees are 0 ([SCHEMA.md](SCHEMA.md#cancel_order)).
+   as the move to `CANCELLED`, the policy's share of the order's total, all of it for a store's cancel and before acceptance ([Cancelling](#cancelling)).
 2. **Carried out.** The worker's `q_payments` consumer runs `processRefund` ([JOBS.md](JOBS.md#payments)): it asks the
    payment's own provider for the refund by our id and creates it only if there is none, so a retried job never refunds
    twice. `PROCESSED` marks it (`mark_refund_processed`: the ledger moves `REFUNDS_PAYABLE` → `GATEWAY_CLEARING`,
@@ -461,7 +549,8 @@ A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only 
    for the provider's webhook; a failure is retried with backoff.
 3. **Given up.** After `REFUND_MAX_ATTEMPTS` (8, about a day) the refund is `MANUAL_REVIEW`, a `refund.manual_review`
    event is emitted and the worker logs an `error` line. The money stays owed in `REFUNDS_PAYABLE`; a person refunds it
-   by hand.
+   by hand. The same happens at once when a refund the provider accepted as `PENDING` later fails (its webhook, outcome
+   `REFUND_FAILED`): the provider keeps our id as failed, so a retry under it would only read the failure back.
 
 When a refund is `PROCESSED` the customer gets a push "₹X refunded" (`refund.processed`, [JOBS.md](JOBS.md#order-events))
 and the order's `refunds` list shows it ([API.md](API.md#response-dtos)). The copy never promises a time: banks differ.
@@ -478,8 +567,9 @@ a payment or a refund when the customer is not on the page.
 3. `record_payment_event` keeps it once in `payment_events` (the provider's `eventId` is the key, so a redelivery is
    ignored) and emits `payment.webhook_received`; the route answers 200 at once.
 4. The worker's `handlePaymentEvent` acts on it: a payment event runs `confirmPaidOrder`, which asks the provider again;
-   a refund event re-reads the refund and marks it processed. It records an `outcome` (`CONFIRMED`, `FAILED`,
-   `PENDING`, `REFUND_PROCESSED`, `UNKNOWN_ORDER`, `IGNORED`). An event for a payment we do not know is
+   a refund event re-reads the refund and marks it processed, or gives it up to `MANUAL_REVIEW` when the provider failed
+   it. It records an `outcome` (`CONFIRMED`, `FAILED`, `PENDING`, `REFUND_PROCESSED`, `REFUND_FAILED`, `UNKNOWN_ORDER`,
+   `IGNORED`). An event for a payment we do not know is
    `UNKNOWN_ORDER` and dropped.
 
 **Decision.** Context: the signature is over the exact bytes, the provider retries a delivery we refuse, and the work

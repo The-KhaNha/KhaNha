@@ -53,7 +53,19 @@ describe('POST /api/auth/register', () => {
       ownedBrands: [],
     });
     expect(Object.keys(res.body.user).sort()).toEqual(
-      ['id', 'name', 'email', 'phone', 'role', 'createdAt', 'memberships', 'ownedBrands'].sort(),
+      [
+        'id',
+        'name',
+        'email',
+        'emailVerified',
+        'phone',
+        'role',
+        'createdAt',
+        'memberships',
+        'ownedBrands',
+        'phoneVerified',
+        'whatsapp',
+      ].sort(),
     );
   });
 
@@ -171,7 +183,19 @@ describe('GET /api/auth/me', () => {
       expect(res.status).toBe(200);
       expect(res.body.user.id).toBe(user.id);
       expect(Object.keys(res.body.user).sort()).toEqual(
-        ['id', 'name', 'email', 'phone', 'role', 'createdAt', 'memberships', 'ownedBrands'].sort(),
+        [
+          'id',
+          'name',
+          'email',
+          'emailVerified',
+          'phone',
+          'role',
+          'createdAt',
+          'memberships',
+          'ownedBrands',
+          'phoneVerified',
+          'whatsapp',
+        ].sort(),
       );
     } finally {
       await deleteTestUser(user);
