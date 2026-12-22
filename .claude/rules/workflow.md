@@ -68,6 +68,7 @@ decision.
 
 **Skills** (`.claude/skills/`): `/post-change`, `/fix-coderabbit`, `/resolve-conflicts`, `/before-write`,
 `/new-endpoint`, `/db-migration`, `/break`.
+**Vendor skills** (`.claude/skills/cashfree-*`): reference for the Cashfree adapter (P4; `server/src/integrations/payments/cashfree.ts`): webhooks, refunds, the REST APIs, the web SDK, go-live, security review, common mistakes, settlements and reconciliation, testing. From Cashfree's own `@cashfreepayments/agent-skills` (v0.3.2, 22 Dec 2026), renamed `cashfree-*` and kept one level deep. Left out: its CLAUDE.md manifest (CLAUDE.md stays static), the products we do not use, and `getting-started` and `progress-and-skill-feedback`, which run its telemetry command. Their links to skills we did not take (payouts, backend SDKs, token vault) lead nowhere. To refresh: run `npx @cashfreepayments/agent-skills add skills --frameworks claude-code --path <scratch dir>` outside the repo, then copy these nine over again. Cashfree's facts win over ours only when its docs agree; our adapter's tests are the truth for what we send.
 
 ### What counts as a major change
 
