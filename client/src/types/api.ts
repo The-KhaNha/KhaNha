@@ -23,6 +23,8 @@ export interface User {
   id: string;
   name: string;
   email: string;
+  /** The person proved the inbox (an emailed code, an email change, or Google): P15 part 03. */
+  emailVerified: boolean;
   phone: string | null;
   role: Role;
   createdAt: string; // ISO
@@ -37,6 +39,52 @@ export interface User {
   }[];
   /** The brands this account owns: OWNER of every store of each. */
   ownedBrands: { id: string; name: string; slug: string }[];
+  /** The phone number was shown to be this account's (a linked WhatsApp chat from it, P7-B.3a). Absent from a
+   * profile persisted in `fp_auth` before it. */
+  phoneVerified?: boolean;
+  /** A WhatsApp chat is linked, and order updates are on for it (P7-B.3a). Absent as phoneVerified is. */
+  whatsapp?: { linked: boolean; updates: boolean };
+}
+
+/** A store's WhatsApp number as an admin sets it (GET/PATCH /api/admin/stores/.../whatsapp, P7-B.3a). */
+export interface StoreWhatsApp {
+  storeId: string;
+  storeName: string;
+  brandName: string;
+  phoneNumberId: string | null;
+  number: string | null;
+  status: 'OFF' | 'PENDING' | 'LIVE';
+}
+
+/** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
+/** GET /api/stores/:storeId/chats: a chat handed to the café's staff (P7-B.3b). Never the customer's number. */
+export interface WhatsAppChat {
+  id: string;
+  /** The name WhatsApp shows for the customer; null when Meta sent none. */
+  customerName: string | null;
+  /** The order a "Report a problem" handed over with, and its pickup token. */
+  orderId: string | null;
+  orderToken: string | null;
+  mode: 'BOT' | 'STAFF';
+  lastInboundAt: string;
+  handedOverAt: string | null;
+  /** After this, WhatsApp will not deliver a reply (24 hours after the customer last wrote). */
+  windowClosesAt: string;
+}
+
+/** One message of a chat in the inbox: the customer's (IN) or the café's (OUT). */
+export interface WhatsAppChatMessage {
+  id: string;
+  direction: 'IN' | 'OUT';
+  body: string;
+  createdAt: string;
+  /** A staff reply whose send has no answer from Meta yet (running, or timed out): it may not have reached them. */
+  pending: boolean;
+}
+
+export interface WhatsAppLink {
+  url: string;
+  expiresAt: string;
 }
 
 /** What a customer sees of a store's hours. `isOpen` is true for OPEN and CLOSING_SOON. */
@@ -66,6 +114,8 @@ export interface Store {
   pickupWindowMinutes: number;
   /** The store's cancellation policy (P5 PR 04); copies cached before it were dropped by the v3 `CACHE_PREFIX`. */
   cancellationPolicy: CancellationPolicy;
+  /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); v9 `CACHE_PREFIX`. */
+  whatsapp: { number: string } | null;
 }
 
 export type PolicyStage = 'AWAITING_ACCEPTANCE' | 'PLACED' | 'PREPARING' | 'READY';
@@ -116,6 +166,10 @@ export interface ManagedStore {
   area: string | null;
   address: string | null;
   contactPhone: string | null;
+  /** The café's own WhatsApp number, one a person answers (P7-B.3b); digits with the country code. */
+  supportWhatsappNumber: string | null;
+  /** The store's live WhatsApp number, for its wa.me link and QR code; null unless LIVE. */
+  whatsappNumber: string | null;
   tagline: string;
   description: string;
   imageUrl: string | null;
@@ -470,6 +524,7 @@ export interface ApiErrorDetails {
     | 'storeNotReady'
     | 'uploadInvalid'
     | 'menuFull'
+    | 'verification'
     | 'policyChanged';
   /** POLICY_CHANGED: the store's policy now, which the next Pay agrees to. */
   version?: number;
@@ -486,6 +541,9 @@ export interface ApiErrorDetails {
   missing?: string[];
   /** RATE_LIMITED: seconds until the window resets, the same number as the Retry-After header. */
   retryAfterSeconds?: number;
+  /** VERIFICATION_REQUIRED: what the account must still prove before it may order (P15 parts 06 and 08). */
+  email?: boolean;
+  phone?: boolean;
 }
 
 export interface ApiErrorEnvelope {
@@ -564,6 +622,8 @@ export interface StoreSettings {
   prepGroupMinutes: number;
   /** Whether STAFF may change stock here (P3.5); managers and the owner always may. */
   staffCanEditStock: boolean;
+  /** "Message the café" on WhatsApp may hand a chat to the staff inbox (P7-B.3b). */
+  whatsappInboxEnabled: boolean;
   /** The banner's automatic slides this café switched off (P7-B.4). */
   bannerAutoOff: ('CLOSING_SOON' | 'OPEN_LATE' | 'PREORDER' | 'NEW' | 'TRENDING')[];
   /** When the store is asked to accept a paid order (P5.5; flag `acceptance_flow`): never, only with a stock-tracked item, or always. */
@@ -626,6 +686,8 @@ export interface SiteSettings {
   complaintReviewLimit: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
+  whatsappMonthlyTemplateCap: number;
   /** The banner (P7-B.4): posted slides per store (1–10), slides on one banner (1–8), "new" for this many days (1–30), and
    * trending over this many minutes (30–720) from this many orders (2–100). */
   maxActiveAnnouncements: number;

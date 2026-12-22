@@ -258,7 +258,9 @@ The app then reaches staging with the next green push to `dev`, or Actions → d
 
 The app's one secret per environment, `khanha/production/app` (and `khanha/staging/app`), is a JSON object of keys:
 `SUPABASE_SECRET_KEY` (required), `PICKUP_CODE_SECRET` (at least 32 characters), and `VAPID_PUBLIC_KEY`,
-`VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (all three or none; without them push notifications stay off, silently).
+`VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (all three or none; without them push notifications stay off, silently), and
+`WHATSAPP_PROVIDER` (`meta`) with `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` (all four or
+none; without them WhatsApp stays off and its webhook is 404; [DEPLOYMENT.md](../docs/DEPLOYMENT.md#whatsapp)).
 `render-env.sh` copies every key into the API's environment. Set it in the console (Secrets Manager → the secret → Retrieve secret
 value → Edit), never in Terraform or the repository: Terraform creates only the container. Until it has a value, a
 deploy fails at `render-env.sh`. A changed value reaches the containers on the next deploy **of a new release**:

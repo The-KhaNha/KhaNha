@@ -68,6 +68,7 @@ export const updateStoreSettingsSchema = z
     slaBufferMinutes: setting('Late after', STORE_SETTING_BOUNDS.slaBufferMinutes),
     pickupWindowMinutes: setting('Collect within', STORE_SETTING_BOUNDS.pickupWindowMinutes),
     staffCanEditStock: z.boolean('staffCanEditStock must be true or false.').optional(),
+    whatsappInboxEnabled: z.boolean('whatsappInboxEnabled must be true or false.').optional(),
     // The banner's automatic slides this café switched off (P7-B.4); the whole list, an empty one turns all back on.
     bannerAutoOff: z
       .array(z.enum(AUTO_SLIDES, `bannerAutoOff holds only ${AUTO_SLIDES.join(', ')}.`))

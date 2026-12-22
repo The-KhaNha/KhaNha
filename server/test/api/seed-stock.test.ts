@@ -31,7 +31,7 @@ describe('the demo seed', () => {
         reason: 'MANUAL_ADJUST',
       })
       .throwOnError();
-    expect(() => resetDemoData()).not.toThrow();
+    await expect(resetDemoData()).resolves.toBeUndefined();
     const { data } = await supabaseAdmin
       .from('menu_items')
       .select('id')

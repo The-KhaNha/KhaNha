@@ -3,10 +3,18 @@ import type { StoreSettings } from '../../types/api';
 import type { AcceptanceKey } from './acceptanceRules';
 import { ETA_KEYS, validateEtaSetting, type EtaSettingKey } from './etaRules';
 
-/** The numeric settings this form edits; the staff-stock switch lives with the stock screen (P3 PR 06). */
+/**
+ * The numeric settings this form edits; the staff-stock switch lives with the stock screen (P3 PR 06), the WhatsApp
+ * inbox switch above the form.
+ */
 export type StoreSettingKey = Exclude<
   keyof StoreSettings,
-  'staffCanEditStock' | 'bannerAutoOff' | AcceptanceKey | EtaSettingKey | PickupWindowKey
+  | 'staffCanEditStock'
+  | 'whatsappInboxEnabled'
+  | 'bannerAutoOff'
+  | AcceptanceKey
+  | EtaSettingKey
+  | PickupWindowKey
 >;
 
 /** How long a READY order waits at the counter (P5.9). Not behind the acceptance flag: the window always applies. */

@@ -15,7 +15,7 @@ import { SEED_CHECKOUT_ARGS, paidOrderRequest } from '../setup/payments';
 let customer: TestUser;
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   customer = await createTestUser('CUSTOMER');
 }, 30_000);
 
@@ -24,7 +24,7 @@ afterAll(async () => {
   if (resolveTestTarget() !== 'local') return;
   await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
   await deleteTestUser(customer);
-  resetDemoData();
+  await resetDemoData();
 });
 
 it('an order reads the same after its item and store are edited (P1.5 snapshots)', async () => {

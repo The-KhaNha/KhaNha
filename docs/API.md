@@ -52,124 +52,13 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 
 ## Routes
 
-| Method | Path                                                        | Auth                                     | Request                                                                      | Success                                                        |
-| ------ | ----------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| GET    | `/health`                                                   | none                                     | none                                                                         | 200 `{ ok: true, version, commit }`                            |
-| GET    | `/ready`                                                    | none                                     | none                                                                         | 200 `{ ready: true }` or 503 `{ ready: false }`                |
-| GET    | `/config`                                                   | none                                     | none                                                                         | 200 `ConfigDto`                                                |
-| POST   | `/client-errors`                                            | none                                     | body: [`clientErrorsSchema`](#post-client-errors)                            | 204, no body                                                   |
-| POST   | `/auth/register`                                            | none                                     | body: [`registerSchema`](#post-authregister)                                 | 201 `{ user: UserDto }`                                        |
-| GET    | `/auth/me`                                                  | user                                     | none                                                                         | 200 `{ user: UserDto }`                                        |
-| PATCH  | `/me`                                                       | user                                     | body: [`updateMeSchema`](#patch-me)                                          | 200 `{ user: UserDto }`                                        |
-| GET    | `/stores`                                                   | none                                     | query `area?`                                                                | 200 `{ stores: StoreSummaryDto[] }`                            |
-| GET    | `/stores/:storeRef`                                         | none                                     | none                                                                         | 200 `{ store: StoreDto }`                                      |
-| GET    | `/stores/:storeRef/menu`                                    | none                                     | none                                                                         | 200 `MenuResponse`                                             |
-| GET    | `/stores/:storeRef/display`                                 | none                                     | none                                                                         | 200 `{ display: StoreDisplayDto }`                             |
-| POST   | `/orders`                                                   | user                                     | body: [`createOrderSchema`](#post-orders)                                    | 201 `{ order: OrderDto }`                                      |
-| POST   | `/checkout`                                                 | user                                     | body: [`createCheckoutSchema`](#post-checkout)                               | 201 `CheckoutDto`                                              |
-| POST   | `/checkout/quote`                                           | user                                     | body: [`quoteSchema`](#post-checkoutquote)                                   | 200 `{ quote: CheckoutQuoteDto }`                              |
-| GET    | `/orders`                                                   | user                                     | query: [`listOrdersQuerySchema`](#get-orders)                                | 200 `{ orders: OrderDto[] }`                                   |
-| GET    | `/orders/:id`                                               | user                                     | path: `id`                                                                   | 200 `{ order: OrderDetailDto }`                                |
-| POST   | `/orders/:id/cancel`                                        | user (the owner)                         | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
-| POST   | `/orders/:id/abandon`                                       | user (the owner)                         | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
-| POST   | `/orders/:id/payment/confirm`                               | user (the owner)                         | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
-| POST   | `/orders/:id/payment/session`                               | user (the owner)                         | path: `id`                                                                   | 200 `CheckoutDto`                                              |
-| POST   | `/orders/:id/complaints`                                    | user (the owner)                         | body: [`orderComplaintSchema`](#complaints)                                  | 201 `{ complaint: ComplaintDto }`                              |
-| GET    | `/stores/:storeId/orders`                                   | user + `orders.view`                     | query: [`listOrdersQuerySchema`](#get-storesstoreidorders)                   | 200 `{ orders: OrderDto[] }`                                   |
-| POST   | `/stores/:storeId/orders/verify-pickup`                     | user + `orders.transition`               | body: [`verifyPickupSchema`](#post-storesstoreidordersverify-pickup)         | 200 `{ orders: OrderDto[] }`                                   |
-| POST   | `/stores/:storeId/orders/:orderId/collect`                  | user + `orders.transition`               | body: [`collectOrderSchema`](#post-storesstoreidordersorderidcollect)        | 200 `{ order: OrderDto }`                                      |
-| GET    | `/stores/:storeId/orders/:orderId`                          | user + `orders.view`                     | path: [`orderId`](#get-storesstoreidordersorderid)                           | 200 `{ order: OrderDetailDto }`                                |
-| POST   | `/stores/:storeId/orders/:orderId/start`                    | user + `orders.transition`               | none: [commands](#post-storesstoreidordersorderidstart-ready-cancel)         | 200 `{ order: OrderDto }`                                      |
-| POST   | `/stores/:storeId/orders/:orderId/ready`                    | user + `orders.transition`               | none: [commands](#post-storesstoreidordersorderidstart-ready-cancel)         | 200 `{ order: OrderDto }`                                      |
-| POST   | `/stores/:storeId/orders/:orderId/cancel`                   | user + `orders.transition`               | none: [commands](#post-storesstoreidordersorderidstart-ready-cancel)         | 200 `{ order: OrderDto }`                                      |
-| POST   | `/stores/:storeId/orders/:orderId/accept`                   | user + `orders.transition`               | none: [acceptance](#post-storesstoreidordersorderidaccept-reject)            | 200 `{ order: OrderDto }`                                      |
-| POST   | `/stores/:storeId/orders/:orderId/reject`                   | user + `orders.transition`               | body: [`rejectOrderSchema`](#post-storesstoreidordersorderidaccept-reject)   | 200 `{ order: OrderDto }`                                      |
-| POST   | `/stores/:storeId/orders/:orderId/reveal-phone`             | user + `orders.viewCustomerPhone`        | none: [audited](#post-storesstoreidordersorderidreveal-phone)                | 200 `RevealPhoneDto`                                           |
-| GET    | `/stores/:storeId/features`                                 | user + `orders.view`                     | none: [store flags](#get-storesstoreidfeatures)                              | 200 `StoreFeaturesDto`                                         |
-| GET    | `/stores/:storeId/menu-items`                               | user + `menu.edit`                       | none                                                                         | 200 `{ items: ManagedMenuItemDto[] }`                          |
-| POST   | `/stores/:storeId/menu-items`                               | user + `menu.edit`                       | body: [`createMenuItemSchema`](#post-storesstoreidmenu-items)                | 201 `{ item: ManagedMenuItemDto }`                             |
-| PATCH  | `/stores/:storeId/menu-items/:itemId`                       | user + `menu.edit`                       | body: [`updateMenuItemSchema`](#patch-storesstoreidmenu-itemsitemid)         | 200 `{ item: ManagedMenuItemDto }`                             |
-| DELETE | `/stores/:storeId/menu-items/:itemId`                       | user + `menu.edit`                       | path: `itemId`                                                               | 204                                                            |
-| POST   | `/stores/:storeId/menu-items/bulk`                          | user + `menu.edit`                       | body: [`bulkAvailabilitySchema`](#post-storesstoreidmenu-itemsbulk)          | 200 `{ updated: number }`                                      |
-| PUT    | `/stores/:storeId/menu-items/order`                         | user + `menu.edit`                       | body: [`reorderMenuSchema`](#put-storesstoreidmenu-itemsorder)               | 204                                                            |
-| GET    | `/stores/:storeId/modifier-groups`                          | user + `menu.edit`                       | none                                                                         | 200 `{ groups: ModifierGroupDto[], itemGroupIds }`             |
-| POST   | `/stores/:storeId/modifier-groups`                          | user + `menu.edit`                       | body: [`saveModifierGroupSchema`](#modifier-groups-p32)                      | 201 `{ group: ModifierGroupDto }`                              |
-| PATCH  | `/stores/:storeId/modifier-groups/:groupId`                 | user + `menu.edit`                       | body: [`saveModifierGroupSchema`](#modifier-groups-p32)                      | 200 `{ group: ModifierGroupDto }`                              |
-| DELETE | `/stores/:storeId/modifier-groups/:groupId`                 | user + `menu.edit`                       | path: `groupId`                                                              | 204                                                            |
-| PUT    | `/stores/:storeId/menu-items/:itemId/modifier-groups`       | user + `menu.edit`                       | body: [`setItemModifierGroupsSchema`](#modifier-groups-p32)                  | 200 `{ groupIds }`                                             |
-| PATCH  | `/stores/:storeId/menu-items/:itemId/stock`                 | user + `stock.update`                    | body: [`adjustStockSchema`](#patch-storesstoreidmenu-itemsitemidstock)       | 200 `{ stockQuantity }`                                        |
-| GET    | `/stores/:storeId/stock`                                    | user + `stock.update`                    | none                                                                         | 200 `{ items: ManagedMenuItemDto[], lowStockThreshold }`       |
-| GET    | `/stores/:storeId/stock-movements`                          | user + `stock.update`                    | query `itemId?`                                                              | 200 `{ movements: StockMovementDto[] }`                        |
-| POST   | `/stores/:storeId/media/uploads`                            | user + `menu.edit`                       | body: [`createUploadSchema`](#photo-uploads)                                 | 201 `{ uploadId, upload: { method, url, fields?, headers? } }` |
-| PUT    | `/stores/:storeId/media/uploads/:uploadId/file`             | user + `menu.edit`, local mode only      | the raw bytes (at most 8 MB)                                                 | 204                                                            |
-| POST   | `/stores/:storeId/media/uploads/:uploadId/complete`         | user + `menu.edit`                       | none                                                                         | 200 `{ upload: MediaUploadDto }`                               |
-| GET    | `/stores/:storeId/media/uploads/:uploadId`                  | user + `menu.edit`                       | none                                                                         | 200 `{ upload: MediaUploadDto }`                               |
-| PUT    | `/stores/:storeId/cancellation-policy`                      | user + `policy.edit`                     | body: [`setCancellationPolicySchema`](#put-storesstoreidcancellation-policy) | 200 `{ cancellationPolicy }`                                   |
-| GET    | `/stores/:storeId/complaints`                               | user + `complaints.decide`               | query: [`listComplaintsQuerySchema`](#complaints)                            | 200 `{ complaints: HandledComplaintDto[] }`                    |
-| POST   | `/stores/:storeId/complaints/:complaintId/decide`           | user + `complaints.decide`               | body: [`decideComplaintSchema`](#complaints)                                 | 200 `{ complaint: HandledComplaintDto }`                       |
-| GET    | `/stores/:storeId/order-windows`                            | user + `preorders.manage`                | none                                                                         | 200 `{ orderWindows: OrderWindowDto[] }`                       |
-| GET    | `/stores/:storeId/order-windows/:windowId`                  | user + `preorders.manage`                | path: `windowId`                                                             | 200 `{ orderWindow: OrderWindowDto }`                          |
-| POST   | `/stores/:storeId/order-windows`                            | user + `preorders.manage`                | body: [`saveOrderWindowSchema`](#pre-orders)                                 | 201 `{ orderWindow: OrderWindowDto }`                          |
-| PATCH  | `/stores/:storeId/order-windows/:windowId`                  | user + `preorders.manage`                | body: [`saveOrderWindowSchema`](#pre-orders)                                 | 200 `{ orderWindow: OrderWindowDto }`                          |
-| DELETE | `/stores/:storeId/order-windows/:windowId`                  | user + `preorders.manage`                | path: `windowId`                                                             | 204                                                            |
-| PATCH  | `/stores/:storeId/order-windows/:windowId/runs/:runId`      | user + `preorders.manage`                | body: [`changeOrderWindowRunSchema`](#pre-orders)                            | 200 `{ orderWindow: OrderWindowDto }`                          |
-| GET    | `/stores/:storeId/announcements`                            | user + `announcements.manage`            | none                                                                         | 200 `{ announcements: AnnouncementDto[] }`                     |
-| POST   | `/stores/:storeId/announcements`                            | user + `announcements.manage`            | body: [`createAnnouncementSchema`](#store-banner)                            | 201 `{ announcement: AnnouncementDto }`                        |
-| PATCH  | `/stores/:storeId/announcements/:announcementId`            | user + `announcements.manage`            | body: [`updateAnnouncementSchema`](#store-banner)                            | 200 `{ announcement: AnnouncementDto }`                        |
-| DELETE | `/stores/:storeId/announcements/:announcementId`            | user + `announcements.manage`            | path: `announcementId`                                                       | 204                                                            |
-| PUT    | `/stores/:storeId/hours`                                    | user + `hours.edit`                      | body: [`setStoreHoursSchema`](#put-storesstoreidhours)                       | 200 `StoreScheduleResponse`                                    |
-| POST   | `/stores/:storeId/schedule-exceptions`                      | user + `hours.edit`                      | body: [`createExceptionSchema`](#post-storesstoreidschedule-exceptions)      | 201 `{ exception: ScheduleExceptionDto }`                      |
-| DELETE | `/stores/:storeId/schedule-exceptions/:exceptionId`         | user + `hours.edit`                      | path: `exceptionId`                                                          | 204                                                            |
-| GET    | `/brands/mine`                                              | user                                     | none                                                                         | 200 `{ brands: MyBrandDto[] }`                                 |
-| POST   | `/brands/:brandId/template/push`                            | user, owner of the brand                 | body: [`pushTemplateSchema`](#post-brandsbrandidtemplatepush)                | 200 `{ updated: number }`                                      |
-| POST   | `/brands/:brandId/stores`                                   | user, owner of the brand                 | body: [`createStoreSchema`](#post-brandsbrandidstores)                       | 201 `{ store: ManagedStoreDto }`                               |
-| GET    | `/stores/:storeId/manage`                                   | user + `store.profile`                   | none                                                                         | 200 `ManageStoreResponseDto`                                   |
-| GET    | `/stores/:storeId/manage/hours`                             | user + `hours.edit`                      | none                                                                         | 200 `StoreScheduleResponse`                                    |
-| PATCH  | `/stores/:storeId/profile`                                  | user + `store.profile`                   | body: [`updateStoreProfileSchema`](#patch-storesstoreidprofile)              | 200 `{ store: ManagedStoreDto }`                               |
-| POST   | `/stores/:storeId/publish`                                  | user + `store.publish`                   | none                                                                         | 200 `{ store: ManagedStoreDto }`                               |
-| POST   | `/stores/:storeId/unpublish`                                | user + `store.publish`                   | none                                                                         | 200 `{ store: ManagedStoreDto }`                               |
-| GET    | `/stores/:storeId/members`                                  | user + `team.manageStaff`                | none                                                                         | 200 `{ members: MemberDto[], invites: InviteDto[] }`           |
-| POST   | `/stores/:storeId/invites`                                  | user + `team.manageStaff`                | body: [`createInviteSchema`](#post-storesstoreidinvites)                     | 201 `{ invite: InviteDto, token: string }`                     |
-| DELETE | `/stores/:storeId/invites/:inviteId`                        | user + `team.manageStaff`                | path: `inviteId`                                                             | 204, no body                                                   |
-| DELETE | `/stores/:storeId/members/:membershipId`                    | user + `team.manageStaff`                | path: `membershipId`                                                         | 204, no body                                                   |
-| DELETE | `/stores/:storeId/membership`                               | user + `team.leave`                      | none                                                                         | 204, no body                                                   |
-| POST   | `/me/invites/accept`                                        | user                                     | body: [`acceptInviteSchema`](#post-meinvitesaccept)                          | 200 `{ membership: { id, role, store: { id, slug, name } } }`  |
-| POST   | `/me/brand-invites/accept`                                  | user                                     | body: [`acceptInviteSchema`](#post-mebrand-invitesaccept)                    | 200 `{ brand: { id, name, slug } }`                            |
-| GET    | `/me/notifications`                                         | user                                     | query: [`listNotificationsSchema`](#notifications-me)                        | 200 `NotificationsPageDto`                                     |
-| POST   | `/me/notifications/read`                                    | user                                     | none                                                                         | 204, no body                                                   |
-| GET    | `/me/complaints`                                            | user                                     | none: [complaints](#complaints)                                              | 200 `{ complaints: ComplaintDto[] }`                           |
-| POST   | `/me/complaints`                                            | user                                     | body: [`officerComplaintSchema`](#complaints)                                | 201 `{ complaint: ComplaintDto }`                              |
-| POST   | `/complaints/:complaintId/photo-uploads`                    | user (who wrote it)                      | body: [`createUploadSchema`](#complaints)                                    | 201 `{ uploadId, upload: { method, url, fields?, headers? } }` |
-| PUT    | `/complaints/:complaintId/photo-uploads/:uploadId/file`     | user (who wrote it), local mode only     | the raw bytes (at most 8 MB)                                                 | 204                                                            |
-| POST   | `/complaints/:complaintId/photo-uploads/:uploadId/complete` | user (who wrote it)                      | none                                                                         | 200 `{ complaint: ComplaintDto }`                              |
-| GET    | `/complaints/:complaintId/photo`                            | user: who may read the complaint         | none: [complaints](#complaints)                                              | 200 `image/webp`                                               |
-| POST   | `/me/push-subscriptions`                                    | user                                     | body: [`pushSubscriptionSchema`](#notifications-me)                          | 201 `{ subscription: PushSubscriptionDto }`                    |
-| DELETE | `/me/push-subscriptions/:id`                                | user (the owner)                         | path: `id` (uuid)                                                            | 204, no body                                                   |
-| GET    | `/admin/settings`                                           | user + ADMIN                             | none                                                                         | 200 `{ settings: SiteSettingsDto }`                            |
-| PATCH  | `/admin/settings`                                           | user + ADMIN                             | body: [`updateSettingsSchema`](#patch-adminsettings)                         | 200 `{ settings: SiteSettingsDto }`                            |
-| GET    | `/stores/:storeId/audit`                                    | user + `audit.store`                     | query: [`auditQuerySchema`](#get-storesstoreidaudit)                         | 200 `AuditPageDto`                                             |
-| GET    | `/admin/audit`                                              | user + ADMIN                             | query: [`auditQuerySchema`](#get-adminaudit)                                 | 200 `AuditPageDto`                                             |
-| GET    | `/admin/flags`                                              | user + ADMIN                             | none: [flags](#get-adminflags)                                               | 200 `{ flags: FeatureFlagDto[] }`                              |
-| PATCH  | `/admin/flags/:key`                                         | user + ADMIN                             | path: `key`; body: [`updateFlagSchema`](#patch-adminflagskey)                | 200 `{ flag: FeatureFlagDto }`                                 |
-| GET    | `/admin/announcements`                                      | user + ADMIN                             | none: [platform notices](#store-banner)                                      | 200 `{ announcements: AnnouncementDto[] }`                     |
-| POST   | `/admin/announcements`                                      | user + ADMIN                             | body: `createPlatformAnnouncementSchema`                                     | 201 `{ announcement: AnnouncementDto }`                        |
-| PATCH  | `/admin/announcements/:announcementId`                      | user + ADMIN                             | body: `updatePlatformAnnouncementSchema`                                     | 200 `{ announcement: AnnouncementDto }`                        |
-| DELETE | `/admin/announcements/:announcementId`                      | user + ADMIN                             | path: `announcementId`                                                       | 204                                                            |
-| GET    | `/admin/complaints`                                         | user + ADMIN                             | query: [`listComplaintsQuerySchema`](#complaints)                            | 200 `{ complaints: HandledComplaintDto[] }`                    |
-| POST   | `/admin/complaints/:complaintId/resolve`                    | user + ADMIN                             | body: [`resolveComplaintSchema`](#complaints)                                | 200 `{ complaint: HandledComplaintDto }`                       |
-| GET    | `/admin/recon/exceptions`                                   | user + ADMIN                             | query `status?` ([reconciliation](#reconciliation))                          | 200 `{ exceptions: ReconExceptionDto[] }`                      |
-| POST   | `/admin/recon/exceptions/:exceptionId/resolve`              | user + ADMIN                             | body `{ note }` ([reconciliation](#reconciliation))                          | 200 `{ exception: ReconExceptionDto }`                         |
-| GET    | `/admin/refunds`                                            | user + ADMIN                             | query `state?` ([reconciliation](#reconciliation))                           | 200 `{ refunds: AdminRefundDto[] }`                            |
-| POST   | `/admin/refunds/:refundId/retry`                            | user + ADMIN                             | path: `refundId` ([reconciliation](#reconciliation))                         | 200 `{ refund: AdminRefundDto }`                               |
-| GET    | `/admin/brands`                                             | user + ADMIN                             | none                                                                         | 200 `{ brands: AdminBrandDto[] }`                              |
-| POST   | `/admin/brands`                                             | user + ADMIN                             | body: [`createBrandSchema`](#post-adminbrands)                               | 201 `{ brand: AdminBrandDto }`                                 |
-| POST   | `/admin/brands/:brandId/invites`                            | user + ADMIN                             | body: [`createBrandInviteSchema`](#post-adminbrandsbrandidinvites)           | 201 `{ invite: BrandInviteDto, token: string }`                |
-| DELETE | `/admin/brands/:brandId/invites/:inviteId`                  | user + ADMIN                             | path: `brandId`, `inviteId`                                                  | 204, no body                                                   |
-| GET    | `/admin/staging/team` (not in production)                   | user + ADMIN                             | none                                                                         | 200 `StagingTeamDto`                                           |
-| PUT    | `/admin/staging/team` (not in production)                   | user + ADMIN                             | body: [`stagingTeamAssignSchema`](#staging-team-tool-not-in-production)      | 204, no body                                                   |
-| GET    | `/fake-gateway/:gatewayOrderId`                             | none; only while `PAYMENT_PROVIDER=fake` | path: `gatewayOrderId` (uuid)                                                | 200 HTML: the fake payment page                                |
-| POST   | `/fake-gateway/:gatewayOrderId/:outcome`                    | none; only while `PAYMENT_PROVIDER=fake` | path: `outcome` is `pay`, `fail` or `pending`                                | 303 to the order's return URL                                  |
-| POST   | `/webhooks/:provider`                                       | none (the provider signs the body)       | the raw JSON body (at most 256 KB)                                           | 200 `{ received: true }`                                       |
+| Method | Path                                       | Auth                                                          | Request                                                                 | Success                                 |
+| ------ | ------------------------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------- |
+| GET    | `/webhooks/whatsapp`                       | Meta's `hub.verify_token`; 404 while `WHATSAPP_PROVIDER=none` | query: `hub.mode`, `hub.verify_token`, `hub.challenge`                  | 200 `text/plain`: the challenge         |
+| POST   | `/webhooks/:provider`                      | none (the provider signs the body)                            | the raw JSON body (at most 256 KB)                                      | 200 `{ received: true }`                |
+| PATCH  | `/admin/announcements/:announcementId`     | user + ADMIN                                                  | body: `updatePlatformAnnouncementSchema`                                | 200 `{ announcement: AnnouncementDto }` |
+| DELETE | `/admin/brands/:brandId/invites/:inviteId` | user + ADMIN                                                  | path: `brandId`, `inviteId`                                             | 204, no body                            |
+| PUT    | `/admin/staging/team` (not in production)  | user + ADMIN                                                  | body: [`stagingTeamAssignSchema`](#staging-team-tool-not-in-production) | 204, no body                            |
 
 `orderRouter.use(requireAuth)` runs before any `/orders` route matches. So any path under `/api/orders`, including
 one that matches no route, returns 401 without a valid token. `adminRouter.use(requireAuth, requireAdmin)` does the
@@ -334,7 +223,27 @@ Code: `requireAuth` → `writeLimiter` → `validate(updateMeSchema)` → `auth.
 | 429    | `RATE_LIMITED`     | the write limit                                                     |
 
 The write carries the `x-actor` and `x-request-id` headers, but `profiles_audit` watches `role` only, so a phone
-change leaves no `audit_log` row and no number is kept there.
+change leaves no `audit_log` row and no number is kept there. A number that differs from the saved one also clears
+`phone_verified_at` (P7-B.3a): a verified number stays verified only while it is unchanged; sending the same number
+again writes nothing.
+
+### POST /me/email/verified
+
+Code: `requireAuth` → `writeLimiter` → `auth.controller.verifyEmail` → `auth.service.verifyEmail` → `mark_email_verified`
+([SCHEMA.md](SCHEMA.md#mark_email_verified)). No body. The proof is the bearer token's own `amr` claim, checked by
+`domain/emailProof.ts`: a fresh emailed code (`otp`), made within the last
+`EMAIL_PROOF_MAX_AGE_SECONDS` (600 s, with 60 s of clock grace the other way), and the token's `email` is the profile's
+([PERMISSIONS.md](PERMISSIONS.md#email-proof)). An `oauth` token proves nothing here: Google is proved by the database
+when it is linked. The profile's `email_verified_at` is set once and `account.email_verified` emitted; a repeat is 200
+and changes nothing. If the write reports no change because the address moved meanwhile, the answer is
+`EMAIL_PROOF_INVALID`.
+
+| Status | Code                  | When                                                                                                       |
+| ------ | --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 200    |                       | `{ user: UserDto }` with `emailVerified: true`                                                             |
+| 400    | `EMAIL_PROOF_INVALID` | the token carries no fresh proof for this address ("We could not confirm your email. Ask for a new code.") |
+| 401    | `UNAUTHORIZED`        | not signed in                                                                                              |
+| 429    | `RATE_LIMITED`        | the write limit                                                                                            |
 
 ### DELETE /me
 
@@ -547,6 +456,7 @@ the cancellation policy version the customer was shown and agreed to). `storeId`
 | 201    | `CheckoutDto`: `{ order: OrderDto, payment: { provider, session: { mode: 'redirect', url }, expiresAt } \| null }`; `expiresAt` is when the hold ends                                       |
 | 400    | every cart refusal: `VALIDATION_ERROR` (a missing key or `policyVersion` included), `ITEM_NOT_FOUND`, `ITEM_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `STORE_CLOSED`, `MODIFIER_*`, `BAD_REQUEST` |
 | 401    | `UNAUTHORIZED`                                                                                                                                                                              |
+| 403    | `VERIFICATION_REQUIRED` (flag `verify_email_to_order` on and the email not verified; `details: { email: true, phone: false }`; a replay of an order already placed still answers)           |
 | 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                          |
 | 409    | `PAYMENTS_NOT_ENABLED`, `POLICY_CHANGED`, `CHECKOUT_EXPIRED` (`details: { orderId, orderNumber }`), `IDEMPOTENCY_KEY_REUSED`, `STORE_PAUSED`, `PRICE_CHANGED`                               |
 | 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                         |
@@ -832,7 +742,7 @@ endpoint sends `prep`.
 Code: `requireAuth` → `requireStore('settings.edit')` → `store.controller.getStoreSettings` →
 `storeSettings.service.getStoreSettings`. Returns `{ settings: StoreSettingsDto }`: `maxQuantityPerItem` (1–50, default
 10), `lowStockThreshold` (0–50, 5), `staffOrderListLimit` (1–500, 100), `lastOrderMinutesBeforeClose` (0–240, 0;
-stored only, enforced from P2 PR 06), `staffCanEditStock` (boolean, default true: whether staff may change stock) and the six wait settings of P6 PR 1: `etaBaseMinutes` (1–120, 15), `etaExtraItemMinutes` (0–10, 1), `etaParallelOrders` (1–20, 2), `etaQueueMinutes` (0–20, 3), `etaBufferMinutes` (0–30, 3) and `etaMaxMinutes` (10–240, 90), and `prepGroupMinutes` (0–30, 5; 0 = off, P7-B.8), `bannerAutoOff` (the automatic banner slides switched off, any of `CLOSING_SOON`, `OPEN_LATE`, `PREORDER`, `NEW`, `TRENDING`; default `[]`, P7-B.4) and the four of P5.5 and P5.9: `acceptanceMode` (`AUTO`, `LIMITED_ITEMS` or `ALL`, default `LIMITED_ITEMS`), `acceptanceTimeoutSeconds` (60–900, 300), `slaBufferMinutes` (0–60, 10) and `pickupWindowMinutes` (10–240, 30: how long a `READY` order waits at the counter before it expires, P5.9) ([CONFIGURATION.md](CONFIGURATION.md#store-settings)). Read through the 10 s cache (`store_settings:<id>`). `settings.edit` is held by
+stored only, enforced from P2 PR 06), `staffCanEditStock` (boolean, default true: whether staff may change stock) and the six wait settings of P6 PR 1: `etaBaseMinutes` (1–120, 15), `etaExtraItemMinutes` (0–10, 1), `etaParallelOrders` (1–20, 2), `etaQueueMinutes` (0–20, 3), `etaBufferMinutes` (0–30, 3) and `etaMaxMinutes` (10–240, 90), and `prepGroupMinutes` (0–30, 5; 0 = off, P7-B.8), `bannerAutoOff` (the automatic banner slides switched off, any of `CLOSING_SOON`, `OPEN_LATE`, `PREORDER`, `NEW`, `TRENDING`; default `[]`, P7-B.4) and the four of P5.5 and P5.9: `acceptanceMode` (`AUTO`, `LIMITED_ITEMS` or `ALL`, default `LIMITED_ITEMS`), `acceptanceTimeoutSeconds` (60–900, 300), `slaBufferMinutes` (0–60, 10) and `pickupWindowMinutes` (10–240, 30: how long a `READY` order waits at the counter before it expires, P5.9), and `whatsappInboxEnabled` (boolean, default true: "Message the café" may hand a WhatsApp chat to the staff inbox, P7-B.3b; audited as `store_chat.changed`) ([CONFIGURATION.md](CONFIGURATION.md#store-settings)). Read through the 10 s cache (`store_settings:<id>`). `settings.edit` is held by
 MANAGER and OWNER (staff: 403; a store the caller may not know: 404). The public store (`GET /stores`) never shows them;
 only `MenuResponse.rules` carries two.
 
@@ -1305,7 +1215,9 @@ Code: `requireAuth` → `requireStore('store.profile')` → `writeLimiter` → `
 (staff: 403); a manager cannot edit a brand template through it, only the brand's owner can (below).
 
 Body, at least one field, unknown fields 400: `name` (2–80), `tagline` (at most 120), `description` (at most 300), `area`
-(at most 60), `addressLine` (at most 200) and `contactPhone` (the phone rule of [Shared field rules](#shared-field-rules)).
+(at most 60), `addressLine` (at most 200), `contactPhone` (the phone rule of [Shared field rules](#shared-field-rules)) and
+`supportWhatsappNumber` (P7-B.3b: 10–15 digits with the country code, spaces, `+` and dashes dropped; `null` clears it;
+audited as `store_chat.changed`).
 `imageUploadId` (uuid, optional) sets the store photo to a processed upload of the same store (`POST /stores/:storeId/media/uploads`, then the worker; another store's, unknown, unprocessed or swept uploads are 400 `UPLOAD_INVALID`, `details.reason: 'state'`); `null` removes the photo, absent keeps it. The store keeps `image_url` only (its widest variant, no srcset). A blank or `null` `area`, `addressLine` or `contactPhone` clears it. The slug and the status are never edited here. A published (`ACTIVE`) store cannot clear its `addressLine` (400, `details: { field: 'addressLine' }`): unpublish first. The brand's owner may also edit the template's profile, whose tagline and description new branches copy.
 Answers `{ store: ManagedStoreDto }`. The write goes through the Data API with the `x-actor` and `x-request-id`
 headers: `stores_audit` leaves a `store.changed` audit row, and `stores_changed` emits a `store.changed` event
@@ -1454,7 +1366,7 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 
 | Field                                                 | Type   | Rules                                                                                                                    |
 | ----------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ |
-| ----------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------                     |
+| ---                                                   | ---    | ---                                                                                                                      |
 | `customerOrderHistoryLimit`                           | number | whole number, 1–200                                                                                                      |
 | `staffOrderListLimit`                                 | number | whole number, 1–500                                                                                                      |
 | `maxLinesPerOrder`                                    | number | whole number, 1–100 ("Items per order must be …")                                                                        |
@@ -1471,6 +1383,7 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | `complaintWindowHours`                                | number | whole number, 1–168 ("Complaint window must be …")                                                                       |
 | `complaintReviewLimit`                                | number | whole number, 0–20 ("Complaint review limit must be …")                                                                  |
 | `orderWindowHorizonWeeks`                             | number | whole number, 1–12 ("Pre-order weeks ahead must be …")                                                                   |
+| `whatsappMonthlyTemplateCap`                          | number | whole number, 0–1000000 ("WhatsApp messages a month must be …")                                                          |
 | `maxActiveAnnouncements`                              | number | whole number, 1–10 ("Posted slides per store must be …")                                                                 |
 | `maxBannerSlides`                                     | number | whole number, 1–8 ("Slides on a banner must be …")                                                                       |
 | `newItemDays`                                         | number | whole number, 1–30 ("New item days must be …")                                                                           |
@@ -1731,6 +1644,97 @@ is the usual envelope.
 Using the page also posts a signed webhook to [`/api/webhooks/fake`](#post-webhooksprovider), fire and forget, as a real
 provider would (the signature uses `FAKE_GATEWAY_SECRET`, [DEPLOYMENT.md](DEPLOYMENT.md)).
 
+### WhatsApp
+
+P7-B.3a, [ADR-013](adr/013-whatsapp-cloud-api.md). Each café can have its own WhatsApp number, held by the
+platform's Meta business account. A customer links their chat once, and from then on order updates reach them as
+WhatsApp template messages from the café's number ([JOBS.md](JOBS.md#whatsapp)). Code: `webhooks.routes.ts`,
+`fakeWhatsApp.routes.ts`, `me.routes.ts` and `admin.routes.ts` →
+`whatsapp.controller` → `whatsapp.service`; the provider sits behind the `WhatsAppSender` port in
+`server/src/integrations/whatsapp/`.
+
+**The webhook (`/api/webhooks/whatsapp`).** Mounted before `express.json` and the client version gate; Meta sends no
+token. While `WHATSAPP_PROVIDER=none` both methods fall through to the ordinary 404.
+
+- `GET`: Meta's verification. When `hub.mode` is `subscribe` and `hub.verify_token` equals
+  `WHATSAPP_VERIFY_TOKEN` (compared as hashes, in constant time), 200 `text/plain` with `hub.challenge` (digits
+  only); otherwise 403.
+- `POST`: the raw body (at most 3 MB; nginx has its own `location` for it) is checked against
+  `X-Hub-Signature-256`, an HMAC-SHA256 keyed with `WHATSAPP_APP_SECRET`, in constant time. A missing or wrong
+  signature is 401 `UNAUTHORIZED` and stores nothing. A signed call is 200 even when it carries nothing we use, so
+  Meta does not retry it. Each message goes through `record_whatsapp_event` once per message id: a repeat is
+  dropped, a message to a number no store has is dropped, and a sender over `RATE_LIMIT_WHATSAPP_INBOUND_MAX` a
+  window is dropped. The work (linking, STOP) runs on the worker, never in the request. Not counted by the
+  per-address flood limit: Meta delivers from a small pool of addresses and backs off for hours after a 429. It has its
+  own per-address ceiling instead, `RATE_LIMIT_WHATSAPP_WEBHOOK_MAX` (default 6000 a window), applied before the
+  signature is checked and so to valid Meta deliveries too: over it, 429 `RATE_LIMITED` with `Retry-After`. The
+  signature and the per-sender limit bound the rest.
+
+**The fake (`POST /api/fake-whatsapp/inbound`, not in production).** Exists only while `WHATSAPP_PROVIDER=fake`
+(production refuses `fake`, so it never exists there), mounted before the client version gate. Body:
+`{ phoneNumberId, from, fromUserId?, name?, text?, replyId?, messageId? }` (one of `text` or `replyId`, a tap on one of the bot's buttons or rows). It builds the body Meta would send, signs it with
+`WHATSAPP_APP_SECRET` and hands it to the same code as the real webhook; answers
+`{ delivered, received, stored, repeats, unknownNumber, limited }` (`delivered: false` when no secret is set).
+
+**A customer's chat (`/api/me/whatsapp`).** `requireAuth` and `writeLimiter` on all three.
+
+- `POST /me/whatsapp/link-code` `{ storeId }`: 201 `{ link: { url, expiresAt } }`, `no-store`. `url` is
+  `https://wa.me/<the café's number>?text=LINK%20<code>`; the 8-character code is valid 10 minutes, one per
+  account (a new one replaces the last), and only its SHA-256 is stored. 409 `WHATSAPP_NOT_AVAILABLE` as above;
+  404 for a store that does not exist or is not `ACTIVE`. Sending `LINK <code>` to any café's number links the chat to the account
+  (`link_whatsapp`): one link covers every café. A wrong, used or expired code gets the same reply; a chat
+  already linked to another account (by its id or its number) is refused. The chat's number marks the profile's
+  phone verified only when it is the profile's number, and never an admin's.
+- `PATCH /me/whatsapp` `{ updates: boolean }`: 204. Turns order updates on or off; 404 when no chat is linked.
+- `DELETE /me/whatsapp`: 204. Unlinks the chat and clears the opt-in; repeating it is 204.
+- `STOP` sent in the chat clears the opt-in and nothing else; the reply says updates are off only when a linked
+  account matched, else that the chat is not linked.
+
+**A café's number (admin).** `aal2` like every admin route.
+
+- `GET /admin/stores/whatsapp`: `no-store`, every store as `StoreWhatsAppDto`
+  `{ storeId, storeName, brandName, phoneNumberId, number, status }`.
+- `PATCH /admin/stores/:storeId/whatsapp` `{ phoneNumberId, number, status }` (all three; `status` is `OFF`,
+  `PENDING` or `LIVE`; `LIVE` needs both others; `number` is digits with the country code, spaces and `+`
+  dropped): 200 `{ store: StoreWhatsAppDto }`. Audited (`store_whatsapp.changed`); 404 for an unknown store or a
+  template; 409 `WHATSAPP_NUMBER_TAKEN`. The public store read cache is invalidated, so `StoreDto.whatsapp`
+  follows at once.
+
+**The bot (P7-B.3b/3c).** Not an endpoint: the worker answers every message to a `LIVE` number of an `ACTIVE` store
+while `whatsapp_chat` is on, after `LINK` and `STOP` ([ARCHITECTURE.md](ARCHITECTURE.md#whatsapp-chat),
+`domain/whatsappBot.ts`). "My orders" and an order's status answer a linked chat only, through `order.service` as that
+profile (no store access), for this café's orders; anything else is "not found". "Report a problem" opens a complaint
+as the customer through `complaint.service.reportOrder` (kind `OTHER`, the actor marked `channel: 'whatsapp'`).
+
+**The inbox (`/api/stores/:storeId/chats`, P7-B.3b).** `requireStore('chat.reply')` (STAFF, MANAGER, OWNER); every
+answer `no-store`; another store's chat is 404. A customer's number or WhatsApp id is never in an answer: a chat is
+named by `customerName` (WhatsApp's profile name) and the order's pickup token.
+
+- `GET /stores/:storeId/chats`: 200 `{ inbox: boolean, chats: WhatsAppChatDto[] }`. `inbox` is false (and `chats`
+  empty) unless `whatsapp_chat` is on, the store's number is `LIVE` and `whatsappInboxEnabled`; the board shows its
+  WhatsApp tab only while it is true. The chats handed to the staff, newest message first, at most 100.
+  `WhatsAppChatDto`: `{ id, customerName, orderId, orderToken, mode, lastInboundAt, handedOverAt, windowClosesAt }`
+  (client: `WhatsAppChat`); `windowClosesAt` is 24 hours after `lastInboundAt`.
+- `GET /stores/:storeId/chats/:chatId/messages`: 200 `{ chat: WhatsAppChatDto, messages: WhatsAppChatMessageDto[] }`,
+  the newest 200, oldest first. `WhatsAppChatMessageDto`: `{ id, direction: 'IN' | 'OUT', body, createdAt, pending }`;
+  `pending` is a staff reply Meta never answered (its send still running, or timed out), which may not have reached
+  the customer (the board shows it "Not confirmed"). 409 `CHAT_NOT_IN_INBOX` when the store's `whatsappInboxEnabled`
+  or its `whatsapp_chat` flag is off: a switched-off inbox is read by no one.
+- `POST /stores/:storeId/chats/:chatId/messages` `{ body, clientKey? }` (`body` 1–4096 characters, not blank;
+  `clientKey` a uuid, one per draft, kept until it is sent): 201 `{ message: WhatsAppChatMessageDto }`, sent as a text
+  from the café's number. The reply is saved (`pending`) before it is sent and confirmed only by Meta's answer: the
+  same `clientKey` again returns a confirmed reply, and while it is still pending is 409 `REPLY_UNCONFIRMED`; it is
+  never sent twice. A timeout keeps it pending; only Meta's definite refusal removes it, so the draft can be sent
+  again. `writeLimiter`. 409 `WHATSAPP_NOT_AVAILABLE` when the number is not `LIVE`, the `whatsapp_chat` flag is off
+  for the store, or `WHATSAPP_PROVIDER=none`; 409 `CHAT_NOT_IN_INBOX` when the
+  chat is back with the bot or the store's `whatsappInboxEnabled` is off; 409 `CHAT_WINDOW_CLOSED` once 24 hours have
+  passed since the customer last wrote; a provider failure is 503 `UPSTREAM_UNAVAILABLE` with `Retry-After: 5`.
+- `POST /stores/:storeId/chats/:chatId/release`: 204; the chat goes back to the bot and leaves the list. Idempotent:
+  a chat the bot already has is left as it is.
+  `writeLimiter`. Switching `whatsappInboxEnabled` off (`PATCH /stores/:storeId/settings`) does the same to every
+  chat of the store the staff have, and a customer writing to such a chat gets the bot again.
+  `hand_back_chats` does the same on its own after 24 hours without a staff reply.
+
 ## Response DTOs
 
 From `server/src/types/api.ts`. The serializers in `server/src/utils/serializers.ts` turn snake_case rows into these
@@ -1741,16 +1745,19 @@ nothing changes for clients. A new money field carries paise and says so in its 
 
 `UserDto`
 
-| Field         | Type                                                                                          |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| `id`          | string (uuid)                                                                                 |
-| `name`        | string                                                                                        |
-| `email`       | string                                                                                        |
-| `phone`       | string \| null                                                                                |
-| `role`        | `'CUSTOMER'` \| `'STAFF'` \| `'ADMIN'`                                                        |
-| `createdAt`   | string (ISO 8601)                                                                             |
-| `memberships` | `{ storeId, storeSlug, storeName, role: 'MANAGER' \| 'STAFF', staffCanEditStock: boolean }[]` |
-| `ownedBrands` | `{ id, name, slug }[]`                                                                        |
+| Field           | Type                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `id`            | string (uuid)                                                                                 |
+| `name`          | string                                                                                        |
+| `email`         | string                                                                                        |
+| `emailVerified` | boolean (the person proved the inbox: `profiles.email_verified_at` is set)                    |
+| `phone`         | string \| null                                                                                |
+| `role`          | `'CUSTOMER'` \| `'STAFF'` \| `'ADMIN'`                                                        |
+| `createdAt`     | string (ISO 8601)                                                                             |
+| `memberships`   | `{ storeId, storeSlug, storeName, role: 'MANAGER' \| 'STAFF', staffCanEditStock: boolean }[]` |
+| `ownedBrands`   | `{ id, name, slug }[]`                                                                        |
+| `phoneVerified` | boolean: a linked WhatsApp chat proved `phone` (P7-B.3a)                                      |
+| `whatsapp`      | `{ linked: boolean, updates: boolean }`: a chat is linked; order updates go to it (P7-B.3a)   |
 
 `memberships` are the stores the account works at; `ownedBrands` are the brands it owns (OWNER of every store of each, no membership row). Each is `[]` only when the account has no corresponding membership or owned brand (a CUSTOMER profile can have either), and both are returned by `GET /auth/me` and `POST /auth/register`. A membership's `staffCanEditStock` is the store's setting, so the staff board knows whether to offer its Stock view (the settings route itself is `settings.edit`); the server checks it again on every stock request. See [PERMISSIONS.md](PERMISSIONS.md#store-roles).
 
@@ -1759,26 +1766,27 @@ nothing changes for clients. A new money field carries paise and says so in its 
 
 `SiteSettingsDto`
 
-| Field                                                                                                   | Type              | Notes                                                                                                                    |
-| ------------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| ------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------                            |
-| `customerOrderHistoryLimit`                                                                             | number            | 1–200, default 20; caps `GET /orders` for a customer                                                                     |
-| `maxLinesPerOrder`                                                                                      | number            | 1–100, default 30; most lines one order may have                                                                         |
-| `orderPollMs`                                                                                           | number            | 2000–60000, default 4000; an open order's page poll interval (ms)                                                        |
-| `ordersPollMs`                                                                                          | number            | 2000–60000, default 8000; the customer's order list poll interval (ms)                                                   |
-| `staffBoardPollMs`                                                                                      | number            | 2000–60000, default 4000; the staff board poll interval (ms)                                                             |
-| `clientErrorSamplePercent`                                                                              | number            | 0–100, default 100; the share of page loads that report their errors                                                     |
-| `maxCancellationFeePercent`                                                                             | number            | 0–100, default 0 (no fees); the most a cancellation policy may keep                                                      |
-| `standardCancelMinutes`                                                                                 | number            | 1–60, default 1; the Standard policy's free minutes after paying                                                         |
-| `grievanceOfficerName`, `grievanceOfficerDesignation`, `grievanceOfficerEmail`, `grievanceOfficerPhone` | string            | default `''`; shown to everyone on `/policies`                                                                           |
-| `sellerLegalName`, `sellerAddress`, `supportEmail`                                                      | string            | default `''`; shown to everyone on `/policies`                                                                           |
-| `holdTtlSeconds`                                                                                        | number            | 120–1800, default 600; how long a checkout holds its stock ([PAYMENTS.md](PAYMENTS.md#holds))                            |
-| `defaultCommissionBps`                                                                                  | number            | 0–5000, default 0; the commission in basis points (100 = 1%) snapshotted on each paid order unless the store has its own |
-| `complaintWindowHours`                                                                                  | number            | 1–168, default 24; how long after collection an order may be reported to its store                                       |
-| `complaintReviewLimit`                                                                                  | number            | 0–20, default 2; a customer with more upheld complaints in 30 days goes to an admin                                      |
-| `orderWindowHorizonWeeks`                                                                               | number            | 1–12, default 4; how many weeks ahead each pre-order's runs are made                                                     |
-| `minClientVersion`                                                                                      | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate))                               |
-| `updatedAt`                                                                                             | string (ISO 8601) | set whenever a setting is saved                                                                                          |
+| Field                                                                                                   | Type              | Notes                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| ---                                                                                                     | ---               | ---                                                                                                                             |
+| `customerOrderHistoryLimit`                                                                             | number            | 1–200, default 20; caps `GET /orders` for a customer                                                                            |
+| `maxLinesPerOrder`                                                                                      | number            | 1–100, default 30; most lines one order may have                                                                                |
+| `orderPollMs`                                                                                           | number            | 2000–60000, default 4000; an open order's page poll interval (ms)                                                               |
+| `ordersPollMs`                                                                                          | number            | 2000–60000, default 8000; the customer's order list poll interval (ms)                                                          |
+| `staffBoardPollMs`                                                                                      | number            | 2000–60000, default 4000; the staff board poll interval (ms)                                                                    |
+| `clientErrorSamplePercent`                                                                              | number            | 0–100, default 100; the share of page loads that report their errors                                                            |
+| `maxCancellationFeePercent`                                                                             | number            | 0–100, default 0 (no fees); the most a cancellation policy may keep                                                             |
+| `standardCancelMinutes`                                                                                 | number            | 1–60, default 1; the Standard policy's free minutes after paying                                                                |
+| `grievanceOfficerName`, `grievanceOfficerDesignation`, `grievanceOfficerEmail`, `grievanceOfficerPhone` | string            | default `''`; shown to everyone on `/policies`                                                                                  |
+| `sellerLegalName`, `sellerAddress`, `supportEmail`                                                      | string            | default `''`; shown to everyone on `/policies`                                                                                  |
+| `holdTtlSeconds`                                                                                        | number            | 120–1800, default 600; how long a checkout holds its stock ([PAYMENTS.md](PAYMENTS.md#holds))                                   |
+| `defaultCommissionBps`                                                                                  | number            | 0–5000, default 0; the commission in basis points (100 = 1%) snapshotted on each paid order unless the store has its own        |
+| `complaintWindowHours`                                                                                  | number            | 1–168, default 24; how long after collection an order may be reported to its store                                              |
+| `complaintReviewLimit`                                                                                  | number            | 0–20, default 2; a customer with more upheld complaints in 30 days goes to an admin                                             |
+| `orderWindowHorizonWeeks`                                                                               | number            | 1–12, default 4; how many weeks ahead each pre-order's runs are made                                                            |
+| `whatsappMonthlyTemplateCap`                                                                            | number            | 0–1000000, default 0 (none sent); WhatsApp order updates a UTC calendar month, all cafés together ([JOBS.md](JOBS.md#whatsapp)) |
+| `minClientVersion`                                                                                      | string            | default `0.0.0`; clients below it get 426 `CLIENT_OUTDATED` ([gate](#client-version-gate))                                      |
+| `updatedAt`                                                                                             | string (ISO 8601) | set whenever a setting is saved                                                                                                 |
 
 `StoreSummaryDto`: `id`, `slug`, `name`, `tagline`, `imageUrl`, `area`, `brand` (`{ id, name, slug }`), `isOpen`, `openState`, `nextChangeAt`, `openLabel`; the
 fields of `StoreDto` a store picker needs (client: `StoreSummary`).
@@ -1803,8 +1811,9 @@ fields of `StoreDto` a store picker needs (client: `StoreSummary`).
 | `prepTimeMinMinutes`  | number (the same as `etaMinutes.low`, kept for older clients)                                                                                                                                |
 | `prepTimeMaxMinutes`  | number (the same as `etaMinutes.high`, kept for older clients)                                                                                                                               |
 | `etaMinutes`          | `{ low: number, high: number }`: the wait now for one typical item, queue included (P6 PR 1, [CONFIGURATION.md](CONFIGURATION.md#store-settings)); `high` is what an order would be promised |
-| `pickupWindowMinutes` | number: minutes a `READY` order waits at the counter before it expires (P5.9); the checkout's "collect within"                                                                               |
+| `whatsapp`            | `{ number: string } \| null`: the café's WhatsApp number while it is `LIVE`, else `null` (P7-B.3a)                                                                                           |
 | `cancellationPolicy`  | `CancellationPolicyDto`                                                                                                                                                                      |
+| `pickupWindowMinutes` | number: minutes a `READY` order waits at the counter before it expires (P5.9); the checkout's "collect within"                                                                               |
 
 `CancellationPolicyDto` (P5 PR 04): `{ version, template, summary, rules }`. `version` 0 is the default (`STANDARD`)
 of a store that never saved one; `summary` is the generated sentence; `rules` are every stage's, the two fixed ones
@@ -1834,7 +1843,9 @@ lineage; null for a branch's own item or a template's own). The public menu neve
 
 `ManagedStoreDto` (a store as its owner and managers see it, any status): `id`, `slug`, `name`, `status` (`DRAFT`,
 `ACTIVE`, `SUSPENDED`, `ARCHIVED`), `isTemplate`, `area`, `address` (both string \| null), `contactPhone` (string \|
-null), `tagline`, `description`, `imageUrl` (string \| null), `createdAt` (client: `ManagedStore`).
+null), `supportWhatsappNumber` (string \| null: the café's own WhatsApp number, P7-B.3b), `whatsappNumber` (string \|
+null: the store's WhatsApp number while it is `LIVE`, for its `wa.me` link and QR code), `tagline`, `description`,
+`imageUrl` (string \| null), `createdAt` (client: `ManagedStore`).
 
 `MyBrandDto`: `{ id, name, slug, template: ManagedStoreDto | null, stores: ManagedStoreDto[] }`, the branches without the
 template (client: `MyBrand`).
@@ -2040,6 +2051,7 @@ shape carries a `kind`, and the client narrows on it.
 | `StoreNotReadyDetails` | `STORE_NOT_READY`                                                         | `{ kind: 'storeNotReady', missing }`: what to add before publishing, any of `address`, `hours`, `menu`                                                                                           |
 | `UploadInvalidDetails` | `UPLOAD_INVALID`                                                          | `{ kind: 'uploadInvalid', reason }`: which rule a photo upload broke, `type`, `sizeMismatch`, `content`, `notUploaded` or `state`                                                                |
 | `RateLimitDetails`     | `RATE_LIMITED`                                                            | `{ kind: 'rateLimit', retryAfterSeconds }`: the same number as the `Retry-After` header, the seconds until that key's window resets                                                              |
+| `VerificationDetails`  | `VERIFICATION_REQUIRED`                                                   | `{ kind: 'verification', email: boolean, phone: boolean }`: what the order still needs proved; `phone` is always false until P15 part 08                                                         |
 
 ### BannerSlideDto and AnnouncementDto
 
@@ -2064,6 +2076,8 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `STORE_PAUSED`              | `POST /checkout` (the API's check, or `create_checkout`'s): "<store name> has paused new orders. Back at 3:40 PM."                                                                                                                                                                                                                                                                                                                 |
 | 401    | `UNAUTHORIZED`              | `requireAuth`                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 403    | `MFA_REQUIRED`              | `requireAdmin`: an `ADMIN` whose token is not `aal2` while `ADMIN_MFA_REQUIRED` is on ("Enter the code from your authenticator app to continue.")                                                                                                                                                                                                                                                                                  |
+| 400    | `EMAIL_PROOF_INVALID`       | `POST /me/email/verified`: no fresh emailed-code or Google proof for the profile's address; also a Google proof with no `session_id` claim on an account with a password                                                                                                                                                                                                                                                           |
+| 403    | `VERIFICATION_REQUIRED`     | `POST /checkout`: flag `verify_email_to_order` is on and the email is not verified; "Please verify your email before ordering.", `details: { email, phone }` (the phone half is reserved for P15 part 08)                                                                                                                                                                                                                          |
 | 403    | `FORBIDDEN`                 | `requireAdmin`, `requireStore`; the team routes when acting on a manager without `team.manageManagers`                                                                                                                                                                                                                                                                                                                             |
 | 429    | `RATE_LIMITED`              | `middleware/rateLimit.ts`: more requests than the window allows from one account (writes) or one address (all of `/api`, `POST /auth/register`); "Too many requests. Please wait a minute and try again." with `Retry-After`, `RateLimit-Policy` and `RateLimit` headers and `details: { kind: 'rateLimit', retryAfterSeconds }` (`RateLimitDetails`). Logged at `warn` for the first refusal per key per window, `debug` after it |
 | 426    | `CLIENT_OUTDATED`           | every route mounted after the [client version gate](#client-version-gate): the client's `X-Client-Version` is below `site_settings.min_client_version`. "A new version of Food Pickup is available. Refresh the page to continue." Logged at `debug`                                                                                                                                                                               |
@@ -2080,6 +2094,11 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 400    | `MODIFIER_INVALID`          | `POST /checkout`: the options chosen for a line cannot be ordered (not the item's, unavailable, twice, too many in a group, a price below zero, or any option while the store's `modifiers` flag is off). Same `details`; nothing is placed                                                                                                                                                                                        |
 | 400    | `MODIFIER_CHOICE_REQUIRED`  | `POST` and `PATCH /stores/:storeId/order-windows…`: customers may not pick options, and an item's option group has fewer or more fixed choices than it allows. "Customers may not choose options here, so pick the choice each item is made with.", `details: { field: 'items' }`                                                                                                                                                  |
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
+| 409    | `WHATSAPP_NOT_AVAILABLE`    | `POST /me/whatsapp/link-code` for a store with no `LIVE` number, or while `notifications_whatsapp` is off or `WHATSAPP_PROVIDER=none`: "This café is not on WhatsApp yet.", no `details`                                                                                                                                                                                                                                           |
+| 409    | `WHATSAPP_NUMBER_TAKEN`     | `PATCH /admin/stores/:storeId/whatsapp` with a phone number id another store holds; `details: { field: 'phoneNumberId' }`                                                                                                                                                                                                                                                                                                          |
+| 409    | `CHAT_NOT_IN_INBOX`         | `POST /stores/:storeId/chats/:chatId/messages` to a chat the bot has again (handed back, timed out, or the store's inbox switched off): "This chat went back to the bot.", no `details`; nothing is sent                                                                                                                                                                                                                           |
+| 409    | `REPLY_UNCONFIRMED`         | `POST /stores/:storeId/chats/:chatId/messages` with the `clientKey` of a reply still pending (its send running, or timed out with no answer from Meta): "This reply may not have reached the customer. Check the chat before you write it again.", no `details`; nothing is sent                                                                                                                                                   |
+| 409    | `CHAT_WINDOW_CLOSED`        | `POST /stores/:storeId/chats/:chatId/messages` 24 hours or more after the customer last wrote: "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.", no `details`; nothing is sent                                                                                                                                                                                                         |
 | 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
 | 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |
@@ -2128,7 +2147,7 @@ SQLSTATE `P0001` and that message. `order.service.ts` and `team.service.ts` map 
 | `accept_store_invite`                                                | `NOT_FOUND`                                                                                           | none                                 | 404 `NOT_FOUND` "That invite is not valid any more." (`team.service.ts`)                                                              |
 | `update_order_status`, `cancel_order`                                | `INVALID_STATUS_TRANSITION`                                                                           | `{ orderNumber, status }`            | 409 `INVALID_STATUS_TRANSITION`; `NOT_CANCELLABLE` on `POST /orders/:id/cancel`                                                       |
 | Function                                                             | Message                                                                                               | Detail                               | API response                                                                                                                          |
-| -------------------------                                            | ----------------------------------------------------------------------------------------------------- | ---------------------------------    | ------------------------------------------------------------------------------------------------------------------------------------- |
+| ---                                                                  | ---                                                                                                   | ---                                  | ---                                                                                                                                   |
 | `create_checkout`                                                    | `POLICY_CHANGED`                                                                                      | `{ storeId, version }`               | 409 `POLICY_CHANGED` + the policy now in force (`POST /checkout`; `place_order` passes no version, so `POST /orders` never raises it) |
 | `attach_payment`                                                     | `CHECKOUT_EXPIRED`                                                                                    | `{ orderId, orderNumber }`           | 409 `CHECKOUT_EXPIRED` + details (`POST /checkout`)                                                                                   |
 | `abandon_checkout`                                                   | `INVALID_STATUS_TRANSITION`                                                                           | `{ orderNumber, status }`            | 409 `INVALID_STATUS_TRANSITION` (`POST /orders/:id/abandon`)                                                                          |

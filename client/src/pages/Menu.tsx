@@ -2,7 +2,7 @@ import { cn } from '../lib/cn';
 import { LazyGroup } from '../components/LazyGroup';
 import { CARD_GROUP, chunked } from '../lib/chunked';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Clock, UtensilsCrossed } from 'lucide-react';
 import type { MenuItem } from '../types/api';
 import { EmptyState } from '../components/EmptyState';
@@ -17,6 +17,7 @@ import { CategoryChips, type MenuSection } from '../features/menu/CategoryChips'
 import { AddToCartProvider } from '../features/cart/AddToCart';
 import { ItemDetailSheet } from '../features/menu/ItemDetailSheet';
 import { useStoreMenu } from '../features/stores/useStoreMenu';
+import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { NotFoundPage } from './NotFound';
 import { formatPrepRange } from '../lib/format';
 import { LCP_IMAGE_PROPS, photoSrcSet } from '../lib/photo';
@@ -47,6 +48,18 @@ export function MenuPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const closeSheet = useCallback(() => setSelected(null), []);
+  // ?item=<id> opens that item once: the WhatsApp bot's link for one whose options are chosen here (P7-B.3c). Adjusted
+  // during render; an unknown or sold-out id just shows the menu.
+  const linkedItem = useSearchParams()[0].get('item');
+  const [openedLink, setOpenedLink] = useState<string | null>(null);
+  if (linkedItem && menu && linkedItem !== openedLink) {
+    const found = menu.categories.flatMap((c) => c.items).find((item) => item.id === linkedItem);
+    // Marked opened only once found, so a refreshed menu that gains the item can still open it.
+    if (found) {
+      setOpenedLink(linkedItem);
+      setSelected(found);
+    }
+  }
   // A slide names an item by id; one missing from this menu (an older saved copy) opens nothing.
   const openItem = useCallback(
     (id: string) => {
@@ -246,6 +259,9 @@ export function MenuPage() {
           )}
         </div>
       </FoodPhotoGate>
+
+      {/* Below the menu: the cover above is the page's largest paint, and ordering comes first. */}
+      <WhatsAppAsk storeId={store.id} number={store.whatsapp?.number ?? null} className="mt-8" />
 
       <ItemDetailSheet item={selected} onClose={closeSheet} groups={menu.modifierGroups} />
     </AddToCartProvider>

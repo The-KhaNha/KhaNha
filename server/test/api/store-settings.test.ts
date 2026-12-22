@@ -106,6 +106,7 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       etaBufferMinutes: 3,
       etaMaxMinutes: 90,
       prepGroupMinutes: 5,
+      whatsappInboxEnabled: true,
       bannerAutoOff: [],
       acceptanceMode: 'LIMITED_ITEMS',
       acceptanceTimeoutSeconds: 300,
@@ -183,17 +184,23 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
 
   // The class of the gap CodeRabbit found on #314: a setting added to the endpoint but not to the trigger changed
   // unrecorded (the eta_* ones since P6.1, acceptance's in P5 PR 14).
-  it('audits every setting the endpoint returns: the trigger watches each column', () => {
-    const [trigger] = localSql<{ def: string }>(
-      `select pg_get_triggerdef(oid) as def from pg_trigger where tgname = 'stores_settings_audit'`,
-    );
-    const def = trigger?.def ?? '';
+  it('audits every setting the endpoint returns: an audit trigger on stores watches and records each column', () => {
+    // stores_settings_audit holds most; a setting with its own action (store_chat.changed for the inbox) has its own.
+    const defs = localSql<{ def: string }>(
+      `select pg_get_triggerdef(oid) as def from pg_trigger
+        where tgrelid = 'public.stores'::regclass and tgfoid = 'public.audit_row_change'::regproc`,
+    ).map((row) => row.def);
     // AFTER UPDATE OF <the columns that fire it> ON public.stores … audit_row_change('<action>', '<columns recorded>')
-    const fires = (def.match(/UPDATE OF (.*?) ON public\.stores/)?.[1] ?? '').split(', ');
-    const recorded = [...def.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    const audited = (column: string) =>
+      defs.some(
+        (def) =>
+          (def.match(/UPDATE OF (.*?) ON public\.stores/)?.[1] ?? '')
+            .split(', ')
+            .includes(column) && [...def.matchAll(/'([a-z_]+)'/g)].some((m) => m[1] === column),
+      );
     const missing = SETTINGS_SELECT.split(',')
       .map((column) => column.trim())
-      .filter((column) => !fires.includes(column) || !recorded.includes(column));
+      .filter((column) => !audited(column));
     expect(missing).toEqual([]);
   });
 

@@ -4,6 +4,7 @@ import { Card } from '../components/Card';
 import { ErrorState } from '../components/ErrorState';
 import { Input } from '../components/Input';
 import { Skeleton } from '../components/Skeleton';
+import { Switch } from '../components/Switch';
 import {
   EDITED_SETTING_KEYS,
   PICKUP_WINDOW_FIELD,
@@ -59,14 +60,82 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
       />
     );
   return (
-    <SettingsForm
-      storeId={storeId}
-      settings={data}
-      acceptance={acceptance}
-      acceptanceState={acceptanceState}
-      onRetryFeatures={flags.retry}
-      onSaved={(s) => mutate(() => s)}
-    />
+    <>
+      <InboxSwitch
+        storeId={storeId}
+        visible={flags.features?.whatsapp_chat === true}
+        on={data.whatsappInboxEnabled}
+        // Each save merges only the field it owns, so a late response cannot restore the other's stale value.
+        onSaved={(s) => mutate((d) => ({ ...d, whatsappInboxEnabled: s.whatsappInboxEnabled }))}
+      />
+      <SettingsForm
+        storeId={storeId}
+        settings={data}
+        acceptance={acceptance}
+        acceptanceState={acceptanceState}
+        onRetryFeatures={flags.retry}
+        onSaved={(s) => mutate((d) => ({ ...s, whatsappInboxEnabled: d.whatsappInboxEnabled }))}
+      />
+    </>
+  );
+}
+
+/**
+ * "Message the café" into the staff inbox (P7-B.3b), saved as it flips. Off, the WhatsApp bot offers only the café's
+ * own number (Profile), or nothing. Shown while the `whatsapp_chat` flag is on.
+ */
+function InboxSwitch({
+  storeId,
+  visible,
+  on,
+  onSaved,
+}: {
+  storeId: string;
+  visible: boolean;
+  on: boolean;
+  onSaved: (s: StoreSettings) => void;
+}) {
+  const t = useT();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!visible) return null;
+
+  async function flip(next: boolean) {
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(await updateStoreSettings(storeId, { whatsappInboxEnabled: next }));
+    } catch (err) {
+      setError(errorText(err, tr('Something went wrong.')));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card as="section" padding="md" className="mt-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-semibold">{t('WhatsApp inbox')}</p>
+          <p className="text-caption text-muted">
+            {t(
+              'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.',
+            )}
+          </p>
+        </div>
+        <Switch
+          checked={on}
+          label={t('WhatsApp inbox')}
+          disabled={saving}
+          onChange={(next) => void flip(next)}
+        />
+      </div>
+      {error && (
+        <p role="alert" className="mt-2 text-caption font-medium text-brand-700">
+          {t(error)}
+        </p>
+      )}
+    </Card>
   );
 }
 

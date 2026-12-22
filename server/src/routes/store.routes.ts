@@ -11,6 +11,7 @@ import * as orders from '../controllers/order.controller';
 import * as store from '../controllers/store.controller';
 import * as stock from '../controllers/stock.controller';
 import * as team from '../controllers/team.controller';
+import * as chat from '../controllers/whatsappChat.controller';
 import { requireAuth, requireStore } from '../middleware/auth';
 import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
@@ -19,6 +20,7 @@ import { createAnnouncementSchema, updateAnnouncementSchema } from '../schemas/a
 import { decideComplaintSchema, listComplaintsQuerySchema } from '../schemas/complaint.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
 import { createUploadSchema } from '../schemas/media.schema';
+import { chatReplySchema } from '../schemas/whatsapp.schema';
 import { saveModifierGroupSchema, setItemModifierGroupsSchema } from '../schemas/modifier.schema';
 import {
   bulkAvailabilitySchema,
@@ -180,6 +182,29 @@ storesRouter.post(
   writeLimiter,
   validate(decideComplaintSchema),
   complaint.decideComplaint,
+);
+// The WhatsApp inbox (P7-B.3b): chats a customer handed to the café with "Message the café".
+storesRouter.get('/:storeId/chats', requireAuth, requireStore('chat.reply'), chat.listChats);
+storesRouter.get(
+  '/:storeId/chats/:chatId/messages',
+  requireAuth,
+  requireStore('chat.reply'),
+  chat.chatThread,
+);
+storesRouter.post(
+  '/:storeId/chats/:chatId/messages',
+  requireAuth,
+  requireStore('chat.reply'),
+  writeLimiter,
+  validate(chatReplySchema),
+  chat.replyToChat,
+);
+storesRouter.post(
+  '/:storeId/chats/:chatId/release',
+  requireAuth,
+  requireStore('chat.reply'),
+  writeLimiter,
+  chat.releaseChat,
 );
 // Pre-orders (P7-B.5): a store's order windows and their dated runs, for its managers and owner.
 storesRouter.get(

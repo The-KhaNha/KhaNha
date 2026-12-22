@@ -15,6 +15,8 @@ export function startJobProcess(
   name: string,
   handlers: JobHandler<unknown>[],
   healthPort: number,
+  // Run first when the process is told to stop (the worker's heartbeat): onShutdown takes one stop per process.
+  { onStop }: { onStop?: () => void } = {},
 ): void {
   const stop = new AbortController();
   const lastActiveAt = new Map(handlers.map((handler) => [handler.queue, Date.now()]));
@@ -73,6 +75,7 @@ export function startJobProcess(
   );
 
   onShutdown(async () => {
+    onStop?.();
     // Reading stops at once; runQueue resolves when the jobs in flight have finished.
     stop.abort();
     await loops;

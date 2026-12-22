@@ -91,6 +91,7 @@ export function toUserDto(profile: ProfileWithStanding): UserDto {
     id: profile.id,
     name: profile.name,
     email: profile.email,
+    emailVerified: profile.email_verified_at !== null,
     phone: profile.phone,
     role: profile.role,
     createdAt: toIso(profile.created_at),
@@ -102,6 +103,11 @@ export function toUserDto(profile: ProfileWithStanding): UserDto {
       staffCanEditStock: store.staff_can_edit_stock,
     })),
     ownedBrands: profile.brands.map(({ id, name, slug }) => ({ id, name, slug })),
+    phoneVerified: profile.phone_verified_at !== null,
+    whatsapp: {
+      linked: profile.whatsapp_id !== null,
+      updates: profile.whatsapp_id !== null && profile.whatsapp_opt_in_at !== null,
+    },
   };
 }
 
@@ -120,6 +126,7 @@ export type StoreSettings = Pick<
   | 'eta_buffer_minutes'
   | 'eta_max_minutes'
   | 'prep_group_minutes'
+  | 'whatsapp_inbox_enabled'
   | 'banner_auto_off'
   | 'acceptance_mode'
   | 'acceptance_timeout_seconds'
@@ -141,6 +148,7 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     etaBufferMinutes: settings.eta_buffer_minutes,
     etaMaxMinutes: settings.eta_max_minutes,
     prepGroupMinutes: settings.prep_group_minutes,
+    whatsappInboxEnabled: settings.whatsapp_inbox_enabled,
     // The column's check holds only these names.
     bannerAutoOff: settings.banner_auto_off as StoreSettingsDto['bannerAutoOff'],
     acceptanceMode: settings.acceptance_mode,
@@ -265,6 +273,7 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     complaintWindowHours: settings.complaint_window_hours,
     complaintReviewLimit: settings.complaint_review_limit,
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
+    whatsappMonthlyTemplateCap: settings.whatsapp_monthly_template_cap,
     maxActiveAnnouncements: settings.max_active_announcements,
     maxBannerSlides: settings.max_banner_slides,
     newItemDays: settings.new_item_days,
@@ -312,6 +321,10 @@ export function toStoreDto(
     ...etaFields(eta),
     pickupWindowMinutes: store.pickup_window_minutes,
     cancellationPolicy,
+    whatsapp:
+      store.whatsapp_status === 'LIVE' && store.whatsapp_number
+        ? { number: store.whatsapp_number }
+        : null,
   };
 }
 
@@ -330,6 +343,9 @@ export function toManagedStoreDto(store: Tables<'stores'>): ManagedStoreDto {
     area: store.area,
     address: store.address_line,
     contactPhone: store.contact_phone,
+    supportWhatsappNumber: store.support_whatsapp_number,
+    whatsappNumber:
+      store.whatsapp_status === 'LIVE' && store.whatsapp_number ? store.whatsapp_number : null,
     tagline: store.tagline,
     description: store.description,
     imageUrl: store.image_url,

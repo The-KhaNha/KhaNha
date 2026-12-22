@@ -316,11 +316,14 @@ interface TimelineLabel {
 
 /** The one time that matters now: the ETA while it's being made, when it became ready, when it was collected. */
 export function timelineLabel(
-  order: Pick<Order, 'status' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'>,
+  order: Pick<Order, 'status' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'> &
+    Partial<Pick<Order, 'readyAt'>>,
 ): TimelineLabel {
   switch (order.status) {
     case 'READY':
-      return { label: tr('Ready since'), iso: order.updatedAt };
+      // readyAt is when it was marked READY; updatedAt moves on with anything after (a wrong pickup code, a backfill).
+      // An order from before P5.9 has none.
+      return { label: tr('Ready since'), iso: order.readyAt ?? order.updatedAt };
     case 'COLLECTED':
       return { label: tr('Collected'), iso: order.updatedAt };
     case 'CANCELLED':

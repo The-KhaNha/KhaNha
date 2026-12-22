@@ -35,6 +35,7 @@ export const store: Store = {
   etaMinutes: { low: 10, high: 15 },
   pickupWindowMinutes: 30,
   cancellationPolicy: STANDARD_POLICY,
+  whatsapp: null,
 };
 
 const item = (overrides: Partial<MenuItem>): MenuItem => ({
@@ -101,6 +102,8 @@ export const managed = (s: Store, over: Partial<ManagedStore> = {}): ManagedStor
   area: s.area,
   address: s.address,
   contactPhone: null,
+  supportWhatsappNumber: null,
+  whatsappNumber: null,
   tagline: s.tagline,
   description: s.description,
   imageUrl: s.imageUrl,
@@ -126,6 +129,8 @@ export async function mockApi(page: Page): Promise<void> {
       '/api/config': config,
       '/api/stores': { stores: [summary(store)] },
       '/api/stores/cafe': { store },
+      // The order page reads its store by id (WhatsAppAsk).
+      '/api/stores/s1': { store },
       '/api/stores/cafe/menu': menu,
       '/api/stores/s1/stock': {
         items: items.map((i, n) => ({
@@ -149,11 +154,14 @@ export async function mockApi(page: Page): Promise<void> {
           etaBufferMinutes: 3,
           etaMaxMinutes: 90,
           prepGroupMinutes: 5,
+          whatsappInboxEnabled: true,
           staffCanEditStock: true,
           bannerAutoOff: [],
         },
       },
       '/api/stores/s1/announcements': { announcements: [] },
+      // The staff board's WhatsApp inbox (whatsapp_chat): on, and no chat handed to the staff.
+      '/api/stores/s1/chats': { inbox: true, chats: [] },
       // The menu editor's list (every item, with its own switch).
       '/api/stores/s1/menu-items': {
         items: items.map((i) => ({ ...i, isEnabled: true, archivedAt: null })),
@@ -313,6 +321,7 @@ export async function signIn(
     id: 'u1',
     name: 'Anishka',
     email: 'a@example.com',
+    emailVerified: true,
     phone: null,
     role,
     createdAt: now,

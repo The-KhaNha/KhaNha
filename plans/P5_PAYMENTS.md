@@ -725,7 +725,7 @@ and `ledger_integrity()` stays empty.
 Docs: `docs/PAYMENTS.md`, `docs/SCHEMA.md`, `docs/JOBS.md`, `docs/API.md`, `docs/CONFIGURATION.md`.
 Intent: `--server minor`.
 
-**As built (21 December 2026, `20261221130000_order_deadlines.sql`), where it differs from the above:**
+**As built (21 December 2026, `20261221160000_order_deadlines.sql`), where it differs from the above:**
 
 - No `ready_order`: `update_order_status` itself records `ready_at` and `pickup_deadline` when it moves an order to
   `READY`, so every path to READY (the API deployed before this one too) starts the counter's clock.
@@ -811,8 +811,8 @@ changes nothing; the admin routes' matrix.
 Docs: `docs/PAYMENTS.md` (reconciliation, the runbook for each exception kind), `docs/API.md`, `docs/SCHEMA.md`,
 `docs/JOBS.md`. Intent: `--server minor`.
 
-**As built (21 December 2026, PRs 20 and 21 as one PR: `20261221140000_reconciliation_queue.sql`,
-`20261221140100_reconciliation.sql`), where it differs from the above:**
+**As built (21 December 2026, PRs 20 and 21 as one PR: `20261221170000_reconciliation_queue.sql`,
+`20261221170100_reconciliation.sql`), where it differs from the above:**
 
 - `worker.ts`'s loops, health server and shutdown moved to `jobs/process.ts` (`startJobProcess`), which both entry
   points call; the reconciler's health port is its own (`RECONCILER_HEALTH_PORT`, default 8002) so both run on one

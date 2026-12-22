@@ -116,6 +116,13 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 0,
     max: 20,
   },
+  whatsappMonthlyTemplateCap: {
+    kind: 'integer',
+    label: 'WhatsApp messages a month',
+    hint: 'Order updates sent on WhatsApp each month, across every café; each one costs money. 0 sends none',
+    min: 0,
+    max: 1000000,
+  },
   orderWindowHorizonWeeks: {
     kind: 'integer',
     label: 'Pre-order weeks ahead',

@@ -1,0 +1,570 @@
+import { randomUUID } from 'node:crypto';
+import type { Logger } from 'pino';
+import {
+  botNeeds,
+  botTurn,
+  type BotChat,
+  type BotFacts,
+  type BotMenu,
+  type BotOrder,
+  type BotReply,
+  type BotState,
+  type BotTurn,
+  type CartLine,
+} from '../domain/whatsappBot';
+import { whatsAppSender } from '../integrations/whatsapp';
+import type { WhatsAppSender } from '../integrations/whatsapp/port';
+import type { WhatsAppChatDto, WhatsAppChatMessageDto } from '../types/api';
+import type { AuthUser, RequestContext } from '../types/auth';
+import type { Json, Tables } from '../types/database';
+import { env } from '../utils/env';
+import {
+  AppError,
+  chatNotInInbox,
+  chatWindowClosed,
+  IntegrationError,
+  notFound,
+  replyUnconfirmed,
+  whatsappNotAvailable,
+} from '../utils/errors';
+import { LIMITS } from '../schemas/limits';
+import { isUuid } from '../utils/ids';
+import type { StoreWithBrand } from '../utils/serializers';
+import { supabaseAdmin } from '../utils/supabase';
+import { reportOrder } from './complaint.service';
+import { isEnabled } from './flags.service';
+import { getStoreMenu } from './menu.service';
+import { getOrder, listOrders, pickupTokens } from './order.service';
+import { getOpenFields } from './schedule.service';
+import { getSettings } from './settings.service';
+import { getStoreById } from './store.service';
+
+// The chat (P7-B.3b/3c, docs/JOBS.md "WhatsApp"): the worker's turn of the bot for one inbound message, and the staff
+// inbox for "Message the café". A chat action runs as the linked profile through the services the website uses, its
+// events marked `channel: whatsapp`; a number that merely matches a profile opens nothing. Texts, numbers, ids and
+// names are a person's: never logged.
+
+/** Meta's customer service window: the café may write freely this long after the customer last did. */
+export const CHAT_WINDOW_HOURS = 24;
+const CHAT_WINDOW_MS = CHAT_WINDOW_HOURS * 60 * 60 * 1000;
+/** Most chats one inbox list returns, and most messages one thread does (the newest). Platform constants. */
+const CHATS_MAX = 100;
+const MESSAGES_MAX = 200;
+
+type ChatRow = Tables<'whatsapp_chats'>;
+export interface InboundRow {
+  id: string;
+  store_id: string | null;
+  wa_id: string;
+  sender_phone: string | null;
+  sender_name: string | null;
+  phone_number_id: string;
+  type: string;
+  body: string | null;
+  received_at: string;
+}
+
+const origin = () => env.CLIENT_ORIGIN[0];
+
+/** The store when its chat is on: ACTIVE, its number LIVE, and `whatsapp_chat` on for it. */
+async function chatStore(storeId: string): Promise<StoreWithBrand | null> {
+  // A store that is not there has no chat; a failed read is the caller's error, never an inbox that is off.
+  const store = await getStoreById(storeId).catch((err: unknown) => {
+    if (err instanceof AppError && err.status === 404) return null;
+    throw err;
+  });
+  if (!store || store.status !== 'ACTIVE' || store.whatsapp_status !== 'LIVE') return null;
+  if (!store.whatsapp_phone_number_id) return null;
+  return (await isEnabled('whatsapp_chat', { storeId })) ? store : null;
+}
+
+/** The linked profile as a customer: no memberships, so an order is found only when it is their own. */
+async function linkedCustomer(keys: string[]): Promise<AuthUser | null> {
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('id, role')
+    .in('whatsapp_id', keys)
+    .limit(1)
+    .maybeSingle()
+    .throwOnError();
+  return data && { id: data.id, role: data.role, memberships: [], ownedBrandIds: [] };
+}
+
+function botMenu(menu: Awaited<ReturnType<typeof getStoreMenu>>, maxLines: number): BotMenu {
+  return {
+    categories: menu.categories.map((category) => ({
+      name: category.name,
+      items: category.items.map((item) => ({
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        available: item.isAvailable,
+        stock: item.stockQuantity,
+        needsWebsite: item.modifierGroupIds.some(
+          (id) => (menu.modifierGroups[id]?.minSelect ?? 0) > 0,
+        ),
+      })),
+    })),
+    maxQuantityPerItem: menu.rules.maxQuantityPerItem,
+    maxLines,
+  };
+}
+
+const toBotOrder = (order: {
+  id: string;
+  order_number: number | string;
+  status: string;
+}): BotOrder => ({
+  id: order.id,
+  number: String(order.order_number),
+  status: order.status,
+  url: `${origin()}/orders/${order.id}`,
+});
+
+/**
+ * One inbound message the bot answers (after LINK and STOP, which handleInbound takes first). The turn commits in one
+ * transaction (apply_chat_turn): the chat's new state, the messages it hands to the inbox and the message marked
+ * handled, so a failure anywhere before the commit leaves the message for the job's retry, and a redelivered message
+ * already applied answers nothing. A complaint is opened before the commit, once per order for this message; the
+ * replies go after it, from the café's number (a failed reply is lost, never sent twice).
+ */
+export async function chatTurn(
+  row: InboundRow,
+  requestId: string | null,
+  log: Logger,
+): Promise<string> {
+  const sender = whatsAppSender();
+  const store = row.store_id ? await chatStore(row.store_id) : null;
+  if (!sender || !store) {
+    await markHandled(row.id);
+    return 'seen';
+  }
+  const { data: saved } = await supabaseAdmin
+    .from('whatsapp_chats')
+    .upsert(
+      {
+        store_id: store.id,
+        wa_id: row.wa_id,
+        // The window runs from when the customer wrote, not from when the worker got to it.
+        last_inbound_at: row.received_at,
+        ...(row.sender_name && { customer_name: row.sender_name }),
+      },
+      { onConflict: 'store_id,wa_id' },
+    )
+    .select()
+    .single()
+    .throwOnError();
+  let chatRow: ChatRow = saved;
+  let facts = store;
+  const inbound = { text: row.body, tapped: row.type === 'interactive' };
+  const keys = [row.wa_id, ...(row.sender_phone ? [row.sender_phone] : [])];
+  const reported = new Map<string, string | null>();
+  // The worker runs several jobs at once, and the inbox writes too: a turn commits only over the version it read
+  // (compare-and-set), else it reads the chat again and answers from that, so no handover, release or cart line is lost.
+  for (let attempt = 1; ; attempt++) {
+    // Read on every attempt: a customer who unlinked meanwhile acts as no one (not as the profile they left).
+    const customer = await linkedCustomer(keys);
+    const turn = await answer(facts, chatRow, inbound, customer);
+    const { replies, inbox } = await durableEffects(turn, customer, requestId, reported);
+    const { data: result } = await supabaseAdmin
+      .rpc('apply_chat_turn', {
+        p_event_id: row.id,
+        p_chat_id: chatRow.id,
+        p_version: chatRow.version,
+        p_changes: changes(chatRow, turn, row.received_at) as Json,
+        p_inbox: inbox,
+      })
+      .throwOnError();
+    if (result === 'DONE') return 'repeat';
+    if (result === 'APPLIED') {
+      await sendAll(
+        sender,
+        store.whatsapp_phone_number_id as string,
+        row.wa_id,
+        replies,
+        log,
+        row.id,
+      );
+      return turn.chat.mode === 'STAFF' ? 'inbox' : 'bot';
+    }
+    if (attempt === TURN_ATTEMPTS) throw new Error('WhatsApp chat kept changing during a turn');
+    // The café switched its inbox off since the store was read: answer as the bot does with it off.
+    if (result === 'INBOX_OFF') facts = { ...facts, whatsapp_inbox_enabled: false };
+    const { data: fresh } = await supabaseAdmin
+      .from('whatsapp_chats')
+      .select()
+      .eq('id', chatRow.id)
+      .single()
+      .throwOnError();
+    chatRow = fresh;
+  }
+}
+
+/** Marks a message the bot will not answer (the chat is off for its store) as handled. */
+async function markHandled(eventRowId: string) {
+  await supabaseAdmin
+    .from('whatsapp_events')
+    .update({ handled_at: new Date().toISOString() })
+    .eq('id', eventRowId)
+    .is('handled_at', null)
+    .throwOnError();
+}
+
+/** A LINK or STOP is the customer writing too: the chat's window runs from it. Nothing else of the chat changes. */
+export async function touchChat(row: InboundRow) {
+  if (!row.store_id) return;
+  await supabaseAdmin
+    .from('whatsapp_chats')
+    .update({ last_inbound_at: row.received_at })
+    .eq('store_id', row.store_id)
+    .eq('wa_id', row.wa_id)
+    .lt('last_inbound_at', row.received_at)
+    .throwOnError();
+}
+
+/** Times a turn answers from a fresh read after another write won, before it gives up (the job fails, logged). */
+const TURN_ATTEMPTS = 5;
+
+/** The bot's answer to one message, from the chat as read and what the store and the profile look like now. */
+async function answer(
+  store: StoreWithBrand,
+  chatRow: ChatRow,
+  inbound: { text: string | null; tapped: boolean },
+  customer: AuthUser | null,
+) {
+  const chat: BotChat = {
+    mode: chatRow.mode as BotChat['mode'],
+    state: chatRow.state as BotState,
+    cart: chatRow.cart as unknown as CartLine[],
+  };
+  const needs = botNeeds(chat, inbound);
+
+  const [open, ordering, settings] = await Promise.all([
+    getOpenFields(store),
+    isEnabled('whatsapp_ordering', { storeId: store.id, ...(customer && { userId: customer.id }) }),
+    needs.menu ? getSettings() : null,
+  ]);
+  const facts: BotFacts = {
+    store: {
+      name: store.name,
+      menuUrl: `${origin()}/s/${store.slug}/menu`,
+      isOpen: open.isOpen,
+      openLabel: open.openLabel,
+      contactPhone: store.contact_phone,
+      supportNumber: store.support_whatsapp_number,
+      inbox: store.whatsapp_inbox_enabled,
+      ordering,
+    },
+    linked: customer !== null,
+  };
+  if (needs.orders && customer)
+    facts.orders = (await listOrders(customer, undefined, store.id)).map(toBotOrder);
+  if (needs.orderId !== null)
+    facts.order = customer ? await ownOrder(customer, needs.orderId, store.id) : null;
+  if (settings) facts.menu = botMenu(await getStoreMenu(store), settings.max_lines_per_order);
+  return botTurn(chat, inbound, facts);
+}
+
+/** Only what the turn changed, and always the version (the trigger sets it; sent so the update is never empty). */
+function changes(chatRow: ChatRow, turn: BotTurn, at: string): Partial<ChatRow> {
+  const update: Partial<ChatRow> = { version: chatRow.version + 1 };
+  if (turn.chat.mode !== chatRow.mode) update.mode = turn.chat.mode;
+  if (JSON.stringify(turn.chat.state) !== JSON.stringify(chatRow.state))
+    update.state = turn.chat.state;
+  if (JSON.stringify(turn.chat.cart) !== JSON.stringify(chatRow.cart))
+    update.cart = turn.chat.cart as unknown as ChatRow['cart'];
+  for (const effect of turn.effects) {
+    if (effect.type === 'release') update.order_id = null;
+    if (effect.type === 'handover')
+      Object.assign(update, {
+        handed_over_at: at,
+        last_staff_reply_at: null,
+        order_id: effect.orderId,
+      });
+  }
+  return update;
+}
+
+/**
+ * What a turn keeps before it commits: the complaint it opens (once per order for this message, also across a STALE
+ * retry) and the messages it hands to the inbox; and the replies to send once it has committed. A job's retry after a
+ * failed commit opens no second complaint: the complaint's own refusal is the reply then.
+ */
+async function durableEffects(
+  turn: BotTurn,
+  customer: AuthUser | null,
+  requestId: string | null,
+  reported: Map<string, string | null>,
+): Promise<{ replies: BotReply[]; inbox: string[] }> {
+  let replies = turn.replies;
+  const inbox: string[] = [];
+  for (const effect of turn.effects) {
+    if (effect.type === 'toInbox') inbox.push(effect.text);
+    if (effect.type === 'report' && customer) {
+      inbox.push(effect.text);
+      if (!reported.has(effect.orderId))
+        reported.set(
+          effect.orderId,
+          await report(customer, effect.orderId, effect.text, requestId),
+        );
+      const failed = reported.get(effect.orderId);
+      // The refusal in the complaint's own words; a handover still goes ahead (its reply is the button).
+      if (failed)
+        replies = [{ kind: 'text', text: failed }, ...replies.filter((r) => r.kind !== 'text')];
+    }
+  }
+  return { replies, inbox };
+}
+
+/** The linked customer's order at this café, or null: someone else's or another café's is "not found" alike. */
+async function ownOrder(
+  customer: AuthUser,
+  orderId: string,
+  storeId: string,
+): Promise<BotOrder | null> {
+  if (!isUuid(orderId)) return null;
+  try {
+    const order = await getOrder(customer, orderId);
+    return order.store_id === storeId ? toBotOrder(order) : null;
+  } catch (err) {
+    if (err instanceof AppError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+/** Opens a complaint about the order as its customer, from the chat; the refusal's text when it cannot. */
+async function report(
+  customer: AuthUser,
+  orderId: string,
+  body: string,
+  requestId: string | null,
+): Promise<string | null> {
+  const ctx: RequestContext = {
+    actor: { type: 'USER', id: customer.id, role: customer.role, channel: 'whatsapp' },
+    // The webhook's request id the event carried; none is '' here and null in the complaint's event (reportOrder).
+    requestId: requestId ?? '',
+  };
+  try {
+    await reportOrder(
+      customer,
+      orderId,
+      { kind: 'OTHER', body: body.slice(0, LIMITS.complaint.bodyMax) },
+      ctx,
+    );
+    return null;
+  } catch (err) {
+    if (err instanceof AppError && err.status < 500) return err.message;
+    throw err;
+  }
+}
+
+/** Sends the turn's replies in order; one that fails stops the rest (they would read out of order). */
+async function sendAll(
+  sender: WhatsAppSender,
+  from: string,
+  to: string,
+  replies: BotReply[],
+  log: Logger,
+  eventRowId: string,
+) {
+  try {
+    for (const reply of replies) {
+      if (reply.kind === 'text') await sender.sendText(from, to, reply.text);
+      else if (reply.kind === 'interactive')
+        await sender.sendInteractive(from, to, reply.interactive);
+      else await sender.sendContact(from, to, { name: reply.name, phone: reply.phone });
+    }
+  } catch (err) {
+    log.warn({ err, eventRowId }, 'WhatsApp bot reply failed');
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The inbox (chat.reply)
+
+const windowClosesAt = (chat: Pick<ChatRow, 'last_inbound_at'>) =>
+  new Date(new Date(chat.last_inbound_at).getTime() + CHAT_WINDOW_MS).toISOString();
+
+const toChatDto = (chat: ChatRow, tokens: Map<string, string | null>): WhatsAppChatDto => ({
+  id: chat.id,
+  customerName: chat.customer_name,
+  orderId: chat.order_id,
+  orderToken: (chat.order_id && tokens.get(chat.order_id)) ?? null,
+  mode: chat.mode as WhatsAppChatDto['mode'],
+  lastInboundAt: chat.last_inbound_at,
+  handedOverAt: chat.handed_over_at,
+  windowClosesAt: windowClosesAt(chat),
+});
+
+const orderTokens = (chats: ChatRow[], storeId: string) =>
+  pickupTokens(
+    storeId,
+    chats.flatMap((chat) => (chat.order_id ? [chat.order_id] : [])),
+  );
+
+/**
+ * Whether the store's inbox is on (its chat is on and the café keeps the inbox), and the chats handed to its staff,
+ * the latest message first. Never the customer's number.
+ */
+export async function listChats(
+  storeId: string,
+): Promise<{ inbox: boolean; chats: WhatsAppChatDto[] }> {
+  const store = await chatStore(storeId);
+  if (!store?.whatsapp_inbox_enabled) return { inbox: false, chats: [] };
+  const { data } = await supabaseAdmin
+    .from('whatsapp_chats')
+    .select()
+    .eq('store_id', storeId)
+    .eq('mode', 'STAFF')
+    .order('last_inbound_at', { ascending: false })
+    .limit(CHATS_MAX)
+    .throwOnError();
+  const tokens = await orderTokens(data, storeId);
+  return { inbox: true, chats: data.map((chat) => toChatDto(chat, tokens)) };
+}
+
+/** One of the store's chats; another store's (or none) is 404. */
+async function storeChat(storeId: string, chatId: string): Promise<ChatRow> {
+  if (!isUuid(chatId)) throw notFound('Chat not found.');
+  const { data } = await supabaseAdmin
+    .from('whatsapp_chats')
+    .select()
+    .eq('id', chatId)
+    .eq('store_id', storeId)
+    .maybeSingle()
+    .throwOnError();
+  if (!data) throw notFound('Chat not found.');
+  return data;
+}
+
+const toMessageDto = (row: Tables<'whatsapp_messages'>): WhatsAppChatMessageDto => ({
+  id: row.id,
+  direction: row.direction as WhatsAppChatMessageDto['direction'],
+  body: row.body,
+  createdAt: row.created_at,
+  pending: row.pending,
+});
+
+/** A chat with its newest messages, oldest first. */
+export async function chatThread(storeId: string, chatId: string) {
+  const chat = await storeChat(storeId, chatId);
+  const inbox = await liveInbox(storeId);
+  // A switched-off inbox (or chat) is read by no one, even by a member who kept the chat's link.
+  if (!inbox.chatOn || !inbox.whatsapp_inbox_enabled) throw chatNotInInbox();
+  const [{ data }, tokens] = await Promise.all([
+    supabaseAdmin
+      .from('whatsapp_messages')
+      .select()
+      .eq('chat_id', chat.id)
+      .order('created_at', { ascending: false })
+      .limit(MESSAGES_MAX)
+      .throwOnError(),
+    orderTokens([chat], storeId),
+  ]);
+  return { chat: toChatDto(chat, tokens), messages: data.reverse().map(toMessageDto) };
+}
+
+/**
+ * A member's reply, sent from the café's number. 409 CHAT_WINDOW_CLOSED once 24 hours have passed since the customer
+ * last wrote (Meta takes only a paid template then); 409 WHATSAPP_NOT_AVAILABLE when the café's number is not live;
+ * 409 CHAT_NOT_IN_INBOX when the chat went back to the bot or the café turned its inbox off. The reply is saved
+ * (pending, under the draft's `clientKey`) before it is sent, and confirmed after: the same key again returns that
+ * reply, and while it is still pending (its send running, or timed out with no answer from Meta) 409
+ * REPLY_UNCONFIRMED: it is never sent twice. Meta's definite refusal removes it, so the draft can be sent again.
+ */
+export async function replyToChat(
+  storeId: string,
+  chatId: string,
+  body: string,
+  userId: string,
+  clientKey: string = randomUUID(),
+  now = Date.now(),
+): Promise<WhatsAppChatMessageDto> {
+  const chat = await storeChat(storeId, chatId);
+  const { data: earlier } = await supabaseAdmin
+    .from('whatsapp_messages')
+    .select()
+    .eq('chat_id', chat.id)
+    .eq('client_key', clientKey)
+    .maybeSingle()
+    .throwOnError();
+  if (earlier) {
+    // Saved is not sent: only the send's own answer from Meta confirms a reply, so a pending one is never sent again.
+    if (earlier.pending) throw replyUnconfirmed();
+    return toMessageDto(earlier);
+  }
+  const sender = whatsAppSender();
+  const store = await liveInbox(storeId);
+  if (
+    !sender ||
+    !store.chatOn ||
+    store.whatsapp_status !== 'LIVE' ||
+    !store.whatsapp_phone_number_id
+  )
+    throw whatsappNotAvailable();
+  if (chat.mode !== 'STAFF' || !store.whatsapp_inbox_enabled) throw chatNotInInbox();
+  if (new Date(windowClosesAt(chat)).getTime() <= now) throw chatWindowClosed();
+  const { data: saved, error } = await supabaseAdmin
+    .from('whatsapp_messages')
+    .insert({
+      chat_id: chat.id,
+      store_id: storeId,
+      direction: 'OUT',
+      body,
+      sent_by: userId,
+      client_key: clientKey,
+      pending: true,
+    })
+    .select()
+    .single();
+  // The same draft sent twice at once: the other request owns the send; this one answers with its reply.
+  if (error?.code === '23505') return replyToChat(storeId, chatId, body, userId, clientKey, now);
+  if (error) throw error;
+  try {
+    await sender.sendText(store.whatsapp_phone_number_id, chat.wa_id, body);
+  } catch (err) {
+    // A timeout or a lost answer may have reached the customer: the reply stays pending (shown "not confirmed") and
+    // its key is never sent again. Only Meta's definite refusal frees the draft for another send.
+    if (!(err instanceof IntegrationError) || err.retryable) throw err;
+    await supabaseAdmin
+      .from('whatsapp_messages')
+      .delete()
+      .eq('id', saved.id)
+      .eq('pending', true)
+      .throwOnError();
+    throw err;
+  }
+  await confirmReply(saved.id, now);
+  return toMessageDto({ ...saved, pending: false });
+}
+
+/** The store's inbox as it is now (not the cached store): a send or a read obeys the café's switch at once. */
+async function liveInbox(storeId: string) {
+  const [{ data: store }, chatOn] = await Promise.all([
+    supabaseAdmin
+      .from('stores')
+      .select('whatsapp_phone_number_id, whatsapp_status, whatsapp_inbox_enabled')
+      .eq('id', storeId)
+      .single()
+      .throwOnError(),
+    isEnabled('whatsapp_chat', { storeId }),
+  ]);
+  return { ...store, chatOn };
+}
+
+const confirmReply = (messageId: string, now: number) =>
+  supabaseAdmin
+    .rpc('confirm_chat_reply', { p_message_id: messageId, p_at: new Date(now).toISOString() })
+    .throwOnError();
+
+/** "Hand back to the bot": the chat leaves the inbox. Idempotent: a chat already with the bot is left as it is. */
+export async function releaseChat(storeId: string, chatId: string): Promise<void> {
+  const chat = await storeChat(storeId, chatId);
+  await supabaseAdmin
+    .from('whatsapp_chats')
+    .update({ mode: 'BOT', state: {}, order_id: null })
+    .eq('id', chat.id)
+    // Already with the bot (a repeated release): a newer interaction's state is not cleared.
+    .eq('mode', 'STAFF')
+    .throwOnError();
+}

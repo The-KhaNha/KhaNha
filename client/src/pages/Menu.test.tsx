@@ -33,6 +33,7 @@ const menu: MenuResponse = {
     etaMinutes: { low: 10, high: 15 },
     pickupWindowMinutes: 30,
     cancellationPolicy: STANDARD_POLICY,
+    whatsapp: null,
   },
   popular: [],
   categories: [],
@@ -124,5 +125,61 @@ describe('MenuPage cover', () => {
     const img = renderMenu().container.querySelector('img');
     expect(img?.getAttribute('src')).toBe('https://elsewhere.example/cover.jpg');
     expect(img?.hasAttribute('srcset')).toBe(false);
+  });
+});
+
+describe('MenuPage ?item=', () => {
+  const item = {
+    id: 'i1',
+    category: 'Drinks',
+    name: 'Cold coffee',
+    description: 'Iced',
+    price: 80,
+    imageUrl: null,
+    imageSrcSet: null,
+    modifierGroupIds: [],
+    diet: null,
+    isAvailable: true,
+    isPopular: false,
+    sortOrder: 0,
+    stockQuantity: null,
+  };
+  // jsdom has no element scrolling; the category chips scroll the active one into view.
+  beforeEach(() => {
+    Element.prototype.scrollTo = () => {};
+  });
+  afterEach(() => {
+    menu.categories = [];
+  });
+  const at = (url: string) =>
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <MenuPage />
+      </MemoryRouter>,
+    );
+
+  it("opens the item the WhatsApp bot linked to, and only that link's item", () => {
+    menu.categories = [{ name: 'Drinks', items: [item] }];
+    at('/s/cafe/menu?item=i1');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Cold coffee');
+  });
+
+  it('opens a linked item that a refreshed menu gains after the first render', () => {
+    menu.categories = [];
+    const view = at('/s/cafe/menu?item=i1');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    menu.categories = [{ name: 'Drinks', items: [item] }];
+    view.rerender(
+      <MemoryRouter initialEntries={['/s/cafe/menu?item=i1']}>
+        <MenuPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent('Cold coffee');
+  });
+
+  it('an unknown item just shows the menu', () => {
+    menu.categories = [{ name: 'Drinks', items: [item] }];
+    at('/s/cafe/menu?item=nope');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
