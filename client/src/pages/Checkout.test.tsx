@@ -737,6 +737,39 @@ describe('CheckoutPage once the checkout starts', () => {
     });
   });
 
+  it('opens a Cashfree session through its SDK; a failed load shows the error and Pay works again', async () => {
+    const checkout = vi.fn().mockResolvedValue(undefined);
+    createCheckout.mockResolvedValue({
+      order: { id: 'o1', orderNumber: 1001 },
+      payment: {
+        ...SESSION,
+        provider: 'cashfree',
+        session: { mode: 'sdk', provider: 'cashfree', sessionId: 's1', environment: 'sandbox' },
+      },
+    });
+    const append = vi.spyOn(document.head, 'appendChild').mockImplementation((node) => {
+      queueMicrotask(() => (node as HTMLScriptElement).onerror?.(new Event('error')));
+      return node;
+    });
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    expect(await screen.findByText(/couldn't open the payment page/)).toBeInTheDocument();
+    expect(leavePage).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /^Pay/ })).toBeEnabled();
+
+    append.mockRestore();
+    window.Cashfree = () => ({ checkout });
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    await waitFor(() =>
+      expect(checkout).toHaveBeenCalledWith({ paymentSessionId: 's1', redirectTarget: '_self' }),
+    );
+    // The same checkout: the second Pay sent the first one's key.
+    expect(createCheckout.mock.calls[1]?.[0].idempotencyKey).toBe(
+      createCheckout.mock.calls[0]?.[0].idempotencyKey,
+    );
+    delete window.Cashfree;
+  });
+
   it('goes straight to the order when the key answers with a checkout already paid', async () => {
     createCheckout.mockResolvedValueOnce({ order: { id: 'o1', orderNumber: 1001 }, payment: null });
     render(

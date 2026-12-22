@@ -493,13 +493,18 @@ export interface StoreDisplay {
 /** What POST .../collect takes: the code (typed or scanned) the customer showed, or a hand-over checked by name. */
 export type CollectInput = { method: 'QR' | 'CODE'; code: string } | { method: 'MANUAL' };
 
+/** How the customer is sent to pay: a plain URL, or a session the provider's browser SDK opens. */
+export type CheckoutSession =
+  | { mode: 'redirect'; url: string }
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' };
+
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface Checkout {
   order: Order;
   /** null when the order no longer waits for payment (a replay of a checkout already paid). */
   payment: {
     provider: string;
-    session: { mode: 'redirect'; url: string };
+    session: CheckoutSession;
     /** When the hold ends: the customer must pay before then. */
     expiresAt: string;
   } | null;

@@ -182,6 +182,25 @@ export async function markRefundProcessed(
   }
 }
 
+/** true when it was moved to MANUAL_REVIEW now; false when it was settled already, or is not ours. */
+async function giveUpRefund(refundId: string): Promise<boolean> {
+  const { data: before } = await supabaseAdmin
+    .from('refunds')
+    .select('state')
+    .eq('id', refundId)
+    .maybeSingle()
+    .throwOnError();
+  if (!before || before.state === 'PROCESSED' || before.state === 'MANUAL_REVIEW') return false;
+  await supabaseAdmin
+    .rpc('mark_refund_retry', {
+      p_refund_id: refundId,
+      p_error: 'the provider failed the refund after accepting it',
+      p_give_up: true,
+    })
+    .throwOnError();
+  return true;
+}
+
 /**
  * Keeps one verified webhook in the inbox and queues it for the worker (record_payment_event); false for a delivery
  * already kept (a provider's retry).
@@ -240,6 +259,12 @@ export async function handlePaymentEvent(eventId: string, log: Logger): Promise<
       (await markRefundProcessed(refund.refundId, refund.gatewayRefundId))
     )
       outcome = 'REFUND_PROCESSED';
+    // Accepted as PENDING by the job, failed later: the provider keeps our id as failed, so a retry under it would
+    // only read the failure back. An operator takes over, as after the job's last attempt; the money is still owed.
+    if (refund?.status === 'FAILED' && (await giveUpRefund(refund.refundId))) {
+      outcome = 'REFUND_FAILED';
+      log.error({ refundId: refund.refundId }, 'Refund needs manual review');
+    }
   }
   await supabaseAdmin
     .from('payment_events')

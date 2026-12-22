@@ -1,19 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { PaymentGateway } from '../../src/integrations/payments/port';
+
+/** A payment's outcome as the contract's webhook test describes it; each driver writes its provider's own body. */
+export interface PaymentWebhook {
+  gatewayOrderId: string;
+  status: 'PAID' | 'FAILED';
+}
 import { IntegrationError } from '../../src/utils/errors';
 
 /** What a test does that only a person could do at the provider's page. */
 export interface GatewayDriver {
   pay(gatewayOrderId: string): Promise<void>;
-  /** A webhook body signed as the provider would send it, with its headers. */
-  signedWebhook(body: string): { rawBody: Buffer; headers: Record<string, string> };
+  /** The provider's webhook for this outcome, signed as it would send it, with its headers. */
+  signedWebhook(event: PaymentWebhook): { rawBody: Buffer; headers: Record<string, string> };
+  /** false for an adapter whose settlement report is not built: its own test pins the refusal instead. */
+  settlements?: false;
 }
 
 const newOrder = (amountPaise = 25_000) => ({
   orderId: randomUUID(),
   amountPaise,
-  customer: { id: randomUUID() },
+  // Checkout always has one (requiredPhoneField), and a provider may require it (Cashfree does).
+  customer: { id: randomUUID(), phone: '9876543210' },
   returnUrl: 'http://localhost:5173/orders/return',
   notifyUrl: 'http://localhost:8000/api/webhooks/payments',
   expiresAt: new Date(Date.now() + 10 * 60 * 1000),
@@ -31,7 +40,7 @@ export function gatewayContract(make: () => PaymentGateway, driver: GatewayDrive
       const first = await gateway.createOrder(input);
       const again = await gateway.createOrder(input);
       expect(again.gatewayOrderId).toBe(first.gatewayOrderId);
-      expect(first.session.mode).toBe('redirect');
+      expect(['redirect', 'sdk']).toContain(first.session.mode);
       await expect(gateway.getOrderStatus(first.gatewayOrderId)).resolves.toEqual({
         gatewayOrderId: first.gatewayOrderId,
         status: 'PENDING',
@@ -71,36 +80,39 @@ export function gatewayContract(make: () => PaymentGateway, driver: GatewayDrive
       );
     });
 
-    it('lists a paid order and its refund in the settlement report of their day, and not of another', async () => {
-      const gateway = make();
-      const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
-      await driver.pay(gatewayOrderId);
-      const refundId = randomUUID();
-      await gateway.refund({ gatewayOrderId, refundId, amountPaise: 4_000, note: 'test' });
-      const hour = 60 * 60 * 1000;
-      const now = Date.now();
-      const mine = (items: Awaited<ReturnType<PaymentGateway['listSettlements']>>) =>
-        items.filter((item) => item.gatewayOrderId === gatewayOrderId);
-      const today = mine(
-        await gateway.listSettlements({ from: new Date(now - hour), to: new Date(now + hour) }),
-      );
-      expect(today).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            kind: 'PAYMENT',
-            amountPaise: 10_000,
-            feePaise: expect.any(Number),
-          }),
-          expect.objectContaining({ kind: 'REFUND', refundId, amountPaise: 4_000 }),
-        ]),
-      );
-      expect(today).toHaveLength(2);
-      const yesterday = await gateway.listSettlements({
-        from: new Date(now - 25 * hour),
-        to: new Date(now - 24 * hour),
-      });
-      expect(mine(yesterday)).toEqual([]);
-    });
+    it.skipIf(driver.settlements === false)(
+      'lists a paid order and its refund in the settlement report of their day, and not of another',
+      async () => {
+        const gateway = make();
+        const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
+        await driver.pay(gatewayOrderId);
+        const refundId = randomUUID();
+        await gateway.refund({ gatewayOrderId, refundId, amountPaise: 4_000, note: 'test' });
+        const hour = 60 * 60 * 1000;
+        const now = Date.now();
+        const mine = (items: Awaited<ReturnType<PaymentGateway['listSettlements']>>) =>
+          items.filter((item) => item.gatewayOrderId === gatewayOrderId);
+        const today = mine(
+          await gateway.listSettlements({ from: new Date(now - hour), to: new Date(now + hour) }),
+        );
+        expect(today).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              kind: 'PAYMENT',
+              amountPaise: 10_000,
+              feePaise: expect.any(Number),
+            }),
+            expect.objectContaining({ kind: 'REFUND', refundId, amountPaise: 4_000 }),
+          ]),
+        );
+        expect(today).toHaveLength(2);
+        const yesterday = await gateway.listSettlements({
+          from: new Date(now - 25 * hour),
+          to: new Date(now - 24 * hour),
+        });
+        expect(mine(yesterday)).toEqual([]);
+      },
+    );
 
     it('refuses to refund an order that was not paid', async () => {
       const gateway = make();
@@ -110,20 +122,25 @@ export function gatewayContract(make: () => PaymentGateway, driver: GatewayDrive
       ).rejects.toBeInstanceOf(IntegrationError);
     });
 
-    it('verifies a signed webhook, and a tampered one to null', async () => {
+    it('verifies a signed webhook to the same event every time, and a tampered one to null', async () => {
       const gateway = make();
       const { gatewayOrderId } = await gateway.createOrder(newOrder());
-      const eventId = randomUUID();
-      const { rawBody, headers } = driver.signedWebhook(
-        JSON.stringify({ kind: 'payment', eventId, gatewayOrderId, status: 'PAID' }),
-      );
-      expect(gateway.verifyWebhook(rawBody, headers)).toEqual({
+      const { rawBody, headers } = driver.signedWebhook({ gatewayOrderId, status: 'PAID' });
+      const event = gateway.verifyWebhook(rawBody, headers);
+      expect(event).toEqual({
         kind: 'payment',
-        eventId,
+        eventId: expect.any(String),
         gatewayOrderId,
         status: 'PAID',
       });
-      const tampered = Buffer.from(rawBody.toString('utf8').replace('PAID', 'FAILED'));
+      // The inbox keeps a redelivery once by this id.
+      expect(gateway.verifyWebhook(rawBody, headers)).toEqual(event);
+      const failed = driver.signedWebhook({ gatewayOrderId, status: 'FAILED' });
+      expect(gateway.verifyWebhook(failed.rawBody, failed.headers)).toMatchObject({
+        status: 'FAILED',
+      });
+      // One byte more and the signature no longer matches, whatever the provider's body looks like.
+      const tampered = Buffer.concat([rawBody, Buffer.from(' ')]);
       expect(gateway.verifyWebhook(tampered, headers)).toBeNull();
       expect(gateway.verifyWebhook(rawBody, {})).toBeNull();
     });
