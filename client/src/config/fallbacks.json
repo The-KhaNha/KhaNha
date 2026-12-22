@@ -100,6 +100,9 @@
     "announcement": {
       "titleMax": 60,
       "bodyMax": 200
+    },
+    "recon": {
+      "noteMax": 500
     }
   }
 }

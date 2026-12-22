@@ -183,7 +183,7 @@ const LOCAL_DB_PORT = /\[db\][^[]*?\nport = (\d+)/.exec(
   readFileSync(join(__dirname, '../../supabase/config.toml'), 'utf8'),
 )?.[1];
 if (!LOCAL_DB_PORT) throw new Error('supabase/config.toml has no [db] port');
-const LOCAL_DB_URL = `postgresql://postgres:postgres@127.0.0.1:${LOCAL_DB_PORT}/postgres`;
+export const LOCAL_DB_URL = `postgresql://postgres:postgres@127.0.0.1:${LOCAL_DB_PORT}/postgres`;
 
 /** Runs SQL through psql; a database error is thrown with the database's own message (psql prints it on stderr). */
 function psql(sql: string): string {

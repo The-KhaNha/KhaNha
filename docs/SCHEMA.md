@@ -101,6 +101,8 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20261221140100_whatsapp_link.sql`                     | P7-B PR 20: adds `profiles.whatsapp_id`, `phone_verified_at`, `whatsapp_opt_in_at`, `whatsapp_link_codes` (RLS on, `service_role` only), `link_whatsapp()` and the `profiles_forget_whatsapp` trigger (account deletion clears the chat, its consent, the verified phone and the link code)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `20261221140200_whatsapp_updates.sql`                  | P7-B PR 21: adds `site_settings.whatsapp_monthly_template_cap`, `whatsapp_sends` (RLS on, `service_role` only), `claim_whatsapp_send()`, `release_whatsapp_send()`, the `p_whatsapp` argument of `create_notification()` (dropped and recreated, grants kept), the pg_cron job `purge-whatsapp-sends` and the `notifications_whatsapp` flag row (on, client-visible)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `20261221130000_email_verification.sql`                | adds `profiles.email_verified_at`; `mark_email_verified()` (`service_role` only); `handle_user_email_change()` now sets it and emits `account.email_changed`; `hook_before_user_created()` (`supabase_auth_admin` only); flags `verify_email_to_order` and `google_sign_in`: P15 parts 03 to 06                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `20261221160000_order_deadlines.sql`                   | P5 PR 18 (P5.9, P5.6): adds `orders.sla_breached_at`, `ready_at`, `pickup_deadline`, `settled_at`, `stores.pickup_window_minutes` (10–240, default 30), the partial indexes `orders_sla_deadline_idx` and `orders_pickup_deadline_idx`, `post_order_settled()`, `expire_order()`, `detect_sla_breaches()`, `expire_pickup_windows()` and `queue_send_delayed()` (`service_role` only), the pg_cron jobs `sla-breaches` and `pickup-windows`; re-creates `update_order_status` (READY records the window), `collect_order` (settles) and the 8-argument `cancel_order` (full `SLA_BREACH` refund after a breach); `stores_settings_audit` re-created to watch `pickup_window_minutes` (and `banner_auto_off`); `ensure_brand_template` and `create_store_from_template` re-created so a template and its branches carry `acceptance_mode`, `acceptance_timeout_seconds`, `sla_buffer_minutes` and `pickup_window_minutes`; adds `process_heartbeats`, `record_heartbeat()` and `processes_handle()`, which gate both new jobs on the worker and API that understand them (JOBS.md "Jobs that wait for their processes"), and narrows `queue_send_delayed` to pickup reminders |
+| `20261222090000_phone_verification.sql`                | P15 parts 07 and 08: `profile_phone()` now gives a bare 10-digit number `+91`; the stored `profiles.phone` values get the same; `handle_phone_confirmed()` and its trigger `on_auth_user_phone_confirmed`; `forget_unproved_auth_phone()` and its trigger `profiles_forget_unproved_auth_phone`; `handle_google_identity()` redefined to clear a squatter's number too; the flag `verify_phone_to_order` (off, server-only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `20261221150000_whatsapp_chats.sql`                    | P7-B PRs 22–24: adds `stores.support_whatsapp_number`, `whatsapp_inbox_enabled` (audited by `stores_chat_audit`), `whatsapp_events.sender_name`, `whatsapp_chats` (with `version` and its `whatsapp_chats_bump_version` trigger), `whatsapp_messages` (RLS on, `service_role` only), re-creates `record_whatsapp_event()` with `p_sender_name`, adds `hand_back_chats()` and `purge_whatsapp_messages()` (their own pg_cron jobs), and the `whatsapp_chat` flag, on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `20261221150100_whatsapp_ordering.sql`                 | P7-B PR 25: adds `whatsapp_chats.cart` and the `whatsapp_ordering` flag, off until the cart handoff (PR 26)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `20261113183803_bundled_photos.sql`                    | adds `bundled_photo_refs()`, `bundled_photo_row_count()` and `move_bundled_photo()` (`service_role` only): the bundled photos' move to the media store (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -112,7 +114,6 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20261113185201_modifiers.sql`                         | adds `modifier_groups`, `modifier_options`, `menu_item_modifier_groups`, `order_item_modifiers` (RLS on, revoked; groups and options audited), `order_items.base_unit_price_paise`, the `modifiers` flag (off), and `reset_demo_orders()` truncating the snapshots too (P3.2)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `20261113170333_media_pipeline.sql`                    | creates the `q_media` queue, subscribes `media.uploaded` to it, and adds `finish_media_upload()` (`service_role` only): the image pipeline (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `20261113151317_media_uploads.sql`                     | adds `media_upload_status`, `media_uploads` (RLS, revoked) and `complete_media_upload()` (`service_role` only): photo uploads (P3.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `20261221160000_order_deadlines.sql`                   | P5 PR 18 (P5.9, P5.6): adds `orders.sla_breached_at`, `ready_at`, `pickup_deadline`, `settled_at`, `stores.pickup_window_minutes` (10–240, default 30), the partial indexes `orders_sla_deadline_idx` and `orders_pickup_deadline_idx`, `post_order_settled()`, `expire_order()`, `detect_sla_breaches()`, `expire_pickup_windows()` and `queue_send_delayed()` (`service_role` only), the pg_cron jobs `sla-breaches` and `pickup-windows`; re-creates `update_order_status` (READY records the window), `collect_order` (settles) and the 8-argument `cancel_order` (full `SLA_BREACH` refund after a breach); `stores_settings_audit` re-created to watch `pickup_window_minutes` (and `banner_auto_off`); `ensure_brand_template` and `create_store_from_template` re-created so a template and its branches carry `acceptance_mode`, `acceptance_timeout_seconds`, `sla_buffer_minutes` and `pickup_window_minutes`; adds `process_heartbeats`, `record_heartbeat()` and `processes_handle()`, which gate both new jobs on the worker and API that understand them (JOBS.md "Jobs that wait for their processes"), and narrows `queue_send_delayed` to pickup reminders |
 
 ## Enums
 
@@ -770,7 +771,8 @@ by an admin through [`PATCH /api/admin/flags/:key`](API.md#patch-adminflagskey);
 | `updated_by`     | uuid        | yes  |         | references `profiles (id)` on delete set null; the admin who last flipped it                                                                            |
 
 P15 adds `verify_email_to_order` (off, server-only) and `google_sign_in` (off, `client_visible`), both in
-`20261221130000_email_verification.sql`; when to turn them on: [CONFIGURATION.md](CONFIGURATION.md#feature-flags).
+`20261221130000_email_verification.sql`, and `verify_phone_to_order` (off, server-only) in
+`20261222090000_phone_verification.sql`; when to turn them on: [CONFIGURATION.md](CONFIGURATION.md#feature-flags).
 
 Evaluation, in order: `enabled`; then `storeIds` (the caller's store must be listed); then `roles`; then `percent`, a
 stable share of signed-in users (`sha256(key + ':' + userId)`, first four bytes, mod 100; no user is never in it). No
@@ -835,18 +837,20 @@ else of our schema, so there is no foreign key. Read and written only by `integr
 production (`utils/env.ts` refuses `PAYMENT_PROVIDER=fake` there); the table exists there, empty. Rows older than 7 days
 are purged nightly (`purge_fake_gateway_orders`).
 
-| Column         | Type        | Null | Default             | Notes                                                                                                                                                     |
-| -------------- | ----------- | ---- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | uuid        | no   | `gen_random_uuid()` | primary key; the `gatewayOrderId`                                                                                                                         |
-| `order_id`     | uuid        | no   |                     | unique; our order id, the idempotency key of `createOrder`                                                                                                |
-| `amount_paise` | bigint      | no   |                     | `check (amount_paise > 0)`                                                                                                                                |
-| `status`       | text        | no   | `'PENDING'`         | `check (status in ('PENDING', 'PAID', 'FAILED'))`                                                                                                         |
-| `return_url`   | text        | no   |                     | where the browser goes after the payment page                                                                                                             |
-| `notify_url`   | text        | no   |                     | where the fake's webhooks go                                                                                                                              |
-| `expires_at`   | timestamptz | no   |                     |                                                                                                                                                           |
-| `refunds`      | jsonb       | no   | `'{}'`              | `check (jsonb_typeof(refunds) = 'object')`; `{ "<our refund id>": { "amountPaise": n, "status": "PROCESSED" } }`, keyed by our id so a repeat is a lookup |
-| `created_at`   | timestamptz | no   | `now()`             |                                                                                                                                                           |
-| `updated_at`   | timestamptz | no   | `now()`             | set on every update by `fake_gateway_orders_set_updated_at`                                                                                               |
+| Column         | Type        | Null | Default             | Notes                                                                                                                                                                        |
+| -------------- | ----------- | ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | uuid        | no   | `gen_random_uuid()` | primary key; the `gatewayOrderId`                                                                                                                                            |
+| `order_id`     | uuid        | no   |                     | unique; our order id, the idempotency key of `createOrder`                                                                                                                   |
+| `amount_paise` | bigint      | no   |                     | `check (amount_paise > 0)`                                                                                                                                                   |
+| `status`       | text        | no   | `'PENDING'`         | `check (status in ('PENDING', 'PAID', 'FAILED'))`                                                                                                                            |
+| `return_url`   | text        | no   |                     | where the browser goes after the payment page                                                                                                                                |
+| `notify_url`   | text        | no   |                     | where the fake's webhooks go                                                                                                                                                 |
+| `expires_at`   | timestamptz | no   |                     |                                                                                                                                                                              |
+| `refunds`      | jsonb       | no   | `'{}'`              | `check (jsonb_typeof(refunds) = 'object')`; `{ "<our refund id>": { "amountPaise": n, "status": "PROCESSED", "processedAt": ts } }`, keyed by our id so a repeat is a lookup |
+| `paid_at`      | timestamptz | yes  |                     | stamped when `status` becomes `PAID` (trigger `fake_gateway_orders_paid_at`): the day the payment is on in the fake's settlement report (P5 PR 21)                           |
+| `fee_paise`    | bigint      | no   | `0`                 | `check (fee_paise >= 0)`: the fee its settlement report shows; a test sets one                                                                                               |
+| `created_at`   | timestamptz | no   | `now()`             |                                                                                                                                                                              |
+| `updated_at`   | timestamptz | no   | `now()`             | set on every update by `fake_gateway_orders_set_updated_at`                                                                                                                  |
 
 ### Ledger (P5.6)
 
@@ -973,6 +977,63 @@ keeps the event once. RLS on, `select` and `update` for `service_role` (the hand
 | `received_at`       | timestamptz | no   | `now()`             | index `payment_events_received_at_idx`                                                                                        |
 | `processed_at`      | timestamptz | yes  |                     | when the handler acted on it                                                                                                  |
 | `outcome`           | text        | yes  |                     | `check (outcome ~ '^[A-Z][A-Z_]{1,39}$')`: `CONFIRMED`, `FAILED`, `PENDING`, `REFUND_PROCESSED`, `UNKNOWN_ORDER` or `IGNORED` |
+
+### recon_runs, recon_items and recon_exceptions
+
+Added by `20261222091100_reconciliation.sql` (P5 PR 21, [PAYMENTS.md](PAYMENTS.md#reconciliation)): the nightly
+settlement match and what a person must look at. RLS on, revoked from `anon` and `authenticated`, `select` only for
+`service_role`: rows are written by [the reconciliation functions](#reconciliation-functions). Our payments and refunds
+are referenced by value, not foreign key, because the demo reset truncates them. Kept for good (a few rows a day).
+
+`recon_runs`: one per provider and day, `unique (provider, day)`, so a repeated night changes nothing.
+
+| Column           | Type        | Null | Default             | Notes                                     |
+| ---------------- | ----------- | ---- | ------------------- | ----------------------------------------- |
+| `id`             | uuid        | no   | `gen_random_uuid()` | primary key                               |
+| `provider`       | text        | no   |                     | 1–40 characters                           |
+| `day`            | date        | no   |                     | the day in India the report covers        |
+| `matched_count`  | integer     | no   | `0`                 | items `MATCHED`                           |
+| `mismatch_count` | integer     | no   | `0`                 | every other item                          |
+| `fee_paise`      | bigint      | no   | `0`                 | the fees and GST posted to `GATEWAY_FEES` |
+| `created_at`     | timestamptz | no   | `now()`             |                                           |
+
+`recon_items`: one per report line of the day and one per payment or refund of ours the report left out; index
+`recon_items_run_idx (run_id)`.
+
+| Column               | Type   | Null | Notes                                                                              |
+| -------------------- | ------ | ---- | ---------------------------------------------------------------------------------- |
+| `id`                 | bigint | no   | identity primary key                                                               |
+| `run_id`             | uuid   | no   | → `recon_runs`                                                                     |
+| `kind`               | text   | no   | `PAYMENT` or `REFUND`                                                              |
+| `status`             | text   | no   | `MATCHED`, `MISSING_OURS`, `MISSING_THEIRS`, `AMOUNT_MISMATCH` or `STATE_MISMATCH` |
+| `gateway_order_id`   | text   | yes  | the provider's order                                                               |
+| `refund_id`          | uuid   | yes  | ours, for a refund                                                                 |
+| `order_id`           | uuid   | yes  | ours, when we have it                                                              |
+| `their_amount_paise` | bigint | yes  | null for `MISSING_THEIRS`                                                          |
+| `our_amount_paise`   | bigint | yes  | null for `MISSING_OURS`                                                            |
+| `our_state`          | text   | yes  | the payment's or refund's state                                                    |
+| `fee_paise`          | bigint | no   | `0`; the provider's fee on the line                                                |
+
+`recon_exceptions`: what did not agree. `key` names the problem; the unique index `recon_exceptions_open_key_idx (key)
+where resolved_at is null` keeps an open problem from being recorded twice. Index `recon_exceptions_created_at_idx`.
+Resolving one writes an `audit_log` row (trigger `recon_exceptions_audit`, `recon_exception.resolved`).
+
+| Column            | Type        | Null | Default             | Notes                                                                                                |
+| ----------------- | ----------- | ---- | ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `id`              | uuid        | no   | `gen_random_uuid()` | primary key                                                                                          |
+| `kind`            | text        | no   |                     | `^[A-Z][A-Z_]{1,39}$`: an item status, a `ledger_integrity()` violation or `PAID_ORDER_NOT_REFUNDED` |
+| `key`             | text        | no   |                     | 1–300 characters, e.g. `AMOUNT_MISMATCH:fake:PAYMENT:<gateway order>`                                |
+| `provider`        | text        | yes  |                     |                                                                                                      |
+| `run_id`          | uuid        | yes  |                     | → `recon_runs`; null for one the sweep found                                                         |
+| `order_id`        | uuid        | yes  |                     | ours, when known                                                                                     |
+| `detail`          | jsonb       | no   | `'{}'`              | an object: ids, amounts in paise, states                                                             |
+| `created_at`      | timestamptz | no   | `now()`             |                                                                                                      |
+| `resolved_at`     | timestamptz | yes  |                     | set with `resolution_note` (`check ((resolved_at is null) = (resolution_note is null))`)             |
+| `resolved_by`     | uuid        | yes  |                     | → `profiles`, `on delete set null`                                                                   |
+| `resolution_note` | text        | yes  |                     | 1–500 characters                                                                                     |
+
+`refunds` gained the trigger `refunds_audit`: a refund leaving `MANUAL_REVIEW` (an admin's retry, or the provider paying
+it after all) writes an `audit_log` row (`refund.state_changed`).
 
 ### cancellation_policies
 
@@ -1133,6 +1194,9 @@ policies; `service_role` may `select`, `insert` and `update` it, nobody else any
 | Index                                               | Columns                                                                                                                                 |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `brands_owner_id_idx`                               | `brands (owner_id)`                                                                                                                     |
+| `orders_unsettled_idx`                              | `orders (updated_at) where settled_at is null and status in ('COLLECTED', 'EXPIRED')`, the reconciler's settlement sweep                |
+| `payments_paid_at_idx`                              | `payments (paid_at) where paid_at is not null`, the settlement match's day                                                              |
+| `refunds_processed_at_idx`                          | `refunds (processed_at) where processed_at is not null`, the settlement match's day                                                     |
 | `store_memberships_store_id_idx`                    | `store_memberships (store_id)`, the team list                                                                                           |
 | `store_memberships_created_by_idx`                  | `store_memberships (created_by)`                                                                                                        |
 | `stock_movements_item_time_idx`                     | `stock_movements (menu_item_id, created_at desc)`, an item's trail                                                                      |
@@ -1300,6 +1364,7 @@ the chat (`IN`) and the staff's replies (`OUT`), scoped to the store. Purged 90 
 | `feature_flags_set_updated_at`                                                           | before update on `feature_flags`, each row                                                                                                                                                                                                                                                                                                                  | `set_updated_at()`                                                                                                                                                                                        |
 | `on_auth_user_created`                                                                   | after insert on `auth.users`                                                                                                                                                                                                                                                                                                                                | `handle_new_user()`                                                                                                                                                                                       |
 | `on_auth_user_email_changed`                                                             | after update of `email` on `auth.users`, when the email changed                                                                                                                                                                                                                                                                                             | `handle_user_email_change()`                                                                                                                                                                              |
+| `on_auth_user_phone_confirmed`                                                           | after update of `phone`, `phone_confirmed_at` on `auth.users`, when `phone_confirmed_at` is set and one of them changed                                                                                                                                                                                                                                     | `handle_phone_confirmed()`                                                                                                                                                                                |
 | `site_settings_audit`                                                                    | after update on `site_settings`, each row                                                                                                                                                                                                                                                                                                                   | `audit_row_change('site_settings.changed', '*')`                                                                                                                                                          |
 | `orders_audit`                                                                           | after update of `status` on `orders`, each row                                                                                                                                                                                                                                                                                                              | `audit_row_change('order.status_changed', 'status')`                                                                                                                                                      |
 | `profiles_audit`                                                                         | after update of `role` on `profiles`, each row                                                                                                                                                                                                                                                                                                              | `audit_row_change('profile.role_changed', 'role')`                                                                                                                                                        |
@@ -1343,6 +1408,7 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `handle_new_user()`                                                                                                 | plpgsql  | definer                   | trigger                            | `on_auth_user_created`                                                                                                                                                              | nobody                |
 | `handle_user_email_change()`                                                                                        | plpgsql  | definer                   | trigger                            | `on_auth_user_email_changed`                                                                                                                                                        | nobody                |
 | `mark_email_verified(...)`                                                                                          | plpgsql  | definer                   | boolean                            | `auth.service.verifyEmail`                                                                                                                                                          | `service_role`        |
+| `handle_phone_confirmed()`                                                                                          | plpgsql  | definer                   | trigger                            | `on_auth_user_phone_confirmed`                                                                                                                                                      | nobody                |
 | `hook_before_user_created(jsonb)`                                                                                   | plpgsql  | invoker                   | jsonb                              | Supabase Auth's `before_user_created` hook                                                                                                                                          | `supabase_auth_admin` |
 | `profile_name(text, text)`                                                                                          | plpgsql  | invoker                   | text                               | `handle_new_user()`, `20261103173300_profile_name_bounds.sql`                                                                                                                       | nobody                |
 | `profile_phone(text)`                                                                                               | sql      | invoker                   | text                               | `handle_new_user()`, `20261103173300_profile_name_bounds.sql`                                                                                                                       | nobody                |
@@ -1359,7 +1425,7 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `accept_order(...)`, `reject_order(...)`, `expire_acceptance(...)`                                                  | plpgsql  | invoker, definer, invoker | boolean, boolean, integer          | `order.service` (accept, reject), pg_cron `acceptance-deadlines`                                                                                                                    |
 | `return_order_stock(uuid)`                                                                                          | plpgsql  | invoker                   | void                               | `reject_order` (nobody may execute it)                                                                                                                                              |
 | `begin_refund_attempt(uuid)`                                                                                        | plpgsql  | definer                   | `refund_state`                     | `payment.service.processRefund` (the `q_payments` job)                                                                                                                              | `service_role`        |
-| `mark_refund_processed(uuid, text)`                                                                                 | plpgsql  | definer                   | boolean                            | `processRefund`, `handlePaymentEvent`                                                                                                                                               | `service_role`        |
+| `mark_refund_processed(uuid, text, jsonb, text)`                                                                    | plpgsql  | definer                   | boolean                            | `processRefund`, `handlePaymentEvent`                                                                                                                                               | `service_role`        |
 | `mark_refund_retry(uuid, text, boolean)`                                                                            | plpgsql  | definer                   | `refund_state`                     | `processRefund`                                                                                                                                                                     | `service_role`        |
 | `expire_holds(...)`                                                                                                 | plpgsql  | invoker                   | integer                            | `run_order_deadlines`                                                                                                                                                               | `service_role`        |
 | `open_complaint(...)`, `answer_complaint(...)`                                                                      | plpgsql  | invoker                   | uuid, boolean                      | `complaint.service`                                                                                                                                                                 | `service_role`        |
@@ -1466,8 +1532,9 @@ API's rules once, for the trigger and for the clean-up in `20261103173300_profil
   leaves half of a surrogate pair. The floor here is 1, not the API's 2: a one-letter local part is still a name.
   `profiles_name_length` counts the same units inline (a check calling a function would need `EXECUTE` for every
   role that writes `profiles`).
-- `profile_phone(p_phone)`: removes spaces, dashes and brackets; returns the result when it is an optional `+` and 10
-  to 15 digits (`phoneField`, `LIMITS.phoneDigits`), otherwise `null`.
+- `profile_phone(p_phone)`: removes spaces, dashes and brackets; a bare 10-digit result is an Indian number and gets
+  `+91` (`20261222090000_phone_verification.sql`, the same rule as `phoneField`); otherwise it returns the result when it
+  is an optional `+` and 10 to 15 digits (`LIMITS.phoneDigits`), else `null`.
 
 The migration first rewrote legacy rows outside the bounds with these functions, then added the two checks on
 `profiles`.
@@ -1491,14 +1558,42 @@ years).
 repeat or an address that is no longer the profile's; the API answers a `false` with `EMAIL_PROOF_INVALID`. P0001
 messages: none. It does no password or session work.
 
+### handle_phone_confirmed
+
+`handle_phone_confirmed()`, plpgsql, security definer, `EXECUTE` revoked from `public`, `anon`, `authenticated`
+(`20261222090000_phone_verification.sql`, P15 part 07). The trigger `on_auth_user_phone_confirmed` runs it after an
+update of `phone` or `phone_confirmed_at` on `auth.users` that leaves `phone_confirmed_at` set: Supabase Auth's own
+code check (`verifyOtp` type `phone_change`, or a sign-in by phone) is what proves the number, so nothing depends on the
+browser finishing. It sets `app.actor` to the user, copies the number to `profiles.phone` with the `+` Supabase
+Auth leaves off, sets `phone_verified_at = phone_confirmed_at` and emits `account.phone_verified` with
+`{ method: 'whatsapp' }` (no number: `domain_events` outlive the profile). An `ADMIN` and a profile with `deleted_at` set
+are not written (an admin never verifies a phone, [PERMISSIONS.md](PERMISSIONS.md#phone-verification)). It raises nothing
+(no P0001). No account is created by phone: `hook_before_user_created` refuses it. One person, one phone is held by
+Supabase Auth's own uniqueness of `auth.users.phone`, the Send SMS hook's `PHONE_TAKEN` check
+([API.md](API.md#whatsapp)), and this function: it takes `link_whatsapp`'s advisory lock on the number and raises `PHONE_TAKEN` when
+another non-admin profile proved the number meanwhile (a WhatsApp link), so Supabase Auth's confirmation rolls back
+with it and the two writers of a proved number decide one at a time.
+
+### forget_unproved_auth_phone
+
+`forget_unproved_auth_phone()`, plpgsql, security definer, `EXECUTE` revoked from `public`, `anon`, `authenticated`
+(`20261222090000_phone_verification.sql`). The trigger `profiles_forget_unproved_auth_phone` runs it after an update
+of `profiles.phone` that changed the number and left `phone_verified_at` null (`PATCH /api/me`, kept for deployed
+clients): it clears `auth.users.phone`, `phone_confirmed_at` and `phone_change` when Supabase Auth holds another
+number, so the old number is no longer a way in by code. It takes that `auth.users` row with `skip locked`: Supabase Auth
+holds it only while confirming a new number, which then locks the profile, so waiting would deadlock. A number proved by its code arrives through
+`handle_phone_confirmed` with `phone_verified_at` set and is left alone. There is no partial unique index on `profiles.phone`.
+
 ### handle_google_identity
 
 `handle_google_identity()`, plpgsql, security definer, `EXECUTE` revoked from `public`, `anon`, `authenticated`. The
 trigger `on_auth_identity_google` runs it after each insert on `auth.identities` where `provider = 'google'`. When
 the identity's `identity_data.email_verified` is true and its address is the profile's, it sets
 `profiles.email_verified_at` (where null) and emits `account.email_verified` with `{ method: 'google' }`. If the
-account also holds an `email` identity (a password), it also sets `auth.users.encrypted_password = null`, deletes
-every `auth.sessions` row of the user and emits `account.secured` (no payload). The Google session is issued after the
+account also holds an `email` identity (a password), it also sets `auth.users.encrypted_password = null`, removes a
+confirmed number (`phone`, `phone_confirmed_at`, `phone_change` on `auth.users`, and `profiles.phone_verified_at`;
+redefined in `20261222090000_phone_verification.sql`, since a confirmed number signs in by code), deletes every
+`auth.sessions` row of the user and emits `account.secured` (no payload). The Google session is issued after the
 identity row, so it survives. It all runs in the linking transaction, so the takeover defense does not depend on the
 browser finishing `/auth/callback`. It raises nothing (no P0001).
 
@@ -1857,7 +1952,9 @@ step `place_order` used to carry: it takes the day's token from `next_pickup_tok
 - `begin_refund_attempt(p_refund_id) returns refund_state`: the worker starts an attempt, `REQUESTED` → `PROCESSING`,
   `attempts + 1`. It answers `PROCESSING` (go ahead; a second attempt of one the worker lost counts too), or
   `PROCESSED` / `MANUAL_REVIEW` (nothing to do). `NOT_FOUND` for an unknown refund.
-- `mark_refund_processed(p_refund_id, p_gateway_refund_id) returns boolean`: the provider has paid. Locks the payment
+- `mark_refund_processed(p_refund_id, p_gateway_refund_id, p_actor default {"type": "SYSTEM"}, p_request_id default
+null) returns boolean` (the actor and request id since `20261222091100_reconciliation.sql`; the reconciler passes
+  `RECONCILER`): the provider has paid. Locks the payment
   then the refund, sets `PROCESSED`, `processed_at` and `gateway_refund_id`, adds to `payments.refunded_paise` (state
   `REFUNDED` once all of it is back, else `PARTIALLY_REFUNDED`), posts `REFUND_PROCESSED` (`REFUNDS_PAYABLE` →
   `GATEWAY_CLEARING`) and emits `refund.processed` (subscribed to `q_notifications`: the customer's "₹X refunded"
@@ -2178,8 +2275,8 @@ update skip locked`; sets `sla_breached_at = p_now` and emits `order.sla_breache
   `pgmq.send` the worker reads only after the delay; raises `VALIDATION_ERROR` outside 0 to 86400 seconds, and for any
   queue but `q_notifications` or any message whose `type` is not `pickup.reminder` (everything else goes through
   `emit_event`, which records the event and routes it by subscription).
-- `process_heartbeats` (RLS on, `service_role` only): one row per process, `process` (`api` or `worker`, the primary
-  key), `version`, `capabilities text[]` and `seen_at`. Written by `record_heartbeat(p_process text, p_version text,
+- `process_heartbeats` (RLS on, `service_role` only): one row per process, `process` (`api`, `worker` or `reconciler`
+  since `20261222091000_reconciliation_queue.sql`, the primary key), `version`, `capabilities text[]` and `seen_at`. Written by `record_heartbeat(p_process text, p_version text,
 p_capabilities text[]) returns void` (an upsert, `seen_at = now()`), every 30 s from each process
   (`utils/heartbeat.ts`).
 - `processes_handle(p_needs text[], p_max_age interval default '2 minutes') returns boolean` (stable): true when every
@@ -2226,11 +2323,41 @@ otherwise count as never seen. Security definer, because `auth.sessions` is read
 by `service_role`. `requireAuth` passes `SESSION_IDLE_DAYS` as `p_idle` and revokes a refused session
 ([API.md](API.md#authentication)).
 
+### Reconciliation functions
+
+`20261222091000_reconciliation_queue.sql` (P5 PR 20) and `20261222091100_reconciliation.sql` (P5 PR 21); what they are
+for: [PAYMENTS.md](PAYMENTS.md#reconciliation). All are `security definer`, `EXECUTE` for `service_role` only, and set
+`app.actor` (the reconciler passes `{ "type": "RECONCILER" }`, the default).
+
+- `emit_recon_sweep() returns uuid` and `emit_recon_settlement(p_now default now()) returns uuid`: emit `recon.sweep`
+  and `recon.settlement` (`{ day }`: yesterday in India) as `SCHEDULER`; pg_cron jobs `recon-sweep` (`*/10 * * * *`) and
+  `recon-settlement` (`7 22 * * *` UTC, 03:37 IST), each gated on a reconciler's heartbeat
+  (`processes_handle(array['reconciler:recon.sweep'])`, `…recon.settlement`;
+  [JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)).
+- `settle_unsettled_orders(p_now, p_after interval, p_limit, p_actor) returns integer`: `post_order_settled` for each
+  `COLLECTED` or `EXPIRED` order with `settled_at` null and `updated_at` at least `p_after` before `p_now`, locked with
+  `skip locked`. Returns how many it settled.
+- `requeue_refund(p_refund_id, p_actor) returns boolean`: emits `refund.requested` again for a `REQUESTED` or
+  `PROCESSING` refund (locked with `skip locked`) when no `refund.requested` for it is in `pgmq.q_q_payments`. True when
+  it emitted.
+- `record_unrefunded_orders(p_limit default 100) returns table (exception_id, order_id, order_number)`: records a
+  `PAID_ORDER_NOT_REFUNDED` exception, once ever per order, for each `REJECTED` or `CANCELLED` order whose payment is
+  `PAID` with no refund and no `CANCELLATION_FEE` posting; returns those recorded now.
+- `record_settlement(p_provider, p_day, p_from, p_to, p_report jsonb, p_gst_bps, p_actor) returns jsonb`: one night's
+  match in one transaction (the run, its items, `GATEWAY_FEE` postings, `ledger_integrity()`, the exceptions). Null when
+  the run exists; otherwise `{ runId, matched, mismatched, feePaise, exceptions }` with the exceptions recorded now.
+- `resolve_recon_exception(p_id, p_note, p_actor, p_request_id) returns boolean`: resolves an open exception; false for
+  one already resolved. Raises `NOT_FOUND`.
+- `retry_refund(p_refund_id, p_actor, p_request_id) returns boolean`: `MANUAL_REVIEW` → `REQUESTED` and
+  `refund.requested`; false for one `REQUESTED` or `PROCESSING`. Raises `NOT_FOUND` and `INVALID_STATUS_TRANSITION`
+  (`PROCESSED`).
+
 ### fake_gateway_refund
 
 `fake_gateway_refund(p_id uuid, p_refund_id text, p_amount_paise bigint) returns jsonb` (plpgsql, invoker,
 `service_role` only; the fake's `refund`) records a refund of one `fake_gateway_orders` row under its row lock, so two
-refunds of one order cannot both pass the total check. It returns `{ amountPaise, status: 'PROCESSED' }`. A repeat of
+refunds of one order cannot both pass the total check. It returns `{ amountPaise, status: 'PROCESSED', processedAt }` (`processedAt` since `20261222091100_reconciliation.sql`,
+the day the refund is on in the fake's settlement report). A repeat of
 `p_refund_id` returns the first refund and changes nothing. Raises (`P0001`):
 
 | Message               | When                                                                                                                                   |

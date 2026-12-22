@@ -28,6 +28,11 @@ export interface JobContext {
   log: Logger;
   /** Aborted when the worker shuts down; a long handler may stop early and throw RetryableError. */
   signal: AbortSignal;
+  /**
+   * Tells the health check the loop is working (RunOptions.onActive). A handler that can run longer than its
+   * visibility timeout calls it as it makes progress, so a job still working never reads as a stuck loop.
+   */
+  active?: () => void;
 }
 
 export interface Backoff {
@@ -153,7 +158,7 @@ async function read(handler: JobHandler<unknown>, qty: number, timeoutMs: number
 async function handleOne<T>(
   handler: JobHandler<T>,
   row: Row,
-  { signal, log, now = Date.now, random = Math.random }: RunOptions,
+  { signal, log, now = Date.now, random = Math.random, onActive }: RunOptions,
 ): Promise<void> {
   const event = isDomainEvent(row.message) ? (row.message as unknown as DomainEvent<T>) : undefined;
   const jobLog = log.child({
@@ -175,7 +180,7 @@ async function handleOne<T>(
     if (!event) throw new InvariantError(`message ${row.msg_id} is not a domain event`);
     await handler.handle(
       { msgId: row.msg_id, attempt: row.read_ct, enqueuedAt: row.enqueued_at, event },
-      { log: jobLog, signal },
+      { log: jobLog, signal, active: onActive },
     );
   } catch (err) {
     failed = true;

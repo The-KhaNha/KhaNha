@@ -488,9 +488,11 @@ export type Database = {
           amount_paise: number;
           created_at: string;
           expires_at: string;
+          fee_paise: number;
           id: string;
           notify_url: string;
           order_id: string;
+          paid_at: string | null;
           refunds: NonNullable<Json>;
           return_url: string;
           status: string;
@@ -501,9 +503,11 @@ export type Database = {
           amount_paise: number;
           created_at?: string;
           expires_at: string;
+          fee_paise?: number;
           id?: string;
           notify_url: string;
           order_id: string;
+          paid_at?: string | null;
           refunds?: NonNullable<Json>;
           return_url: string;
           status?: string;
@@ -513,9 +517,11 @@ export type Database = {
           amount_paise?: number;
           created_at?: string;
           expires_at?: string;
+          fee_paise?: number;
           id?: string;
           notify_url?: string;
           order_id?: string;
+          paid_at?: string | null;
           refunds?: NonNullable<Json>;
           return_url?: string;
           status?: string;
@@ -1662,6 +1668,146 @@ export type Database = {
             referencedColumns: ['id'];
           },
         ];
+      };
+      recon_exceptions: {
+        Row: {
+          created_at: string;
+          detail: NonNullable<Json>;
+          id: string;
+          key: string;
+          kind: string;
+          order_id: string | null;
+          provider: string | null;
+          resolution_note: string | null;
+          resolved_at: string | null;
+          resolved_by: string | null;
+          run_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          detail?: NonNullable<Json>;
+          id?: string;
+          key: string;
+          kind: string;
+          order_id?: string | null;
+          provider?: string | null;
+          resolution_note?: string | null;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          run_id?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          detail?: NonNullable<Json>;
+          id?: string;
+          key?: string;
+          kind?: string;
+          order_id?: string | null;
+          provider?: string | null;
+          resolution_note?: string | null;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          run_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'recon_exceptions_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'recon_exceptions_run_id_fkey';
+            columns: ['run_id'];
+            isOneToOne: false;
+            referencedRelation: 'recon_runs';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      recon_items: {
+        Row: {
+          fee_paise: number;
+          gateway_order_id: string | null;
+          id: number;
+          kind: string;
+          order_id: string | null;
+          our_amount_paise: number | null;
+          our_state: string | null;
+          refund_id: string | null;
+          run_id: string;
+          status: string;
+          their_amount_paise: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          fee_paise?: number;
+          gateway_order_id?: string | null;
+          id?: never;
+          kind: string;
+          order_id?: string | null;
+          our_amount_paise?: number | null;
+          our_state?: string | null;
+          refund_id?: string | null;
+          run_id: string;
+          status: string;
+          their_amount_paise?: number | null;
+        };
+        Update: {
+          fee_paise?: number;
+          gateway_order_id?: string | null;
+          id?: never;
+          kind?: string;
+          order_id?: string | null;
+          our_amount_paise?: number | null;
+          our_state?: string | null;
+          refund_id?: string | null;
+          run_id?: string;
+          status?: string;
+          their_amount_paise?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'recon_items_run_id_fkey';
+            columns: ['run_id'];
+            isOneToOne: false;
+            referencedRelation: 'recon_runs';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      recon_runs: {
+        Row: {
+          created_at: string;
+          day: string;
+          fee_paise: number;
+          id: string;
+          matched_count: number;
+          mismatch_count: number;
+          provider: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          day: string;
+          fee_paise?: number;
+          id?: string;
+          matched_count?: number;
+          mismatch_count?: number;
+          provider: string;
+        };
+        Update: {
+          created_at?: string;
+          day?: string;
+          fee_paise?: number;
+          id?: string;
+          matched_count?: number;
+          mismatch_count?: number;
+          provider?: string;
+        };
+        Relationships: [];
       };
       refunds: {
         Row: {
@@ -2884,6 +3030,8 @@ export type Database = {
         };
         Returns: string;
       };
+      emit_recon_settlement: { Args: { p_now?: string }; Returns: string };
+      emit_recon_sweep: { Args: Record<PropertyKey, never>; Returns: string };
       ensure_brand_template: {
         Args: { p_actor?: Json; p_brand_id: string; p_request_id?: string };
         Returns: string;
@@ -2954,7 +3102,12 @@ export type Database = {
         Returns: boolean;
       };
       mark_refund_processed: {
-        Args: { p_gateway_refund_id: string; p_refund_id: string };
+        Args: {
+          p_actor?: Json;
+          p_gateway_refund_id: string;
+          p_refund_id: string;
+          p_request_id?: string;
+        };
         Returns: boolean;
       };
       mark_refund_retry: {
@@ -3116,6 +3269,26 @@ export type Database = {
         };
         Returns: boolean;
       };
+      record_settlement: {
+        Args: {
+          p_actor?: Json;
+          p_day: string;
+          p_from: string;
+          p_gst_bps: number;
+          p_provider: string;
+          p_report: Json;
+          p_to: string;
+        };
+        Returns: Json;
+      };
+      record_unrefunded_orders: {
+        Args: { p_limit?: number };
+        Returns: {
+          exception_id: string;
+          order_id: string;
+          order_number: number;
+        }[];
+      };
       record_whatsapp_event: {
         Args: {
           p_body: string;
@@ -3154,13 +3327,22 @@ export type Database = {
         };
         Returns: string;
       };
+      requeue_refund: { Args: { p_actor?: Json; p_refund_id: string }; Returns: boolean };
       reset_demo_orders: { Args: Record<PropertyKey, never>; Returns: undefined };
       resolve_job_failure: {
         Args: { p_id: number; p_replay: boolean; p_resolved_by?: string };
         Returns: boolean;
       };
+      resolve_recon_exception: {
+        Args: { p_actor: Json; p_id: string; p_note: string; p_request_id?: string };
+        Returns: boolean;
+      };
       resume_store: {
         Args: { p_actor?: Json; p_now?: string; p_request_id?: string; p_store_id: string };
+        Returns: boolean;
+      };
+      retry_refund: {
+        Args: { p_actor: Json; p_refund_id: string; p_request_id?: string };
         Returns: boolean;
       };
       return_order_stock: { Args: { p_order_id: string }; Returns: undefined };
@@ -3240,6 +3422,10 @@ export type Database = {
           p_store_id: string;
         };
         Returns: string[];
+      };
+      settle_unsettled_orders: {
+        Args: { p_actor?: Json; p_after: string; p_limit: number; p_now: string };
+        Returns: number;
       };
       store_publish_missing: { Args: { p_store_id: string }; Returns: string[] };
       touch_session: {

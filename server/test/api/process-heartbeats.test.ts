@@ -3,13 +3,14 @@
 // process_heartbeats, which a running local API or worker writes again within PROCESS_HEARTBEAT_SECONDS.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { handledEventTypes } from '../../src/domain/notifications';
-import { API_CAPABILITIES } from '../../src/utils/heartbeat';
+import { RECONCILER_EVENTS } from '../../src/jobs/reconcile';
+import { API_CAPABILITIES, type HeartbeatProcess } from '../../src/utils/heartbeat';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { localExec, localSql } from '../setup/helpers';
 
 const clear = () =>
   supabaseAdmin.from('process_heartbeats').delete().neq('process', '').throwOnError();
-const beat = (process: 'api' | 'worker', capabilities: string[]) =>
+const beat = (process: HeartbeatProcess, capabilities: string[]) =>
   supabaseAdmin
     .rpc('record_heartbeat', {
       p_process: process,
@@ -77,17 +78,32 @@ describe('the deadline jobs wait for their processes', () => {
     expect(localSql(sql)).toHaveLength(1);
   });
 
+  // A host without the reconciler (or rolled back past it) queues nothing it would never read.
+  it.each(['recon-sweep', 'recon-settlement'])(
+    '%s queues nothing until a reconciler beats, then queues',
+    async (job) => {
+      const sql = command(job);
+      expect(localSql(sql)).toEqual([]);
+      await beat('worker', handledEventTypes());
+      await beat('api', [...API_CAPABILITIES]);
+      expect(localSql(sql)).toEqual([]);
+      await beat('reconciler', [...RECONCILER_EVENTS]);
+      expect(localSql(sql)).toHaveLength(1);
+    },
+  );
+
   it('every capability a scheduled job waits for is one a process advertises', () => {
     const jobs = localSql<{ command: string }>(
       `select command from cron.job where command like '%processes_handle%'`,
     );
     const needs = jobs.flatMap(({ command: sql }) =>
-      [...sql.matchAll(/'((?:worker|api):[^']+)'/g)].map((m) => m[1] ?? ''),
+      [...sql.matchAll(/'((?:worker|api|reconciler):[^']+)'/g)].map((m) => m[1] ?? ''),
     );
     expect(needs.length).toBeGreaterThan(0);
     const advertised = new Set([
       ...handledEventTypes().map((type) => `worker:${type}`),
       ...API_CAPABILITIES.map((name) => `api:${name}`),
+      ...RECONCILER_EVENTS.map((type) => `reconciler:${type}`),
     ]);
     // A need nobody advertises would keep its job paused for ever.
     expect(needs.filter((need) => !advertised.has(need))).toEqual([]);

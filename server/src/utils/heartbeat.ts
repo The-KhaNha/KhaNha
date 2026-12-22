@@ -16,7 +16,7 @@ export const PROCESS_HEARTBEAT_SECONDS = 30;
  */
 export const API_CAPABILITIES: readonly string[] = ['cancel.sla_breach'];
 
-export type HeartbeatProcess = 'api' | 'worker';
+export type HeartbeatProcess = 'api' | 'worker' | 'reconciler';
 
 type Beat = (
   process: HeartbeatProcess,

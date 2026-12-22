@@ -1,7 +1,11 @@
 import express, { Router } from 'express';
+import { authSms } from '../controllers/authHook.controller';
 import { receiveWebhook, verifyWebhook } from '../controllers/whatsapp.controller';
 import { env } from '../utils/env';
 import { unauthorized } from '../utils/errors';
+
+/** Largest Send SMS hook call accepted: Supabase Auth caps a hook payload at 20 KB. */
+export const AUTH_SMS_HOOK_BODY_LIMIT_BYTES = 20 * 1024;
 
 /** Largest webhook body accepted: Meta's payloads may be up to 3 MB (a batch); nginx allows the same for this path. */
 export const WHATSAPP_WEBHOOK_BODY_LIMIT_BYTES = 3 * 1024 * 1024;
@@ -32,4 +36,11 @@ webhooksRouter.post(
   signed,
   express.raw({ type: () => true, limit: WHATSAPP_WEBHOOK_BODY_LIMIT_BYTES }),
   receiveWebhook,
+);
+
+// Supabase Auth's Send SMS hook (P15 part 07): a phone code to deliver on WhatsApp, signed with AUTH_SMS_HOOK_SECRET.
+webhooksRouter.post(
+  '/auth-sms',
+  express.raw({ type: () => true, limit: AUTH_SMS_HOOK_BODY_LIMIT_BYTES }),
+  authSms,
 );
