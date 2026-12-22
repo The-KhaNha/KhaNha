@@ -96,9 +96,9 @@ test('supabase-js loads early for a signed-in visit and never for an anonymous o
 
 test('following a link titles the new page and moves keyboard focus to it', async ({ page }) => {
   await page.goto('/');
-  await expect(page).toHaveTitle('Food Pickup');
+  await expect(page).toHaveTitle('KhaNha');
   await page.getByRole('link', { name: /View Menu/ }).click();
-  await expect(page).toHaveTitle('Menu · Food Pickup');
+  await expect(page).toHaveTitle('Menu · KhaNha');
   // Not <body>: a keyboard or screen-reader user starts the new page at its top.
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY');
 });
@@ -106,7 +106,7 @@ test('following a link titles the new page and moves keyboard focus to it', asyn
 test('the page is described, installable and crawl-safe', async ({ page, request }) => {
   await page.goto('/');
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /campus café/);
-  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Food Pickup');
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'KhaNha');
 
   const manifestHref = await page.locator('link[rel="manifest"]').getAttribute('href');
   const manifest = (await (await request.get(manifestHref ?? '')).json()) as {
@@ -114,7 +114,7 @@ test('the page is described, installable and crawl-safe', async ({ page, request
     display: string;
     icons: { src: string; sizes: string; type: string; purpose?: string }[];
   };
-  expect(manifest).toMatchObject({ name: 'Food Pickup', display: 'standalone' });
+  expect(manifest).toMatchObject({ name: 'KhaNha', display: 'standalone' });
   expect(manifest.icons.some((i) => i.purpose === 'maskable')).toBe(true);
   // Every icon it lists is served, as the type and (for PNGs) at the size it claims.
   for (const icon of manifest.icons) {

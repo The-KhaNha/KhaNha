@@ -133,7 +133,7 @@ cover).
 **`EdgeFades({ edges })`** (`EdgeFades.tsx`). The page-coloured fades over a sideways-scrolling row, shown only on a
 side that hides more (`useOverflowEdges`). Used by `CategoryChips` and `StaffFilters`.
 
-**`Wordmark`** (`Wordmark.tsx`). Bag icon + "Food Pickup". Props: `size?: 'sm' | 'lg' = 'sm'`,
+**`Wordmark`** (`Wordmark.tsx`). Bag icon + "KhaNha". Props: `size?: 'sm' | 'lg' = 'sm'`,
 `tone?: 'default' | 'inverse' = 'default'` (inverse sits on paprika), `className?`. At large text the name truncates
 and the mark stays whole, so a header never runs past the screen.
 

@@ -1,7 +1,7 @@
 {
-  "name": "food-pickup",
+  "name": "khanha",
   "private": true,
-  "description": "Repository-level scripts for food-pickup (not a workspace)",
+  "description": "Repository-level scripts for KhaNha (not a workspace)",
   "engines": {
     "node": "^24.24.0"
   },

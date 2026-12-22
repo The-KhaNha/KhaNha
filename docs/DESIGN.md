@@ -1,6 +1,6 @@
 # Design system
 
-The one source for how food-pickup looks: every colour, size, radius, shadow and motion on screen comes from the
+The one source for how KhaNha looks: every colour, size, radius, shadow and motion on screen comes from the
 `@theme` tokens in `client/src/index.css`, used as Tailwind classes. The atoms that apply them are catalogued in
 [COMPONENTS.md](COMPONENTS.md). `client/src/lib/designTokens.test.ts` fails on an arbitrary text size, radius, shadow,
 hex, `rgb()` or bare RGB colour anywhere in `client/src`, on a raw colour in `index.css` outside a token definition

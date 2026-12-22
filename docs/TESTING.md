@@ -186,7 +186,8 @@ Every suite calls `api()` (a Supertest client), never `request(createApp())` dir
 
 All test runs share the local Supabase database, and a destructive suite reseeds it (`resetDemoData()`), which wipes
 every non-demo account — including a parallel run's test users, whose requests then fail with 401. A `globalSetup`
-therefore takes a file lock (`<tmpdir>/food-pickup-server-tests.lock`) before any suite runs and releases it after;
+therefore takes a file lock (`<tmpdir>/food-pickup-server-tests.lock`, the name from before the rename, so a checkout of an older branch
+shares it) before any suite runs and releases it after;
 a second concurrent `pnpm test` waits (up to 5 minutes) instead of corrupting the first run's data. A lock left behind
 by a crashed run is detected (its pid is gone) and cleared automatically.
 

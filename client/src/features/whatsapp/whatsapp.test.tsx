@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { APP_TITLE } from '../../config/app';
 import type { Store, User } from '../../types/api';
 
 const { services, config, fetchStoreByRef } = vi.hoisted(() => ({
@@ -48,7 +49,7 @@ beforeEach(() => {
 describe('WhatsAppAsk', () => {
   it("opens the café's chat with a fresh code on a tap", async () => {
     render(<WhatsAppAsk storeId="s1" number="919876543210" />);
-    expect(screen.getByText(/Food Pickup will message you/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${APP_TITLE} will message you`))).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open WhatsApp' }));
     await waitFor(() =>
       expect(assign).toHaveBeenCalledWith('https://wa.me/919876543210?text=LINK%20ABCD2345'),

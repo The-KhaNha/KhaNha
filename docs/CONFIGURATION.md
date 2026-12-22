@@ -1,6 +1,6 @@
 # Configuration
 
-Every value that changes how food-pickup behaves, where it lives and who may change it. One registry, so no limit is
+Every value that changes how KhaNha behaves, where it lives and who may change it. One registry, so no limit is
 hard-coded in two places. Add a row here in the same change that adds a setting (CLAUDE.md §6).
 
 ## Tiers
