@@ -427,18 +427,24 @@ describe('Razorpay in the environment', () => {
     expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'razorpay', ...keys }).ok).toBe(true);
   });
 
-  it('refuses a live key in every APP_ENV until G3', () => {
-    for (const APP_ENV of ['local', 'staging'])
-      expect(
-        parseEnv({
-          ...base,
-          APP_ENV,
-          PAYMENT_PROVIDER: 'razorpay',
-          RAZORPAY_KEY_ID: 'rzp_live_a',
-          RAZORPAY_KEY_SECRET: 'b',
-          RAZORPAY_WEBHOOK_SECRET: 'c',
-        }).ok,
-      ).toBe(false);
+  // Staging is always test mode, production always live (the user, 22 December 2026).
+  it.each([
+    ['local', 'rzp_live_a', false],
+    ['staging', 'rzp_live_a', false],
+    ['staging', 'rzp_test_a', true],
+    ['production', 'rzp_test_a', false],
+    ['production', 'rzp_live_a', true],
+  ])('in %s, the key %s is accepted: %s', (APP_ENV, RAZORPAY_KEY_ID, accepted) => {
+    const parsed = parseEnv({
+      ...base,
+      APP_ENV,
+      PAYMENT_PROVIDER: 'razorpay',
+      RAZORPAY_KEY_ID,
+      RAZORPAY_KEY_SECRET: 'b',
+      RAZORPAY_WEBHOOK_SECRET: 'c',
+    });
+    const keyProblem = !parsed.ok && parsed.problems.includes('RAZORPAY_KEY_ID');
+    expect(keyProblem).toBe(!accepted);
   });
 
   it('is refused in production: the spike runs on staging and nowhere money is real', () => {

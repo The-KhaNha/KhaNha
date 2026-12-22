@@ -115,8 +115,9 @@ stays `sandbox` until ADR-003 names the provider (G1). Facts are from cashfree.c
   could hold a checkout it cannot pay. Before `PAYMENT_PROVIDER` names an SDK provider on an environment, raise
   `min_client_version` to the first release with this adapter ([API.md](API.md#client-version-gate)): a user step, as
   in [DEPLOYMENT.md](DEPLOYMENT.md). A checkout made under the previous provider keeps it, replay included.
-- **Live keys.** `CASHFREE_ENV` accepts only `sandbox`, in every `APP_ENV`, so live keys on staging or a laptop cannot
-  reach Cashfree's live API; the adapter's completion for live keys (G1) adds `production`.
+- **Test on staging, live in production** (the user, 22 December 2026). With `PAYMENT_PROVIDER=cashfree` the env schema
+  requires `CASHFREE_ENV=sandbox` wherever `APP_ENV` is local or staging, and `production` only in production, so
+  staging's keys can never reach Cashfree's live API; production still refuses the provider until G1.
 - **Not yet known.** Whether Cashfree accepts a hold-length `order_expiry_time`, and how the sandbox sets a refund's
   outcome from `refund_note` (its docs say `SUCCESS`, `FAILED`, `PENDING`): the live run on staging records both.
   Create Refund needs the caller's IP whitelisted (403 `ip_not_whitelisted`): staging's egress address goes on
@@ -136,8 +137,9 @@ runs with Razorpay's **test** keys on staging and a developer's machine: `produc
 
 - **Keys.** `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (dashboard, Test Mode, Account & Settings → API Keys), sent as
   Basic auth, and `RAZORPAY_WEBHOOK_SECRET`, the secret typed beside the webhook URL in the dashboard. The env schema
-  refuses `PAYMENT_PROVIDER=razorpay` without all three, and a key id that is not `rzp_test_…` in every `APP_ENV` until
-  G3. Test or live is the key itself: one base URL,
+  refuses `PAYMENT_PROVIDER=razorpay` without all three. **Staging is always test mode, production always live** (the
+  user, 22 December 2026): the key id must be `rzp_test_…` wherever `APP_ENV` is local or staging and `rzp_live_…` in
+  production, which still refuses the provider until G3. Test or live is the key itself: one base URL,
   `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
 - **Units and ids.** Razorpay takes paise: nothing is converted. Razorpay names the order (`order_…`, the
   `gatewayOrderId`); ours is its `receipt` (at most 40 characters). Razorpay does **not** keep receipts unique: a

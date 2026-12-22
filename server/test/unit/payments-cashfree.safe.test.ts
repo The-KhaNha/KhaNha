@@ -353,18 +353,23 @@ describe('Cashfree in the environment', () => {
     ).toBe(true);
   });
 
-  it("refuses Cashfree's live environment in every APP_ENV until G1", () => {
-    for (const APP_ENV of ['local', 'staging'])
-      expect(
-        parseEnv({
-          ...base,
-          APP_ENV,
-          PAYMENT_PROVIDER: 'cashfree',
-          CASHFREE_APP_ID: 'a',
-          CASHFREE_SECRET_KEY: 'b',
-          CASHFREE_ENV: 'production',
-        }).ok,
-      ).toBe(false);
+  // Staging is always Cashfree's sandbox, production always its live environment (the user, 22 December 2026).
+  it.each([
+    ['local', 'production', false],
+    ['staging', 'production', false],
+    ['staging', 'sandbox', true],
+    ['production', 'sandbox', false],
+    ['production', 'production', true],
+  ])('in %s, CASHFREE_ENV=%s is accepted: %s', (APP_ENV, CASHFREE_ENV, accepted) => {
+    const parsed = parseEnv({
+      ...base,
+      APP_ENV,
+      PAYMENT_PROVIDER: 'cashfree',
+      CASHFREE_APP_ID: 'a',
+      CASHFREE_SECRET_KEY: 'b',
+      CASHFREE_ENV,
+    });
+    expect(!parsed.ok && parsed.problems.includes('CASHFREE_ENV')).toBe(!accepted);
   });
 
   it('is refused in production: the spike runs on staging and nowhere money is real', () => {

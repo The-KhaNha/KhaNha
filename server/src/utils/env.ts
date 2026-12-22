@@ -122,23 +122,23 @@ const envSchema = z
     CASHFREE_APP_ID: z.string().min(1).optional(),
     CASHFREE_SECRET_KEY: z.string().min(1).optional(),
     /**
-     * Which Cashfree environment the keys belong to: only `sandbox` until G1, in every APP_ENV, so live keys on staging
-     * or a laptop cannot reach Cashfree's live API. The adapter's completion for live keys adds `production`.
+     * Which Cashfree environment the keys belong to. Tied to APP_ENV below (the user, 22 December 2026): `sandbox`
+     * wherever APP_ENV is local or staging, `production` only in production, which refuses the provider until G1.
      */
     CASHFREE_ENV: z
-      .enum(
-        ['sandbox'],
-        'CASHFREE_ENV must be sandbox until the adapter is completed for live keys (G1).',
-      )
+      .enum(['sandbox', 'production'], 'CASHFREE_ENV must be sandbox or production.')
       .default('sandbox'),
     /**
      * Razorpay's API key (test mode: the key decides, one base URL) and its webhook secret, set in the dashboard beside
      * the webhook URL (P4 step 5). Secrets, apart from the key id, which Checkout.js is given: never logged.
      */
-    // Test keys only, in every APP_ENV, until G3: live keys on staging or a laptop would move real money.
+    // Test keys on a laptop and on staging, live keys only in production (tied to APP_ENV below).
     RAZORPAY_KEY_ID: z
       .string()
-      .regex(/^rzp_test_/, 'RAZORPAY_KEY_ID must be a test key (rzp_test_…) until G3.')
+      .regex(
+        /^rzp_(test|live)_/,
+        'RAZORPAY_KEY_ID must be a Razorpay key (rzp_test_… or rzp_live_…).',
+      )
       .optional(),
     RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
     RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
@@ -238,6 +238,29 @@ const envSchema = z
       message:
         'PAYMENT_PROVIDER=razorpay needs RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET.',
       path: ['RAZORPAY_KEY_ID'],
+    },
+  )
+  // Staging is always test mode and production always live (the user, 22 December 2026): a test key in production
+  // would take no real money, a live one on staging or a laptop would. Checked for the provider in use: a laptop's
+  // test keys must not stop `pnpm run seed --production`, which loads the same server/.env.
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== 'razorpay' ||
+      !env.RAZORPAY_KEY_ID ||
+      env.RAZORPAY_KEY_ID.startsWith(env.APP_ENV === 'production' ? 'rzp_live_' : 'rzp_test_'),
+    {
+      message:
+        'RAZORPAY_KEY_ID must be a live key (rzp_live_…) in production and a test key (rzp_test_…) everywhere else.',
+      path: ['RAZORPAY_KEY_ID'],
+    },
+  )
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== 'cashfree' ||
+      env.CASHFREE_ENV === (env.APP_ENV === 'production' ? 'production' : 'sandbox'),
+    {
+      message: 'CASHFREE_ENV must be production in production and sandbox everywhere else.',
+      path: ['CASHFREE_ENV'],
     },
   )
   .refine(
