@@ -38,6 +38,8 @@ import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
 import { attemptCart, useCheckoutKeyStore } from '../features/checkout/checkoutKeyStore';
 import { useConfig } from '../features/config/useConfig';
 import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
+import { PhoneField } from '../features/auth/PhoneField';
+import { PhoneSheet } from '../features/auth/PhoneSheet';
 import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { useMenu } from '../features/menu/useMenu';
 import { ApiError } from '../services/api';
@@ -148,6 +150,7 @@ export function CheckoutPage() {
   const [error, setError] = useState<ApiError | null>(null);
   // Ordering needs a proved email (P15 part 06): the sheet proves it, then the same order is placed again.
   const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [verifyingPhone, setVerifyingPhone] = useState(false);
   // Back from the payment page can restore this page from the back/forward cache as it was left, mid-"Opening
   // payment…": Pay must work again (the same key answers with the same checkout).
   useEffect(() => {
@@ -273,8 +276,14 @@ export function CheckoutPage() {
       }
       applyCartRefusal(apiError);
       // The key stays: the gate refused before any order was placed, so the retry after verifying is the same attempt.
+      // The email first, then the number: placing again after one proof answers what is still missing.
       if (apiError.code === 'VERIFICATION_REQUIRED' && apiError.details?.email === true) {
         setVerifyingEmail(true);
+        setSubmitting(false);
+        return;
+      }
+      if (apiError.code === 'VERIFICATION_REQUIRED' && apiError.details?.phone === true) {
+        setVerifyingPhone(true);
         setSubmitting(false);
         return;
       }
@@ -295,6 +304,7 @@ export function CheckoutPage() {
   /** The sheet can stay open for minutes; another tab may have signed in someone else, whose token placeOrder sends. */
   async function retryAfterVerify(verifiedId: string) {
     setVerifyingEmail(false);
+    setVerifyingPhone(false);
     const session = await getSupabase()
       .then((supabase) => supabase.auth.getSession())
       .catch(() => null);
@@ -410,17 +420,13 @@ export function CheckoutPage() {
             onBlur={() => setErrors(errorOnBlur('name', validateName(name)))}
             error={errors.name}
           />
-          <Input
+          <PhoneField
             label="Phone"
-            type="tel"
             name="customerPhone"
-            autoComplete="tel"
-            inputMode="tel"
-            placeholder="98765 43210"
             value={phone}
-            onChange={(e) => {
-              draft.setField('phone', e.target.value);
-              setErrors(errorOnChange('phone', validatePhone(e.target.value)));
+            onChange={(next) => {
+              draft.setField('phone', next);
+              setErrors(errorOnChange('phone', validatePhone(next)));
             }}
             onBlur={() => setErrors(errorOnBlur('phone', validatePhone(phone)))}
             error={errors.phone}
@@ -574,6 +580,15 @@ export function CheckoutPage() {
           intro="Your cart is saved. Once your email is verified, we place your order."
           onVerified={() => void retryAfterVerify(user.id)}
           onClose={() => setVerifyingEmail(false)}
+        />
+      )}
+      {/* The order's number must be the account's proved one (verify_phone_to_order): proving it makes it theirs. */}
+      {verifyingPhone && user && (
+        <PhoneSheet
+          phone={phone}
+          title="Verify your number to order"
+          onVerified={() => void retryAfterVerify(user.id)}
+          onClose={() => setVerifyingPhone(false)}
         />
       )}
     </>

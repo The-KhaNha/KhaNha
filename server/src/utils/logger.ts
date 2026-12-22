@@ -53,6 +53,9 @@ export const REDACT_PATHS = [
   'WHATSAPP_ACCESS_TOKEN',
   'WHATSAPP_APP_SECRET',
   'WHATSAPP_VERIFY_TOKEN',
+  // A phone code on its way through the Send SMS hook (P15 part 07), and the secret of that hook.
+  'otp',
+  'AUTH_SMS_HOOK_SECRET',
   'headers.authorization',
   '*.password',
   '*.token',
@@ -94,6 +97,8 @@ export const REDACT_PATHS = [
   '*.WHATSAPP_ACCESS_TOKEN',
   '*.WHATSAPP_APP_SECRET',
   '*.WHATSAPP_VERIFY_TOKEN',
+  '*.otp',
+  '*.AUTH_SMS_HOOK_SECRET',
   '*.headers.authorization',
 ];
 

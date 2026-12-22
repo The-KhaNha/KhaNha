@@ -90,9 +90,15 @@ export function validateNote(value: string): string | undefined {
   return undefined;
 }
 
-/** An emailed code: digits only. Its length is Supabase Auth's setting, so the server judges that. */
-export function validateCode(value: string): string | undefined {
-  if (!value.trim()) return 'Please enter the code from the email.';
+/** A code from an email or WhatsApp: digits only. Its length is Supabase Auth's setting, so the server judges that. */
+export function validateCode(
+  value: string,
+  from: 'email' | 'WhatsApp' = 'email',
+): string | undefined {
+  if (!value.trim())
+    return from === 'email'
+      ? 'Please enter the code from the email.'
+      : 'Please enter the code from WhatsApp.';
   if (!/^\d+$/.test(value.trim())) return 'The code is digits only.';
   return undefined;
 }

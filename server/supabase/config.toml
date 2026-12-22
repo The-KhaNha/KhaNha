@@ -276,8 +276,11 @@ subject = "A new sign-in was added to your Food Pickup account"
 content_path = "./supabase/templates/identity_linked_notification.html"
 
 [auth.sms]
-# The SMS provider, sign-in included (off: the app signs in by email only).
-enabled = false
+# The phone provider (P15 part 07): a phone change is proved by a code, which the Send SMS hook below delivers on
+# WhatsApp; no SMS provider is set. A confirmed number may also sign in by code (the user, 22 December 2026). No account
+# is ever created by phone: hook_before_user_created refuses every sign-up but the API's and Google's.
+enabled = true
+enable_signup = false
 # If enabled, users need to confirm their phone number before signing in.
 enable_confirmations = false
 # Template for sending OTP to users
@@ -307,6 +310,14 @@ uri = "pg-functions://postgres/public/hook_before_user_created"
 # [auth.hook.before_user_created]
 # enabled = true
 # uri = "pg-functions://postgres/auth/before-user-created-hook"
+
+# P15 part 07: Supabase Auth hands every phone code to the API (POST /api/webhooks/auth-sms), which sends it on WhatsApp
+# from the platform's number. Signed with this published local secret, the API's own local default for
+# AUTH_SMS_HOOK_SECRET; hosted projects set their own in the dashboard. The local API listens on 8000.
+[auth.hook.send_sms]
+enabled = true
+uri = "http://host.docker.internal:8000/api/webhooks/auth-sms"
+secrets = "v1,whsec_bG9jYWwtYXV0aC1zbXMtaG9vay1zZWNyZXQta2V5ISE="
 
 # This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
 # [auth.hook.custom_access_token]

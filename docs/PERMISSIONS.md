@@ -204,7 +204,7 @@ public.stores s on s.id = m.store_id where s.brand_id = '…';`) and delete the 
 | `GET /api/auth/me`                                                                           | 401                                                                        | own profile                                                        | own profile                                                 | own profile                                                  | `requireAuth`                                                                                                                                                                      |
 | `PATCH /api/me`                                                                              | 401                                                                        | own phone number                                                   | own phone number                                            | own phone number                                             | `requireAuth` + `writeLimiter`                                                                                                                                                     |
 | `DELETE /api/me`                                                                             | 401                                                                        | own account, unless it is still needed (409)                       | own account; a brand owner 409 until an admin hands it over | 409 `ACCOUNT_IN_USE`                                         | `requireAuth` + `writeLimiter`; `delete_own_account` decides                                                                                                                       |
-| `POST /api/me/email/verified`                                                                | 401                                                                        | own profile, with a fresh proof                                    | own profile, with a fresh proof                             | own profile, with a fresh proof                              | `requireAuth` + `writeLimiter`; the token's `amr` ([Email proof](#email-proof))                                                                                                    |
+| `POST /api/me/email/verified`                                                                | 401                                                                        | own profile, with the emailed code                                 | own profile, with the emailed code                          | own profile, with the emailed code                           | `requireAuth` + `writeLimiter`; the code is checked by the server ([Email proof](#email-proof))                                                                                    |
 | `GET /api/orders`                                                                            | 401                                                                        | own orders                                                         | own orders                                                  | own orders                                                   | `requireAuth` + `order.service.listOrders`                                                                                                                                         |
 | `GET /api/orders/:id`                                                                        | 401                                                                        | own, or `orders.view` at its store; else 404                       | own, or `orders.view` at its store; else 404                | own, or `orders.view` at its store; else 404                 | `requireAuth` + `order.service.getOrder`                                                                                                                                           |
 | `POST /api/orders/:id/payment/confirm`                                                       | 401                                                                        | own order only; anyone else's is 404                               | own order only; anyone else's is 404                        | own order only; anyone else's is 404                         | own order only; anyone else's is 404                                                                                                                                               |
@@ -464,10 +464,11 @@ flowchart LR
 ## Email proof
 
 `profiles.email_verified_at` says the person proved the inbox. Two paths set it. The account itself, through
-[`POST /api/me/email/verified`](API.md#post-meemailverified), which trusts nothing the client says: the proof is the
-bearer token's `amr` claim (`server/src/domain/emailProof.ts`). It counts when an entry is `otp` (an emailed code or an
-email change), is at most `EMAIL_PROOF_MAX_AGE_SECONDS` old (600 s; 60 s of clock grace the other way) and the token's
-`email` equals the profile's. A password sign-in proves nothing: every account is created confirmed, so signing in only
+[`POST /api/me/email/verified`](API.md#post-meemailverified), which trusts nothing the client says: the client sends the
+6-digit code from the email and the server checks it with Supabase Auth (`verifyOtp` type `email`) for the profile's
+address, then ends the session that code opened. The token's `amr` claim is not trusted: Supabase Auth records an
+emailed code, a phone-change code and a sign-in by phone code alike as `otp`, so someone who signs in with the phone
+would otherwise get the email marked verified without opening the inbox. A password sign-in proves nothing: every account is created confirmed, so signing in only
 shows the person knows the password. An `oauth` token proves nothing to this endpoint either: Google is proved by the
 database, below.
 
@@ -487,10 +488,29 @@ database, below.
   `[auth.email] enable_signup = false` turns email login off.
 - **Session lifetime.** A verification ends no session except in the takeover case. An email change takes effect only
   after both inboxes' codes are entered, so it needs the old inbox as well as the session.
-- **Hazard for P15 part 07.** Supabase writes `amr: otp` for every six-digit code it checks, phone codes (`sms`,
-  `phone_change`) included. Phone codes are off today. Before part 07 enables `phone_change`, it must tell its `otp`
-  apart from an email one (for example refuse an `otp` within seconds of the account's `phone_confirmed_at`), or a
-  phone code would pass as an email proof.
+- **Why the server checks the code (decision, P15 PR 3, 22 December 2026).** Context: part 07 turns on Supabase's phone
+  provider, so a confirmed number can also sign in by code, and Supabase writes `amr: otp` for that too. Decision: the
+  email proof is the code the server spends itself, not the token's `amr`. Consequence: a phone sign-in can never mark
+  an email verified; the endpoint costs one Supabase Auth call.
+
+## Phone verification
+
+`profiles.phone_verified_at` says the person proved the number (P15 parts 07 and 08).
+
+- **How.** The customer's client asks Supabase Auth to change the phone (`updateUser({ phone })`); Auth's Send SMS hook
+  calls [`POST /api/webhooks/auth-sms`](API.md#whatsapp), which sends the code on WhatsApp; the client confirms it
+  (`verifyOtp` type `phone_change`). The trigger `on_auth_user_phone_confirmed` then copies the number to the profile and
+  sets `phone_verified_at` ([SCHEMA.md](SCHEMA.md#handle_phone_confirmed)). The hook is signed with
+  `AUTH_SMS_HOOK_SECRET`; an unsigned call is 401.
+- **Admins never verify a phone.** The hook refuses an admin (403) and the trigger writes nothing for one, so an admin
+  can share a number with a customer and `PATCH /api/me` still saves an admin's number, unverified.
+- **One person, one phone.** Supabase Auth keeps `auth.users.phone` unique, and the hook answers 409 `PHONE_TAKEN` for a
+  number another non-admin profile has verified. There is no unique index on `profiles.phone`.
+- **Phone sign-in is accepted.** A confirmed number may sign in by code (`[auth.sms] enabled`). No account is created by
+  phone: `enable_signup` is off and `hook_before_user_created` refuses it. It cannot mark an email verified (above).
+- **Ordering.** With `verify_phone_to_order` on, `requireVerifiedToOrder` asks a non-admin's `customerPhone` to equal
+  the profile's verified phone, else 403 `VERIFICATION_REQUIRED` with `details.phone`
+  ([API.md](API.md#post-checkout)).
 
 ## Secrets
 

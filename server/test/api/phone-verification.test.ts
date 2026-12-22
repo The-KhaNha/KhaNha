@@ -1,0 +1,302 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import type { Server } from 'node:http';
+import { createServer } from 'node:net';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../../src/app';
+import { fakeWhatsAppSender } from '../../src/integrations/whatsapp/fake';
+import { useWhatsAppSender } from '../../src/integrations/whatsapp';
+import { invalidate } from '../../src/utils/cache';
+import { env } from '../../src/utils/env';
+import { signStandardWebhook } from '../../src/utils/standardWebhook';
+import { supabaseAdmin } from '../../src/utils/supabase';
+import { api } from '../setup/api';
+import {
+  createTestUser,
+  deleteTestUser,
+  expectError,
+  localExec,
+  throwawayClient,
+  type TestUser,
+} from '../setup/helpers';
+import {
+  auth,
+  customer1,
+  customer2,
+  orderBody,
+  placeOrder,
+  useOrdersFixture,
+} from '../setup/orders';
+
+// P15 parts 07 and 08: Supabase Auth's phone code, delivered on WhatsApp by the Send SMS hook; the confirmed number
+// copied to the profile; and the order gate. The fake sender records what would have gone to Meta.
+useOrdersFixture();
+
+const fake = fakeWhatsAppSender();
+const extra: TestUser[] = [];
+beforeAll(() => useWhatsAppSender(fake));
+afterAll(async () => {
+  useWhatsAppSender(null);
+  await Promise.all(extra.map((user) => deleteTestUser(user)));
+});
+
+/** A number no other test holds: India's code and ten digits, as Supabase Auth stores it (no +). */
+const newNumber = () => `91${randomInt(7_000_000_000, 9_999_999_999)}`;
+
+const hook = (body: unknown, secret = env.AUTH_SMS_HOOK_SECRET as string) => {
+  const raw = JSON.stringify(body);
+  return api()
+    .post('/api/webhooks/auth-sms')
+    .set(signStandardWebhook(Buffer.from(raw), secret, `msg_${randomUUID()}`))
+    .set('Content-Type', 'application/json')
+    .send(raw);
+};
+
+async function profileOf(user: TestUser) {
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('phone, phone_verified_at')
+    .eq('id', user.id)
+    .single()
+    .throwOnError();
+  return data;
+}
+
+/** What Supabase Auth writes when a phone change's code is entered (the trigger under test runs on it). */
+const confirmPhone = (user: TestUser, phone: string) =>
+  localExec(
+    `update auth.users set phone = '${phone}', phone_confirmed_at = now() where id = '${user.id}'`,
+  );
+
+async function newUser(role: 'CUSTOMER' | 'ADMIN' = 'CUSTOMER') {
+  const user = await createTestUser(role);
+  extra.push(user);
+  return user;
+}
+
+describe('the Send SMS hook (part 07)', () => {
+  it('delivers the code on WhatsApp from the platform number to the number being proved, once', async () => {
+    const user = await newUser();
+    const phone = newNumber();
+    const before = fake.sent.length;
+    const res = await hook({ user: { id: user.id }, sms: { otp: '123456', phone } });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({});
+    expect(fake.sent.slice(before)).toEqual([
+      {
+        from: env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID,
+        to: phone,
+        kind: 'template',
+        template: {
+          name: 'phone_code',
+          language: 'en',
+          bodyParams: ['123456'],
+          urlButtonSuffix: '123456',
+        },
+      },
+    ]);
+  });
+
+  it('an unsigned call, or one signed with another secret, is 401 and sends nothing', async () => {
+    const user = await newUser();
+    const body = { user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } };
+    const before = fake.sent.length;
+    const unsigned = await api()
+      .post('/api/webhooks/auth-sms')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify(body));
+    expectError(unsigned, 401, 'UNAUTHORIZED');
+    const other = `v1,whsec_${Buffer.from('not-the-hook-secret-at-all-12345').toString('base64')}`;
+    expectError(await hook(body, other), 401, 'UNAUTHORIZED');
+    expect(fake.sent.length).toBe(before);
+  });
+
+  it('sends an admin nothing, nor a number another customer has proved', async () => {
+    const admin = await newUser('ADMIN');
+    const holder = await newUser();
+    const asker = await newUser();
+    const phone = newNumber();
+    confirmPhone(holder, phone);
+    const before = fake.sent.length;
+    expectError(
+      await hook({ user: { id: admin.id }, sms: { otp: '123456', phone: newNumber() } }),
+      403,
+      'FORBIDDEN',
+    );
+    expectError(
+      await hook({ user: { id: asker.id }, sms: { otp: '123456', phone } }),
+      409,
+      'PHONE_TAKEN',
+    );
+    expect(fake.sent.length).toBe(before);
+  });
+});
+
+describe('a number Supabase Auth confirmed (part 07)', () => {
+  it("becomes the profile's, verified, with one event that holds no number", async () => {
+    const user = await newUser();
+    const phone = newNumber();
+    confirmPhone(user, phone);
+    const profile = await profileOf(user);
+    expect(profile.phone).toBe(`+${phone}`);
+    expect(profile.phone_verified_at).not.toBeNull();
+    const { data: events } = await supabaseAdmin
+      .from('domain_events')
+      .select('payload')
+      .eq('aggregate_id', user.id)
+      .eq('type', 'account.phone_verified')
+      .throwOnError();
+    expect(events).toEqual([{ payload: { method: 'whatsapp' } }]);
+  });
+
+  it("leaves an admin's profile alone (an admin never verifies a phone)", async () => {
+    const admin = await newUser('ADMIN');
+    const before = await profileOf(admin);
+    confirmPhone(admin, newNumber());
+    expect(await profileOf(admin)).toEqual(before);
+  });
+
+  it('PATCH /api/me stores a bare number with +91 and clears the mark', async () => {
+    const user = await newUser();
+    confirmPhone(user, newNumber());
+    const res = await api().patch('/api/me').set(auth(user.token)).send({ phone: '98123 45678' });
+    expect(res.status).toBe(200);
+    expect(res.body.user.phoneVerified).toBe(false);
+    expect(await profileOf(user)).toEqual({ phone: '+919812345678', phone_verified_at: null });
+  });
+});
+
+const portFree = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const probe = createServer()
+      .once('error', () => resolve(false))
+      .once('listening', () => probe.close(() => resolve(true)))
+      .listen(port, '0.0.0.0');
+  });
+
+describe('end to end through Supabase Auth (part 07)', () => {
+  // supabase/config.toml points the hook at the API on 8000: this file listens there itself, so a local dev server
+  // on that port (whose sender is not this file's fake) skips the walk.
+  let hookServer: Server | undefined;
+  afterAll(async () => {
+    const running = hookServer;
+    if (running) await new Promise<void>((resolve) => running.close(() => resolve()));
+  });
+
+  /** The code the fake delivered to `phone` since `from`, waiting briefly for Supabase Auth's call. */
+  async function codeFor(phone: string, from: number): Promise<string> {
+    for (let tries = 0; tries < 50; tries++) {
+      const sent = fake.sent.slice(from).find((m) => m.to === phone && m.kind === 'template');
+      if (sent?.template) return sent.template.bodyParams[0] as string;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('No code reached the fake');
+  }
+
+  it('changes the number by a code on WhatsApp, then signs in with it', async (ctx) => {
+    if (!(await portFree(8000))) ctx.skip();
+    hookServer = createApp().listen(8000, '0.0.0.0');
+    await once(hookServer, 'listening');
+
+    const user = await newUser();
+    const phone = newNumber();
+    const client = throwawayClient();
+    const signedIn = await client.auth.signInWithPassword({
+      email: user.email,
+      password: user.password,
+    });
+    expect(signedIn.error).toBeNull();
+
+    let from = fake.sent.length;
+    const asked = await client.auth.updateUser({ phone });
+    expect(asked.error).toBeNull();
+    const verified = await client.auth.verifyOtp({
+      phone,
+      token: await codeFor(phone, from),
+      type: 'phone_change',
+    });
+    expect(verified.error).toBeNull();
+    const profile = await profileOf(user);
+    expect(profile.phone).toBe(`+${phone}`);
+    expect(profile.phone_verified_at).not.toBeNull();
+
+    // A confirmed number is a way in too (the user, 22 December 2026), but never a way to a new account.
+    from = fake.sent.length;
+    const other = throwawayClient();
+    expect((await other.auth.signInWithOtp({ phone })).error).toBeNull();
+    const session = await other.auth.verifyOtp({
+      phone,
+      token: await codeFor(phone, from),
+      type: 'sms',
+    });
+    expect(session.data.user?.id).toBe(user.id);
+    const stranger = await throwawayClient().auth.signInWithOtp({ phone: newNumber() });
+    expect(stranger.error).not.toBeNull();
+  });
+});
+
+describe('verify_phone_to_order (part 08)', () => {
+  const setFlag = async (key: string, enabled: boolean) => {
+    await supabaseAdmin.from('feature_flags').update({ enabled }).eq('key', key).throwOnError();
+    invalidate('feature_flags');
+  };
+  const unverify = (user: TestUser) =>
+    supabaseAdmin
+      .from('profiles')
+      .update({ email_verified_at: null, phone_verified_at: null })
+      .eq('id', user.id)
+      .throwOnError();
+  afterEach(async () => {
+    await setFlag('verify_phone_to_order', false);
+    await setFlag('verify_email_to_order', false);
+  });
+
+  it('refuses an unproved number with details.phone, and takes the proved one only', async () => {
+    await setFlag('verify_phone_to_order', true);
+    await unverify(customer1);
+    const refused = await placeOrder(customer1);
+    expectError(refused, 403, 'VERIFICATION_REQUIRED');
+    expect(refused.body.error.details).toEqual({ kind: 'verification', email: false, phone: true });
+
+    const phone = newNumber();
+    confirmPhone(customer1, phone);
+    expect((await placeOrder(customer1, { customerPhone: `+${phone}` })).status).toBe(201);
+    // Another number on the order is not the proved one.
+    expectError(
+      await placeOrder(customer1, { customerPhone: '9123456780' }),
+      403,
+      'VERIFICATION_REQUIRED',
+    );
+  });
+
+  it('names both when the email and the number are missing', async () => {
+    await setFlag('verify_phone_to_order', true);
+    await setFlag('verify_email_to_order', true);
+    await unverify(customer2);
+    const refused = await placeOrder(customer2);
+    expect(refused.body.error.details).toEqual({ kind: 'verification', email: true, phone: true });
+  });
+
+  it('does not ask an admin, even with a number a customer has proved', async () => {
+    await setFlag('verify_phone_to_order', true);
+    const holder = await newUser();
+    const phone = newNumber();
+    confirmPhone(holder, phone);
+    const admin = await newUser('ADMIN');
+    await supabaseAdmin
+      .from('profiles')
+      .update({ phone: `+${phone}` })
+      .eq('id', admin.id)
+      .throwOnError();
+    // Past the gate: a stale policy is checked after it, so no order is left behind (the ledger keeps orders forever).
+    const res = await api()
+      .post('/api/checkout')
+      .set(auth(admin.token))
+      .send({
+        ...orderBody({ customerPhone: `+${phone}` }),
+        idempotencyKey: randomUUID(),
+        policyVersion: 999_999,
+      });
+    expectError(res, 409, 'POLICY_CHANGED');
+  });
+});

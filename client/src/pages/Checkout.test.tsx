@@ -806,7 +806,8 @@ describe('CheckoutPage and the phone number', () => {
     fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '98765 43210' } });
     fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
     await waitFor(() => expect(useAuthStore.getState().user?.phone).toBe('+919876543210'));
-    expect(createCheckout.mock.calls[0]?.[0].customerPhone).toBe('98765 43210');
+    // The country picker's code joins the number (P15): the order carries it whole.
+    expect(createCheckout.mock.calls[0]?.[0].customerPhone).toBe('+919876543210');
   });
 
   it('does not show the typed number when the profile save failed on the server', async () => {
@@ -1110,7 +1111,7 @@ describe('CheckoutPage when ordering needs a verified email', () => {
     expect(createCheckout).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a phone-only refusal as a plain error (its sheet is a later part)', async () => {
+  it('opens the phone sheet for a phone-only refusal, with the number the order used', async () => {
     createCheckout.mockRejectedValueOnce(
       new ApiError(
         403,
@@ -1125,9 +1126,11 @@ describe('CheckoutPage when ordering needs a verified email', () => {
     );
     await renderReady();
     fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
-    expect(
-      await screen.findByText('Please verify your phone number before ordering.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const sheet = within(
+      await screen.findByRole('dialog', { name: 'Verify your number to order' }),
+    );
+    expect(sheet.getByLabelText('Phone')).toHaveValue(
+      useAuthStore.getState().user?.phone?.replace(/^\+91/, '') ?? '',
+    );
   });
 });

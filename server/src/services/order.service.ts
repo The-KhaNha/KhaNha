@@ -159,19 +159,32 @@ export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
 }
 
 /**
- * P15 part 06: while verify_email_to_order is on, an account whose email is not proved may not place an order (a replay
- * of one already placed still answers). The client opens its verify sheet and places the order again.
+ * P15 parts 06 and 08: while verify_email_to_order is on, an account whose email is not proved may not place an order;
+ * while verify_phone_to_order is on, the order's contact number must be the account's proved one (an admin is not asked:
+ * docs/PERMISSIONS.md). Both missing are named at once; the client proves the email first, then the number it was
+ * given, and places the order again. A replay of one already placed still answers (checked before this).
  */
-export async function requireVerifiedToOrder(user: AuthUser, storeId: string): Promise<void> {
+export async function requireVerifiedToOrder(
+  user: AuthUser,
+  storeId: string,
+  customerPhone?: string,
+): Promise<void> {
   const ctx = { userId: user.id, role: user.role, storeId };
-  if (!(await isEnabled('verify_email_to_order', ctx))) return;
+  const [emailOn, phoneOn] = await Promise.all([
+    isEnabled('verify_email_to_order', ctx),
+    user.role === 'ADMIN' ? false : isEnabled('verify_phone_to_order', ctx),
+  ]);
+  if (!emailOn && !phoneOn) return;
   const { data } = await supabaseAdmin
     .from('profiles')
-    .select('email_verified_at')
+    .select('email_verified_at, phone, phone_verified_at')
     .eq('id', user.id)
     .single()
     .throwOnError();
-  if (data.email_verified_at === null) throw verificationRequired({ email: true, phone: false });
+  const email = emailOn && data.email_verified_at === null;
+  const phone =
+    phoneOn && (data.phone_verified_at === null || (customerPhone ?? data.phone) !== data.phone);
+  if (email || phone) throw verificationRequired({ email, phone });
 }
 
 /**

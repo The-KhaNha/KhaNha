@@ -65,7 +65,9 @@ export const optionalField = <T extends z.ZodType>(schema: T) =>
 
 /**
  * A phone number. Spaces, dashes and parentheses are stripped first, then an
- * optional leading + followed by LIMITS.phoneDigits digits is required. The normalised value is what gets stored.
+ * optional leading + followed by LIMITS.phoneDigits digits is required. A bare 10-digit number is an Indian one and gets
+ * +91 (P15, the user, 22 December 2026: every number is stored with its country code, as the client's country picker
+ * sends it). The normalised value is what gets stored.
  */
 const phoneNumber = z
   .string('Please enter your phone number.')
@@ -78,7 +80,8 @@ const phoneNumber = z
         new RegExp(`^\\+?\\d{${LIMITS.phoneDigits.min},${LIMITS.phoneDigits.max}}$`),
         'Enter a valid phone number.',
       ),
-  );
+  )
+  .transform((value) => (/^\d{10}$/.test(value) ? '+91' + value : value));
 
 /** A phone number that may be left out: a store's contact number, a cart's quote. */
 export const phoneField = optionalField(phoneNumber);
