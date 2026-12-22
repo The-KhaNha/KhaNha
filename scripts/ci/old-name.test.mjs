@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 /** The first migration after the rename; every earlier one is history. */
-const RENAME_MIGRATION = 'server/supabase/migrations/20261222100000_rename_signup_message.sql';
+const RENAME_MIGRATION = 'server/supabase/migrations/20261222120000_rename_signup_message.sql';
 
 const history = (path) =>
   (path.startsWith('server/supabase/migrations/') && path < RENAME_MIGRATION) ||
