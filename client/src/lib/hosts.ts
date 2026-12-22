@@ -20,8 +20,8 @@ interface Place {
 const SECTION_HOME: Record<Section, string> = { customer: '/', staff: '/staff', admin: '/admin' };
 // Signing in, registering, a forgotten password and the profile (with its sign-out) work on every host. Google returns
 // to /auth/callback on the host the sign-in began on: its storage holds the PKCE verifier.
-// Notifications and the policies too: staff and admin reach them from their profile, and the customer host must not claim
-// them.
+// Notifications, the policies and the legal pages too: staff and admin reach them from their profile, and the customer
+// host must not claim them.
 const SHARED = [
   '/login',
   '/register',
@@ -30,6 +30,7 @@ const SHARED = [
   '/profile',
   '/notifications',
   '/policies',
+  '/legal',
 ];
 
 const under = (pathname: string, prefix: string) =>

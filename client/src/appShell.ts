@@ -100,6 +100,18 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     config: { ...column, title: 'Policies', topBar: { title: 'Policies', backTo: '/' } },
   },
   {
+    pattern: '/legal/terms',
+    config: { ...column, title: 'Terms of use', topBar: { title: 'Terms of use', backTo: '/' } },
+  },
+  {
+    pattern: '/legal/privacy',
+    config: {
+      ...column,
+      title: 'Privacy policy',
+      topBar: { title: 'Privacy policy', backTo: '/' },
+    },
+  },
+  {
     pattern: '/profile',
     config: { ...column, title: 'Profile', topBar: { title: 'Profile', backTo: '/' } },
   },
