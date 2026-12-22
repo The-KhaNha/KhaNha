@@ -35,11 +35,18 @@ const sendEmailCode = vi.hoisted(() => vi.fn<(email: string) => Promise<void>>()
 const verifyEmailCode = vi.hoisted(() =>
   vi.fn<(email: string, code: string) => Promise<{ user: User }>>(),
 );
+// The phone proof the same refusal runs for a number (P15 part 08).
+const requestPhoneChange = vi.hoisted(() => vi.fn<(phone: string) => Promise<void>>());
+const confirmPhoneChange = vi.hoisted(() =>
+  vi.fn<(phone: string, code: string) => Promise<void>>(),
+);
 vi.mock('../services/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/auth')>()),
   fetchMe,
   sendEmailCode,
   verifyEmailCode,
+  requestPhoneChange,
+  confirmPhoneChange,
 }));
 const QUOTE: CheckoutQuote = {
   total: 180,
@@ -234,6 +241,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         prepTimeMinMinutes: 5,
         prepTimeMaxMinutes: 10,
         etaMinutes: { low: 5, high: 10 },
+        pickupWindowMinutes: 30,
         cancellationPolicy: STANDARD_POLICY,
         whatsapp: null,
       },
@@ -272,6 +280,24 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         },
       ],
     });
+  });
+
+  it("tells the customer how long a ready order waits, from the store's pickup window (P5.9)", async () => {
+    const menu = menuAt(90);
+    fetchMenu.mockResolvedValue({ ...menu, store: { ...menu.store, pickupWindowMinutes: 45 } });
+    await renderReady();
+    expect(
+      await screen.findByText('Collect within 45 minutes of it being ready'),
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing of a window when an older API sends none, and still shows the wait', async () => {
+    const menu = menuAt(90);
+    const { pickupWindowMinutes: _dropped, ...older } = menu.store;
+    fetchMenu.mockResolvedValue({ ...menu, store: older as typeof menu.store });
+    await renderReady();
+    expect(await screen.findByText(/^Ready in /)).toBeInTheDocument();
+    expect(screen.queryByText(/Collect within/)).not.toBeInTheDocument();
   });
 
   it('shows the server message, reloads the menu and shows the new price before the next Pay', async () => {
@@ -718,6 +744,39 @@ describe('CheckoutPage once the checkout starts', () => {
     });
   });
 
+  it('opens a Cashfree session through its SDK; a failed load shows the error and Pay works again', async () => {
+    const checkout = vi.fn().mockResolvedValue(undefined);
+    createCheckout.mockResolvedValue({
+      order: { id: 'o1', orderNumber: 1001 },
+      payment: {
+        ...SESSION,
+        provider: 'cashfree',
+        session: { mode: 'sdk', provider: 'cashfree', sessionId: 's1', environment: 'sandbox' },
+      },
+    });
+    const append = vi.spyOn(document.head, 'appendChild').mockImplementation((node) => {
+      queueMicrotask(() => (node as HTMLScriptElement).onerror?.(new Event('error')));
+      return node;
+    });
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    expect(await screen.findByText(/couldn't open the payment page/)).toBeInTheDocument();
+    expect(leavePage).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /^Pay/ })).toBeEnabled();
+
+    append.mockRestore();
+    window.Cashfree = () => ({ checkout });
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    await waitFor(() =>
+      expect(checkout).toHaveBeenCalledWith({ paymentSessionId: 's1', redirectTarget: '_self' }),
+    );
+    // The same checkout: the second Pay sent the first one's key.
+    expect(createCheckout.mock.calls[1]?.[0].idempotencyKey).toBe(
+      createCheckout.mock.calls[0]?.[0].idempotencyKey,
+    );
+    delete window.Cashfree;
+  });
+
   it('goes straight to the order when the key answers with a checkout already paid', async () => {
     createCheckout.mockResolvedValueOnce({ order: { id: 'o1', orderNumber: 1001 }, payment: null });
     render(
@@ -1132,5 +1191,36 @@ describe('CheckoutPage when ordering needs a verified email', () => {
     expect(sheet.getByLabelText('Phone')).toHaveValue(
       useAuthStore.getState().user?.phone?.replace(/^\+91/, '') ?? '',
     );
+  });
+
+  it('places the order again with a number changed and proved in the sheet, not the old draft', async () => {
+    createCheckout.mockRejectedValueOnce(
+      new ApiError(
+        403,
+        'VERIFICATION_REQUIRED',
+        'Please verify your phone number before ordering.',
+        {
+          kind: 'verification',
+          email: false,
+          phone: true,
+        },
+      ),
+    );
+    requestPhoneChange.mockResolvedValue();
+    confirmPhoneChange.mockResolvedValue();
+    const before = useAuthStore.getState().user;
+    if (before) fetchMe.mockResolvedValue({ user: { ...before, phone: '+919123456780' } });
+    await renderReady();
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    const sheet = within(
+      await screen.findByRole('dialog', { name: 'Verify your number to order' }),
+    );
+    fireEvent.change(sheet.getByLabelText('Phone'), { target: { value: '91234 56780' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Send code' }));
+    const code = within(await screen.findByRole('dialog', { name: 'Verify your number' }));
+    fireEvent.change(code.getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.click(code.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(createCheckout).toHaveBeenCalledTimes(2));
+    expect(createCheckout.mock.calls[1]?.[0].customerPhone).toBe('+919123456780');
   });
 });

@@ -69,11 +69,13 @@ import { getStore } from './store.service';
 import { getStoreSettings } from './storeSettings.service';
 
 /**
- * The states the staff commands move between: accepting and rejecting (P5 PR 14, accept_order and reject_order) and the
- * board's moves. A late collection (PR 18) joins when it ships, with the settlement that goes with it.
+ * The states the staff commands move between: accepting and rejecting (P5 PR 14, accept_order and reject_order), the
+ * board's moves, and a late collection (EXPIRED → COLLECTED, P5 PR 18: collect_order, which moves no money for an
+ * order already settled when it expired).
  */
 const STAFF_ROUTE_STATUSES: readonly OrderStatus[] = [
   'AWAITING_ACCEPTANCE',
+  'EXPIRED',
   'REJECTED',
   'PLACED',
   'PREPARING',
@@ -182,8 +184,11 @@ export async function requireVerifiedToOrder(
     .single()
     .throwOnError();
   const email = emailOn && data.email_verified_at === null;
+  // Digits only: 919876543210 and +919876543210 are the same number.
+  const digits = (value: string | null) => (value ?? '').replace(/\D/g, '');
   const phone =
-    phoneOn && (data.phone_verified_at === null || (customerPhone ?? data.phone) !== data.phone);
+    phoneOn &&
+    (data.phone_verified_at === null || digits(customerPhone ?? data.phone) !== digits(data.phone));
   if (email || phone) throw verificationRequired({ email, phone });
 }
 
@@ -479,6 +484,11 @@ export interface CustomerCancel {
 async function customerCancel(order: OrderWithDetails): Promise<CustomerCancel | null> {
   // The order machine's customer moves, AWAITING_ACCEPTANCE among them (always free: the store has not said yes).
   if (!sourcesOf('CANCELLED', 'CUSTOMER').includes(order.status)) return null;
+  // The café broke its promise (detect_sla_breaches): cancellable for a full refund whatever the terms say, as long as
+  // the order can still be cancelled at all. cancel_order forces 100% too.
+  if (order.sla_breached_at) {
+    return { until: null, refundPercent: 100, refundPaise: order.total_paise };
+  }
   const [{ data: kept }, settings] = await Promise.all([
     supabaseAdmin
       .from('orders')

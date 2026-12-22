@@ -23,11 +23,16 @@ interface PhoneFieldProps extends Omit<
  * Profile's PhoneSheet and checkout use it, so every number reaches the server with its code.
  */
 export function PhoneField({ label, value, onChange, error, hint, ...input }: PhoneFieldProps) {
-  const [picked, setPicked] = useState(() => splitPhone(value).code);
-  // A number shows its own country (one typed with its + moves the picker too); an empty box keeps the picked one.
-  const split = splitPhone(value);
-  const code = value ? split.code : picked;
-  const national = value ? split.national : '';
+  // The box keeps what was typed (a lone + included) and the picker what was picked. `sent` is the value this field
+  // last gave out: a value that differs came from outside (a draft restored, a sheet opened) and is shown afresh.
+  const [state, setState] = useState(() => ({ ...splitPhone(value), sent: value }));
+  if (value !== state.sent) setState({ ...splitPhone(value), sent: value });
+  const { code, national } = state;
+  const change = (nextCode: string, nextNational: string) => {
+    const joined = joinPhone(nextCode, nextNational);
+    setState({ code: nextCode, national: nextNational, sent: joined });
+    onChange(joined);
+  };
   return (
     // Wraps at large text sizes: the number box keeps room for its label and a whole number.
     <div className="flex flex-wrap items-start gap-2">
@@ -36,10 +41,8 @@ export function PhoneField({ label, value, onChange, error, hint, ...input }: Ph
         label={`${label}: country code`}
         value={code}
         options={OPTIONS}
-        onChange={(next) => {
-          setPicked(next);
-          onChange(joinPhone(next, national));
-        }}
+        // A number typed with its own + names its country itself: picking another clears it for retyping.
+        onChange={(next) => change(next, national.trim().startsWith('+') ? '' : national)}
         disabled={input.disabled}
         className="w-36 max-w-full shrink-0 pt-6.5"
       />
@@ -52,7 +55,7 @@ export function PhoneField({ label, value, onChange, error, hint, ...input }: Ph
         autoComplete="tel-national"
         placeholder="98765 43210"
         value={national}
-        onChange={(e) => onChange(joinPhone(code, e.target.value))}
+        onChange={(e) => change(code, e.target.value)}
         error={error}
         hint={hint}
       />

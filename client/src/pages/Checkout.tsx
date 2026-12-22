@@ -37,6 +37,7 @@ import {
 import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
 import { attemptCart, useCheckoutKeyStore } from '../features/checkout/checkoutKeyStore';
 import { useConfig } from '../features/config/useConfig';
+import { usePaymentLauncher } from '../features/checkout/paymentSession';
 import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
 import { PhoneField } from '../features/auth/PhoneField';
 import { PhoneSheet } from '../features/auth/PhoneSheet';
@@ -46,8 +47,8 @@ import { ApiError } from '../services/api';
 import { getSupabase } from '../lib/supabase';
 import { createCheckout } from '../services/checkout';
 import { cn } from '../lib/cn';
-import { leavePage } from '../lib/leavePage';
 import { formatPrepRange, formatPrice } from '../lib/format';
+import { pickupWindowLine } from '../features/orders/pickupRules';
 import { scrollBehavior } from '../lib/useReducedMotion';
 import { optionsLabel } from '../features/menu/modifierRules';
 
@@ -88,6 +89,7 @@ export function CheckoutPage() {
   const provider = useConfig().payment?.provider ?? null;
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const navigate = useNavigate();
+  const openPaymentSession = usePaymentLauncher();
   // Refreshes each line's stock limit from the live menu on arrival. Prices are left alone, except on the load a
   // PRICE_CHANGED refusal asks for: then the cart takes the new price, so the next Pay shows what it will charge.
   // Until that load lands, Pay stays off: the price on screen is the one the server just refused.
@@ -215,10 +217,12 @@ export function CheckoutPage() {
     );
   }
 
-  async function placeOrder() {
+  /** `verifiedPhone`: the number the phone sheet just proved, which this render's draft may not hold yet. */
+  async function placeOrder(verifiedPhone?: string) {
+    const orderPhone = verifiedPhone ?? phone;
     const nextErrors = {
       name: validateName(name),
-      phone: validatePhone(phone),
+      phone: validatePhone(orderPhone),
       note: validateNote(note),
     };
     setErrors(nextErrors);
@@ -241,7 +245,7 @@ export function CheckoutPage() {
         items: orderItems(lines),
         ...(storeId ? { storeId } : {}),
         customerName: name.trim(),
-        customerPhone: phone.trim(),
+        customerPhone: orderPhone.trim(),
         ...(trimmedNote ? { note: trimmedNote } : {}),
         idempotencyKey: attempt.ensureKey(attemptCart(lines)),
         // The policy shown beside Pay; the default (version 0) only when the quote route is missing (mid-deploy).
@@ -254,7 +258,7 @@ export function CheckoutPage() {
       if (!user?.phone) void refreshProfile(epoch);
       if (payment) {
         setLeaving(true);
-        leavePage(payment.session.url);
+        await openPaymentSession(payment.session);
         return;
       }
       // A replay of a checkout already paid: the order is placed, nothing left to pay.
@@ -296,13 +300,15 @@ export function CheckoutPage() {
         focusField(apiField);
         return;
       }
+      // A hand-off that failed (the provider's SDK did not load) leaves the page usable: Pay is the retry.
+      setLeaving(false);
       setError(apiError);
       setSubmitting(false);
     }
   }
 
   /** The sheet can stay open for minutes; another tab may have signed in someone else, whose token placeOrder sends. */
-  async function retryAfterVerify(verifiedId: string) {
+  async function retryAfterVerify(verifiedId: string, verifiedPhone?: string) {
     setVerifyingEmail(false);
     setVerifyingPhone(false);
     const session = await getSupabase()
@@ -319,7 +325,7 @@ export function CheckoutPage() {
       );
       return;
     }
-    void placeOrder();
+    void placeOrder(verifiedPhone);
   }
 
   function handleSubmit(event: FormEvent) {
@@ -517,9 +523,17 @@ export function CheckoutPage() {
                   onRetry={reloadMenu}
                 />
               ) : quote ? (
-                <p className="text-body font-semibold">
-                  Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
-                </p>
+                <>
+                  <p className="text-body font-semibold">
+                    Ready in {formatPrepRange(quote.etaMinutes.low, quote.etaMinutes.high)}
+                  </p>
+                  {/* An API rolled back to before P5.9 sends no window: then the wait alone. */}
+                  {menu && Number.isFinite(menu.store.pickupWindowMinutes) && (
+                    <p className="text-caption text-muted">
+                      {pickupWindowLine(menu.store.pickupWindowMinutes)}
+                    </p>
+                  )}
+                </>
               ) : quoteFailure ? (
                 <ErrorState
                   compact
@@ -587,7 +601,11 @@ export function CheckoutPage() {
         <PhoneSheet
           phone={phone}
           title="Verify your number to order"
-          onVerified={() => void retryAfterVerify(user.id)}
+          // The number proved in the sheet (it may have been changed there) is the order's from now on.
+          onVerified={(verified) => {
+            draft.setField('phone', verified);
+            void retryAfterVerify(user.id, verified);
+          }}
           onClose={() => setVerifyingPhone(false)}
         />
       )}

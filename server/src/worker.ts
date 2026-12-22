@@ -7,7 +7,9 @@ import { notifyHandler } from './jobs/notify';
 import { paymentsHandler } from './jobs/payments';
 import { whatsappHandler } from './jobs/whatsapp';
 import { runQueue, type JobHandler } from './jobs/runner';
+import { handledEventTypes } from './domain/notifications';
 import { env, refuseUnsafeProduction } from './utils/env';
+import { startHeartbeat } from './utils/heartbeat';
 import { logger } from './utils/logger';
 import { logProcessMetrics } from './utils/processMetrics';
 import { onShutdown } from './utils/shutdown';
@@ -79,7 +81,11 @@ logProcessMetrics(logger, env.PROCESS_METRICS_LOG_MS, async () =>
   queueFields(queues, await Promise.all(queues.map(readQueueMetrics))),
 );
 
+// What this worker can tell people about, for the database jobs that wait for it (utils/heartbeat.ts).
+const stopHeartbeat = startHeartbeat('worker', handledEventTypes(), logger);
+
 onShutdown(async () => {
+  stopHeartbeat();
   // Reading stops at once; runQueue resolves when the jobs in flight have finished.
   stop.abort();
   await loops;

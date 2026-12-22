@@ -281,8 +281,9 @@ content_path = "./supabase/templates/identity_linked_notification.html"
 # is ever created by phone: hook_before_user_created refuses every sign-up but the API's and Google's.
 enabled = true
 enable_signup = false
-# If enabled, users need to confirm their phone number before signing in.
-enable_confirmations = false
+# On: a phone change is confirmed only by its code. Off would confirm the new number at once, with no code (Supabase
+# Auth's SMS autoconfirm), and handle_phone_confirmed would then mark an unproved number verified.
+enable_confirmations = true
 # Template for sending OTP to users
 template = "Your code is {{ .Code }}"
 # Controls the minimum amount of time that must pass before sending another sms otp.

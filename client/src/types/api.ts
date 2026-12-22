@@ -110,6 +110,8 @@ export interface Store {
   prepTimeMaxMinutes: number;
   /** The live wait for one typical item, queue included (P6.1); the two prep minutes above carry the same numbers. Copies cached before it were dropped by the v4 `CACHE_PREFIX`. */
   etaMinutes: { low: number; high: number };
+  /** Minutes a READY order waits at the counter before it expires and the café is paid (P5.9); copies cached before it were dropped by the v10 `CACHE_PREFIX`. */
+  pickupWindowMinutes: number;
   /** The store's cancellation policy (P5 PR 04); copies cached before it were dropped by the v3 `CACHE_PREFIX`. */
   cancellationPolicy: CancellationPolicy;
   /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); v9 `CACHE_PREFIX`. */
@@ -419,6 +421,14 @@ export interface Order {
   acceptanceDeadline: string | null;
   /** On a REJECTED order, why: a `RejectReason` or `ACCEPTANCE_TIMEOUT`; on a CANCELLED one, `CUSTOMER_CANCELLED` or the store's `RejectReason`; null for older orders. */
   statusReason: RejectReason | 'ACCEPTANCE_TIMEOUT' | 'CUSTOMER_CANCELLED' | null;
+  /** The time the café promised at payment (P5.9; `estimatedReadyAt` carries the same); null for older orders. */
+  promisedReadyAt: string | null;
+  /** When the café was found late (past its promise and grace): the customer may cancel for a full refund. */
+  slaBreachedAt: string | null;
+  /** When staff marked it ready; null before. */
+  readyAt: string | null;
+  /** Until when a READY order waits at the counter; then it expires and the café is paid. Null before READY. */
+  pickupDeadline: string | null;
   /** The order's refunds, oldest first (P5.7); empty for an order never refunded. */
   refunds: Refund[];
   /**
@@ -483,13 +493,18 @@ export interface StoreDisplay {
 /** What POST .../collect takes: the code (typed or scanned) the customer showed, or a hand-over checked by name. */
 export type CollectInput = { method: 'QR' | 'CODE'; code: string } | { method: 'MANUAL' };
 
+/** How the customer is sent to pay: a plain URL, or a session the provider's browser SDK opens. */
+export type CheckoutSession =
+  | { mode: 'redirect'; url: string }
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' };
+
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface Checkout {
   order: Order;
   /** null when the order no longer waits for payment (a replay of a checkout already paid). */
   payment: {
     provider: string;
-    session: { mode: 'redirect'; url: string };
+    session: CheckoutSession;
     /** When the hold ends: the customer must pay before then. */
     expiresAt: string;
   } | null;
@@ -622,6 +637,8 @@ export interface StoreSettings {
   acceptanceTimeoutSeconds: number;
   /** Minutes past its promise at which an order counts as late: 0 to 60. */
   slaBufferMinutes: number;
+  /** Minutes a READY order waits at the counter before it expires and the café is paid: 10 to 240. */
+  pickupWindowMinutes: number;
 }
 
 export type AcceptanceMode = 'AUTO' | 'LIMITED_ITEMS' | 'ALL';

@@ -1,9 +1,11 @@
 import { env } from '../../utils/env';
-import { paymentsNotEnabled } from '../../utils/errors';
+import { IntegrationError, paymentsNotEnabled } from '../../utils/errors';
+import { cashfreeConfigFromEnv, cashfreeGateway } from './cashfree';
 import { fakeGateway } from './fake';
 import type { PaymentGateway, PaymentProvider } from './port';
 
 let fake: PaymentGateway | null = null;
+let cashfree: PaymentGateway | null = null;
 
 /** The adapter for a payment's own provider: status checks, refunds and reconciliation never use the default. */
 export function gatewayFor(provider: PaymentProvider): PaymentGateway {
@@ -11,6 +13,17 @@ export function gatewayFor(provider: PaymentProvider): PaymentGateway {
     case 'fake':
       fake ??= fakeGateway();
       return fake;
+    case 'cashfree': {
+      if (cashfree) return cashfree;
+      const config = cashfreeConfigFromEnv();
+      // A payment made while Cashfree was on, read after its keys were removed: nothing here can reach it.
+      if (!config)
+        throw new IntegrationError('cashfree', 'configure', false, {
+          cause: new Error('CASHFREE_APP_ID and CASHFREE_SECRET_KEY are not set'),
+        });
+      cashfree = cashfreeGateway(config);
+      return cashfree;
+    }
   }
 }
 

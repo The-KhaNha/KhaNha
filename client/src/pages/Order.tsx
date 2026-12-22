@@ -17,6 +17,7 @@ import { OrderHero } from '../features/orders/OrderHero';
 import {
   amountLabel,
   isTerminal,
+  isWatched,
   timelineEntries,
   timelineLabel,
 } from '../features/orders/orderStatus';
@@ -108,7 +109,7 @@ export function OrderPage() {
         reordering={reorderingId === order.id}
       />
 
-      {error && isTerminal(order.status) ? (
+      {error && !isWatched(order.status) ? (
         // A finished order is not polled, so nothing but this would read it again.
         <div role="status" className="text-center text-caption text-muted">
           We couldn&rsquo;t refresh this order.{' '}

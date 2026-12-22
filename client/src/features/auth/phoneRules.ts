@@ -47,7 +47,12 @@ export function joinPhone(code: string, national: string): string {
  */
 export function splitPhone(value: string | null | undefined): { code: string; national: string } {
   const compact = (value ?? '').replace(/[\s\-()]/g, '');
-  if (!compact.startsWith('+')) return { code: DEFAULT_COUNTRY_CODE, national: compact };
+  if (!compact.startsWith('+')) {
+    // A whole number saved without its + (an older draft: 919876543210) is international, not a 12-digit Indian one.
+    const listed = COUNTRY_CODES.some((c) => compact.startsWith(c.code.slice(1)));
+    if (/^\d{11,15}$/.test(compact) && listed) return splitPhone(`+${compact}`);
+    return { code: DEFAULT_COUNTRY_CODE, national: compact };
+  }
   const match = [...COUNTRY_CODES]
     .sort((a, b) => b.code.length - a.code.length)
     .find((c) => compact.startsWith(c.code));

@@ -13,6 +13,12 @@ describe('emailCodeError', () => {
     expect((err as AppError).code).toBe('RATE_LIMITED');
   });
 
+  it('is a retry, not a wrong code, when Supabase Auth itself failed (5xx)', () => {
+    expect(
+      emailCodeError(new AuthApiError('Database error', 500, 'unexpected_failure')),
+    ).toBeInstanceOf(IntegrationError);
+  });
+
   it('is CODE_INVALID for a wrong or expired code, and a retry for an unreachable Supabase Auth', () => {
     const wrong = emailCodeError(new AuthApiError('Token has expired', 403, 'otp_expired'));
     expect((wrong as AppError).code).toBe('CODE_INVALID');

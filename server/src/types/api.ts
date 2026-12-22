@@ -100,6 +100,8 @@ export interface StoreDto {
   prepTimeMaxMinutes: number;
   /** The wait now for one typical item, queue included (domain/eta.ts); `high` is what an order would be promised. */
   etaMinutes: { low: number; high: number };
+  /** Minutes a READY order waits at the counter before it expires and the café is paid (P5.9). */
+  pickupWindowMinutes: number;
   /** The store's active cancellation policy, under the site's maximum fee; version 0 is the default (P5 PR 04). */
   cancellationPolicy: CancellationPolicyDto;
   /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); null otherwise. */
@@ -350,6 +352,8 @@ export interface StoreSettingsDto {
   acceptanceTimeoutSeconds: number;
   /** Minutes past the promised time after which an order counts as late. */
   slaBufferMinutes: number;
+  /** Minutes a READY order waits at the counter before it expires (P5.9). */
+  pickupWindowMinutes: number;
 }
 
 /** One hand-made stock change (GET /api/stores/:storeId/stock-movements). Sales are not movements. */
@@ -531,6 +535,17 @@ export interface OrderDto {
    * null when none was recorded (a late payment's rejection, an older order).
    */
   statusReason: StatusReason | null;
+  /**
+   * The time the café promised when the order was paid (P5.9; estimatedReadyAt carries the same); null for an order paid
+   * before promises were kept.
+   */
+  promisedReadyAt: string | null;
+  /** When the café was found late with it (past the promise and its grace): the customer may cancel for a full refund. */
+  slaBreachedAt: string | null;
+  /** When staff marked it ready; null before, and for an order made ready before this was recorded. */
+  readyAt: string | null;
+  /** Until when a READY order waits at the counter; then it expires and the café is paid. Null before READY. */
+  pickupDeadline: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
   /**
@@ -610,13 +625,21 @@ export interface CheckoutQuoteDto {
   cancellationPolicy: CancellationPolicyDto;
 }
 
+/**
+ * Where the customer pays: a page to send the browser to, or (Cashfree, P4 step 5) a session its JS SDK opens, loaded
+ * by the checkout page only then.
+ */
+export type CheckoutSessionDto =
+  | { mode: 'redirect'; url: string }
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' };
+
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface CheckoutDto {
   order: OrderDto;
   /** null when the order no longer waits for payment (a replay of a checkout already paid). */
   payment: {
     provider: string;
-    session: { mode: 'redirect'; url: string };
+    session: CheckoutSessionDto;
     /** When the hold ends: the customer must pay before then. */
     expiresAt: string;
   } | null;

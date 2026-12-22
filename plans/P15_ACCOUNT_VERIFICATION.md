@@ -135,11 +135,11 @@ the code's session. See `docs/ARCHITECTURE.md` 3.3b and `docs/PERMISSIONS.md` "S
   Repeated, it is 200 and emits nothing.
 - Client: a `VerifyCodeSheet` (6-digit input, `autocomplete="one-time-code"`, resend with a countdown, the retry
   path) used by Profile's "Verify" badge and shown straight after sign-up ("Verify later" closes it). It calls
-  `signInWithOtp({ email, options: { shouldCreateUser: false } })`, then `verifyOtp({ email, token, type: 'email' })`,
-  then the endpoint, then `refreshProfile`.
+  `signInWithOtp({ email, options: { shouldCreateUser: false } })` to send the code, then sends the typed code to the
+  endpoint (the server spends it with Supabase Auth; the client never calls `verifyOtp` for it), then `refreshProfile`.
 
-Tests: a token without `otp`, with an old `otp`, or for another email is refused; a second call emits no event; a
-second account cannot verify the first's address; e2e: sign up, read the code from Inbucket, see "Verified".
+Tests: no code, a wrong or expired code, or another account's code is refused (a session's own `otp` proves nothing);
+a second call emits no event; a second account cannot verify the first's address; e2e: sign up, read the code from Inbucket, see "Verified".
 **Done when** that walk is green and `domain_events` holds one `account.email_verified`.
 
 ### Part 04 — Change the email

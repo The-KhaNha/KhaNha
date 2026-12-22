@@ -17,8 +17,8 @@ import { VerifyCodeSheet } from './VerifyCodeSheet';
 interface PhoneSheetProps {
   phone: string | null;
   onClose: () => void;
-  /** The number was proved and the stored profile says so (checkout places its order again). */
-  onVerified?: () => void;
+  /** The number was proved and the stored profile says so (checkout places its order again, with this number). */
+  onVerified?: (phone: string) => void;
   title?: string;
 }
 
@@ -86,7 +86,7 @@ export function PhoneSheet({ phone, onClose, onVerified, title }: PhoneSheetProp
         send={() => resendPhoneCode(asked)}
         verify={(code) => confirmPhoneChange(asked, code)}
         title="Verify your number"
-        onVerified={onVerified ?? onClose}
+        onVerified={onVerified ? () => onVerified(asked) : onClose}
         onClose={onClose}
       />
     );

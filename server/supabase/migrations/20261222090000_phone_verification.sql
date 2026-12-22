@@ -39,6 +39,16 @@ begin
     return new;
   end if;
   perform set_config('app.actor', v_actor::text, true);
+  -- link_whatsapp's lock on this number: the two writers of a proved number decide one at a time.
+  perform pg_advisory_xact_lock(hashtext('link_whatsapp:' || new.phone));
+  -- One person, one phone: a number another customer proved meanwhile (a WhatsApp link) is not proved here too.
+  if exists (
+    select 1 from public.profiles o
+     where o.id <> new.id and o.phone_verified_at is not null and o.role <> 'ADMIN'
+       and o.phone like '+%' and regexp_replace(o.phone, '[^0-9]', '', 'g') = new.phone
+  ) then
+    return new;
+  end if;
 
   update public.profiles
      set phone = '+' || new.phone,

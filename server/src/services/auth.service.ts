@@ -131,6 +131,9 @@ export function emailCodeError(error: AuthError): Error {
     return new IntegrationError('supabase', 'verify', true, { cause: error });
   if (error.status === 429 || error.code === 'over_request_rate_limit')
     return rateLimited('supabase-auth', 'ip', EMAIL_CODE_RETRY_SECONDS, true);
+  // Supabase Auth failed to judge the code at all: a retry, never "wrong code".
+  if ((error.status ?? 0) >= 500)
+    return new IntegrationError('supabase', 'verify', true, { cause: error });
   return codeInvalid();
 }
 

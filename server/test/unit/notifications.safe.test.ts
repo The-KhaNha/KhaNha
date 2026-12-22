@@ -87,6 +87,15 @@ describe('templates', () => {
     timezone: 'Asia/Kolkata',
   };
 
+  // A reminder can arrive late and a counter order expires unpaid: neither push may claim time left or a payment.
+  it('the pickup pushes promise no time left and no payment', () => {
+    for (const id of ['pickup.reminder', 'order.expired']) {
+      const body = templateById(id)?.render(order).body ?? '';
+      expect(body).toContain('Campus Cafe');
+      expect(body).not.toMatch(/\d+ minutes?|paid/);
+    }
+  });
+
   it('gives the confirmation, the outcome and the pickup updates, and only those, a WhatsApp template (P7-B.3a)', () => {
     const whatsapp = [
       'order.placed',

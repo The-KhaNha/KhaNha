@@ -9,8 +9,27 @@ import { ETA_KEYS, validateEtaSetting, type EtaSettingKey } from './etaRules';
  */
 export type StoreSettingKey = Exclude<
   keyof StoreSettings,
-  'staffCanEditStock' | 'whatsappInboxEnabled' | 'bannerAutoOff' | AcceptanceKey | EtaSettingKey
+  | 'staffCanEditStock'
+  | 'whatsappInboxEnabled'
+  | 'bannerAutoOff'
+  | AcceptanceKey
+  | EtaSettingKey
+  | PickupWindowKey
 >;
+
+/** How long a READY order waits at the counter (P5.9). Not behind the acceptance flag: the window always applies. */
+export type PickupWindowKey = 'pickupWindowMinutes';
+export const PICKUP_WINDOW_KEY: PickupWindowKey = 'pickupWindowMinutes';
+
+/** Bounds mirror the server's STORE_SETTING_BOUNDS (storeSettingsRules.test.ts fails on a drift); it stays the judge. */
+export const PICKUP_WINDOW_FIELD = {
+  label: tr('Collect within (minutes)'),
+  hint: tr(
+    'How long a ready order waits at the counter before it counts as not collected and the café is paid',
+  ),
+  min: 10,
+  max: 240,
+} as const;
 
 /**
  * The five store settings, in display order. Bounds are not copied here: the API validates them (docs/API.md) and its
@@ -42,8 +61,12 @@ export const STORE_SETTING_FIELDS: Record<StoreSettingKey, { label: string; hint
 export const STORE_SETTING_KEYS = Object.keys(STORE_SETTING_FIELDS) as StoreSettingKey[];
 
 /** Every number the form edits: the five settings above, then the wait time (etaRules.ts). */
-export type EditedSettingKey = StoreSettingKey | EtaSettingKey;
-export const EDITED_SETTING_KEYS: EditedSettingKey[] = [...STORE_SETTING_KEYS, ...ETA_KEYS];
+export type EditedSettingKey = StoreSettingKey | EtaSettingKey | PickupWindowKey;
+export const EDITED_SETTING_KEYS: EditedSettingKey[] = [
+  ...STORE_SETTING_KEYS,
+  ...ETA_KEYS,
+  PICKUP_WINDOW_KEY,
+];
 
 export type StoreSettingsDraft = Record<EditedSettingKey, string>;
 
@@ -57,15 +80,26 @@ export const validateStoreSetting = (raw: string, t: Translate = interpolate): s
 const isEtaKey = (key: EditedSettingKey): key is EtaSettingKey =>
   (ETA_KEYS as string[]).includes(key);
 
+/** A whole number from 10 to 240. */
+export function validatePickupWindow(raw: string, t: Translate = interpolate): string | null {
+  const text = raw.trim();
+  if (!/^\d+$/.test(text)) return t('Enter a whole number.');
+  const value = Number(text);
+  const { min, max } = PICKUP_WINDOW_FIELD;
+  return value < min || value > max ? t('Must be between {min} and {max}.', { min, max }) : null;
+}
+
 /** One field of the draft: a limit by its shape, a wait setting by its bounds and max >= base (etaRules.ts). */
 export const validateDraftField = (
   key: EditedSettingKey,
   draft: StoreSettingsDraft,
   t: Translate = interpolate,
 ): string | null =>
-  isEtaKey(key)
-    ? validateEtaSetting(key, draft[key], draft.etaBaseMinutes, t)
-    : validateStoreSetting(draft[key], t);
+  key === PICKUP_WINDOW_KEY
+    ? validatePickupWindow(draft[key], t)
+    : isEtaKey(key)
+      ? validateEtaSetting(key, draft[key], draft.etaBaseMinutes, t)
+      : validateStoreSetting(draft[key], t);
 
 export function changedStoreSettings(
   saved: StoreSettings,

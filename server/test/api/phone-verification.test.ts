@@ -149,6 +149,20 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
     expect(events).toEqual([{ payload: { method: 'whatsapp' } }]);
   });
 
+  it('does not prove a number another customer proved meanwhile (one person, one phone)', async () => {
+    const holder = await newUser();
+    const user = await newUser();
+    const phone = newNumber();
+    // The holder proved it by a WhatsApp link, which leaves Supabase Auth's own record alone.
+    await supabaseAdmin
+      .from('profiles')
+      .update({ phone: `+${phone}`, phone_verified_at: new Date().toISOString() })
+      .eq('id', holder.id)
+      .throwOnError();
+    confirmPhone(user, phone);
+    expect((await profileOf(user)).phone_verified_at).toBeNull();
+  });
+
   it("leaves an admin's profile alone (an admin never verifies a phone)", async () => {
     const admin = await newUser('ADMIN');
     const before = await profileOf(admin);
@@ -283,7 +297,8 @@ describe('verify_phone_to_order (part 08)', () => {
     const phone = newNumber();
     confirmPhone(customer1, phone);
     expect((await placeOrder(customer1, { customerPhone: `+${phone}` })).status).toBe(201);
-    // Another number on the order is not the proved one.
+    // The same number without its + is the proved one; another number is not.
+    expect((await placeOrder(customer1, { customerPhone: phone })).status).toBe(201);
     expectError(
       await placeOrder(customer1, { customerPhone: '9123456780' }),
       403,

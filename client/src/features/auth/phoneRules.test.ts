@@ -31,6 +31,11 @@ describe('splitPhone', () => {
     expect(splitPhone('+85512345678')).toEqual({ code: '+91', national: '+85512345678' });
   });
 
+  it('reads a whole number saved without its + (an older draft) as international, not as 12 Indian digits', () => {
+    expect(splitPhone('919876543210')).toEqual({ code: '+91', national: '9876543210' });
+    expect(splitPhone('447700900123')).toEqual({ code: '+44', national: '7700900123' });
+  });
+
   it('round-trips with joinPhone', () => {
     for (const stored of ['+919876543210', '+9779812345678', '+85512345678']) {
       const { code, national } = splitPhone(stored);
