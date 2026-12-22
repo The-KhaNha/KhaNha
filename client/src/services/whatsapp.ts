@@ -57,17 +57,24 @@ export async function sendChatReply(
   body: string,
   /** One per draft, kept until it is sent: the server never sends the same draft twice. */
   clientKey: string,
+  /** The handover the member is reading: a chat handed over again since is 409 CHAT_HANDED_OVER_AGAIN. */
+  handedOverAt: string | null,
 ): Promise<WhatsAppChatMessage> {
   const { message } = await request<{ message: WhatsAppChatMessage }>(
     chats(storeId, `/${encodeURIComponent(chatId)}/messages`),
-    { method: 'POST', body: { body, clientKey } },
+    { method: 'POST', body: { body, clientKey, ...(handedOverAt && { handedOverAt }) } },
   );
   return message;
 }
 
-/** "Hand back to the bot": the chat leaves the inbox. */
-export async function releaseChat(storeId: string, chatId: string): Promise<void> {
+/** "Hand back to the bot": the chat leaves the inbox, unless it was handed over again since `handedOverAt`. */
+export async function releaseChat(
+  storeId: string,
+  chatId: string,
+  handedOverAt: string | null,
+): Promise<void> {
   await request<null>(chats(storeId, `/${encodeURIComponent(chatId)}/release`), {
     method: 'POST',
+    body: handedOverAt ? { handedOverAt } : {},
   });
 }

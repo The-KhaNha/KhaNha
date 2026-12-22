@@ -34,6 +34,18 @@ describe('parseInbound', () => {
     ],
   });
 
+  it("keeps Meta's send time (Unix seconds) and drops one that is not a number", () => {
+    const at = (timestamp: unknown) =>
+      parseInbound(
+        body([
+          { from: '919876543210', id: 'wamid.t', type: 'text', text: { body: 'hi' }, timestamp },
+        ]),
+      )[0]?.sentAt;
+    expect(at('1766400000')).toBe('2025-12-22T10:40:00.000Z');
+    expect(at('soon')).toBeNull();
+    expect(at(1766400000)).toBeNull();
+  });
+
   it('cuts a long text on a whole code point, never inside a surrogate pair', () => {
     const text = 'a'.repeat(4095) + '😀' + 'tail';
     const [message] = parseInbound(
@@ -66,6 +78,7 @@ describe('parseInbound', () => {
         type: 'text',
         text: 'LINK AB',
         senderName: null,
+        sentAt: null,
       },
       {
         messageId: 'wamid.2',
@@ -75,6 +88,7 @@ describe('parseInbound', () => {
         type: 'image',
         text: null,
         senderName: null,
+        sentAt: null,
       },
     ]);
   });

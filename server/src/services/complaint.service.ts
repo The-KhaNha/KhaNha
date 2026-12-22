@@ -52,6 +52,19 @@ export const reportOrder = (
   ctx: RequestContext,
 ) => open(user, { ...input, orderId }, true, ctx);
 
+/** Whether the customer has a complaint about the order in these words (the WhatsApp chat's retry of one message). */
+export async function hasOrderComplaint(userId: string, orderId: string, body: string) {
+  const { data } = await supabaseAdmin
+    .from('complaints')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('order_id', orderId)
+    .eq('body', body)
+    .limit(1)
+    .throwOnError();
+  return data.length > 0;
+}
+
 /** POST /api/me/complaints: to the grievance officer. */
 export const writeToOfficer = (user: AuthUser, input: OfficerComplaintInput, ctx: RequestContext) =>
   open(user, input, false, ctx);

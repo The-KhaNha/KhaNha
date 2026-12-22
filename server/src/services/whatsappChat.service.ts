@@ -20,6 +20,7 @@ import type { Json, Tables } from '../types/database';
 import { env } from '../utils/env';
 import {
   AppError,
+  chatHandedOverAgain,
   chatNotInInbox,
   chatWindowClosed,
   IntegrationError,
@@ -29,9 +30,10 @@ import {
 } from '../utils/errors';
 import { LIMITS } from '../schemas/limits';
 import { isUuid } from '../utils/ids';
+import { memoryLimit } from '../utils/memoryLimit';
 import type { StoreWithBrand } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
-import { reportOrder } from './complaint.service';
+import { hasOrderComplaint, reportOrder } from './complaint.service';
 import { isEnabled } from './flags.service';
 import { getStoreMenu } from './menu.service';
 import { getOrder, listOrders, pickupTokens } from './order.service';
@@ -62,7 +64,12 @@ export interface InboundRow {
   type: string;
   body: string | null;
   received_at: string;
+  /** When the customer sent it (Meta's time); null for a message recorded before it was kept. */
+  sent_at: string | null;
 }
+
+/** When the customer wrote: Meta's time, so a delivery Meta made late does not open the café's window. */
+const wroteAt = (row: InboundRow) => row.sent_at ?? row.received_at;
 
 const origin = () => env.CLIENT_ORIGIN[0];
 
@@ -135,7 +142,8 @@ export async function chatTurn(
 ): Promise<string> {
   const sender = whatsAppSender();
   const store = row.store_id ? await chatStore(row.store_id) : null;
-  if (!sender || !store) {
+  // The café's number changed since the message came in: the customer wrote to a number it no longer answers on.
+  if (!sender || !store || store.whatsapp_phone_number_id !== row.phone_number_id) {
     await markHandled(row.id);
     return 'seen';
   }
@@ -146,7 +154,7 @@ export async function chatTurn(
         store_id: store.id,
         wa_id: row.wa_id,
         // The window runs from when the customer wrote, not from when the worker got to it.
-        last_inbound_at: row.received_at,
+        last_inbound_at: wroteAt(row),
         ...(row.sender_name && { customer_name: row.sender_name }),
       },
       { onConflict: 'store_id,wa_id' },
@@ -171,20 +179,13 @@ export async function chatTurn(
         p_event_id: row.id,
         p_chat_id: chatRow.id,
         p_version: chatRow.version,
-        p_changes: changes(chatRow, turn, row.received_at) as Json,
+        p_changes: changes(chatRow, turn) as Json,
         p_inbox: inbox,
       })
       .throwOnError();
     if (result === 'DONE') return 'repeat';
     if (result === 'APPLIED') {
-      await sendAll(
-        sender,
-        store.whatsapp_phone_number_id as string,
-        row.wa_id,
-        replies,
-        log,
-        row.id,
-      );
+      await sendAll(sender, row.phone_number_id, row.wa_id, replies, log, row.id);
       return turn.chat.mode === 'STAFF' ? 'inbox' : 'bot';
     }
     if (attempt === TURN_ATTEMPTS) throw new Error('WhatsApp chat kept changing during a turn');
@@ -215,10 +216,10 @@ export async function touchChat(row: InboundRow) {
   if (!row.store_id) return;
   await supabaseAdmin
     .from('whatsapp_chats')
-    .update({ last_inbound_at: row.received_at })
+    .update({ last_inbound_at: wroteAt(row) })
     .eq('store_id', row.store_id)
     .eq('wa_id', row.wa_id)
-    .lt('last_inbound_at', row.received_at)
+    .lt('last_inbound_at', wroteAt(row))
     .throwOnError();
 }
 
@@ -265,8 +266,12 @@ async function answer(
   return botTurn(chat, inbound, facts);
 }
 
-/** Only what the turn changed, and always the version (the trigger sets it; sent so the update is never empty). */
-function changes(chatRow: ChatRow, turn: BotTurn, at: string): Partial<ChatRow> {
+/**
+ * Only what the turn changed, and always the version (the trigger sets it; sent so the update is never empty). A
+ * handover is stamped now, not when the message came in: the café's 24 hours to answer (hand_back_chats) start when
+ * the chat reaches its inbox, however late the worker got to it.
+ */
+function changes(chatRow: ChatRow, turn: BotTurn): Partial<ChatRow> {
   const update: Partial<ChatRow> = { version: chatRow.version + 1 };
   if (turn.chat.mode !== chatRow.mode) update.mode = turn.chat.mode;
   if (JSON.stringify(turn.chat.state) !== JSON.stringify(chatRow.state))
@@ -277,7 +282,7 @@ function changes(chatRow: ChatRow, turn: BotTurn, at: string): Partial<ChatRow> 
     if (effect.type === 'release') update.order_id = null;
     if (effect.type === 'handover')
       Object.assign(update, {
-        handed_over_at: at,
+        handed_over_at: new Date().toISOString(),
         last_staff_reply_at: null,
         order_id: effect.orderId,
       });
@@ -332,29 +337,37 @@ async function ownOrder(
   }
 }
 
-/** Opens a complaint about the order as its customer, from the chat; the refusal's text when it cannot. */
+/** Complaints one account may open from the chat in a window: RATE_LIMIT_COMPLAINT_MAX, as on the website. */
+const complaintAllowed = memoryLimit('chat-complaint', env.RATE_LIMIT_COMPLAINT_MAX);
+const TOO_MANY_COMPLAINTS =
+  "You've reported several problems just now. Try again in a few minutes.";
+
+/**
+ * Opens a complaint about the order as its customer, from the chat; the refusal's text when it cannot. The same
+ * message's complaint already open (an earlier try whose turn did not commit) is this one's: no refusal then.
+ */
 async function report(
   customer: AuthUser,
   orderId: string,
-  body: string,
+  text: string,
   requestId: string | null,
 ): Promise<string | null> {
+  const body = text.slice(0, LIMITS.complaint.bodyMax);
+  if (!(await complaintAllowed(customer.id)))
+    return (await hasOrderComplaint(customer.id, orderId, body)) ? null : TOO_MANY_COMPLAINTS;
   const ctx: RequestContext = {
     actor: { type: 'USER', id: customer.id, role: customer.role, channel: 'whatsapp' },
     // The webhook's request id the event carried; none is '' here and null in the complaint's event (reportOrder).
     requestId: requestId ?? '',
   };
   try {
-    await reportOrder(
-      customer,
-      orderId,
-      { kind: 'OTHER', body: body.slice(0, LIMITS.complaint.bodyMax) },
-      ctx,
-    );
+    await reportOrder(customer, orderId, { kind: 'OTHER', body }, ctx);
     return null;
   } catch (err) {
-    if (err instanceof AppError && err.status < 500) return err.message;
-    throw err;
+    if (!(err instanceof AppError) || err.status >= 500) throw err;
+    if (err.code === 'COMPLAINT_EXISTS' && (await hasOrderComplaint(customer.id, orderId, body)))
+      return null;
+    return err.message;
   }
 }
 
@@ -471,13 +484,14 @@ export async function chatThread(storeId: string, chatId: string) {
  * (pending, under the draft's `clientKey`) before it is sent, and confirmed after: the same key again returns that
  * reply, and while it is still pending (its send running, or timed out with no answer from Meta) 409
  * REPLY_UNCONFIRMED: it is never sent twice. Meta's definite refusal removes it, so the draft can be sent again.
+ * With `handedOverAt`, 409 CHAT_HANDED_OVER_AGAIN once the customer has handed the chat over again since.
  */
 export async function replyToChat(
   storeId: string,
   chatId: string,
   body: string,
   userId: string,
-  clientKey: string = randomUUID(),
+  { clientKey = randomUUID(), handedOverAt }: { clientKey?: string; handedOverAt?: string } = {},
   now = Date.now(),
 ): Promise<WhatsAppChatMessageDto> {
   const chat = await storeChat(storeId, chatId);
@@ -503,6 +517,7 @@ export async function replyToChat(
   )
     throw whatsappNotAvailable();
   if (chat.mode !== 'STAFF' || !store.whatsapp_inbox_enabled) throw chatNotInInbox();
+  if (!sameHandover(chat, handedOverAt)) throw chatHandedOverAgain();
   if (new Date(windowClosesAt(chat)).getTime() <= now) throw chatWindowClosed();
   const { data: saved, error } = await supabaseAdmin
     .from('whatsapp_messages')
@@ -518,7 +533,8 @@ export async function replyToChat(
     .select()
     .single();
   // The same draft sent twice at once: the other request owns the send; this one answers with its reply.
-  if (error?.code === '23505') return replyToChat(storeId, chatId, body, userId, clientKey, now);
+  if (error?.code === '23505')
+    return replyToChat(storeId, chatId, body, userId, { clientKey, handedOverAt }, now);
   if (error) throw error;
   try {
     await sender.sendText(store.whatsapp_phone_number_id, chat.wa_id, body);
@@ -557,14 +573,30 @@ const confirmReply = (messageId: string, now: number) =>
     .rpc('confirm_chat_reply', { p_message_id: messageId, p_at: new Date(now).toISOString() })
     .throwOnError();
 
-/** "Hand back to the bot": the chat leaves the inbox. Idempotent: a chat already with the bot is left as it is. */
-export async function releaseChat(storeId: string, chatId: string): Promise<void> {
+/** Whether the chat is still on the handover the member saw (none given: any). */
+const sameHandover = (chat: ChatRow, handedOverAt: string | undefined) =>
+  handedOverAt === undefined ||
+  (chat.handed_over_at !== null &&
+    new Date(chat.handed_over_at).getTime() === new Date(handedOverAt).getTime());
+
+/**
+ * "Hand back to the bot": the chat leaves the inbox. Idempotent: a chat already with the bot is left as it is. With
+ * `handedOverAt`, a chat the customer has handed over again since is 409 CHAT_HANDED_OVER_AGAIN and stays.
+ */
+export async function releaseChat(
+  storeId: string,
+  chatId: string,
+  handedOverAt?: string,
+): Promise<void> {
   const chat = await storeChat(storeId, chatId);
-  await supabaseAdmin
+  if (chat.mode === 'STAFF' && !sameHandover(chat, handedOverAt)) throw chatHandedOverAgain();
+  let release = supabaseAdmin
     .from('whatsapp_chats')
     .update({ mode: 'BOT', state: {}, order_id: null })
     .eq('id', chat.id)
     // Already with the bot (a repeated release): a newer interaction's state is not cleared.
-    .eq('mode', 'STAFF')
-    .throwOnError();
+    .eq('mode', 'STAFF');
+  // A handover between the read and this write is left with the inbox too.
+  if (handedOverAt !== undefined) release = release.eq('handed_over_at', handedOverAt);
+  await release.throwOnError();
 }

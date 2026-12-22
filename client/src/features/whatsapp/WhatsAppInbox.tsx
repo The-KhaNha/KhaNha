@@ -164,6 +164,8 @@ function Thread({
     try {
       await action();
     } catch (err) {
+      // Handed over again since this thread was read: show the customer's new messages before anything else is sent.
+      if (err instanceof ApiError && err.code === 'CHAT_HANDED_OVER_AGAIN') thread.reload();
       setError(errorText(err, tr('Something went wrong.')));
     } finally {
       setBusy(false);
@@ -176,16 +178,20 @@ function Thread({
     if (!body || busy || closed || gone) return;
     void act(async () => {
       if (sending.current?.body !== body) sending.current = { body, key: randomUuid() };
-      const message = await sendChatReply(storeId, chat.id, body, sending.current.key).catch(
-        (err: unknown) => {
-          // Meta never answered that send: the thread shows it "not confirmed", and sending again is the member's call.
-          if (err instanceof ApiError && err.code === 'REPLY_UNCONFIRMED') {
-            sending.current = null;
-            thread.reload();
-          }
-          throw err;
-        },
-      );
+      const message = await sendChatReply(
+        storeId,
+        chat.id,
+        body,
+        sending.current.key,
+        current.handedOverAt,
+      ).catch((err: unknown) => {
+        // Meta never answered that send: the thread shows it "not confirmed", and sending again is the member's call.
+        if (err instanceof ApiError && err.code === 'REPLY_UNCONFIRMED') {
+          sending.current = null;
+          thread.reload();
+        }
+        throw err;
+      });
       sending.current = null;
       setDraft('');
       // A poll may already hold the reply: the same id twice would be a duplicate React key.
@@ -213,7 +219,7 @@ function Thread({
           disabled={busy || gone}
           onClick={() =>
             void act(async () => {
-              await releaseChat(storeId, chat.id);
+              await releaseChat(storeId, chat.id, current.handedOverAt);
               onReleased();
             })
           }

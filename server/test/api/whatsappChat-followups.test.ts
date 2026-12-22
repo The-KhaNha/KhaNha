@@ -1,0 +1,294 @@
+// Local only: the G4 follow-ups (#325's deferred review findings), each pinned. A reply or hand-back is bound to the
+// handover the member saw; the café's 24 hours run from Meta's time and from the handover's commit; a reply that may
+// have reached the customer keeps the chat in the inbox; a turn answers only from the number it was written to; and a
+// chat complaint is limited as the website's are, and its own retry is not refused as a second one.
+import { randomInt } from 'node:crypto';
+import request from 'supertest';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { DomainEvent } from '../../src/jobs/runner';
+import { supabaseAdmin } from '../../src/utils/supabase';
+import { expectError, localExec } from '../setup/helpers';
+import {
+  app,
+  as,
+  chatOf,
+  customer,
+  drain,
+  handedOver,
+  link,
+  NAME,
+  numberId,
+  order,
+  other,
+  runJob,
+  send,
+  sender,
+  server,
+  staffA,
+  store,
+  tag,
+  tap,
+  useChatApp,
+  words,
+} from './whatsappChat.harness';
+
+// Read when the harness loads the app (beforeAll): two complaints per account per window, chat and website alike.
+const complaintMax = process.env.RATE_LIMIT_COMPLAINT_MAX;
+process.env.RATE_LIMIT_COMPLAINT_MAX = '2';
+afterAll(() => {
+  process.env.RATE_LIMIT_COMPLAINT_MAX = complaintMax;
+});
+
+useChatApp();
+
+const HOUR = 3_600_000;
+const hoursAgo = (n: number) => new Date(Date.now() - n * HOUR).toISOString();
+const reply = (chatId: string, body: Record<string, unknown>) =>
+  request(server)
+    .post(`/api/stores/${store.a}/chats/${chatId}/messages`)
+    .set(as(staffA))
+    .send(body);
+const release = (chatId: string, body?: Record<string, unknown>) => {
+  const req = request(server)
+    .post(`/api/stores/${store.a}/chats/${chatId}/release`)
+    .set(as(staffA));
+  return body ? req.send(body) : req;
+};
+/** Stores one message without running its job, and returns the job. */
+async function deliver(from: string, message: Record<string, unknown>) {
+  await request(server)
+    .post('/api/fake-whatsapp/inbound')
+    .send({ phoneNumberId: numberId.a, from, name: NAME, ...message })
+    .expect(200);
+  const [job] = await drain();
+  return job as DomainEvent<unknown>;
+}
+
+describe('(a) a reply or hand-back is for the handover the member saw', () => {
+  it('is refused with 409 CHAT_HANDED_OVER_AGAIN once the customer handed over again, and nothing is sent', async () => {
+    const { chat } = await handedOver();
+    const seen = chat.handed_over_at as string;
+    expect((await reply(chat.id, { body: 'First', handedOverAt: seen })).status).toBe(201);
+
+    // Handed back and handed over again (as the sweep then a new "Message the café" would).
+    await supabaseAdmin
+      .from('whatsapp_chats')
+      .update({ handed_over_at: new Date(Date.now() + 1000).toISOString() })
+      .eq('id', chat.id)
+      .throwOnError();
+    const before = app.fake.sent.length;
+    expectError(
+      await reply(chat.id, { body: 'Meant for the old one', handedOverAt: seen }),
+      409,
+      'CHAT_HANDED_OVER_AGAIN',
+    );
+    expect(app.fake.sent.length).toBe(before);
+    expectError(await release(chat.id, { handedOverAt: seen }), 409, 'CHAT_HANDED_OVER_AGAIN');
+    expect((await chatOf('a', chat.wa_id)).mode).toBe('STAFF');
+
+    // The member reads the thread again and acts on the handover it now shows.
+    const thread = await request(server)
+      .get(`/api/stores/${store.a}/chats/${chat.id}/messages`)
+      .set(as(staffA));
+    const current = thread.body.chat.handedOverAt as string;
+    expect((await release(chat.id, { handedOverAt: current })).status).toBe(204);
+    expect((await chatOf('a', chat.wa_id)).mode).toBe('BOT');
+  });
+
+  it('a client that sends no handover acts on the chat as it is (the deployed inbox)', async () => {
+    const { chat } = await handedOver();
+    expect((await reply(chat.id, { body: 'Hello' })).status).toBe(201);
+    expect((await release(chat.id)).status).toBe(204);
+    expectError(await release(chat.id, { handedOverAt: 'yesterday' }), 400, 'VALIDATION_ERROR');
+  });
+});
+
+describe("(b) a reply Meta may have taken counts as the café's answer", () => {
+  it('a chat with a pending reply inside 24 hours is not handed back; one with none is', async () => {
+    const insertChat = async (from: string) => {
+      const { data } = await supabaseAdmin
+        .from('whatsapp_chats')
+        .insert({
+          store_id: store.a,
+          wa_id: from,
+          mode: 'STAFF',
+          handed_over_at: hoursAgo(25),
+          last_inbound_at: hoursAgo(2),
+        })
+        .select()
+        .single()
+        .throwOnError();
+      return data;
+    };
+    const answered = await insertChat(sender());
+    const silent = await insertChat(sender());
+    await supabaseAdmin
+      .from('whatsapp_messages')
+      .insert({
+        chat_id: answered.id,
+        store_id: store.a,
+        direction: 'OUT',
+        body: 'On its way',
+        sent_by: staffA.id,
+        pending: true,
+        created_at: hoursAgo(1),
+      })
+      .throwOnError();
+    await supabaseAdmin.rpc('hand_back_chats').throwOnError();
+    expect((await chatOf('a', answered.wa_id)).mode).toBe('STAFF');
+    expect((await chatOf('a', silent.wa_id)).mode).toBe('BOT');
+  });
+});
+
+describe("(c) the café's window runs from when Meta says the customer wrote", () => {
+  it('a handover Meta delivered 25 hours late is already closed to replies', async () => {
+    const from = sender();
+    await runJob(await deliver(from, { replyId: 'CHAT', sentSecondsAgo: 25 * 3600 }));
+    const chat = await chatOf('a', from);
+    expect(chat.mode).toBe('STAFF');
+    expect(new Date(chat.last_inbound_at).getTime()).toBeLessThan(Date.now() - 24 * HOUR);
+    expectError(await reply(chat.id, { body: 'Too late?' }), 409, 'CHAT_WINDOW_CLOSED');
+  });
+
+  it("a sender's clock ahead of ours never puts the time past when the message came in", async () => {
+    const messageId = `wamid.future.${tag}.${randomInt(1e9)}`;
+    await supabaseAdmin
+      .rpc('record_whatsapp_event', {
+        p_message_id: messageId,
+        p_phone_number_id: numberId.a,
+        p_wa_id: sender(),
+        p_sender_phone: sender(),
+        p_type: 'text',
+        p_body: 'hi',
+        p_sent_at: new Date(Date.now() + 10 * HOUR).toISOString(),
+      })
+      .throwOnError();
+    await drain();
+    const { data } = await supabaseAdmin
+      .from('whatsapp_events')
+      .select('sent_at, received_at')
+      .eq('message_id', messageId)
+      .single()
+      .throwOnError();
+    expect(new Date(data.sent_at as string).getTime()).toBeLessThanOrEqual(
+      new Date(data.received_at).getTime(),
+    );
+  });
+});
+
+describe('(d) a turn answers only from the number the customer wrote to', () => {
+  it("a message the worker reaches after the café's number changed is handled and answered by no one", async () => {
+    const from = sender();
+    const job = await deliver(from, { text: 'hi' });
+    const moved = String(randomInt(1e9, 9e9));
+    await supabaseAdmin
+      .from('stores')
+      .update({ whatsapp_phone_number_id: moved })
+      .eq('id', store.a)
+      .throwOnError();
+    app.invalidate();
+    const before = app.fake.sent.length;
+    try {
+      await runJob(job);
+    } finally {
+      await supabaseAdmin
+        .from('stores')
+        .update({ whatsapp_phone_number_id: numberId.a })
+        .eq('id', store.a)
+        .throwOnError();
+      app.invalidate();
+    }
+    expect(app.fake.sent.slice(before)).toEqual([]);
+    const { data } = await supabaseAdmin
+      .from('whatsapp_events')
+      .select('handled_at')
+      .eq('id', job.aggregateId)
+      .single()
+      .throwOnError();
+    expect(data.handled_at).not.toBeNull();
+  });
+});
+
+describe('(e, f) complaints from the chat', () => {
+  const unlink = (id: string) =>
+    supabaseAdmin.from('profiles').update({ whatsapp_id: null }).eq('id', id).throwOnError();
+  const complaints = async (orderId: string) => {
+    const { data } = await supabaseAdmin
+      .from('complaints')
+      .select('id')
+      .eq('order_id', orderId)
+      .throwOnError();
+    return data.length;
+  };
+
+  it('count against the same per-account limit as the website', async () => {
+    const from = sender();
+    await link(customer, from);
+    try {
+      const ids = [
+        await order(customer, 'a', true),
+        await order(customer, 'a', true),
+        await order(customer, 'a', true),
+      ];
+      const said: string[] = [];
+      for (const id of ids) {
+        await tap('a', from, `R:${id}`);
+        said.push(words(await send('a', from, `Problem with ${id}`)));
+        await release((await chatOf('a', from)).id);
+      }
+      expect(await complaints(ids[1] as string)).toBe(1);
+      expect(await complaints(ids[2] as string)).toBe(0);
+      expect(said[2]).toContain('reported several problems');
+    } finally {
+      await unlink(customer.id);
+    }
+  });
+
+  it('a retry of the message whose complaint committed is not refused as a second complaint', async () => {
+    const from = sender();
+    await link(other, from);
+    const text = `cold-${tag}`;
+    localExec(`create or replace function public.test_fail_turn_${tag}() returns trigger language plpgsql as $f$
+      begin if new.body = '${text}' then raise exception 'injected'; end if; return new; end $f$;
+      create trigger test_fail_turn_${tag} before insert on public.whatsapp_messages
+        for each row execute function public.test_fail_turn_${tag}();`);
+    try {
+      const id = await order(other, 'a', true);
+      await tap('a', from, `R:${id}`);
+      const job = await deliver(from, { text });
+      // The complaint opens, then the turn's commit fails: the message stays for the job's retry.
+      try {
+        await expect(runJob(job)).rejects.toThrow();
+      } finally {
+        localExec(`drop trigger test_fail_turn_${tag} on public.whatsapp_messages;
+          drop function public.test_fail_turn_${tag}();`);
+      }
+      expect(await complaints(id)).toBe(1);
+      const before = app.fake.sent.length;
+      await runJob(job);
+      expect(words(app.fake.sent.slice(before))).not.toContain('already reported');
+      expect(await complaints(id)).toBe(1);
+      expect((await chatOf('a', from)).mode).toBe('STAFF');
+    } finally {
+      await unlink(other.id);
+    }
+  });
+});
+
+describe('(g) the inbox has 24 hours from when the chat reached it', () => {
+  it('a handover the worker reached late is stamped when it committed, not when the message came in', async () => {
+    const from = sender();
+    const job = await deliver(from, { replyId: 'CHAT' });
+    await supabaseAdmin
+      .from('whatsapp_events')
+      .update({ received_at: hoursAgo(2) })
+      .eq('id', job.aggregateId)
+      .throwOnError();
+    await runJob(job);
+    const chat = await chatOf('a', from);
+    expect(chat.mode).toBe('STAFF');
+    expect(new Date(chat.handed_over_at as string).getTime()).toBeGreaterThan(
+      new Date(hoursAgo(1)).getTime(),
+    );
+  });
+});

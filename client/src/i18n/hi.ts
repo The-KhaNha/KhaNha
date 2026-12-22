@@ -799,6 +799,8 @@ const hi: Record<string, string> = {
   'This café is not on WhatsApp yet.': 'यह कैफ़े अभी व्हाट्सऐप पर नहीं है।',
   'Chat not found.': 'चैट नहीं मिली।',
   'This chat went back to the bot.': 'यह चैट वापस बॉट के पास चली गई।',
+  'The customer asked for the café again. Read their new messages first.':
+    'ग्राहक ने फिर से कैफ़े से बात करनी चाही है। पहले उनके नए संदेश पढ़ें।',
   // The banner (Manage → Banner)
   Banner: 'बैनर',
   'Change slide': 'स्लाइड बदलें',

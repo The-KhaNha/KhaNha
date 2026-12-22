@@ -108,6 +108,7 @@ describe('WhatsAppInbox', () => {
         'c1',
         'Yes, a little.',
         expect.any(String),
+        thread.current.data?.chat.handedOverAt,
       ),
     );
     await waitFor(() => expect(thread.current.mutate).toHaveBeenCalled());
@@ -206,9 +207,32 @@ describe('WhatsAppInbox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Too late.');
     fireEvent.click(screen.getByRole('button', { name: 'Hand back to the bot' }));
-    await waitFor(() => expect(svc.releaseChat).toHaveBeenCalledWith('s1', 'c1'));
+    await waitFor(() =>
+      expect(svc.releaseChat).toHaveBeenCalledWith(
+        's1',
+        'c1',
+        thread.current.data?.chat.handedOverAt,
+      ),
+    );
     await waitFor(() => expect(chats.reload).toHaveBeenCalled());
   });
+
+  it.each(['send', 'hand back'])(
+    'on CHAT_HANDED_OVER_AGAIN after a %s, reloads the thread to show the new handover',
+    async (action) => {
+      const again = new ApiError(409, 'CHAT_HANDED_OVER_AGAIN', 'Asked again.');
+      svc.sendChatReply.mockRejectedValue(again);
+      svc.releaseChat.mockRejectedValue(again);
+      render(<WhatsAppInbox storeId="s1" chats={list()} />);
+      fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+      if (action === 'send') {
+        fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'hi' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      } else fireEvent.click(screen.getByRole('button', { name: 'Hand back to the bot' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Asked again.');
+      expect(thread.current.reload).toHaveBeenCalled();
+    },
+  );
 
   it('sends a failed draft again under the same key, and a changed one under a new key', async () => {
     svc.sendChatReply
