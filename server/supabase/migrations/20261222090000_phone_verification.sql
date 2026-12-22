@@ -41,13 +41,14 @@ begin
   perform set_config('app.actor', v_actor::text, true);
   -- link_whatsapp's lock on this number: the two writers of a proved number decide one at a time.
   perform pg_advisory_xact_lock(hashtext('link_whatsapp:' || new.phone));
-  -- One person, one phone: a number another customer proved meanwhile (a WhatsApp link) is not proved here too.
+  -- One person, one phone: a number another customer proved meanwhile (a WhatsApp link) fails this confirmation, so
+  -- Supabase Auth's own record rolls back with it and the person is never told the number is theirs.
   if exists (
     select 1 from public.profiles o
      where o.id <> new.id and o.phone_verified_at is not null and o.role <> 'ADMIN'
        and o.phone like '+%' and regexp_replace(o.phone, '[^0-9]', '', 'g') = new.phone
   ) then
-    return new;
+    raise exception 'PHONE_TAKEN' using detail = '{}';
   end if;
 
   update public.profiles
@@ -76,6 +77,32 @@ create trigger on_auth_user_phone_confirmed
     and (old.phone is distinct from new.phone or old.phone_confirmed_at is distinct from new.phone_confirmed_at)
   )
   execute function public.handle_phone_confirmed();
+
+-- The profile's number changed without a code (PATCH /api/me, kept for deployed clients, clears phone_verified_at):
+-- the number Supabase Auth confirmed before is no longer theirs to sign in with by code, so it goes too. A number
+-- proved by its code arrives through handle_phone_confirmed with phone_verified_at set, and is left alone.
+create function public.forget_unproved_auth_phone()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update auth.users
+     set phone = null, phone_confirmed_at = null, phone_change = ''
+   where id = new.id
+     and phone is not null
+     and phone <> regexp_replace(coalesce(new.phone, ''), '[^0-9]', '', 'g');
+  return new;
+end;
+$$;
+revoke execute on function public.forget_unproved_auth_phone() from public, anon, authenticated;
+
+create trigger profiles_forget_unproved_auth_phone
+  after update of phone on public.profiles
+  for each row
+  when (old.phone is distinct from new.phone and new.phone_verified_at is null)
+  execute function public.forget_unproved_auth_phone();
 
 -- P15 part 08: while on, an account whose phone is not proved may not place an order (403 VERIFICATION_REQUIRED with
 -- details.phone). Admins are exempt. Turn on once Meta's authentication template is approved in that environment.

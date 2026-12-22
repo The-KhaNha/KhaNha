@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { joinPhone, splitPhone } from './phoneRules';
+import { joinPhone, normalizePhone, splitPhone } from './phoneRules';
 
 // P15: every number is stored with its country code; a bare 10-digit one is Indian, as the server reads it.
 describe('joinPhone', () => {
@@ -34,6 +34,10 @@ describe('splitPhone', () => {
   it('reads a whole number saved without its + (an older draft) as international, not as 12 Indian digits', () => {
     expect(splitPhone('919876543210')).toEqual({ code: '+91', national: '9876543210' });
     expect(splitPhone('447700900123')).toEqual({ code: '+44', national: '7700900123' });
+    // A country not listed keeps its whole number, + included, in the box: never read as +91 and 11 digits.
+    expect(splitPhone('85512345678')).toEqual({ code: '+91', national: '+85512345678' });
+    expect(normalizePhone('85512345678')).toBe('+85512345678');
+    expect(normalizePhone('98765 43210')).toBe('+919876543210');
   });
 
   it('round-trips with joinPhone', () => {

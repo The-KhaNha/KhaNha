@@ -325,7 +325,9 @@ Code: `requireAuth` → `auth.controller.me` → `auth.service.getProfile`. Retu
 ### PATCH /me
 
 Code: `requireAuth` → `writeLimiter` → `validate(updateMeSchema)` → `auth.controller.updateMe` →
-`auth.service.updateMe`. Changes the caller's own phone number and nothing else.
+`auth.service.updateMe`. Changes the caller's own phone number, unproved (`phoneVerified: false`; the web client proves a
+customer's number by its WhatsApp code instead, P15). A changed number also takes the one Supabase Auth confirmed before
+out of `auth.users` (`profiles_forget_unproved_auth_phone`), so the old number is no longer a way in by code.
 
 | Field   | Type   | Rules                                                                                            |
 | ------- | ------ | ------------------------------------------------------------------------------------------------ |

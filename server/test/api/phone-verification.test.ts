@@ -4,6 +4,7 @@ import type { Server } from 'node:http';
 import { createServer } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app';
+import { requireVerifiedToOrder } from '../../src/services/order.service';
 import { fakeWhatsAppSender } from '../../src/integrations/whatsapp/fake';
 import { useWhatsAppSender } from '../../src/integrations/whatsapp';
 import { invalidate } from '../../src/utils/cache';
@@ -25,6 +26,7 @@ import {
   customer2,
   orderBody,
   placeOrder,
+  storeId,
   useOrdersFixture,
 } from '../setup/orders';
 
@@ -159,8 +161,22 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
       .update({ phone: `+${phone}`, phone_verified_at: new Date().toISOString() })
       .eq('id', holder.id)
       .throwOnError();
-    confirmPhone(user, phone);
+    // The confirmation fails, so Supabase Auth's own record rolls back with it: no false "verified".
+    expect(() => confirmPhone(user, phone)).toThrow(/PHONE_TAKEN/);
     expect((await profileOf(user)).phone_verified_at).toBeNull();
+    const { data } = await supabaseAdmin.auth.admin.getUserById(user.id);
+    expect(data.user?.phone_confirmed_at ?? null).toBeNull();
+  });
+
+  it('a number changed without a code (PATCH /api/me) takes the old confirmed one out of Supabase Auth', async () => {
+    const user = await newUser();
+    confirmPhone(user, newNumber());
+    expect(
+      (await api().patch('/api/me').set(auth(user.token)).send({ phone: '9812345670' })).status,
+    ).toBe(200);
+    const { data } = await supabaseAdmin.auth.admin.getUserById(user.id);
+    // No longer a way in by code.
+    expect(data.user?.phone ?? '').toBe('');
   });
 
   it("leaves an admin's profile alone (an admin never verifies a phone)", async () => {
@@ -271,7 +287,42 @@ describe('end to end through Supabase Auth (part 07)', () => {
   });
 });
 
+const setFlagOnce = async (key: string, enabled: boolean) => {
+  await supabaseAdmin.from('feature_flags').update({ enabled }).eq('key', key).throwOnError();
+  invalidate('feature_flags');
+};
+
 describe('verify_phone_to_order (part 08)', () => {
+  it('does not ask an admin still owed a second factor, who counts as a customer meanwhile', async () => {
+    const admin = await newUser('ADMIN');
+    await setFlagOnce('verify_phone_to_order', true);
+    const asCustomer = {
+      id: admin.id,
+      role: 'CUSTOMER' as const,
+      memberships: [],
+      ownedBrandIds: [],
+    };
+    await expect(
+      requireVerifiedToOrder({ ...asCustomer, adminMfaPending: true }, storeId),
+    ).resolves.toBeUndefined();
+    await expect(requireVerifiedToOrder(asCustomer, storeId)).rejects.toMatchObject({
+      code: 'VERIFICATION_REQUIRED',
+    });
+  });
+
+  it('a retry of a checkout whose order kept a bare number is still a replay', async () => {
+    const idempotencyKey = randomUUID();
+    const first = await placeOrder(customer2, { customerPhone: '9123456780', idempotencyKey });
+    expect(first.status).toBe(201);
+    // An order placed before numbers kept their country code.
+    localExec(
+      `update public.orders set customer_phone = '9123456780' where id = '${first.body.order.id as string}'`,
+    );
+    const again = await placeOrder(customer2, { customerPhone: '9123456780', idempotencyKey });
+    expect(again.status).toBe(201);
+    expect(again.body.order.id).toBe(first.body.order.id);
+  });
+
   const setFlag = async (key: string, enabled: boolean) => {
     await supabaseAdmin.from('feature_flags').update({ enabled }).eq('key', key).throwOnError();
     invalidate('feature_flags');

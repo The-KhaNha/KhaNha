@@ -41,6 +41,12 @@ export function joinPhone(code: string, national: string): string {
   return national.trim().startsWith('+') ? `+${digits}` : `${code}${digits}`;
 }
 
+/** A number as the picker shows it, joined again: a bare 10-digit one gets +91, a whole one keeps its own code. */
+export function normalizePhone(value: string): string {
+  const { code, national } = splitPhone(value);
+  return joinPhone(code, national);
+}
+
 /**
  * A stored number split for the picker: the longest listed code it starts with (so +977 is never read as +97...), or
  * India's for a bare number. A `+` number from a country not listed keeps its whole value in the number box.
@@ -48,9 +54,9 @@ export function joinPhone(code: string, national: string): string {
 export function splitPhone(value: string | null | undefined): { code: string; national: string } {
   const compact = (value ?? '').replace(/[\s\-()]/g, '');
   if (!compact.startsWith('+')) {
-    // A whole number saved without its + (an older draft: 919876543210) is international, not a 12-digit Indian one.
-    const listed = COUNTRY_CODES.some((c) => compact.startsWith(c.code.slice(1)));
-    if (/^\d{11,15}$/.test(compact) && listed) return splitPhone(`+${compact}`);
+    // A whole number saved without its + (an older draft: 919876543210, or 85512345678 from a country not listed) is
+    // international, as the server reads it, never an Indian number of 11 digits or more.
+    if (/^\d{11,15}$/.test(compact)) return splitPhone(`+${compact}`);
     return { code: DEFAULT_COUNTRY_CODE, national: compact };
   }
   const match = [...COUNTRY_CODES]

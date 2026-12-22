@@ -174,7 +174,8 @@ export async function requireVerifiedToOrder(
   const ctx = { userId: user.id, role: user.role, storeId };
   const [emailOn, phoneOn] = await Promise.all([
     isEnabled('verify_email_to_order', ctx),
-    user.role === 'ADMIN' ? false : isEnabled('verify_phone_to_order', ctx),
+    // An admin still owed a second factor is a customer for now (requireAuth), but never verifies a phone either.
+    user.role === 'ADMIN' || user.adminMfaPending ? false : isEnabled('verify_phone_to_order', ctx),
   ]);
   if (!emailOn && !phoneOn) return;
   const { data } = await supabaseAdmin
@@ -331,7 +332,11 @@ export function matchesRequest(
   return (
     sameItems &&
     (customerName === undefined || customerName === order.customer_name) &&
-    input.customerPhone === order.customer_phone &&
+    // An order saved before numbers kept their country code holds 9876543210: the request's +919876543210 is the same.
+    input.customerPhone ===
+      (order.customer_phone !== null && /^\d{10}$/.test(order.customer_phone)
+        ? `+91${order.customer_phone}`
+        : order.customer_phone) &&
     (input.note ?? null) === order.note
   );
 }

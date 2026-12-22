@@ -11,6 +11,7 @@ import {
 } from '../../services/auth';
 import { currentSessionEpoch, useAuthStore } from './authStore';
 import { PhoneField } from './PhoneField';
+import { normalizePhone } from './phoneRules';
 import { validatePhone } from './validation';
 import { VerifyCodeSheet } from './VerifyCodeSheet';
 
@@ -59,8 +60,10 @@ export function PhoneSheet({ phone, onClose, onVerified, title }: PhoneSheetProp
     const epoch = currentSessionEpoch();
     try {
       if (!isAdmin) {
-        await requestPhoneChange(value);
-        if (mounted.current) setAsked(value);
+        // What the picker shows (a restored 9876543210 is +919876543210), for the code, the resend and the proof.
+        const phone = normalizePhone(value);
+        await requestPhoneChange(phone);
+        if (mounted.current) setAsked(phone);
         return;
       }
       const { user } = await updateMe({ phone: value.trim() });

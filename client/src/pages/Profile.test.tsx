@@ -277,6 +277,16 @@ describe('proving a number (a customer, P15 part 07)', () => {
     expect(updateMe).not.toHaveBeenCalled();
   });
 
+  it('asks the code for the number as the picker shows it (+91), for a number saved without its code', async () => {
+    useAuthStore.setState({ user: customer({ phone: '9876543210' }) });
+    requestPhoneChange.mockResolvedValue();
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify phone number' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Verify your phone number' }));
+    fireEvent.click(sheet.getByRole('button', { name: 'Send code' }));
+    await waitFor(() => expect(requestPhoneChange).toHaveBeenCalledWith('+919876543210'));
+  });
+
   it('shows a number another account proved on the field, and stays on it', async () => {
     useAuthStore.setState({ user: customer() });
     requestPhoneChange.mockRejectedValueOnce(

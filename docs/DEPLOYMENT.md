@@ -168,7 +168,8 @@ number; the app talks to Meta's Cloud API.
    `WHATSAPP_PLATFORM_PHONE_NUMBER_ID`. Submit one **Authentication** template named `phone_code`, language English
    (`en`), with the code in its body and a copy-code button (Meta fills the text). In Supabase → Authentication →
    Sign In / Providers → **Phone**: turn the provider on, leave sign-ups off, keep **Confirm phone** on (off, Supabase
-   confirms a new number with no code and `handle_phone_confirmed` would mark it verified), and set no SMS provider. Then
+   confirms a new number with no code and `handle_phone_confirmed` would mark it verified), and if it asks for an SMS provider, pick any with placeholder values: the Send SMS hook below
+   sends every code, ahead of any provider. Then
    Authentication → Hooks → **Send SMS**: type HTTPS, URL `https://<api host>/api/webhooks/auth-sms`, and generate the
    secret; put it (`v1,whsec_...`) in `AUTH_SMS_HOOK_SECRET`. Last, turn on the flag `verify_phone_to_order` on
    `/admin` ([CONFIGURATION.md](CONFIGURATION.md#feature-flags)) once a code arrives on a real phone. Locally
