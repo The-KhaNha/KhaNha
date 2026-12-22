@@ -837,18 +837,20 @@ else of our schema, so there is no foreign key. Read and written only by `integr
 production (`utils/env.ts` refuses `PAYMENT_PROVIDER=fake` there); the table exists there, empty. Rows older than 7 days
 are purged nightly (`purge_fake_gateway_orders`).
 
-| Column         | Type        | Null | Default             | Notes                                                                                                                                                     |
-| -------------- | ----------- | ---- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | uuid        | no   | `gen_random_uuid()` | primary key; the `gatewayOrderId`                                                                                                                         |
-| `order_id`     | uuid        | no   |                     | unique; our order id, the idempotency key of `createOrder`                                                                                                |
-| `amount_paise` | bigint      | no   |                     | `check (amount_paise > 0)`                                                                                                                                |
-| `status`       | text        | no   | `'PENDING'`         | `check (status in ('PENDING', 'PAID', 'FAILED'))`                                                                                                         |
-| `return_url`   | text        | no   |                     | where the browser goes after the payment page                                                                                                             |
-| `notify_url`   | text        | no   |                     | where the fake's webhooks go                                                                                                                              |
-| `expires_at`   | timestamptz | no   |                     |                                                                                                                                                           |
-| `refunds`      | jsonb       | no   | `'{}'`              | `check (jsonb_typeof(refunds) = 'object')`; `{ "<our refund id>": { "amountPaise": n, "status": "PROCESSED" } }`, keyed by our id so a repeat is a lookup |
-| `created_at`   | timestamptz | no   | `now()`             |                                                                                                                                                           |
-| `updated_at`   | timestamptz | no   | `now()`             | set on every update by `fake_gateway_orders_set_updated_at`                                                                                               |
+| Column         | Type        | Null | Default             | Notes                                                                                                                                                                        |
+| -------------- | ----------- | ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | uuid        | no   | `gen_random_uuid()` | primary key; the `gatewayOrderId`                                                                                                                                            |
+| `order_id`     | uuid        | no   |                     | unique; our order id, the idempotency key of `createOrder`                                                                                                                   |
+| `amount_paise` | bigint      | no   |                     | `check (amount_paise > 0)`                                                                                                                                                   |
+| `status`       | text        | no   | `'PENDING'`         | `check (status in ('PENDING', 'PAID', 'FAILED'))`                                                                                                                            |
+| `return_url`   | text        | no   |                     | where the browser goes after the payment page                                                                                                                                |
+| `notify_url`   | text        | no   |                     | where the fake's webhooks go                                                                                                                                                 |
+| `expires_at`   | timestamptz | no   |                     |                                                                                                                                                                              |
+| `refunds`      | jsonb       | no   | `'{}'`              | `check (jsonb_typeof(refunds) = 'object')`; `{ "<our refund id>": { "amountPaise": n, "status": "PROCESSED", "processedAt": ts } }`, keyed by our id so a repeat is a lookup |
+| `paid_at`      | timestamptz | yes  |                     | stamped when `status` becomes `PAID` (trigger `fake_gateway_orders_paid_at`): the day the payment is on in the fake's settlement report (P5 PR 21)                           |
+| `fee_paise`    | bigint      | no   | `0`                 | `check (fee_paise >= 0)`: the fee its settlement report shows; a test sets one                                                                                               |
+| `created_at`   | timestamptz | no   | `now()`             |                                                                                                                                                                              |
+| `updated_at`   | timestamptz | no   | `now()`             | set on every update by `fake_gateway_orders_set_updated_at`                                                                                                                  |
 
 ### Ledger (P5.6)
 
@@ -975,6 +977,63 @@ keeps the event once. RLS on, `select` and `update` for `service_role` (the hand
 | `received_at`       | timestamptz | no   | `now()`             | index `payment_events_received_at_idx`                                                                                        |
 | `processed_at`      | timestamptz | yes  |                     | when the handler acted on it                                                                                                  |
 | `outcome`           | text        | yes  |                     | `check (outcome ~ '^[A-Z][A-Z_]{1,39}$')`: `CONFIRMED`, `FAILED`, `PENDING`, `REFUND_PROCESSED`, `UNKNOWN_ORDER` or `IGNORED` |
+
+### recon_runs, recon_items and recon_exceptions
+
+Added by `20261222091100_reconciliation.sql` (P5 PR 21, [PAYMENTS.md](PAYMENTS.md#reconciliation)): the nightly
+settlement match and what a person must look at. RLS on, revoked from `anon` and `authenticated`, `select` only for
+`service_role`: rows are written by [the reconciliation functions](#reconciliation-functions). Our payments and refunds
+are referenced by value, not foreign key, because the demo reset truncates them. Kept for good (a few rows a day).
+
+`recon_runs`: one per provider and day, `unique (provider, day)`, so a repeated night changes nothing.
+
+| Column           | Type        | Null | Default             | Notes                                     |
+| ---------------- | ----------- | ---- | ------------------- | ----------------------------------------- |
+| `id`             | uuid        | no   | `gen_random_uuid()` | primary key                               |
+| `provider`       | text        | no   |                     | 1–40 characters                           |
+| `day`            | date        | no   |                     | the day in India the report covers        |
+| `matched_count`  | integer     | no   | `0`                 | items `MATCHED`                           |
+| `mismatch_count` | integer     | no   | `0`                 | every other item                          |
+| `fee_paise`      | bigint      | no   | `0`                 | the fees and GST posted to `GATEWAY_FEES` |
+| `created_at`     | timestamptz | no   | `now()`             |                                           |
+
+`recon_items`: one per report line of the day and one per payment or refund of ours the report left out; index
+`recon_items_run_idx (run_id)`.
+
+| Column               | Type   | Null | Notes                                                                              |
+| -------------------- | ------ | ---- | ---------------------------------------------------------------------------------- |
+| `id`                 | bigint | no   | identity primary key                                                               |
+| `run_id`             | uuid   | no   | → `recon_runs`                                                                     |
+| `kind`               | text   | no   | `PAYMENT` or `REFUND`                                                              |
+| `status`             | text   | no   | `MATCHED`, `MISSING_OURS`, `MISSING_THEIRS`, `AMOUNT_MISMATCH` or `STATE_MISMATCH` |
+| `gateway_order_id`   | text   | yes  | the provider's order                                                               |
+| `refund_id`          | uuid   | yes  | ours, for a refund                                                                 |
+| `order_id`           | uuid   | yes  | ours, when we have it                                                              |
+| `their_amount_paise` | bigint | yes  | null for `MISSING_THEIRS`                                                          |
+| `our_amount_paise`   | bigint | yes  | null for `MISSING_OURS`                                                            |
+| `our_state`          | text   | yes  | the payment's or refund's state                                                    |
+| `fee_paise`          | bigint | no   | `0`; the provider's fee on the line                                                |
+
+`recon_exceptions`: what did not agree. `key` names the problem; the unique index `recon_exceptions_open_key_idx (key)
+where resolved_at is null` keeps an open problem from being recorded twice. Index `recon_exceptions_created_at_idx`.
+Resolving one writes an `audit_log` row (trigger `recon_exceptions_audit`, `recon_exception.resolved`).
+
+| Column            | Type        | Null | Default             | Notes                                                                                                |
+| ----------------- | ----------- | ---- | ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `id`              | uuid        | no   | `gen_random_uuid()` | primary key                                                                                          |
+| `kind`            | text        | no   |                     | `^[A-Z][A-Z_]{1,39}$`: an item status, a `ledger_integrity()` violation or `PAID_ORDER_NOT_REFUNDED` |
+| `key`             | text        | no   |                     | 1–300 characters, e.g. `AMOUNT_MISMATCH:fake:PAYMENT:<gateway order>`                                |
+| `provider`        | text        | yes  |                     |                                                                                                      |
+| `run_id`          | uuid        | yes  |                     | → `recon_runs`; null for one the sweep found                                                         |
+| `order_id`        | uuid        | yes  |                     | ours, when known                                                                                     |
+| `detail`          | jsonb       | no   | `'{}'`              | an object: ids, amounts in paise, states                                                             |
+| `created_at`      | timestamptz | no   | `now()`             |                                                                                                      |
+| `resolved_at`     | timestamptz | yes  |                     | set with `resolution_note` (`check ((resolved_at is null) = (resolution_note is null))`)             |
+| `resolved_by`     | uuid        | yes  |                     | → `profiles`, `on delete set null`                                                                   |
+| `resolution_note` | text        | yes  |                     | 1–500 characters                                                                                     |
+
+`refunds` gained the trigger `refunds_audit`: a refund leaving `MANUAL_REVIEW` (an admin's retry, or the provider paying
+it after all) writes an `audit_log` row (`refund.state_changed`).
 
 ### cancellation_policies
 
@@ -1135,6 +1194,9 @@ policies; `service_role` may `select`, `insert` and `update` it, nobody else any
 | Index                                               | Columns                                                                                                                                 |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `brands_owner_id_idx`                               | `brands (owner_id)`                                                                                                                     |
+| `orders_unsettled_idx`                              | `orders (updated_at) where settled_at is null and status in ('COLLECTED', 'EXPIRED')`, the reconciler's settlement sweep                |
+| `payments_paid_at_idx`                              | `payments (paid_at) where paid_at is not null`, the settlement match's day                                                              |
+| `refunds_processed_at_idx`                          | `refunds (processed_at) where processed_at is not null`, the settlement match's day                                                     |
 | `store_memberships_store_id_idx`                    | `store_memberships (store_id)`, the team list                                                                                           |
 | `store_memberships_created_by_idx`                  | `store_memberships (created_by)`                                                                                                        |
 | `stock_movements_item_time_idx`                     | `stock_movements (menu_item_id, created_at desc)`, an item's trail                                                                      |
@@ -1363,7 +1425,7 @@ object (SQLSTATE `P0001`). How the API maps them is in [API.md](API.md#database-
 | `accept_order(...)`, `reject_order(...)`, `expire_acceptance(...)`                                                  | plpgsql  | invoker, definer, invoker | boolean, boolean, integer          | `order.service` (accept, reject), pg_cron `acceptance-deadlines`                                                                                                                    |
 | `return_order_stock(uuid)`                                                                                          | plpgsql  | invoker                   | void                               | `reject_order` (nobody may execute it)                                                                                                                                              |
 | `begin_refund_attempt(uuid)`                                                                                        | plpgsql  | definer                   | `refund_state`                     | `payment.service.processRefund` (the `q_payments` job)                                                                                                                              | `service_role`        |
-| `mark_refund_processed(uuid, text)`                                                                                 | plpgsql  | definer                   | boolean                            | `processRefund`, `handlePaymentEvent`                                                                                                                                               | `service_role`        |
+| `mark_refund_processed(uuid, text, jsonb, text)`                                                                    | plpgsql  | definer                   | boolean                            | `processRefund`, `handlePaymentEvent`                                                                                                                                               | `service_role`        |
 | `mark_refund_retry(uuid, text, boolean)`                                                                            | plpgsql  | definer                   | `refund_state`                     | `processRefund`                                                                                                                                                                     | `service_role`        |
 | `expire_holds(...)`                                                                                                 | plpgsql  | invoker                   | integer                            | `run_order_deadlines`                                                                                                                                                               | `service_role`        |
 | `open_complaint(...)`, `answer_complaint(...)`                                                                      | plpgsql  | invoker                   | uuid, boolean                      | `complaint.service`                                                                                                                                                                 | `service_role`        |
@@ -1890,7 +1952,9 @@ step `place_order` used to carry: it takes the day's token from `next_pickup_tok
 - `begin_refund_attempt(p_refund_id) returns refund_state`: the worker starts an attempt, `REQUESTED` → `PROCESSING`,
   `attempts + 1`. It answers `PROCESSING` (go ahead; a second attempt of one the worker lost counts too), or
   `PROCESSED` / `MANUAL_REVIEW` (nothing to do). `NOT_FOUND` for an unknown refund.
-- `mark_refund_processed(p_refund_id, p_gateway_refund_id) returns boolean`: the provider has paid. Locks the payment
+- `mark_refund_processed(p_refund_id, p_gateway_refund_id, p_actor default {"type": "SYSTEM"}, p_request_id default
+null) returns boolean` (the actor and request id since `20261222091100_reconciliation.sql`; the reconciler passes
+  `RECONCILER`): the provider has paid. Locks the payment
   then the refund, sets `PROCESSED`, `processed_at` and `gateway_refund_id`, adds to `payments.refunded_paise` (state
   `REFUNDED` once all of it is back, else `PARTIALLY_REFUNDED`), posts `REFUND_PROCESSED` (`REFUNDS_PAYABLE` →
   `GATEWAY_CLEARING`) and emits `refund.processed` (subscribed to `q_notifications`: the customer's "₹X refunded"
@@ -2211,8 +2275,8 @@ update skip locked`; sets `sla_breached_at = p_now` and emits `order.sla_breache
   `pgmq.send` the worker reads only after the delay; raises `VALIDATION_ERROR` outside 0 to 86400 seconds, and for any
   queue but `q_notifications` or any message whose `type` is not `pickup.reminder` (everything else goes through
   `emit_event`, which records the event and routes it by subscription).
-- `process_heartbeats` (RLS on, `service_role` only): one row per process, `process` (`api` or `worker`, the primary
-  key), `version`, `capabilities text[]` and `seen_at`. Written by `record_heartbeat(p_process text, p_version text,
+- `process_heartbeats` (RLS on, `service_role` only): one row per process, `process` (`api`, `worker` or `reconciler`
+  since `20261222091000_reconciliation_queue.sql`, the primary key), `version`, `capabilities text[]` and `seen_at`. Written by `record_heartbeat(p_process text, p_version text,
 p_capabilities text[]) returns void` (an upsert, `seen_at = now()`), every 30 s from each process
   (`utils/heartbeat.ts`).
 - `processes_handle(p_needs text[], p_max_age interval default '2 minutes') returns boolean` (stable): true when every
@@ -2259,11 +2323,41 @@ otherwise count as never seen. Security definer, because `auth.sessions` is read
 by `service_role`. `requireAuth` passes `SESSION_IDLE_DAYS` as `p_idle` and revokes a refused session
 ([API.md](API.md#authentication)).
 
+### Reconciliation functions
+
+`20261222091000_reconciliation_queue.sql` (P5 PR 20) and `20261222091100_reconciliation.sql` (P5 PR 21); what they are
+for: [PAYMENTS.md](PAYMENTS.md#reconciliation). All are `security definer`, `EXECUTE` for `service_role` only, and set
+`app.actor` (the reconciler passes `{ "type": "RECONCILER" }`, the default).
+
+- `emit_recon_sweep() returns uuid` and `emit_recon_settlement(p_now default now()) returns uuid`: emit `recon.sweep`
+  and `recon.settlement` (`{ day }`: yesterday in India) as `SCHEDULER`; pg_cron jobs `recon-sweep` (`*/10 * * * *`) and
+  `recon-settlement` (`7 22 * * *` UTC, 03:37 IST), each gated on a reconciler's heartbeat
+  (`processes_handle(array['reconciler:recon.sweep'])`, `…recon.settlement`;
+  [JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)).
+- `settle_unsettled_orders(p_now, p_after interval, p_limit, p_actor) returns integer`: `post_order_settled` for each
+  `COLLECTED` or `EXPIRED` order with `settled_at` null and `updated_at` at least `p_after` before `p_now`, locked with
+  `skip locked`. Returns how many it settled.
+- `requeue_refund(p_refund_id, p_actor) returns boolean`: emits `refund.requested` again for a `REQUESTED` or
+  `PROCESSING` refund (locked with `skip locked`) when no `refund.requested` for it is in `pgmq.q_q_payments`. True when
+  it emitted.
+- `record_unrefunded_orders(p_limit default 100) returns table (exception_id, order_id, order_number)`: records a
+  `PAID_ORDER_NOT_REFUNDED` exception, once ever per order, for each `REJECTED` or `CANCELLED` order whose payment is
+  `PAID` with no refund and no `CANCELLATION_FEE` posting; returns those recorded now.
+- `record_settlement(p_provider, p_day, p_from, p_to, p_report jsonb, p_gst_bps, p_actor) returns jsonb`: one night's
+  match in one transaction (the run, its items, `GATEWAY_FEE` postings, `ledger_integrity()`, the exceptions). Null when
+  the run exists; otherwise `{ runId, matched, mismatched, feePaise, exceptions }` with the exceptions recorded now.
+- `resolve_recon_exception(p_id, p_note, p_actor, p_request_id) returns boolean`: resolves an open exception; false for
+  one already resolved. Raises `NOT_FOUND`.
+- `retry_refund(p_refund_id, p_actor, p_request_id) returns boolean`: `MANUAL_REVIEW` → `REQUESTED` and
+  `refund.requested`; false for one `REQUESTED` or `PROCESSING`. Raises `NOT_FOUND` and `INVALID_STATUS_TRANSITION`
+  (`PROCESSED`).
+
 ### fake_gateway_refund
 
 `fake_gateway_refund(p_id uuid, p_refund_id text, p_amount_paise bigint) returns jsonb` (plpgsql, invoker,
 `service_role` only; the fake's `refund`) records a refund of one `fake_gateway_orders` row under its row lock, so two
-refunds of one order cannot both pass the total check. It returns `{ amountPaise, status: 'PROCESSED' }`. A repeat of
+refunds of one order cannot both pass the total check. It returns `{ amountPaise, status: 'PROCESSED', processedAt }` (`processedAt` since `20261222091100_reconciliation.sql`,
+the day the refund is on in the fake's settlement report). A repeat of
 `p_refund_id` returns the first refund and changes nothing. Raises (`P0001`):
 
 | Message               | When                                                                                                                                   |
