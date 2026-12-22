@@ -1,13 +1,23 @@
 /** The providers an adapter exists for. `none` is not one: it is the absence of a provider (production until G3). */
-export type PaymentProvider = 'fake' | 'cashfree';
+export type PaymentProvider = 'fake' | 'cashfree' | 'razorpay';
 
 /**
  * Where the customer goes to pay: a page to send the browser to, or a session the provider's own script opens (P4
- * step 5: Cashfree has no plain redirect URL; its JS SDK takes the session id and sends the browser to its page).
+ * step 5: Cashfree has no plain redirect URL; its JS SDK takes the session id and sends the browser to its page;
+ * Razorpay's Checkout.js opens its order in a popup with the public key id).
  */
 export type CheckoutSession =
   | { mode: 'redirect'; url: string }
-  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' };
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' }
+  | {
+      mode: 'sdk';
+      provider: 'razorpay';
+      keyId: string;
+      orderId: string;
+      returnUrl: string;
+      /** The customer's checkout details, filled into the popup so it does not ask for them again. */
+      prefill?: { name?: string; contact?: string };
+    };
 
 export type GatewayPaymentStatus = 'PENDING' | 'PAID' | 'FAILED';
 export type GatewayRefundStatus = 'PENDING' | 'PROCESSED' | 'FAILED';
@@ -22,6 +32,12 @@ export interface CreateGatewayOrder {
   /** Where the provider posts its webhooks. */
   notifyUrl: string;
   expiresAt: Date;
+  /**
+   * The provider order already attached to this checkout, if any: its session is answered instead of a new order.
+   * A provider whose create is idempotent on `orderId` (fake, Cashfree) may ignore it; Razorpay's is not (a repeated
+   * receipt makes another order), so it reads this one back instead.
+   */
+  gatewayOrderId?: string;
 }
 
 export interface GatewayOrderStatus {
@@ -78,7 +94,7 @@ export type SettlementItem =
     };
 
 /** The providers an adapter exists for, to check a provider name read from the database or a URL. */
-const PAYMENT_PROVIDERS: readonly PaymentProvider[] = ['fake', 'cashfree'];
+const PAYMENT_PROVIDERS: readonly PaymentProvider[] = ['fake', 'cashfree', 'razorpay'];
 
 export function isPaymentProvider(value: string): value is PaymentProvider {
   return (PAYMENT_PROVIDERS as readonly string[]).includes(value);

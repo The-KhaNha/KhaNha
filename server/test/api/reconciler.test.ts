@@ -31,6 +31,7 @@ const NOTHING: SweepResult = {
   refundsRequeued: 0,
   unrefundedOrders: 0,
   ordersSettled: 0,
+  lateFeesPosted: 0,
 };
 
 beforeAll(() => {
