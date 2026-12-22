@@ -236,6 +236,15 @@ export function cashfreeGateway(config: CashfreeConfig): PaymentGateway {
   return {
     provider: 'cashfree',
 
+    // Razorpay is the provider (21 Dec); Cashfree is kept dark. Its report (POST /pg/settlement/recon) is mapped when
+    // Cashfree comes back, against its sandbox, rather than guessed now: the nightly match then fails loudly instead.
+    async listSettlements() {
+      throw refused(
+        'listSettlements',
+        'the Cashfree settlement report is not built (Razorpay is the provider)',
+      );
+    },
+
     async createOrder({ orderId, amountPaise, customer, returnUrl, notifyUrl, expiresAt }) {
       if (!customer.phone) throw refused('createOrder', 'Cashfree needs the customer phone');
       const res = await call('createOrder', 'POST', '/orders', {

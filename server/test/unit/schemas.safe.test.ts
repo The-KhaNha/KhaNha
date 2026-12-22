@@ -99,7 +99,15 @@ describe('phoneField (a store contact, a quote)', () => {
   it('strips separators before storing', () => {
     const result = phoneField.safeParse('987-654 (3210)');
     expect(result.success).toBe(true);
-    if (result.success) expect(result.data).toBe('9876543210');
+    // ...and a bare 10-digit number gets +91 (P15).
+    if (result.success) expect(result.data).toBe('+919876543210');
+  });
+
+  it('keeps a number that already has its country code', () => {
+    expect(phoneField.safeParse('+44 7700 900123').data).toBe('+447700900123');
+    // A whole number missing its + is international; a trunk 0 before ten digits is an Indian number's.
+    expect(phoneField.safeParse('919876543210').data).toBe('+919876543210');
+    expect(phoneField.safeParse('09876543210').data).toBe('+919876543210');
   });
 });
 

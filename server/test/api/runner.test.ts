@@ -193,6 +193,28 @@ describe('runQueue', () => {
     expect(next - jobEnd).toBeLessThan(500);
   });
 
+  // A long job (the reconciler's sweep) reports its own progress: without it the slot looks stuck past the timeout.
+  it('a job reports progress through ctx.active while it runs', async () => {
+    const { log } = capture();
+    let active = 0;
+    let during = 0;
+    let done = false;
+    const runner = start(
+      handler(async (_message, ctx) => {
+        const before = active;
+        ctx.active?.();
+        ctx.active?.();
+        during = active - before;
+        done = true;
+      }),
+      { log, onActive: () => (active += 1) },
+    );
+    send(event(11));
+    await waitFor(() => done);
+    await runner.stop();
+    expect(during).toBe(2);
+  });
+
   it('never waits in the database: every read returns at once, and an empty queue is read about once per poll', async () => {
     const { log } = capture();
     const real = supabaseAdmin.rpc.bind(supabaseAdmin);

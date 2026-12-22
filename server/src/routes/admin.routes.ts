@@ -22,6 +22,11 @@ import {
 } from '../schemas/announcement.schema';
 import { listComplaintsQuerySchema, resolveComplaintSchema } from '../schemas/complaint.schema';
 import { storeIdParamsSchema, storeWhatsAppSchema } from '../schemas/whatsapp.schema';
+import {
+  listReconExceptionsQuerySchema,
+  listRefundsQuerySchema,
+  resolveReconExceptionSchema,
+} from '../schemas/recon.schema';
 
 export const adminRouter = Router();
 
@@ -72,6 +77,20 @@ adminRouter.delete(
   writeLimiter,
   announcements.deleteAnnouncement,
 );
+// Reconciliation (P5.10): what did not agree about money, and refunds a person must look at. No screen until P7.4.
+adminRouter.get(
+  '/recon/exceptions',
+  validate(listReconExceptionsQuerySchema, 'query'),
+  admin.listReconExceptions,
+);
+adminRouter.post(
+  '/recon/exceptions/:exceptionId/resolve',
+  writeLimiter,
+  validate(resolveReconExceptionSchema),
+  admin.resolveReconException,
+);
+adminRouter.get('/refunds', validate(listRefundsQuerySchema, 'query'), admin.listRefunds);
+adminRouter.post('/refunds/:refundId/retry', writeLimiter, admin.retryRefund);
 // Restaurant onboarding (P7.4a): brands and their owner invites; accepting one is /api/me (PR 02).
 adminRouter.get('/brands', admin.listBrands);
 adminRouter.post('/brands', writeLimiter, validate(createBrandSchema), admin.createBrand);

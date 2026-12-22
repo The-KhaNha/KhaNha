@@ -86,7 +86,7 @@ export async function createCheckout(
   // A store that is not trading is not there to the public; the same key for another order is never a replay.
   if (store.status !== 'ACTIVE') throw notFound('Store not found.');
   if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
-  await requireVerifiedToOrder(user, store.id);
+  await requireVerifiedToOrder(user, store.id, input.customerPhone);
 
   // The policy the customer is shown now (the site's maximum fee applied): the snapshot the order keeps.
   const policy = await storePolicy(store);

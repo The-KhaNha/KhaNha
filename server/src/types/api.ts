@@ -765,6 +765,41 @@ export interface AuditPageDto {
   nextCursor: number | null;
 }
 
+/**
+ * A reconciliation exception (GET /api/admin/recon/exceptions, P5.10): something about money that did not agree, for a
+ * person. `kind` is a settlement mismatch (MISSING_OURS, MISSING_THEIRS, AMOUNT_MISMATCH, STATE_MISMATCH), a ledger
+ * violation (UNBALANCED_TRANSACTION, NEGATIVE_BALANCE, ORDER_FUNDS_MISMATCH) or PAID_ORDER_NOT_REFUNDED.
+ */
+export interface ReconExceptionDto {
+  id: string;
+  kind: string;
+  provider: string | null;
+  orderId: string | null;
+  /** Ids, amounts in paise and states: what the runbook (docs/PAYMENTS.md) needs to find it. */
+  detail: Record<string, unknown>;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+  resolutionNote: string | null;
+}
+
+/** A refund as an admin sees it (GET /api/admin/refunds, POST /api/admin/refunds/:id/retry). */
+export interface AdminRefundDto {
+  id: string;
+  orderId: string;
+  paymentId: string;
+  amountPaise: number;
+  reason: RefundReason;
+  state: RefundState;
+  attempts: number;
+  /** What the last failed attempt said: the provider's error, never a payload. */
+  lastError: string | null;
+  gatewayRefundId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  processedAt: string | null;
+}
+
 /** One feature_flags row (GET /api/admin/flags, PATCH /api/admin/flags/:key). */
 export interface FeatureFlagDto {
   key: string;

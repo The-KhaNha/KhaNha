@@ -146,6 +146,7 @@ gatewayContract(() => cashfreeGateway(config(shared.fetch)), {
     if (order) order.order_status = 'PAID';
   },
   signedWebhook: (event) => signedWebhook(event),
+  settlements: false,
 });
 
 const newOrder = (amountPaise = 12_345) => ({
@@ -407,6 +408,14 @@ describe.skipIf(!live || live.environment !== 'sandbox')('the Cashfree sandbox (
       IntegrationError,
     );
     await expect(gateway().getRefund(first.gatewayOrderId, randomUUID())).resolves.toBeNull();
+  });
+
+  it('refuses the settlement report, not built while Razorpay is the provider, without retrying', async () => {
+    const at = new Date();
+    await expect(gateway().listSettlements({ from: at, to: at })).rejects.toMatchObject({
+      constructor: IntegrationError,
+      retryable: false,
+    });
   });
 
   it('fails a status read of an unknown order as an IntegrationError', async () => {

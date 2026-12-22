@@ -276,10 +276,14 @@ subject = "A new sign-in was added to your Food Pickup account"
 content_path = "./supabase/templates/identity_linked_notification.html"
 
 [auth.sms]
-# The SMS provider, sign-in included (off: the app signs in by email only).
-enabled = false
-# If enabled, users need to confirm their phone number before signing in.
-enable_confirmations = false
+# The phone provider (P15 part 07): a phone change is proved by a code, which the Send SMS hook below delivers on
+# WhatsApp (the Twilio block below is a placeholder only). A confirmed number may also sign in by code (the user, 22 December 2026). No account
+# is ever created by phone: hook_before_user_created refuses every sign-up but the API's and Google's.
+# No enable_signup here: the CLI deprecates [auth.sms] enable_signup, and the hook above already closes phone sign-up.
+enabled = true
+# On: a phone change is confirmed only by its code. Off would confirm the new number at once, with no code (Supabase
+# Auth's SMS autoconfirm), and handle_phone_confirmed would then mark an unproved number verified.
+enable_confirmations = true
 # Template for sending OTP to users
 template = "Your code is {{ .Code }}"
 # Controls the minimum amount of time that must pass before sending another sms otp.
@@ -308,18 +312,28 @@ uri = "pg-functions://postgres/public/hook_before_user_created"
 # enabled = true
 # uri = "pg-functions://postgres/auth/before-user-created-hook"
 
+# P15 part 07: Supabase Auth hands every phone code to the API (POST /api/webhooks/auth-sms), which sends it on WhatsApp
+# from the platform's number. Signed with this published local secret, the API's own local default for
+# AUTH_SMS_HOOK_SECRET; hosted projects set their own in the dashboard. The local API listens on 8000.
+[auth.hook.send_sms]
+enabled = true
+uri = "http://host.docker.internal:8000/api/webhooks/auth-sms"
+secrets = "v1,whsec_bG9jYWwtYXV0aC1zbXMtaG9vay1zZWNyZXQta2V5ISE="
+
 # This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
 # [auth.hook.custom_access_token]
 # enabled = true
 # uri = "pg-functions://<database>/<schema>/<hook_name>"
 
 # Configure one of the supported SMS providers: `twilio`, `twilio_verify`, `messagebird`, `textlocal`, `vonage`.
+# On with placeholders, never used: the CLI turns phone login off unless some SMS provider is on ("no SMS provider is
+# enabled. Disabling phone login"), and Supabase Auth hands every code to the Send SMS hook above, which goes first.
+# Nothing is sent through Twilio and these are not credentials.
 [auth.sms.twilio]
-enabled = false
-account_sid = ""
-message_service_sid = ""
-# DO NOT commit your Twilio auth token to git. Use environment variable substitution instead:
-auth_token = "env(SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN)"
+enabled = true
+account_sid = "unused-the-send-sms-hook-sends-codes"
+message_service_sid = "unused-the-send-sms-hook-sends-codes"
+auth_token = "unused-the-send-sms-hook-sends-codes"
 
 # Multi-factor-authentication is available to Supabase Pro plan.
 [auth.mfa]
