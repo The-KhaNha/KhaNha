@@ -479,8 +479,9 @@ database, below.
   browser finishing `/auth/callback`.
 - **Takeover defense.** Someone may register an address that is not theirs; its real owner later proves it with
   Google. If the account also holds an `email` identity (a password), the same trigger, in the linking transaction,
-  clears the password, ends every session of the user (the Google session is issued after the identity row, so it
-  stays) and emits `account.secured`. Closing the tab mid-way cannot leave the squatter's password working. The owner
+  clears the password and any number proved on the account (a confirmed number signs in by code, P15 part 07), ends
+  every session of the user (the Google session is issued after the identity row, so it stays) and emits
+  `account.secured`. Closing the tab mid-way cannot leave the squatter's password working. The owner
   sets a new password through "Forgot password?" if they want one.
 - **Sign-up stays closed except for Google.** `[auth] enable_signup` is on so Google can create an account, and
   `hook_before_user_created` refuses every other new user ([SCHEMA.md](SCHEMA.md#hook_before_user_created)). Supabase

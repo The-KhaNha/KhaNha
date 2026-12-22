@@ -65,6 +65,12 @@ const envSchema = z
     RATE_LIMIT_UPLOAD_MAX: z.coerce.number().int().min(0).default(20),
     /** Pickup code checks per signed-in account per window (P6.2): each is a guess at six digits. */
     RATE_LIMIT_PICKUP_VERIFY_MAX: z.coerce.number().int().min(0).default(30),
+    /**
+     * Email codes checked per signed-in account per window (P15 part 03). The server checks each with Supabase Auth from
+     * its own address, so every account shares Supabase's per-address budget for code checks: one account must not
+     * spend it for everyone.
+     */
+    RATE_LIMIT_EMAIL_CODE_MAX: z.coerce.number().int().min(0).default(3),
     /** Complaints written per signed-in account per window (P7-B.7): each one is a person's work to read. */
     RATE_LIMIT_COMPLAINT_MAX: z.coerce.number().int().min(0).default(5),
     /**

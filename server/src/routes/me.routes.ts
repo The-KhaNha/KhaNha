@@ -5,7 +5,12 @@ import * as notification from '../controllers/notification.controller';
 import * as team from '../controllers/team.controller';
 import * as whatsapp from '../controllers/whatsapp.controller';
 import { requireAuth } from '../middleware/auth';
-import { complaintLimiter, inviteAcceptLimiter, writeLimiter } from '../middleware/rateLimit';
+import {
+  complaintLimiter,
+  emailCodeLimiter,
+  inviteAcceptLimiter,
+  writeLimiter,
+} from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { updateMeSchema, verifyEmailSchema } from '../schemas/auth.schema';
 import { officerComplaintSchema } from '../schemas/complaint.schema';
@@ -26,6 +31,7 @@ meRouter.post(
   '/email/verified',
   requireAuth,
   writeLimiter,
+  emailCodeLimiter,
   validate(verifyEmailSchema),
   auth.verifyEmail,
 );

@@ -76,3 +76,45 @@ values (
   false,
   false
 );
+
+-- Takeover defense (P15 part 05) with phone sign-in on: a squatter who registered someone else's address may also have
+-- proved their own number on the account, and a confirmed number now signs in by code. When Google proves the address,
+-- that number is removed with the password (and the profile's phone is no longer counted as proved).
+create or replace function public.handle_google_identity()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_actor jsonb := jsonb_build_object('type', 'USER', 'id', new.user_id);
+begin
+  if lower(coalesce(new.identity_data ->> 'email_verified', '')) <> 'true' then
+    return new;
+  end if;
+  perform set_config('app.actor', v_actor::text, true);
+
+  update public.profiles
+     set email_verified_at = now()
+   where id = new.user_id
+     and email_verified_at is null
+     and lower(email) = lower(new.identity_data ->> 'email');
+  if not found then
+    return new;
+  end if;
+  perform public.emit_event(
+    'account.email_verified', 'profile', new.user_id, null, jsonb_build_object('method', 'google'), v_actor, null
+  );
+
+  if exists (select 1 from auth.identities where user_id = new.user_id and provider = 'email') then
+    -- Every way in the squatter set up goes: the password, and (since phone sign-in, P15 part 07) a number they proved.
+    update auth.users
+       set encrypted_password = null, phone = null, phone_confirmed_at = null, phone_change = ''
+     where id = new.user_id;
+    update public.profiles set phone_verified_at = null where id = new.user_id;
+    delete from auth.sessions where user_id = new.user_id;
+    perform public.emit_event('account.secured', 'profile', new.user_id, null, '{}'::jsonb, v_actor, null);
+  end if;
+  return new;
+end;
+$$;

@@ -6,6 +6,7 @@ import {
   AppError,
   codeInvalid,
   emailProofInvalid,
+  rateLimited,
   IntegrationError,
   notFound,
   validationError,
@@ -112,11 +113,7 @@ async function checkEmailCode(id: string, email: string, code: string): Promise<
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
   const { data, error } = await client.auth.verifyOtp({ email, token: code, type: 'email' });
-  if (error) {
-    if (error.name === 'AuthRetryableFetchError')
-      throw new IntegrationError('supabase', 'verify', true, { cause: error });
-    throw codeInvalid();
-  }
+  if (error) throw emailCodeError(error);
   if (data.session) {
     await supabaseAdmin.auth.admin.signOut(data.session.access_token, 'local').catch(() => {
       // The session expires with its token anyway; the proof stands.
@@ -124,6 +121,21 @@ async function checkEmailCode(id: string, email: string, code: string): Promise<
   }
   if (data.user?.id !== id) throw emailProofInvalid();
 }
+
+/**
+ * What a refused email code tells the person. Supabase Auth's own rate limit (it counts code checks per address, and
+ * every check comes from this server) is a wait, never a wrong code; an unreachable Supabase Auth is retried.
+ */
+export function emailCodeError(error: AuthError): Error {
+  if (error.name === 'AuthRetryableFetchError')
+    return new IntegrationError('supabase', 'verify', true, { cause: error });
+  if (error.status === 429 || error.code === 'over_request_rate_limit')
+    return rateLimited('supabase-auth', 'ip', EMAIL_CODE_RETRY_SECONDS, true);
+  return codeInvalid();
+}
+
+/** How long a person is asked to wait when Supabase Auth's own code-check limit refused (its window is minutes). */
+const EMAIL_CODE_RETRY_SECONDS = 60;
 
 /**
  * DELETE /api/me (ROADMAP P9.4): delete_own_account removes what identifies the person and refuses while the account

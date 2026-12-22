@@ -156,6 +156,28 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
     expect(await profileOf(admin)).toEqual(before);
   });
 
+  it('a number a squatter proved goes when Google takes the account back (the takeover defense)', async () => {
+    const user = await newUser();
+    confirmPhone(user, newNumber());
+    await supabaseAdmin
+      .from('profiles')
+      .update({ email_verified_at: null })
+      .eq('id', user.id)
+      .throwOnError();
+    // What Supabase Auth writes when Google proves the address (handle_google_identity runs on it).
+    localExec(
+      `insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
+       values ('g-${user.id}', '${user.id}',
+         jsonb_build_object('sub', 'g-${user.id}', 'email', '${user.email}', 'email_verified', true),
+         'google', now(), now())`,
+    );
+    const { data } = await supabaseAdmin.auth.admin.getUserById(user.id);
+    // No number left to sign in with by code.
+    expect(data.user?.phone ?? '').toBe('');
+    expect(data.user?.phone_confirmed_at ?? null).toBeNull();
+    expect((await profileOf(user)).phone_verified_at).toBeNull();
+  });
+
   it('PATCH /api/me stores a bare number with +91 and clears the mark', async () => {
     const user = await newUser();
     confirmPhone(user, newNumber());

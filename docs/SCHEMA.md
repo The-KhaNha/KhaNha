@@ -1503,8 +1503,10 @@ Supabase Auth's own uniqueness of `auth.users.phone` and the Send SMS hook's `PH
 trigger `on_auth_identity_google` runs it after each insert on `auth.identities` where `provider = 'google'`. When
 the identity's `identity_data.email_verified` is true and its address is the profile's, it sets
 `profiles.email_verified_at` (where null) and emits `account.email_verified` with `{ method: 'google' }`. If the
-account also holds an `email` identity (a password), it also sets `auth.users.encrypted_password = null`, deletes
-every `auth.sessions` row of the user and emits `account.secured` (no payload). The Google session is issued after the
+account also holds an `email` identity (a password), it also sets `auth.users.encrypted_password = null`, removes a
+confirmed number (`phone`, `phone_confirmed_at`, `phone_change` on `auth.users`, and `profiles.phone_verified_at`;
+redefined in `20261222090000_phone_verification.sql`, since a confirmed number signs in by code), deletes every
+`auth.sessions` row of the user and emits `account.secured` (no payload). The Google session is issued after the
 identity row, so it survives. It all runs in the linking transaction, so the takeover defense does not depend on the
 browser finishing `/auth/callback`. It raises nothing (no P0001).
 
