@@ -39,13 +39,24 @@ fi
 "${RENDER_ENV:-$here/render-env.sh}" "$environment"
 aws ecr get-login-password | docker login --username AWS --password-stdin "${image_prefix%%/*}"
 
+fence=${FENCE_JOBS:-$here/fence-jobs.sh}
+# Gated database jobs wait for the processes that are starting (fence-jobs.sh). Before the start, and again after it:
+# the containers being replaced can still beat while compose pulls. A failed fence is no worse than no fence (the jobs
+# trust the last beat for two minutes), so it warns and the release goes on.
+fence_jobs() {
+  "$fence" || echo "apply-release: could not clear the heartbeats; gated jobs trust the last one for up to two minutes" >&2
+}
+
 # $1: "<web-tag> <server-tag>"
 up() {
-  local web server
+  local web server status=0
   read -r web server <<<"$1"
   echo "apply-release: starting web $web, server $server"
+  fence_jobs
   IMAGE_PREFIX=$image_prefix WEB_TAG=$web SERVER_TAG=$server LOG_GROUP_PREFIX=/khanha/$environment \
-    docker compose -f "$here/compose.prod.yml" up -d --pull missing --remove-orphans
+    docker compose -f "$here/compose.prod.yml" up -d --pull missing --remove-orphans || status=$?
+  fence_jobs
+  return "$status"
 }
 
 ready() {

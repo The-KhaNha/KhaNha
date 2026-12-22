@@ -23,6 +23,7 @@ host/                 what the deploy document writes to the host and runs
   compose.prod.yml    web, api, worker from ECR, with memory limits (scripts/ci/compose-parity.test.mjs)
   render-env.sh       parameters and the secret -> env files on tmpfs, root only
   apply-release.sh    candidate tags, else the release parameter's; back to the parameter's if not ready
+  fence-jobs.sh       clears process_heartbeats around each start, so gated database jobs wait for the new processes
   host-metrics.sh     the host's used memory and swap -> CloudWatch, every 5 minutes (khanha-host-metrics@.timer)
 ```
 

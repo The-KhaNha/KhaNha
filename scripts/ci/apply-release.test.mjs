@@ -24,14 +24,22 @@ esac`,
 # Reads the password like the real one: exiting unread would SIGPIPE the piped aws, which pipefail turns into a failure.
 [ "$1" = login ] && { cat > /dev/null; exit 0; }
 echo "$WEB_TAG $SERVER_TAG" >> "$STATE/ups"
+echo "up $WEB_TAG $SERVER_TAG" >> "$STATE/log"
 echo "$WEB_TAG $SERVER_TAG" > "$STATE/current"
 # Like compose: the containers are already replaced when the health wait fails.
 case ",$UP_FAILS," in *",$WEB_TAG $SERVER_TAG,"*) exit 1 ;; esac`,
+  // fence-jobs.sh: FENCE_FAILS makes it fail, as an unreachable database would.
+  fence: `#!/bin/sh
+echo fence >> "$STATE/log"
+[ -z "$FENCE_FAILS" ]`,
   curl: `#!/bin/sh
 case ",$NEVER_READY," in *",$(cat "$STATE/current"),"*) exit 22 ;; esac`,
 };
 
-function run(args, { release = '', neverReady = '', upFails = '', awsError = '' } = {}) {
+function run(
+  args,
+  { release = '', neverReady = '', upFails = '', awsError = '', fenceFails = '' } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'apply-release-'));
   for (const [name, body] of Object.entries(fakes)) {
     writeFileSync(join(dir, name), body);
@@ -47,6 +55,8 @@ function run(args, { release = '', neverReady = '', upFails = '', awsError = '' 
       UP_FAILS: upFails,
       FAKE_AWS_ERROR: awsError,
       RENDER_ENV: 'true',
+      FENCE_JOBS: join(dir, 'fence'),
+      FENCE_FAILS: fenceFails,
       READY_TRIES: '2',
       READY_PAUSE: '0',
     },
@@ -54,7 +64,10 @@ function run(args, { release = '', neverReady = '', upFails = '', awsError = '' 
   const ups = existsSync(join(dir, 'ups'))
     ? readFileSync(join(dir, 'ups'), 'utf8').trim().split('\n')
     : [];
-  return { status: result.status, ups, output: result.stdout + result.stderr };
+  const log = existsSync(join(dir, 'log'))
+    ? readFileSync(join(dir, 'log'), 'utf8').trim().split('\n')
+    : [];
+  return { status: result.status, ups, log, output: result.stdout + result.stderr };
 }
 
 test('applies the candidate tags', () => {
@@ -92,4 +105,25 @@ test("a candidate whose start fails ends on the parameter's tags, with a non-zer
   const { status, ups } = run(['w2', 's2'], { release: 'w0 s0', upFails: 'w2 s2' });
   assert.notEqual(status, 0);
   assert.deepEqual(ups, ['w2 s2', 'w0 s0']);
+});
+
+// Gated database jobs wait for the processes being started (fence-jobs.sh): the heartbeats are cleared before each start
+// and again after it, since the replaced containers can still beat while compose pulls.
+test('clears the heartbeats before and after each start, the way back included', () => {
+  assert.deepEqual(run(['w1', 's1'], { release: 'w0 s0' }).log, ['fence', 'up w1 s1', 'fence']);
+  assert.deepEqual(run(['w2', 's2'], { release: 'w0 s0', neverReady: 'w2 s2' }).log, [
+    'fence',
+    'up w2 s2',
+    'fence',
+    'fence',
+    'up w0 s0',
+    'fence',
+  ]);
+});
+
+test('a fence that fails warns and the release goes on', () => {
+  const { status, ups, output } = run(['w1', 's1'], { release: 'w0 s0', fenceFails: '1' });
+  assert.equal(status, 0);
+  assert.deepEqual(ups, ['w1 s1']);
+  assert.match(output, /could not clear the heartbeats/);
 });

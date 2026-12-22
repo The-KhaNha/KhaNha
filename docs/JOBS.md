@@ -443,6 +443,9 @@ not honour a promise the job makes. Such a job waits instead, deployment-aware a
   `processes_handle` is true when each named process beat within two minutes (four beats) with that capability, so the
   job starts on its own once the new containers run, and pauses again within two minutes if a rollback leaves a
   process that never beats. A skipped tick loses nothing; the next one does the work.
+- Every host start clears the heartbeats first and again after (`infra/host/fence-jobs.sh`,
+  [DEPLOYMENT.md](DEPLOYMENT.md#applying-migrations)), so a rollback to a release that never beats pauses its gated jobs
+  at once instead of within two minutes.
 - Gated now: `sla-breaches` on `api:cancel.sla_breach` only (the breach is the customer's right to cancel, which the
   order page offers from `sla_breached_at`; a worker that is down must not let a late order reach `READY` unflagged, so
   a push an older worker drops costs no right) and `pickup-windows` on `worker:order.expired`.

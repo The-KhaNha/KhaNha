@@ -335,12 +335,19 @@ before the host deploy. `scripts/ci/deploy-migrate.sh` (tested in `scripts/ci/de
 database is ahead of the code. A pg_cron job that needs the new worker or API is gated on their heartbeats and starts by
 itself once they run ([JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)); nothing to switch on by hand.
 
-**Rolling back past P5 PR 18 (the deadlines release).** Known limits until the rollback path is fenced (a follow-up:
-clear `process_heartbeats` before the old containers start, and refuse a rollback below a recorded minimum version):
-the older worker drops pickup reminders already queued and, for up to two minutes, `order.expired` pushes; the older
-API does not offer, and refuses, the full-refund cancel of an order already flagged late (staff can still cancel it,
-and the store's cancel refunds in full). Money and order states stay correct; only these notices and the customer's own
-late cancel are affected.
+**The fence.** `apply-release.sh` runs `fence-jobs.sh` before and after every start, the way back included: it deletes
+the `process_heartbeats` rows through PostgREST (the host's `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, the key in a header
+file, never on a command line), so a gated job waits for a beat from a process started since. A release older than the
+heartbeats never beats, so after a rollback to one its gated jobs stay paused, rather than trusting the newer processes'
+last beat for two minutes. A fence that fails warns, and the release goes on. On a normal deploy the jobs pause until
+the new processes' next beat (30 s at most). It reaches the host with the deploy document, so it is live once the
+compute root has been applied (infra/README.md).
+
+**Rolling back past P5 PR 18 (the deadlines release)** still loses two things: the older worker drops pickup reminders
+already queued, and the older API refuses the full-refund cancel of an order flagged late before the rollback (staff can
+still cancel it, and a store's cancel refunds in full). Money and order states stay correct. A version floor that refused
+such a rollback is not added: it would also refuse the automatic undo of that release's own first deploy, leaving the
+host on a candidate that never became ready.
 
 **Fix forward.** Once migrations are in, nothing rolls them back. If the host deploy or the smoke fails afterwards,
 the undo step puts the previous release's code back, on the new schema; expand and contract (migrations only add,
