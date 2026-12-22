@@ -632,7 +632,15 @@ export interface CheckoutQuoteDto {
 export type CheckoutSessionDto =
   | { mode: 'redirect'; url: string }
   | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' }
-  | { mode: 'sdk'; provider: 'razorpay'; keyId: string; orderId: string; returnUrl: string };
+  | {
+      mode: 'sdk';
+      provider: 'razorpay';
+      keyId: string;
+      orderId: string;
+      returnUrl: string;
+      /** The customer's checkout details, filled into the popup so it does not ask for them again. */
+      prefill?: { name?: string; contact?: string };
+    };
 
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface CheckoutDto {

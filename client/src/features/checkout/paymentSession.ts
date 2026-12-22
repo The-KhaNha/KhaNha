@@ -16,6 +16,7 @@ interface CashfreeInstance {
 interface RazorpayOptions {
   key: string;
   order_id: string;
+  prefill?: { name?: string; contact?: string };
   handler: () => void;
   modal: { ondismiss: () => void };
 }
@@ -88,6 +89,7 @@ export async function openPaymentSession(
     new Razorpay({
       key: session.keyId,
       order_id: session.orderId,
+      ...(session.prefill && { prefill: session.prefill }),
       handler: done,
       modal: { ondismiss: done },
     }).open();

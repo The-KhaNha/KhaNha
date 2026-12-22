@@ -144,7 +144,9 @@ runs with Razorpay's **test** keys on staging and a developer's machine: `produc
 - **Units and ids.** Razorpay takes paise: nothing is converted. Razorpay names the order (`order_…`, the
   `gatewayOrderId`); ours is its `receipt` (at most 40 characters). Razorpay does **not** keep receipts unique: a
   repeated one makes another order (seen in test mode, 22 December 2026), and `GET /orders?receipt=` lags by seconds.
-- **Session.** `createOrder` returns `{ mode: 'sdk', provider: 'razorpay', keyId, orderId, returnUrl }`: the checkout
+- **Session.** `createOrder` returns `{ mode: 'sdk', provider: 'razorpay', keyId, orderId, returnUrl, prefill }` (`prefill`: the
+  checkout's name and phone, digits and a leading `+`, filled into the popup so it skips its contact step; never sent
+  to Razorpay's API): the checkout
   page loads `https://checkout.razorpay.com/v1/checkout.js` only then and opens the order in Razorpay's popup. Paid
   (`handler`) or closed (`modal.ondismiss`), the customer goes to `returnUrl`, the order's page, which confirms with our
   API; the popup's signed response is not used, because the status read below is the truth.

@@ -236,9 +236,10 @@ describe('the Razorpay adapter', () => {
         keyId: KEY_ID,
         orderId: 'order_1',
         returnUrl: input.returnUrl,
+        prefill: { name: 'Ann', contact: '+919876543210' },
       },
     });
-    // Nothing personal is sent: the popup asks for what it needs.
+    // Nothing personal is sent to the API: the customer's details go only into the popup, as the prefill.
     expect(rp.requests[0]?.body).toEqual({
       amount: 12_345,
       currency: 'INR',

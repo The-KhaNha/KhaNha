@@ -83,6 +83,7 @@ describe('openPaymentSession', () => {
     const opened: {
       key: string;
       order_id: string;
+      prefill?: { name?: string; contact?: string };
       handler: () => void;
       modal: { ondismiss: () => void };
     }[] = [];
@@ -93,6 +94,7 @@ describe('openPaymentSession', () => {
       keyId: 'rzp_test_key',
       orderId: 'order_1',
       returnUrl: '/orders/o1',
+      prefill: { name: 'Ann', contact: '+919876543210' },
     };
     const pending = openPaymentSession(session);
     const script = document.head.querySelector('script[src*="razorpay"]') as HTMLScriptElement;
@@ -107,7 +109,11 @@ describe('openPaymentSession', () => {
     script.onload?.(new Event('load'));
     await pending;
     expect(open).toHaveBeenCalledOnce();
-    expect(opened[0]).toMatchObject({ key: 'rzp_test_key', order_id: 'order_1' });
+    expect(opened[0]).toMatchObject({
+      key: 'rzp_test_key',
+      order_id: 'order_1',
+      prefill: { name: 'Ann', contact: '+919876543210' },
+    });
     expect(leavePage).not.toHaveBeenCalled();
     opened[0]!.handler();
     expect(leavePage).toHaveBeenLastCalledWith('/orders/o1');

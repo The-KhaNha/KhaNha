@@ -233,7 +233,7 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
   return {
     provider: 'razorpay',
 
-    async createOrder({ orderId, amountPaise, returnUrl, gatewayOrderId }) {
+    async createOrder({ orderId, amountPaise, customer, returnUrl, gatewayOrderId }) {
       // Razorpay makes a new order for every create, a repeated receipt included (test mode, 22 December 2026), and
       // its receipt filter lags by seconds, so a retry is never matched by receipt: the checkout passes the order it
       // has already attached, which is read back by id (consistent), and only a checkout with none creates one.
@@ -261,6 +261,12 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
           keyId: config.keyId,
           orderId: order.id,
           returnUrl,
+          // Into the popup only (the browser's, as if typed), never the create above: Checkout then skips its
+          // contact step. Digits and a leading + are what it accepts.
+          prefill: {
+            ...(customer.name && { name: customer.name }),
+            ...(customer.phone && { contact: customer.phone.replace(/[^\d+]/g, '') }),
+          },
         },
       };
     },

@@ -9,7 +9,15 @@ export type PaymentProvider = 'fake' | 'cashfree' | 'razorpay';
 export type CheckoutSession =
   | { mode: 'redirect'; url: string }
   | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' }
-  | { mode: 'sdk'; provider: 'razorpay'; keyId: string; orderId: string; returnUrl: string };
+  | {
+      mode: 'sdk';
+      provider: 'razorpay';
+      keyId: string;
+      orderId: string;
+      returnUrl: string;
+      /** The customer's checkout details, filled into the popup so it does not ask for them again. */
+      prefill?: { name?: string; contact?: string };
+    };
 
 export type GatewayPaymentStatus = 'PENDING' | 'PAID' | 'FAILED';
 export type GatewayRefundStatus = 'PENDING' | 'PROCESSED' | 'FAILED';
