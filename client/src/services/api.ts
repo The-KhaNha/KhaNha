@@ -44,11 +44,6 @@ interface RequestOptions {
   timeoutMs?: number;
   /** Read a 2xx body as bytes, not JSON (a private photo); errors are still the JSON envelope. */
   asBlob?: boolean;
-  /**
-   * A bearer token in place of the session's: an isolated client's proof (services/auth.ts verifyEmailCode). Its 401
-   * says nothing about the browser's session, so it never signs this device out.
-   */
-  bearer?: string;
 }
 
 function isErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
@@ -108,20 +103,10 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const {
-    method = 'GET',
-    body,
-    auth = true,
-    signal,
-    keepalive,
-    blob,
-    timeoutMs,
-    asBlob,
-    bearer,
-  } = options;
+  const { method = 'GET', body, auth = true, signal, keepalive, blob, timeoutMs, asBlob } = options;
   // supabase-js hands out the current access token, refreshing it first when it has expired. Public requests
   // (auth: false) never load it.
-  const token = bearer ?? (auth ? await currentAccessToken() : undefined);
+  const token = auth ? await currentAccessToken() : undefined;
   // The session this request belongs to: a late 401 for an account that has since signed out must not end the next one.
   const epoch = currentSessionEpoch();
 
@@ -191,7 +176,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     };
     if (response.status >= 500) logger.error('API request failed', context);
     else logger.debug('API request rejected', context);
-    if (response.status === 401 && auth && !bearer && token && currentSessionEpoch() === epoch) {
+    if (response.status === 401 && auth && token && currentSessionEpoch() === epoch) {
       useAuthStore.getState().clearSession();
     }
     // This build is older than the server's minimum (426 CLIENT_OUTDATED): App shows the refresh banner.

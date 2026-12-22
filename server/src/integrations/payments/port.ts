@@ -55,6 +55,28 @@ export type GatewayEvent =
       status: GatewayRefundStatus;
     };
 
+/**
+ * One line of a provider's settlement report (P5.10): money it settled for us, a payment in or a refund out, by our
+ * ids. `settledAt` decides the day it belongs to; `feePaise` is what the provider kept for it, before GST.
+ */
+export type SettlementItem =
+  | {
+      kind: 'PAYMENT';
+      gatewayOrderId: string;
+      amountPaise: number;
+      feePaise: number;
+      settledAt: string;
+    }
+  | {
+      kind: 'REFUND';
+      gatewayOrderId: string;
+      /** Ours: the refund's idempotency key. */
+      refundId: string;
+      amountPaise: number;
+      feePaise: number;
+      settledAt: string;
+    };
+
 /** The providers an adapter exists for, to check a provider name read from the database or a URL. */
 const PAYMENT_PROVIDERS: readonly PaymentProvider[] = ['fake', 'cashfree'];
 
@@ -87,4 +109,6 @@ export interface PaymentGateway {
   }): Promise<GatewayRefund>;
   /** null when the provider has no refund under our id: the refund job creates it only then. */
   getRefund(gatewayOrderId: string, refundId: string): Promise<GatewayRefund | null>;
+  /** Everything the provider settled with `settledAt` in [from, to): the nightly reconciliation's report. */
+  listSettlements(range: { from: Date; to: Date }): Promise<SettlementItem[]>;
 }

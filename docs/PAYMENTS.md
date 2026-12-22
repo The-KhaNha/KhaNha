@@ -144,7 +144,7 @@ Tests: [TESTING.md](TESTING.md).
 
 ## The ledger
 
-A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Posting so far: `confirm_payment`, `request_refund`, `mark_refund_processed`, `cancel_order` (the fee) and `post_order_settled`; no route reads it. Tables, columns and grants: [SCHEMA.md](SCHEMA.md#ledger_accounts).
+A double-entry ledger in Postgres (P5.6) records what the platform holds and owes, order by order. Posting so far: `confirm_payment`, `request_refund`, `mark_refund_processed`, `cancel_order` (the fee), `post_order_settled` and `record_settlement` (the gateway's fees); no route reads it. Tables, columns and grants: [SCHEMA.md](SCHEMA.md#ledger_accounts).
 
 **Rules.**
 
@@ -185,11 +185,12 @@ its transition):
 | full refund requested (before settling) | `CUSTOMER_FUNDS` 20000        | `REFUNDS_PAYABLE` 20000                                                 |
 | refund processed                        | `REFUNDS_PAYABLE` 20000       | `GATEWAY_CLEARING` 20000                                                |
 | vendor paid                             | `VENDOR_PAYABLE(store)` 18000 | `GATEWAY_CLEARING` 18000                                                |
-| gateway fee                             | `GATEWAY_FEES` n              | `GATEWAY_CLEARING` n                                                    |
+| gateway fee (nightly match), GST g      | `GATEWAY_FEES` n, g           | `GATEWAY_CLEARING` n + g                                                |
 | cancellation with a 50% fee kept        | `CUSTOMER_FUNDS` 20000        | `REFUNDS_PAYABLE` 10000, `VENDOR_PAYABLE` 9000, `PLATFORM_REVENUE` 1000 |
 
 **Integrity.** `ledger_integrity()` returns one row per violation; none is healthy. Every money function's test file
-asserts it is empty at its end, and the reconciler runs it nightly (P5 PR 21).
+asserts it is empty at its end, and the reconciler runs it nightly and records each violation as an exception
+([Reconciliation](#reconciliation)).
 
 | Violation                | Means                                                                                                                                                                        |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -389,7 +390,7 @@ checkout; it keeps the key.
 `confirm_payment` ([SCHEMA.md](SCHEMA.md#confirm_payment), P5.3, P5 PR 08) is the one function that turns a paid checkout
 into an order the kitchen sees. Three signals reach it, all through `confirmPaidOrder` in
 `server/src/services/payment.service.ts`: the customer's return (`POST /orders/:id/payment/confirm`), the provider's
-webhook (the worker, [Webhooks](#webhooks)) and, in P5 PR 20, the reconciler. `confirmPaidOrder` never believes the
+webhook (the worker, [Webhooks](#webhooks)) and the reconciler ([Reconciliation](#reconciliation)). `confirmPaidOrder` never believes the
 signal: it asks the payment's own provider for the order's status (`gatewayOf(payment.provider)`, never the current
 default), then:
 
@@ -503,6 +504,60 @@ A refund (P5.7, P5 PR 07 and 11) always goes back to the original payment, only 
 
 When a refund is `PROCESSED` the customer gets a push "₹X refunded" (`refund.processed`, [JOBS.md](JOBS.md#order-events))
 and the order's `refunds` list shows it ([API.md](API.md#response-dtos)). The copy never promises a time: banks differ.
+
+## Reconciliation
+
+The reconciler (P5.10, P5 PRs 20 and 21) is the third process ([JOBS.md](JOBS.md#the-reconciler)). It finds money that
+a lost signal left behind and heals it, but only through the functions a webhook or a job would have used, and every
+change it makes carries `actor.type = 'RECONCILER'`. Nothing it does is new money logic.
+
+**Every ten minutes (`recon.sweep`).** Thresholds are platform constants in `server/src/jobs/reconcile.ts`
+([CONFIGURATION.md](CONFIGURATION.md)).
+
+| Finds                                                                                                                           | Does                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a payment not `PAID` (`CREATED`, `PENDING`, `EXPIRED`, `FAILED`) whose hold ended in the last 24 hours                          | `confirmPaidOrder`: `PAID` confirms it (a missed webhook; a late one is refunded by `confirm_payment`), `FAILED` marks it, `PENDING` leaves it abandoned; a `FAILED` one is asked again, as the customer may have retried and paid |
+| a refund `PROCESSING` for over an hour                                                                                          | looks it up (`getRefund`): `PROCESSED` → `mark_refund_processed`; otherwise queued again                                                                                                                                           |
+| a refund `REQUESTED` for over 15 minutes with no `refund.requested` waiting in `q_payments` (its job was dead-lettered or lost) | `requeue_refund`: emits `refund.requested` again                                                                                                                                                                                   |
+| a `REJECTED` or `CANCELLED` order whose payment is still wholly `PAID`, with no refund and no cancellation fee                  | a `PAID_ORDER_NOT_REFUNDED` exception and an `error` line. It is a bug, so nothing heals it                                                                                                                                        |
+| a `COLLECTED` or `EXPIRED` order unsettled 15 minutes after its move                                                            | `post_order_settled` (`settle_unsettled_orders`)                                                                                                                                                                                   |
+
+**Nightly (`recon.settlement`, 03:37 IST, for yesterday in India).** The provider's settlement report
+(`listSettlements({ from, to })` on the port; the fake builds it from `fake_gateway_orders`: a paid order on its
+`paid_at`, a refund on its `processedAt`, a fee from `fee_paise`; Cashfree's is not built while Razorpay is the
+provider, so its `listSettlements` refuses and the night's run fails loudly) is matched item by item against `payments` and
+`refunds` by `record_settlement`, in one transaction:
+
+- each report line of the day is `MATCHED`, `MISSING_OURS` (we have no such payment or refund), `AMOUNT_MISMATCH` or
+  `STATE_MISMATCH` (ours is not paid, or the refund not processed); each payment we confirmed that day (`paid_at`) and
+  each refund we processed (`processed_at`) that the report does not hold is `MISSING_THEIRS`. The report is read 6 hours
+  either side of the day, so a payment confirmed just across midnight is not missing;
+- a matched payment's fee posts `GATEWAY_FEE` (key `GATEWAY_FEE:<order>`): `GATEWAY_FEES` debited the fee and the GST
+  on it (`GATEWAY_FEE_GST_BPS`, 18%), `GATEWAY_CLEARING` credited both;
+- `ledger_integrity()` runs, and each violation is an exception too;
+- every mismatch and violation is a `recon_exceptions` row and an `error` line "Reconciliation exception" (P8.7 alarms
+  on it). The run is unique per provider and day (`recon_runs`), so a repeated night changes nothing. An exception still
+  open is not recorded twice.
+
+**Runbook.** Admins list open exceptions with `GET /api/admin/recon/exceptions` and close one with a note
+(`POST /api/admin/recon/exceptions/:id/resolve`, audited) once it is dealt with ([API.md](API.md#reconciliation)).
+
+| Kind                                                                 | Means                                                                                 | Do                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MISSING_OURS`                                                       | the provider settled money we have no payment or refund for                           | find it in the provider's dashboard by `gatewayOrderId`; a payment for an order we never made is refunded there by hand; then resolve with what was done                                                                                                              |
+| `MISSING_THEIRS`                                                     | we recorded a payment or refund the provider's report does not hold                   | check the provider's dashboard: if it appears on the next day's report it was late (resolve); if the provider has no such money, the order was never paid: raise it with the provider                                                                                 |
+| `AMOUNT_MISMATCH`                                                    | both sides have it, for different amounts                                             | compare `theirAmountPaise` and `ourAmountPaise`; the order's total is ours to trust; raise the difference with the provider                                                                                                                                           |
+| `STATE_MISMATCH`                                                     | the provider settled it, ours is not paid (or the refund not processed)               | usually a lost signal the sweep heals within ten minutes: check the payment or refund again; if it is still not paid, confirm it from the provider's status. Its fee was not posted (only a `MATCHED` payment's is): the amount is the item's `recon_items.fee_paise` |
+| `PAID_ORDER_NOT_REFUNDED`                                            | an order was rejected or cancelled and its money kept with no refund asked for: a bug | refund the customer by hand at the provider, record the bug, then resolve                                                                                                                                                                                             |
+| `UNBALANCED_TRANSACTION`, `NEGATIVE_BALANCE`, `ORDER_FUNDS_MISMATCH` | a `ledger_integrity()` violation ([The ledger](#the-ledger))                          | find the transaction or order (`refId`); an unsettled `COLLECTED` order is settled by the next sweep; anything else is corrected by a reversing posting, never an edit                                                                                                |
+
+A refund given up as `MANUAL_REVIEW` is listed by `GET /api/admin/refunds?state=MANUAL_REVIEW`; once the cause is fixed,
+`POST /api/admin/refunds/:id/retry` sends it back to `REQUESTED` (audited) and the worker tries it again.
+
+**Decision.** Context: the reconciler runs every ten minutes in its own process and may run twice at once. Decision:
+each sweep calls the same SQL a webhook or job would, under row locks with `skip locked`, and records exceptions by an
+open-problem key. Consequence: a duplicate sweep or a repeated night changes nothing, and the reconciler cannot move
+money in a way the rest of the app does not.
 
 ## Webhooks
 

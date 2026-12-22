@@ -45,7 +45,8 @@ export function ProfilePage() {
   const customer = currentSection(pathname, window.location, runtimeEnv.hosts) === 'customer';
   // Lives here, not in YourStores: a refusal's re-read can leave no stores, and the message must outlive the list.
   const [leaveError, setLeaveError] = useState<string | null>(null);
-  const [editingPhone, setEditingPhone] = useState(false);
+  // 'verify' proves the number already saved; 'change' asks for another.
+  const [editingPhone, setEditingPhone] = useState<false | 'change' | 'verify'>(false);
   const [emailSheet, setEmailSheet] = useState<'verify' | 'change' | null>(null);
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
   const openEmailSheet = (sheet: 'verify' | 'change') => {
@@ -148,14 +149,34 @@ export function ProfilePage() {
                 user.phone ? 'tabular-nums' : 'text-muted',
               )}
             >
-              {user.phone ?? 'No phone added'}
-              <Button
-                variant="ghost"
-                aria-label={user.phone ? 'Change phone number' : 'Add a phone number'}
-                onClick={() => setEditingPhone(true)}
-              >
-                {user.phone ? 'Change' : 'Add'}
-              </Button>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 wrap-anywhere">{user.phone ?? 'No phone added'}</span>
+                {user.phone && user.phoneVerified && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-50 px-2 py-0.5 text-2xs font-bold uppercase tracking-wider text-success-700">
+                    <BadgeCheck className="h-3.5 w-3.5" aria-hidden />
+                    Verified
+                  </span>
+                )}
+              </span>
+              <span className="flex">
+                {/* An admin never verifies a phone (one may share a number with a customer). */}
+                {user.phone && !user.phoneVerified && user.role !== 'ADMIN' && (
+                  <Button
+                    variant="ghost"
+                    aria-label="Verify phone number"
+                    onClick={() => setEditingPhone('verify')}
+                  >
+                    Verify
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  aria-label={user.phone ? 'Change phone number' : 'Add a phone number'}
+                  onClick={() => setEditingPhone('change')}
+                >
+                  {user.phone ? 'Change' : 'Add'}
+                </Button>
+              </span>
             </dd>
           </div>
         </dl>
@@ -164,7 +185,13 @@ export function ProfilePage() {
             {emailNotice}
           </p>
         )}
-        {editingPhone && <PhoneSheet phone={user.phone} onClose={() => setEditingPhone(false)} />}
+        {editingPhone && (
+          <PhoneSheet
+            phone={user.phone}
+            title={editingPhone === 'verify' ? 'Verify your phone number' : undefined}
+            onClose={() => setEditingPhone(false)}
+          />
+        )}
         {emailSheet === 'verify' && (
           <VerifyEmailSheet
             email={user.email}

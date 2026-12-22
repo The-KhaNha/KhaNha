@@ -4,9 +4,19 @@ import { env } from '../../utils/env';
 import { IntegrationError } from '../../utils/errors';
 import { logger } from '../../utils/logger';
 import { asDatabaseUnavailable, raisedByDatabase, supabaseAdmin } from '../../utils/supabase';
-import type { GatewayEvent, GatewayPaymentStatus, GatewayRefund, PaymentGateway } from './port';
+import type {
+  GatewayEvent,
+  GatewayPaymentStatus,
+  GatewayRefund,
+  PaymentGateway,
+  SettlementItem,
+} from './port';
 
 export const FAKE_SIGNATURE_HEADER = 'x-fake-signature';
+
+/** How long the fake keeps an order (purge_fake_gateway_orders): the furthest back a refund's payment can lie. */
+const FAKE_KEEP_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The provider refused or does not know the id: a retry would get the same answer. */
 const refused = (operation: string, reason: string) =>
@@ -142,6 +152,65 @@ function refundOf(gatewayOrderId: string, refundId: string, value: unknown): Gat
   };
 }
 
+/** The Data API's row cap (supabase/config.toml [api] max_rows). */
+export const FAKE_SETTLEMENT_PAGE = 1000;
+
+/**
+ * The fake's settlement report: every paid order with `paid_at` in the range (its fee is `fee_paise`, 0 unless a test
+ * sets one) and every refund with `processedAt` in it. Tests inject mismatches by editing `fake_gateway_orders`.
+ */
+async function listFakeSettlements({
+  from,
+  to,
+}: {
+  from: Date;
+  to: Date;
+}): Promise<SettlementItem[]> {
+  // Paged by id: the Data API returns at most a thousand rows a request.
+  const data = [];
+  for (let after = '00000000-0000-0000-0000-000000000000'; ;) {
+    const { data: page } = await supabaseAdmin
+      .from('fake_gateway_orders')
+      .select('id, amount_paise, fee_paise, paid_at, refunds')
+      .eq('status', 'PAID')
+      .gte('paid_at', new Date(from.getTime() - FAKE_KEEP_DAYS * DAY_MS).toISOString())
+      .lt('paid_at', to.toISOString())
+      .gt('id', after)
+      .order('id')
+      .limit(FAKE_SETTLEMENT_PAGE)
+      .throwOnError();
+    data.push(...page);
+    const last = page.at(-1);
+    if (!last || page.length < FAKE_SETTLEMENT_PAGE) break;
+    after = last.id;
+  }
+  const within = (iso: string | null | undefined): iso is string =>
+    !!iso && Date.parse(iso) >= from.getTime() && Date.parse(iso) < to.getTime();
+  const items: SettlementItem[] = [];
+  for (const order of data) {
+    if (within(order.paid_at))
+      items.push({
+        kind: 'PAYMENT',
+        gatewayOrderId: order.id,
+        amountPaise: order.amount_paise,
+        feePaise: order.fee_paise,
+        settledAt: order.paid_at,
+      });
+    const refunds = order.refunds as Record<string, { amountPaise: number; processedAt?: string }>;
+    for (const [refundId, refund] of Object.entries(refunds))
+      if (within(refund.processedAt))
+        items.push({
+          kind: 'REFUND',
+          gatewayOrderId: order.id,
+          refundId,
+          amountPaise: refund.amountPaise,
+          feePaise: 0,
+          settledAt: refund.processedAt,
+        });
+  }
+  return items;
+}
+
 /**
  * A provider of our own for local, CI and staging (P5.1): it keeps its orders in `fake_gateway_orders`, because the
  * API, the worker and the reconciler are separate processes, and its payment page is served by the API itself
@@ -216,6 +285,8 @@ export function fakeGateway(): PaymentGateway {
       const refund = (order.refunds as Record<string, unknown>)[refundId];
       return refund ? refundOf(gatewayOrderId, refundId, refund) : null;
     },
+
+    listSettlements: listFakeSettlements,
   };
   // The port promises an IntegrationError when the provider is unreachable; for the fake that is the database. The job
   // runner retries only a retryable one, so a raw transport failure would dead-letter a refund outside a request.
@@ -234,5 +305,6 @@ export function fakeGateway(): PaymentGateway {
     getOrderStatus: reachable(gateway.getOrderStatus),
     refund: reachable(gateway.refund),
     getRefund: reachable(gateway.getRefund),
+    listSettlements: reachable(gateway.listSettlements),
   };
 }

@@ -36,7 +36,13 @@ echo "deploy-host: command $command on $host"
 # Until the agent has the command its invocation does not exist yet. Any other error (throttling, a network blip) is
 # retried until the deadline: giving up early could leave the command still changing the host under the undo.
 wait_s=${DEPLOY_WAIT_SECONDS:-$((delivery_s + 900 + 60))}
-deadline=$((SECONDS + wait_s))
+# Seconds since boot (/proc/uptime), which a wall-clock step does not move: SECONDS follows the wall clock, so a step
+# forward would end the wait while the command can still act. SECONDS where there is no /proc (macOS).
+now() {
+  local up
+  if read -r up _ 2>/dev/null </proc/uptime; then echo "${up%.*}"; else echo "$SECONDS"; fi
+}
+deadline=$(($(now) + wait_s))
 while :; do
   if ! status=$(aws ssm get-command-invocation --command-id "$command" --instance-id "$host" \
     --query Status --output text 2>&1); then
@@ -47,7 +53,7 @@ while :; do
     status=Pending
   fi
   case $status in Pending | InProgress | Delayed | Cancelling) ;; *) break ;; esac
-  if [ "$SECONDS" -ge "$deadline" ]; then
+  if [ "$(now)" -ge "$deadline" ]; then
     status="still $status after ${wait_s}s"
     break
   fi
@@ -56,9 +62,10 @@ done
 
 # A cancelled command's script may still be running (SSM does not promise to stop it), so the undo waits until the
 # command's whole window has passed.
-if [ "$status" = Cancelled ] && [ "$SECONDS" -lt "$deadline" ]; then
-  echo "deploy-host: the command was cancelled; waiting $((deadline - SECONDS))s until it can no longer act" >&2
-  sleep $((deadline - SECONDS))
+left=$((deadline - $(now)))
+if [ "$status" = Cancelled ] && [ "$left" -gt 0 ]; then
+  echo "deploy-host: the command was cancelled; waiting ${left}s until it can no longer act" >&2
+  sleep "$left"
 fi
 
 aws ssm get-command-invocation --command-id "$command" --instance-id "$host" \
