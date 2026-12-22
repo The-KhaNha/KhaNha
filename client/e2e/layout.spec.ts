@@ -10,6 +10,7 @@ import {
   signIn,
   store,
   summary,
+  WEB_FONT,
 } from './fixtures';
 
 // Every route fits a 320px screen and 200% text with 44px controls, and loading or a late web font moves nothing.
@@ -418,7 +419,7 @@ for (const path of [
 ]) {
   test(`${path} (manager) without the web font: it fits 360px at 200% text`, async ({ page }) => {
     await signIn(page, 'CUSTOMER', undefined, manager);
-    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+    await page.route(WEB_FONT, (route) => route.abort());
     await page.goto(path);
     await expect(page.locator('main, #root > *').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -473,7 +474,7 @@ test('/orders with a finished order without the web font: it fits 360px at 200% 
   page,
 }) => {
   await signIn(page, 'CUSTOMER', 'COLLECTED');
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await page.route(WEB_FONT, (route) => route.abort());
   await page.goto('/orders');
   await expect(page.getByRole('button', { name: 'Order Again' })).toBeVisible();
   await page.waitForLoadState('networkidle');
@@ -490,7 +491,7 @@ test('a title word wider than the row breaks rather than widening the page (320p
   page,
 }) => {
   await signIn(page, 'CUSTOMER');
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await page.route(WEB_FONT, (route) => route.abort());
   await page.goto('/notifications');
   await expect(page.locator('header h1').first()).toBeVisible();
   await page.setViewportSize({ width: 320, height: 640 });
@@ -591,7 +592,7 @@ for (const { path, role } of [
     // render as any timeout, and the font would land first.
     let releaseFont = () => {};
     const fontHeld = new Promise<void>((resolve) => (releaseFont = resolve));
-    await page.route('https://fonts.googleapis.com/**', async (route) => {
+    await page.route(WEB_FONT, async (route) => {
       await fontHeld;
       await route.continue();
     });
@@ -607,7 +608,7 @@ for (const { path, role } of [
         }
       }).observe({ type: 'layout-shift', buffered: true });
     });
-    // `load` waits for the held stylesheet; the app has rendered long before it.
+    // `load` waits for the held font; the app has rendered long before it.
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     // Before the web font lands, the text must be drawn in a metric-matched fallback: an unlayered rule (the boot
     // style) overriding --font-sans, or a stack without the fallback faces, would draw it in whatever sans is left.
@@ -660,7 +661,7 @@ for (const status of ['PLACED', 'READY', 'COLLECTED'] as const) {
   }) => {
     test.skip(browserName !== 'chromium', 'largest-contentful-paint entries are Chromium-only');
     await signIn(page, 'CUSTOMER', status);
-    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+    await page.route(WEB_FONT, (route) => route.abort());
     await page.goto('/orders/o1');
     await expect(page.locator('main section').first()).toBeVisible();
     // The header's title is the first candidate and the hero's paint is reported a few frames later (~100 ms), so

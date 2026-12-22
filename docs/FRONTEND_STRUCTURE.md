@@ -8,10 +8,11 @@ the API is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```
 client/
-├── index.html              font preconnect + preload (Plus Jakarta Sans, display=swap), first-paint background,
-│                           description and link-preview tags, manifest and Apple icon, a still boot frame in
-│                           #root (the page's shape until the app's first render), a <noscript> message,
-│                           /boot.js (deferred, in <head>) and /runtime-env.js as classic scripts before the app
+├── index.html              first-paint background, description and link-preview tags, manifest and Apple icon, a
+│                           still boot frame in #root (the page's shape until the app's first render), a <noscript>
+│                           message, /boot.js (deferred, in <head>), the khanha-version meta (package.json's version,
+│                           for boot.js's early read) and the runtime-env JSON block (the web image's values, {} in
+│                           dev; lib/runtimeEnv.ts). Nothing from another origin (reloadPage.test.ts)
 ├── vite.config.ts          dev server :VITE_DEV_PORT (5173, strictPort), proxies /api → VITE_API_PROXY_TARGET
 │                           (http://localhost:8000); refuses to start
 │                           or build without VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY for the mode
@@ -34,8 +35,9 @@ client/
 ├── .env.container          Vite mode "container" (build:container): placeholders, replaced at start
 ├── Dockerfile              the web image (build → nginx-unprivileged); DEPLOYMENT.md "Containers"
 ├── nginx/                  default.conf.template, security.conf.template (headers, CSP), runtime-env.sh
-├── public/runtime-env.js   window.__RUNTIME_ENV__ = {} for dev; the image serves a generated one instead
-├── public/boot.js          before the app: a failed download of its code reloads once, else Try again (network switches)
+├── public/boot.js          before the app: a failed download of its code reloads once, else Try again (network switches);
+│                           and the landing page's public read (/ → /stores, /s/<ref>/menu → its menu), started as soon
+│                           as the page is parsed and handed to services/api.ts request() once (window.__KHANHA_EARLY__)
 ├── public/manifest.webmanifest, icon.svg, icon-192/512.png, icon-maskable-512.png, apple-touch-icon.png
 │                           installable app icons; rendered from icon.svg by scripts/make-icons.mjs
 ├── public/robots.txt       menu and home crawlable; carts, orders, accounts, staff and admin disallowed
@@ -157,7 +159,7 @@ Not found shell.
 | `Order.tsx`          | `useOrder(id)`, `useReorder()`, `confirmPayment()` (through `PaymentStep`)                                                                                                                                                                                                                                                                                                                                                                                                            | tracking page with `OrderHero`, `StatusTracker`, the timeline (`order.timeline`, or the placed moment the order itself stores) and the receipt For an order `PENDING_PAYMENT` or `ABANDONED` it shows `PaymentStep` (the confirm on arrival, "Payment not completed" with Try again / Cancel, expired: Back to cart); once the order is placed it is the tracking page, and a refunded order lists its `refunds`. `/orders/:id/success` (the old confirmation address) redirects here                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `Display.tsx`        | `useStoreDisplay(storeSlug)`                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `/display/:storeSlug`, the counter screen: "Now serving", the store name and the READY tokens (tokens only, never names) in a grid sized for a TV, polled at `polling.staffBoardMs`; a failed poll keeps the last tokens with a "Reconnecting" mark, a first-load failure is an `ErrorState` with retry, empty is "Nothing ready yet." No shell.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Orders.tsx`         | `useOrders()`, `useReorder()`                                                                                                                                                                                                                                                                                                                                                                                                                                                         | In progress / Past orders (`MemoOrderCard`; polls only while an order is not final, see [COMPONENTS.md](COMPONENTS.md)), Order Again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `Profile.tsx`        | `authStore`                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | sign-out; an email row with a Verified badge or Verify (`VerifyEmailSheet`) and Change (`ChangeEmailSheet`); a phone row with Change / Add, which opens `PhoneSheet`; a "Staff dashboard" row for `STAFF`, an "Admin dashboard" row for `ADMIN`; a footer "KhaNha v0.1.0 (1a2b3c4)" from `lib/appVersion.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `Profile.tsx`        | `authStore`                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | sign-out; an email row with a Verified badge or Verify (`VerifyEmailSheet`) and Change (`ChangeEmailSheet`); a phone row with Change / Add, which opens `PhoneSheet`; a "Staff dashboard" row for `STAFF`, an "Admin dashboard" row for `ADMIN`; a footer "KhaNha v0.1.0 (1a2b3c4)" from `lib/appVersion.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `Policies.tsx`       | `useConfigState()`: the free minutes, the grievance officer and the seller, as an admin set them; a config that never loaded is an `ErrorState`, never the fallback shown as fact                                                                                                                                                                                                                                                                                                     |
 | `Notifications.tsx`  | `useResource(fetchNotifications)`, `markNotificationsRead()`                                                                                                                                                                                                                                                                                                                                                                                                                          | The inbox at `/notifications` (signed in): newest first, "Load more" by `nextCursor`, read once after the first page loads, each row links to its `path`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `Login.tsx`          | `authStore.login`                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `AuthCard`, `useAuthRedirect`, `saveSessionDraft` (after a wrong sign-in, the typed email into the register draft)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -396,12 +398,18 @@ quota just means no head start, not a crash.
 The client bundles no photos: every photo reaches the UI as a `/media/…` URL from the database `image_url` (an
 upload, or a seed photo moved by `migrate:media`; [DEPLOYMENT.md](DEPLOYMENT.md#moving-the-bundled-photos-to-media)).
 The worker makes a 400w and a 900w WebP of each upload ([API.md](API.md#photo-uploads)); a menu item offers both as
-`imageSrcSet`, and `components/FoodPhoto.tsx` passes it as `srcSet` with a `sizes` prop that must match the photo's
-real rendered width so the browser downloads the small file: the default is `112px` (menu and cart list photos),
-`PopularRail` passes `188px`, `ItemDetailSheet` passes `"(min-width: 768px) 480px, 100vw"`. Without a `srcSet` only
-`src` loads, so a photo known only by its widest variant's URL gets `lib/photo.ts`'s `photoSrcSet(url)`, which derives
-the 400w file from the 900w one: `FoodPhoto` falls back to it (cart lines and order items carry no `imageSrcSet`), and
-`StoreCard` and the menu header's cover take it (stores have no `image_variants`) (the worker wrote every width under the same content key); any other URL gets none.
+`imageSrcSet`, and a photo known only by its widest variant's URL (cart lines, order items, store covers, which carry
+no variants) gets them from `lib/photo.ts`'s `photoSrcSet(url)` (the worker wrote every width under the same content
+key). Every photo then loads its **400w file first**, the fastest paint on a slow link, whatever its box
+(`lib/useSharperPhoto.ts`, used by `FoodPhoto`, `StoreCard` and the menu cover; the user, 22 December 2026). Once that
+file is on screen, the photo is in view, the page has loaded and the browser is idle, the variant the box needs at the
+screen's density (`sharperVariant`: rendered width × `devicePixelRatio`) is fetched in the background, one photo at a
+time at low priority, decoded, then swapped in; a stalled one is given up after 30 s. A 112px card on a 2× or 3×
+screen and an 80px thumbnail stay on 400w (no upgrade); the cover, the item sheet and, on a 3× screen, the Popular
+cards sharpen to 900w. Nothing sharper is fetched on Data Saver or a 2g link (`sharperPhotosAllowed`). Text, prices and
+buttons never wait for a photo: each sits in its own aspect box with the placeholder colour. Files are content-hashed
+and kept a year (`immutable`), so a photo already fetched, at either size, comes back from the cache; a changed photo
+is a new URL in the menu, whose own read is a 304 when nothing changed.
 `VARIANT_WIDTHS` there must equal the server's `MEDIA_VARIANTS.widths` (`lib/photo.test.ts` fails otherwise).
 `LCP_IMAGE_PROPS` is in [The largest paint](#the-largest-paint).
 
@@ -414,11 +422,26 @@ opacity 0 and does not count the fade, so the element is recorded only at its ne
 seconds later, or never). The cover gets `LCP_IMAGE_PROPS` (`fetchpriority="high"`), is
 never inside an entrance fade (so `HomePage`, `MenuPage` and
 `StoreCard` fade only what is below it), and `MenuPage` holds its food photos in a `FoodPhotoGate` until the cover is
-painted, so it does not share a slow link with ten photos. `main.tsx` starts `/api/stores/:ref/menu` (on `/s/:ref/menu`) or
-`/api/stores` (on `/`) before the first render (`prefetchForPath`: the next fetch takes that response, once).
-supabase-js loads only when a session may exist or on the sign-in screens (`getSupabase`), keeping the entry chunk
-at about 88 KB gzip. When a session may exist, `main.tsx` starts it before the first render, so a signed-in page's
-first request does not wait for it after the page's own lazy chunk (e2e "supabase-js loads early …").
+painted, so it does not share a slow link with ten photos. Its wait (`useImagePainted`, at most 2 s) runs from when the
+cover is attached, not from the page's mount: a menu on Slow 4G arrives seconds after the mount, and a wait counted
+from there had already run out, so every photo shared the link with the cover (the 22 December 2026 audit: cover LCP
+10.4 s on a 2× phone, 14 s on a 3× one).
+
+The landing page's data starts before the app's code has even downloaded: `public/boot.js` reads `/api/stores` (on `/`)
+or `/api/stores/:ref/menu` (on `/s/:ref/menu`) as soon as the HTML is parsed, with the build's version from the
+`khanha-version` meta, and `services/api.ts` `request()` takes that response for the same public read, once
+(`prefetchForPath` in `main.tsx` makes it). On `/`, when the saved list has one café, its own read starts too (it opens
+straight from `/`). A prefetch no page took within `PREFETCH_FRESH_MS` (30 s) is dropped, never handed out later.
+The runtime settings are in the HTML itself (no `/runtime-env.js` round trip), and `/boot.js` is
+`stale-while-revalidate`, so a returning phone waits for nothing but the HTML before the app starts. React, React DOM
+and the router are their own `vendor` chunk (`vite.config.ts`), which stays cached across releases.
+
+Sign-in uses Supabase's auth client alone (`@supabase/auth-js`, about 23 KB gzip), not supabase-js (57 KB with the
+database, storage and realtime clients nothing here uses), and it loads only when a session may exist or on the
+sign-in screens (`getSupabase`). It keeps supabase-js's storage key, `sb-<ref>-auth-token`
+(`lib/supabaseClient.test.ts`), so sessions survive the change. When a session may exist, `main.tsx` starts it before
+the first render and opens the connection to Supabase (`lib/preconnect.ts`), so a token refresh does not pay DNS, TCP and
+TLS after the app's own code (e2e "supabase-js loads early …").
 
 ### Lazy routes
 

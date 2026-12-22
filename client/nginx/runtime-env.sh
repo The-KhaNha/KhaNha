@@ -1,6 +1,8 @@
 #!/bin/sh
-# Writes /runtime-env.js from the container's environment, so one image serves every environment. Runs from the
-# nginx image's entrypoint (after the templates are rendered) and fails the start on a missing or unsafe value.
+# Writes the container's environment into index.html (its <script type="application/json" id="runtime-env">{}), so one
+# image serves every environment and a visit needs no second request for it. Runs from the nginx image's entrypoint
+# (after the templates are rendered) and fails the start on a missing or unsafe value. nginx serves the copy written
+# here (uid 101 cannot write the html directory), and its .gz for gzip_static.
 set -eu
 
 fail() {
@@ -38,9 +40,21 @@ for name in CUSTOMER_HOST STAFF_HOST ADMIN_HOST; do
   fi
 done
 
+html=${RUNTIME_ENV_HTML:-/usr/share/nginx/html/index.html}
 mkdir -p /tmp/runtime-env
-printf 'window.__RUNTIME_ENV__={"SUPABASE_URL":"%s","SUPABASE_PUBLISHABLE_KEY":"%s","LOG_LEVEL":"%s","REQUEST_TIMEOUT_MS":"%s","CUSTOMER_HOST":"%s","STAFF_HOST":"%s","ADMIN_HOST":"%s"};\n' \
+json=$(printf '{"SUPABASE_URL":"%s","SUPABASE_PUBLISHABLE_KEY":"%s","LOG_LEVEL":"%s","REQUEST_TIMEOUT_MS":"%s","CUSTOMER_HOST":"%s","STAFF_HOST":"%s","ADMIN_HOST":"%s"}' \
   "$SUPABASE_URL" "$SUPABASE_PUBLISHABLE_KEY" "${LOG_LEVEL:-}" "${REQUEST_TIMEOUT_MS:-}" \
-  "${CUSTOMER_HOST:-}" "${STAFF_HOST:-}" "${ADMIN_HOST:-}" \
-  > /tmp/runtime-env/runtime-env.js
-echo "runtime-env: wrote /tmp/runtime-env/runtime-env.js"
+  "${CUSTOMER_HOST:-}" "${STAFF_HOST:-}" "${ADMIN_HOST:-}")
+# index() and substr(), not sub(): the values are text, never a pattern or a replacement (& would be one there). The
+# checks above refuse quotes, backslashes and <, so the JSON can neither end the data block nor be read as an escape.
+awk -v json="$json" '
+  !done && /id="runtime-env"/ && index($0, "{}") {
+    i = index($0, "{}")
+    $0 = substr($0, 1, i - 1) json substr($0, i + 2)
+    done = 1
+  }
+  { print }
+  END { if (!done) exit 3 }
+' "$html" > /tmp/runtime-env/index.html || fail "$html has no runtime-env block to fill"
+gzip -9 -k -f /tmp/runtime-env/index.html
+echo "runtime-env: wrote /tmp/runtime-env/index.html"

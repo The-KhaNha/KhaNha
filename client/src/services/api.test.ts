@@ -177,6 +177,53 @@ describe('client version header', () => {
   });
 });
 
+describe("the landing page's early read (public/boot.js)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+  const early = (path: string, response: Promise<Response>) =>
+    vi.stubGlobal('window', { __KHANHA_EARLY__: { path, response } });
+
+  it('takes the response boot.js started for the same public read, once, instead of asking again', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"n":2}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    early('/stores', Promise.resolve(new Response('{"n":1}', { status: 200 })));
+    expect(await request('/stores', { auth: false })).toEqual({ n: 1 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await request('/stores', { auth: false })).toEqual({ n: 2 }); // used once
+  });
+
+  it('leaves it for its own path: another read, or a signed-in one, asks the server', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"n":2}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    early('/stores', Promise.resolve(new Response('{"n":1}', { status: 200 })));
+    expect(await request('/config', { auth: false })).toEqual({ n: 2 });
+    expect(await request('/stores', { auth: false, method: 'POST', body: {} })).toEqual({ n: 2 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles its errors as its own: a 426 is CLIENT_OUTDATED', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const body = JSON.stringify({ error: { code: 'CLIENT_OUTDATED', message: 'Refresh' } });
+    early('/stores', Promise.resolve(new Response(body, { status: 426 })));
+    await expect(request('/stores', { auth: false })).rejects.toMatchObject({
+      status: 426,
+      code: 'CLIENT_OUTDATED',
+    });
+  });
+
+  it('still ends at the deadline when the early response never comes', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn());
+    early('/stores', new Promise<Response>(() => {}));
+    const pending = request('/stores', { auth: false });
+    const outcome = expect(pending).rejects.toMatchObject({ code: 'UNREACHABLE' });
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+    await outcome;
+  });
+});
+
 describe('426 CLIENT_OUTDATED', () => {
   afterEach(() => vi.unstubAllGlobals());
 

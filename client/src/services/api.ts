@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AuthOnlyClient } from '../lib/supabaseClient';
 import type { ApiErrorDetails, ApiErrorEnvelope } from '../types/api';
 import { currentSessionEpoch, useAuthStore } from '../features/auth/authStore';
 import { useVersionStore } from '../features/version/versionStore';
@@ -64,7 +64,7 @@ let loadFailureLogged = false;
  * the failure is kept for the page's life (lib/supabase.ts), so the ErrorState showing it offers Reload instead of a
  * retry. The cart, the checkout draft and its idempotency key are persisted, so the reload loses nothing.
  */
-export async function loadSupabase(): Promise<SupabaseClient> {
+export async function loadSupabase(): Promise<AuthOnlyClient> {
   try {
     return await getSupabase();
   } catch (error) {
@@ -102,6 +102,28 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/**
+ * The response public/boot.js started for `path` before the app ran, once: the landing page's public read, so its data
+ * is on the way while the app's code is still downloading. Only a public GET of the same path takes it.
+ */
+function takeEarlyResponse(path: string): Promise<Response> | undefined {
+  const early = typeof window === 'undefined' ? undefined : window.__KHANHA_EARLY__;
+  if (!early || early.path !== path) return undefined;
+  window.__KHANHA_EARLY__ = undefined;
+  return early.response;
+}
+
+/** `work`, or the abort's reason once `signal` aborts: a response started elsewhere still ends at our deadline. */
+function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    ),
+  ]);
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, auth = true, signal, keepalive, blob, timeoutMs, asBlob } = options;
   // supabase-js hands out the current access token, refreshing it first when it has expired. Public requests
@@ -129,14 +151,17 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let response: Response;
   let payload: unknown;
+  const early = method === 'GET' && !auth && !asBlob ? takeEarlyResponse(path) : undefined;
   try {
-    response = await fetch(`${BASE_URL}${path}`, {
-      method,
-      headers,
-      body: blob ?? (body === undefined ? undefined : JSON.stringify(body)),
-      signal: controller.signal,
-      keepalive,
-    });
+    response = early
+      ? await abortable(early, controller.signal)
+      : await fetch(`${BASE_URL}${path}`, {
+          method,
+          headers,
+          body: blob ?? (body === undefined ? undefined : JSON.stringify(body)),
+          signal: controller.signal,
+          keepalive,
+        });
     // A body that dies mid-read on an error status still has its status: read it as empty so the 401/426 handlers
     // run. On a 2xx it is unreachable. Our timeout and the caller's abort are rethrown by the check below.
     if (asBlob && response.ok) {
@@ -145,7 +170,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     } else {
       let text = '';
       try {
-        text = await response.text();
+        text = await abortable(response.text(), controller.signal);
       } catch (readErr) {
         if (response.ok) throw readErr;
       }

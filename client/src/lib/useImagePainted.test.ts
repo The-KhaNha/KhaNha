@@ -42,6 +42,24 @@ describe('useImagePainted', () => {
     expect(result.current.painted).toBe(true);
   });
 
+  it('counts the wait from the image, not the mount: a menu that arrives late still gives its cover the link', () => {
+    const { result } = renderHook(() => useImagePainted(2000));
+    // The menu (and so the cover) arrives 5 s after the page mounted, as on Slow 4G.
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(result.current.painted).toBe(false);
+    act(() => result.current.ref(downloading()));
+    act(() => {
+      vi.advanceTimersByTime(1999);
+    });
+    expect(result.current.painted).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(result.current.painted).toBe(true);
+  });
+
   it('stops waiting after maxWaitMs, so a stalled image holds nothing back', () => {
     const { result } = renderHook(() => useImagePainted(2000));
     act(() => result.current.ref(downloading()));

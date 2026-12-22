@@ -8,6 +8,7 @@ import type {
   StoreListResponse,
   StoreScheduleResponse,
 } from '../types/api';
+import { readPersisted } from '../lib/useResource';
 import { request } from './api';
 
 const path = (ref: string, tail = '') => `/stores/${encodeURIComponent(ref)}${tail}`;
@@ -15,8 +16,10 @@ const path = (ref: string, tail = '') => `/stores/${encodeURIComponent(ref)}${ta
 /** The stores and the platform's banner, in one answer (P7-B.4). */
 const requestStores = () => request<StoreListResponse>('/stores', { auth: false });
 
-export const fetchStoreByRef = async (ref: string) =>
+const requestStoreByRef = async (ref: string) =>
   (await request<{ store: Store }>(path(ref), { auth: false })).store;
+
+export const fetchStoreByRef = (ref: string) => take(`store:${ref}`, () => requestStoreByRef(ref));
 
 const requestStoreMenu = (ref: string) =>
   request<MenuResponse>(path(ref, '/menu'), { auth: false });
@@ -63,18 +66,23 @@ export const deleteScheduleException = (storeId: string, exceptionId: string) =>
     method: 'DELETE',
   });
 
-// Started while the app boots (main.tsx): handed out once, so later calls ask the server again.
-const prefetched = new Map<string, Promise<unknown>>();
+// Started while the app boots (main.tsx): handed out once, so later calls ask the server again, and only while fresh:
+// one that no page took in time (the visitor went elsewhere) must never stand in for a read made minutes later.
+const prefetched = new Map<string, { pending: Promise<unknown>; at: number }>();
+export const PREFETCH_FRESH_MS = 30 * 1000;
 
 function take<T>(key: string, make: () => Promise<T>): Promise<T> {
-  const pending = prefetched.get(key) as Promise<T> | undefined;
+  const entry = prefetched.get(key);
   prefetched.delete(key);
-  return pending ?? make();
+  return entry && Date.now() - entry.at < PREFETCH_FRESH_MS
+    ? (entry.pending as Promise<T>)
+    : make();
 }
 
 function prefetch(key: string, make: () => Promise<unknown>): void {
-  const pending = prefetched.get(key) ?? make();
-  prefetched.set(key, pending);
+  if (prefetched.has(key)) return;
+  const pending = make();
+  prefetched.set(key, { pending, at: Date.now() });
   pending.catch(() => {});
 }
 
@@ -89,7 +97,14 @@ export function prefetchForPath(pathname: string): void {
       return; // `/s/%/menu`: the router shows its own answer
     }
     prefetchStoreMenu(ref);
-  } else if (pathname === '/') prefetchStores();
+  } else if (pathname === '/') {
+    prefetchStores();
+    // A campus with one café opens it straight from `/` (pages/StoreList.tsx), which used to cost a second round trip
+    // after the list: when the saved list says so, the café's own read starts now too.
+    const saved = readPersisted<StoreListResponse>('stores');
+    const only = saved?.stores.length === 1 && !saved.banner?.length ? saved.stores[0] : undefined;
+    if (only) prefetch(`store:${only.slug}`, () => requestStoreByRef(only.slug));
+  }
 }
 
 export const prefetchStores = () => prefetch('stores', requestStores);

@@ -1,4 +1,4 @@
-import type { AuthError, Session } from '@supabase/supabase-js';
+import type { AuthError, Session } from '@supabase/auth-js';
 import type { User } from '../types/api';
 import { clearStoredSession, isolatedSupabase, oauthSupabase } from '../lib/supabase';
 import { ApiError, loadSupabase, request } from './api';

@@ -92,6 +92,34 @@
     true,
   );
 
+  // The landing page's data, started as soon as the page is parsed instead of after the app's code has downloaded and
+  // run (2.6 s of a Slow 4G cold load, the 22 December 2026 audit). The same public read services/stores.ts
+  // prefetchForPath makes for the same two pages; services/api.ts request() takes this response for it, once
+  // (window.__KHANHA_EARLY__). The version is the build's (index.html's khanha-version meta), as the app sends it.
+  (function startEarlyRead() {
+    var page = location.pathname;
+    var api = null;
+    if (page === '/') api = '/stores';
+    else {
+      var menu = /^\/s\/([^/]+)\/menu$/.exec(page || '');
+      if (menu) {
+        try {
+          api = '/stores/' + encodeURIComponent(decodeURIComponent(menu[1])) + '/menu';
+        } catch (e) {
+          return; // `/s/%/menu`: the router shows its own answer
+        }
+      }
+    }
+    var meta = document.querySelector('meta[name="khanha-version"]');
+    var version = meta && meta.getAttribute('content');
+    if (!api || !version || typeof window.fetch !== 'function') return;
+    var response = window.fetch('/api' + api, {
+      headers: { Accept: 'application/json', 'X-Client-Version': version },
+    });
+    response.catch(function () {});
+    window.__KHANHA_EARLY__ = { path: api, response: response };
+  })();
+
   setTimeout(function () {
     if (!failed && bootFrame()) {
       offerRetry('This is taking longer than usual. Check your connection, or try again.');

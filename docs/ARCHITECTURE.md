@@ -803,7 +803,9 @@ flowchart TD
   Sched{"data present, pollInterval set,<br/>tab visible?"} -->|"no"| Idle["Stop scheduling"]
   Sched -->|"yes"| Delay{"pollInterval(data)"}
   Delay -->|"null (e.g. terminal order)"| Idle
-  Delay -->|"ms"| Timer["setTimeout(run, ms)"] --> Run
+  Delay -->|"ms"| Back{"failed polls in a row?"}
+  Back -->|"none"| Timer["setTimeout(run, ms)"] --> Run
+  Back -->|"n"| Slow["setTimeout(run, ms × 2^n, at most 60 s)"] --> Run
   Vis["visibilitychange → visible"] --> Run
   Idle -.-> Vis
 ```
@@ -814,6 +816,10 @@ flowchart TD
 | `useOrders` (customer Orders tab) | `GET /api/orders`                              | 8 s while an order is not in a final status |
 | `useOrders` (staff board)         | `GET /api/stores/:storeId/orders`              | 4 s                                         |
 | `useStoreMenu`, `useStores`       | `GET /api/stores/:ref/menu`, `GET /api/stores` | once per mount                              |
+
+A poll that failed waits twice as long after each failure in a row, up to `POLL_BACKOFF.maxMs` (60 s), and the next
+success brings back its own interval, so a flaky link is not asked every 4 seconds. A persisted resource writes its
+copy only when it changed (most staff-board ticks change nothing).
 
 ### 7.3 Order history
 

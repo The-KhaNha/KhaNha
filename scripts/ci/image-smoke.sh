@@ -19,10 +19,16 @@ docker run -d --name web -p 8080:8080 -e API_UPSTREAM=http://127.0.0.1:1 -e MEDI
   -e SUPABASE_URL=https://ci.supabase.co -e SUPABASE_PUBLISHABLE_KEY=sb_publishable_ci fp-web:ci
 started+=(web)
 
-for url in localhost:8000/api/health localhost:8080/healthz localhost:8080/runtime-env.js; do
+for url in localhost:8000/api/health localhost:8080/healthz localhost:8080/; do
   for _ in $(seq 1 20); do curl -fs -o /dev/null "$url" && break; sleep 1; done
   curl -fsS -o /dev/null -w "$url %{http_code}\n" "$url"
 done
+# The page carries the container's values (nginx/runtime-env.sh), gzip or not, and boot.js is served.
+for enc in identity gzip; do
+  curl -fsS --compressed -H "Accept-Encoding: $enc" localhost:8080/ | grep -q '"SUPABASE_URL":"https://ci.supabase.co"' ||
+    { echo "/ ($enc) has no runtime-env values"; exit 1; }
+done
+curl -fsS -o /dev/null localhost:8080/boot.js || { echo "/boot.js is not served"; exit 1; }
 curl -fsS localhost:8000/api/health | grep -q "\"commit\":\"$commit\"" ||
   { echo "/api/health does not report commit $commit"; exit 1; }
 

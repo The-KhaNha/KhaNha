@@ -42,8 +42,9 @@ script=$({ grep -o 'src="/assets/[^"]*\.js"' "$tmp/b" || true; } | head -1 | cut
 [ "$(get "$script")" = 200 ] || fail "$script is not 200"
 case $(header cache-control) in *immutable*) ;; *) fail "$script is not immutable: $(header cache-control)" ;; esac
 
-[ "$(get /runtime-env.js)" = 200 ] || fail "/runtime-env.js is not 200"
-grep -q "\"SUPABASE_URL\":\"$supabase\"" "$tmp/b" || fail "/runtime-env.js does not name $supabase"
+# The environment's values ride in the page itself (nginx/runtime-env.sh fills its runtime-env block at start).
+[ "$(get /)" = 200 ] || fail "/ is not 200"
+grep -q "\"SUPABASE_URL\":\"$supabase\"" "$tmp/b" || fail "/ does not name $supabase in its runtime-env block"
 
 # A public read, then the same read with its ETag: the 304 path phones poll on. An admin may change a flag in
 # between (a 200 with a new ETag), so a few tries, each with the latest ETag.
