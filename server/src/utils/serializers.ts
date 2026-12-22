@@ -59,7 +59,7 @@ export function selectOrders() {
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
        acceptance_deadline, status_reason, promised_ready_at, sla_breached_at, ready_at, pickup_deadline,
        store:stores!inner (slug, brand_id),
-       payment:payments (state, provider),
+       payment:payments (state, provider, gateway_order_id),
        refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
        order_items (id, line_number, menu_item_id, name, category, unit_price_paise, base_unit_price_paise, quantity,
          line_total_paise, image_url, requested_modifier_option_ids,

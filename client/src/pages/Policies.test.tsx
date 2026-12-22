@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG_FALLBACK } from '../features/config/fallbacks';
 import type { Config } from '../types/api';
@@ -31,7 +32,7 @@ describe('PoliciesPage', () => {
 
   it('states the free minutes the admin set', () => {
     state.legal = withLegal({ standardCancelMinutes: 7 });
-    const { rerender } = render(<PoliciesPage />);
+    const { rerender } = render(<PoliciesPage />, { wrapper: MemoryRouter });
     expect(screen.getByText(/for free within 7 minutes of ordering/)).toBeInTheDocument();
     state.legal = withLegal({ standardCancelMinutes: 1 });
     rerender(<PoliciesPage />);
@@ -51,7 +52,7 @@ describe('PoliciesPage', () => {
       sellerAddress: '12 Library Road',
       supportEmail: 'help@cafe.test',
     });
-    render(<PoliciesPage />);
+    render(<PoliciesPage />, { wrapper: MemoryRouter });
     expect(screen.getByText('Asha Rao')).toBeInTheDocument();
     expect(screen.getByText('12 Library Road')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'asha@cafe.test' })).toHaveAttribute(
@@ -67,7 +68,7 @@ describe('PoliciesPage', () => {
 
   it('leaves out what no admin typed in, labels and promises included', () => {
     state.legal = withLegal({});
-    const { container, rerender } = render(<PoliciesPage />);
+    const { container, rerender } = render(<PoliciesPage />, { wrapper: MemoryRouter });
     expect(container.querySelector('dt')).toBeNull();
     expect(screen.queryByText(/officer/i)).toBeNull();
     expect(screen.queryByText('Who runs this service')).toBeNull();
@@ -81,7 +82,7 @@ describe('PoliciesPage', () => {
 
   it('shows a designation saved alone, with no promise to answer', () => {
     state.legal = withLegal({ officerDesignation: 'Manager' });
-    render(<PoliciesPage />);
+    render(<PoliciesPage />, { wrapper: MemoryRouter });
     expect(screen.getByText('Manager')).toBeInTheDocument();
     expect(screen.queryByText(/48 hours/)).toBeNull();
   });
@@ -89,7 +90,7 @@ describe('PoliciesPage', () => {
   it('keeps a saved copy readable when a refresh fails, and says it may be old', () => {
     state.legal = withLegal({ officerName: 'Asha Rao' });
     state.error = { message: 'offline', isUnreachable: true };
-    render(<PoliciesPage />);
+    render(<PoliciesPage />, { wrapper: MemoryRouter });
     expect(screen.getByText('Asha Rao')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Showing your saved policies');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -98,14 +99,14 @@ describe('PoliciesPage', () => {
 
   it('says nothing while the config is loading', () => {
     state.isLoading = true;
-    render(<PoliciesPage />);
+    render(<PoliciesPage />, { wrapper: MemoryRouter });
     expect(screen.getByLabelText('Loading policies')).toBeInTheDocument();
     expect(screen.queryByText('Cancelling an order')).toBeNull();
   });
 
   it('offers a retry when the config never loaded, instead of the fallback as fact', () => {
     state.error = { message: 'offline', isUnreachable: true };
-    render(<PoliciesPage />);
+    render(<PoliciesPage />, { wrapper: MemoryRouter });
     expect(screen.queryByText('Cancelling an order')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
     expect(state.retry).toHaveBeenCalled();
@@ -113,12 +114,21 @@ describe('PoliciesPage', () => {
 
   it('offers the grievance officer form and the own complaints to a signed-in customer only', () => {
     state.legal = withLegal({});
-    const view = render(<PoliciesPage />);
+    const view = render(<PoliciesPage />, { wrapper: MemoryRouter });
     expect(screen.queryByText('your complaints')).toBeNull();
     view.unmount();
     useAuthStore.setState({ user: { id: 'u1' } as never });
-    render(<PoliciesPage />);
+    render(<PoliciesPage />, { wrapper: MemoryRouter });
     expect(screen.getByText('your complaints')).toBeInTheDocument();
     useAuthStore.setState({ user: null });
+  });
+
+  it('ends with the terms and the privacy policy, not a link to itself', () => {
+    state.legal = withLegal({});
+    render(<PoliciesPage />, { wrapper: MemoryRouter });
+    const nav = screen.getByRole('navigation', { name: 'Legal' });
+    expect(nav.querySelectorAll('a')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/legal/terms');
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/legal/privacy');
   });
 });

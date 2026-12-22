@@ -332,12 +332,15 @@ What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
   `PROCESSING` for `REFUND_LOOKUP_AFTER_MINUTES` (60) → `getRefund`, then `mark_refund_processed` or `requeue_refund`;
   refunds `REQUESTED` for `REFUND_REQUEUE_AFTER_MINUTES` (15) → `requeue_refund` (only when no `refund.requested` for it
   is still in `q_payments`); `record_unrefunded_orders` (an `error` line each, never healed); and
-  `settle_unsettled_orders` (`COLLECTED`/`EXPIRED` unsettled for `SETTLE_AFTER_MINUTES`, 15). One `info` line "Reconciler
+  `settle_unsettled_orders` (`COLLECTED`/`EXPIRED` unsettled for `SETTLE_AFTER_MINUTES`, 15); and
+  `post_late_gateway_fees` (the fee of a payment the nightly match found unconfirmed, once it is confirmed). One `info` line "Reconciler
   healed" with the counts when anything changed, `debug` otherwise.
 - **`recon.settlement`** (cron `recon-settlement`, nightly, `emit_recon_settlement()`, payload `{ day }`: yesterday in
   India). `reconcileSettlement(day)` reads the environment's provider's report (`listSettlements`, the day widened by
-  `SETTLEMENT_LAG_HOURS`, 6, either side) and records it with `record_settlement` in one transaction. With
-  `PAYMENT_PROVIDER=none` it does nothing.
+  `SETTLEMENT_LAG_HOURS`, 6, either side) and records it with `record_settlement` in one transaction, each line on the
+  day we confirmed it ([PAYMENTS.md](PAYMENTS.md#reconciliation)). With `PAYMENT_PROVIDER=none` it does nothing. The
+  provider is read when the job runs, so switching it away from one that took payments needs that provider's days
+  run first ([PAYMENTS.md](PAYMENTS.md#razorpay-the-test-mode-spike), "Switching away, or rolling back").
 
 ## Queues and subscriptions
 
