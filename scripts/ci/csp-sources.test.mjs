@@ -38,11 +38,27 @@ test('img-src allows blob: when the client makes object URLs', () => {
   );
 });
 
-test('script-src stays self only: no eval, no inline scripts', () => {
-  assert.deepEqual(directive('script-src'), ["'self'"]);
+test('script-src is self plus the operator-set SDK origins: no eval, no inline scripts', () => {
+  assert.deepEqual(directive('script-src'), ["'self'", '${PAYMENT_SDK_ORIGINS}']);
   const evals = clientSources().filter((f) => /\beval\(|new Function\(/.test(f.text));
   assert.deepEqual(
     evals.map((f) => f.path),
     [],
+  );
+});
+
+test('a payment SDK origin list reaches script-src, connect-src and frame-src, and is empty by default', () => {
+  for (const name of ['script-src', 'connect-src', 'frame-src']) {
+    assert.ok(
+      directive(name).includes('${PAYMENT_SDK_ORIGINS}'),
+      `${name} lacks PAYMENT_SDK_ORIGINS`,
+    );
+  }
+  assert.deepEqual(directive('frame-src').slice(0, 1), ["'self'"]);
+  const dockerfile = readFileSync(join(root, 'client/Dockerfile'), 'utf8');
+  assert.match(
+    dockerfile,
+    /^ENV PAYMENT_SDK_ORIGINS=""$/m,
+    'the image must default the list to empty',
   );
 });

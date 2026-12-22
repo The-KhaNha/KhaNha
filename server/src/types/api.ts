@@ -625,13 +625,21 @@ export interface CheckoutQuoteDto {
   cancellationPolicy: CancellationPolicyDto;
 }
 
+/**
+ * Where the customer pays: a page to send the browser to, or (Cashfree, P4 step 5) a session its JS SDK opens, loaded
+ * by the checkout page only then.
+ */
+export type CheckoutSessionDto =
+  | { mode: 'redirect'; url: string }
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' };
+
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface CheckoutDto {
   order: OrderDto;
   /** null when the order no longer waits for payment (a replay of a checkout already paid). */
   payment: {
     provider: string;
-    session: { mode: 'redirect'; url: string };
+    session: CheckoutSessionDto;
     /** When the hold ends: the customer must pay before then. */
     expiresAt: string;
   } | null;

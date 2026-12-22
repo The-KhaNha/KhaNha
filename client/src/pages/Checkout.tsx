@@ -37,6 +37,7 @@ import {
 import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
 import { attemptCart, useCheckoutKeyStore } from '../features/checkout/checkoutKeyStore';
 import { useConfig } from '../features/config/useConfig';
+import { usePaymentLauncher } from '../features/checkout/paymentSession';
 import { useCheckoutQuote } from '../features/checkout/useCheckoutQuote';
 import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { useMenu } from '../features/menu/useMenu';
@@ -44,7 +45,6 @@ import { ApiError } from '../services/api';
 import { getSupabase } from '../lib/supabase';
 import { createCheckout } from '../services/checkout';
 import { cn } from '../lib/cn';
-import { leavePage } from '../lib/leavePage';
 import { formatPrepRange, formatPrice } from '../lib/format';
 import { pickupWindowLine } from '../features/orders/pickupRules';
 import { scrollBehavior } from '../lib/useReducedMotion';
@@ -87,6 +87,7 @@ export function CheckoutPage() {
   const provider = useConfig().payment?.provider ?? null;
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const navigate = useNavigate();
+  const openPaymentSession = usePaymentLauncher();
   // Refreshes each line's stock limit from the live menu on arrival. Prices are left alone, except on the load a
   // PRICE_CHANGED refusal asks for: then the cart takes the new price, so the next Pay shows what it will charge.
   // Until that load lands, Pay stays off: the price on screen is the one the server just refused.
@@ -252,7 +253,7 @@ export function CheckoutPage() {
       if (!user?.phone) void refreshProfile(epoch);
       if (payment) {
         setLeaving(true);
-        leavePage(payment.session.url);
+        await openPaymentSession(payment.session);
         return;
       }
       // A replay of a checkout already paid: the order is placed, nothing left to pay.
@@ -288,6 +289,8 @@ export function CheckoutPage() {
         focusField(apiField);
         return;
       }
+      // A hand-off that failed (the provider's SDK did not load) leaves the page usable: Pay is the retry.
+      setLeaving(false);
       setError(apiError);
       setSubmitting(false);
     }

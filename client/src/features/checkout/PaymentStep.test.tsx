@@ -93,6 +93,37 @@ describe('PaymentStep', () => {
     },
   );
 
+  it('a Cashfree session opens through its SDK; a failed load shows the error with a retry', async () => {
+    const checkout = vi.fn().mockResolvedValue(undefined);
+    confirmPayment.mockRejectedValue(new ApiError(409, 'PAYMENT_NOT_COMPLETED', 'Not yet.'));
+    newPaymentSession.mockResolvedValue({
+      order: pending,
+      payment: {
+        provider: 'cashfree',
+        session: { mode: 'sdk', provider: 'cashfree', sessionId: 's1', environment: 'sandbox' },
+        expiresAt: '2026-12-02T10:10:00.000Z',
+      },
+    });
+    const append = vi.spyOn(document.head, 'appendChild').mockImplementation((node) => {
+      queueMicrotask(() => (node as HTMLScriptElement).onerror?.(new Event('error')));
+      return node;
+    });
+    renderStep();
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/couldn't open the payment page/)).toBeInTheDocument();
+    expect(leavePage).not.toHaveBeenCalled();
+
+    // Retry (confirm again, then Try again): the SDK is there this time.
+    append.mockRestore();
+    window.Cashfree = () => ({ checkout });
+    fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(checkout).toHaveBeenCalledWith({ paymentSessionId: 's1', redirectTarget: '_self' }),
+    );
+    delete window.Cashfree;
+  });
+
   it('Cancel lets the checkout go, drops the key and goes back to the cart', async () => {
     confirmPayment.mockRejectedValue(new ApiError(409, 'PAYMENT_NOT_COMPLETED', 'Not yet.'));
     abandonCheckout.mockResolvedValue({ ...pending, status: 'ABANDONED' });

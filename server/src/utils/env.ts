@@ -109,9 +109,25 @@ const envSchema = z
     /**
      * Which payment provider new checkouts use (P5.1): `fake` (a provider of our own, for local, CI and staging) or
      * `none` (no provider: every checkout is 409 PAYMENTS_NOT_ENABLED). Unset: `none` in production, else `fake`.
-     * `fake` is refused in production. P4's winner joins the list with its adapter.
+     * `fake` is refused in production. `cashfree` is P4's sandbox spike (step 5): refused in production too until
+     * ADR-003 names the provider and its adapter is completed for live keys.
      */
-    PAYMENT_PROVIDER: z.enum(['none', 'fake'], 'PAYMENT_PROVIDER must be none or fake.').optional(),
+    PAYMENT_PROVIDER: z
+      .enum(['none', 'fake', 'cashfree'], 'PAYMENT_PROVIDER must be none, fake or cashfree.')
+      .optional(),
+    /** Cashfree's Payment Gateway keys (P4 step 5): its test environment's App ID and Secret Key. Secrets: never logged. */
+    CASHFREE_APP_ID: z.string().min(1).optional(),
+    CASHFREE_SECRET_KEY: z.string().min(1).optional(),
+    /**
+     * Which Cashfree environment the keys belong to: only `sandbox` until G1, in every APP_ENV, so live keys on staging
+     * or a laptop cannot reach Cashfree's live API. The adapter's completion for live keys adds `production`.
+     */
+    CASHFREE_ENV: z
+      .enum(
+        ['sandbox'],
+        'CASHFREE_ENV must be sandbox until the adapter is completed for live keys (G1).',
+      )
+      .default('sandbox'),
     /** Signs the fake provider's webhooks. Unset outside local: the fake signs nothing and accepts no webhook. */
     FAKE_GATEWAY_SECRET: z
       .string()
@@ -191,6 +207,15 @@ const envSchema = z
     SEED_CUSTOMER_PASSWORD: seedPassword('SEED_CUSTOMER_PASSWORD'),
     SEED_OWNER_PASSWORD: seedPassword('SEED_OWNER_PASSWORD'),
   })
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== 'cashfree' ||
+      Boolean(env.CASHFREE_APP_ID && env.CASHFREE_SECRET_KEY),
+    {
+      message: 'PAYMENT_PROVIDER=cashfree needs CASHFREE_APP_ID and CASHFREE_SECRET_KEY.',
+      path: ['CASHFREE_APP_ID'],
+    },
+  )
   .refine(
     (env) =>
       new Set([env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].map(Boolean))
@@ -300,6 +325,10 @@ export function productionProblems(
   if (!e.ADMIN_MFA_REQUIRED)
     problems.push(
       'ADMIN_MFA_REQUIRED=false lets a leaked admin password alone change the whole site: production needs it on.',
+    );
+  if (e.PAYMENT_PROVIDER === 'cashfree')
+    problems.push(
+      'PAYMENT_PROVIDER=cashfree is the sandbox spike (P4 step 5): production waits for ADR-003 and the completed adapter.',
     );
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(
