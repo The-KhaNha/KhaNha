@@ -508,6 +508,14 @@ A real key anywhere else, `.env.example` included, still fails. Scheduled runs u
 weekly run starts once the first release brings this file to `main`. CodeQL is not run: it
 needed GitHub Code Security while the repository was private, and is not set up yet (ADR-011).
 
+### PR assignment (`pr-assign.yml`)
+
+Each PR opened or reopened by a person is assigned to its author, and to no one else (the user, 22 December 2026); a
+bot's PR is left alone. It runs on `pull_request_target`, so the workflow file from the base branch runs with a token
+that may write `pull-requests`; nothing from the PR is checked out. The Open PR queue project
+(https://github.com/orgs/The-KhaNha/projects/1) adds new PRs with its own Auto-add workflow (set in the project's
+settings) and moves a merged or closed one to Done.
+
 ### Break testing (`/break`)
 
 Not a CI job: the `app-breaker` agent (`.claude/agents/app-breaker.md`) is run through `/break` before a release
