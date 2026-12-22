@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { AuthCard } from '../features/auth/AuthCard';
+import { ConsentNotice } from '../features/auth/ConsentNotice';
 import { GoogleSignInButton } from '../features/auth/GoogleSignInButton';
 import { PhoneField } from '../features/auth/PhoneField';
 import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
@@ -164,18 +165,7 @@ export function RegisterPage() {
         <Button type="submit" size="lg" fullWidth loading={submitting} className="mt-2">
           Create account
         </Button>
-        {/* A sentence, never a ticked box: pressing the button is the consent (rule 4(9)). A new tab keeps the form. */}
-        <p className="text-center text-caption text-muted">
-          By signing up, you agree to our{' '}
-          <Link
-            to="/policies"
-            target="_blank"
-            className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            policies
-          </Link>
-          .
-        </p>
+        <ConsentNotice action="signing up" />
       </form>
       <GoogleSignInButton onError={setServerError} />
       {created && (
