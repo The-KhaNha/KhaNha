@@ -31,6 +31,7 @@ const menu: MenuResponse = {
     prepTimeMinMinutes: 10,
     prepTimeMaxMinutes: 15,
     etaMinutes: { low: 10, high: 15 },
+    pickupWindowMinutes: 30,
     cancellationPolicy: STANDARD_POLICY,
     whatsapp: null,
   },

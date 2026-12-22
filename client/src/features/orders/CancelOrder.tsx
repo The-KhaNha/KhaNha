@@ -7,7 +7,7 @@ import { errorText } from '../../lib/errorText';
 import { dropPersisted } from '../../lib/useResource';
 import { cancelOrder } from '../../services/orders';
 import { isTerminal } from './orderStatus';
-import { refundLine } from './pickupRules';
+import { offersLateCancel, refundLine } from './pickupRules';
 
 interface CancelOrderProps {
   order: Order & { cancel?: OrderCancel | null };
@@ -51,6 +51,8 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
   const started = order.status === 'PREPARING';
   // Before the tap, so the sheet below is not the first they hear of a fee. Whole refund or part, the server's number.
   const free = (order.cancel?.refundPercent ?? 100) >= 100;
+  // The café missed its promise: a full refund whatever the policy says, so the offer is a notice, not a fee line.
+  const late = offersLateCancel(order);
   const refund =
     order.cancel && order.cancel.refundPaise !== undefined
       ? refundLine(order.cancel.refundPaise)
@@ -62,7 +64,21 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
           {error}
         </p>
       )}
-      {order.cancel && (
+      {order.cancel && late && (
+        <div
+          role="status"
+          className="rounded-2xl bg-gold-50 px-4 py-3 text-left text-gold-700 animate-fade-in"
+        >
+          <p className="text-body font-bold">Your order is running late.</p>
+          <p className="mt-0.5 text-caption">
+            The café missed the time it promised. You can wait, or cancel and get everything back.
+          </p>
+          <Button variant="secondary" fullWidth className="mt-3" onClick={() => setAsking(true)}>
+            Cancel for a full refund
+          </Button>
+        </div>
+      )}
+      {order.cancel && !late && (
         <>
           <Button variant="secondary" fullWidth onClick={() => setAsking(true)}>
             Cancel order

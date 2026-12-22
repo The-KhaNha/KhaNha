@@ -234,6 +234,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         prepTimeMinMinutes: 5,
         prepTimeMaxMinutes: 10,
         etaMinutes: { low: 5, high: 10 },
+        pickupWindowMinutes: 30,
         cancellationPolicy: STANDARD_POLICY,
         whatsapp: null,
       },
@@ -272,6 +273,24 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
         },
       ],
     });
+  });
+
+  it("tells the customer how long a ready order waits, from the store's pickup window (P5.9)", async () => {
+    const menu = menuAt(90);
+    fetchMenu.mockResolvedValue({ ...menu, store: { ...menu.store, pickupWindowMinutes: 45 } });
+    await renderReady();
+    expect(
+      await screen.findByText('Collect within 45 minutes of it being ready'),
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing of a window when an older API sends none, and still shows the wait', async () => {
+    const menu = menuAt(90);
+    const { pickupWindowMinutes: _dropped, ...older } = menu.store;
+    fetchMenu.mockResolvedValue({ ...menu, store: older as typeof menu.store });
+    await renderReady();
+    expect(await screen.findByText(/^Ready in /)).toBeInTheDocument();
+    expect(screen.queryByText(/Collect within/)).not.toBeInTheDocument();
   });
 
   it('shows the server message, reloads the menu and shows the new price before the next Pay', async () => {

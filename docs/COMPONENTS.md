@@ -470,7 +470,8 @@ Staff actions: PLACED "Start Preparing", PREPARING "Mark Ready", READY "Mark Col
 and PREPARING.
 
 **`useOrder.ts`**: `useOrder(id, initialData = null)` → `{ order, isLoading, error, retry, mutate }`. Polls every
-`useConfig().polling.orderMs` (default 4 s) until the order is terminal; `order` is an `OrderView` (an order, with `timeline` when it came from the API). `useStoreOrder(storeId, orderId)` → `{ detail, isLoading, error, retry }` reads one store order with its timeline once (no polling) for `OrderDetailSheet`. `initialData` is used only when its `id` matches.
+`useConfig().polling.orderMs` (default 4 s) while `isWatched(status)` holds: until the order is terminal, except `EXPIRED`,
+which the café may still collect late (`useOrder.test.ts`); `order` is an `OrderView` (an order, with `timeline` when it came from the API). `useStoreOrder(storeId, orderId)` → `{ detail, isLoading, error, retry }` reads one store order with its timeline once (no polling) for `OrderDetailSheet`. `initialData` is used only when its `id` matches.
 
 **`useOrders.ts`**: `useOrders({ status?, storeId?, audience = 'customer' })` → `{ orders, isLoading, error, retry,
 mutate, updatedAt }`. `storeId` reads that store's board (`GET /api/stores/:storeId/orders`); without it, the signed-in

@@ -72,7 +72,7 @@ function OrderCard({
   const nextStatus = meta.next;
   const verifying = onVerify !== undefined && order.status === 'READY';
   const Head = onOpen ? 'button' : 'div';
-  const late = now !== undefined && isLate(order, now);
+  const late = isLate(order);
   const batch = order.prep?.batch;
 
   function handleAnimationEnd(event: AnimationEvent<HTMLElement>) {
@@ -85,7 +85,7 @@ function OrderCard({
       onAnimationEnd={handleAnimationEnd}
       className={cn(
         'relative flex min-w-0 flex-col overflow-hidden rounded-card border bg-surface p-4 pl-5 shadow-card transition-opacity duration-200',
-        finished ? 'border-line/50 opacity-60' : 'border-line/70',
+        finished && !nextStatus ? 'border-line/50 opacity-60' : 'border-line/70',
         order.status === 'READY' && 'ring-2 ring-success-500/40',
         leaving ? 'animate-card-leave' : entering && 'ring-flash',
         // A card off screen skips style, layout and paint: a board of hundreds of orders scrolled and polled at 4x
@@ -319,6 +319,7 @@ export const StaffOrderCard = memo(
     a.order.status === b.order.status &&
     a.order.updatedAt === b.order.updatedAt &&
     a.order.estimatedReadyAt === b.order.estimatedReadyAt &&
+    a.order.slaBreachedAt === b.order.slaBreachedAt &&
     a.order.acceptanceDeadline === b.order.acceptanceDeadline &&
     a.order.prep?.batch?.kind === b.order.prep?.batch?.kind &&
     a.order.prep?.batch?.label === b.order.prep?.batch?.label &&

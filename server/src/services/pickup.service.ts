@@ -17,7 +17,11 @@ export async function pickupCodeStores(storeIds: string[]): Promise<Set<string>>
   return new Set(unique.filter((_, i) => on[i]));
 }
 
-/** A pickup code opens a ready order, or one that expired (a late collection) within the last day. */
+/**
+ * A pickup code opens a ready order, or one that expired (a late collection) within the last day, counted from its
+ * pickup deadline (expire_pickup_windows expires it within a minute of it): a wrong code bumps updated_at, so that
+ * would keep an order open for ever. An order that expired before deadlines were recorded counts from updated_at.
+ */
 const EXPIRED_LOOKBACK_HOURS = 24;
 /** Orders read per page while comparing codes, and the cap on the counter screen's tokens. */
 const CANDIDATES_PAGE = 500;
@@ -50,7 +54,9 @@ export async function verifyPickup(
       .from('orders')
       .select('id, pickup_failed_attempts')
       .eq('store_id', storeId)
-      .or(`status.eq.READY,and(status.eq.EXPIRED,updated_at.gte."${since}")`)
+      .or(
+        `status.eq.READY,and(status.eq.EXPIRED,pickup_deadline.gte."${since}"),and(status.eq.EXPIRED,pickup_deadline.is.null,updated_at.gte."${since}")`,
+      )
       .order('id')
       .range(from, from + CANDIDATES_PAGE - 1);
     if (scanned) page = page.eq('id', scanned.orderId);

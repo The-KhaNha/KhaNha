@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   complaintNotices,
+  PICKUP_REMINDER_MINUTES,
   quietReason,
   templatesFor,
   type OrderFacts,
@@ -109,6 +111,55 @@ export async function notifyOrderEvent(
     }
   }
   return written;
+}
+
+/**
+ * The pickup reminder (P5.9): on order.ready, a `pickup.reminder` for this order is queued to arrive
+ * PICKUP_REMINDER_MINUTES before its pickup deadline, and notifyOrderEvent sends it then only if the order is still
+ * READY. Its event id comes from order.ready's, so a repeat of that event (or of this job) makes one reminder row.
+ * Returns whether one was queued: none for an order that moved on, has no deadline, or whose window leaves less
+ * than a minute before the reminder.
+ */
+export async function schedulePickupReminder(
+  event: OrderEvent,
+  log: Logger,
+  now = Date.now(),
+): Promise<boolean> {
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select('id, store_id, status, pickup_deadline')
+    .eq('id', event.aggregateId)
+    .maybeSingle()
+    .throwOnError();
+  if (!order || order.status !== 'READY' || !order.pickup_deadline) return false;
+  const remindAt = Date.parse(order.pickup_deadline) - PICKUP_REMINDER_MINUTES * 60 * 1000;
+  const delaySeconds = Math.floor((remindAt - now) / 1000);
+  if (delaySeconds < 60) return false;
+  await supabaseAdmin
+    .rpc('queue_send_delayed', {
+      p_queue: 'q_notifications',
+      p_message: {
+        eventId: derivedEventId('pickup.reminder', event.eventId),
+        type: 'pickup.reminder',
+        aggregateId: order.id,
+        storeId: order.store_id,
+        payload: {},
+        actor: null,
+        requestId: event.requestId,
+        // When it is news: the stale check counts from here, not from order.ready.
+        occurredAt: new Date(remindAt).toISOString(),
+      },
+      p_delay_seconds: delaySeconds,
+    })
+    .throwOnError();
+  log.debug({ orderId: order.id, delaySeconds }, 'Pickup reminder queued');
+  return true;
+}
+
+/** A stable uuid for a message derived from an event: the same event always gives the same id. */
+function derivedEventId(kind: string, eventId: string): string {
+  const hex = createHash('sha256').update(`${kind}:${eventId}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 async function refundOf(refundId: string) {

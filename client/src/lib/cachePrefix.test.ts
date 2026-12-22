@@ -39,7 +39,7 @@ function persistedShapes(): string {
 
 // A persisted shape changed with the same prefix: an old phone renders the old copy with new code (a field it now
 // reads is missing). Bump CACHE_PREFIX in useResource.ts, then update both values here.
-const PIN = { prefix: 'fp_cache:v11:', shapes: '43c21ccd13fdc048' };
+const PIN = { prefix: 'fp_cache:v12:', shapes: 'a12347ad88b817f8' };
 
 describe('CACHE_PREFIX', () => {
   it('is bumped whenever a persisted response shape changes', () => {

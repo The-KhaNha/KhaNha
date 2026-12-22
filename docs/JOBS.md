@@ -37,6 +37,8 @@ the change: a transition that raises (a stock refusal, an invalid move) leaves n
 | `order.awaiting_acceptance` | a paid order waits for the store (`confirm_payment` with the `acceptance_flow` flag on and the store's mode asking)                                                     | `{ orderNumber, pickupToken }`                                                                                                                                                                                                                                                                                         |
 | `order.rejected`            | a payment landed on an abandoned order whose stock was gone (`confirm_payment`), or the store rejected an order waiting for it, or its deadline passed (`reject_order`) | `{ orderNumber, from, to, reason }`, `reason` is `STOCK_UNAVAILABLE_AFTER_PAYMENT`, `OUT_OF_STOCK`, `TOO_BUSY`, `CLOSING`, `OTHER` or `ACCEPTANCE_TIMEOUT`                                                                                                                                                             |
 | `order.accepted`            | the store accepted an order waiting for it: `AWAITING_ACCEPTANCE` to `PLACED` (`accept_order`)                                                                          | `{ orderNumber, from, to }`                                                                                                                                                                                                                                                                                            |
+| `order.sla_breached`        | `detect_sla_breaches` flags a `PLACED` or `PREPARING` order past `sla_deadline` (actor `SCHEDULER`)                                                                     | `{ orderNumber, status }`                                                                                                                                                                                                                                                                                              |
+| `order.expired`             | a `READY` order's `pickup_deadline` passed (`expire_order`, via `update_order_status`)                                                                                  | `{ orderNumber, from, to }`                                                                                                                                                                                                                                                                                            |
 | `refund.requested`          | a refund is asked for (`request_refund`; aggregate `refund`)                                                                                                            | `{ orderId, reason }`                                                                                                                                                                                                                                                                                                  |
 | `refund.processed`          | the provider paid a refund (`mark_refund_processed`; aggregate `refund`)                                                                                                | `{ orderId }`                                                                                                                                                                                                                                                                                                          |
 | `refund.manual_review`      | the last attempt failed and the refund is `MANUAL_REVIEW` (`mark_refund_retry`)                                                                                         | `{ orderId }`                                                                                                                                                                                                                                                                                                          |
@@ -86,19 +88,21 @@ tables and `create_notification` are in [SCHEMA.md](SCHEMA.md#notifications). Th
   | `complaint.decided`, `complaint.resolved` | `complaint.answered`     | the customer                              | always         |
   | `complaint.overdue`                       | `complaint.overdue`      | every admin                               | not `RESOLVED` |
 
-Only events that fire today have a template. The rest (the SLA, the pickup reminder, expiry,
-refunds) come with the P5 PRs that emit them ([the P5 plan](../plans/P5_PAYMENTS.md)).
+Only events that fire today have a template. Refunds come with the P5 PRs that emit them ([the P5 plan](../plans/P5_PAYMENTS.md)).
 
-| Event                       | Template (`type`) | Audience                                           | Pushed | Still news while      |
-| --------------------------- | ----------------- | -------------------------------------------------- | ------ | --------------------- |
-| `order.placed`              | `order.confirmed` | the customer                                       | no     | `PLACED`, `PREPARING` |
-| `order.placed`              | `order.new`       | the store's people (members and the brand's owner) | yes    | `PLACED`              |
-| `order.awaiting_acceptance` | `order.to_accept` | the store's people                                 | yes    | `AWAITING_ACCEPTANCE` |
-| `order.awaiting_acceptance` | `order.waiting`   | the customer                                       | no     | `AWAITING_ACCEPTANCE` |
-| `order.accepted`            | `order.accepted`  | the customer                                       | yes    | `PLACED`, `PREPARING` |
-| `order.rejected`            | `order.rejected`  | the customer                                       | yes    | `REJECTED`            |
-| `order.ready`               | `order.ready`     | the customer                                       | yes    | `READY`               |
-| `order.cancelled`           | `order.cancelled` | the customer, unless they cancelled it themselves  | yes    | `CANCELLED`           |
+| Event                                                               | Template (`type`) | Audience                                           | Pushed | Still news while      |
+| ------------------------------------------------------------------- | ----------------- | -------------------------------------------------- | ------ | --------------------- |
+| `order.placed`                                                      | `order.confirmed` | the customer                                       | no     | `PLACED`, `PREPARING` |
+| `order.placed`                                                      | `order.new`       | the store's people (members and the brand's owner) | yes    | `PLACED`              |
+| `order.awaiting_acceptance`                                         | `order.to_accept` | the store's people                                 | yes    | `AWAITING_ACCEPTANCE` |
+| `order.awaiting_acceptance`                                         | `order.waiting`   | the customer                                       | no     | `AWAITING_ACCEPTANCE` |
+| `order.accepted`                                                    | `order.accepted`  | the customer                                       | yes    | `PLACED`, `PREPARING` |
+| `order.rejected`                                                    | `order.rejected`  | the customer                                       | yes    | `REJECTED`            |
+| `order.ready`                                                       | `order.ready`     | the customer                                       | yes    | `READY`               |
+| `order.sla_breached`                                                | `order.late`      | the customer                                       | yes    | `PLACED`, `PREPARING` |
+| `pickup.reminder` (queued, see [Order deadlines](#order-deadlines)) | `pickup.reminder` | the customer                                       | yes    | `READY`               |
+| `order.expired`                                                     | `order.expired`   | the customer                                       | yes    | `EXPIRED`             |
+| `order.cancelled`                                                   | `order.cancelled` | the customer, unless they cancelled it themselves  | yes    | `CANCELLED`           |
 
 The customer's `order.confirmed` and `order.waiting` are in-app only: they are on the order page when the order is placed. `order.accepted` and `order.rejected` are pushed: the customer may have left the page while the store decided. A notification
 carries a title, a body and a `path` (an app path), never a phone number or a pickup code.
@@ -180,6 +184,25 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   a compare-and-set on `whatsapp_chats.version`, and a turn that lost reads the chat again and answers from that (up
   to 5 times, then the job fails). Nothing is recorded or sent before its save wins. A chat the staff have while the
   store's inbox is off goes back to the bot at its next message.
+
+## Order deadlines
+
+P5 PR 18. Two sweeps and a reminder keep the café to its promise and the counter clear.
+
+- **Late.** `sla-breaches` ([Schedules](#schedules)) emits `order.sla_breached` once per order; the customer gets
+  `order.late` ("running late, cancel for a full refund or keep waiting"), and a cancel then refunds 100%
+  ([PAYMENTS.md](PAYMENTS.md#the-promise-and-its-breach)).
+- **Expired.** `pickup-windows` expires a `READY` order past its `pickup_deadline`; the customer gets `order.expired`
+  ("pickup time is over; on your way? talk to them at the counter"). It says nothing of payment, since an order paid at
+  the counter expires too; the order page adds "the café has been paid" when an online payment was.
+- **The reminder.** `notifyHandler`, after it writes the notification for `order.ready`, calls
+  `schedulePickupReminder` (`server/src/services/notification.service.ts`). It reads the order, and if it is still `READY`
+  with a `pickup_deadline` it queues a `pickup.reminder` on `q_notifications` with `queue_send_delayed`, to arrive
+  `PICKUP_REMINDER_MINUTES` (10, `server/src/domain/notifications.ts`, a platform constant) before the deadline. It queues
+  none when the order moved on, has no deadline, or the delay would be under a minute (a short window). The message's
+  event id is derived from `order.ready`'s (a hash), so a retried job or a repeated event makes one notification row; its
+  `occurredAt` is the reminder time, so the 10-minute stale check counts from then. When it arrives, the template
+  (`pickup.reminder`, pushed) is written only while the order is still `READY`.
 
 ## Store events
 
@@ -380,28 +403,52 @@ Deployment: [DEPLOYMENT.md](DEPLOYMENT.md#local-compose). Log lines: [LOGGING.md
 Registered by migrations with `cron.schedule(name, schedule, command)`. Scheduling an existing name replaces it. A
 schedule that purges by age calls a SQL function that takes `p_now timestamptz default now()`, so tests choose the time.
 
-| Job                         | Schedule (UTC)             | Runs                                                                                                                                                                                                                                                                                     | Added by                              |
-| --------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `purge-domain-events`       | `17 21 * * *` (02:47 IST)  | `public.purge_domain_events()`                                                                                                                                                                                                                                                           | `20261024181904_outbox.sql`           |
-| `purge-notifications`       | `22 21 * * *` (02:52 IST)  | `public.purge_notifications()`: keeps 30 days (P6.3)                                                                                                                                                                                                                                     | `20261203044412_notifications.sql`    |
-| `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                                                                                                                                                                                                                        | `20261102110929_session_activity.sql` |
-| `purge-whatsapp-events`     | `32 21 * * *` (03:02 IST)  | `public.purge_whatsapp_events()`: keeps 14 days (P7-B.3a)                                                                                                                                                                                                                                | `20261221140000_whatsapp_numbers.sql` |
-| `purge-whatsapp-messages`   | `42 21 * * *` (03:12 IST)  | `public.purge_whatsapp_messages()`: keeps 90 days of the inbox (P7-B.3b)                                                                                                                                                                                                                 |
-| `hand-back-chats`           | `*/10 * * * *`             | `public.hand_back_chats()`: a chat the staff left 24 hours goes back to the bot (P7-B.3b)                                                                                                                                                                                                |
-| `purge-whatsapp-sends`      | `37 21 * * *` (03:07 IST)  | deletes `whatsapp_sends` claimed more than 62 days ago, past the cap's month (P7-B.3a)                                                                                                                                                                                                   | `20261221140200_whatsapp_updates.sql` |
-| `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))                                                                                                                                                                                                        | `20261113174022_media_sweep.sql`      |
-| `fill-order-window-runs`    | `45 21 * * *` (03:15 IST)  | `public.fill_order_window_runs()`: makes each live pre-order's runs up to `order_window_horizon_weeks` ahead; a run that exists is left alone ([SCHEMA.md](SCHEMA.md#order-window-functions))                                                                                            | `20261218142543_order_windows.sql`    |
-| `purge-payment-events`      | `32 21 * * *` (03:02 IST)  | `public.purge_payment_events()`: keeps 30 days (P5.4)                                                                                                                                                                                                                                    | `20261220100300_payment_events.sql`   |
-| `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                                                                                                                                                                                                                              | `20261119151656_fake_gateway.sql`     |
-| `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds))                                                                                                                                                                                                | `20261201094709_checkout_holds.sql`   |
-| `acceptance-deadlines`      | `* * * * *` (every minute) | `public.expire_acceptance(now())`: rejects up to 200 orders the store did not accept by `acceptance_deadline` (`ACCEPTANCE_TIMEOUT`: stock back, full refund) ([SCHEMA.md](SCHEMA.md#accept_order-reject_order-and-expire_acceptance)). Its own job, not a line of `run_order_deadlines` | `20261220164500_acceptance.sql`       |
-| `escalate-complaints`       | `*/10 * * * *`             | `public.escalate_complaints()`: a store's complaint open 48 hours goes to an admin, and admins are warned at 25 days ([SCHEMA.md](SCHEMA.md#complaints))                                                                                                                                 | `20261217115654_complaints.sql`       |
-| `purge-cron-history`        | `57 21 * * *` (03:27 IST)  | `public.purge_cron_history()`: keeps 2 days of `cron.job_run_details`                                                                                                                                                                                                                    | `20261201094709_checkout_holds.sql`   |
+| Job                         | Schedule (UTC)             | Runs                                                                                                                                                                                                                                                                                                  | Added by                              |
+| --------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `purge-domain-events`       | `17 21 * * *` (02:47 IST)  | `public.purge_domain_events()`                                                                                                                                                                                                                                                                        | `20261024181904_outbox.sql`           |
+| `purge-notifications`       | `22 21 * * *` (02:52 IST)  | `public.purge_notifications()`: keeps 30 days (P6.3)                                                                                                                                                                                                                                                  | `20261203044412_notifications.sql`    |
+| `purge-session-activity`    | `27 21 * * *` (02:57 IST)  | `public.purge_session_activity()`                                                                                                                                                                                                                                                                     | `20261102110929_session_activity.sql` |
+| `purge-whatsapp-events`     | `32 21 * * *` (03:02 IST)  | `public.purge_whatsapp_events()`: keeps 14 days (P7-B.3a)                                                                                                                                                                                                                                             | `20261221140000_whatsapp_numbers.sql` |
+| `purge-whatsapp-messages`   | `42 21 * * *` (03:12 IST)  | `public.purge_whatsapp_messages()`: keeps 90 days of the inbox (P7-B.3b)                                                                                                                                                                                                                              |
+| `hand-back-chats`           | `*/10 * * * *`             | `public.hand_back_chats()`: a chat the staff left 24 hours goes back to the bot (P7-B.3b)                                                                                                                                                                                                             |
+| `purge-whatsapp-sends`      | `37 21 * * *` (03:07 IST)  | deletes `whatsapp_sends` claimed more than 62 days ago, past the cap's month (P7-B.3a)                                                                                                                                                                                                                | `20261221140200_whatsapp_updates.sql` |
+| `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))                                                                                                                                                                                                                     | `20261113174022_media_sweep.sql`      |
+| `fill-order-window-runs`    | `45 21 * * *` (03:15 IST)  | `public.fill_order_window_runs()`: makes each live pre-order's runs up to `order_window_horizon_weeks` ahead; a run that exists is left alone ([SCHEMA.md](SCHEMA.md#order-window-functions))                                                                                                         | `20261218142543_order_windows.sql`    |
+| `purge-payment-events`      | `32 21 * * *` (03:02 IST)  | `public.purge_payment_events()`: keeps 30 days (P5.4)                                                                                                                                                                                                                                                 | `20261220100300_payment_events.sql`   |
+| `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                                                                                                                                                                                                                                           | `20261119151656_fake_gateway.sql`     |
+| `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds))                                                                                                                                                                                                             | `20261201094709_checkout_holds.sql`   |
+| `acceptance-deadlines`      | `* * * * *` (every minute) | `public.expire_acceptance(now())`: rejects up to 200 orders the store did not accept by `acceptance_deadline` (`ACCEPTANCE_TIMEOUT`: stock back, full refund) ([SCHEMA.md](SCHEMA.md#accept_order-reject_order-and-expire_acceptance)). Its own job, not a line of `run_order_deadlines`              | `20261220164500_acceptance.sql`       |
+| `escalate-complaints`       | `*/10 * * * *`             | `public.escalate_complaints()`: a store's complaint open 48 hours goes to an admin, and admins are warned at 25 days ([SCHEMA.md](SCHEMA.md#complaints))                                                                                                                                              | `20261217115654_complaints.sql`       |
+| `purge-cron-history`        | `57 21 * * *` (03:27 IST)  | `public.purge_cron_history()`: keeps 2 days of `cron.job_run_details`                                                                                                                                                                                                                                 | `20261201094709_checkout_holds.sql`   |
+| `sla-breaches`              | `* * * * *` (every minute) | `public.detect_sla_breaches(now())`, once its processes run ([below](#jobs-that-wait-for-their-processes)): flags up to 200 `PLACED` or `PREPARING` orders past `sla_deadline` and emits `order.sla_breached` ([SCHEMA.md](SCHEMA.md#order-deadlines)). Its own job, so it fails apart from the holds |
+| `pickup-windows`            | `* * * * *` (every minute) | `public.expire_pickup_windows(now())`, once its worker runs ([below](#jobs-that-wait-for-their-processes)): expires up to 200 `READY` orders past `pickup_deadline` (`EXPIRED`, settled, `order.expired`) ([PAYMENTS.md](PAYMENTS.md#settlement-and-the-pickup-window)). Its own job                  |
 
 - Supabase recommends at most 8 jobs running at once, each under 10 minutes.
 - A paused Free project runs nothing; staging's schedules resume after a restore (ADR-002).
-- `cron.job_run_details` keeps a row per run, and `order-deadlines` and `acceptance-deadlines` add 1440 a day each, so `purge-cron-history` trims it to
+- `cron.job_run_details` keeps a row per run, and `order-deadlines`, `acceptance-deadlines`, `sla-breaches` and `pickup-windows` add 1440 a day each, so `purge-cron-history` trims it to
   two days.
+
+### Jobs that wait for their processes
+
+A release's migrations run before its containers start ([DEPLOYMENT.md](DEPLOYMENT.md#applying-migrations)), and a
+rollback puts the old code back on the new schema. A job a migration adds can therefore run while an older worker or
+API serves: the older worker acknowledges an event it has no template for (the push is lost), and an older API does
+not honour a promise the job makes. Such a job waits instead, deployment-aware and with no manual step:
+
+- The API and the worker each call `record_heartbeat` every `PROCESS_HEARTBEAT_SECONDS` (30, `utils/heartbeat.ts`),
+  with what they handle: the worker the event types it has notification templates for (`handledEventTypes()`), the
+  API the behaviours listed in `API_CAPABILITIES`. One row per process in `process_heartbeats`, its `seen_at` the
+  database's clock.
+- The job's command is gated: `select f(now()) where public.processes_handle(array['worker:<event>', 'api:<name>'])`.
+  `processes_handle` is true when each named process beat within two minutes (four beats) with that capability, so the
+  job starts on its own once the new containers run, and pauses again within two minutes if a rollback leaves a
+  process that never beats. A skipped tick loses nothing; the next one does the work.
+- Gated now: `sla-breaches` on `api:cancel.sla_breach` only (the breach is the customer's right to cancel, which the
+  order page offers from `sla_breached_at`; a worker that is down must not let a late order reach `READY` unflagged, so
+  a push an older worker drops costs no right) and `pickup-windows` on `worker:order.expired`.
+- `test/api/process-heartbeats.test.ts` runs each gated command as `cron.job` holds it, with and without heartbeats,
+  and fails when a job waits for a capability no process advertises (it would never run). A new job that emits a new
+  event type, or relies on new API behaviour, gates on it the same way.
 
 ## Retention
 

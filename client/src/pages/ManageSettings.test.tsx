@@ -30,6 +30,7 @@ const saved = {
   prepGroupMinutes: 5,
   staffCanEditStock: true,
   whatsappInboxEnabled: true,
+  pickupWindowMinutes: 30,
 };
 const field = (name: RegExp) => screen.getByLabelText(name);
 
@@ -129,6 +130,21 @@ describe('ManageSettingsTab wait time', () => {
   });
 });
 
+describe('ManageSettingsTab pickup window', () => {
+  it('shows "Collect within" with the flag off, refuses an out-of-bounds value and saves a valid one', async () => {
+    svc.updateStoreSettings.mockResolvedValue({ ...saved, pickupWindowMinutes: 45 });
+    render(<ManageSettingsTab storeId="s1" />);
+    const window = await screen.findByLabelText(/Collect within/);
+    expect(window).toHaveValue('30');
+    fireEvent.change(window, { target: { value: '5' } });
+    expect(screen.getByText(/between 10 and 240/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(window, { target: { value: '45' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(svc.updateStoreSettings).toHaveBeenCalledWith('s1', { pickupWindowMinutes: 45 });
+  });
+});
+
 describe('the WhatsApp inbox switch', () => {
   it('is hidden while whatsapp_chat is off for this store', async () => {
     flags.features = { whatsapp_chat: false };
@@ -178,6 +194,7 @@ describe('ManageSettingsTab acceptance settings', () => {
     acceptanceMode: 'AUTO',
     acceptanceTimeoutSeconds: 300,
     slaBufferMinutes: 10,
+    pickupWindowMinutes: 30,
   };
 
   it('hides them while the flag is off', async () => {

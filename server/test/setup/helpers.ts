@@ -380,6 +380,14 @@ export async function deleteTestStores(
   // A branch's groups are copied with its items (copy_template_modifiers); options and links cascade.
   await supabaseAdmin.from('modifier_groups').delete().in('store_id', storeIds).throwOnError();
   await Promise.all(users.map((user) => deleteTestUser(user)));
+  // A settled order (P5 PR 18) or a kept fee made the store's VENDOR_PAYABLE; its entries went with the orders, and
+  // the account is as append-only as they are.
+  if (storeIds.length > 0 && storeIds.every((id) => /^[0-9a-f-]{36}$/i.test(id)))
+    localExec(`do $$ begin
+      alter table public.ledger_accounts disable trigger ledger_accounts_no_change;
+      delete from public.ledger_accounts where store_id in (${storeIds.map((id) => `'${id}'`).join(', ')});
+      alter table public.ledger_accounts enable trigger ledger_accounts_no_change;
+    end $$`);
   await supabaseAdmin.from('stores').delete().in('id', storeIds).throwOnError();
   await supabaseAdmin.from('brands').delete().in('id', brandIds).throwOnError();
   invalidate();

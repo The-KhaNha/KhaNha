@@ -3,7 +3,10 @@ import {
   cleanCodeInput,
   codeFromScan,
   codeInPairs,
+  collectByLine,
   customerCopyFor,
+  offersLateCancel,
+  pickupWindowLine,
   refundLine,
   formatCountdown,
   secondsLeft,
@@ -120,5 +123,56 @@ describe('refundLine', () => {
     expect(refundLine(19500)).toBe("You'll get ₹195 back");
     expect(refundLine(15650)).toBe("You'll get ₹156.50 back");
     expect(refundLine(0)).toBe('Nothing comes back');
+  });
+});
+
+describe('late and not collected (P5.9)', () => {
+  const iso = '2026-12-21T08:15:00.000Z';
+  // The device's own zone: the expected clock is read off the local Date, not hard-coded to one zone.
+  const localClock = () => {
+    const d = new Date(iso);
+    const h = d.getHours() % 12 || 12;
+    return `${h}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+  };
+
+  it('says "Collect by" in the device zone while READY, and nothing otherwise', () => {
+    expect(collectByLine({ status: 'READY', pickupDeadline: iso })).toBe(
+      `Collect by ${localClock()}`,
+    );
+    expect(collectByLine({ status: 'READY', pickupDeadline: null })).toBeNull();
+    expect(collectByLine({ status: 'COLLECTED', pickupDeadline: iso })).toBeNull();
+  });
+
+  it('offers the late cancel only after a breach, while PLACED or PREPARING, and while the server offers a cancel', () => {
+    const cancel = { until: null };
+    const breached = '2026-12-21T08:00:00.000Z';
+    expect(offersLateCancel({ status: 'PLACED', slaBreachedAt: breached, cancel })).toBe(true);
+    expect(offersLateCancel({ status: 'PREPARING', slaBreachedAt: breached, cancel })).toBe(true);
+    expect(offersLateCancel({ status: 'PLACED', slaBreachedAt: null, cancel })).toBe(false);
+    expect(offersLateCancel({ status: 'READY', slaBreachedAt: breached, cancel })).toBe(false);
+    expect(offersLateCancel({ status: 'PLACED', slaBreachedAt: breached, cancel: null })).toBe(
+      false,
+    );
+  });
+
+  it.each(['PAID', 'PARTIALLY_REFUNDED'] as const)(
+    'tells an expired order paid online (%s) that the café was paid',
+    (state) => {
+      expect(
+        customerCopyFor({ status: 'EXPIRED', refunds: [], payment: { state, provider: 'fake' } }),
+      ).toBe("Not collected. The café has been paid; if you're on your way, talk to them.");
+    },
+  );
+
+  it('never tells an expired counter order (no paid payment) that the café was paid', () => {
+    for (const payment of [null, { state: 'FAILED' as const, provider: 'fake' }])
+      expect(customerCopyFor({ status: 'EXPIRED', refunds: [], payment })).toBe(
+        "Not collected. If you're on your way, talk to the café.",
+      );
+  });
+
+  it('words the checkout promise', () => {
+    expect(pickupWindowLine(30)).toBe('Collect within 30 minutes of it being ready');
+    expect(pickupWindowLine(1)).toBe('Collect within 1 minute of it being ready');
   });
 });
