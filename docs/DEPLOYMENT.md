@@ -762,7 +762,8 @@ Once, by the user (production's identity serves both projects, since staging's h
    into the dashboards below and nowhere else; it is never committed and is not in Terraform's state.
 4. In **each** Supabase project → Authentication → Emails → SMTP Settings: enable custom SMTP, host
    `terraform output smtp_host` (`email-smtp.ap-south-1.amazonaws.com`), port 587, the user and password from step 3,
-   sender `no-reply@khanha.in`, sender name `KhaNha` (staging: `KhaNha (staging)`).
+   sender `no-reply@khanha.in`, sender name `KhaNha` (staging: `KhaNha (staging)`). A project set up before the
+   rename (22 December 2026) still sends under the old name: change its sender name here, in both projects.
 5. In each project → Authentication → Emails → Templates: for Reset password, Magic link and Change email address (it now shows a 6-digit code for both addresses),
    paste the subject and the body from `config.toml` and its file; under Security notifications, turn on Password
    changed, Email address changed and Identity linked with theirs. A template changed later is pasted again.
