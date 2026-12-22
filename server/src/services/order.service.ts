@@ -1,3 +1,4 @@
+import { withCountryCode } from '../schemas/common';
 import {
   ACTIVE_STATUSES,
   FINISHED_STATUSES,
@@ -332,11 +333,10 @@ export function matchesRequest(
   return (
     sameItems &&
     (customerName === undefined || customerName === order.customer_name) &&
-    // An order saved before numbers kept their country code holds 9876543210: the request's +919876543210 is the same.
-    input.customerPhone ===
-      (order.customer_phone !== null && /^\d{10}$/.test(order.customer_phone)
-        ? `+91${order.customer_phone}`
-        : order.customer_phone) &&
+    // An order saved before numbers kept their country code holds 9876543210 or 447700900123: the same numbers.
+    (input.customerPhone === undefined
+      ? order.customer_phone === null
+      : withCountryCode(input.customerPhone) === withCountryCode(order.customer_phone)) &&
     (input.note ?? null) === order.note
   );
 }

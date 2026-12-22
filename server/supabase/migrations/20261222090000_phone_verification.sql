@@ -3,7 +3,8 @@
 -- confirmed number is copied to the profile here, in Supabase Auth's own transaction, so nothing depends on the browser
 -- finishing. Numbers are stored with their country code: a bare 10-digit one is an Indian number.
 
--- A bare 10-digit number gets +91 (the user, 22 December 2026); anything else keeps its shape, as before.
+-- Every number keeps its country code (the user, 22 December 2026), the API's rule (schemas/common.ts withCountryCode):
+-- a bare 10-digit number (or 11 with a trunk 0) is Indian, a bare 11-15-digit one is a whole number missing its +.
 create or replace function public.profile_phone(p_phone text)
 returns text
 language sql
@@ -11,17 +12,17 @@ immutable
 set search_path = ''
 as $$
   select case
-    when regexp_replace(btrim(p_phone), '[[:space:]()-]', '', 'g') ~ '^[0-9]{10}$'
-      then '+91' || regexp_replace(btrim(p_phone), '[[:space:]()-]', '', 'g')
-    when regexp_replace(btrim(p_phone), '[[:space:]()-]', '', 'g') ~ '^\+?[0-9]{10,15}$'
-      then regexp_replace(btrim(p_phone), '[[:space:]()-]', '', 'g')
-  end;
+    when v ~ '^0?[0-9]{10}$' then '+91' || right(v, 10)
+    when v ~ '^[0-9]{11,15}$' then '+' || v
+    when v ~ '^\+[0-9]{10,15}$' then v
+  end
+  from (select regexp_replace(btrim(p_phone), '[[:space:]()-]', '', 'g') as v) n;
 $$;
 
 -- The profiles' numbers saved before the country code was asked for. An order keeps the number as it was typed.
 update public.profiles
-   set phone = '+91' || phone
- where phone ~ '^[0-9]{10}$';
+   set phone = public.profile_phone(phone)
+ where phone !~ '^\+';
 
 -- Supabase Auth confirmed a number (a phone change's code): it becomes the profile's, verified. Supabase stores it
 -- without the +. An admin never verifies this way (the hook sends an admin no code), and a deleted profile keeps
@@ -88,9 +89,12 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- SKIP LOCKED: Supabase Auth holds this row only while it confirms a new number, and that confirmation then locks
+  -- this profile (handle_phone_confirmed). Waiting here would close the circle into a deadlock; that new number
+  -- replaces the old one anyway.
   update auth.users
      set phone = null, phone_confirmed_at = null, phone_change = ''
-   where id = new.id
+   where id in (select id from auth.users where id = new.id for update skip locked)
      and phone is not null
      and phone <> regexp_replace(coalesce(new.phone, ''), '[^0-9]', '', 'g');
   return new;

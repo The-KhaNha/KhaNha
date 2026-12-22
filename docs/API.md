@@ -2121,7 +2121,7 @@ From `server/src/schemas/common.ts` and `server/src/middleware/validate.ts`:
 - **Optional fields** (`optionalField`): a blank string, or one with no visible character (only whitespace, invisible
   characters or variation selectors), counts as not sent.
 - **Phone numbers** (`phone`, `customerPhone`): spaces, dashes and parentheses are stripped, then the value must match
-  `^\+?\d{10,15}$` ("Enter a valid phone number."). A bare 10-digit number is an Indian one and gets `+91` (every number is stored with its
+  `^\+?\d{10,15}$` ("Enter a valid phone number."). A bare 10-digit number (or 11 with a trunk 0) is an Indian one and gets `+91`, and a bare 11–15-digit one is a whole international number that gets its `+` (`withCountryCode`, also how a replay and the order gate compare numbers) (every number is stored with its
   country code, P15 part 08; the same rule is in `profile_phone()`, [SCHEMA.md](SCHEMA.md#profile_name-and-profile_phone)).
   The normalised value is stored. Signing up, placing an order or a checkout, and
   `PATCH /me` require one ("Please enter your phone number."); `POST /checkout/quote` and a store's `contactPhone` do

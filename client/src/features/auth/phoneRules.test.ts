@@ -38,6 +38,7 @@ describe('splitPhone', () => {
     expect(splitPhone('85512345678')).toEqual({ code: '+91', national: '+85512345678' });
     expect(normalizePhone('85512345678')).toBe('+85512345678');
     expect(normalizePhone('98765 43210')).toBe('+919876543210');
+    expect(normalizePhone('09876543210')).toBe('+919876543210');
   });
 
   it('round-trips with joinPhone', () => {

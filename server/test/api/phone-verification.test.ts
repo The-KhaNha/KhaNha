@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app';
@@ -16,6 +17,7 @@ import {
   createTestUser,
   deleteTestUser,
   expectError,
+  LOCAL_DB_URL,
   localExec,
   throwawayClient,
   type TestUser,
@@ -164,7 +166,8 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
     // The confirmation fails, so Supabase Auth's own record rolls back with it: no false "verified".
     expect(() => confirmPhone(user, phone)).toThrow(/PHONE_TAKEN/);
     expect((await profileOf(user)).phone_verified_at).toBeNull();
-    const { data } = await supabaseAdmin.auth.admin.getUserById(user.id);
+    const { data, error } = await supabaseAdmin.auth.admin.getUserById(user.id);
+    expect(error).toBeNull();
     expect(data.user?.phone_confirmed_at ?? null).toBeNull();
   });
 
@@ -174,9 +177,31 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
     expect(
       (await api().patch('/api/me').set(auth(user.token)).send({ phone: '9812345670' })).status,
     ).toBe(200);
-    const { data } = await supabaseAdmin.auth.admin.getUserById(user.id);
+    const { data, error } = await supabaseAdmin.auth.admin.getUserById(user.id);
+    expect(error).toBeNull();
     // No longer a way in by code.
     expect(data.user?.phone ?? '').toBe('');
+  });
+
+  it('a phone change without a code never waits on Supabase Auth confirming a number (no deadlock)', async () => {
+    const user = await newUser();
+    // A number Supabase Auth confirmed earlier, which the change below takes out.
+    confirmPhone(user, newNumber());
+    // Another session holds the Auth user for 2 s, as Supabase Auth does while it confirms a number.
+    const holder = spawn('psql', [
+      LOCAL_DB_URL,
+      '-X',
+      '-q',
+      '-c',
+      `begin; select 1 from auth.users where id = '${user.id}' for update; select pg_sleep(2); commit;`,
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const started = performance.now();
+    const res = await api().patch('/api/me').set(auth(user.token)).send({ phone: '9812345671' });
+    // Holding the profile while waiting for the Auth user would close a circle with the confirmation.
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(res.status).toBe(200);
+    await once(holder, 'exit');
   });
 
   it("leaves an admin's profile alone (an admin never verifies a phone)", async () => {
@@ -321,6 +346,20 @@ describe('verify_phone_to_order (part 08)', () => {
     const again = await placeOrder(customer2, { customerPhone: '9123456780', idempotencyKey });
     expect(again.status).toBe(201);
     expect(again.body.order.id).toBe(first.body.order.id);
+    // A whole international number saved without its +, retried with it.
+    const key = randomUUID();
+    const placed = await placeOrder(customer2, {
+      customerPhone: '+447700900123',
+      idempotencyKey: key,
+    });
+    localExec(
+      `update public.orders set customer_phone = '447700900123' where id = '${placed.body.order.id as string}'`,
+    );
+    const retried = await placeOrder(customer2, {
+      customerPhone: '+447700900123',
+      idempotencyKey: key,
+    });
+    expect(retried.body.order.id).toBe(placed.body.order.id);
   });
 
   const setFlag = async (key: string, enabled: boolean) => {

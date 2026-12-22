@@ -56,6 +56,9 @@ export function splitPhone(value: string | null | undefined): { code: string; na
   if (!compact.startsWith('+')) {
     // A whole number saved without its + (an older draft: 919876543210, or 85512345678 from a country not listed) is
     // international, as the server reads it, never an Indian number of 11 digits or more.
+    // 0 then ten digits is an Indian number dialled with its trunk 0, as the server reads it.
+    if (/^0\d{10}$/.test(compact))
+      return { code: DEFAULT_COUNTRY_CODE, national: compact.slice(1) };
     if (/^\d{11,15}$/.test(compact)) return splitPhone(`+${compact}`);
     return { code: DEFAULT_COUNTRY_CODE, national: compact };
   }

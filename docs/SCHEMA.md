@@ -1518,7 +1518,8 @@ with it and the two writers of a proved number decide one at a time.
 (`20261222090000_phone_verification.sql`). The trigger `profiles_forget_unproved_auth_phone` runs it after an update
 of `profiles.phone` that changed the number and left `phone_verified_at` null (`PATCH /api/me`, kept for deployed
 clients): it clears `auth.users.phone`, `phone_confirmed_at` and `phone_change` when Supabase Auth holds another
-number, so the old number is no longer a way in by code. A number proved by its code arrives through
+number, so the old number is no longer a way in by code. It takes that `auth.users` row with `skip locked`: Supabase Auth
+holds it only while confirming a new number, which then locks the profile, so waiting would deadlock. A number proved by its code arrives through
 `handle_phone_confirmed` with `phone_verified_at` set and is left alone. There is no partial unique index on `profiles.phone`.
 
 ### handle_google_identity
