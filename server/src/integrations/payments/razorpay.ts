@@ -10,6 +10,7 @@ import type {
   GatewayRefund,
   GatewayRefundStatus,
   PaymentGateway,
+  SettlementItem,
 } from './port';
 
 /**
@@ -86,6 +87,28 @@ const refundSchema = z.object({
   status: z.string(),
   receipt: z.string().nullish(),
 });
+// The report's rows: GET /payments and GET /refunds over a window (Razorpay test mode has no settlements to read, and
+// these carry the same amounts and fee; checked live 22 December 2026).
+const settledPaymentSchema = z.object({
+  id: z.string(),
+  order_id: z.string().nullish(),
+  status: z.string(),
+  amount: z.number().int(),
+  // Razorpay's fee includes the GST on it (tax); null on a failed attempt.
+  fee: z.number().int().nullish(),
+  tax: z.number().int().nullish(),
+  created_at: z.number().int(),
+});
+const settledRefundSchema = z.object({
+  id: z.string(),
+  payment_id: z.string(),
+  amount: z.number().int(),
+  status: z.string(),
+  receipt: z.string().nullish(),
+  created_at: z.number().int(),
+});
+const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
+
 const webhookSchema = z.object({
   event: z.string(),
   payload: z.object({
@@ -215,6 +238,27 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
     amountPaise: r.amount,
   });
 
+  /** Every row of one list over [from, to), PAGE at a time (Razorpay's largest count). */
+  async function listAll<T>(
+    path: '/payments' | '/refunds',
+    { from, to }: { from: Date; to: Date },
+    schema: z.ZodType<T>,
+  ): Promise<T[]> {
+    // Razorpay's from and to are whole seconds, both inclusive.
+    const window = `from=${Math.floor(from.getTime() / 1000)}&to=${Math.ceil(to.getTime() / 1000) - 1}`;
+    const rows: T[] = [];
+    for (let skip = 0; ; skip += PAGE) {
+      const res = await call(
+        'listSettlements',
+        'GET',
+        `${path}?${window}&count=${PAGE}&skip=${skip}`,
+      );
+      const { items } = expectOk('listSettlements', res, collection(schema));
+      rows.push(...items);
+      if (items.length < PAGE) return rows;
+    }
+  }
+
   async function getRefund(gatewayOrderId: string, refundId: string) {
     const payment = await refundablePayment(gatewayOrderId, 'getRefund');
     if (!payment) return null;
@@ -232,6 +276,49 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
 
   return {
     provider: 'razorpay',
+
+    // The report the nightly match reads: each captured payment of the window (its fee less the GST on it, which the
+    // ledger adds back at GATEWAY_FEE_GST_BPS) and each processed refund of ours (its receipt is our refund id).
+    async listSettlements(range): Promise<SettlementItem[]> {
+      const [paid, refunds] = await Promise.all([
+        listAll('/payments', range, settledPaymentSchema),
+        listAll('/refunds', range, settledRefundSchema),
+      ]);
+      const orderOf = new Map(paid.map((p) => [p.id, p.order_id]));
+      const items: SettlementItem[] = [];
+      for (const p of paid)
+        if (REFUNDABLE.has(p.status) && p.order_id)
+          items.push({
+            kind: 'PAYMENT',
+            gatewayOrderId: p.order_id,
+            amountPaise: p.amount,
+            feePaise: (p.fee ?? 0) - (p.tax ?? 0),
+            settledAt: iso(p.created_at),
+          });
+      for (const r of refunds) {
+        if (r.status !== 'processed' || !r.receipt) continue;
+        // A refund of a payment from before the window: its order is read from the payment itself.
+        let gatewayOrderId = orderOf.get(r.payment_id);
+        if (gatewayOrderId === undefined) {
+          const res = await call(
+            'listSettlements',
+            'GET',
+            `/payments/${encodeURIComponent(r.payment_id)}`,
+          );
+          gatewayOrderId = expectOk('listSettlements', res, settledPaymentSchema).order_id;
+        }
+        if (!gatewayOrderId) continue;
+        items.push({
+          kind: 'REFUND',
+          gatewayOrderId,
+          refundId: r.receipt,
+          amountPaise: r.amount,
+          feePaise: 0,
+          settledAt: iso(r.created_at),
+        });
+      }
+      return items;
+    },
 
     async createOrder({ orderId, amountPaise, customer, returnUrl, gatewayOrderId }) {
       // Razorpay makes a new order for every create, a repeated receipt included (test mode, 22 December 2026), and

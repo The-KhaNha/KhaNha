@@ -28,6 +28,7 @@ interface EmulatedRefund {
   receipt: string | null;
   notes: Record<string, string>;
   status: string;
+  created_at: number;
 }
 interface EmulatedPayment {
   id: string;
@@ -35,6 +36,9 @@ interface EmulatedPayment {
   status: string;
   method: string;
   amount: number;
+  fee: number;
+  tax: number;
+  created_at: number;
   refunds: EmulatedRefund[];
 }
 interface EmulatedOrder {
@@ -99,6 +103,28 @@ function emulator() {
       const items = order.payments.map(publicPayment);
       return reply(200, { entity: 'collection', count: items.length, items });
     }
+    // The report's lists: rows created in [from, to] (whole seconds, both inclusive), count at a time from skip.
+    if (method === 'GET' && (path === '/payments' || path === '/refunds')) {
+      const from = Number(url.searchParams.get('from'));
+      const to = Number(url.searchParams.get('to'));
+      const count = Number(url.searchParams.get('count') ?? 10);
+      const skip = Number(url.searchParams.get('skip') ?? 0);
+      const rows =
+        path === '/payments'
+          ? [...payments.values()].map(publicPayment)
+          : [...payments.values()].flatMap((pm) => pm.refunds);
+      const items = rows
+        .filter((row) => row.created_at >= from && row.created_at <= to)
+        .slice(skip, skip + count);
+      return reply(200, { entity: 'collection', count: items.length, items });
+    }
+    const one = /^\/payments\/([^/]+)$/.exec(path);
+    if (method === 'GET' && one) {
+      const found = payments.get(decodeURIComponent(one[1] ?? ''));
+      return found
+        ? reply(200, publicPayment(found))
+        : badRequest('The id provided does not exist');
+    }
     const p = /^\/payments\/([^/]+)\/(refund|refunds)$/.exec(path);
     const payment = p && payments.get(decodeURIComponent(p[1] ?? ''));
     if (!p || !payment) return badRequest('The id provided does not exist');
@@ -133,6 +159,7 @@ function emulator() {
         receipt: b.receipt,
         notes: b.notes,
         status: 'processed',
+        created_at: Math.floor(Date.now() / 1000),
       };
       payment.refunds.push(refund);
       if (refunded + b.amount === payment.amount) payment.status = 'refunded';
@@ -152,6 +179,10 @@ function emulator() {
       status: 'captured',
       method: 'upi',
       amount: order.amount,
+      // 2% with the 18% GST on it inside, as Razorpay reports a fee.
+      fee: Math.round(order.amount * 0.02),
+      tax: Math.round(order.amount * 0.02 * (18 / 118)),
+      created_at: Math.floor(Date.now() / 1000),
       refunds: [],
     };
     order.payments.push(payment);
@@ -221,6 +252,69 @@ const newOrder = (amountPaise = 12_345) => ({
   returnUrl: 'https://staging.example/orders/o1',
   notifyUrl: 'https://staging.example/api/webhooks/razorpay',
   expiresAt: new Date('2026-12-21T12:30:00.000Z'),
+});
+
+describe("the Razorpay adapter's settlement report", () => {
+  const hour = 60 * 60 * 1000;
+  const lastHour = () => {
+    const now = new Date().getTime();
+    return { from: new Date(now - hour), to: new Date(now + hour) };
+  };
+
+  it('lists a captured payment with its fee less the GST in it, and no failed attempt', async () => {
+    const rp = emulator();
+    const gateway = razorpayGateway(config(rp.fetch));
+    const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
+    rp.pay(gatewayOrderId);
+    const order = rp.orders.get(gatewayOrderId);
+    order?.payments.push({
+      ...order.payments[0]!,
+      id: 'pay_failed',
+      status: 'failed',
+      fee: 0,
+      tax: 0,
+    });
+    // fee 200 with 31 of GST in it: the ledger adds the GST back itself (GATEWAY_FEE_GST_BPS).
+    expect(await gateway.listSettlements(lastHour())).toEqual([
+      expect.objectContaining({
+        kind: 'PAYMENT',
+        gatewayOrderId,
+        amountPaise: 10_000,
+        feePaise: 169,
+      }),
+    ]);
+  });
+
+  it("names a processed refund's order through its payment, even a payment from before the window", async () => {
+    const rp = emulator();
+    const gateway = razorpayGateway(config(rp.fetch));
+    const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
+    rp.pay(gatewayOrderId);
+    const payment = rp.orders.get(gatewayOrderId)!.payments[0]!;
+    payment.created_at -= 2 * 24 * 60 * 60;
+    const refundId = randomUUID();
+    await gateway.refund({ gatewayOrderId, refundId, amountPaise: 4_000, note: 'test' });
+    expect(await gateway.listSettlements(lastHour())).toEqual([
+      expect.objectContaining({
+        kind: 'REFUND',
+        gatewayOrderId,
+        refundId,
+        amountPaise: 4_000,
+        feePaise: 0,
+      }),
+    ]);
+    expect(rp.requests.some((r) => r.path === `/payments/${payment.id}`)).toBe(true);
+  });
+
+  it('reads every page of a busy day', async () => {
+    const rp = emulator();
+    const gateway = razorpayGateway(config(rp.fetch));
+    for (let i = 0; i < 101; i += 1) {
+      const { gatewayOrderId } = await gateway.createOrder(newOrder(1_000));
+      rp.pay(gatewayOrderId);
+    }
+    expect(await gateway.listSettlements(lastHour())).toHaveLength(101);
+  });
 });
 
 describe('the Razorpay adapter', () => {
@@ -468,6 +562,18 @@ describe('Razorpay in the environment', () => {
 const live = razorpayConfigFromEnv();
 describe.skipIf(!live?.keyId.startsWith('rzp_test_'))('Razorpay test mode (live)', () => {
   const gateway = () => razorpayGateway(live as RazorpayConfig);
+
+  it("reads the last week's report in the port's shape", async () => {
+    const week = 7 * 24 * 60 * 60 * 1000;
+    const to = new Date();
+    const items = await gateway().listSettlements({ from: new Date(to.getTime() - week), to });
+    for (const item of items) {
+      expect(item.gatewayOrderId).toMatch(/^order_/);
+      expect(item.amountPaise).toBeGreaterThan(0);
+      expect(item.feePaise).toBeGreaterThanOrEqual(0);
+      expect(Number.isNaN(Date.parse(item.settledAt))).toBe(false);
+    }
+  });
 
   it('reads the attached order back on a retry, reads it PENDING, and refuses a changed amount', async () => {
     const input = newOrder(10_000);

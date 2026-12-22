@@ -579,7 +579,9 @@ change it makes carries `actor.type = 'RECONCILER'`. Nothing it does is new mone
 
 **Nightly (`recon.settlement`, 03:37 IST, for yesterday in India).** The provider's settlement report
 (`listSettlements({ from, to })` on the port; the fake builds it from `fake_gateway_orders`: a paid order on its
-`paid_at`, a refund on its `processedAt`, a fee from `fee_paise`; Cashfree's is not built while Razorpay is the
+`paid_at`, a refund on its `processedAt`, a fee from `fee_paise`; Razorpay's is its payments and refunds of the window
+(`GET /v1/payments`, `GET /v1/refunds`, 100 a page): each captured payment with its fee less the GST in it, which the
+ledger adds back, and each processed refund whose receipt is ours, its order read through its payment; Cashfree's is not built while Razorpay is the
 provider, so its `listSettlements` refuses and the night's run fails loudly) is matched item by item against `payments` and
 `refunds` by `record_settlement`, in one transaction:
 
