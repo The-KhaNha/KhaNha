@@ -51,3 +51,32 @@ describe('formatEffectiveDate', () => {
     expect(formatEffectiveDate('2027-01-01')).toBe('1 January 2027');
   });
 });
+
+// Each data flow the app has, and the words in the policy that disclose it: a flow added to the code without its line
+// here and in the policy is the gap a review keeps finding (#315).
+const DISCLOSURES: [flow: string, phrase: RegExp, doc: keyof typeof LEGAL_DOCUMENTS][] = [
+  [
+    'Google sign-in reads name, email and email_verified',
+    /sign in with Google.*name.*email address.*confirmed/s,
+    'privacy',
+  ],
+  ['Google is a recipient of the sign-in', /Continue with Google/, 'privacy'],
+  ['whatsapp_chats stays with the café’s store', /record of your chat with each café/, 'privacy'],
+  ['the sign-in provider’s sessions end with the account', /ends your sessions/, 'privacy'],
+  [
+    'delete_own_account refuses ADMIN and BRAND_OWNER',
+    /café owner’s or administrator’s account cannot be deleted/,
+    'privacy',
+  ],
+  [
+    'delete_own_account refuses ADMIN and BRAND_OWNER',
+    /café owner or administrator writes to us/,
+    'terms',
+  ],
+];
+
+describe('the disclosures', () => {
+  it.each(DISCLOSURES)('%s', (_flow, phrase, name) => {
+    expect(texts(LEGAL_DOCUMENTS[name]).join('\n')).toMatch(phrase);
+  });
+});

@@ -22,7 +22,7 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           list: [
-            'Your account: your name, email address, phone number and password. The password is stored only in a scrambled (hashed) form that nobody, including us, can read.',
+            'Your account: your name, email address, phone number and password. The password is stored only in a scrambled (hashed) form that nobody, including us, can read. If you sign in with Google instead, we receive from Google your name, your email address and whether Google has confirmed that address, and no password.',
             'Your orders: the café, the items and options you choose, the prices, any note you add, the name and phone number on the order, the pickup time, and each change to the order’s status.',
             'Your payments: the amount, whether the payment and any refund succeeded, the kind of payment (for example UPI or card) and the payment provider’s reference numbers. You pay on the payment provider’s own page, so we never see or store your card number, CVV, UPI PIN or bank login.',
             'Your complaints: what you write and any photos you choose to attach.',
@@ -66,6 +66,7 @@ export const privacy: LegalDocument = {
           list: [
             'The café you order from: your name, the order, its note and the order’s phone number, so it can prepare the order and reach you about it. Café staff see the phone numbers of their own café’s orders only, and each time they open one, that is recorded.',
             'Our service providers, who handle data only on our instructions and under contract: Supabase (our database and sign-in) and Amazon Web Services (our servers, photo storage and logs); the payment provider that takes your payment and sends any refund; and the email service that delivers your password-reset codes.',
+            'Google, only if you choose “Continue with Google”: it confirms who you are and sends us the details listed under “What we collect”; Google’s privacy policy covers what it does when you sign in there.',
             'Your browser’s push service (run by, for example, Google, Apple or Mozilla), only if you turn on notifications, to deliver them to you.',
             'Meta, which runs WhatsApp: your phone number and a one-time code when you confirm a phone number (we send the code on WhatsApp); and, only if you use WhatsApp with us, the order updates you agreed to get there and our replies to the messages you send.',
             'Google Fonts, from which the app loads its typeface. Your browser’s request for the font shows your IP address to Google, and Google’s privacy policy covers that request.',
@@ -86,11 +87,11 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           list: [
-            'Your account: while it is open. When you delete it, your name, email and phone number are removed at once, from your orders too, and your notifications, devices and sign-ins are deleted; the copy of your email held by our sign-in provider is removed at the same time, or, if that provider cannot be reached just then, as soon as it can. The orders themselves stay, without your details, for as long as the law requires.',
+            'Your account: while it is open. When you delete it, your name, email and phone number are removed at once, from your orders too, and your notifications, devices and sign-in activity records are deleted at once. Our sign-in provider also removes its copy of your email and ends your sessions with it, at the same time or, if it cannot be reached just then, as soon as it can; if that still fails, we finish it by hand. From the moment you delete the account, the app refuses every request made with it. The orders themselves stay, without your details, for as long as the law requires.',
             'Orders, payments and refunds: for as long as tax and accounting law requires, currently up to eight years after the end of the financial year, and only for that purpose once your account is closed.',
             'Complaints: the complaint with the order’s records; any photos for 90 days after the complaint is closed.',
             'In-app notifications: 30 days.',
-            'WhatsApp: the messages you exchange with a café or with us, 90 days; records of the updates we sent you, 62 days; the technical notices WhatsApp sends us about messages, 14 days; your linked number, until you unlink it or delete your account.',
+            'WhatsApp: the messages you exchange with a café or with us, 90 days; records of the updates we sent you, 62 days; the technical notices WhatsApp sends us about messages, 14 days; your linked number, until you unlink it or delete your account; the record of your chat with each café (your WhatsApp number, your WhatsApp profile name and where the conversation stands), for as long as that café uses the service, or until you ask us to delete it.',
             'Notification delivery details: until you turn notifications off or your browser withdraws them.',
             'Sign-in activity: until that sign-in ends.',
             'Server records of requests: 30 days.',
@@ -108,7 +109,7 @@ export const privacy: LegalDocument = {
           list: [
             'to a summary of the personal data we hold about you, what we do with it, and who we have shared it with;',
             'to have it corrected, completed or updated (you can change your phone number yourself on the Profile page);',
-            'to have it erased: delete your account yourself on the Profile page (once no order, payment, refund or complaint of yours is still open), or ask us to;',
+            'to have it erased: delete your account yourself on the Profile page (once no order, payment, refund or complaint of yours is still open; a café owner’s or administrator’s account cannot be deleted there, so write to us instead), or ask us to;',
             'to withdraw your consent;',
             'to have a complaint about how we handle your data heard by our grievance officer;',
             'to nominate someone to use these rights for you if you die or become unable to.',

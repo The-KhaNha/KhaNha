@@ -108,7 +108,7 @@ export const terms: LegalDocument = {
     {
       heading: 'Closing your account',
       blocks: [
-        'You may stop using the service at any time, and delete your account on the Profile page once no order, payment, refund or complaint of yours is still open (see the Privacy policy). We may close an account that breaks these terms, as described above. Orders already placed are completed or refunded under the Policies and contact page.',
+        'You may stop using the service at any time, and delete your account on the Profile page once no order, payment, refund or complaint of yours is still open (see the Privacy policy); a café owner or administrator writes to us instead. We may close an account that breaks these terms, as described above. Orders already placed are completed or refunded under the Policies and contact page.',
       ],
     },
     {
