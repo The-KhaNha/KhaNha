@@ -33,6 +33,14 @@ begin
      order by i.order_id, r.day
      limit p_limit
   loop
+    -- Two sweeps at once may pick the same order: one at a time per order, and the second finds it posted and counts
+    -- nothing (post_journal alone would return the first posting, and this would count it twice; review).
+    perform pg_advisory_xact_lock(hashtextextended('GATEWAY_FEE:' || v_item.order_id::text, 0));
+    if exists (
+      select 1 from public.ledger_transactions t where t.idempotency_key = 'GATEWAY_FEE:' || v_item.order_id
+    ) then
+      continue;
+    end if;
     -- As record_settlement posts a MATCHED payment's fee: the fee and the GST on it, an expense out of clearing.
     v_gst := round(v_item.fee_paise * p_gst_bps / 10000.0)::bigint;
     v_lines := jsonb_build_array(

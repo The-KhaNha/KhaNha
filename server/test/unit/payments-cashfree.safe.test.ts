@@ -370,7 +370,9 @@ describe('Cashfree in the environment', () => {
       CASHFREE_SECRET_KEY: 'b',
       CASHFREE_ENV,
     });
-    expect(!parsed.ok && parsed.problems.includes('CASHFREE_ENV')).toBe(!accepted);
+    // Accepted means the whole environment parses, not only that CASHFREE_ENV is not the complaint.
+    expect(parsed.ok).toBe(accepted);
+    if (!parsed.ok) expect(parsed.problems).toContain('CASHFREE_ENV');
   });
 
   it('is refused in production: the spike runs on staging and nowhere money is real', () => {

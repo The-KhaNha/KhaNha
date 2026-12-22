@@ -190,7 +190,17 @@ function emulator() {
     order.status = 'paid';
   };
 
-  return { fetch: fetchImpl, orders, requests, pay };
+  /** Another payment on an order, in both indexes the emulator answers from (an order's payments and GET /payments). */
+  const addPayment = (gatewayOrderId: string, fields: Partial<EmulatedPayment>) => {
+    const order = orders.get(gatewayOrderId);
+    const first = order?.payments[0];
+    if (!order || !first) throw new Error(`no paid order ${gatewayOrderId}`);
+    const payment: EmulatedPayment = { ...first, refunds: [], ...fields };
+    order.payments.push(payment);
+    payments.set(payment.id, payment);
+  };
+
+  return { fetch: fetchImpl, orders, requests, pay, addPayment };
 }
 
 const config = (fetchImpl: typeof fetch): RazorpayConfig => ({
@@ -266,14 +276,7 @@ describe("the Razorpay adapter's settlement report", () => {
     const gateway = razorpayGateway(config(rp.fetch));
     const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
     rp.pay(gatewayOrderId);
-    const order = rp.orders.get(gatewayOrderId);
-    order?.payments.push({
-      ...order.payments[0]!,
-      id: 'pay_failed',
-      status: 'failed',
-      fee: 0,
-      tax: 0,
-    });
+    rp.addPayment(gatewayOrderId, { id: 'pay_failed', status: 'failed', fee: 0, tax: 0 });
     // fee 200 with 31 of GST in it: the ledger adds the GST back itself (GATEWAY_FEE_GST_BPS).
     expect(await gateway.listSettlements(lastHour())).toEqual([
       expect.objectContaining({
@@ -304,6 +307,21 @@ describe("the Razorpay adapter's settlement report", () => {
       }),
     ]);
     expect(rp.requests.some((r) => r.path === `/payments/${payment.id}`)).toBe(true);
+  });
+
+  it("keeps to the report's exact range: a row from the second before it is left out", async () => {
+    const rp = emulator();
+    const gateway = razorpayGateway(config(rp.fetch));
+    const { gatewayOrderId } = await gateway.createOrder(newOrder(10_000));
+    rp.pay(gatewayOrderId);
+    const at = rp.orders.get(gatewayOrderId)!.payments[0]!.created_at * 1000;
+    // Razorpay's query is whole seconds, so it returns the row; [from, to) starts half a second after it.
+    expect(
+      await gateway.listSettlements({ from: new Date(at + 500), to: new Date(at + 1500) }),
+    ).toEqual([]);
+    expect(
+      await gateway.listSettlements({ from: new Date(at), to: new Date(at + 1000) }),
+    ).toHaveLength(1);
   });
 
   it('reads every page of a busy day', async () => {
@@ -538,8 +556,9 @@ describe('Razorpay in the environment', () => {
       RAZORPAY_KEY_SECRET: 'b',
       RAZORPAY_WEBHOOK_SECRET: 'c',
     });
-    const keyProblem = !parsed.ok && parsed.problems.includes('RAZORPAY_KEY_ID');
-    expect(keyProblem).toBe(!accepted);
+    // Accepted means the whole environment parses, not only that the key is not the complaint.
+    expect(parsed.ok).toBe(accepted);
+    if (!parsed.ok) expect(parsed.problems).toContain('RAZORPAY_KEY_ID');
   });
 
   it('is refused in production: the spike runs on staging and nowhere money is real', () => {

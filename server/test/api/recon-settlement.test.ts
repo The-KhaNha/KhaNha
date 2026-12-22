@@ -284,8 +284,10 @@ describe('reconcileSettlement', () => {
       .single()
       .throwOnError();
     const after = new Date(new Date(order.hold_expires_at ?? '').getTime() + 60 * 1000);
-    // Earlier cases leave unconfirmed checkouts of their own; only this one has a fee.
-    expect((await runSweeps(log, after)).lateFeesPosted).toBe(1);
+    // Two reconcilers sweeping together post it once and count it once. Earlier cases leave unconfirmed checkouts of
+    // their own; only this one has a fee.
+    const [one, two] = await Promise.all([runSweeps(log, after), runSweeps(log, after)]);
+    expect(one.lateFeesPosted + two.lateFeesPosted).toBe(1);
     const { data: payment } = await supabaseAdmin
       .from('payments')
       .select('state')

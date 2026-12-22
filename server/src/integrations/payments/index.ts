@@ -9,6 +9,18 @@ let fake: PaymentGateway | null = null;
 let cashfree: PaymentGateway | null = null;
 let razorpay: PaymentGateway | null = null;
 
+/**
+ * Staging is always test mode and production always live (the user, 22 December 2026). utils/env checks it for the
+ * selected provider only (a laptop's test keys must not stop `seed --production`), so it is checked again here, for any
+ * provider a payment names: a payment taken while another provider was on still reaches its own adapter.
+ */
+function refuseWrongMode(provider: 'cashfree' | 'razorpay', live: boolean): void {
+  if (live === (env.APP_ENV === 'production')) return;
+  throw new IntegrationError(provider, 'configure', false, {
+    cause: new Error(`${provider} is in ${live ? 'live' : 'test'} mode on APP_ENV=${env.APP_ENV}`),
+  });
+}
+
 /** The adapter for a payment's own provider: status checks, refunds and reconciliation never use the default. */
 export function gatewayFor(provider: PaymentProvider): PaymentGateway {
   switch (provider) {
@@ -23,6 +35,7 @@ export function gatewayFor(provider: PaymentProvider): PaymentGateway {
         throw new IntegrationError('cashfree', 'configure', false, {
           cause: new Error('CASHFREE_APP_ID and CASHFREE_SECRET_KEY are not set'),
         });
+      refuseWrongMode('cashfree', config.environment === 'production');
       cashfree = cashfreeGateway(config);
       return cashfree;
     }
@@ -35,6 +48,7 @@ export function gatewayFor(provider: PaymentProvider): PaymentGateway {
             'RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET are not set',
           ),
         });
+      refuseWrongMode('razorpay', config.keyId.startsWith('rzp_live_'));
       razorpay = razorpayGateway(config);
       return razorpay;
     }

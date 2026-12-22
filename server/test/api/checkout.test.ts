@@ -270,7 +270,7 @@ describe('POST /api/checkout', () => {
 
     it('a request whose own provider order lost the race answers with the attached one', async () => {
       await setStock(5);
-      perCreateProvider(true);
+      const create = perCreateProvider(true);
       const body = checkoutBody();
       const first = await checkout(customer1, body);
       // The replay's create makes a new order (as a racing request's would); attaching it fails, so the attached
@@ -279,6 +279,11 @@ describe('POST /api/checkout', () => {
       expect(again.status).toBe(201);
       expect(again.body.payment.session).toEqual(first.body.payment.session);
       expect(await paymentsFor(first.body.order.id)).toHaveLength(1);
+      // Every create carries the same customer, the recovering one too: Razorpay's popup is prefilled from it.
+      const customers = create.mock.calls.map(([input]) => input.customer);
+      expect(customers.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(customers.map((c) => c.phone))).toEqual(new Set([customers[0]?.phone]));
+      expect(customers[0]?.phone).toBeTruthy();
     });
   });
 

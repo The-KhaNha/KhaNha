@@ -239,7 +239,7 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
   });
 
   /** Every row of one list over [from, to), PAGE at a time (Razorpay's largest count). */
-  async function listAll<T>(
+  async function listAll<T extends { created_at: number }>(
     path: '/payments' | '/refunds',
     { from, to }: { from: Date; to: Date },
     schema: z.ZodType<T>,
@@ -254,7 +254,12 @@ export function razorpayGateway(config: RazorpayConfig): PaymentGateway {
         `${path}?${window}&count=${PAGE}&skip=${skip}`,
       );
       const { items } = expectOk('listSettlements', res, collection(schema));
-      rows.push(...items);
+      // The query is widened to whole seconds; the port's range is [from, to) exactly (review).
+      rows.push(
+        ...items.filter(
+          (row) => row.created_at * 1000 >= from.getTime() && row.created_at * 1000 < to.getTime(),
+        ),
+      );
       if (items.length < PAGE) return rows;
     }
   }

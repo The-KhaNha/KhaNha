@@ -227,7 +227,12 @@ async function pay(
       created = await gateway.createOrder({
         orderId: order.id,
         amountPaise: order.total_paise,
-        customer: { id: user.id, name: order.customer_name },
+        customer: {
+          id: user.id,
+          name: order.customer_name,
+          // As the first create: Razorpay's popup is prefilled from it (review).
+          ...(order.customer_phone && { phone: order.customer_phone }),
+        },
         returnUrl: `${origin}/orders/${order.id}`,
         notifyUrl: `${origin}/api/webhooks/${gateway.provider}`,
         expiresAt: new Date(order.hold_expires_at),
