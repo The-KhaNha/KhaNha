@@ -279,8 +279,8 @@ content_path = "./supabase/templates/identity_linked_notification.html"
 # The phone provider (P15 part 07): a phone change is proved by a code, which the Send SMS hook below delivers on
 # WhatsApp; no SMS provider is set. A confirmed number may also sign in by code (the user, 22 December 2026). No account
 # is ever created by phone: hook_before_user_created refuses every sign-up but the API's and Google's.
+# No enable_signup here: the CLI deprecates [auth.sms] enable_signup, and the hook above already closes phone sign-up.
 enabled = true
-enable_signup = false
 # On: a phone change is confirmed only by its code. Off would confirm the new number at once, with no code (Supabase
 # Auth's SMS autoconfirm), and handle_phone_confirmed would then mark an unproved number verified.
 enable_confirmations = true

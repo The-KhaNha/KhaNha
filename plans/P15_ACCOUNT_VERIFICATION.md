@@ -214,7 +214,7 @@ Depends on P7-B PR 19 (the WhatsApp port, the fake, Meta's adapter). `/before-wr
   `POST /api/webhooks/auth-sms`. The route checks the signature against the raw body in constant time, then sends
   the code through the WhatsApp port as Meta's **authentication** template (copy-code button) from the **platform's
   number** (not a café's), and answers 200. Mounted ahead of `express.json()` like the other webhooks.
-- `[auth.sms] enabled = true` with `enable_signup = false`. Decided 22 December 2026 (the user): a confirmed number may sign
+- `[auth.sms] enabled = true` (the CLI deprecates `[auth.sms] enable_signup`; the hook closes phone sign-up). Decided 22 December 2026 (the user): a confirmed number may sign
   in by code, which is acceptable; no account is ever created by phone (`hook_before_user_created` refuses it), and a
   phone sign-in cannot verify an email (the server checks the email code itself). Supabase's own phone codes are used,
   not ours. The code goes to `sms.phone`, the number being proved (the new number for a change).
