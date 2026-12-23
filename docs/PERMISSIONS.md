@@ -477,12 +477,23 @@ database, below.
   ([SCHEMA.md](SCHEMA.md#handle_google_identity)). When Google reports `email_verified` for the profile's address, it
   sets `email_verified_at` and emits `account.email_verified` with `{ method: 'google' }`. Nothing depends on the
   browser finishing `/auth/callback`.
-- **Takeover defense.** Someone may register an address that is not theirs; its real owner later proves it with
-  Google. If the account also holds an `email` identity (a password), the same trigger, in the linking transaction,
-  clears the password and any number proved on the account (a confirmed number signs in by code, P15 part 07), ends
-  every session of the user (the Google session is issued after the identity row, so it stays) and emits
-  `account.secured`. Closing the tab mid-way cannot leave the squatter's password working. The owner
-  sets a new password through "Forgot password?" if they want one.
+- **Takeover defense.** Someone may register an address that is not theirs and add their own ways in: a password, a
+  proved phone (a confirmed number signs in by code, P15 part 07), a linked WhatsApp chat and its link codes, push
+  subscriptions and an authenticator factor (which would block the owner's new password and email change at aal1).
+  When the real owner first proves the inbox, `forget_unproved_ways_in` removes all of them (an admin's authenticator
+  excepted) and ends every session of the user, then `account.secured` is emitted. The first proof is either Google
+  (`handle_google_identity`, in the linking transaction, when the account also holds an `email` identity) or an emailed
+  code Supabase Auth accepts, "Forgot password?" or a sign-in by email code (`handle_inbox_code_proved`, on
+  `auth.users.recovery_token` being cleared; security scan F1, F4, F23, F26, 23 December 2026). The session the proof
+  opens is issued after the row, so it stays. Closing the tab mid-way cannot leave the squatter's password working; the
+  owner sets a new one through "Forgot password?". Only the first proof does it (`email_verified_at` still null), so a
+  person who proved a phone before their inbox proves the phone again once.
+- **A WhatsApp link proves no phone** (security scan F12): the LINK message runs from the phone to a code the account
+  holder chose, so it shows the phone's owner sent some code, not that they own the account. A phone is proved only by
+  a code sent to it.
+- **Phone codes are bounded** (security scan F3, F8): the Send SMS hook sends to `PHONE_CODE_COUNTRY_CODES` only, and
+  `claim_phone_code` counts the last day's sends per account, per number and in all (`RATE_LIMIT_PHONE_CODE_*`) before
+  each billed template. A changed phone also sends the "phone number changed" notice (F7).
 - **Sign-up stays closed except for Google.** `[auth] enable_signup` is on so Google can create an account, and
   `hook_before_user_created` refuses every other new user ([SCHEMA.md](SCHEMA.md#hook_before_user_created)). Supabase
   has no switch that closes email sign-up and leaves Google open: `[auth] enable_signup = false` also blocks Google, and

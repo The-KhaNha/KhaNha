@@ -244,3 +244,30 @@ describe('pickup verify limiter (P6.2)', () => {
     );
   });
 });
+
+// Security scan F5 (23 December 2026): the per-window limit alone let two free accounts spend Supabase's shared budget
+// for code checks every few minutes. Its own app, with only the hourly bound on.
+describe('email code hourly limiter', () => {
+  it("refuses checks past the hour's bound, with a wait of more than the short window", async () => {
+    vi.resetModules();
+    process.env.RATE_LIMIT_EMAIL_CODE_MAX = '0';
+    process.env.RATE_LIMIT_EMAIL_CODE_HOURLY_MAX = '1';
+    const { createApp } = await import('../../src/app.js');
+    const hourly = createApp().listen(0, '127.0.0.1');
+    await once(hourly, 'listening');
+    const user = await createTestUser('CUSTOMER');
+    try {
+      const check = () =>
+        request(hourly).post('/api/me/email/verified').set('Authorization', bearer(user)).send({});
+      expectError(await check(), 400, 'VALIDATION_ERROR');
+      const refused = await check();
+      expectRateLimited(refused);
+      expect(Number(refused.headers['retry-after'])).toBeGreaterThan(60);
+    } finally {
+      process.env.RATE_LIMIT_EMAIL_CODE_MAX = String(EMAIL_CODE_MAX);
+      process.env.RATE_LIMIT_EMAIL_CODE_HOURLY_MAX = '0';
+      await new Promise<void>((resolve) => hourly.close(() => resolve()));
+      await deleteTestUser(user);
+    }
+  });
+});

@@ -90,6 +90,39 @@ const envSchema = z
      * spend it for everyone.
      */
     RATE_LIMIT_EMAIL_CODE_MAX: z.coerce.number().int().min(0).default(3),
+    /**
+     * Email codes checked per signed-in account per hour (security scan F5): with RATE_LIMIT_EMAIL_CODE_MAX alone, two
+     * free accounts could spend Supabase's shared budget for code checks every few minutes and block everyone's.
+     */
+    RATE_LIMIT_EMAIL_CODE_HOURLY_MAX: z.coerce.number().int().min(0).default(10),
+    /**
+     * Phone codes the Send SMS hook sends in a day (security scan F3, F8): to one account, to one number, and in all.
+     * Each is a billed WhatsApp template from the platform's number, and Supabase Auth's own limits leave one account
+     * free to send all day to any number.
+     */
+    RATE_LIMIT_PHONE_CODE_USER_MAX: z.coerce.number().int().min(1).default(5),
+    RATE_LIMIT_PHONE_CODE_NUMBER_MAX: z.coerce.number().int().min(1).default(5),
+    RATE_LIMIT_PHONE_CODE_DAILY_MAX: z.coerce.number().int().min(1).default(300),
+    /**
+     * Country calling codes the Send SMS hook sends to, comma-separated (security scan F3): the schema takes any 10-15
+     * digits, and a billed template to a premium number abroad is the costliest send of all.
+     */
+    PHONE_CODE_COUNTRY_CODES: z
+      .string()
+      .default('91')
+      .transform((v) => v.split(',').map((c) => c.trim()))
+      .pipe(
+        z
+          .array(
+            z
+              .string()
+              .regex(
+                /^[1-9][0-9]{0,2}$/,
+                'PHONE_CODE_COUNTRY_CODES must be calling codes, such as 91.',
+              ),
+          )
+          .min(1),
+      ),
     /** Complaints written per signed-in account per window (P7-B.7): each one is a person's work to read. */
     RATE_LIMIT_COMPLAINT_MAX: z.coerce.number().int().min(0).default(5),
     /**

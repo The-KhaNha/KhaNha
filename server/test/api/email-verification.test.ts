@@ -7,6 +7,7 @@ import {
   deleteTestUser,
   expectError,
   localExec,
+  localSql,
   testAuthMatrix,
   throwawayClient,
   type TestUser,
@@ -103,12 +104,32 @@ describe('POST /api/me/email/verified', () => {
     expect(await verifiedAt(user)).toBeNull();
   });
 
-  it("a session opened by a code proves nothing by itself (a phone code's token looks the same)", async () => {
+  // Since the security scan (F4, 23 December 2026) the database records it: Supabase Auth spending the emailed code is
+  // the proof (handle_inbox_code_proved). The API still trusts no token's amr (a phone code's looks the same).
+  it('a sign-in by an emailed code proves the inbox, and a wrong code after it changes nothing', async () => {
     const user = await createTestUser();
     extra.push(user);
     const token = await otpToken(user.email);
-    expectError(await markVerified(token, '000000'), 400, 'CODE_INVALID');
-    expect(await verifiedAt(user)).toBeNull();
+    expect(await verifiedAt(user)).not.toBeNull();
+    expect(await events(user, 'account.email_verified')).toEqual([
+      { type: 'account.email_verified', payload: { method: 'otp' } },
+    ]);
+    expect((await markVerified(token, '000000')).status).toBe(200);
+  });
+
+  // The API spends the code with Supabase Auth too: its own check must not look like a takeover reclaim, which would
+  // clear this person's password and end their sessions.
+  it("the API's own code check keeps the account's password, phone and sessions", async () => {
+    const user = await createTestUser();
+    extra.push(user);
+    const code = await emailCode(user.email);
+    expect((await markVerified(user.token, code)).status).toBe(200);
+    const [row] = localSql<{ password: boolean; sessions: number }>(
+      `select (select encrypted_password is not null from auth.users where id = '${user.id}') as password,
+              (select count(*)::int from auth.sessions where user_id = '${user.id}') as sessions`,
+    );
+    expect(row).toMatchObject({ password: true });
+    expect(row?.sessions).toBeGreaterThan(0);
   });
 
   it('marks the email verified after an emailed code, once', async () => {

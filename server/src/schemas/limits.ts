@@ -58,6 +58,10 @@ export const ADMIN_RECON_LIST_MAX = 100;
 /** Most unanswered complaints one customer may have with the grievance officer (docs/CONFIGURATION.md, platform constant). */
 export const OPEN_COMPLAINTS_MAX = 5;
 
+/** Photo uploads one complaint may start in a day (not counting failed ones): each completed one is a decode on the
+ * single media worker, and an upload never attached is not the complaint's photo (security scan F9, 23 December 2026). */
+export const COMPLAINT_PHOTO_UPLOADS_PER_DAY = 3;
+
 /** Most stores `GET /api/stores` returns (docs/CONFIGURATION.md, platform constant); the list is not paginated. */
 export const STORE_LIST_MAX = 200;
 

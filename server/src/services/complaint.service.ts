@@ -8,7 +8,7 @@ import type {
   OrderComplaintInput,
   ResolveComplaintInput,
 } from '../schemas/complaint.schema';
-import { OPEN_COMPLAINTS_MAX } from '../schemas/limits';
+import { COMPLAINT_PHOTO_UPLOADS_PER_DAY, OPEN_COMPLAINTS_MAX } from '../schemas/limits';
 import type { CreateUploadInput } from '../schemas/media.schema';
 import type { AuthUser, RequestContext } from '../types/auth';
 import {
@@ -34,7 +34,7 @@ const selectComplaints = () =>
      resolved_at,
      customer:profiles!complaints_user_id_fkey (name),
      order:orders (id, order_number, pickup_token, store_name, store_id),
-     photo:media_uploads (status, variants)`,
+     photo:media_uploads (id, status, variants)`,
   );
 
 export type ComplaintRow = QueryData<ReturnType<typeof selectComplaints>>[number];
@@ -179,6 +179,19 @@ export async function createPhotoUpload(
   if (complaint.photo && complaint.photo.status !== 'FAILED') throw photoExists();
   if (!complaint.order)
     throw uploadInvalid('Only a complaint about an order can have a photo.', 'state');
+  // An upload started and never attached is not the complaint's photo, so the check above never sees it: unbounded,
+  // one customer could keep the single media worker decoding (security scan F9, 23 December 2026).
+  const started = await media.uploadsStartedSince(
+    { customerId: userId, complaintId: complaint.id },
+    new Date(Date.now() - 24 * 60 * 60 * 1000),
+  );
+  // ponytail: count then insert, so starts at the same moment can pass the bound by a few (uploadLimiter bounds them);
+  // the decode is what costs, and complete refuses it once a photo is attached.
+  if (started >= COMPLAINT_PHOTO_UPLOADS_PER_DAY)
+    throw uploadInvalid(
+      'Too many photos were started for this complaint today. Try again tomorrow.',
+      'state',
+    );
   return media.createUpload(complaint.order.store_id, input, ctx, complaint.id);
 }
 
@@ -206,7 +219,16 @@ export async function completePhotoUpload(
   uploadId: string,
   ctx: RequestContext,
 ): Promise<ComplaintRow> {
-  const upload = await media.completeUpload(photoOwner(userId, id), uploadId, ctx);
+  const owner = photoOwner(userId, id);
+  // Completing queues a full decode: only for a photo that can still go on the complaint. A repeat after it was attached
+  // still finishes (security scan F9).
+  const complaint = await ownComplaint(userId, id);
+  // The upload already attached goes on to finish its retry even once the complaint was answered, as before.
+  if (complaint.photo?.id !== uploadId.toLowerCase()) {
+    if (complaint.status === 'RESOLVED') throw complaintAnswered();
+    if (complaint.photo && complaint.photo.status !== 'FAILED') throw photoExists();
+  }
+  const upload = await media.completeUpload(owner, uploadId, ctx);
   try {
     await supabaseAdmin
       .rpc('attach_complaint_photo', {
