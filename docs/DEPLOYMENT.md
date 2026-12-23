@@ -601,7 +601,9 @@ never as repository secrets: only the approved job may read them. Without them e
 
 The scripts and settings always come from the workflow's own commit (`main`); the release commit is checked out
 into `release/` only to build its images and run its own image smoke, so a rollback to an old tag still deploys
-with today's steps.
+with today's steps. That smoke runs the images under the names of its day: `scripts/ci/smoke-aliases.sh` reads them
+from the release's `image-smoke.sh` and tags `khanha-api:ci` and `khanha-web:ci` under them too, so a release older
+than the rename still passes its own smoke.
 
 ### The first production release
 

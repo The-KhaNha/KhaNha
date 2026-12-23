@@ -109,7 +109,9 @@ jobs:
         if: steps.what.outputs.skip != 'true'
         env:
           COMMIT: ${{ steps.what.outputs.commit }}
-        run: release/scripts/ci/image-smoke.sh "$COMMIT"
+        run: |
+          scripts/ci/smoke-aliases.sh release/scripts/ci/image-smoke.sh
+          release/scripts/ci/image-smoke.sh "$COMMIT"
 
   # One job behind the approval, so a release asks once: that approval also lets this job push the release's
   # migrations (the user's decision, 21 November 2026; CLAUDE.md §2). Seeding production stays the user's.
@@ -225,6 +227,7 @@ jobs:
           docker pull "$REGISTRY/khanha/web:$WEB_TAG"
           docker tag "$REGISTRY/khanha/server:$SERVER_TAG" khanha-api:ci
           docker tag "$REGISTRY/khanha/web:$WEB_TAG" khanha-web:ci
+          scripts/ci/smoke-aliases.sh release/scripts/ci/image-smoke.sh
           release/scripts/ci/image-smoke.sh "$COMMIT"
       # The Supabase CLI pinned by the workflow's own server lockfile, as ci.yml installs it. --ignore-scripts: this job
       # holds production's cloud credentials, and the CLI needs no install script (its binary arrives as an optional

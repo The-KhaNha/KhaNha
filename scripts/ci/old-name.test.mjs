@@ -14,7 +14,12 @@ const history = (path) =>
   (path.startsWith('server/supabase/migrations/') && path < RENAME_MIGRATION) ||
   /(^|\/)CHANGELOG\.md$/.test(path) ||
   path.startsWith('.changes/') ||
-  path === 'scripts/ci/old-name.test.mjs';
+  path === 'scripts/ci/old-name.test.mjs' ||
+  // The one place that names the old storage prefix: it moves a browser's old keys to the new ones (#329 review).
+  path === 'client/src/lib/legacyStorage.ts' ||
+  path === 'client/src/lib/legacyStorage.test.ts' ||
+  // A release older than the rename runs these image names in its own smoke script (scripts/ci/smoke-aliases.sh).
+  path === 'scripts/ci/smoke-aliases.test.mjs';
 /** The test lock keeps its old file name so a checkout of an older branch shares it (server/test/setup/run-lock.ts). */
 const KEPT = 'food-pickup-server-tests.lock';
 

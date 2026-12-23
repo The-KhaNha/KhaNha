@@ -215,6 +215,12 @@ menu's cart sync, a sign-in) threw; with it the store carries on in memory and o
 - Every storage key is classified in `lib/storageKeys.test.ts` (public, device, session or user-typed); a new `khanha_`
   key fails the suite until it is, and the user-typed ones are proven cleared on sign-out without their page loaded.
 - The cart's `migrate` fills `maxQuantity: null` for carts saved before stock limits existed.
+- `lib/legacyStorage.ts`, imported first by `main.tsx`, moves every key a browser still holds under the old prefix to
+  its `khanha_` name before any store reads storage (unless the new one is already set), then removes the old key; old
+  cached responses are dropped. A checkout in flight across the rename keeps its idempotency key (a rebuilt cart
+  replays its attempt, no second order), push can still unsubscribe, a Google sign-in keeps its destination, the idle
+  sign-out keeps its timestamp, and sign-out still clears the personal data (`lib/legacyStorage.test.ts`). It goes
+  once no browser can still hold the old keys.
 - Count and total are derived selectors (`selectCount`, `selectTotal`), never stored.
 
 ## Services
