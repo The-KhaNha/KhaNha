@@ -18,6 +18,10 @@ check() {
   case "$value" in
     *\"* | *\\* | *"<"* | *"'"*) fail "$name must not contain quotes, backslashes or <" ;;
   esac
+  # A tab or line break inside a JSON string is invalid: the app would drop every setting in the block.
+  case "$value" in
+    *[[:cntrl:]]*) fail "$name must not contain control characters (tabs, line breaks)" ;;
+  esac
 }
 
 check API_UPSTREAM "${API_UPSTREAM:-}" yes
@@ -46,7 +50,7 @@ json=$(printf '{"SUPABASE_URL":"%s","SUPABASE_PUBLISHABLE_KEY":"%s","LOG_LEVEL":
   "$SUPABASE_URL" "$SUPABASE_PUBLISHABLE_KEY" "${LOG_LEVEL:-}" "${REQUEST_TIMEOUT_MS:-}" \
   "${CUSTOMER_HOST:-}" "${STAFF_HOST:-}" "${ADMIN_HOST:-}")
 # index() and substr(), not sub(): the values are text, never a pattern or a replacement (& would be one there). The
-# checks above refuse quotes, backslashes and <, so the JSON can neither end the data block nor be read as an escape.
+# checks above refuse quotes, backslashes, < and control characters, so the JSON can neither end the data block nor be read as an escape.
 awk -v json="$json" '
   !done && /id="runtime-env"/ && index($0, "{}") {
     i = index($0, "{}")

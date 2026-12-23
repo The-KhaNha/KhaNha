@@ -22,7 +22,13 @@ interface ImportMetaEnv {
 
 interface Window {
   /** The landing page's read, started by public/boot.js before the app ran; services/api.ts request() takes it once. */
-  __KHANHA_EARLY__?: { path: string; response: Promise<Response> };
+  __KHANHA_EARLY__?: {
+    path: string;
+    response: Promise<Response>;
+    /** A response not taken by this time (ms since the epoch) is stale. */
+    expires: number;
+    controller: AbortController;
+  };
 }
 
 interface ImportMeta {

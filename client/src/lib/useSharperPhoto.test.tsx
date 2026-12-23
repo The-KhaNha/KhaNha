@@ -146,6 +146,17 @@ describe('useSharperPhoto', () => {
     expect(fetched.map((f) => f.src)).toEqual(['', '/b-900.webp']);
   });
 
+  it('stops the download when its photo leaves the screen, and goes on with the next at once', async () => {
+    const leaving = render(<Photo />);
+    render(<Photo srcSet="/b-400.webp 400w, /b-900.webp 900w" />);
+    showAll();
+    await flush();
+    expect(fetched.map((f) => f.src)).toEqual(['/a-900.webp']);
+    leaving.unmount();
+    await flush(); // far short of SHARPER_PHOTO_TIMEOUT_MS
+    expect(fetched.map((f) => f.src)).toEqual(['', '/b-900.webp']);
+  });
+
   it('keeps the 400px file when the sharper one fails to load', async () => {
     const { container } = render(<Photo />);
     showAll();

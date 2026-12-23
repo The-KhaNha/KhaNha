@@ -35,18 +35,24 @@ function enqueue(task: () => Promise<void>): void {
 /** How long one sharper photo may take: a stalled download must not hold up every one after it. */
 export const SHARPER_PHOTO_TIMEOUT_MS = 30 * 1000;
 
-/** Fetches and decodes `url` off screen; resolves either way (false on failure or timeout), so the queue goes on. */
-function prefetchImage(url: string): Promise<boolean> {
+/**
+ * Fetches and decodes `url` off screen; resolves either way (false on failure, timeout or `signal`), so the queue goes
+ * on.
+ */
+function prefetchImage(url: string, signal: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
     const image = new Image();
-    const timer = window.setTimeout(() => {
-      image.src = ''; // stops the download
-      resolve(false);
-    }, SHARPER_PHOTO_TIMEOUT_MS);
     const settle = (ok: boolean) => {
       window.clearTimeout(timer);
+      signal.removeEventListener('abort', giveUp);
       resolve(ok);
     };
+    const giveUp = () => {
+      image.src = ''; // stops the download
+      settle(false);
+    };
+    const timer = window.setTimeout(giveUp, SHARPER_PHOTO_TIMEOUT_MS);
+    signal.addEventListener('abort', giveUp, { once: true });
     image.fetchPriority = 'low';
     image.decoding = 'async';
     image.onload = () => {
@@ -82,7 +88,7 @@ export function useSharperPhoto(
     (img: HTMLImageElement | null) => {
       stop.current();
       if (!img || !first || variants.length < 2 || !sharperPhotosAllowed()) return;
-      let cancelled = false;
+      const detached = new AbortController();
       let observer: IntersectionObserver | undefined;
       const upgrade = () => {
         const target = sharperVariant(
@@ -92,9 +98,9 @@ export function useSharperPhoto(
         );
         if (!target) return;
         enqueue(async () => {
-          if (cancelled) return;
-          if (await prefetchImage(target.url)) {
-            if (!cancelled) setSharper({ for: first, url: target.url });
+          if (detached.signal.aborted) return;
+          if (await prefetchImage(target.url, detached.signal)) {
+            if (!detached.signal.aborted) setSharper({ for: first, url: target.url });
           }
         });
       };
@@ -111,12 +117,12 @@ export function useSharperPhoto(
         observer.observe(img);
       };
       const loaded = () => {
-        if (!cancelled) whenVisible();
+        if (!detached.signal.aborted) whenVisible();
       };
       if (img.complete && img.naturalWidth > 0) loaded();
       else img.addEventListener('load', loaded, { once: true });
       stop.current = () => {
-        cancelled = true;
+        detached.abort();
         observer?.disconnect();
         img.removeEventListener('load', loaded);
       };

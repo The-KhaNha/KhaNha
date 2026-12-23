@@ -104,13 +104,21 @@ function parseBody(text: string, ok: boolean): unknown {
 
 /**
  * The response public/boot.js started for `path` before the app ran, once: the landing page's public read, so its data
- * is on the way while the app's code is still downloading. Only a public GET of the same path takes it.
+ * is on the way while the app's code is still downloading. Only a public GET of the same path takes it, and only while
+ * fresh. `signal` (our timeout, the caller's abort) ends its download too.
  */
-function takeEarlyResponse(path: string): Promise<Response> | undefined {
+function takeEarlyResponse(path: string, signal: AbortSignal): Promise<Response> | undefined {
   const early = typeof window === 'undefined' ? undefined : window.__KHANHA_EARLY__;
   if (!early || early.path !== path) return undefined;
   window.__KHANHA_EARLY__ = undefined;
-  return early.response;
+  const { controller, expires, response } = early;
+  if (Date.now() >= expires) {
+    controller.abort();
+    return undefined;
+  }
+  if (signal.aborted) controller.abort();
+  else signal.addEventListener('abort', () => controller.abort(), { once: true });
+  return response;
 }
 
 /** `work`, or the abort's reason once `signal` aborts: a response started elsewhere still ends at our deadline. */
@@ -151,7 +159,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let response: Response;
   let payload: unknown;
-  const early = method === 'GET' && !auth && !asBlob ? takeEarlyResponse(path) : undefined;
+  const early =
+    method === 'GET' && !auth && !asBlob ? takeEarlyResponse(path, controller.signal) : undefined;
   try {
     response = early
       ? await abortable(early, controller.signal)

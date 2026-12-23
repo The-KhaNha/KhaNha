@@ -109,3 +109,12 @@ test('a host that is a URL or has capitals is refused, so it never misses locati
     assert.equal(r.written, '');
   }
 });
+
+test('a value with a control character is refused: the JSON would not parse and every setting would be lost', () => {
+  for (const value of ['15000\t', '15000\n', '15000\r', '15\u0001000']) {
+    const r = run({ REQUEST_TIMEOUT_MS: value });
+    assert.equal(r.status, 1, JSON.stringify(value));
+    assert.match(r.err, /REQUEST_TIMEOUT_MS must not contain control characters/);
+    assert.equal(r.written, '');
+  }
+});

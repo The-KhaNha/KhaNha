@@ -10,6 +10,8 @@
   // replaced before the wait ends, so a reload never drags the person back. lib/reloadPage.ts RECOVERY_DELAY_MS.
   var RECOVERY_DELAY_MS = 1500;
   var SLOW_MS = 20000;
+  // How long the early read stays usable: services/stores.ts PREFETCH_FRESH_MS (reloadPage.test.ts).
+  var EARLY_FRESH_MS = 30000;
   var failed = false;
   // Being left, when beforeunload or pagehide comes first (the wait above covers when it does not): no reload.
   var leaving = false;
@@ -113,11 +115,25 @@
     var meta = document.querySelector('meta[name="khanha-version"]');
     var version = meta && meta.getAttribute('content');
     if (!api || !version || typeof window.fetch !== 'function') return;
+    var controller = new AbortController();
     var response = window.fetch('/api' + api, {
       headers: { Accept: 'application/json', 'X-Client-Version': version },
+      signal: controller.signal,
     });
     response.catch(function () {});
-    window.__KHANHA_EARLY__ = { path: api, response: response };
+    var early = {
+      path: api,
+      response: response,
+      expires: Date.now() + EARLY_FRESH_MS,
+      controller: controller,
+    };
+    window.__KHANHA_EARLY__ = early;
+    // Nobody took it in time: end it. Once taken, request()'s own signal ends it.
+    setTimeout(function () {
+      if (window.__KHANHA_EARLY__ !== early) return;
+      window.__KHANHA_EARLY__ = undefined;
+      controller.abort();
+    }, EARLY_FRESH_MS);
   })();
 
   setTimeout(function () {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PREFETCH_FRESH_MS } from '../services/stores';
 import {
   AUTO_RELOAD_KEY,
   AUTO_RELOAD_WINDOW_MS,
@@ -149,7 +150,12 @@ describe("public/boot.js's early read", () => {
       fetch,
     };
     new Function('window', 'location', bootScript)(fakeWindow, { pathname, reload: vi.fn() });
-    return { fetch, early: fakeWindow.__KHANHA_EARLY__ as { path: string } | undefined };
+    return {
+      fetch,
+      fakeWindow,
+      early: fakeWindow.__KHANHA_EARLY__ as
+        { path: string; expires: number; controller: AbortController } | undefined,
+    };
   }
   afterEach(() => {
     document.head.innerHTML = '';
@@ -166,7 +172,25 @@ describe("public/boot.js's early read", () => {
     expect(early?.path).toBe(path);
     expect(fetch).toHaveBeenCalledWith(`/api${path}`, {
       headers: { Accept: 'application/json', 'X-Client-Version': '1.2.3' },
+      signal: early!.controller.signal,
     });
+  });
+
+  it('ends a read nobody took once it is stale', () => {
+    const { fakeWindow, early } = runBoot('/');
+    expect(early!.expires).toBe(Date.now() + PREFETCH_FRESH_MS);
+    vi.advanceTimersByTime(PREFETCH_FRESH_MS - 1);
+    expect(early!.controller.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(early!.controller.signal.aborted).toBe(true);
+    expect(fakeWindow.__KHANHA_EARLY__).toBeUndefined();
+  });
+
+  it('leaves a taken read to the request that took it', () => {
+    const { fakeWindow, early } = runBoot('/');
+    fakeWindow.__KHANHA_EARLY__ = undefined; // services/api.ts takes it
+    vi.advanceTimersByTime(PREFETCH_FRESH_MS);
+    expect(early!.controller.signal.aborted).toBe(false);
   });
 
   it.each(['/s/campus-cafe', '/orders', '/s/%/menu'])('reads nothing early on %s', (pathname) => {

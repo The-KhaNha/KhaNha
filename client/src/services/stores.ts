@@ -102,7 +102,11 @@ export function prefetchForPath(pathname: string): void {
     // A campus with one café opens it straight from `/` (pages/StoreList.tsx), which used to cost a second round trip
     // after the list: when the saved list says so, the café's own read starts now too.
     const saved = readPersisted<StoreListResponse>('stores');
-    const only = saved?.stores.length === 1 && !saved.banner?.length ? saved.stores[0] : undefined;
+    // Storage is only as good as what was written there: a throw here would stop the app before it mounts.
+    const only =
+      Array.isArray(saved?.stores) && saved.stores.length === 1 && !saved.banner?.length
+        ? saved.stores[0]
+        : undefined;
     if (only) prefetch(`store:${only.slug}`, () => requestStoreByRef(only.slug));
   }
 }

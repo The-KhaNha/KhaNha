@@ -52,6 +52,18 @@ describe('the one-café campus', () => {
     expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual(['/api/stores']);
   });
 
+  it.each(['{}', '{"stores":null}', '{"stores":"x"}'])(
+    'starts only the list, without throwing before the app mounts, when the saved list is %s',
+    async (saved) => {
+      localStorage.setItem(`${CACHE_PREFIX}stores`, saved);
+      const fetchSpy = vi.fn(async (_url: string) => json({ stores: [], banner: [] }));
+      vi.stubGlobal('fetch', fetchSpy);
+      const { prefetchForPath } = await fresh();
+      expect(() => prefetchForPath('/')).not.toThrow();
+      expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual(['/api/stores']);
+    },
+  );
+
   it('never hands out a prefetch older than its freshness: a later visit asks the server again', async () => {
     vi.useFakeTimers();
     saveList(['late-cafe']);

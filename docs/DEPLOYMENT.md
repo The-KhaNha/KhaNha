@@ -781,7 +781,7 @@ Once, by the user (production's identity serves both projects, since staging's h
    paste the subject and the body from `config.toml` and its file; under Security notifications, turn on Password
    changed, Email address changed, Phone number changed and Identity linked with theirs. A template changed later is
    pasted again. Under Authentication → Providers → Email, set Email OTP Expiration to 600 seconds (`[auth.email]
-   otp_expiry`): code checks are limited per address, not per account, so an hour-long code can be guessed from
+otp_expiry`): code checks are limited per address, not per account, so an hour-long code can be guessed from
    enough addresses (security scan F11).
 6. Check: "Forgot password?" on the site (P15 PR 02) delivers to an inbox, not to spam, and the mail's headers say
    `dkim=pass`, `spf=pass` and `dmarc=pass`.
@@ -836,7 +836,7 @@ docker build -t khanha-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) 
 | `REQUEST_TIMEOUT_MS`                        | no       | the client's request timeout (default 15000)                                                                                                                                                                                                                                                                                                                                                                                   |
 | `CUSTOMER_HOST`, `STAFF_HOST`, `ADMIN_HOST` | no       | the three hosts (as `VITE_CUSTOMER_HOST` …); production's come from Parameter Store, set by Terraform                                                                                                                                                                                                                                                                                                                          |
 
-`runtime-env.sh` refuses to start when a required value is empty or any value contains a quote, backslash or `<`. It
+`runtime-env.sh` refuses to start when a required value is empty or any value contains a quote, backslash, `<` or control character (a tab, a line break). It
 writes the values as JSON into `index.html`'s `<script type="application/json" id="runtime-env">` block (a data block,
 not a script, so the CSP allows it) in a copy at `/tmp/runtime-env/index.html`, plus its `.gz` for `gzip_static` (uid 101
 cannot write the html directory), and refuses to start when the page has no such block. nginx serves that copy for
