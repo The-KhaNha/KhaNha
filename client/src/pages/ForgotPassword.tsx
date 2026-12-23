@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '../components/Button';
@@ -15,13 +15,14 @@ import {
   validatePassword,
 } from '../features/auth/validation';
 import { ApiError } from '../services/api';
-import { requestPasswordReset, resetPassword } from '../services/auth';
+import { requestPasswordReset, verifyResetCode, type PasswordReset } from '../services/auth';
 
 const message = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong.');
 
 /**
- * Forgot password (P15 PR 02): the email, then the emailed code with a new password, on one page. A code rather than
- * a link, so it works when the mail is read on another device. Login hands over the typed email in router state,
+ * Forgot password (P15 PR 02), in three steps on one page: the email, then the emailed code, then (once the code is
+ * proved) the new password (the user, 22 December 2026: a wrong code is said before a password is typed). A code rather
+ * than a link, so it works when the mail is read on another device. Login hands over the typed email in router state,
  * never the URL. Open to a signed-in person too: the "your password was changed" email links here.
  */
 export function ForgotPasswordPage() {
@@ -38,6 +39,17 @@ export function ForgotPasswordPage() {
   const [errors, setErrors] = useState<{ email?: string; code?: string; password?: string }>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // The proved code: its session sets the password. Ended if the person leaves before (or the page goes away).
+  const [reset, setReset] = useState<PasswordReset | null>(null);
+  useEffect(() => () => reset?.end(), [reset]);
+  // "Back to sign in" stays open while a code is checked: a code proved after the page went is ended, not kept.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // The code is spent once the password is set: a sign-in that fails after it is retried alone.
   const [passwordSet, setPasswordSet] = useState(false);
 
@@ -59,33 +71,57 @@ export function ForgotPasswordPage() {
     }
   }
 
-  async function handleReset(event: FormEvent) {
+  async function checkCode(event: FormEvent) {
     event.preventDefault();
     if (!sentTo) return;
-    // Once the password is set the code is spent: a retry signs in, so only the password matters.
-    const nextErrors = {
-      code: passwordSet ? undefined : validateCode(code),
-      password: validatePassword(password),
-    };
-    setErrors(nextErrors);
-    if (nextErrors.code || nextErrors.password) return;
+    const codeError = validateCode(code);
+    setErrors({ code: codeError });
+    if (codeError) return;
+    setSubmitting(true);
+    setServerError(null);
+    try {
+      const proved = await verifyResetCode(sentTo, code.trim());
+      if (mounted.current) setReset(proved);
+      else proved.end();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'CODE_INVALID') setErrors({ code: err.message });
+      else setServerError(message(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function choosePassword(event: FormEvent) {
+    event.preventDefault();
+    if (!sentTo || !reset) return;
+    const passwordError = validatePassword(password);
+    setErrors({ password: passwordError });
+    if (passwordError) return;
     setSubmitting(true);
     setServerError(null);
     let set = passwordSet;
     try {
       if (!set) {
-        await resetPassword(sentTo, code.trim(), password);
+        await reset.setPassword(password);
         set = true;
         setPasswordSet(true);
       }
       redirectAfterAuth(await login(sentTo, password));
     } catch (err) {
       if (set) setServerError(`Your new password is set, but signing in failed. ${message(err)}`);
-      else if (err instanceof ApiError && err.code === 'CODE_INVALID')
-        setErrors({ code: err.message });
       else setServerError(message(err));
       setSubmitting(false);
     }
+  }
+
+  // Back to the email step for a fresh code: the proved one (if any) is ended.
+  function startOver() {
+    setReset(null);
+    setSentTo(null);
+    setCode('');
+    setPassword('');
+    setErrors({});
+    setServerError(null);
   }
 
   if (!sentTo) {
@@ -121,30 +157,51 @@ export function ForgotPasswordPage() {
     );
   }
 
+  if (!reset) {
+    return (
+      <AuthCard
+        title="Check your email"
+        subtitle={`If an account uses ${sentTo}, we've sent it a code. It can take a minute to arrive.`}
+        error={serverError}
+        secondary={{ label: 'Back to sign in', to: '/login' }}
+        backTo="/login"
+      >
+        <form onSubmit={checkCode} noValidate className="space-y-4">
+          <Input
+            label="Code"
+            name="code"
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            placeholder="123456"
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setErrors(errorOnChange('code', validateCode(e.target.value)));
+            }}
+            onBlur={() => setErrors(errorOnBlur('code', validateCode(code)))}
+            error={errors.code}
+            disabled={submitting}
+          />
+          <Button type="submit" size="lg" fullWidth loading={submitting} className="mt-2">
+            Verify code
+          </Button>
+          <Button type="button" variant="ghost" fullWidth disabled={submitting} onClick={startOver}>
+            Send a new code
+          </Button>
+        </form>
+      </AuthCard>
+    );
+  }
+
   return (
     <AuthCard
-      title="Check your email"
-      subtitle={`If an account uses ${sentTo}, we've sent it a code. It can take a minute to arrive.`}
+      title="Choose a new password"
+      subtitle={`For ${sentTo}. You'll be signed in with it.`}
       error={serverError}
       secondary={{ label: 'Back to sign in', to: '/login' }}
       backTo="/login"
     >
-      <form onSubmit={handleReset} noValidate className="space-y-4">
-        <Input
-          label="Code"
-          name="code"
-          autoComplete="one-time-code"
-          inputMode="numeric"
-          placeholder="123456"
-          value={code}
-          onChange={(e) => {
-            setCode(e.target.value);
-            setErrors(errorOnChange('code', validateCode(e.target.value)));
-          }}
-          onBlur={() => setErrors(errorOnBlur('code', validateCode(code)))}
-          error={errors.code}
-          disabled={submitting || passwordSet}
-        />
+      <form onSubmit={choosePassword} noValidate className="space-y-4">
         <div className="relative">
           <Input
             label="New password"
@@ -182,12 +239,9 @@ export function ForgotPasswordPage() {
           variant="ghost"
           fullWidth
           disabled={submitting || passwordSet}
-          onClick={() => {
-            setSentTo(null);
-            setServerError(null);
-          }}
+          onClick={startOver}
         >
-          Send a new code
+          Start again with a new code
         </Button>
       </form>
     </AuthCard>

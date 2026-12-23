@@ -65,26 +65,42 @@ export async function requestPasswordReset(email: string): Promise<void> {
   if (error) throw describeAuthError(error);
 }
 
+/** A reset code that was proved: its session sets the new password, once, or is ended unused. */
+export interface PasswordReset {
+  setPassword(password: string): Promise<void>;
+  /** Ends the code's session without setting a password (the person left the page). Safe to call twice. */
+  end(): void;
+}
+
 /**
- * Proves the inbox with the emailed code and sets the new password. Supabase Auth ends every other session of the
- * account when its password changes (checked against the local stack), so a reset also locks out whoever knew the old
- * one. It runs on a client of its own whose session is in memory: the password is set on the account the code proved,
- * whatever another tab signs in meanwhile, and the code's session never signs this device in. That session is ended
- * either way; the caller then signs in with the new password.
+ * Proves the inbox with the emailed code (the reset's first step; the new password is asked for only after it, the user
+ * 22 December 2026). It runs on a client of its own whose session is in memory: the password is set on the account the
+ * code proved, whatever another tab signs in meanwhile, and the code's session never signs this device in. Supabase
+ * Auth ends every other session of the account when its password changes (checked against the local stack), so a reset
+ * also locks out whoever knew the old one. A password the server refuses can be tried again on the same proved code;
+ * the session is ended once the password is set, or by `end()`. The caller then signs in with the new password.
  */
-export async function resetPassword(email: string, code: string, password: string): Promise<void> {
-  // Loads supabase-js, or fails as every sign-in does; the client of its own then comes from the loaded module.
+export async function verifyResetCode(email: string, code: string): Promise<PasswordReset> {
+  // Loads the auth client, or fails as every sign-in does; the client of its own then comes from the loaded module.
   await loadSupabase();
   const supabase = await isolatedSupabase();
   const verified = await supabase.auth.verifyOtp({ email, token: code, type: 'recovery' });
   if (verified.error) throw describeAuthError(verified.error);
-  try {
-    const updated = await supabase.auth.updateUser({ password });
-    if (updated.error) throw describeAuthError(updated.error);
-  } finally {
-    // Not awaited: the outcome is already decided, and a /logout that never answers must not hold the page.
+  let ended = false;
+  // Not awaited: a /logout that never answers must not hold the page.
+  const end = () => {
+    if (ended) return;
+    ended = true;
     void supabase.auth.signOut({ scope: 'local' });
-  }
+  };
+  return {
+    async setPassword(password: string) {
+      const updated = await supabase.auth.updateUser({ password });
+      if (updated.error) throw describeAuthError(updated.error);
+      end();
+    },
+    end,
+  };
 }
 
 /**
