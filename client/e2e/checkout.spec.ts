@@ -13,7 +13,7 @@ const WITH_PHONE = { phone: '9876543210' };
 const cartLines = async (page: Page) =>
   page.evaluate(
     () =>
-      (JSON.parse(localStorage.getItem('fp_cart') ?? '{}') as { state?: { lines?: unknown[] } })
+      (JSON.parse(localStorage.getItem('khanha_cart') ?? '{}') as { state?: { lines?: unknown[] } })
         .state?.lines ?? [],
   );
 

@@ -43,7 +43,7 @@ describe('LangSwitch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'हिन्दी' }));
     expect(useLang.getState().lang).toBe('hi');
     expect(screen.getByRole('button', { name: 'हिन्दी' })).toHaveAttribute('aria-pressed', 'true');
-    expect(JSON.parse(localStorage.getItem('fp_lang') ?? '{}')).toMatchObject({
+    expect(JSON.parse(localStorage.getItem('khanha_lang') ?? '{}')).toMatchObject({
       state: { lang: 'hi' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'English' }));

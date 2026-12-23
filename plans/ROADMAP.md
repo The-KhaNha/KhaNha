@@ -857,7 +857,7 @@ a temp file and a script applies the bump.
   | Package | major                                                                                                                                                   | minor                                                                    | patch                                    |
   | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
   | server  | a breaking contract change for the deployed client (a field removed or renamed, a changed meaning or error code); should not happen, given CLAUDE.md §2 | a new endpoint, field, error code, setting or migration adding behaviour | a fix, performance, refactor, logging    |
-  | client  | a removed route, or persisted storage (`fp_cart`, `fp_cache`) reset without a migration                                                                 | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
+  | client  | a removed route, or persisted storage (`khanha_cart`, `khanha_cache`) reset without a migration                                                         | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
 
   Docs-only changes need no intent.
 
@@ -1945,8 +1945,8 @@ alter table public.stores
   - The legacy `/menu` redirects to the oldest store's menu (PR 16 removes the old routes).
   - `/staff` (with a store switcher) and `/staff/:storeSlug`.
 - **Data hooks.** `useStores()` and `useStoreMenu(storeRef)` are `useResource` with `persist: true`, keyed
-  `stores` and `menu:<storeId>`. Bump `CACHE_PREFIX` to `fp_cache:v2:`, because the menu shape gains `rules`.
-- **Cart.** `cartStore` moves to v2 (`fp_cart`, version 2):
+  `stores` and `menu:<storeId>`. Bump `CACHE_PREFIX` to `khanha_cache:v2:`, because the menu shape gains `rules`.
+- **Cart.** `cartStore` moves to v2 (`khanha_cart`, version 2):
   - It holds `{ storeId, storeSlug, storeName, lines }`, and `migrate` gives v1 carts the oldest store.
   - Adding an item from another store opens a sheet: "Start a new cart? Your cart has items from Campus Cafe"
     (Replace or Keep).
@@ -5525,7 +5525,7 @@ Each value gets the destination that the P0.4 policy gives it.
 | "Payment is simulated", "No taxes or fees"                              | `client/src/pages/Checkout.tsx`                             | copy updated with real payments; the fee line comes from the quote                                                           | P5.3 |
 | `STAGING_REF` / `PRODUCTION_REF`                                        | `server/scripts/db-push.sh`                                 | stays: project refs are not secret, and are named in one place                                                               | –    |
 | `PAID_HOLD_MS`, `LEAVE_MS`, `FLIGHT_MS`, `ADDED_HOLD_MS`, layout pixels | several UI files                                            | stay: presentation constants, named, next to their use (policy exception)                                                    | –    |
-| `CACHE_PREFIX = 'fp_cache:v1:'`                                         | `client/src/lib/useResource.ts`                             | stays: a versioned storage key by design; bumped in P2.6                                                                     | –    |
+| `CACHE_PREFIX = 'khanha_cache:v1:'`                                     | `client/src/lib/useResource.ts`                             | stays: a versioned storage key by design; bumped in P2.6                                                                     | –    |
 
 ### A2 Settings registry
 

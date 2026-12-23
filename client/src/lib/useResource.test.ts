@@ -219,20 +219,20 @@ describe('dropOldCacheVersions', () => {
   afterEach(() => localStorage.clear());
 
   it('drops entries an older prefix left behind and keeps the current ones and other keys', () => {
-    localStorage.setItem('fp_cache:v1:menu', '{}');
+    localStorage.setItem('khanha_cache:v1:menu', '{}');
     localStorage.setItem(CACHE, '{}');
-    localStorage.setItem('fp_cart', '{"lines":[]}');
+    localStorage.setItem('khanha_cart', '{"lines":[]}');
     dropOldCacheVersions();
-    expect(localStorage.getItem('fp_cache:v1:menu')).toBeNull();
+    expect(localStorage.getItem('khanha_cache:v1:menu')).toBeNull();
     expect(localStorage.getItem(CACHE)).toBe('{}');
-    expect(localStorage.getItem('fp_cart')).toBe('{"lines":[]}');
+    expect(localStorage.getItem('khanha_cart')).toBe('{"lines":[]}');
   });
 
   it('drops every old entry even when the browser reorders keys after a removal', () => {
     // A storage whose key order changes on every removal: scanning while removing would skip entries.
     const items = new Map<string, string>();
-    for (const n of [1, 2, 3, 4, 5]) items.set(`fp_cache:v1:k${String(n)}`, '{}');
-    items.set('fp_cart', '[]');
+    for (const n of [1, 2, 3, 4, 5]) items.set(`khanha_cache:v1:k${String(n)}`, '{}');
+    items.set('khanha_cart', '[]');
     let order = [...items.keys()];
     const fake = {
       get length() {
@@ -250,7 +250,7 @@ describe('dropOldCacheVersions', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    expect([...items.keys()]).toEqual(['fp_cart']);
+    expect([...items.keys()]).toEqual(['khanha_cart']);
   });
 });
 
@@ -260,11 +260,11 @@ describe('clearPersistedCache', () => {
   it('drops every persisted response and nothing else', () => {
     localStorage.setItem(CACHE, '{}');
     localStorage.setItem(`${CACHE_PREFIX}config`, '{}');
-    localStorage.setItem('fp_cart', '{"lines":[]}');
+    localStorage.setItem('khanha_cart', '{"lines":[]}');
     clearPersistedCache();
     expect(localStorage.getItem(CACHE)).toBeNull();
     expect(localStorage.getItem(`${CACHE_PREFIX}config`)).toBeNull();
-    expect(localStorage.getItem('fp_cart')).toBe('{"lines":[]}');
+    expect(localStorage.getItem('khanha_cart')).toBe('{"lines":[]}');
   });
 });
 

@@ -78,7 +78,7 @@ behind in each place).
 | a migration, table, column, enum, index, trigger or RPC | `docs/SCHEMA.md` |
 | a role, route guard (`RequireAuth`/`RequireStaff`, `requireAuth`/`requireStaff`), RLS, grant, ownership rule or staff-only action | `docs/PERMISSIONS.md` |
 | a shared atom in `client/src/components/` or a variant prop, a `lib/` hook/util, or `features/*` rules/hooks | `docs/COMPONENTS.md` |
-| a page, route in `client/src/App.tsx`, feature folder, store (with its localStorage key: `fp_cart`, `fp_auth`) or `services/*.ts` file | `docs/FRONTEND_STRUCTURE.md` |
+| a page, route in `client/src/App.tsx`, feature folder, store (with its localStorage key: `khanha_cart`, `khanha_auth`) or `services/*.ts` file | `docs/FRONTEND_STRUCTURE.md` |
 | a route, controller, service, middleware, schema or util module in `server/src/` | `docs/BACKEND_STRUCTURE.md` |
 | an env var, an environment, a `db:push` step, a build step or production setup | `docs/DEPLOYMENT.md` and the matching `.env.example` |
 | log levels, redaction (`REDACT_PATHS`) or logging conventions | `docs/LOGGING.md` |

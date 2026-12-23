@@ -242,7 +242,7 @@ Demo logins: customer `anishka@example.com / test1234`, staff `staff@campuscafe.
       - measure it: `lat menu` twice in a row within the TTL; the warm p50 should be well under the cold one.
     - **Client persisted cache (repeat visits).** After a cold `/menu` load, reload with the same Slow 4G throttling
       and record when the first food card is visible vs when `/api/menu` finishes. On a repeat visit the cards must
-      render from `localStorage` (`fp_cache:v1:menu`, `useResource({ persist: true })`) before the API answers, with no
+      render from `localStorage` (`khanha_cache:v1:menu`, `useResource({ persist: true })`) before the API answers, with no
       skeleton. A skeleton on a repeat visit is HIGH. `grep -rn "persist: true" client/src`: it must only appear on
       public data (menu, store); `persist` on orders, profile or anything user-specific is HIGH.
     - **Code-split chunks** load only on their route (check 1) and a failed chunk lands on `PageBoundary`, not a blank

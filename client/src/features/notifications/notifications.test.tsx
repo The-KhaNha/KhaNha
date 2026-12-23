@@ -110,7 +110,7 @@ describe('usePush', () => {
     });
     expect(registerPush).toHaveBeenCalledTimes(1);
     expect(result.current.subscribed).toBe(true);
-    expect(localStorage.getItem('fp_push_subscription')).toBe('sub-1');
+    expect(localStorage.getItem('khanha_push_subscription')).toBe('sub-1');
   });
 
   it('a failed post undoes the browser subscription and offers a retry', async () => {
@@ -152,7 +152,7 @@ describe('usePush', () => {
 
   it('unsubscribe deletes the saved id, then the browser subscription', async () => {
     install('granted');
-    localStorage.setItem('fp_push_subscription', 'sub-1');
+    localStorage.setItem('khanha_push_subscription', 'sub-1');
     serviceWorker.getRegistration.mockResolvedValue(registration);
     pushManager.getSubscription.mockResolvedValue(sub);
     const { result } = renderHook(() => usePush());
@@ -161,12 +161,12 @@ describe('usePush', () => {
     expect(unregisterPush).toHaveBeenCalledWith('sub-1');
     expect(sub.unsubscribe).toHaveBeenCalled();
     expect(result.current.subscribed).toBe(false);
-    expect(localStorage.getItem('fp_push_subscription')).toBeNull();
+    expect(localStorage.getItem('khanha_push_subscription')).toBeNull();
   });
 
   it('unsubscribes the browser even when the server already dropped the row (404)', async () => {
     install('granted');
-    localStorage.setItem('fp_push_subscription', 'sub-of-someone-else');
+    localStorage.setItem('khanha_push_subscription', 'sub-of-someone-else');
     serviceWorker.getRegistration.mockResolvedValue(registration);
     pushManager.getSubscription.mockResolvedValue(sub);
     unregisterPush.mockRejectedValue(
@@ -215,7 +215,7 @@ describe('the ask card', () => {
     expect(screen.getByText('Alert me to new orders')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     expect(screen.queryByRole('region', { name: 'Notifications' })).not.toBeInTheDocument();
-    expect(localStorage.getItem('fp_push_dismissed')).toBe('1');
+    expect(localStorage.getItem('khanha_push_dismissed')).toBe('1');
   });
 
   it('stays hidden without a configured key', () => {

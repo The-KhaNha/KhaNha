@@ -4,7 +4,7 @@
 # them to run the same images against the staging project instead.
 services:
   api: &api
-    image: fp-api:${FP_ENV:-dev}
+    image: khanha-api:${KHANHA_ENV:-dev}
     build:
       context: server
       args:
@@ -23,7 +23,7 @@ services:
       - 'host.docker.internal:host-gateway'
 
   web:
-    image: fp-web:${FP_ENV:-dev}
+    image: khanha-web:${KHANHA_ENV:-dev}
     build:
       context: client
       args:
