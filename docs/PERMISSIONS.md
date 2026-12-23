@@ -352,13 +352,13 @@ A sign-in lasts **7 days without use**; using the app (which refreshes the 1 h a
 > **Decision.** **Context:** access tokens already expire in 1 h and refresh silently, but nothing capped how long an
 > unused device stayed signed in — a lost or shared device stayed logged in forever. **Decision:** cap idle sessions
 > at 7 days, enforced on both sides: `client/src/features/auth/sessionActivity.ts` tracks the last active time in
-> `localStorage` (`fp_last_active`) and signs the device out locally (`clearSession()`, `signOut('local')`) once 7
+> `localStorage` (`khanha_last_active`) and signs the device out locally (`clearSession()`, `signOut('local')`) once 7
 > days pass with no activity; `server/supabase/config.toml`'s `[auth.sessions]` sets `inactivity_timeout = "168h"` so
 > Supabase also expires the refresh token server-side (`jwt_expiry`, the 1 h access token lifetime, is unchanged).
 > **Consequences:** a device idle for a week is signed out even if it never calls the API; on hosted projects the
 > server-side half is missing, because `inactivity_timeout` is a Pro-plan setting and the project runs on Supabase
 > Free ([ADR-011](adr/011-free-tiers.md), [DEPLOYMENT.md](DEPLOYMENT.md#hosted-session-timeout)), so the API checks
-> it itself (below); a missing `fp_last_active` record (a session that predates this feature) counts as active, so the
+> it itself (below); a missing `khanha_last_active` record (a session that predates this feature) counts as active, so the
 > week starts fresh instead of expiring at once.
 
 - `markActive()` runs on login and whenever `hydrate()` or a tab-visible check finds the session still within its

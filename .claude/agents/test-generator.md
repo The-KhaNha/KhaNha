@@ -123,7 +123,7 @@ to `docs/TESTING.md`.
 - `client/src/lib/supabase.ts` throws at import time without env. Anything that imports `services/api.ts`
   must `vi.mock('../lib/supabase')` (use the right relative path) or mock the service module.
 - Zustand stores: reset them in `beforeEach` with `useXStore.setState(<initial>, true)`, and clear `localStorage`
-  (the cart persists under `fp_cart`).
+  (the cart persists under `khanha_cart`).
 - For `lib/useResource.ts`, use `renderHook` with fake timers. Test that polling stops while `document.hidden` is true
   and resumes with an immediate fetch, that `mutate()` wins over a fetch already in flight, that an `AbortError` is
   ignored, and that a changed `key` resets the state.

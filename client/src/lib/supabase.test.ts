@@ -5,7 +5,7 @@ describe('mayHaveSession', () => {
   afterEach(() => localStorage.clear());
 
   it('is false on a browser that never signed in', () => {
-    localStorage.setItem('fp_cart', '{}');
+    localStorage.setItem('khanha_cart', '{}');
     expect(mayHaveSession()).toBe(false);
   });
 

@@ -336,7 +336,7 @@ jobs:
           context: server
           push: false
           load: true
-          tags: fp-api:ci
+          tags: khanha-api:ci
           build-args: GIT_COMMIT=${{ github.sha }}
           cache-from: type=gha,scope=api-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=api-${{ matrix.arch }}
@@ -345,7 +345,7 @@ jobs:
           context: client
           push: false
           load: true
-          tags: fp-web:ci
+          tags: khanha-web:ci
           build-args: GIT_COMMIT=${{ github.sha }}
           cache-from: type=gha,scope=web-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=web-${{ matrix.arch }}

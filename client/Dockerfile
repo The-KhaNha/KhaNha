@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # The web image: the built SPA behind nginx, configured at start from the environment (docs/DEPLOYMENT.md
-# "Containers"). Build from client/:  docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) client
+# "Containers"). Build from client/:  docker build -t khanha-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) client
 
 FROM node:24.24-alpine AS build
 WORKDIR /app

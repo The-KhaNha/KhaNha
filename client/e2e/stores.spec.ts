@@ -18,7 +18,7 @@ test('a cart from one store is replaced by an add from another, after a confirma
     .click();
   await page.getByRole('button', { name: 'Replace with Bistro' }).click();
   // Read in place: a reload would run seedCart again.
-  const saved = await page.evaluate(() => localStorage.getItem('fp_cart'));
+  const saved = await page.evaluate(() => localStorage.getItem('khanha_cart'));
   expect(saved).toContain('"storeName":"Bistro"');
   expect(saved).not.toContain('Campus Cafe');
 });

@@ -241,7 +241,7 @@ export async function seedCart(page: Page, line: typeof CART_LINE = CART_LINE): 
   await page.addInitScript((state) => {
     if (sessionStorage.getItem('e2e_cart_seeded')) return;
     sessionStorage.setItem('e2e_cart_seeded', '1');
-    localStorage.setItem('fp_cart', JSON.stringify({ state, version: 2 }));
+    localStorage.setItem('khanha_cart', JSON.stringify({ state, version: 2 }));
   }, state);
 }
 
@@ -422,8 +422,11 @@ export async function signIn(
   });
   await page.addInitScript((user) => {
     const expiresAt = Math.floor(Date.now() / 1000) + 3600;
-    localStorage.setItem('fp_auth', JSON.stringify({ state: { user, token: 'e2e' }, version: 0 }));
-    localStorage.setItem('fp_last_active', String(Date.now()));
+    localStorage.setItem(
+      'khanha_auth',
+      JSON.stringify({ state: { user, token: 'e2e' }, version: 0 }),
+    );
+    localStorage.setItem('khanha_last_active', String(Date.now()));
     localStorage.setItem(
       'sb-127-auth-token',
       JSON.stringify({

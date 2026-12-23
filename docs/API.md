@@ -471,7 +471,7 @@ Body (`server/src/schemas/order.schema.ts`):
   order again, without touching stock; `create_checkout` settles two simultaneous repeats under an advisory lock
   ([SCHEMA.md](SCHEMA.md#create_checkout)). The key is per user (two users may send the same value) and never echoed
   back. The client (`features/checkout/checkoutKeyStore.ts`) keeps one key per checkout attempt in `localStorage`
-  (`fp_checkout_key`), so a refresh, or coming back from the payment page, cannot start a second order.
+  (`khanha_checkout_key`), so a refresh, or coming back from the payment page, cannot start a second order.
 - **A repeated key must carry the same order:** the same merged items and quantities, name, phone and note
   (`expectedUnitPrice` is not compared). A different request under a key that already started a checkout (the cart
   changed after a Pay whose answer was lost) is 409 `IDEMPOTENCY_KEY_REUSED` with `details: { orderId, orderNumber }`,
@@ -773,7 +773,7 @@ photo and no item. Another store's slide, or a deleted one, is 404.
 - **`DELETE`** takes the slide down (soft): 204, a repeat too.
 
 Every write is audited (`announcement.changed`) and drops the store's cached menus (a platform notice: `banner:platform`).
-The client hides a posted slide a customer dismissed on that device (`fp_banner_dismissed`); automatic slides cannot be
+The client hides a posted slide a customer dismissed on that device (`khanha_banner_dismissed`); automatic slides cannot be
 dismissed.
 
 ### POST /orders/:id/abandon

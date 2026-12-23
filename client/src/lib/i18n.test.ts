@@ -108,7 +108,7 @@ describe('loadCatalog', () => {
   });
 });
 
-describe('useLang (the saved choice, key fp_lang)', () => {
+describe('useLang (the saved choice, key khanha_lang)', () => {
   async function freshStore() {
     vi.resetModules();
     return (await import('./i18n')).useLang;
@@ -120,7 +120,7 @@ describe('useLang (the saved choice, key fp_lang)', () => {
 
   it('writes the choice and reads it back after a reload', async () => {
     (await freshStore()).getState().setLang('hi');
-    expect(JSON.parse(localStorage.getItem('fp_lang') ?? '{}')).toMatchObject({
+    expect(JSON.parse(localStorage.getItem('khanha_lang') ?? '{}')).toMatchObject({
       state: { lang: 'hi' },
     });
     expect((await freshStore()).getState().lang).toBe('hi');
@@ -133,7 +133,7 @@ describe('useLang (the saved choice, key fp_lang)', () => {
     ['no state', JSON.stringify({ version: 0 })],
     ['text that is not JSON', 'hi{{'],
   ])('reads %s as English', async (_name, saved) => {
-    localStorage.setItem('fp_lang', saved);
+    localStorage.setItem('khanha_lang', saved);
     expect((await freshStore()).getState().lang).toBe('en');
   });
 

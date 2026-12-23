@@ -70,7 +70,7 @@ export const useCheckoutKeyStore = create<CheckoutKeyState>()(
       },
     }),
     {
-      name: 'fp_checkout_key',
+      name: 'khanha_checkout_key',
       version: 1,
       storage: safeJSONStorage(() => localStorage),
       partialize: ({ idempotencyKey, keyCart, orderId }): CheckoutKey => ({
