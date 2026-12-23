@@ -389,25 +389,45 @@ describe('reconcileSettlement', () => {
   });
 
   // A night whose tick never ran (a release's fence at 03:37, the host down) is asked for again on the nights after.
-  it('recon.settlement asks again for each of the three days before yesterday that has no run', async () => {
-    // Only record_settlement writes runs; the test stands in for it as the owner.
-    localExec("insert into public.recon_runs (provider, day) values ('fake', '2026-11-19')");
+  // Whatever runs exist: only the reconciler knows its provider (a staging switch of provider needs its own run).
+  async function emitted(args: { p_now: string; p_catch_up?: boolean }) {
     const before = new Date().toISOString();
-    await supabaseAdmin
-      .rpc('emit_recon_settlement', { p_now: '2026-11-21T20:00:00Z' })
-      .throwOnError();
+    await supabaseAdmin.rpc('emit_recon_settlement', args).throwOnError();
     const { data } = await supabaseAdmin
       .from('domain_events')
       .select('payload')
       .eq('type', 'recon.settlement')
       .gte('occurred_at', before)
       .throwOnError();
-    // Yesterday is the 21st; of the 18th-20th, the 19th already has its run.
-    expect(data.map((e) => (e.payload as { day: string }).day).sort()).toEqual([
+    return data.map((e) => (e.payload as { day: string }).day).sort();
+  }
+
+  it('recon.settlement asks again for the three days before yesterday, whatever runs exist', async () => {
+    localExec("insert into public.recon_runs (provider, day) values ('fake', '2026-11-19')");
+    // Yesterday is the 21st; the 18th to the 20th come again, the 19th too (another provider may not have its run).
+    expect(await emitted({ p_now: '2026-11-21T20:00:00Z' })).toEqual([
       '2026-11-18',
+      '2026-11-19',
       '2026-11-20',
       '2026-11-21',
     ]);
+  });
+
+  it('a one-day replay by hand queues only the day it names', async () => {
+    expect(await emitted({ p_now: '2026-11-21T20:00:00Z', p_catch_up: false })).toEqual([
+      '2026-11-21',
+    ]);
+  });
+
+  it("another provider's run of a day does not stand for this provider's", async () => {
+    localExec("insert into public.recon_runs (provider, day) values ('razorpay', '2026-11-16')");
+    const report = vi.spyOn(gatewayFor('fake'), 'listSettlements').mockResolvedValue([]);
+    try {
+      expect(await reconcileSettlement('2026-11-16', log, 'fake')).not.toBeNull();
+      expect(report).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('skips a day already matched for the provider without asking the provider again', async () => {

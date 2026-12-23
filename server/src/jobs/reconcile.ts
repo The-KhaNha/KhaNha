@@ -262,8 +262,9 @@ export async function reconcileSettlement(
     log.info({ day }, 'No payment provider to reconcile');
     return null;
   }
-  // The nightly job asks again for recent days with no run (emit_recon_settlement's catch-up): a day already matched for
-  // this provider costs one read here, not a report from the provider.
+  // The nightly job asks again for the three days before yesterday (emit_recon_settlement's catch-up): a day already
+  // matched for this provider costs one read here, not a report from the provider; another provider's run of it does not
+  // count (a staging switch of provider still gets its own match).
   const { data: done } = await supabaseAdmin
     .from('recon_runs')
     .select('id')

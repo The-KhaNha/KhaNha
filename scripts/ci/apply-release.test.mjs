@@ -25,6 +25,10 @@ esac`,
 [ "$1" = login ] && { cat > /dev/null; exit 0; }
 # The reconciler's container and its health: unhealthy while the running tags are listed in RECONCILER_SICK.
 [ "$1" = ps ] && { echo c0ffee; exit 0; }
+# Whether a server image carries dist/src/reconciler.js: not for a server tag listed in NO_RECONCILER.
+if [ "$1" = run ]; then
+  case ",$NO_RECONCILER," in *",\${5##*:},"*) exit 1 ;; *) exit 0 ;; esac
+fi
 if [ "$1" = inspect ]; then
   case ",$RECONCILER_SICK," in *",$(cat "$STATE/current"),"*) echo unhealthy ;; *) echo healthy ;; esac
   exit 0
@@ -51,6 +55,7 @@ function run(
     awsError = '',
     fenceFails = '',
     reconcilerSick = '',
+    noReconciler = '',
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'apply-release-'));
@@ -71,6 +76,7 @@ function run(
       FENCE_JOBS: join(dir, 'fence'),
       FENCE_FAILS: fenceFails,
       RECONCILER_SICK: reconcilerSick,
+      NO_RECONCILER: noReconciler,
       READY_TRIES: '2',
       READY_PAUSE: '0',
     },
@@ -151,6 +157,24 @@ test('the way back needs only the API: a release from before the hosted reconcil
   assert.notEqual(status, 0);
   assert.deepEqual(ups, ['w2 s2', 'w0 s0']);
   assert.match(output, /back on w0 s0/);
+});
+
+// An undo with no tags restores the recorded release: the API decides, or the undo reports failure with the API back.
+test('the recorded release (an undo with no tags) is held to the API alone', () => {
+  const { status, ups } = run([], { release: 'w0 s0', reconcilerSick: 'w0 s0' });
+  assert.equal(status, 0);
+  assert.deepEqual(ups, ['w0 s0']);
+});
+
+// A rollback to a tag from before the hosted reconciler: its image has no reconciler to start.
+test('a candidate whose server image has no reconciler is held to the API alone', () => {
+  const { status, ups } = run(['w1', 's1'], {
+    release: 'w2 s2',
+    reconcilerSick: 'w1 s1',
+    noReconciler: 's1',
+  });
+  assert.equal(status, 0);
+  assert.deepEqual(ups, ['w1 s1']);
 });
 
 test('a fence that fails warns and the release goes on', () => {

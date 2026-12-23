@@ -336,8 +336,9 @@ What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
   `post_late_gateway_fees` (the fee of a payment the nightly match found unconfirmed, once it is confirmed). One `info` line "Reconciler
   healed" with the counts when anything changed, `debug` otherwise.
 - **`recon.settlement`** (cron `recon-settlement`, nightly, `emit_recon_settlement()`, payload `{ day }`: yesterday in
-  India, and again each of the three days before it that has no `recon_runs` row, so a night the tick missed is caught
-  up; a day already matched for the provider is skipped before the provider is asked). `reconcileSettlement(day)` reads the environment's provider's report (`listSettlements`, the day widened by
+  India, and again each of the three days before it, so a night the tick missed is caught up; a day already matched for
+  the reconciler's provider is skipped before that provider is asked, while another provider's run of it does not
+  count. A replay by hand passes `p_catch_up => false` and queues only its day). `reconcileSettlement(day)` reads the environment's provider's report (`listSettlements`, the day widened by
   `SETTLEMENT_LAG_HOURS`, 6, either side) and records it with `record_settlement` in one transaction, each line on the
   day we confirmed it ([PAYMENTS.md](PAYMENTS.md#reconciliation)). With `PAYMENT_PROVIDER=none` it does nothing. The
   provider is read when the job runs, so switching it away from one that took payments needs that provider's days
@@ -483,9 +484,11 @@ not honour a promise the job makes. Such a job waits instead, deployment-aware a
   job starts on its own once the new containers run, and pauses again within two minutes if a rollback leaves a
   process that never beats. A skipped tick of a job that looks at what is due now loses nothing; the next one does
   the work. Two cases where it can (the review of #333): `recon-settlement` names one day, so its job asks again, each
-  night, for each of the three days before yesterday that has no run (`emit_recon_settlement`); and `sla-breaches` flags
-  an order still `PLACED` or `PREPARING` when the tick runs, so a fenced tick during a release can miss an order that
-  turns `READY` before the next one (its customer then sees no late-order cancel; the store still can cancel it).
+  night, for the three days before yesterday (`emit_recon_settlement`); and `sla-breaches` flags an order still
+  `PLACED` or `PREPARING` when the tick runs, so a fenced tick during a release can miss an order that turns `READY`
+  before the next one, or one the customer cancels before the next tick: that cancel then refunds by the policy, not
+  in full, since nothing flagged it late. The window is the fence's pause plus one tick; closing it means the cancel
+  checking the deadline itself rather than the flag, a change to `cancel_order` of its own (review of #333).
 - Every host start clears the heartbeats first and again after (`infra/host/fence-jobs.sh`,
   [DEPLOYMENT.md](DEPLOYMENT.md#applying-migrations)), so a rollback to a release that never beats pauses its gated jobs
   at once instead of within two minutes. It narrows the handoff, it does not close it: the outgoing containers can still

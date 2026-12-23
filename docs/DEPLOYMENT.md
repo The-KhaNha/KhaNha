@@ -355,7 +355,9 @@ itself once they run ([JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)); no
 
 **The fence.** `apply-release.sh` runs `fence-jobs.sh` before and after every start, the way back included: it deletes
 the `process_heartbeats` rows through PostgREST (the host's `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, the key in a header
-file, never on a command line), so a gated job waits for a beat from a process started since. A release older than the
+file, never on a command line), so a gated job waits for a fresh beat. It narrows the handoff, it does not close it:
+the outgoing containers can still beat while compose pulls, and work queued in that window stays queued
+([JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)). A release older than the
 heartbeats never beats, so after a rollback to one its gated jobs stay paused, rather than trusting the newer processes'
 last beat for two minutes. A fence that fails warns, and the release goes on. On a normal deploy the jobs pause until
 the new processes' next beat (30 s at most). It reaches the host with the deploy document, so it is live once the

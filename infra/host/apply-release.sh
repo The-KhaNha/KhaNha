@@ -67,8 +67,16 @@ reconciler_healthy() {
   [ -n "$id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$id")" = healthy ]
 }
 
-# $1 "reconciler": the reconciler must be healthy too. A release is certified with it; the way back is not, since a
-# release from before the reconciler was hosted has none to start.
+# Whether a release's server image carries the reconciler (P5 PR 20 on). Its image is on the host once it has started.
+has_reconciler() {
+  local web server
+  read -r web server <<<"$1"
+  docker run --rm --entrypoint test "$image_prefix/server:$server" -f /app/dist/src/reconciler.js
+}
+
+# $1 "reconciler": the reconciler must be healthy too. Only a new candidate that carries one is held to it: the recorded
+# release (an undo with no tags, a replaced host, the way back) and a release from before the hosted reconciler (a
+# rollback to an older tag) are held to the API alone, as before (review of #333).
 ready() {
   local deadline=$((SECONDS + limit))
   for _ in $(seq "$tries"); do
@@ -82,9 +90,13 @@ ready() {
   return 1
 }
 
-if up "$candidate" && ready reconciler; then
-  echo "apply-release: ready"
-  exit 0
+if up "$candidate"; then
+  gate=
+  if [ "$candidate" != "$released" ] && has_reconciler "$candidate"; then gate=reconciler; fi
+  if ready $gate; then
+    echo "apply-release: ready"
+    exit 0
+  fi
 fi
 
 echo "apply-release: $candidate never became ready" >&2
