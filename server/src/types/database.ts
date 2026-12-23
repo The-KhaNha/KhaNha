@@ -469,15 +469,18 @@ export type Database = {
       };
       email_code_checks: {
         Row: {
+          token_hash: string;
           until: string;
           user_id: string;
         };
         ComputedFields: never;
         Insert: {
+          token_hash: string;
           until: string;
           user_id: string;
         };
         Update: {
+          token_hash?: string;
           until?: string;
           user_id?: string;
         };
@@ -485,7 +488,7 @@ export type Database = {
           {
             foreignKeyName: 'email_code_checks_user_id_fkey';
             columns: ['user_id'];
-            isOneToOne: true;
+            isOneToOne: false;
             referencedRelation: 'profiles';
             referencedColumns: ['id'];
           },
@@ -3129,6 +3132,10 @@ export type Database = {
       forget_unproved_ways_in: { Args: { p_user_id: string }; Returns: undefined };
       give_pickup_token: { Args: { p_order_id: string; p_store_id: string }; Returns: string };
       hand_back_chats: { Args: { p_now?: string }; Returns: number };
+      hold_email_code_check: {
+        Args: { p_code: string; p_seconds: number; p_user_id: string };
+        Returns: string;
+      };
       hook_before_user_created: { Args: { event: Json }; Returns: Json };
       ledger_integrity: {
         Args: Record<PropertyKey, never>;

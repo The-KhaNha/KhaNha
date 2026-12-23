@@ -3,6 +3,7 @@
 // process_heartbeats, which a running local API or worker writes again within PROCESS_HEARTBEAT_SECONDS.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { handledEventTypes } from '../../src/domain/notifications';
+import { ACCOUNT_SCHEDULED_EVENTS } from '../../src/jobs/accounts';
 import { RECONCILER_EVENTS } from '../../src/jobs/reconcile';
 import { API_CAPABILITIES, type HeartbeatProcess } from '../../src/utils/heartbeat';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -78,6 +79,16 @@ describe('the deadline jobs wait for their processes', () => {
     expect(localSql(sql)).toHaveLength(1);
   });
 
+  // An older worker takes sessions.sweep_due as an unknown account event and drops it (review of PR 347).
+  it('end-idle-sessions emits nothing until a worker that handles it beats, then emits', async () => {
+    const sql = command('end-idle-sessions');
+    await beat('worker', handledEventTypes());
+    await beat('api', [...API_CAPABILITIES]);
+    expect(localSql(sql)).toEqual([]);
+    await beat('worker', [...handledEventTypes(), ...ACCOUNT_SCHEDULED_EVENTS]);
+    expect(localSql(sql)).toHaveLength(1);
+  });
+
   // A host without the reconciler (or rolled back past it) queues nothing it would never read.
   it.each(['recon-sweep', 'recon-settlement'])(
     '%s queues nothing until a reconciler beats, then queues',
@@ -101,7 +112,7 @@ describe('the deadline jobs wait for their processes', () => {
     );
     expect(needs.length).toBeGreaterThan(0);
     const advertised = new Set([
-      ...handledEventTypes().map((type) => `worker:${type}`),
+      ...[...handledEventTypes(), ...ACCOUNT_SCHEDULED_EVENTS].map((type) => `worker:${type}`),
       ...API_CAPABILITIES.map((name) => `api:${name}`),
       ...RECONCILER_EVENTS.map((type) => `reconciler:${type}`),
     ]);

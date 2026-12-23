@@ -71,16 +71,41 @@ end;
 $$;
 
 -- POST /api/me/email/verified checks its code by spending it with Supabase Auth too, which clears recovery_token the
--- same way. That person is already signed in and proving their own inbox, and mark_email_verified records it: the API
--- holds a row here while its check runs, and the trigger below leaves such an account alone.
--- ponytail: a squatter holding a session could open the window (a wrong code, a few times an hour) just as the owner's
--- reset lands; a window of one request, so left at that.
+-- same way. That person is already signed in and proving their own inbox, and mark_email_verified records it. While
+-- the API's check runs it holds a row naming that very code: the hash Supabase Auth keeps for it (sha224 of the address
+-- and the code, 'pkce_' first in the PKCE flow). The trigger below steps aside only when the token being spent is that
+-- one, so a squatter's wrong code exempts nothing, and each check removes only its own row (review of PR 347).
 create table public.email_code_checks (
-  user_id uuid primary key references public.profiles (id) on delete cascade,
-  until timestamptz not null
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  token_hash text not null,
+  until timestamptz not null,
+  primary key (user_id, token_hash)
 );
 alter table public.email_code_checks enable row level security;
 revoke all on public.email_code_checks from public, anon, authenticated;
+
+-- The hash from the address Supabase Auth holds, so it is the string it hashed. Returns it for the release.
+create function public.hold_email_code_check(p_user_id uuid, p_code text, p_seconds integer)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_hash text;
+begin
+  select encode(sha224(convert_to(email || p_code, 'UTF8')), 'hex') into v_hash from auth.users where id = p_user_id;
+  if v_hash is null then
+    return null;
+  end if;
+  insert into public.email_code_checks (user_id, token_hash, until)
+  values (p_user_id, v_hash, now() + make_interval(secs => p_seconds))
+  on conflict (user_id, token_hash) do update set until = excluded.until;
+  return v_hash;
+end;
+$$;
+revoke execute on function public.hold_email_code_check(uuid, text, integer) from public, anon, authenticated;
+grant execute on function public.hold_email_code_check(uuid, text, integer) to service_role;
 
 -- An emailed code proved the inbox (see the head of this file). The address must still be the profile's.
 create function public.handle_inbox_code_proved()
@@ -92,7 +117,10 @@ as $$
 declare
   v_actor jsonb := jsonb_build_object('type', 'USER', 'id', new.id);
 begin
-  if exists (select 1 from public.email_code_checks where user_id = new.id and until > now()) then
+  if exists (
+    select 1 from public.email_code_checks c
+     where c.user_id = new.id and c.until > now() and old.recovery_token in (c.token_hash, 'pkce_' || c.token_hash)
+  ) then
     return null;
   end if;
   perform set_config('app.actor', v_actor::text, true);

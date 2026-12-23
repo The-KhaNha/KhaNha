@@ -185,6 +185,8 @@ export async function createPhotoUpload(
     { customerId: userId, complaintId: complaint.id },
     new Date(Date.now() - 24 * 60 * 60 * 1000),
   );
+  // ponytail: count then insert, so starts at the same moment can pass the bound by a few (uploadLimiter bounds them);
+  // the decode is what costs, and complete refuses it once a photo is attached.
   if (started >= COMPLAINT_PHOTO_UPLOADS_PER_DAY)
     throw uploadInvalid(
       'Too many photos were started for this complaint today. Try again tomorrow.',
@@ -221,13 +223,11 @@ export async function completePhotoUpload(
   // Completing queues a full decode: only for a photo that can still go on the complaint. A repeat after it was attached
   // still finishes (security scan F9).
   const complaint = await ownComplaint(userId, id);
-  if (complaint.status === 'RESOLVED') throw complaintAnswered();
-  if (
-    complaint.photo &&
-    complaint.photo.status !== 'FAILED' &&
-    complaint.photo.id !== uploadId.toLowerCase()
-  )
-    throw photoExists();
+  // The upload already attached goes on to finish its retry even once the complaint was answered, as before.
+  if (complaint.photo?.id !== uploadId.toLowerCase()) {
+    if (complaint.status === 'RESOLVED') throw complaintAnswered();
+    if (complaint.photo && complaint.photo.status !== 'FAILED') throw photoExists();
+  }
   const upload = await media.completeUpload(owner, uploadId, ctx);
   try {
     await supabaseAdmin

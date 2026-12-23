@@ -401,6 +401,25 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
     expect(waysIn(user)).toMatchObject({ phone_verified: true });
   });
 
+  // The API's own check names the code it spends: a squatter's wrong code exempts nothing (review of PR 347).
+  it("a squatter's code check in flight does not spare the owner's reset", async () => {
+    const user = await newUser();
+    await squat(user);
+    await supabaseAdmin
+      .rpc('hold_email_code_check', { p_user_id: user.id, p_code: '000000', p_seconds: 60 })
+      .throwOnError();
+    const since = Date.now();
+    const owner = throwawayClient();
+    expect((await owner.auth.resetPasswordForEmail(user.email)).error).toBeNull();
+    const proved = await owner.auth.verifyOtp({
+      email: user.email,
+      token: await emailedCode(user.email, since),
+      type: 'recovery',
+    });
+    expect(proved.error).toBeNull();
+    expect(waysIn(user)).toEqual({ ...gone, password: false, sessions: 1 });
+  });
+
   it("an admin's authenticator stays when the inbox is first proved", async () => {
     const admin = await newUser('ADMIN');
     await squat(admin);

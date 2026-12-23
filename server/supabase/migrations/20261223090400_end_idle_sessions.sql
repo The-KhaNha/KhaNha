@@ -28,9 +28,10 @@ grant execute on function public.end_idle_sessions(interval, timestamptz) to ser
 insert into public.event_subscriptions (event_type, queue_name) values ('sessions.sweep_due', 'q_accounts');
 
 -- 21:37 UTC is 03:07 IST, after purge-session-activity and the purges that follow it. pg_cron runs it as the
--- migration's role.
+-- migration's role. Gated on a worker that handles it (docs/JOBS.md "Deployment readiness"): an older worker would take
+-- the event as an unknown account event and drop it (review of PR 347).
 select cron.schedule(
   'end-idle-sessions',
   '37 21 * * *',
-  $$select public.emit_event('sessions.sweep_due', 'session', gen_random_uuid(), null, '{}'::jsonb, '{"type": "SCHEDULER"}'::jsonb, null)$$
+  $$select public.emit_event('sessions.sweep_due', 'session', gen_random_uuid(), null, '{}'::jsonb, '{"type": "SCHEDULER"}'::jsonb, null) where public.processes_handle(array['worker:sessions.sweep_due'])$$
 );

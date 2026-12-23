@@ -9,6 +9,9 @@ import type { JobHandler } from './runner';
  * DELETE /api/me tries it first; this makes sure it lands when Supabase Auth failed then. Idempotent: a user already
  * soft-deleted is skipped. A Supabase Auth failure retries, from a minute up to an hour apart, for about a day.
  */
+/** The scheduled events accountsHandler handles: part of the worker's heartbeat, which their cron jobs wait for. */
+export const ACCOUNT_SCHEDULED_EVENTS = ['sessions.sweep_due'] as const;
+
 export const accountsHandler: JobHandler<unknown> = {
   queue: 'q_accounts',
   concurrency: 1,

@@ -116,17 +116,24 @@ async function checkEmailCode(id: string, email: string, code: string): Promise<
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
   // Spending the code looks to the database like an owner taking the account back (handle_inbox_code_proved), which
-  // would end this person's own sessions and clear their password: the row says the API is checking it instead.
-  await supabaseAdmin
-    .from('email_code_checks')
-    .upsert({
-      user_id: id,
-      until: new Date(Date.now() + EMAIL_CODE_CHECK_SECONDS * 1000).toISOString(),
+  // would end this person's own sessions and clear their password: the row says the API is checking this very code, so
+  // another check's, or a squatter's wrong one, exempts nothing (hold_email_code_check).
+  const { data: held } = await supabaseAdmin
+    .rpc('hold_email_code_check', {
+      p_user_id: id,
+      p_code: code,
+      p_seconds: EMAIL_CODE_CHECK_SECONDS,
     })
     .throwOnError();
   const { data, error } = await client.auth
     .verifyOtp({ email, token: code, type: 'email' })
-    .finally(() => supabaseAdmin.from('email_code_checks').delete().eq('user_id', id));
+    .finally(() =>
+      supabaseAdmin
+        .from('email_code_checks')
+        .delete()
+        .eq('user_id', id)
+        .eq('token_hash', held ?? ''),
+    );
   if (error) throw emailCodeError(error);
   if (data.session) {
     await supabaseAdmin.auth.admin.signOut(data.session.access_token, 'local').catch(() => {
