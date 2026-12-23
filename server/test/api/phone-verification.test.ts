@@ -420,6 +420,27 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
     expect(waysIn(user)).toEqual({ ...gone, password: false, sessions: 1 });
   });
 
+  // A password change clears recovery_token as a spent code does (review of PR 347): a squatter who asked for a reset
+  // and then changed the password while signed in proved no inbox.
+  it('a password change with a reset pending proves nothing and clears nothing', async () => {
+    const user = await newUser();
+    // A proved phone only: a squatter's authenticator would itself make Supabase Auth refuse the change at aal1.
+    confirmPhone(user, newNumber());
+    await supabaseAdmin
+      .from('profiles')
+      .update({ email_verified_at: null })
+      .eq('id', user.id)
+      .throwOnError();
+    const squatter = throwawayClient();
+    expect(
+      (await squatter.auth.signInWithPassword({ email: user.email, password: user.password }))
+        .error,
+    ).toBeNull();
+    expect((await throwawayClient().auth.resetPasswordForEmail(user.email)).error).toBeNull();
+    expect((await squatter.auth.updateUser({ password: 'the-squatters-2' })).error).toBeNull();
+    expect(waysIn(user)).toMatchObject({ email_verified: false, phone_verified: true });
+  });
+
   it("an admin's authenticator stays when the inbox is first proved", async () => {
     const admin = await newUser('ADMIN');
     await squat(admin);

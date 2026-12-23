@@ -146,5 +146,12 @@ revoke execute on function public.handle_inbox_code_proved() from public, anon, 
 create trigger on_auth_user_inbox_code_proved
   after update of recovery_token on auth.users
   for each row
-  when (coalesce(old.recovery_token, '') <> '' and coalesce(new.recovery_token, '') = '')
+  -- A password change clears recovery_token too, in the same update that writes the new hash: a squatter who requested
+  -- a reset and then changed the password while signed in would pass for the owner (review of PR 347, checked against
+  -- the local Supabase Auth). Spending an emailed code leaves the hash alone.
+  when (
+    coalesce(old.recovery_token, '') <> ''
+    and coalesce(new.recovery_token, '') = ''
+    and old.encrypted_password is not distinct from new.encrypted_password
+  )
   execute function public.handle_inbox_code_proved();

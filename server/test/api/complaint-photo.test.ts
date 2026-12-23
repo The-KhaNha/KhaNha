@@ -264,10 +264,12 @@ describe('sending it', () => {
   // A retry whose first answer was lost must still finish once the store answered (review of PR 347).
   it('the attached upload still completes again after the complaint is answered', async () => {
     const uploadId = await attached();
-    await api()
+    const decided = await api()
       .post(`/api/stores/${storeId}/complaints/${complaintId}/decide`)
       .set(auth(manager.token))
       .send({ decision: 'PUT_RIGHT' });
+    expect(decided.status).toBe(200);
+    expect(decided.body.complaint.status).toBe('RESOLVED');
     expect((await complete(uploadId)).status).toBe(200);
   });
 

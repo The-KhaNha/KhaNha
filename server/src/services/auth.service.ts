@@ -103,8 +103,11 @@ export async function verifyEmail(
   return updated;
 }
 
-/** How long the API's own code check holds email_code_checks: one Supabase Auth call. */
-const EMAIL_CODE_CHECK_SECONDS = 30;
+/**
+ * How long the API's own code check holds email_code_checks: the code's whole life (`[auth.email] otp_expiry`), so a
+ * Supabase Auth answer however late still finds it. The row names that code only, so a long hold spares nothing else.
+ */
+const EMAIL_CODE_CHECK_SECONDS = 600;
 
 /**
  * Spends the emailed code with Supabase Auth on a client of its own (never the shared admin client, whose session it
