@@ -112,7 +112,10 @@ export function ForgotPasswordPage() {
         set = true;
         setPasswordSet(true);
       }
-      redirectAfterAuth(await login(sentTo, password));
+      const signedIn = await login(sentTo, password);
+      // Spent: a signed-in person's login keeps the user, so the auth store's own clearing may not run (review of 348).
+      clearDraft();
+      redirectAfterAuth(signedIn);
     } catch (err) {
       if (set) setServerError(`Your new password is set, but signing in failed. ${message(err)}`);
       else setServerError(message(err));

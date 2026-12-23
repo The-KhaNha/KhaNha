@@ -498,7 +498,12 @@ async function customerCancel(order: OrderWithDetails): Promise<CustomerCancel |
   // café has not accepted yet, and the breach above, are the customer's whatever the flag (/break, 23 December 2026).
   if (
     order.status !== 'AWAITING_ACCEPTANCE' &&
-    !(await isEnabled('cancellation_by_customer', { storeId: order.store_id }))
+    // The customer too, so a rule by role or percentage means what it says (review of PR 348).
+    !(await isEnabled('cancellation_by_customer', {
+      storeId: order.store_id,
+      userId: order.user_id,
+      role: 'CUSTOMER',
+    }))
   )
     return null;
   const [{ data: kept }, settings] = await Promise.all([

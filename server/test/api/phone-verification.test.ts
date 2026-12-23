@@ -22,6 +22,7 @@ import {
   LOCAL_DB_URL,
   localExec,
   localSql,
+  signInAgain,
   throwawayClient,
   type TestUser,
 } from '../setup/helpers';
@@ -428,6 +429,29 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
     );
     const ownToken = proved.data.session?.access_token ?? '';
     expect((await api().get('/api/auth/me').set(auth(ownToken))).status).toBe(200);
+  });
+
+  // Review of PR 348: a token from the reclaim's own second passes the iat check (the owner's must), so a cached "ok"
+  // from before the reclaim must not carry the squatter's deleted session through.
+  it("a squatter's token from the reclaim's own second is refused once its session is gone", async () => {
+    const user = await newUser();
+    // A fresh token whose "ok" is cached inside the token's own second, before the stamp below (a try that crossed
+    // into the next second is taken again).
+    let token = '';
+    let iat = 0;
+    for (let tries = 0; tries < 5; tries++) {
+      token = (await signInAgain(user)).token;
+      iat = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString())
+        .iat as number;
+      expect((await api().get('/api/auth/me').set(auth(token))).status).toBe(200);
+      if (Date.now() < iat * 1000 + 900) break;
+    }
+    // What forget_unproved_ways_in leaves: the sessions gone, the stamp late in the token's own second.
+    localExec(
+      `delete from auth.sessions where user_id = '${user.id}';
+       update public.profiles set sessions_revoked_at = to_timestamp(${iat} + 0.999) where id = '${user.id}'`,
+    );
+    expectError(await api().get('/api/auth/me').set(auth(token)), 401, 'UNAUTHORIZED');
   });
 
   it("a squatter's code check in flight does not spare the owner's reset", async () => {

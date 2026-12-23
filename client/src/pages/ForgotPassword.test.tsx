@@ -93,6 +93,19 @@ describe('forgot password', () => {
 
   // The phone's mail app often reloads this tab: the code step must come back, with the address, so the emailed code
   // can still be typed (/break, 23 December 2026). Only the address is kept, never the code or a password.
+  // Review of PR 348: a signed-in person's sign-in keeps the user, so the auth store's clearing may not run; the spent
+  // code's step must not come back on the next visit.
+  it('a reset that signed in leaves no code step behind', async () => {
+    signIn.mockResolvedValue({ access_token: 'token' });
+    fetchMe.mockResolvedValue(customer);
+    at('/forgot-password');
+    await sendCodeTo('ravi@example.com');
+    await proveCode();
+    choosePassword();
+    await waitFor(() => expect(setPassword).toHaveBeenCalled());
+    await waitFor(() => expect(JSON.stringify(sessionStorage)).not.toContain('ravi@example.com'));
+  });
+
   it('a reload on the code step keeps the step and the address', async () => {
     const { unmount } = at('/forgot-password');
     await sendCodeTo('ravi@example.com');

@@ -125,6 +125,25 @@ describe('useResource polling', () => {
     expect(result.current.data).not.toBe(first);
     expect(result.current.data).toEqual({ orders: [{ id: 'a', n: 2 }] });
   });
+
+  // Review of PR 348: a caller that acts on its own reload (checkout syncing the cart after a refused price) needs a
+  // new object even when nothing changed; storage is written on every answer, a mutate() since may have left it behind.
+  it('an explicit reload hands out a new object, and every answer is stored', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn(async () => ({ orders: [{ id: 'a' }] }));
+    const { result } = renderHook(() =>
+      useResource(fetcher, { key: 'board-r', persist: true, pollInterval: () => 100 }),
+    );
+    await advance(0);
+    const first = result.current.data;
+    await act(async () => result.current.reload());
+    await advance(0);
+    expect(result.current.data).not.toBe(first);
+    expect(result.current.data).toEqual(first);
+    localStorage.clear();
+    await advance(150);
+    expect(Object.keys(localStorage).some((k) => k.includes('board-r'))).toBe(true);
+  });
 });
 
 describe('useResource mutate vs. an in-flight fetch', () => {

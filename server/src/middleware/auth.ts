@@ -76,12 +76,23 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   // access token stays valid for up to an hour and the idle check below caches "ok" for minutes: every token issued
   // before that second is refused here, on every process (/break, 23 December 2026). Whole seconds, as `iat` is: the
   // owner's own session is issued within the same second.
-  if (profile.sessions_revoked_at) {
-    const revoked = Math.floor(Date.parse(profile.sessions_revoked_at) / 1000);
+  const revokedAt = profile.sessions_revoked_at ? Date.parse(profile.sessions_revoked_at) : null;
+  if (revokedAt !== null) {
     const issued = auth.jwtClaims?.iat;
-    if (typeof issued !== 'number' || issued < revoked) throw unauthorized(SESSION_EXPIRED);
+    if (typeof issued !== 'number' || issued < Math.floor(revokedAt / 1000))
+      throw unauthorized(SESSION_EXPIRED);
   }
-  await enforceSessionIdle(auth.jwtClaims?.session_id, profile.id, token, req.log);
+  // A token from the reclaim's own second passes the line above (the owner's does): its session is then asked about
+  // afresh, never by a cached "ok" from before the reclaim, so a squatter's deleted session is refused (review of PR
+  // 348).
+  await enforceSessionIdle(
+    auth.jwtClaims?.session_id,
+    profile.id,
+    token,
+    req.log,
+    Date.now(),
+    revokedAt ?? undefined,
+  );
   // An admin's powers need the second factor: without it the admin is a customer here, everywhere at once (requireAdmin
   // and the ADMIN standing in domain/permissions.ts both read `role`). GET /auth/me reads the profile, so the client
   // still knows the account is an admin and can ask for the code.
@@ -126,9 +137,13 @@ export async function enforceSessionIdle(
   token: string,
   log: Logger,
   now = Date.now(),
+  /** A check made before this moment (ms) does not count: the account's sessions were ended then. */
+  notBefore?: number,
 ): Promise<void> {
   // Every Supabase Auth access token carries one; without it there is no session to key the check on.
   if (typeof sessionId !== 'string' || !isUuid(sessionId)) return;
+  const stale = checked.get(sessionId);
+  if (notBefore !== undefined && stale && stale.at < notBefore) checked.delete(sessionId);
   for (const [id, { at }] of checked) {
     if (now - at < SESSION_TOUCH_EVERY_MS) break;
     checked.delete(id);

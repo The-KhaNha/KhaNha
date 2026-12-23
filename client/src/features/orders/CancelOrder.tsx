@@ -112,7 +112,7 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
           {refund && <p className="mt-1 text-sm font-semibold text-ink">{refund}</p>}
         </>
       )}
-      {asking && worse && !order.cancel && (
+      {asking && worse && !busy && !order.cancel && (
         <ConfirmSheet
           title="This order can't be cancelled now"
           text="Its cancellation window ended while you were deciding."
@@ -121,7 +121,7 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
           onCancel={() => setAsking(false)}
         />
       )}
-      {asking && worse && order.cancel && (
+      {asking && worse && !busy && order.cancel && (
         <ConfirmSheet
           title="The refund has changed"
           text={`It changed while you were deciding. ${refund ?? 'Nothing comes back'} now.`}
@@ -131,7 +131,8 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
           onCancel={() => setAsking(false)}
         />
       )}
-      {asking && !worse && (
+      {/* A cancel in flight keeps its locked question: closing it would not stop the request (review of PR 348). */}
+      {asking && (!worse || busy) && (
         <ConfirmSheet
           title="Cancel this order?"
           text={

@@ -121,6 +121,19 @@ describe('CancelOrder', () => {
     expect(cancelOrder).toHaveBeenCalledExactlyOnceWith('o1', 50);
   });
 
+  // Review of PR 348: a notice in place of the busy question would let it be closed while the cancel still runs.
+  it('a cancel in flight keeps its locked question, whatever a poll brings', async () => {
+    cancelOrder.mockReturnValue(new Promise(() => {}));
+    const { rerender } = render(view({ until: null, refundPaise: 19500, refundPercent: 100 }));
+    await open();
+    await confirm();
+    await act(async () => rerender(view({ until: null, refundPaise: 9750, refundPercent: 50 })));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Cancel this order?');
+    expect(screen.queryByRole('button', { name: 'See the new terms' })).not.toBeInTheDocument();
+    await act(async () => rerender(view(null)));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Cancel this order?');
+  });
+
   it('a poll that raises the refund keeps the question, and sends the percent it showed', async () => {
     cancelOrder.mockResolvedValue({ id: 'o1', status: 'CANCELLED' });
     const { rerender } = render(view({ until: null, refundPaise: 15600, refundPercent: 80 }));
