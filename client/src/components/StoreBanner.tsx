@@ -170,7 +170,6 @@ function Slide({
         <FoodPhoto
           src={slide.imageUrl}
           eager={eager}
-          sizes="(min-width: 768px) 260px, 40vw"
           className="aspect-[4/3] w-2/5 shrink-0 md:w-[260px]"
         />
       )}

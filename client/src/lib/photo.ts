@@ -15,6 +15,58 @@ export function photoSrcSet(src: string): string | undefined {
   return base ? VARIANT_WIDTHS.map((w) => `${base}-${w}.webp ${w}w`).join(', ') : undefined;
 }
 
+export interface PhotoVariant {
+  url: string;
+  width: number;
+}
+
+/**
+ * Every file of a photo, narrowest first: its own srcset (`MenuItem.imageSrcSet`, "/a-400.webp 400w, /a-900.webp 900w"),
+ * else the widths derived from its widest variant's URL (photoSrcSet). Empty for any other URL.
+ */
+export function photoVariants(src: string, srcSet?: string | null): PhotoVariant[] {
+  const set = srcSet ?? photoSrcSet(src);
+  if (!set) return [];
+  const variants: PhotoVariant[] = [];
+  for (const entry of set.split(',')) {
+    const [url, descriptor] = entry.trim().split(/\s+/);
+    const width = Number(descriptor?.replace(/w$/, ''));
+    if (url && Number.isInteger(width) && width > 0) variants.push({ url, width });
+  }
+  return variants.sort((a, b) => a.width - b.width);
+}
+
+/**
+ * The variant worth fetching after the first one for a box `cssWidth` pixels wide on a screen of `dpr`: the narrowest
+ * that covers the box's device pixels, else the widest there is. null when the first (narrowest) already covers them.
+ */
+export function sharperVariant(
+  variants: PhotoVariant[],
+  cssWidth: number,
+  dpr: number,
+): PhotoVariant | null {
+  const first = variants[0];
+  if (!first || cssWidth <= 0) return null;
+  const needed = cssWidth * dpr;
+  if (first.width >= needed) return null;
+  const target = variants.find((v) => v.width >= needed) ?? variants.at(-1);
+  return target && target.width > first.width ? target : null;
+}
+
+interface NetworkInformation {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
+/**
+ * Whether sharper photos may be fetched at all: not when the person asked the browser to save data, nor on a 2g link,
+ * where even one extra photo competes with the order. Chromium says so; a browser that cannot say is allowed.
+ */
+export function sharperPhotosAllowed(): boolean {
+  const connection = (navigator as Navigator & { connection?: NetworkInformation }).connection;
+  return !connection?.saveData && !/^(slow-2g|2g)$/.test(connection?.effectiveType ?? '');
+}
+
 /**
  * Spread onto the one image that is the page's largest paint (the store cover), so the browser fetches it before the
  * food photos discovered at the same moment. Renders as the `fetchpriority` attribute.

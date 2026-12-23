@@ -20,7 +20,8 @@ import { useStoreMenu } from '../features/stores/useStoreMenu';
 import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { NotFoundPage } from './NotFound';
 import { formatPrepRange } from '../lib/format';
-import { LCP_IMAGE_PROPS, photoSrcSet } from '../lib/photo';
+import { LCP_IMAGE_PROPS } from '../lib/photo';
+import { useSharperPhoto } from '../lib/useSharperPhoto';
 import { useImagePainted } from '../lib/useImagePainted';
 import { scrollBehavior } from '../lib/useReducedMotion';
 
@@ -44,6 +45,15 @@ export function MenuPage() {
   const { storeSlug = '' } = useParams();
   const { menu, isLoading, error, retry } = useStoreMenu(storeSlug);
   const { ref: coverRef, painted: coverPainted } = useImagePainted(COVER_MAX_WAIT_MS);
+  // The cover shows its 400px file first, the page's fastest large paint, and sharpens in the background.
+  const { src: coverSrc, attach: sharpenCover } = useSharperPhoto(menu?.store.imageUrl ?? null);
+  const attachCover = useCallback(
+    (img: HTMLImageElement | null) => {
+      coverRef(img);
+      sharpenCover(img);
+    },
+    [coverRef, sharpenCover],
+  );
   const [selected, setSelected] = useState<MenuItem | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
@@ -150,12 +160,10 @@ export function MenuPage() {
         {/* In-flow pills and title, and no overflow clip, so enlarged text makes the cover taller instead of stacking
             the title under the pills (the photo and scrim carry the rounding). */}
         <div className="relative flex aspect-[21/9] flex-col justify-between rounded-card bg-surface-2 shadow-card">
-          {store.imageUrl && (
+          {coverSrc && (
             <img
-              ref={coverRef}
-              src={store.imageUrl}
-              srcSet={photoSrcSet(store.imageUrl)}
-              sizes="(min-width: 768px) 640px, calc(100vw - 32px)"
+              ref={attachCover}
+              src={coverSrc}
               {...LCP_IMAGE_PROPS}
               alt=""
               className="absolute inset-0 h-full w-full rounded-card object-cover"

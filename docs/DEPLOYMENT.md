@@ -596,7 +596,7 @@ the new tag.
    fresh beat; the way back needs only `/api/ready`, since a release from before the hosted reconciler has none).
 4. **smoke**: `scripts/ci/deploy-smoke.sh` through `PRODUCTION_URL` (an Environment or repository variable;
    `https://khanha.in` when unset): `/api/health` reports the commit, `/api/ready` is 200, `/` is uncached and the
-   script it names is immutable, `/runtime-env.js` names the production project (`PRODUCTION_REF`), and
+   script it names is immutable, its runtime-env block names the production project (`PRODUCTION_REF`), and
    `/api/config` answers 304 to its own ETag. No orders. `perf.yml` runs the same script against compose.
 5. **record or undo**: a passing smoke writes the tags to `/khanha/production/release`, last. Any failure once the
    deploy has started (the host never ready, the wait run out, the smoke, the record) runs the document again with
@@ -781,7 +781,7 @@ Once, by the user (production's identity serves both projects, since staging's h
    paste the subject and the body from `config.toml` and its file; under Security notifications, turn on Password
    changed, Email address changed, Phone number changed and Identity linked with theirs. A template changed later is
    pasted again. Under Authentication → Providers → Email, set Email OTP Expiration to 600 seconds (`[auth.email]
-   otp_expiry`): code checks are limited per address, not per account, so an hour-long code can be guessed from
+otp_expiry`): code checks are limited per address, not per account, so an hour-long code can be guessed from
    enough addresses (security scan F11).
 6. Check: "Forgot password?" on the site (P15 PR 02) delivers to an inbox, not to spam, and the mail's headers say
    `dkim=pass`, `spf=pass` and `dmarc=pass`.
@@ -819,7 +819,8 @@ docker build -t khanha-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) 
 - **`khanha-web`** builds with `pnpm run build:container` (`vite build --mode container`, placeholders from the committed
   `client/.env.container`; `vite.config.ts` skips its required-env check in that mode). At start the image's
   entrypoint renders `nginx/default.conf.template` and `nginx/security.conf.template` (substituting only variables
-  that are set, so nginx's `$uri` survives), then `nginx/runtime-env.sh` writes `/runtime-env.js`.
+  that are set, so nginx's `$uri` survives), then `nginx/runtime-env.sh` writes the runtime values into a copy of
+  `index.html`.
 
 ### Web image runtime environment
 
@@ -835,11 +836,12 @@ docker build -t khanha-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) 
 | `REQUEST_TIMEOUT_MS`                        | no       | the client's request timeout (default 15000)                                                                                                                                                                                                                                                                                                                                                                                   |
 | `CUSTOMER_HOST`, `STAFF_HOST`, `ADMIN_HOST` | no       | the three hosts (as `VITE_CUSTOMER_HOST` …); production's come from Parameter Store, set by Terraform                                                                                                                                                                                                                                                                                                                          |
 
-`runtime-env.sh` refuses to start when a required value is empty or any value contains a quote, backslash or `<`. It
-writes `window.__RUNTIME_ENV__ = {…}` to `/tmp/runtime-env/runtime-env.js` (uid 101 cannot write the html
-directory); nginx serves it at `/runtime-env.js`, shadowing the empty `client/public/runtime-env.js` that
-development uses. `index.html` loads it as a classic script before the app, and `lib/runtimeEnv.ts` reads each value
-as runtime first, then the build's `VITE_` value.
+`runtime-env.sh` refuses to start when a required value is empty or any value contains a quote, backslash, `<` or control character (a tab, a line break). It
+writes the values as JSON into `index.html`'s `<script type="application/json" id="runtime-env">` block (a data block,
+not a script, so the CSP allows it) in a copy at `/tmp/runtime-env/index.html`, plus its `.gz` for `gzip_static` (uid 101
+cannot write the html directory), and refuses to start when the page has no such block. nginx serves that copy for
+every page, so a visit needs no second request for its settings (one round trip on Slow 4G, the 22 December 2026
+audit). `lib/runtimeEnv.ts` reads each value as runtime first, then the build's `VITE_` value (development's `{}`).
 
 ### The three hosts
 
@@ -855,24 +857,25 @@ other two. `lib/hosts.ts` picks the section from `location.host`:
 - links between sections (the profile's "Staff dashboard", "Admin dashboard") are full URLs to the other host.
 
 Terraform sets `CLIENT_ORIGIN` to the three `https` origins and `CUSTOMER_HOST`, `STAFF_HOST` and `ADMIN_HOST` to the
-names, which the web image writes into `/runtime-env.js`; the media bucket's CORS allows the same three. With the
+names, which the web image writes into each page's runtime-env block; the media bucket's CORS allows the same three. With the
 host settings unset (local, CI, the staging build) every section stays on one origin with paths. Supabase Auth's
 redirect URLs must list the three hosts, and its Site URL be the customer host, which every emailed link goes to (a
 user step in the dashboard; [plan](../plans/P8_INFRASTRUCTURE.md#user-steps-cannot-be-done-from-the-repository)).
 
 ### Web image headers
 
-| Path                                                     | `Cache-Control`                       | Why                                                                      |
-| -------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
-| `/assets/*`                                              | `public, max-age=31536000, immutable` | Vite hashes these names; a changed file is a new URL                     |
-| `/index.html`, SPA routes, `/runtime-env.js`, `/boot.js` | `no-cache`                            | a deploy or a config change must reach a returning visitor at once       |
-| `/api/*`                                                 | the API's own `no-cache`              | stock, menu and orders are always revalidated ([API.md](API.md#caching)) |
+| Path                      | `Cache-Control`                            | Why                                                                                                                         |
+| ------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `/assets/*`               | `public, max-age=31536000, immutable`      | Vite hashes these names; a changed file is a new URL                                                                        |
+| `/index.html`, SPA routes | `no-cache`                                 | a deploy or a config change must reach a returning visitor at once                                                          |
+| `/boot.js`                | `max-age=0, stale-while-revalidate=604800` | the copy a returning phone has runs at once, the new one is fetched for the next visit: no round trip before the app starts |
+| `/api/*`                  | the API's own `no-cache`                   | stock, menu and orders are always revalidated ([API.md](API.md#caching))                                                    |
 
 Every location also sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy:
 strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self)`, `Strict-Transport-Security: max-age=86400`
 (one day, so a wrong TLS setup is recoverable; raise it to a year once TLS has fronted staging for a while; browsers
 ignore it over plain http) and an enforcing **`Content-Security-Policy`**: `default-src 'self';
-script-src 'self' ${PAYMENT_SDK_ORIGINS}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;
+script-src 'self' ${PAYMENT_SDK_ORIGINS}; style-src 'self' 'unsafe-inline'; font-src 'self' data:;
 img-src 'self' data: blob:; connect-src 'self' ${SUPABASE_URL} ${MEDIA_UPLOAD_ORIGIN} ${PAYMENT_SDK_ORIGINS}; frame-src 'self' ${PAYMENT_SDK_ORIGINS}; frame-ancestors 'none'; base-uri 'self'`. The snippet is
 included in each location because an `add_header` inside a location drops every inherited one. The policy was Report-Only
 until P8 closed; it became enforcing after a sweep of every public page on all three hosts of staging and production found
@@ -995,7 +998,7 @@ docker run --rm -p 8000:8000 --env-file server/.env --add-host host.docker.inter
   -e SUPABASE_JWKS_URL=http://host.docker.internal:54321/auth/v1/.well-known/jwks.json khanha-api
 docker run --rm -p 8080:8080 -e API_UPSTREAM=http://host.docker.internal:8000 --add-host host.docker.internal:host-gateway \
   -e SUPABASE_URL=http://127.0.0.1:54321 -e SUPABASE_PUBLISHABLE_KEY=<local publishable key> khanha-web
-curl -i localhost:8080/runtime-env.js   # no-cache, the runtime values; /assets/* immutable; /menu serves index.html
+curl -i localhost:8080/   # no-cache, the runtime values in its runtime-env block; /assets/* immutable; /menu serves it too
 ```
 
 `server/.env` works as a `--env-file` because its values are unquoted (Docker passes quotes through literally). The

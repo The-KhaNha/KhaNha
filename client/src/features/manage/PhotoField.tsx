@@ -50,7 +50,6 @@ export function PhotoField({
           className={cn(
             cover ? 'aspect-video w-full rounded-card' : 'h-24 w-24 shrink-0 rounded-control',
           )}
-          sizes={cover ? '(min-width: 768px) 420px, 100vw' : '96px'}
         />
         <div className="min-w-0 flex-1 space-y-2">
           <p aria-live="polite" className="text-caption text-muted">

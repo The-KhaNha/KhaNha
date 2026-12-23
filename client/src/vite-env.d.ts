@@ -21,8 +21,14 @@ interface ImportMetaEnv {
 }
 
 interface Window {
-  /** Set by /runtime-env.js before the app loads (nginx/runtime-env.sh in the web image); read by lib/runtimeEnv.ts. */
-  __RUNTIME_ENV__?: import('./lib/runtimeEnv').RuntimeEnv;
+  /** The landing page's read, started by public/boot.js before the app ran; services/api.ts request() takes it once. */
+  __KHANHA_EARLY__?: {
+    path: string;
+    response: Promise<Response>;
+    /** A response not taken by this time (ms since the epoch) is stale. */
+    expires: number;
+    controller: AbortController;
+  };
 }
 
 interface ImportMeta {

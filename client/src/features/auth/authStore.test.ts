@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Session } from '@supabase/supabase-js';
+import type { Session } from '@supabase/auth-js';
 import type { User } from '../../types/api';
 import { signIn } from '../../services/auth';
 import { fillStorage } from '../../test/storage';
