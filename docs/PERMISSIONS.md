@@ -377,9 +377,9 @@ A sign-in lasts **7 days without use**; using the app (which refreshes the 1 h a
   database call fails) the request goes on: the token is still verified, and the client cap still holds.
 - **A new password ends every other sign-in.** Supabase Auth revokes the account's other sessions when its password
   changes (checked against the local stack), so a reset through "Forgot password?" (`pages/ForgotPassword.tsx`) also
-  signs out whoever knew the old password; their access token then fails the server check above. A reset whose
-  password Supabase refuses drops the code's session again (`services/auth.ts` `resetPassword`), so it never leaves the
-  device signed in with no password set. An account with an authenticator (an admin) cannot reset by code alone:
+  signs out whoever knew the old password; their access token then fails the server check above. The proved code's
+  session lives in memory on a client of its own and never signs the device in (`services/auth.ts` `verifyResetCode`):
+  a refused password is tried again on it, and it ends once the password is set or when the page is left. An account with an authenticator (an admin) cannot reset by code alone:
   Supabase wants its second factor first, and the page says so.
 - Client code: [COMPONENTS.md](COMPONENTS.md#featuresauth). Server config:
   [DEPLOYMENT.md](DEPLOYMENT.md#hosted-session-timeout).

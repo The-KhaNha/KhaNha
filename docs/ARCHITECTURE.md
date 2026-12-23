@@ -305,8 +305,10 @@ sequenceDiagram
 A code, not a link (P15 PR 02): it works when the email is read on another device, and a mail scanner opening links
 cannot spend it. Supabase Auth makes, sends, expires and checks the code; the API is not involved. The code is used on
 a supabase-js client of its own whose session lives in memory (`isolatedSupabase`), so the password is set on the
-account the code proved even if another tab signs in meanwhile, and the code never signs this device in. The page is
-open to a signed-in person too: the "your password was changed" email links to it.
+account the code proved even if another tab signs in meanwhile, and the code never signs this device in. Three steps
+(the user, 22 December 2026): the email, then the code alone, proved before anything else is asked, then the new
+password, which can be tried again on the proved code if Supabase refuses it. The page is open to a signed-in person
+too: the "your password was changed" email links to it.
 
 ```mermaid
 sequenceDiagram
@@ -318,20 +320,23 @@ sequenceDiagram
   U->>Page: email (handed over from Login)
   Page->>Auth: resetPasswordForEmail(email)
   Auth-->>U: the recovery email with a 6-digit code (sent or not, the page says the same)
-  U->>Page: code + new password
-  Page->>Iso: verifyOtp(email, code, type recovery)
+  U->>Page: the code ("Verify code")
+  Page->>Iso: verifyResetCode: verifyOtp(email, code, type recovery)
   Iso->>Auth: verify
   alt wrong or expired code
-    Auth-->>Page: otp_expired, shown on the code field
+    Auth-->>Page: otp_expired, shown on the code field (no password asked yet)
   else code accepted
+    Page-->>U: "Choose a new password"
+    U->>Page: new password
     Iso->>Auth: updateUser(password), which ends every other session
-    Iso->>Auth: signOut(local): the code's session ends, set or refused
     alt password refused (same as before, weak, an authenticator needed)
-      Auth-->>Page: the reason, on the page
+      Auth-->>Page: the reason, on the page; another password is tried on the same proved code
     else password set
+      Iso->>Auth: signOut(local): the code's session ends
       Page->>Page: authStore.login(email, password), see 3.3, then ?next
       Note over Page: if that sign-in fails, "Sign in" retries it alone: the code is spent
     end
+    Note over Page,Iso: leaving the page or starting again ends the proved code's session (end())
   end
 ```
 
