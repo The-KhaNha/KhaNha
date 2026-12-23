@@ -211,6 +211,23 @@ describe('forgot password', () => {
     expect(endReset).toHaveBeenCalledTimes(2);
   });
 
+  // "Back to sign in" stays open while the code is checked: a code proved after the page went is ended, not kept.
+  it('a code proved after the page is left is ended', async () => {
+    let prove: (handle: {
+      setPassword: typeof setPassword;
+      end: typeof endReset;
+    }) => void = () => {};
+    verifyResetCode.mockReturnValueOnce(new Promise((resolve) => (prove = resolve)));
+    const { unmount } = at('/forgot-password');
+    await sendCodeTo('ravi@example.com');
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
+    await waitFor(() => expect(verifyResetCode).toHaveBeenCalled());
+    unmount();
+    prove({ setPassword, end: endReset });
+    await waitFor(() => expect(endReset).toHaveBeenCalledTimes(1));
+  });
+
   // The "your password was changed" email links here, and the device that reads it may still be signed in.
   it('a signed-in person can still reset their password', () => {
     useAuthStore.setState({ user: customer, token: 'token' });

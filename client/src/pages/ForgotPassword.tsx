@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '../components/Button';
@@ -42,6 +42,14 @@ export function ForgotPasswordPage() {
   // The proved code: its session sets the password. Ended if the person leaves before (or the page goes away).
   const [reset, setReset] = useState<PasswordReset | null>(null);
   useEffect(() => () => reset?.end(), [reset]);
+  // "Back to sign in" stays open while a code is checked: a code proved after the page went is ended, not kept.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // The code is spent once the password is set: a sign-in that fails after it is retried alone.
   const [passwordSet, setPasswordSet] = useState(false);
 
@@ -72,7 +80,9 @@ export function ForgotPasswordPage() {
     setSubmitting(true);
     setServerError(null);
     try {
-      setReset(await verifyResetCode(sentTo, code.trim()));
+      const proved = await verifyResetCode(sentTo, code.trim());
+      if (mounted.current) setReset(proved);
+      else proved.end();
     } catch (err) {
       if (err instanceof ApiError && err.code === 'CODE_INVALID') setErrors({ code: err.message });
       else setServerError(message(err));
