@@ -16,6 +16,9 @@ import { STANDARD_POLICY } from '../src/test/fixtures';
 // The fixtures and mocks the e2e specs share. Every API call is mocked: the specs check the client alone (layout,
 // hydration, the cart), so they need no backend and run the same on a laptop and in CI.
 
+/** The web font's files (src/index.css @font-face, self-hosted): a test that blocks or holds the font routes these. */
+export const WEB_FONT = /\/plus-jakarta-sans-[a-z]+(-[\w-]+)?\.woff2(\?.*)?$/;
+
 export const store: Store = {
   id: 's1',
   slug: 'cafe',

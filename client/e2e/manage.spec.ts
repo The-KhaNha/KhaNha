@@ -252,7 +252,8 @@ test('a manager adds an item with a photo, and a phone downloads its 400w size',
   expect(captured.item).toMatchObject({ imageUploadId: 'u1' });
 
   await page.goto('/s/cafe/menu');
-  const img = page.locator('img[srcset*="abc-400"]').first();
+  // The 400w file is the first one every photo loads (useSharperPhoto sharpens it later only where the box needs it).
+  const img = page.locator('img[src*="abc-400"]').first();
   await expect(img).toBeVisible();
   await expect
     .poll(() => img.evaluate((el) => (el as HTMLImageElement).currentSrc))

@@ -6,15 +6,11 @@ import App from './App';
 import { prefetchForPath } from './services/stores';
 import { getSupabase, mayHaveSession } from './lib/supabase';
 import { installErrorReporter } from './lib/errorReporter';
+import { preconnect } from './lib/preconnect';
+import { runtimeEnv } from './lib/runtimeEnv';
 import './index.css';
 
 installErrorReporter();
-
-// The webfont was preloaded without blocking the first paint (index.html); applying it here, not in an inline onload,
-// keeps the CSP free of 'unsafe-inline' scripts. A dynamically applied stylesheet never blocks rendering.
-document
-  .querySelector<HTMLLinkElement>('link[data-font-stylesheet]')
-  ?.setAttribute('rel', 'stylesheet');
 
 // The landing page's data starts now, while the app renders its skeleton, not after the first render has run its
 // effects (render-as-you-fetch). Only the page the visitor landed on, and only public data.
@@ -23,7 +19,12 @@ prefetchForPath(window.location.pathname);
 // A signed-in visit needs supabase-js for its first request (the access token). Start the chunk now, alongside the
 // page's own lazy chunk, rather than from the first render's effects; an anonymous visitor never loads it. A load
 // that fails twice is kept, and the first request then asks for a reload (CLIENT_RELOAD_REQUIRED in services/api.ts).
-if (mayHaveSession()) getSupabase().catch(() => undefined);
+if (mayHaveSession()) {
+  // Its first call may be a token refresh at Supabase, another origin: open that connection now, while the app's own
+  // code downloads, instead of after it (DNS, TCP and TLS cost about four round trips on a slow link).
+  preconnect(runtimeEnv.supabaseUrl);
+  getSupabase().catch(() => undefined);
+}
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Root element #root not found');

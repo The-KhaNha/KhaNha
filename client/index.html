@@ -10,6 +10,8 @@
     <!-- public/boot.js: reload once or offer Try again if the app's download fails. Must stay ahead of the module script
          (scripts/ci/check-bundle.mjs). -->
     <script defer src="/boot.js"></script>
+    <!-- package.json's version (vite.config.ts): boot.js sends it with the landing page's early request. -->
+    <meta name="khanha-version" content="%VITE_APP_VERSION%" />
     <meta
       name="description"
       content="Order ahead from your campus café and pick it up without the queue."
@@ -137,26 +139,12 @@
         }
       }
     </style>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <!-- Non-blocking: paint in the system font, swap in Plus Jakarta Sans once its CSS lands. -->
-    <!-- main.tsx turns it into a stylesheet (no inline handler, so the CSP needs no 'unsafe-inline' for scripts). -->
-    <link
-      rel="preload"
-      as="style"
-      data-font-stylesheet
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-    />
     <noscript>
       <style>
         .boot {
           display: none;
         }
       </style>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-      />
     </noscript>
   </head>
   <body>
@@ -186,8 +174,11 @@
         the page.
       </p>
     </noscript>
-    <!-- Classic script, before the module: sets window.__RUNTIME_ENV__ (lib/runtimeEnv.ts). -->
-    <script src="/runtime-env.js"></script>
+    <!-- The web image's runtime values (lib/runtimeEnv.ts): nginx/runtime-env.sh writes them over the {} at start. A
+         data block, not a script, so the CSP allows it, and inline, so a visit waits for no second request. -->
+    <!-- One line, the {} on it: nginx/runtime-env.sh fills it there (scripts/ci/runtime-env.test.mjs). -->
+    <!-- prettier-ignore -->
+    <script type="application/json" id="runtime-env">{}</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

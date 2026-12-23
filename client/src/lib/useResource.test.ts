@@ -191,6 +191,63 @@ describe('useResource persist when storage is blocked', () => {
   });
 });
 
+describe('useResource polling backoff', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('waits twice as long after each failed poll, up to the cap, and keeps its period again after a success', async () => {
+    vi.useFakeTimers();
+    const { POLL_BACKOFF } = await import('./useResource');
+    const outcomes = ['ok', 'fail', 'fail', 'fail', 'ok', 'ok'];
+    const at: number[] = [];
+    const fetcher = vi.fn(async () => {
+      at.push(Date.now());
+      if (outcomes[at.length - 1] === 'fail') throw new ApiError(503, 'UNREACHABLE', 'down');
+      return { n: at.length };
+    });
+    renderHook(() => useResource(fetcher, { key: 'board', pollInterval: () => 4000 }));
+    await advance(0);
+    await advance(4000 + 8000 + 16000 + 32000 + 4000);
+    const gaps = at.slice(1).map((t, i) => t - at[i]!);
+    // ok → 4 s → fail → 8 s → fail → 16 s → fail → 32 s → ok → 4 s → ok
+    expect(gaps).toEqual([4000, 8000, 16000, 32000, 4000]);
+    expect(POLL_BACKOFF.maxMs).toBe(60_000);
+  });
+
+  it('never waits longer than the cap', async () => {
+    vi.useFakeTimers();
+    const at: number[] = [];
+    const fetcher = vi.fn(async () => {
+      at.push(Date.now());
+      if (at.length > 1) throw new ApiError(503, 'UNREACHABLE', 'down');
+      return { n: 1 };
+    });
+    renderHook(() => useResource(fetcher, { key: 'board', pollInterval: () => 4000 }));
+    await advance(0);
+    await advance(4000 + 8000 + 16000 + 32000 + 60000 + 60000);
+    const gaps = at.slice(1).map((t, i) => t - at[i]!);
+    expect(gaps).toEqual([4000, 8000, 16000, 32000, 60000, 60000]);
+  });
+});
+
+describe('useResource persist writes', () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('writes nothing when a poll brings back what is already stored', async () => {
+    vi.useFakeTimers();
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const fetcher = vi.fn(async () => ({ n: 1 }));
+    renderHook(() => useResource(fetcher, { key: 'menu', persist: true, pollInterval: () => 100 }));
+    await advance(0);
+    await advance(350);
+    expect(fetcher.mock.calls.length).toBeGreaterThan(2);
+    expect(setItem.mock.calls.filter(([k]) => k === CACHE)).toHaveLength(1);
+  });
+});
+
 describe('useResource after 426 CLIENT_OUTDATED', () => {
   afterEach(() => vi.useRealTimers());
 

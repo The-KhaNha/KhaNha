@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import type { Store, StoreSummary } from '../types/api';
 import { cn } from '../lib/cn';
 import { formatPrepRange } from '../lib/format';
-import { LCP_IMAGE_PROPS, photoSrcSet } from '../lib/photo';
+import { LCP_IMAGE_PROPS } from '../lib/photo';
+import { useSharperPhoto } from '../lib/useSharperPhoto';
 import { ButtonLink } from './Button';
 import { Card, cardClasses } from './Card';
 import { OpenPill } from './OpenPill';
@@ -21,6 +22,8 @@ type StoreCardProps = { className?: string } & (
  * `compact`: one row of the store list, the whole card a link to the store's page.
  */
 export function StoreCard(props: StoreCardProps) {
+  // The 400px file first; the store page's wide photo sharpens in the background (lib/useSharperPhoto.ts).
+  const { src: photo, attach } = useSharperPhoto(props.store.imageUrl ?? null);
   if (props.variant === 'compact') {
     const { store, priority = false, className, to = `/s/${store.slug}` } = props;
     return (
@@ -33,11 +36,10 @@ export function StoreCard(props: StoreCardProps) {
         )}
       >
         <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-surface-2">
-          {store.imageUrl && (
+          {photo && (
             <img
-              src={store.imageUrl}
-              srcSet={photoSrcSet(store.imageUrl)}
-              sizes="80px"
+              ref={attach}
+              src={photo}
               {...(priority ? LCP_IMAGE_PROPS : { loading: 'lazy', decoding: 'async' })}
               alt=""
               className="h-full w-full object-cover"
@@ -66,11 +68,10 @@ export function StoreCard(props: StoreCardProps) {
       className={cn('overflow-hidden', className)}
     >
       <div className="relative aspect-[16/9] bg-surface-2">
-        {store.imageUrl && (
+        {photo && (
           <img
-            src={store.imageUrl}
-            srcSet={photoSrcSet(store.imageUrl)}
-            sizes="(min-width: 768px) 480px, calc(100vw - 32px)"
+            ref={attach}
+            src={photo}
             {...LCP_IMAGE_PROPS}
             alt={`${store.name} storefront`}
             className="h-full w-full object-cover"
