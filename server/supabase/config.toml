@@ -237,8 +237,10 @@ secure_password_change = false
 max_frequency = "1s"
 # Number of characters used in the email OTP.
 otp_length = 6
-# Number of seconds before the email OTP expires (defaults to 1 hour).
-otp_expiry = 3600
+# Number of seconds before the email OTP expires: 10 minutes, not Supabase's hour. Code checks are limited per address,
+# not per account, so a code that lives an hour can be guessed from enough addresses (security scan F11). The hosted
+# projects set the same (docs/DEPLOYMENT.md "Email").
+otp_expiry = 600
 
 # No [auth.email.smtp] here: local mail stays in the stack's own inbox (port 54324). The hosted projects send through
 # Amazon SES, set in their dashboards (docs/DEPLOYMENT.md "Email"), with these same templates pasted in.
@@ -274,6 +276,13 @@ content_path = "./supabase/templates/email_changed_notification.html"
 enabled = true
 subject = "A new sign-in was added to your KhaNha account"
 content_path = "./supabase/templates/identity_linked_notification.html"
+
+# A changed phone is a new way in (a confirmed number signs in by code): without its notice, someone holding a session
+# could add their own number unseen and keep it after a password reset (security scan F7, 23 December 2026).
+[auth.email.notification.phone_changed]
+enabled = true
+subject = "Your KhaNha phone number was changed"
+content_path = "./supabase/templates/phone_changed_notification.html"
 
 [auth.sms]
 # The phone provider (P15 part 07): a phone change is proved by a code, which the Send SMS hook below delivers on

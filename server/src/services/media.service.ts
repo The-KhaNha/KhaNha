@@ -46,6 +46,24 @@ export async function getUpload(owner: UploadOwner, uploadId: string): Promise<M
   return data;
 }
 
+/** How many uploads this owner started since `since` that did not fail (a complaint's bound, security scan F9). */
+export async function uploadsStartedSince(owner: UploadOwner, since: Date): Promise<number> {
+  const query = supabaseAdmin
+    .from('media_uploads')
+    .select('id', { count: 'exact', head: true })
+    .neq('status', 'FAILED')
+    .gte('created_at', since.toISOString());
+  const { count } = await (
+    'storeId' in owner
+      ? query.eq('visibility', 'PUBLIC').eq('store_id', owner.storeId)
+      : query
+          .eq('visibility', 'PRIVATE')
+          .eq('created_by', owner.customerId)
+          .like('original_key', `private/${owner.complaintId}/%`)
+  ).throwOnError();
+  return count ?? 0;
+}
+
 /**
  * Starts an upload: a PENDING row whose storage key the API makes (`stores/<store>/uploads/<id>.<ext>`, or
  * `private/<complaint>/...` with `complaintId`), and where the client sends the bytes. The media store is asked first,

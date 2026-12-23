@@ -31,6 +31,9 @@ export default defineConfig({
       RATE_LIMIT_WEBHOOK_MAX: process.env.RATE_LIMIT_WEBHOOK_MAX ?? '0',
       RATE_LIMIT_COMPLAINT_MAX: process.env.RATE_LIMIT_COMPLAINT_MAX ?? '0',
       RATE_LIMIT_EMAIL_CODE_MAX: process.env.RATE_LIMIT_EMAIL_CODE_MAX ?? '0',
+      RATE_LIMIT_EMAIL_CODE_HOURLY_MAX: process.env.RATE_LIMIT_EMAIL_CODE_HOURLY_MAX ?? '0',
+      // The day's bound for all phone codes: every run's hook tests add to it, and it counts across runs.
+      RATE_LIMIT_PHONE_CODE_DAILY_MAX: process.env.RATE_LIMIT_PHONE_CODE_DAILY_MAX ?? '100000',
       RATE_LIMIT_WHATSAPP_WEBHOOK_MAX: process.env.RATE_LIMIT_WHATSAPP_WEBHOOK_MAX ?? '0',
       // Admin suites sign in with a password only; test/api/admin-mfa.test.ts loads its own app with MFA on.
       ADMIN_MFA_REQUIRED: 'false',

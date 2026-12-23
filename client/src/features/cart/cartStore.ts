@@ -10,7 +10,7 @@ import { availableQuantity, lineLimit, optionsUnorderable, type CartLimits } fro
 const DEFAULT_LIMITS: CartLimits = fallbacks.storeDefaults;
 
 /** The cart's localStorage key: persist writes it, the cross-tab listener watches it. */
-const CART_KEY = 'fp_cart';
+const CART_KEY = 'khanha_cart';
 
 /** A modifier option on a cart line, as the menu showed it when added (P3.2). */
 export interface CartOption {
@@ -195,7 +195,7 @@ function staleOptions(
 
 /**
  * `set` that skips an update returning the same state. persist writes after every `set`, even `set(state => state)`,
- * so a stale tab's no-op action would write its old lines over another tab's newer `fp_cart`.
+ * so a stale tab's no-op action would write its old lines over another tab's newer `khanha_cart`.
  */
 function setIfChanged(
   set: (next: CartState | Partial<CartState>) => void,

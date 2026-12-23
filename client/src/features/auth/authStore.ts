@@ -16,7 +16,7 @@ import { useCheckoutKeyStore } from '../checkout/checkoutKeyStore';
 import { clearSavedFeatures } from '../stores/savedFeatures';
 
 /** The sign-up form's draft (pages/Register.tsx): typed before any account exists. */
-export const REGISTER_DRAFT_KEY = 'fp_register';
+export const REGISTER_DRAFT_KEY = 'khanha_register';
 
 interface AuthState {
   user: User | null;
@@ -259,7 +259,7 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      name: 'fp_auth',
+      name: 'khanha_auth',
       storage: safeJSONStorage(),
       partialize: (state) => ({ user: state.user, token: state.token }),
     },

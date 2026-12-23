@@ -56,6 +56,7 @@ locals {
     "compose.prod.yml",
     "render-env.sh",
     "apply-release.sh",
+    "fence-jobs.sh",
     "host-metrics.sh",
     "khanha-host-metrics@.service",
     "khanha-host-metrics@.timer",

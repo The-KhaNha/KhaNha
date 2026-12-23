@@ -103,6 +103,37 @@ describe('stores and brands schema', () => {
     ]);
   });
 
+  // The profile editor changes the cover photo too; without it here, a swapped or removed photo left no row naming who
+  // did it (security scan F15, 23 December 2026).
+  it('a cover photo change and its removal each write an audit row', async () => {
+    const actor = JSON.stringify({
+      type: 'USER',
+      id: randomUUID(),
+      role: 'CUSTOMER',
+      storeRole: 'MANAGER',
+    });
+    const requestId = `stores-photo-${tag}`;
+    const url = 'https://media.example.test/stores/cover.webp';
+    for (const image_url of [url, null])
+      await supabaseAdmin
+        .from('stores')
+        .update({ image_url })
+        .eq('id', storeId)
+        .setHeader('x-actor', actor)
+        .setHeader('x-request-id', requestId)
+        .throwOnError();
+    const { data } = await supabaseAdmin
+      .from('audit_log')
+      .select('action, changes')
+      .eq('request_id', requestId)
+      .order('id')
+      .throwOnError();
+    expect(data).toEqual([
+      { action: 'store.changed', changes: { image_url: [null, url] } },
+      { action: 'store.changed', changes: { image_url: [url, null] } },
+    ]);
+  });
+
   it('a membership writes one audit row on insert, update and delete, with the store role as actor_role', async () => {
     const member = await createTestUser();
     try {

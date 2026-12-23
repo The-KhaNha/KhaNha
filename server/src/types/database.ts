@@ -467,6 +467,33 @@ export type Database = {
           },
         ];
       };
+      email_code_checks: {
+        Row: {
+          token_hash: string;
+          until: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          token_hash: string;
+          until: string;
+          user_id: string;
+        };
+        Update: {
+          token_hash?: string;
+          until?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'email_code_checks_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       event_subscriptions: {
         Row: {
           event_type: string;
@@ -1555,6 +1582,36 @@ export type Database = {
             columns: ['order_id'];
             isOneToOne: true;
             referencedRelation: 'orders';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      phone_code_sends: {
+        Row: {
+          id: number;
+          phone_hash: string;
+          sent_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: never;
+          phone_hash: string;
+          sent_at: string;
+          user_id: string;
+        };
+        Update: {
+          id?: never;
+          phone_hash?: string;
+          sent_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'phone_code_sends_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
             referencedColumns: ['id'];
           },
         ];
@@ -2885,6 +2942,17 @@ export type Database = {
         };
         Returns: boolean;
       };
+      claim_phone_code: {
+        Args: {
+          p_daily_max: number;
+          p_now?: string;
+          p_phone: string;
+          p_phone_max: number;
+          p_user_id: string;
+          p_user_max: number;
+        };
+        Returns: string;
+      };
       claim_whatsapp_send: {
         Args: { p_notification_id: string; p_now?: string; p_store_id: string };
         Returns: string;
@@ -3030,8 +3098,9 @@ export type Database = {
         };
         Returns: string;
       };
-      emit_recon_settlement: { Args: { p_now?: string }; Returns: string };
+      emit_recon_settlement: { Args: { p_catch_up?: boolean; p_now?: string }; Returns: string };
       emit_recon_sweep: { Args: Record<PropertyKey, never>; Returns: string };
+      end_idle_sessions: { Args: { p_idle: string; p_now?: string }; Returns: number };
       ensure_brand_template: {
         Args: { p_actor?: Json; p_brand_id: string; p_request_id?: string };
         Returns: string;
@@ -3060,8 +3129,13 @@ export type Database = {
         };
         Returns: boolean;
       };
+      forget_unproved_ways_in: { Args: { p_user_id: string }; Returns: undefined };
       give_pickup_token: { Args: { p_order_id: string; p_store_id: string }; Returns: string };
       hand_back_chats: { Args: { p_now?: string }; Returns: number };
+      hold_email_code_check: {
+        Args: { p_code: string; p_seconds: number; p_user_id: string };
+        Returns: string;
+      };
       hook_before_user_created: { Args: { event: Json }; Returns: Json };
       ledger_integrity: {
         Args: Record<PropertyKey, never>;

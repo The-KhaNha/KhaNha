@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Logger } from 'pino';
-import { IntegrationError, InvariantError, RetryableError } from '../utils/errors';
+import { IntegrationError, InvariantError, PermanentError, RetryableError } from '../utils/errors';
 import { asDatabaseUnavailable, supabaseAdmin } from '../utils/supabase';
 
 /** What emit_event sends to a queue (docs/JOBS.md "The outbox"). */
@@ -178,6 +178,10 @@ async function handleOne<T>(
     if (row.read_ct < 1)
       throw new InvariantError(`queue_read returned message ${row.msg_id} as never read`);
     if (!event) throw new InvariantError(`message ${row.msg_id} is not a domain event`);
+    // A delivery that killed the worker (an OOM mid-decode) never reaches the catch below, so maxAttempts alone would
+    // let such a message come back after every visibility timeout, for good (security scan F10, 23 December 2026).
+    if (row.read_ct > handler.maxAttempts)
+      throw new PermanentError(`delivered ${row.read_ct} times without an outcome`);
     await handler.handle(
       { msgId: row.msg_id, attempt: row.read_ct, enqueuedAt: row.enqueued_at, event },
       { log: jobLog, signal, active: onActive },

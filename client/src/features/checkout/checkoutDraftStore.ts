@@ -38,8 +38,8 @@ export const useCheckoutDraftStore = create<CheckoutDraftState>()(
       },
     }),
     {
-      name: 'fp_checkout',
-      // 2: the key left for fp_checkout_key (P5 PR 12); an old draft's key is dropped with it.
+      name: 'khanha_checkout',
+      // 2: the key left for khanha_checkout_key (P5 PR 12); an old draft's key is dropped with it.
       version: 2,
       migrate: (persisted) => {
         const {

@@ -14,22 +14,22 @@ source scripts/docker-env.sh "${1:-}"
 
 case "${2:-up}" in
   up)
-    for image in "fp-api:$FP_ENV" "fp-web:$FP_ENV"; do
-      docker image inspect "$image" > /dev/null 2>&1 || fail "$image is missing. Build it with: ./build.sh $FP_ENV"
+    for image in "khanha-api:$KHANHA_ENV" "khanha-web:$KHANHA_ENV"; do
+      docker image inspect "$image" > /dev/null 2>&1 || fail "$image is missing. Build it with: ./build.sh $KHANHA_ENV"
     done
-    if [ "$FP_ENV" = dev ] &&
+    if [ "$KHANHA_ENV" = dev ] &&
       [ "$(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:54321/rest/v1/)" = 000 ]; then
       echo "Starting the local Supabase stack…"
       (cd server && pnpm run db:start)
     fi
     "${COMPOSE[@]}" up -d --no-build --wait api worker web
-    echo "Ready: http://localhost:$WEB_PORT (Supabase: $APP_ENV). Stop with: ./run.sh $FP_ENV down"
+    echo "Ready: http://localhost:$WEB_PORT (Supabase: $APP_ENV). Stop with: ./run.sh $KHANHA_ENV down"
     ;;
   down) "${COMPOSE[@]}" down ;;
   logs) "${COMPOSE[@]}" logs -f ;;
   ps) "${COMPOSE[@]}" ps ;;
   seed)
-    if [ "$FP_ENV" = staging ]; then
+    if [ "$KHANHA_ENV" = staging ]; then
       read -r -p "Wipe every staging order and reset the demo data? Type 'staging' to continue: " answer
       [ "$answer" = staging ] || fail "Cancelled."
     fi

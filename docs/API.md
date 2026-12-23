@@ -366,7 +366,7 @@ code is not spent). If the write reports no change because the address moved mea
 | 200    |                       | `{ user: UserDto }` with `emailVerified: true`                                                                                                                                                                                                                    |
 | 400    | `VALIDATION_ERROR`    | no `code`, or not 6 digits                                                                                                                                                                                                                                        |
 | 400    | `CODE_INVALID`        | the code is wrong, expired or already used ("That code is wrong or has expired."), `details.field: 'code'`                                                                                                                                                        |
-| 429    | `RATE_LIMITED`        | more than `RATE_LIMIT_EMAIL_CODE_MAX` codes from this account in the window (`emailCodeLimiter`), or Supabase Auth's own limit on code checks refused: the server checks every code from one address, so that limit is shared by all accounts                     |
+| 429    | `RATE_LIMITED`        | more than `RATE_LIMIT_EMAIL_CODE_MAX` codes from this account in the window (`emailCodeLimiter`) or `RATE_LIMIT_EMAIL_CODE_HOURLY_MAX` in an hour (`emailCodeHourlyLimiter`), or Supabase Auth's own limit on code checks refused: the server checks every code from one address, so that limit is shared by all accounts |
 | 400    | `EMAIL_PROOF_INVALID` | the code belongs to another account, or the address moved meanwhile                                                                                                                                                                                               |
 | 409    | `PHONE_TAKEN`         | `POST /webhooks/auth-sms`: the number is already verified on another customer's account (one person, one phone); "This number is already verified on another account.", `details.field: 'phone'`. The client sees Supabase Auth's `phone_exists` or a failed send |
 | 401    | `UNAUTHORIZED`        | not signed in                                                                                                                                                                                                                                                     |
@@ -471,7 +471,7 @@ Body (`server/src/schemas/order.schema.ts`):
   order again, without touching stock; `create_checkout` settles two simultaneous repeats under an advisory lock
   ([SCHEMA.md](SCHEMA.md#create_checkout)). The key is per user (two users may send the same value) and never echoed
   back. The client (`features/checkout/checkoutKeyStore.ts`) keeps one key per checkout attempt in `localStorage`
-  (`fp_checkout_key`), so a refresh, or coming back from the payment page, cannot start a second order.
+  (`khanha_checkout_key`), so a refresh, or coming back from the payment page, cannot start a second order.
 - **A repeated key must carry the same order:** the same merged items and quantities, name, phone and note
   (`expectedUnitPrice` is not compared). A different request under a key that already started a checkout (the cart
   changed after a Pay whose answer was lost) is 409 `IDEMPOTENCY_KEY_REUSED` with `details: { orderId, orderNumber }`,
@@ -675,7 +675,9 @@ answer is `Cache-Control: no-store`: it holds a customer's own words. The list o
   sends it (else 404), in the three steps of a [store's photo](#photo-uploads) under `/complaints/:complaintId/photo-uploads`
   (`uploadLimiter`, the same types and sizes). `complete` puts it on the complaint and answers the complaint; a repeat changes
   nothing.
-  - 400 `UPLOAD_INVALID` (`state`) when it already has a photo that did not fail, or is about no order.
+  - 400 `UPLOAD_INVALID` (`state`) when it already has a photo that did not fail, or is about no order; also when
+    `COMPLAINT_PHOTO_UPLOADS_PER_DAY` uploads were started for it in the last day (failed ones aside), and on `complete`
+    for an upload that can no longer go on the complaint, before it is queued for decoding (security scan F9).
   - 409 `INVALID_STATUS_TRANSITION` once it is answered.
 - **`GET /complaints/:complaintId/photo`** is the picture itself (`private, no-store`): for who wrote the complaint, its store's
   `complaints.decide`, and an admin once it was escalated. Anyone else, and a photo not `READY`, is 404 `NOT_FOUND`. There is no
@@ -773,7 +775,7 @@ photo and no item. Another store's slide, or a deleted one, is 404.
 - **`DELETE`** takes the slide down (soft): 204, a repeat too.
 
 Every write is audited (`announcement.changed`) and drops the store's cached menus (a platform notice: `banner:platform`).
-The client hides a posted slide a customer dismissed on that device (`fp_banner_dismissed`); automatic slides cannot be
+The client hides a posted slide a customer dismissed on that device (`khanha_banner_dismissed`); automatic slides cannot be
 dismissed.
 
 ### POST /orders/:id/abandon
@@ -1259,7 +1261,7 @@ Code: as above with `validate(createExceptionSchema)` → `store.controller.crea
 
 Body `{ startsOn, endsOn, kind: 'CLOSED' | 'SPECIAL_HOURS', opensAt?, closesAt?, label }` (dates `YYYY-MM-DD`, label 2-60
 characters; `CLOSED` takes no times, `SPECIAL_HOURS` needs both). A store holds at most 50 upcoming exceptions (ending
-today or later in its zone): the 51st is 400. 201 `{ exception }`. Audited by `store_schedule_exceptions_audit`
+today or later in its zone): the 51st is 400, and so is one that already ended (it would never count, security scan F6). 201 `{ exception }`. Audited by `store_schedule_exceptions_audit`
 (`schedule_exception.changed`, via the `x-actor` and `x-request-id` headers); invalidates the same keys.
 
 ### DELETE /stores/:storeId/schedule-exceptions/:exceptionId
@@ -1811,7 +1813,11 @@ Code: `webhooks.routes.ts` (raw body, at most 20 KB) → `authHook.controller.au
   `AUTH_SMS_HOOK_SECRET`) is checked first: missing or wrong is 401 `UNAUTHORIZED` and nothing is sent.
 - 403 `FORBIDDEN` for an admin (an admin never verifies a phone) and for a deleted or unknown account.
 - 409 `PHONE_TAKEN` when another non-admin profile already holds the number verified.
+- 403 `FORBIDDEN` for a number outside `PHONE_CODE_COUNTRY_CODES` (security scan F3).
 - 409 `WHATSAPP_NOT_AVAILABLE` when no sender or `WHATSAPP_PLATFORM_PHONE_NUMBER_ID` is configured.
+- 429 `RATE_LIMITED` when `claim_phone_code` refuses: the last day's sends reached `RATE_LIMIT_PHONE_CODE_USER_MAX` for
+  the account, `RATE_LIMIT_PHONE_CODE_NUMBER_MAX` for the number or `RATE_LIMIT_PHONE_CODE_DAILY_MAX` in all (security
+  scan F3, F8). A send that then fails still counted.
 - Otherwise it sends Meta's authentication template `phone_code` (the code in the body and on its copy-code button)
   from `WHATSAPP_PLATFORM_PHONE_NUMBER_ID` to `sms.phone`, and answers 200 `{}`. Supabase Auth treats any other
   answer as a failed send. The code and the number are never logged (`otp` is in `REDACT_PATHS`).
@@ -1906,7 +1912,7 @@ nothing changes for clients. A new money field carries paise and says so in its 
 | `createdAt`     | string (ISO 8601)                                                                             |
 | `memberships`   | `{ storeId, storeSlug, storeName, role: 'MANAGER' \| 'STAFF', staffCanEditStock: boolean }[]` |
 | `ownedBrands`   | `{ id, name, slug }[]`                                                                        |
-| `phoneVerified` | boolean: a linked WhatsApp chat proved `phone` (P7-B.3a)                                      |
+| `phoneVerified` | boolean: a code sent to it proved `phone` (P15 part 07; a WhatsApp link no longer does)       |
 | `whatsapp`      | `{ linked: boolean, updates: boolean }`: a chat is linked; order updates go to it (P7-B.3a)   |
 
 `memberships` are the stores the account works at; `ownedBrands` are the brands it owns (OWNER of every store of each, no membership row). Each is `[]` only when the account has no corresponding membership or owned brand (a CUSTOMER profile can have either), and both are returned by `GET /auth/me` and `POST /auth/register`. A membership's `staffCanEditStock` is the store's setting, so the staff board knows whether to offer its Stock view (the settings route itself is `settings.edit`); the server checks it again on every stock request. See [PERMISSIONS.md](PERMISSIONS.md#store-roles).

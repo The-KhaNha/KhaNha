@@ -86,14 +86,14 @@ describe('StoreBanner', () => {
   });
 
   it('shows every slide in the editor preview, hidden or not, with nothing to hide', () => {
-    localStorage.setItem('fp_banner_dismissed', JSON.stringify(['a1']));
+    localStorage.setItem('khanha_banner_dismissed', JSON.stringify(['a1']));
     render(<StoreBanner slides={[slide()]} preview />);
     expect(screen.getByText('Paneer roll')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hide this' })).not.toBeInTheDocument();
   });
 
   it('survives storage that holds junk', () => {
-    localStorage.setItem('fp_banner_dismissed', '{not json');
+    localStorage.setItem('khanha_banner_dismissed', '{not json');
     render(<StoreBanner slides={[slide()]} />);
     expect(screen.getByText('Paneer roll')).toBeInTheDocument();
   });

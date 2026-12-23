@@ -1,7 +1,7 @@
 # Sourced by build.sh and run.sh: picks an environment's env files and sets the variables compose.yaml reads.
 #   dev      the local Supabase stack, server/.env (APP_ENV=local), http://localhost:8080
 #   staging  the staging project, server/.env.staging (APP_ENV=staging), http://localhost:8081
-# Each runs as its own compose project (fp-dev, fp-staging) with its own containers, network and port, so both can
+# Each runs as its own compose project (khanha-dev, khanha-staging) with its own containers, network and port, so both can
 # run side by side.
 
 fail() {
@@ -14,8 +14,8 @@ env_value() {
   grep -E "^$2=" "$1" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' "
 }
 
-FP_ENV=${1:-}
-case "$FP_ENV" in
+KHANHA_ENV=${1:-}
+case "$KHANHA_ENV" in
   dev) API_ENV_FILE=server/.env CLIENT_ENV_FILE=client/.env.development APP_ENV=local WEB_PORT=8080 ;;
   staging) API_ENV_FILE=server/.env.staging CLIENT_ENV_FILE=client/.env.staging APP_ENV=staging WEB_PORT=8081 ;;
   *) fail "Usage: $0 dev|staging${USAGE_EXTRA:-}" ;;
@@ -27,7 +27,7 @@ if grep -nE '^[^#]*REPLACE_' "$API_ENV_FILE" | cut -d= -f1 | grep .; then
   fail "$API_ENV_FILE still has placeholder values (the lines above)."
 fi
 [ "$(env_value "$API_ENV_FILE" APP_ENV)" = "$APP_ENV" ] ||
-  fail "$API_ENV_FILE must set APP_ENV=$APP_ENV for '$FP_ENV'."
+  fail "$API_ENV_FILE must set APP_ENV=$APP_ENV for '$KHANHA_ENV'."
 
 SUPABASE_PUBLISHABLE_KEY=$(env_value "$CLIENT_ENV_FILE" VITE_SUPABASE_PUBLISHABLE_KEY)
 [ -n "$SUPABASE_PUBLISHABLE_KEY" ] || fail "$CLIENT_ENV_FILE has no VITE_SUPABASE_PUBLISHABLE_KEY."
@@ -36,7 +36,7 @@ case "$SUPABASE_PUBLISHABLE_KEY" in
 esac
 
 unset API_SUPABASE_URL API_SUPABASE_JWKS_URL BROWSER_SUPABASE_URL
-if [ "$FP_ENV" = staging ]; then
+if [ "$KHANHA_ENV" = staging ]; then
   API_SUPABASE_URL=$(env_value "$API_ENV_FILE" SUPABASE_URL)
   BROWSER_SUPABASE_URL=$(env_value "$CLIENT_ENV_FILE" VITE_SUPABASE_URL)
   # Two projects would make the API reject every sign-in (docs/DEPLOYMENT.md).
@@ -54,7 +54,7 @@ fi
 MEDIA_UPLOAD_ORIGIN=$(env_value "$API_ENV_FILE" MEDIA_UPLOAD_ORIGIN)
 [ -n "$MEDIA_UPLOAD_ORIGIN" ] ||
   MEDIA_UPLOAD_ORIGIN=$(env_value "$API_ENV_FILE" MEDIA_S3_ENDPOINT | sed -E 's#^([a-z]+://[^/]+).*#\1#')
-export FP_ENV API_ENV_FILE WEB_PORT SUPABASE_PUBLISHABLE_KEY MEDIA_UPLOAD_ORIGIN
+export KHANHA_ENV API_ENV_FILE WEB_PORT SUPABASE_PUBLISHABLE_KEY MEDIA_UPLOAD_ORIGIN
 
 docker info > /dev/null 2>&1 || fail "Docker is not running. Start Docker Desktop and try again."
-COMPOSE=(docker compose -p "fp-$FP_ENV")
+COMPOSE=(docker compose -p "khanha-$KHANHA_ENV")

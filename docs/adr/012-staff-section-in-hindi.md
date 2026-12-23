@@ -32,7 +32,7 @@ arrive in English.
 
 ## Decision
 
-Option 2, with the language kept on the device (`fp_lang`, chosen with `LangSwitch` in the staff header and top bar).
+Option 2, with the language kept on the device (`khanha_lang`, chosen with `LangSwitch` in the staff header and top bar).
 
 - English text is the key: `t('Mark Ready')`, `{name}` placeholders filled in one pass. A text a rules file returns is
   marked `tr()` and shown through `t()`; a rules function with a value takes an optional `t`.

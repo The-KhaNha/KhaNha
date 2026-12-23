@@ -39,28 +39,64 @@ fi
 "${RENDER_ENV:-$here/render-env.sh}" "$environment"
 aws ecr get-login-password | docker login --username AWS --password-stdin "${image_prefix%%/*}"
 
-# $1: "<web-tag> <server-tag>"
-up() {
-  local web server
-  read -r web server <<<"$1"
-  echo "apply-release: starting web $web, server $server"
-  IMAGE_PREFIX=$image_prefix WEB_TAG=$web SERVER_TAG=$server LOG_GROUP_PREFIX=/khanha/$environment \
-    docker compose -f "$here/compose.prod.yml" up -d --pull missing --remove-orphans
+fence=${FENCE_JOBS:-$here/fence-jobs.sh}
+# Gated database jobs wait for the processes that are starting (fence-jobs.sh). Before the start, and again after it:
+# the containers being replaced can still beat while compose pulls. A failed fence is no worse than no fence (the jobs
+# trust the last beat for two minutes), so it warns and the release goes on.
+fence_jobs() {
+  "$fence" || echo "apply-release: could not clear the heartbeats; gated jobs trust the last one for up to two minutes" >&2
 }
 
+# $1: "<web-tag> <server-tag>"
+up() {
+  local web server status=0
+  read -r web server <<<"$1"
+  echo "apply-release: starting web $web, server $server"
+  fence_jobs
+  IMAGE_PREFIX=$image_prefix WEB_TAG=$web SERVER_TAG=$server LOG_GROUP_PREFIX=/khanha/$environment \
+    docker compose -f "$here/compose.prod.yml" up -d --pull missing --remove-orphans || status=$?
+  fence_jobs
+  return "$status"
+}
+
+# The reconciler serves nothing the smoke can reach: its container's own health check (compose.prod.yml, a fresh beat)
+# says whether it runs. Found by compose's service label, which needs none of the file's variables.
+reconciler_healthy() {
+  local id
+  id=$(docker ps -q --filter label=com.docker.compose.service=reconciler | head -n 1)
+  [ -n "$id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$id")" = healthy ]
+}
+
+# Whether a release's server image carries the reconciler (P5 PR 20 on). Its image is on the host once it has started.
+has_reconciler() {
+  local web server
+  read -r web server <<<"$1"
+  docker run --rm --entrypoint test "$image_prefix/server:$server" -f /app/dist/src/reconciler.js
+}
+
+# $1 "reconciler": the reconciler must be healthy too. Only a new candidate that carries one is held to it: the recorded
+# release (an undo with no tags, a replaced host, the way back) and a release from before the hosted reconciler (a
+# rollback to an older tag) are held to the API alone, as before (review of #333).
 ready() {
   local deadline=$((SECONDS + limit))
   for _ in $(seq "$tries"); do
-    if curl -fsS --max-time 5 -o /dev/null http://127.0.0.1/api/ready; then return 0; fi
+    if curl -fsS --max-time 5 -o /dev/null http://127.0.0.1/api/ready &&
+      { [ "${1:-}" != reconciler ] || reconciler_healthy; }; then
+      return 0
+    fi
     [ "$SECONDS" -lt "$deadline" ] || break
     sleep "$pause"
   done
   return 1
 }
 
-if up "$candidate" && ready; then
-  echo "apply-release: ready"
-  exit 0
+if up "$candidate"; then
+  gate=
+  if [ "$candidate" != "$released" ] && has_reconciler "$candidate"; then gate=reconciler; fi
+  if ready $gate; then
+    echo "apply-release: ready"
+    exit 0
+  fi
 fi
 
 echo "apply-release: $candidate never became ready" >&2

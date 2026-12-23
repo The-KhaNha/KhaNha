@@ -31,7 +31,7 @@ Where the app runs outside a laptop, as decided for P8 ([plan](../plans/P8_INFRA
 | Account     | one AWS account, the one holding the credits; every account-specific value is a variable, so the setup can move to another account                                                                                                                                                                                                                                                                           |
 | Region      | `ap-south-1` (Mumbai), the Supabase projects' region                                                                                                                                                                                                                                                                                                                                                         |
 | Domain      | `khanha.in`; three hosts, one build: the apex for customers, `staff.` for the board and Manage (`/staff`), `admin.` for `/admin` ([The three hosts](#the-three-hosts))                                                                                                                                                                                                                                       |
-| Size        | one EC2 `t4g.micro` (arm64, 1 GB, standard CPU credits) running `web`, `api` and `worker` with compose, behind CloudFront; no load balancer                                                                                                                                                                                                                                                                  |
+| Size        | one EC2 `t4g.micro` (arm64, 1 GB, standard CPU credits) running `web`, `api`, `worker` and `reconciler` with compose, behind CloudFront; no load balancer                                                                                                                                                                                                                                                    |
 | Budget      | about $11 a month planned (Mumbai prices), $35 a month at most, with an alert at 50%, 80% and 100%; paid from credits that expire on 18 February 2027                                                                                                                                                                                                                                                        |
 | Who changes | Terraform applies and deploys are pipeline runs that wait for the user's approval; migrations and seeds stay the user's (above)                                                                                                                                                                                                                                                                              |
 
@@ -353,12 +353,21 @@ before the host deploy. `scripts/ci/deploy-migrate.sh` (tested in `scripts/ci/de
 database is ahead of the code. A pg_cron job that needs the new worker or API is gated on their heartbeats and starts by
 itself once they run ([JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)); nothing to switch on by hand.
 
-**Rolling back past P5 PR 18 (the deadlines release).** Known limits until the rollback path is fenced (a follow-up:
-clear `process_heartbeats` before the old containers start, and refuse a rollback below a recorded minimum version):
-the older worker drops pickup reminders already queued and, for up to two minutes, `order.expired` pushes; the older
-API does not offer, and refuses, the full-refund cancel of an order already flagged late (staff can still cancel it,
-and the store's cancel refunds in full). Money and order states stay correct; only these notices and the customer's own
-late cancel are affected.
+**The fence.** `apply-release.sh` runs `fence-jobs.sh` before and after every start, the way back included: it deletes
+the `process_heartbeats` rows through PostgREST (the host's `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, the key in a header
+file, never on a command line), so a gated job waits for a fresh beat. It narrows the handoff, it does not close it:
+the outgoing containers can still beat while compose pulls, and work queued in that window stays queued
+([JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)). A release older than the
+heartbeats never beats, so after a rollback to one its gated jobs stay paused, rather than trusting the newer processes'
+last beat for two minutes. A fence that fails warns, and the release goes on. On a normal deploy the jobs pause until
+the new processes' next beat (30 s at most). It reaches the host with the deploy document, so it is live once the
+compute root has been applied (infra/README.md).
+
+**Rolling back past P5 PR 18 (the deadlines release)** still loses two things: the older worker drops pickup reminders
+already queued, and the older API refuses the full-refund cancel of an order flagged late before the rollback (staff can
+still cancel it, and a store's cancel refunds in full). Money and order states stay correct. A version floor that refused
+such a rollback is not added: it would also refuse the automatic undo of that release's own first deploy, leaving the
+host on a candidate that never became ready.
 
 **Fix forward.** Once migrations are in, nothing rolls them back. If the host deploy or the smoke fails afterwards,
 the undo step puts the previous release's code back, on the new schema; expand and contract (migrations only add,
@@ -583,7 +592,8 @@ the new tag.
    `scripts/ci/image-smoke.sh` on exactly those images (a push without the layer cache is a fresh build), and
    **migrates** ([Applying migrations](#applying-migrations): migrations before code, a rollback skips). Then it runs
    `scripts/ci/deploy-host.sh`: the SSM document `khanha-deploy` on the host, which returns to the parameter's
-   release by itself if the new one never answers `/api/ready`.
+   release by itself if the new one never answers `/api/ready` or its reconciler's container never turns healthy (a
+   fresh beat; the way back needs only `/api/ready`, since a release from before the hosted reconciler has none).
 4. **smoke**: `scripts/ci/deploy-smoke.sh` through `PRODUCTION_URL` (an Environment or repository variable;
    `https://khanha.in` when unset): `/api/health` reports the commit, `/api/ready` is 200, `/` is uncached and the
    script it names is immutable, its runtime-env block names the production project (`PRODUCTION_REF`), and
@@ -601,7 +611,9 @@ never as repository secrets: only the approved job may read them. Without them e
 
 The scripts and settings always come from the workflow's own commit (`main`); the release commit is checked out
 into `release/` only to build its images and run its own image smoke, so a rollback to an old tag still deploys
-with today's steps.
+with today's steps. That smoke runs the images under the names of its day: `scripts/ci/smoke-aliases.sh` reads them
+from the release's `image-smoke.sh` and tags `khanha-api:ci` and `khanha-web:ci` under them too, so a release older
+than the rename still passes its own smoke.
 
 ### The first production release
 
@@ -767,7 +779,10 @@ Once, by the user (production's identity serves both projects, since staging's h
    rename (22 December 2026) still sends under the old name: change its sender name here, in both projects.
 5. In each project → Authentication → Emails → Templates: for Reset password, Magic link and Change email address (it now shows a 6-digit code for both addresses),
    paste the subject and the body from `config.toml` and its file; under Security notifications, turn on Password
-   changed, Email address changed and Identity linked with theirs. A template changed later is pasted again.
+   changed, Email address changed, Phone number changed and Identity linked with theirs. A template changed later is
+   pasted again. Under Authentication → Providers → Email, set Email OTP Expiration to 600 seconds (`[auth.email]
+   otp_expiry`): code checks are limited per address, not per account, so an hour-long code can be guessed from
+   enough addresses (security scan F11).
 6. Check: "Forgot password?" on the site (P15 PR 02) delivers to an inbox, not to spam, and the mail's headers say
    `dkim=pass`, `spf=pass` and `dmarc=pass`.
 
@@ -780,28 +795,28 @@ Two images, built from `server/Dockerfile` and `client/Dockerfile`. One image of
 the web image takes its Supabase values at start, not at build.
 
 ```bash
-docker build -t fp-api --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) server
-docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) client
+docker build -t khanha-api --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) server
+docker build -t khanha-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) client
 ```
 
-| Image    | Base                                                                                                       | Runs                                       | Port   | Health check                 | Size budget |
-| -------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------ | ---------------------------- | ----------- |
-| `fp-api` | `alpine:3.24` + the `node` binary from `node:24.24-alpine3.24` (deps → build → prod-deps → runtime stages) | `node dist/src/server.js` as `node`, PID 1 | `8000` | `GET /api/health` on `$PORT` | 300 MB      |
-| `fp-web` | `nginxinc/nginx-unprivileged:1.31-alpine-slim` (mainline, uid 101)                                         | nginx serving `dist/` and proxying `/api/` | `8080` | `GET /healthz`               | 50 MB       |
+| Image        | Base                                                                                                       | Runs                                       | Port   | Health check                 | Size budget |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------ | ---------------------------- | ----------- |
+| `khanha-api` | `alpine:3.24` + the `node` binary from `node:24.24-alpine3.24` (deps → build → prod-deps → runtime stages) | `node dist/src/server.js` as `node`, PID 1 | `8000` | `GET /api/health` on `$PORT` | 300 MB      |
+| `khanha-web` | `nginxinc/nginx-unprivileged:1.31-alpine-slim` (mainline, uid 101)                                         | nginx serving `dist/` and proxying `/api/` | `8080` | `GET /healthz`               | 50 MB       |
 
 - **Both** run `apk upgrade` in their final stage: an upstream image can lag Alpine's security releases by weeks
   (`nginx-unprivileged:1.31-alpine-slim` shipped 3 fixable CVEs the upgrade removes; the full `-alpine` image shipped
   52), and `security.yml` fails on any fixable CVE left in an image. The upgrade replaces only the outdated packages
   (under 2 MB). Both run as a non-root user named in the Dockerfile. The `images` CI job holds the sizes to the budgets
   above.
-- **`fp-api`** installs with `pnpm install --frozen-lockfile --ignore-scripts` (corepack fetches the pinned pnpm; no install script runs, and the runtime stage has no package manager), keeps `dist/scripts` and `scripts/seed-photos`
+- **`khanha-api`** installs with `pnpm install --frozen-lockfile --ignore-scripts` (corepack fetches the pinned pnpm; no install script runs, and the runtime stage has no package manager), keeps `dist/scripts` and `scripts/seed-photos`
   (the seed's photos, 752 KB) so staging can be seeded with `node dist/scripts/seed.js` (it refuses
   `APP_ENV=production`), and sets `NODE_ENV=production` and
   `GIT_COMMIT` from the build arg. Its runtime is plain Alpine with `libstdc++` and the `node` binary copied from the
   Node image, so npm, npx, corepack, pnpm and yarn never ship (260 MB instead of 309 MB, and their advisories with them);
   every `node:24.24-alpine3.24` and `alpine:3.24` in the Dockerfile must name the same Alpine release. Its environment is
   the [server table above](#server-environment-variables).
-- **`fp-web`** builds with `pnpm run build:container` (`vite build --mode container`, placeholders from the committed
+- **`khanha-web`** builds with `pnpm run build:container` (`vite build --mode container`, placeholders from the committed
   `client/.env.container`; `vite.config.ts` skips its required-env check in that mode). At start the image's
   entrypoint renders `nginx/default.conf.template` and `nginx/security.conf.template` (substituting only variables
   that are set, so nginx's `$uri` survives), then `nginx/runtime-env.sh` writes the runtime values into a copy of
@@ -912,7 +927,7 @@ docker compose ps                                                               
 
 `web` waits for `api` to be healthy (`depends_on: condition: service_healthy`), because nginx resolves the upstream
 when it starts. The web container refuses to start without `SUPABASE_PUBLISHABLE_KEY`. Seed through the image with
-`docker compose run --rm api node dist/scripts/seed.js`. The worker ([JOBS.md](JOBS.md#the-worker-process)) runs wherever the API runs; more than one replica is safe. The reconciler ([JOBS.md](JOBS.md#the-reconciler)) is a third container of the same image; two at once are safe too (pgmq hands each message to one reader). It is measured on staging's host before production gets it, and `infra/host/compose.prod.yml` gains it with a memory limit in P8's next PR ([plan](../plans/P5_PAYMENTS.md)). `media` is RustFS ([Media storage](#media-storage)).
+`docker compose run --rm api node dist/scripts/seed.js`. The worker ([JOBS.md](JOBS.md#the-worker-process)) runs wherever the API runs; more than one replica is safe. The reconciler ([JOBS.md](JOBS.md#the-reconciler)) is a third container of the same image; two at once are safe too (pgmq hands each message to one reader). On the AWS host `infra/host/compose.prod.yml` runs it with the smallest limit (160 MB, a 112 MB heap; it is idle but for a sweep every ten minutes): staging gets it first, from `dev`, and production at the next release, after staging's host memory (the host-metrics timer) has been checked with it running. Its log group must exist before its container can start: apply the staging and production Terraform roots before that deploy. `media` is RustFS ([Media storage](#media-storage)).
 
 ### Media storage
 
@@ -931,8 +946,8 @@ as 503 rather than "not uploaded yet".
 **Private photos** (a complaint's, P7-B PR 07b) share the bucket under `private/`. CloudFront's bucket policy reads `stores/*` only,
 its function answers 404 for `/media/private/`, and nginx and the API's local route mount `/media/stores/` only; the API reads the
 bytes with its own role and hands them out after its own check. **Order:** the infrastructure comes first, or a private photo could be fetched by someone who knows its key (two random
-ids). On production, run `infra.yml` before the release that carries PR 07b. On staging the app deploys by itself on the merge, while
-**apply-staging** waits for approval: no screen sends a photo before PR 08, so approve it, and check it, before PR 08 merges. The check:
+ids). On production, run `infra.yml` before the release that carries PR 07b. On staging both run by themselves on the merge, and
+the deploy waits for **apply-staging**. The check:
 a menu photo still loads, and `https://<host>/media/<a private photo's full key>` is 404. A deleted private photo's old version expires
 after a day (the others' after 30); that is when S3 may remove it, not a deadline.
 With `MEDIA_STORAGE=local` behind compose's nginx, an upload over its 100 kB body limit is refused (413), a store's photo included:
@@ -956,7 +971,7 @@ production: on AWS the bucket, its CORS rule and CloudFront in front of `/media`
 The same compose file, one command per step, for the local stack (`dev`) or the staging project (`staging`):
 
 ```bash
-./build.sh dev|staging            # builds fp-api:<env> and fp-web:<env> (GIT_COMMIT = short sha, -dirty if uncommitted)
+./build.sh dev|staging            # builds khanha-api:<env> and khanha-web:<env> (GIT_COMMIT = short sha, -dirty if uncommitted)
 ./run.sh dev|staging              # api + worker + web, waits until all three are healthy
 ./run.sh dev|staging down|logs|ps|seed
 ```
@@ -970,8 +985,8 @@ The same compose file, one command per step, for the local stack (`dev`) or the 
 
 `scripts/docker-env.sh` (sourced by both) refuses a missing env file, a wrong `APP_ENV`, any `REPLACE_…` placeholder
 left in the API env file, and a staging API and web pointed at different projects. Each environment is its own compose
-project (`fp-dev`, `fp-staging`) with its own network, so both can run at once. It sets the variables `compose.yaml`
-reads (`FP_ENV`, `API_ENV_FILE`, `API_SUPABASE_URL`, `API_SUPABASE_JWKS_URL`, `BROWSER_SUPABASE_URL`, `WEB_PORT`,
+project (`khanha-dev`, `khanha-staging`) with its own network, so both can run at once. It sets the variables `compose.yaml`
+reads (`KHANHA_ENV`, `API_ENV_FILE`, `API_SUPABASE_URL`, `API_SUPABASE_JWKS_URL`, `BROWSER_SUPABASE_URL`, `WEB_PORT`,
 `SUPABASE_PUBLISHABLE_KEY`); unset, they default to the local stack above. `run.sh staging seed` asks before it
 wipes the staging orders. Production is not a target: its images run on the production host.
 
@@ -980,9 +995,9 @@ wipes the staging orders. Production is not a target: its images run on the prod
 ```bash
 docker run --rm -p 8000:8000 --env-file server/.env --add-host host.docker.internal:host-gateway \
   -e SUPABASE_URL=http://host.docker.internal:54321 \
-  -e SUPABASE_JWKS_URL=http://host.docker.internal:54321/auth/v1/.well-known/jwks.json fp-api
+  -e SUPABASE_JWKS_URL=http://host.docker.internal:54321/auth/v1/.well-known/jwks.json khanha-api
 docker run --rm -p 8080:8080 -e API_UPSTREAM=http://host.docker.internal:8000 --add-host host.docker.internal:host-gateway \
-  -e SUPABASE_URL=http://127.0.0.1:54321 -e SUPABASE_PUBLISHABLE_KEY=<local publishable key> fp-web
+  -e SUPABASE_URL=http://127.0.0.1:54321 -e SUPABASE_PUBLISHABLE_KEY=<local publishable key> khanha-web
 curl -i localhost:8080/   # no-cache, the runtime values in its runtime-env block; /assets/* immutable; /menu serves it too
 ```
 

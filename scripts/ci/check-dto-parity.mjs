@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url';
 export const NO_CLIENT_COPY = new Set(['ReconExceptionDto', 'AdminRefundDto']);
 
 /**
- * Properties the server always sends and the client reads as optional, on purpose: a menu in `fp_cache`, a profile in
- * `fp_auth` or an order served by an older API predates the field, and the client must still render it. Matched
+ * Properties the server always sends and the client reads as optional, on purpose: a menu in `khanha_cache`, a profile in
+ * `khanha_auth` or an order served by an older API predates the field, and the client must still render it. Matched
  * against `<ServerType><path>?`. Only this direction: a field the client requires and the server may omit is a bug.
  * ponytail: matched by name, so a same-named field on another type is excused too; qualify the pattern then.
  */
@@ -30,7 +30,7 @@ export const CLIENT_OPTIONAL = [
   /modifiers\[\]\.optionId\?$/,
   // Also the membership Join.tsx adds from POST /me/invites/accept, whose answer carries no store settings.
   /^UserDto\.memberships\[\]\.staffCanEditStock\?$/,
-  // A profile persisted in fp_auth before P7-B.3a.
+  // A profile persisted in khanha_auth before P7-B.3a.
   /^UserDto\.(phoneVerified|whatsapp)\?$/,
 ];
 

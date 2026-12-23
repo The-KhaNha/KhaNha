@@ -7,6 +7,7 @@ import * as whatsapp from '../controllers/whatsapp.controller';
 import { requireAuth } from '../middleware/auth';
 import {
   complaintLimiter,
+  emailCodeHourlyLimiter,
   emailCodeLimiter,
   inviteAcceptLimiter,
   writeLimiter,
@@ -32,6 +33,7 @@ meRouter.post(
   requireAuth,
   writeLimiter,
   emailCodeLimiter,
+  emailCodeHourlyLimiter,
   validate(verifyEmailSchema),
   auth.verifyEmail,
 );

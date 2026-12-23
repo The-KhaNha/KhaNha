@@ -8,12 +8,15 @@ vi.mock('../lib/supabase', () => ({
   mayHaveSession: () => false,
 }));
 const requestPasswordReset = vi.hoisted(() => vi.fn());
-const resetPassword = vi.hoisted(() => vi.fn());
+const verifyResetCode = vi.hoisted(() => vi.fn());
+// The proved code's handle (services/auth.ts PasswordReset).
+const setPassword = vi.hoisted(() => vi.fn());
+const endReset = vi.hoisted(() => vi.fn());
 const signIn = vi.hoisted(() => vi.fn());
 const fetchMe = vi.hoisted(() => vi.fn());
 vi.mock('../services/auth', () => ({
   requestPasswordReset,
-  resetPassword,
+  verifyResetCode,
   signIn,
   fetchMe,
   register: vi.fn(),
@@ -59,13 +62,33 @@ async function sendCodeTo(email: string) {
   await screen.findByText('Check your email');
 }
 
+async function proveCode(code = '123456') {
+  fireEvent.change(screen.getByLabelText('Code'), { target: { value: code } });
+  fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
+  await screen.findByText('Choose a new password');
+}
+
+function choosePassword(password = 'newpass1') {
+  fireEvent.change(screen.getByLabelText('New password'), { target: { value: password } });
+  fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+}
+
 describe('forgot password', () => {
   beforeEach(() => {
-    for (const fn of [requestPasswordReset, resetPassword, signIn, fetchMe]) fn.mockReset();
+    for (const fn of [
+      requestPasswordReset,
+      verifyResetCode,
+      setPassword,
+      endReset,
+      signIn,
+      fetchMe,
+    ])
+      fn.mockReset();
     requestPasswordReset.mockResolvedValue(undefined);
+    verifyResetCode.mockResolvedValue({ setPassword, end: endReset });
+    setPassword.mockResolvedValue(undefined);
     useAuthStore.setState({ user: null, token: null });
   });
-
   it('Login links to it, keeping ?next', () => {
     at('/login?next=%2Fcheckout');
     expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
@@ -87,63 +110,122 @@ describe('forgot password', () => {
     expect(screen.getByText(/If an account uses ravi@example\.com/)).toBeInTheDocument();
   });
 
-  it('checks the code and the password before anything is sent', async () => {
+  // The user, 22 December 2026: the code is proved first, and only then is a new password asked for.
+  it('asks for the code alone first, and checks it before anything is sent', async () => {
     at('/forgot-password');
     await sendCodeTo('ravi@example.com');
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: '12a' } });
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: '123' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
     expect(screen.getByText('The code is digits only.')).toBeInTheDocument();
-    expect(screen.getByText(/Use at least/)).toBeInTheDocument();
-    expect(resetPassword).not.toHaveBeenCalled();
+    expect(verifyResetCode).not.toHaveBeenCalled();
   });
 
-  it('a wrong code is said on the code field', async () => {
-    resetPassword.mockRejectedValue(
+  it('a wrong code is said on the code field, before any password is typed', async () => {
+    verifyResetCode.mockRejectedValue(
       new ApiError(400, 'CODE_INVALID', 'That code is wrong or has expired.'),
     );
     at('/forgot-password');
     await sendCodeTo('ravi@example.com');
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: '000000' } });
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newpass1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
     expect(await screen.findByText('That code is wrong or has expired.')).toBeInTheDocument();
-    expect(signIn).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
   });
 
-  it('sets the password, signs in with it and goes on to ?next', async () => {
-    resetPassword.mockResolvedValue(undefined);
+  it('once the code is proved, asks for the password and checks it before setting it', async () => {
+    at('/forgot-password');
+    await sendCodeTo('ravi@example.com');
+    await proveCode(' 123456 ');
+    expect(verifyResetCode).toHaveBeenCalledWith('ravi@example.com', '123456');
+    expect(screen.queryByLabelText('Code')).not.toBeInTheDocument();
+    choosePassword('123');
+    expect(screen.getByText(/Use at least/)).toBeInTheDocument();
+    expect(setPassword).not.toHaveBeenCalled();
+  });
+
+  it('sets the password on the proved code, signs in with it and goes on to ?next', async () => {
     signIn.mockResolvedValue({ access_token: 'token' });
     fetchMe.mockResolvedValue({ user: customer });
     at('/forgot-password?next=%2Fcheckout');
     await sendCodeTo('ravi@example.com');
-    fireEvent.change(screen.getByLabelText('Code'), { target: { value: ' 123456 ' } });
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newpass1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+    await proveCode();
+    choosePassword();
     await waitFor(() => expect(screen.getByText('at /checkout')).toBeInTheDocument());
-    expect(resetPassword).toHaveBeenCalledWith('ravi@example.com', '123456', 'newpass1');
+    expect(setPassword).toHaveBeenCalledWith('newpass1');
     expect(signIn).toHaveBeenCalledWith('ravi@example.com', 'newpass1');
+  });
+
+  // The code was spent when it was proved: a refused password is tried again on it, never with a new code.
+  it('a password the server refuses is said, and another is tried on the same code', async () => {
+    setPassword
+      .mockRejectedValueOnce(
+        new ApiError(400, 'SAME_PASSWORD', 'Choose a password you have not used here.'),
+      )
+      .mockResolvedValue(undefined);
+    signIn.mockResolvedValue({ access_token: 'token' });
+    fetchMe.mockResolvedValue({ user: customer });
+    at('/forgot-password?next=%2Fcheckout');
+    await sendCodeTo('ravi@example.com');
+    await proveCode();
+    choosePassword('oldpass1');
+    expect(
+      await screen.findByText('Choose a password you have not used here.'),
+    ).toBeInTheDocument();
+    choosePassword('newpass1');
+    await waitFor(() => expect(screen.getByText('at /checkout')).toBeInTheDocument());
+    expect(verifyResetCode).toHaveBeenCalledTimes(1);
+    expect(setPassword).toHaveBeenCalledTimes(2);
   });
 
   // The code is spent by then: sending it again could only fail, while the password it set waits unused.
   it('a sign-in that fails after the password is set is retried alone', async () => {
-    resetPassword.mockResolvedValue(undefined);
     signIn
       .mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', "We couldn't reach the server."))
       .mockResolvedValue({ access_token: 'token' });
     fetchMe.mockResolvedValue({ user: customer });
     at('/forgot-password?next=%2Fcheckout');
     await sendCodeTo('ravi@example.com');
-    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newpass1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+    await proveCode();
+    choosePassword();
     expect(
       await screen.findByText(/Your new password is set, but signing in failed/),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(screen.getByText('at /checkout')).toBeInTheDocument());
-    expect(resetPassword).toHaveBeenCalledTimes(1);
+    expect(setPassword).toHaveBeenCalledTimes(1);
     expect(signIn).toHaveBeenCalledTimes(2);
+  });
+
+  // Left open, the proved code's session would still be live on the server.
+  it('starting again, or leaving the page, ends the proved code', async () => {
+    const { unmount } = at('/forgot-password');
+    await sendCodeTo('ravi@example.com');
+    await proveCode();
+    fireEvent.click(screen.getByRole('button', { name: 'Start again with a new code' }));
+    expect(await screen.findByText('Forgot your password?')).toBeInTheDocument();
+    expect(endReset).toHaveBeenCalledTimes(1);
+    await sendCodeTo('ravi@example.com');
+    await proveCode();
+    unmount();
+    expect(endReset).toHaveBeenCalledTimes(2);
+  });
+
+  // "Back to sign in" stays open while the code is checked: a code proved after the page went is ended, not kept.
+  it('a code proved after the page is left is ended', async () => {
+    let prove: (handle: {
+      setPassword: typeof setPassword;
+      end: typeof endReset;
+    }) => void = () => {};
+    verifyResetCode.mockReturnValueOnce(new Promise((resolve) => (prove = resolve)));
+    const { unmount } = at('/forgot-password');
+    await sendCodeTo('ravi@example.com');
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
+    await waitFor(() => expect(verifyResetCode).toHaveBeenCalled());
+    unmount();
+    prove({ setPassword, end: endReset });
+    await waitFor(() => expect(endReset).toHaveBeenCalledTimes(1));
   });
 
   // The "your password was changed" email links here, and the device that reads it may still be signed in.
@@ -154,14 +236,21 @@ describe('forgot password', () => {
   });
 
   // What was sent is what the reset uses: an edit meanwhile would make a later sign-in try other values.
-  it('locks the code and the password while the reset is on its way', async () => {
-    resetPassword.mockReturnValue(new Promise(() => {}));
+  it('locks the code while it is checked, and the password while it is set', async () => {
+    verifyResetCode.mockReturnValueOnce(new Promise(() => {}));
     at('/forgot-password');
     await sendCodeTo('ravi@example.com');
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newpass1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
     await waitFor(() => expect(screen.getByLabelText('Code')).toBeDisabled());
-    expect(screen.getByLabelText('New password')).toBeDisabled();
+  });
+
+  it('locks the password while it is being set', async () => {
+    setPassword.mockReturnValue(new Promise(() => {}));
+    at('/forgot-password');
+    await sendCodeTo('ravi@example.com');
+    await proveCode();
+    choosePassword();
+    await waitFor(() => expect(screen.getByLabelText('New password')).toBeDisabled());
   });
 });

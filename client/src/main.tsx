@@ -1,3 +1,5 @@
+// First: moves the old prefix's storage to khanha_ before any store reads it (lib/legacyStorage.ts).
+import './lib/legacyStorage';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';

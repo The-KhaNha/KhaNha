@@ -62,7 +62,7 @@ What the code has today (`dev` at 592c885), and what P5 adds.
 | P5.10 reconciler    | no `reconciler.ts`; ADR-005 names the process and a lease, and no lease exists in code or SQL                                                                                                                                                                                                                                                                                                          | the process, its sweeps, the settlement match             |
 | Jobs                | the outbox (`emit_event` → pgmq), `q_notifications` (`order.*`, a handler that only logs) and `q_media`; the runner retries with backoff and dead-letters into `job_failures`; three pg_cron jobs, all nightly. `docs/JOBS.md` says the first every-minute schedule ships a cleanup of `cron.job_run_details`                                                                                          | `q_payments`, `q_reconciliation`, one per-minute schedule |
 | Flags and settings  | one flag, `modifiers`; flags take per-store rules (`rules.storeIds`). Site settings are columns of `site_settings`, store settings columns of `stores` with bounds in `STORE_SETTING_BOUNDS`                                                                                                                                                                                                           | three flags, the settings named below                     |
-| Client              | `orderStatus.ts` renders an unknown status as "Updating…" and keeps polling; the staff card has one primary action and an inline cancel; `OrderSuccess` and `Order` pages; the cart is `fp_cart` v3, the checkout draft `fp_checkout` v1                                                                                                                                                               | the payment states, acceptance, cancel, late and expired  |
+| Client              | `orderStatus.ts` renders an unknown status as "Updating…" and keeps polling; the staff card has one primary action and an inline cancel; `OrderSuccess` and `Order` pages; the cart is `khanha_cart` v3, the checkout draft `khanha_checkout` v1                                                                                                                                                       | the payment states, acceptance, cancel, late and expired  |
 
 ## Gates
 
@@ -533,7 +533,7 @@ Skills: `agent-skills:frontend-ui-engineering`; `frontend-design:frontend-design
 not-completed states. The main agent builds it: it drives the money path.
 
 - `services/checkout.ts`: `createCheckout`, `confirmPayment`, `newPaymentSession`, `abandonCheckout`.
-- `pages/Checkout.tsx`: Pay calls `createCheckout`, **keeps the cart**, records the order id in the `fp_checkout`
+- `pages/Checkout.tsx`: Pay calls `createCheckout`, **keeps the cart**, records the order id in the `khanha_checkout`
   draft, and leaves for the session's URL. The page shows the store's policy line ("Cancellation: … · View
   policy") and sends its version and its summary; `POLICY_CHANGED` shows the new line and asks again. The summary
   matters: an admin's change of `standard_cancel_minutes` moves the terms, not the version.
@@ -544,7 +544,7 @@ not-completed states. The main agent builds it: it drives the money path.
   or unfinished payment shows "Payment not completed" with **Try again** (a new session while the hold lasts) and
   **Cancel** (abandon). `CHECKOUT_EXPIRED` goes back to the cart, which is intact.
 - the cart is cleared when the order page first sees the order paid, not when checkout starts.
-- the checkout's `idempotencyKey` outlives the tab: it leaves `fp_checkout` (sessionStorage, which keeps the typed
+- the checkout's `idempotencyKey` outlives the tab: it leaves `khanha_checkout` (sessionStorage, which keeps the typed
   name and phone to the tab on purpose) for `localStorage` beside the cart, and is still cleared when the order is
   placed and on sign-out (`authStore`, `lib/storageKeys.test.ts`). A retry from a second tab after a lost answer
   then finds the first order instead of placing, and charging, a second.

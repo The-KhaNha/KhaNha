@@ -273,8 +273,10 @@ describe('linking a chat (PR 20)', () => {
     expect((await profileOf(customer)).whatsapp_id).toBe(chat);
   });
 
-  it("the link verifies the phone when the chat's number is the profile's", async () => {
-    // Written with its country code: only a whole number is compared.
+  // The message runs from the phone to a code the account holder chose: it shows the phone's owner sent some code, not
+  // that they own the account. Anyone could set their profile phone to someone else's number and get them to send the
+  // pre-filled LINK, then hold that number as proved (security scan F12, 23 December 2026).
+  it("the link never proves the phone, even when the chat's number is the profile's", async () => {
     await supabaseAdmin
       .from('profiles')
       .update({ phone: '+919999999999' })
@@ -284,12 +286,7 @@ describe('linking a chat (PR 20)', () => {
     await say(numberId.a, '919999999999', `LINK ${code}`);
     const linked = await profileOf(other);
     expect(linked.whatsapp_id).toBe('919999999999');
-    expect(linked.phone_verified_at).not.toBeNull();
-    // A changed number is not verified any more.
-    expect(
-      (await request(server).patch('/api/me').set(as(other)).send({ phone: '9888888888' })).status,
-    ).toBe(200);
-    expect((await profileOf(other)).phone_verified_at).toBeNull();
+    expect(linked.phone_verified_at).toBeNull();
     expect((await request(server).delete('/api/me/whatsapp').set(as(other))).status).toBe(204);
     expect(await profileOf(other)).toMatchObject({ whatsapp_id: null, whatsapp_opt_in_at: null });
   });
@@ -310,7 +307,7 @@ describe('linking a chat (PR 20)', () => {
     await request(server).delete('/api/me/whatsapp').set(as(user));
   });
 
-  it('a number verified on one account is not verified again on another', async () => {
+  it("a link leaves every account's proved number as it was", async () => {
     const number = `91${randomInt(1e9, 9e9)}`;
     const [first, second] = await Promise.all([createTestUser(), createTestUser()]);
     users.push(first, second);
@@ -319,12 +316,15 @@ describe('linking a chat (PR 20)', () => {
       .update({ phone: `+${number}` })
       .in('id', [first.id, second.id])
       .throwOnError();
-    await say(numberId.a, number, `LINK ${(await linkCode(first)).code}`);
-    expect((await profileOf(first)).phone_verified_at).not.toBeNull();
-    // The first account lets the chat go but keeps its verified number; the second may link the chat, not the number.
-    expect((await request(server).delete('/api/me/whatsapp').set(as(first))).status).toBe(204);
+    // The first account proved the number by a code (P15 part 07); the second may link the chat, not the number.
+    await supabaseAdmin
+      .from('profiles')
+      .update({ phone_verified_at: new Date().toISOString() })
+      .eq('id', first.id)
+      .throwOnError();
     await say(numberId.a, number, `LINK ${(await linkCode(second)).code}`);
     expect(await profileOf(second)).toMatchObject({ whatsapp_id: number, phone_verified_at: null });
+    expect((await profileOf(first)).phone_verified_at).not.toBeNull();
     await request(server).delete('/api/me/whatsapp').set(as(second));
   });
 
