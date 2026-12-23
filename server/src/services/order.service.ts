@@ -494,6 +494,13 @@ async function customerCancel(order: OrderWithDetails): Promise<CustomerCancel |
   if (order.sla_breached_at) {
     return { until: null, refundPercent: 100, refundPaise: order.total_paise };
   }
+  // Cancelling by the store's policy waits for cancellation_by_customer (P5.8, per store). Taking back an order the
+  // café has not accepted yet, and the breach above, are the customer's whatever the flag (/break, 23 December 2026).
+  if (
+    order.status !== 'AWAITING_ACCEPTANCE' &&
+    !(await isEnabled('cancellation_by_customer', { storeId: order.store_id }))
+  )
+    return null;
   const [{ data: kept }, settings] = await Promise.all([
     supabaseAdmin
       .from('orders')

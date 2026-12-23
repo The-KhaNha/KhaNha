@@ -62,7 +62,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   const { data: profile } = await supabaseAdmin
     .from('profiles')
     .select(
-      'id, role, deleted_at, memberships:store_memberships!store_memberships_user_id_fkey(store_id, role), brands!brands_owner_id_fkey(id)',
+      'id, role, deleted_at, sessions_revoked_at, memberships:store_memberships!store_memberships_user_id_fkey(store_id, role), brands!brands_owner_id_fkey(id)',
     )
     .eq('id', auth.userClaims.id)
     .maybeSingle()
@@ -72,6 +72,15 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   if (!profile || profile.deleted_at)
     throw unauthorized('That account no longer exists. Please sign in again.');
 
+  // The owner took the account back (forget_unproved_ways_in ended every session in Supabase Auth), but a squatter's
+  // access token stays valid for up to an hour and the idle check below caches "ok" for minutes: every token issued
+  // before that second is refused here, on every process (/break, 23 December 2026). Whole seconds, as `iat` is: the
+  // owner's own session is issued within the same second.
+  if (profile.sessions_revoked_at) {
+    const revoked = Math.floor(Date.parse(profile.sessions_revoked_at) / 1000);
+    const issued = auth.jwtClaims?.iat;
+    if (typeof issued !== 'number' || issued < revoked) throw unauthorized(SESSION_EXPIRED);
+  }
   await enforceSessionIdle(auth.jwtClaims?.session_id, profile.id, token, req.log);
   // An admin's powers need the second factor: without it the admin is a customer here, everywhere at once (requireAdmin
   // and the ADMIN standing in domain/permissions.ts both read `role`). GET /auth/me reads the profile, so the client

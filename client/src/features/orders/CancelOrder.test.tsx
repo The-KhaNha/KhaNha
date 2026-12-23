@@ -103,6 +103,34 @@ describe('CancelOrder', () => {
     expect(container).not.toHaveTextContent('starts it');
   });
 
+  // /break, 23 December 2026: the sheet read and sent the live poll, so a refund that fell while it was open was sent
+  // as the new, lower percent, and the server's CANCEL_TERMS_CHANGED never saw what the person agreed to.
+  it('a poll that lowers the refund while the question is open asks again, and sends nothing unseen', async () => {
+    cancelOrder.mockResolvedValue({ id: 'o1', status: 'CANCELLED' });
+    const { rerender } = render(view({ until: null, refundPaise: 19500, refundPercent: 100 }));
+    await open();
+    await act(async () => rerender(view({ until: null, refundPaise: 9750, refundPercent: 50 })));
+    const changed = screen.getByRole('dialog');
+    expect(changed).toHaveTextContent('The refund has changed');
+    expect(changed).toHaveTextContent("You'll get ₹97.50 back now.");
+    expect(screen.queryAllByRole('button', { name: 'Cancel order' })).toHaveLength(1);
+    await tap(screen.getByRole('button', { name: 'See the new terms' }));
+    expect(cancelOrder).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toHaveTextContent("You'll get ₹97.50 back.");
+    await confirm();
+    expect(cancelOrder).toHaveBeenCalledExactlyOnceWith('o1', 50);
+  });
+
+  it('a poll that raises the refund keeps the question, and sends the percent it showed', async () => {
+    cancelOrder.mockResolvedValue({ id: 'o1', status: 'CANCELLED' });
+    const { rerender } = render(view({ until: null, refundPaise: 15600, refundPercent: 80 }));
+    await open();
+    await act(async () => rerender(view({ until: null, refundPaise: 19500, refundPercent: 100 })));
+    expect(screen.getByRole('dialog')).toHaveTextContent("You'll get ₹156 back.");
+    await confirm();
+    expect(cancelOrder).toHaveBeenCalledExactlyOnceWith('o1', 80);
+  });
+
   it('a poll that ends the offer does not close an open question', async () => {
     const { rerender } = render(view({ until: null }));
     await open();

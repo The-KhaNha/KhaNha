@@ -333,6 +333,9 @@ the stock back, refunds and posts any fee, in one transaction. The customer call
 - **Who, from where.** The customer from `AWAITING_ACCEPTANCE`, `PLACED` or `PREPARING`, as their
   [terms](#cancellation-policies) allow; the store from `PLACED` or `PREPARING`. The customer's call names the status they
   saw: if the café moved the order since, it is refused (409 `NOT_CANCELLABLE`) rather than refunded by the wrong stage's terms.
+- **The flag.** The customer's cancel by the policy, from `PLACED` or `PREPARING`, waits for `cancellation_by_customer`
+  on the order's store (off by default; turned on per store, P5.8). Taking back an order the café has not accepted, and
+  the cancel after a breach, are the customer's whatever the flag.
 - **Forced 100%.** A store's cancel, any cancel before acceptance, and any cancel after the café broke its promise
   ([the breach](#the-promise-and-its-breach)) refund the whole payment whatever the percentage asked for says.
 - **Stock.** With the 8-argument `cancel_order`, it goes back only before `PREPARING` (`return_order_stock`, which also

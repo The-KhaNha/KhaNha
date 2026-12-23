@@ -118,7 +118,7 @@ export function ProfilePage() {
                   </span>
                 )}
               </span>
-              <span className="flex">
+              <span className="flex flex-wrap justify-end">
                 {!user.emailVerified && (
                   <Button
                     variant="ghost"
@@ -158,7 +158,7 @@ export function ProfilePage() {
                   </span>
                 )}
               </span>
-              <span className="flex">
+              <span className="flex flex-wrap justify-end">
                 {/* An admin never verifies a phone (one may share a number with a customer). */}
                 {user.phone && !user.phoneVerified && user.role !== 'ADMIN' && (
                   <Button

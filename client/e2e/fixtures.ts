@@ -370,6 +370,12 @@ export async function signIn(
   // The one order these mocks know, as a checkout moves it (P5.3): GET answers it as it is now.
   let current = order;
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }));
+  // A signed-in page reads the inbox: unanswered, the real API's 401 signed the test out to /login mid-measure.
+  await page.route('**/api/me/notifications*', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { notifications: [], nextCursor: null } })
+      : route.fulfill({ status: 204 }),
+  );
   // A checkout waits for payment; its "payment page" is the app's own order page, as if the provider sent the browser
   // straight back, so the return, the confirm and the cart's clearing run as they do after a real payment page.
   await page.route('**/api/checkout', (route) => {

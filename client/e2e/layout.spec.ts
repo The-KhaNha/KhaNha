@@ -221,6 +221,8 @@ const LAYOUT_ROUTES: {
   { path: '/cart' },
   { path: '/login' },
   { path: '/register' },
+  // Its card title is one long line at 200% text (/break, 23 December 2026).
+  { path: '/forgot-password' },
   // With every detail an admin can type in, the long ones unbroken.
   {
     path: '/policies',
@@ -248,7 +250,12 @@ const LAYOUT_ROUTES: {
   { path: '/legal/terms' },
   { path: '/legal/privacy' },
   { path: '/orders', role: 'CUSTOMER' },
-  { path: '/profile', role: 'CUSTOMER' },
+  // Verify and Change side by side, which a verified account with no phone never shows (/break, 23 December 2026).
+  {
+    path: '/profile',
+    role: 'CUSTOMER',
+    account: { emailVerified: false, phone: '+919876543210', phoneVerified: false },
+  },
   // "Your stores", with a name long enough to wrap beside its Leave button.
   {
     path: '/profile',
@@ -493,6 +500,8 @@ test('a title word wider than the row breaks rather than widening the page (320p
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
   await page.goto('/notifications');
   await expect(page.locator('header h1').first()).toBeVisible();
+  // Measured on this page, not a sign-in it was sent to (/break, 23 December 2026).
+  await expect(page).toHaveURL(/\/notifications$/);
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '250%';

@@ -402,6 +402,34 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
   });
 
   // The API's own check names the code it spends: a squatter's wrong code exempts nothing (review of PR 347).
+  // /break, 23 December 2026: the squatter's access token, valid for up to an hour, kept working on the API for the
+  // minutes the idle check caches "ok": enough to link their chat again or delete the account.
+  it("the squatter's token is refused at once after the reclaim, and the owner's own works", async () => {
+    const user = await newUser();
+    await squat(user);
+    // The squatter's session was just used: its "ok" is cached on this process.
+    expect((await api().get('/api/auth/me').set(auth(user.token))).status).toBe(200);
+    // Tokens carry whole seconds: one issued in the reclaim's own second still passes, by design (the owner's is).
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const since = Date.now();
+    const owner = throwawayClient();
+    expect((await owner.auth.resetPasswordForEmail(user.email)).error).toBeNull();
+    const proved = await owner.auth.verifyOtp({
+      email: user.email,
+      token: await emailedCode(user.email, since),
+      type: 'recovery',
+    });
+    expect(proved.error).toBeNull();
+    expectError(await api().get('/api/auth/me').set(auth(user.token)), 401, 'UNAUTHORIZED');
+    expectError(
+      await api().post('/api/me/whatsapp/link-code').set(auth(user.token)).send({ storeId }),
+      401,
+      'UNAUTHORIZED',
+    );
+    const ownToken = proved.data.session?.access_token ?? '';
+    expect((await api().get('/api/auth/me').set(auth(ownToken))).status).toBe(200);
+  });
+
   it("a squatter's code check in flight does not spare the owner's reset", async () => {
     const user = await newUser();
     await squat(user);

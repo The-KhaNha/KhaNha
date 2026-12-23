@@ -27,6 +27,7 @@ function profile(overrides: Partial<ProfileWithStanding> = {}): ProfileWithStand
     role: 'CUSTOMER',
     created_at: '2026-09-25 10:00:00.123+00',
     phone_verified_at: null,
+    sessions_revoked_at: null,
     whatsapp_id: null,
     whatsapp_opt_in_at: null,
     deleted_at: null,

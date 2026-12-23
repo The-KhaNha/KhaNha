@@ -17,6 +17,7 @@ import {
   storeId,
   useOrdersFixture,
 } from '../setup/orders';
+import { useFlag } from '../setup/flags';
 
 useOrdersFixture();
 
@@ -82,6 +83,9 @@ async function cancelledEvents(id: string) {
 }
 
 let minutesBefore: number;
+// The customer's cancel by the policy waits for this flag (off by default since /break, 23 December 2026).
+useFlag('cancellation_by_customer', true);
+
 beforeAll(async () => {
   const { data } = await supabaseAdmin
     .from('site_settings')
@@ -139,6 +143,28 @@ describe('POST /api/orders/:id/cancel', () => {
     expect(both.map((r) => r.status)).toEqual([200, 200]);
     expect(await stock()).toBe(5);
     expect(await cancelledEvents(id)).toHaveLength(1);
+  });
+
+  // /break, 23 December 2026: the flag was never read, so customers cancelled paid orders by the policy while it was
+  // off. Off: nothing offered, the cancel refused, nothing refunded.
+  it('with cancellation_by_customer off, the policy cancel is offered nowhere and refused', async () => {
+    const id = await place();
+    const flag = (enabled: boolean) =>
+      supabaseAdmin
+        .from('feature_flags')
+        .update({ enabled })
+        .eq('key', 'cancellation_by_customer')
+        .throwOnError()
+        .then(() => invalidate());
+    await flag(false);
+    try {
+      expect((await detail(id)).cancel).toBeNull();
+      expectError(await cancel(id), 409, 'NOT_CANCELLABLE');
+      expect((await detail(id)).status).toBe('PLACED');
+    } finally {
+      await flag(true);
+    }
+    expect((await cancel(id)).status).toBe(200);
   });
 
   it('409 NOT_CANCELLABLE once the free minute is over, and the order page offers nothing', async () => {

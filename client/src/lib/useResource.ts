@@ -188,9 +188,19 @@ export function useResource<T>(
         failed = false;
         retried = false;
         if (startedAt === version.current) {
-          dataRef.current = data;
-          if (persist) writeCache(key, data);
-          setState({ data, isLoading: false, error: null, updatedAt: Date.now() });
+          // An answer equal to what is shown keeps its object: a poll that changed nothing (most of them, a 304) must
+          // not hand every memo and card new data to work through again (/break, 23 December 2026: three ~120 ms long
+          // tasks every 4 s on a 300-order staff board at 4x CPU). One JSON pass costs far less than that.
+          // ponytail: JSON equality, as both come from the same serializer; a structural diff if key order ever varies.
+          const unchanged =
+            dataRef.current !== null && JSON.stringify(dataRef.current) === JSON.stringify(data);
+          if (unchanged) {
+            setState((s) => ({ ...s, isLoading: false, error: null, updatedAt: Date.now() }));
+          } else {
+            dataRef.current = data;
+            if (persist) writeCache(key, data);
+            setState({ data, isLoading: false, error: null, updatedAt: Date.now() });
+          }
         }
       } catch (err) {
         if (cancelled || thisRun !== latestRun) return;

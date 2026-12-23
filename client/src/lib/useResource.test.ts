@@ -103,6 +103,28 @@ describe('useResource polling', () => {
     await advance(0);
     expect(result.current.data).toEqual({ n: 2 }); // resumed at once
   });
+
+  // /break, 23 December 2026: every poll handed out a new object, so a 300-order staff board redid its lanes and
+  // cards three times every 4 s though nothing had changed (most polls are a 304).
+  it('an unchanged poll keeps the same data object; a changed one replaces it', async () => {
+    vi.useFakeTimers();
+    let n = 1;
+    const fetcher = vi.fn(async () => ({ orders: [{ id: 'a', n }] }));
+    const { result } = renderHook(() =>
+      useResource(fetcher, { key: 'board', pollInterval: () => 100 }),
+    );
+    await advance(0);
+    const first = result.current.data;
+    const firstAt = result.current.updatedAt;
+    await advance(150);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current.data).toBe(first);
+    expect(result.current.updatedAt).not.toBe(firstAt);
+    n = 2;
+    await advance(150);
+    expect(result.current.data).not.toBe(first);
+    expect(result.current.data).toEqual({ orders: [{ id: 'a', n: 2 }] });
+  });
 });
 
 describe('useResource mutate vs. an in-flight fetch', () => {

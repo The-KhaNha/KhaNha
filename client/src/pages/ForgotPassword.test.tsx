@@ -88,6 +88,21 @@ describe('forgot password', () => {
     verifyResetCode.mockResolvedValue({ setPassword, end: endReset });
     setPassword.mockResolvedValue(undefined);
     useAuthStore.setState({ user: null, token: null });
+    sessionStorage.clear();
+  });
+
+  // The phone's mail app often reloads this tab: the code step must come back, with the address, so the emailed code
+  // can still be typed (/break, 23 December 2026). Only the address is kept, never the code or a password.
+  it('a reload on the code step keeps the step and the address', async () => {
+    const { unmount } = at('/forgot-password');
+    await sendCodeTo('ravi@example.com');
+    unmount();
+    at('/forgot-password');
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+    expect(screen.getByText(/ravi@example\.com/)).toBeInTheDocument();
+    expect(JSON.stringify(sessionStorage)).not.toMatch(/123456/);
+    await proveCode();
+    expect(verifyResetCode).toHaveBeenCalledWith('ravi@example.com', '123456');
   });
   it('Login links to it, keeping ?next', () => {
     at('/login?next=%2Fcheckout');
