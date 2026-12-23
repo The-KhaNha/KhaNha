@@ -104,6 +104,12 @@ export async function verifyEmail(
 }
 
 /**
+ * How long the API's own code check holds email_code_checks: the code's whole life (`[auth.email] otp_expiry`), so a
+ * Supabase Auth answer however late still finds it. The row names that code only, so a long hold spares nothing else.
+ */
+const EMAIL_CODE_CHECK_SECONDS = 600;
+
+/**
  * Spends the emailed code with Supabase Auth on a client of its own (never the shared admin client, whose session it
  * would take), then ends the session the code opened: only the proof is wanted. A code for another account proves
  * nothing for this one.
@@ -112,7 +118,25 @@ async function checkEmailCode(id: string, email: string, code: string): Promise<
   const client = createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
-  const { data, error } = await client.auth.verifyOtp({ email, token: code, type: 'email' });
+  // Spending the code looks to the database like an owner taking the account back (handle_inbox_code_proved), which
+  // would end this person's own sessions and clear their password: the row says the API is checking this very code, so
+  // another check's, or a squatter's wrong one, exempts nothing (hold_email_code_check).
+  const { data: held } = await supabaseAdmin
+    .rpc('hold_email_code_check', {
+      p_user_id: id,
+      p_code: code,
+      p_seconds: EMAIL_CODE_CHECK_SECONDS,
+    })
+    .throwOnError();
+  const { data, error } = await client.auth
+    .verifyOtp({ email, token: code, type: 'email' })
+    .finally(() =>
+      supabaseAdmin
+        .from('email_code_checks')
+        .delete()
+        .eq('user_id', id)
+        .eq('token_hash', held ?? ''),
+    );
   if (error) throw emailCodeError(error);
   if (data.session) {
     await supabaseAdmin.auth.admin.signOut(data.session.access_token, 'local').catch(() => {

@@ -2,8 +2,17 @@
 // touch_session accepts only a session live in auth.sessions, so each case signs in for one of its own.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { accountsHandler } from '../../src/jobs/accounts';
+import type { QueueMessage } from '../../src/jobs/runner';
+import { logger } from '../../src/utils/logger';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { createTestUser, deleteTestUser, signInAgain, type TestUser } from '../setup/helpers';
+import {
+  createTestUser,
+  deleteTestUser,
+  localExec,
+  signInAgain,
+  type TestUser,
+} from '../setup/helpers';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A fixed clock, so "days later" never depends on when the suite runs.
@@ -114,5 +123,67 @@ describe('purge_session_activity', () => {
     await touch(live, 0); // 2020: older than any age a purge could keep
     await supabaseAdmin.rpc('purge_session_activity').throwOnError();
     expect(await lastSeen(live)).toBe(at(0));
+  });
+});
+
+// Security scan F14 (23 December 2026): touch_session refuses an idle session only when the API sees it again. A refresh
+// token taken from an idle device worked against Supabase Auth for good; the daily sweep (sessions.sweep_due on
+// q_accounts) ends it there.
+describe('end_idle_sessions', () => {
+  const exists = async (sessionId: string) =>
+    (
+      await supabaseAdmin
+        .rpc('touch_session', {
+          p_session_id: sessionId,
+          p_user_id: user.id,
+          p_idle: '100000 days',
+          p_now: new Date().toISOString(),
+        })
+        .throwOnError()
+    ).data;
+
+  it('ends a session idle past the window by its last request, and keeps a recent one', async () => {
+    const [idle, recent] = [await liveSession(), await liveSession()];
+    const now = new Date();
+    await seen(idle, (now.getTime() - T0) / DAY_MS - 8);
+    await seen(recent, (now.getTime() - T0) / DAY_MS - 1);
+    const { data: ended } = await supabaseAdmin
+      .rpc('end_idle_sessions', { p_idle: '7 days', p_now: now.toISOString() })
+      .throwOnError();
+    expect(ended).toBeGreaterThanOrEqual(1);
+    expect(await exists(idle)).toBe(false);
+    expect(await exists(recent)).toBe(true);
+  });
+
+  it('ends one the API never saw by when it began, however often it was refreshed', async () => {
+    const session = await liveSession();
+    // Begun eight days ago and refreshed since, with no request ever seen: the refresh does not count.
+    localExec(
+      `update auth.sessions set created_at = now() - interval '8 days', refreshed_at = now() where id = '${session}'`,
+    );
+    await supabaseAdmin
+      .rpc('end_idle_sessions', { p_idle: '7 days', p_now: new Date().toISOString() })
+      .throwOnError();
+    expect(await exists(session)).toBe(false);
+  });
+
+  it('the daily sessions.sweep_due on q_accounts runs it with SESSION_IDLE_DAYS', async () => {
+    const session = await liveSession();
+    localExec(
+      `update auth.sessions set created_at = now() - interval '400 days' where id = '${session}'`,
+    );
+    const message = {
+      msgId: 1,
+      attempt: 1,
+      enqueuedAt: new Date().toISOString(),
+      event: {
+        eventId: randomUUID(),
+        type: 'sessions.sweep_due',
+        aggregateId: randomUUID(),
+        payload: {},
+      },
+    } as unknown as QueueMessage<unknown>;
+    await accountsHandler.handle(message, { log: logger, signal: new AbortController().signal });
+    expect(await exists(session)).toBe(false);
   });
 });

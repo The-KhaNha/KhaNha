@@ -1,4 +1,4 @@
-# Food Pickup roadmap
+# KhaNha roadmap
 
 From the single-store V0 to a multi-store, multi-branch pickup platform with real escrowed payments, restaurant and
 platform dashboards, background jobs and production hosting on AWS. This file is the plan for every item in the
@@ -302,7 +302,7 @@ flowchart TB
   Staff(["Store staff<br/>counter tablet or phone"])
   Manager(["Restaurant owner or manager"])
   Admin(["Platform admin (us)"])
-  subgraph Platform["Food Pickup platform"]
+  subgraph Platform["KhaNha platform"]
     App["Web app, API and background services"]
   end
   Supabase[("Supabase<br/>Auth + Postgres")]
@@ -857,7 +857,7 @@ a temp file and a script applies the bump.
   | Package | major                                                                                                                                                   | minor                                                                    | patch                                    |
   | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
   | server  | a breaking contract change for the deployed client (a field removed or renamed, a changed meaning or error code); should not happen, given CLAUDE.md §2 | a new endpoint, field, error code, setting or migration adding behaviour | a fix, performance, refactor, logging    |
-  | client  | a removed route, or persisted storage (`fp_cart`, `fp_cache`) reset without a migration                                                                 | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
+  | client  | a removed route, or persisted storage (`khanha_cart`, `khanha_cache`) reset without a migration                                                         | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
 
   Docs-only changes need no intent.
 
@@ -1132,7 +1132,7 @@ CMD ["node", "dist/src/server.js"]
 - [x] **Client-version gate.** Migration: `site_settings.min_client_version` (`'0.0.0'`, semver check). Middleware
       reads `X-Client-Version` (validated against `^\d+\.\d+\.\d+(-[\w.]+)?$`; a missing or malformed header counts as
       the legacy `0.1.0`), compares the numeric triple with the cached settings and answers 426 `CLIENT_OUTDATED`:
-      "A new version of Food Pickup is available. Refresh the page to continue." Exemption is by mount order:
+      "A new version of KhaNha is available. Refresh the page to continue." Exemption is by mount order:
       `/health`, `/ready`, `/config` and later the webhooks are registered before the gate, so there is no path list
       (and no `OPTIONS` case: `cors()` answers preflights before the router). The server logs a 426 at `debug`,
       because a stale tab will keep asking. From here on, any release the old client cannot survive ships with a
@@ -1945,8 +1945,8 @@ alter table public.stores
   - The legacy `/menu` redirects to the oldest store's menu (PR 16 removes the old routes).
   - `/staff` (with a store switcher) and `/staff/:storeSlug`.
 - **Data hooks.** `useStores()` and `useStoreMenu(storeRef)` are `useResource` with `persist: true`, keyed
-  `stores` and `menu:<storeId>`. Bump `CACHE_PREFIX` to `fp_cache:v2:`, because the menu shape gains `rules`.
-- **Cart.** `cartStore` moves to v2 (`fp_cart`, version 2):
+  `stores` and `menu:<storeId>`. Bump `CACHE_PREFIX` to `khanha_cache:v2:`, because the menu shape gains `rules`.
+- **Cart.** `cartStore` moves to v2 (`khanha_cart`, version 2):
   - It holds `{ storeId, storeSlug, storeName, lines }`, and `migrate` gives v1 carts the oldest store.
   - Adding an item from another store opens a sheet: "Start a new cart? Your cart has items from Campus Cafe"
     (Replace or Keep).
@@ -2130,7 +2130,7 @@ alter table public.order_items add column base_unit_price integer;   -- price be
 
 R17. Photos move from the bundle to S3, and restaurants upload their own.
 
-- **Bucket and CDN** ([P8.3](#p83-media-bucket-and-cdn)): the private bucket `food-pickup-media-<env>` is served
+- **Bucket and CDN** ([P8.3](#p83-media-bucket-and-cdn)): the private bucket `khanha-media-<env>-<account_id>` is served
   through CloudFront (OAC) at `/media/*` **on the app's own origin**. `img-src 'self'` still holds, and no new runtime
   host is needed for viewing.
 - **Keys are content-addressed**: `brands/<brandId>/items/<catalogItemId>/<sha256-prefix>-<width>.webp`. Each object
@@ -4377,7 +4377,7 @@ R17, R18, R21, R3 (secrets), R6 (observability), R14 (usage load). **Depends on:
 > (`/assets/*` comes from the web container through CloudFront, and `PageBoundary` reloads a stale tab); no WAF yet
 > (P9.3).
 
-- **S3 bucket** `food-pickup-media-<env>`:
+- **S3 bucket** `khanha-media-<env>-<account_id>`:
   - public access blocked, SSE-S3 encryption, versioning on;
   - CORS for presigned POST from the app origin;
   - lifecycle rules: `tmp/` uploads expire after 1 day, and old noncurrent versions after 30 days.
@@ -4405,7 +4405,7 @@ R18.
   its own queue, so one of them does each piece of work, and no lease table is built (ADR-005 as amended on 17
   November 2026; first written as a `leases` row with `acquire_lease` and `renew_lease`).
 - **Environment.** A start script renders each service's environment from Secrets Manager and SSM
-  (`/food-pickup/<env>/*`) into a tmpfs file. Secrets never go into images or onto disk.
+  (`/khanha/<env>/*`) into a tmpfs file. Secrets never go into images or onto disk.
 - **ALB.** A target group points at the `web` container on each host. Its health check is `GET /api/ready` through
   nginx. The deregistration delay is 30 s, and the idle timeout is 60 s, below the API's 65 s keep-alive (P0.7).
 - **Deploys.** The SSM Run Command document `khanha-deploy (tags)` runs on one host at a time:
@@ -4886,7 +4886,7 @@ flowchart LR
   Argo["Argo CD"] --> EKS
 ```
 
-- **Packaging.** A Helm chart `infra/helm/food-pickup` with values per environment:
+- **Packaging.** A Helm chart `infra/helm/khanha` with values per environment:
   - Deployments for `web`, `api`, `worker` and `reconciler`;
   - readiness on `/api/ready` and liveness on `/api/health` (P0.7);
   - PodDisruptionBudgets, and requests and limits sized from P9.1.
@@ -5521,11 +5521,11 @@ Each value gets the destination that the P0.4 policy gives it.
 | `STORE`, `MENU`, demo accounts                                          | `server/scripts/seed.ts`                                    | `server/scripts/seed-data.ts` (a typed fixture module)                                                                       | P0.4 |
 | Ports 8000 and 5173                                                     | `client/vite.config.ts`, `start.sh`, `package.json` scripts | env (`PORT`, `VITE_API_PROXY_TARGET`), with defaults in `.env.example`                                                       | P0.4 |
 | `http://127.0.0.1:54321` probe                                          | `start.sh`                                                  | read from `SUPABASE_URL` in `server/.env`                                                                                    | P0.4 |
-| `APP_TITLE = 'Food Pickup'`                                             | `client/src/pages/Order.tsx`                                | one `client/src/config/app.ts` (presentation, named once)                                                                    | P0.4 |
+| `APP_TITLE = 'KhaNha'`                                                  | `client/src/pages/Order.tsx`                                | one `client/src/config/app.ts` (presentation, named once)                                                                    | P0.4 |
 | "Payment is simulated", "No taxes or fees"                              | `client/src/pages/Checkout.tsx`                             | copy updated with real payments; the fee line comes from the quote                                                           | P5.3 |
 | `STAGING_REF` / `PRODUCTION_REF`                                        | `server/scripts/db-push.sh`                                 | stays: project refs are not secret, and are named in one place                                                               | –    |
 | `PAID_HOLD_MS`, `LEAVE_MS`, `FLIGHT_MS`, `ADDED_HOLD_MS`, layout pixels | several UI files                                            | stay: presentation constants, named, next to their use (policy exception)                                                    | –    |
-| `CACHE_PREFIX = 'fp_cache:v1:'`                                         | `client/src/lib/useResource.ts`                             | stays: a versioned storage key by design; bumped in P2.6                                                                     | –    |
+| `CACHE_PREFIX = 'khanha_cache:v1:'`                                     | `client/src/lib/useResource.ts`                             | stays: a versioned storage key by design; bumped in P2.6                                                                     | –    |
 
 ### A2 Settings registry
 

@@ -6,7 +6,7 @@ import { buzz } from '../../lib/buzz';
 type AudioContextCtor = typeof AudioContext;
 
 // A device preference (no personal data), kept through sign-out. Storage may be blocked: the switch then just starts off.
-const SOUND_KEY = 'fp_board_sound';
+const SOUND_KEY = 'khanha_board_sound';
 
 function savedOn(): boolean {
   try {
@@ -50,7 +50,7 @@ function playChime(ctx: AudioContext): void {
 
 /**
  * The board's sound switch: a chime and a buzz when an order is PLACED that the previous poll did not hold. The choice is
- * remembered on this device (`fp_board_sound`). A browser lets sound start only from a gesture: the tap that turns the
+ * remembered on this device (`khanha_board_sound`). A browser lets sound start only from a gesture: the tap that turns the
  * switch on creates the AudioContext, and when the saved choice is on after a reload the first tap or key press anywhere
  * does (until then the switch shows on but the chime is silent).
  */

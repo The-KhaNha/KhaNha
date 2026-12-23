@@ -1,6 +1,6 @@
 // Posted banner slides this device hid (P7-B.4), by id. Storage may be blocked or full (private mode): every access
 // is guarded, and a device that cannot remember shows the slide again.
-const DISMISSED_KEY = 'fp_banner_dismissed';
+const DISMISSED_KEY = 'khanha_banner_dismissed';
 /** The newest ids kept: a café has at most 10 slides up at once, so older ids belong to slides long gone. */
 const KEEP = 50;
 

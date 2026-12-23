@@ -40,7 +40,7 @@ export interface User {
   /** The brands this account owns: OWNER of every store of each. */
   ownedBrands: { id: string; name: string; slug: string }[];
   /** The phone number was shown to be this account's (a linked WhatsApp chat from it, P7-B.3a). Absent from a
-   * profile persisted in `fp_auth` before it. */
+   * profile persisted in `khanha_auth` before it. */
   phoneVerified?: boolean;
   /** A WhatsApp chat is linked, and order updates are on for it (P7-B.3a). Absent as phoneVerified is. */
   whatsapp?: { linked: boolean; updates: boolean };
@@ -230,13 +230,13 @@ export interface MenuItem {
   imageUrl: string | null;
   /**
    * An uploaded photo's WebP sizes for `<img srcset>`; null for a bundled photo. Optional: a menu persisted before the
-   * field existed (fp_cache) lacks it.
+   * field existed (khanha_cache) lacks it.
    */
   imageSrcSet?: string | null;
-  /** The item's modifier groups, keys of MenuResponse.modifierGroups. Optional: a menu persisted before (fp_cache). */
+  /** The item's modifier groups, keys of MenuResponse.modifierGroups. Optional: a menu persisted before (khanha_cache). */
   modifierGroupIds?: string[];
   /**
-   * null: not marked. Optional because a menu persisted before the field existed (fp_cache) lacks it; read it as
+   * null: not marked. Optional because a menu persisted before the field existed (khanha_cache) lacks it; read it as
    * `item.diet ?? null`.
    */
   diet?: Diet | null;
@@ -496,7 +496,16 @@ export type CollectInput = { method: 'QR' | 'CODE'; code: string } | { method: '
 /** How the customer is sent to pay: a plain URL, or a session the provider's browser SDK opens. */
 export type CheckoutSession =
   | { mode: 'redirect'; url: string }
-  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' };
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' }
+  | {
+      mode: 'sdk';
+      provider: 'razorpay';
+      keyId: string;
+      orderId: string;
+      returnUrl: string;
+      /** The customer's checkout details, filled into the popup so it does not ask for them again. */
+      prefill?: { name?: string; contact?: string };
+    };
 
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface Checkout {

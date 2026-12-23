@@ -29,7 +29,7 @@ Media lives in S3 behind CloudFront, served at `/media/*` on the app's own origi
 three hosts, amended 2026-11-18). Uploads go by presigned POST, and
 the worker builds the variants. This replaces the Supabase Storage plan in CLAUDE.md §9.
 
-- The bucket `food-pickup-media-<env>` is private and served through CloudFront with OAC.
+- The bucket `khanha-media-<env>-<account_id>` is private and served through CloudFront with OAC.
 - Keys are content-addressed, and each object is `public, max-age=31536000, immutable`, so a new photo is a new URL.
 - The worker re-checks the real type, strips metadata and writes 400w and 900w WebP variants.
 - **Presigned uploads** (the roadmap's decision 10): the browser posts straight to the bucket, so upload bytes never

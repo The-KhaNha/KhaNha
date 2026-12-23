@@ -168,6 +168,17 @@ export const emailCodeLimiter = createRateLimiter({
   keyBy: 'user',
 });
 
+/**
+ * The same checks per hour (RATE_LIMIT_EMAIL_CODE_HOURLY_MAX, security scan F5): the window above alone let two free
+ * accounts spend that shared budget every few minutes and block every account's code.
+ */
+export const emailCodeHourlyLimiter = createRateLimiter({
+  name: 'email-code-hourly',
+  windowMs: 60 * 60 * 1000,
+  limit: env.RATE_LIMIT_EMAIL_CODE_HOURLY_MAX,
+  keyBy: 'user',
+});
+
 /** Complaints written, per signed-in account (RATE_LIMIT_COMPLAINT_MAX), to a store and to the officer together. */
 export const complaintLimiter = createRateLimiter({
   name: 'complaint',

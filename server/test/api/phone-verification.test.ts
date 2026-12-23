@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { randomInt, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
@@ -19,6 +21,7 @@ import {
   expectError,
   LOCAL_DB_URL,
   localExec,
+  localSql,
   throwawayClient,
   type TestUser,
 } from '../setup/helpers';
@@ -78,6 +81,84 @@ async function newUser(role: 'CUSTOMER' | 'ADMIN' = 'CUSTOMER') {
   return user;
 }
 
+/**
+ * Every way in a squatter can add to an account whose address they registered but never proved (security scan F1, F4,
+ * F23, F26): a proved phone, a linked WhatsApp chat and a live link code, a push subscription, an authenticator factor.
+ */
+async function squat(user: TestUser) {
+  confirmPhone(user, newNumber());
+  await supabaseAdmin
+    .from('profiles')
+    .update({
+      email_verified_at: null,
+      whatsapp_id: newNumber(),
+      whatsapp_opt_in_at: new Date().toISOString(),
+    })
+    .eq('id', user.id)
+    .throwOnError();
+  localExec(
+    `insert into public.whatsapp_link_codes (user_id, code_hash, expires_at)
+       values ('${user.id}', encode(sha256(gen_random_uuid()::text::bytea), 'hex'), now() + interval '1 hour');
+     insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+       values ('${user.id}', 'https://push.example.test/${randomUUID()}', 'key', 'secret');
+     insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
+       values (gen_random_uuid(), '${user.id}', 'squatter', 'totp', 'verified', now(), now(), 'JBSWY3DPEHPK3PXP')`,
+  );
+}
+
+/** What is left of those ways in, and of the sessions; and whether the inbox now counts as proved. */
+function waysIn(user: TestUser) {
+  const [row] = localSql<Record<string, number | boolean | string | null>>(
+    `select
+       (select coalesce(phone, '') from auth.users where id = '${user.id}') as auth_phone,
+       (select encrypted_password is not null from auth.users where id = '${user.id}') as password,
+       (select phone_verified_at is not null from public.profiles where id = '${user.id}') as phone_verified,
+       (select whatsapp_id from public.profiles where id = '${user.id}') as whatsapp_id,
+       (select count(*)::int from public.whatsapp_link_codes where user_id = '${user.id}') as link_codes,
+       (select count(*)::int from public.push_subscriptions where user_id = '${user.id}') as push,
+       (select count(*)::int from auth.mfa_factors where user_id = '${user.id}') as factors,
+       (select count(*)::int from auth.sessions where user_id = '${user.id}') as sessions,
+       (select email_verified_at is not null from public.profiles where id = '${user.id}') as email_verified`,
+  );
+  return row;
+}
+
+const gone = {
+  auth_phone: '',
+  phone_verified: false,
+  whatsapp_id: null,
+  link_codes: 0,
+  push: 0,
+  factors: 0,
+  email_verified: true,
+};
+
+// The stack's own inbox (supabase/config.toml [local_smtp]): Supabase Auth's emails land there.
+const INBOX = `http://127.0.0.1:${
+  /\[local_smtp\][^[]*?\nport = (\d+)/.exec(
+    readFileSync(join(__dirname, '../../supabase/config.toml'), 'utf8'),
+  )?.[1]
+}`;
+
+/** The 6-digit code in the newest email to `to` since `since`, waiting briefly for Supabase Auth to send it. */
+async function emailedCode(to: string, since: number): Promise<string> {
+  for (let tries = 0; tries < 50; tries++) {
+    const found = (await (
+      await fetch(`${INBOX}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)
+    ).json()) as { messages: { ID: string; Created: string }[] };
+    const latest = found.messages.find((m) => Date.parse(m.Created) >= since - 1000);
+    if (latest) {
+      const message = (await (await fetch(`${INBOX}/api/v1/message/${latest.ID}`)).json()) as {
+        Text: string;
+      };
+      const code = /\b(\d{6})\b/.exec(message.Text)?.[1];
+      if (code) return code;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error('No code reached the inbox');
+}
+
 describe('the Send SMS hook (part 07)', () => {
   it('delivers the code on WhatsApp from the platform number to the number being proved, once', async () => {
     const user = await newUser();
@@ -133,6 +214,68 @@ describe('the Send SMS hook (part 07)', () => {
       'PHONE_TAKEN',
     );
     expect(fake.sent.length).toBe(before);
+  });
+
+  // A billed template to a premium number abroad is the costliest send of all (security scan F3).
+  it('sends nothing to a number outside PHONE_CODE_COUNTRY_CODES', async () => {
+    const user = await newUser();
+    const before = fake.sent.length;
+    expectError(
+      await hook({
+        user: { id: user.id },
+        sms: { otp: '123456', phone: `44${randomInt(1e9, 9e9)}` },
+      }),
+      403,
+      'FORBIDDEN',
+    );
+    expect(fake.sent.length).toBe(before);
+  });
+
+  // Supabase Auth's own limits left one account free to send all day, to any number (security scan F3, F8).
+  it("refuses a code past the day's bound for the account, and sends nothing", async () => {
+    const user = await newUser();
+    localExec(
+      `insert into public.phone_code_sends (user_id, phone_hash, sent_at)
+         select '${user.id}', md5(random()::text), now() from generate_series(1, ${env.RATE_LIMIT_PHONE_CODE_USER_MAX})`,
+    );
+    const before = fake.sent.length;
+    expectError(
+      await hook({ user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } }),
+      429,
+      'RATE_LIMITED',
+    );
+    expect(fake.sent.length).toBe(before);
+  });
+
+  it('claim_phone_code bounds each account, each number and the day, and forgets sends older than a day', async () => {
+    const [a, b] = [await newUser(), await newUser()];
+    const phone = newNumber();
+    const claim = async (
+      user: TestUser,
+      number: string,
+      bounds: [number, number, number],
+      at?: Date,
+    ) =>
+      (
+        await supabaseAdmin
+          .rpc('claim_phone_code', {
+            p_user_id: user.id,
+            p_phone: number,
+            p_user_max: bounds[0],
+            p_phone_max: bounds[1],
+            p_daily_max: bounds[2],
+            ...(at ? { p_now: at.toISOString() } : {}),
+          })
+          .throwOnError()
+      ).data;
+    const n =
+      localSql<{ n: number }>('select count(*)::int as n from public.phone_code_sends')[0]?.n ?? 0;
+    expect(await claim(a, phone, [1, 1, n + 10])).toBe('OK');
+    expect(await claim(a, newNumber(), [1, 5, n + 10])).toBe('USER');
+    expect(await claim(b, phone, [5, 1, n + 10])).toBe('PHONE');
+    expect(await claim(b, newNumber(), [5, 5, n + 1])).toBe('SITE');
+    // A day on, the account and the number are free again.
+    expect(await claim(a, phone, [1, 1, 1000], new Date(Date.now() + 25 * 3_600_000))).toBe('OK');
   });
 });
 
@@ -211,14 +354,9 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
     expect(await profileOf(admin)).toEqual(before);
   });
 
-  it('a number a squatter proved goes when Google takes the account back (the takeover defense)', async () => {
+  it('everything a squatter set up goes when Google takes the account back (the takeover defense)', async () => {
     const user = await newUser();
-    confirmPhone(user, newNumber());
-    await supabaseAdmin
-      .from('profiles')
-      .update({ email_verified_at: null })
-      .eq('id', user.id)
-      .throwOnError();
+    await squat(user);
     // What Supabase Auth writes when Google proves the address (handle_google_identity runs on it).
     localExec(
       `insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
@@ -226,11 +364,90 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
          jsonb_build_object('sub', 'g-${user.id}', 'email', '${user.email}', 'email_verified', true),
          'google', now(), now())`,
     );
-    const { data } = await supabaseAdmin.auth.admin.getUserById(user.id);
-    // No number left to sign in with by code.
-    expect(data.user?.phone ?? '').toBe('');
-    expect(data.user?.phone_confirmed_at ?? null).toBeNull();
-    expect((await profileOf(user)).phone_verified_at).toBeNull();
+    expect(waysIn(user)).toEqual({ ...gone, password: false, sessions: 0 });
+  });
+
+  // Forgot password proves the inbox as Google does: the squatter's phone, chat, push and factor went on working before
+  // (security scan F4, F23), and the factor blocked the owner's new password at aal1 (F26).
+  it('a reset code from the inbox takes the account back the same way, and its own session sets the password', async () => {
+    const user = await newUser();
+    await squat(user);
+    const since = Date.now();
+    const owner = throwawayClient();
+    expect((await owner.auth.resetPasswordForEmail(user.email)).error).toBeNull();
+    const proved = await owner.auth.verifyOtp({
+      email: user.email,
+      token: await emailedCode(user.email, since),
+      type: 'recovery',
+    });
+    expect(proved.error).toBeNull();
+    // The squatter's password and sessions are gone; the session the code opened is the only one.
+    expect(waysIn(user)).toEqual({ ...gone, password: false, sessions: 1 });
+    expect((await owner.auth.updateUser({ password: 'the-owners-own-1' })).error).toBeNull();
+    const again = await throwawayClient().auth.signInWithPassword({
+      email: user.email,
+      password: 'the-owners-own-1',
+    });
+    expect(again.error).toBeNull();
+    // Only the first proof does it: a later reset leaves the owner's own phone alone.
+    confirmPhone(user, newNumber());
+    const later = Date.now();
+    expect((await owner.auth.resetPasswordForEmail(user.email)).error).toBeNull();
+    await owner.auth.verifyOtp({
+      email: user.email,
+      token: await emailedCode(user.email, later),
+      type: 'recovery',
+    });
+    expect(waysIn(user)).toMatchObject({ phone_verified: true });
+  });
+
+  // The API's own check names the code it spends: a squatter's wrong code exempts nothing (review of PR 347).
+  it("a squatter's code check in flight does not spare the owner's reset", async () => {
+    const user = await newUser();
+    await squat(user);
+    await supabaseAdmin
+      .rpc('hold_email_code_check', { p_user_id: user.id, p_code: '000000', p_seconds: 60 })
+      .throwOnError();
+    const since = Date.now();
+    const owner = throwawayClient();
+    expect((await owner.auth.resetPasswordForEmail(user.email)).error).toBeNull();
+    const proved = await owner.auth.verifyOtp({
+      email: user.email,
+      token: await emailedCode(user.email, since),
+      type: 'recovery',
+    });
+    expect(proved.error).toBeNull();
+    expect(waysIn(user)).toEqual({ ...gone, password: false, sessions: 1 });
+  });
+
+  // A password change clears recovery_token as a spent code does (review of PR 347): a squatter who asked for a reset
+  // and then changed the password while signed in proved no inbox.
+  it('a password change with a reset pending proves nothing and clears nothing', async () => {
+    const user = await newUser();
+    // A proved phone only: a squatter's authenticator would itself make Supabase Auth refuse the change at aal1.
+    confirmPhone(user, newNumber());
+    await supabaseAdmin
+      .from('profiles')
+      .update({ email_verified_at: null })
+      .eq('id', user.id)
+      .throwOnError();
+    const squatter = throwawayClient();
+    expect(
+      (await squatter.auth.signInWithPassword({ email: user.email, password: user.password }))
+        .error,
+    ).toBeNull();
+    expect((await throwawayClient().auth.resetPasswordForEmail(user.email)).error).toBeNull();
+    expect((await squatter.auth.updateUser({ password: 'the-squatters-2' })).error).toBeNull();
+    expect(waysIn(user)).toMatchObject({ email_verified: false, phone_verified: true });
+  });
+
+  it("an admin's authenticator stays when the inbox is first proved", async () => {
+    const admin = await newUser('ADMIN');
+    await squat(admin);
+    localExec(`update auth.users set recovery_token = 'pending' where id = '${admin.id}'`);
+    // What Supabase Auth writes when it accepts the emailed code.
+    localExec(`update auth.users set recovery_token = '' where id = '${admin.id}'`);
+    expect(waysIn(admin)).toMatchObject({ factors: 1, email_verified: true });
   });
 
   it('PATCH /api/me stores a bare number with +91 and clears the mark', async () => {

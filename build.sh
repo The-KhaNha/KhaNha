@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the API and web images for an environment: fp-api:<env> and fp-web:<env>.
+# Builds the API and web images for an environment: khanha-api:<env> and khanha-web:<env>.
 #   ./build.sh dev        images for the local Supabase stack
 #   ./build.sh staging    images for the staging project
 # Then start them with ./run.sh <env>.
@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source scripts/docker-env.sh "${1:-}"
 
-if [ "$FP_ENV" = dev ] && [ ! -d server/node_modules ]; then
+if [ "$KHANHA_ENV" = dev ] && [ ! -d server/node_modules ]; then
   (cd server && pnpm install --frozen-lockfile)
 fi
 
@@ -22,4 +22,4 @@ git diff --quiet HEAD || GIT_COMMIT+=-dirty
 export GIT_COMMIT
 
 "${COMPOSE[@]}" build api web
-echo "Built fp-api:$FP_ENV and fp-web:$FP_ENV at $GIT_COMMIT. Start them with: ./run.sh $FP_ENV"
+echo "Built khanha-api:$KHANHA_ENV and khanha-web:$KHANHA_ENV at $GIT_COMMIT. Start them with: ./run.sh $KHANHA_ENV"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts the Food Pickup API, the job worker and the web app together.
+# Starts the KhaNha API, the job worker and the web app together.
 #   ./start.sh          normal start
 #   ./start.sh --seed   reset the sample data first (wipes existing orders)
 # Press Ctrl+C once to stop all three.
@@ -148,7 +148,7 @@ if [ -z "$seeded" ]; then
 fi
 
 echo ""
-echo "  ${BOLD}Food Pickup is running${OFF} ${DIM}(Supabase: $APP_ENV)${OFF}"
+echo "  ${BOLD}KhaNha is running${OFF} ${DIM}(Supabase: $APP_ENV)${OFF}"
 echo ""
 echo "  ${GREEN}Customer app${OFF}      http://localhost:$WEB_PORT"
 echo "  ${GREEN}Staff dashboard${OFF}   http://localhost:$WEB_PORT/staff"

@@ -28,7 +28,7 @@ describe('readLastActive / markActive', () => {
   it('round-trips and ignores garbage', () => {
     markActive(12345);
     expect(readLastActive()).toBe(12345);
-    localStorage.setItem('fp_last_active', 'nope');
+    localStorage.setItem('khanha_last_active', 'nope');
     expect(readLastActive()).toBeNull();
   });
 

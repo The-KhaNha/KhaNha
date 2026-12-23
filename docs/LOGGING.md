@@ -43,8 +43,9 @@ response goes out with `features: {}`, once until a read succeeds again (per pro
 
 ## Shipping and the metrics line
 
-On the AWS host each container writes to its own CloudWatch log group, `/khanha/<environment>/api`, `/web` and
-`/worker`, kept 30 days (`infra/host/compose.prod.yml`'s `awslogs` driver, `infra/terraform/modules/observability`).
+On the AWS host each container writes to its own CloudWatch log group, `/khanha/<environment>/api`, `/web`,
+`/worker` and `/reconciler`, kept 30 days in production (`infra/terraform/modules/observability`) and 14 days on
+staging (`infra/terraform/envs/staging`), written by `infra/host/compose.prod.yml`'s `awslogs` driver.
 The driver is non-blocking: when CloudWatch is slow, lines are dropped from a 4 MB buffer rather than stalling the
 app. `docker logs` on the host still works. Saved queries in CloudWatch Logs Insights, under
 `khanha-production/`: `errors-by-code`, `slowest-routes` (writes and failures only: successful reads are `debug`),
@@ -165,13 +166,13 @@ A failed send is logged once by the runner as "Job failed, retrying" or "Job dea
 The reconciler (`src/reconciler.ts`) is the same process code with its own handler, so the lines below are its own too,
 told apart by `process`.
 
-| Line                         | Level   | Fields                                                                                        | When                                                                                     |
-| ---------------------------- | ------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| "Food Pickup worker running" | `info`  | `process` (`worker` or `reconciler`), `healthPort`, `queues`, `logLevel`, `version`, `commit` | the health port is listening (both job processes, `jobs/process.ts`)                     |
-| "Worker loop crashed"        | `error` | `err`, `process`                                                                              | a `runQueue` loop threw (it should not); the process then exits 1                        |
-| "Process metrics"            | `info`  | memory and queue totals ([above](#shipping-and-the-metrics-line))                             | every `PROCESS_METRICS_LOG_MS`                                                           |
-| "Shutting down"              | `info`  | `signal`                                                                                      | SIGTERM or SIGINT, once: API and worker alike (`utils/shutdown.ts`); repeats are ignored |
-| "Shutdown failed"            | `error` | `err`                                                                                         | the stop function rejected; exit 1                                                       |
+| Line                    | Level   | Fields                                                                                        | When                                                                                     |
+| ----------------------- | ------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| "KhaNha worker running" | `info`  | `process` (`worker` or `reconciler`), `healthPort`, `queues`, `logLevel`, `version`, `commit` | the health port is listening (both job processes, `jobs/process.ts`)                     |
+| "Worker loop crashed"   | `error` | `err`, `process`                                                                              | a `runQueue` loop threw (it should not); the process then exits 1                        |
+| "Process metrics"       | `info`  | memory and queue totals ([above](#shipping-and-the-metrics-line))                             | every `PROCESS_METRICS_LOG_MS`                                                           |
+| "Shutting down"         | `info`  | `signal`                                                                                      | SIGTERM or SIGINT, once: API and worker alike (`utils/shutdown.ts`); repeats are ignored |
+| "Shutdown failed"       | `error` | `err`                                                                                         | the stop function rejected; exit 1                                                       |
 
 `GET /health` and a failed `queue_metrics` read are deliberately not logged: it is a polling path, and the depth is
 `null` in the body when the read fails. A handler's own lines (`notifyHandler`'s `info` "Order event" and "Complaint event"; `mediaHandler`'s `info` "Photo processed" with

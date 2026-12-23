@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # The API image: docs/DEPLOYMENT.md "Containers". Build from server/:
-#   docker build -t fp-api --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) server
+#   docker build -t khanha-api --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) server
 # Every node:24.24-alpine3.24 and alpine:3.24 below must name the same Alpine release: the runtime copies the node binary
 # out of the Node image, and it needs the C and C++ libraries it was built against.
 

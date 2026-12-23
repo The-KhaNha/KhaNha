@@ -3,7 +3,7 @@ import { WHATSAPP_TEMPLATE_LANGUAGE } from '../domain/notifications';
 import { whatsAppSender } from '../integrations/whatsapp';
 import type { AuthSmsHookInput } from '../schemas/auth.schema';
 import { env } from '../utils/env';
-import { forbidden, phoneTaken, whatsappNotAvailable } from '../utils/errors';
+import { forbidden, phoneTaken, rateLimited, whatsappNotAvailable } from '../utils/errors';
 import { supabaseAdmin } from '../utils/supabase';
 
 /**
@@ -12,12 +12,16 @@ import { supabaseAdmin } from '../utils/supabase';
  */
 export const PHONE_CODE_TEMPLATE = 'phone_code';
 
+/** The wait a refused phone code asks for: its bounds count the last day (claim_phone_code), so an hour is a guess. */
+const PHONE_CODE_RETRY_SECONDS = 60 * 60;
+
 /**
  * Supabase Auth's Send SMS hook (POST /api/webhooks/auth-sms, signature already checked): delivers its 6-digit code on
  * WhatsApp from the platform's number to `sms.phone`, the number being proved (a phone change's new number, or the
  * account's own for a sign-in by phone). Refused, so Supabase Auth reports a failure and nothing is sent: an admin
- * (never verifies a phone, docs/PERMISSIONS.md), an account that is gone, and a number another customer has proved
- * (one person, one phone). The code and the number are never logged.
+ * (never verifies a phone, docs/PERMISSIONS.md), an account that is gone, a number another customer has proved (one
+ * person, one phone), a number outside PHONE_CODE_COUNTRY_CODES, and a send past the day's bounds per account, per
+ * number and in all (RATE_LIMIT_PHONE_CODE_*, security scan F3 and F8). The code and the number are never logged.
  */
 export async function deliverPhoneCode({ user, sms }: AuthSmsHookInput, log: Logger) {
   const { data: profile } = await supabaseAdmin
@@ -39,10 +43,23 @@ export async function deliverPhoneCode({ user, sms }: AuthSmsHookInput, log: Log
     .limit(1)
     .throwOnError();
   if (holders.length > 0) throw phoneTaken();
+  if (!env.PHONE_CODE_COUNTRY_CODES.some((code) => sms.phone.startsWith(code)))
+    throw forbidden('Codes are not sent to numbers in that country.');
 
   const sender = whatsAppSender();
   const from = env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID;
   if (!sender || !from) throw whatsappNotAvailable();
+  // Counted before the send: a send that then fails still counted, so a failing number cannot be retried without end.
+  const { data: claim } = await supabaseAdmin
+    .rpc('claim_phone_code', {
+      p_user_id: user.id,
+      p_phone: sms.phone,
+      p_user_max: env.RATE_LIMIT_PHONE_CODE_USER_MAX,
+      p_phone_max: env.RATE_LIMIT_PHONE_CODE_NUMBER_MAX,
+      p_daily_max: env.RATE_LIMIT_PHONE_CODE_DAILY_MAX,
+    })
+    .throwOnError();
+  if (claim !== 'OK') throw rateLimited('phone-code', 'user', PHONE_CODE_RETRY_SECONDS, true);
   await sender.sendTemplate(from, sms.phone, {
     name: PHONE_CODE_TEMPLATE,
     language: WHATSAPP_TEMPLATE_LANGUAGE,

@@ -15,6 +15,23 @@ export function resolveMediaStorage(
   return setting ?? (appEnv === 'local' ? 'local' : 's3');
 }
 
+/**
+ * The secrets a developer's machine uses when none is set: published (here and in supabase/config.toml), so each is
+ * safe only where nothing real can be reached with it. Anywhere but APP_ENV=local, each must be set, and never to its
+ * published value (secret scanning flagged the SMS hook's, 22 December 2026).
+ */
+export const LOCAL_DEFAULTS = {
+  FAKE_GATEWAY_SECRET: 'local-fake-gateway-secret',
+  WHATSAPP_APP_SECRET: 'local-whatsapp-app-secret',
+  WHATSAPP_VERIFY_TOKEN: 'local-whatsapp-verify-token',
+  // The local stack's supabase/config.toml signs the Send SMS hook with it.
+  AUTH_SMS_HOOK_SECRET: 'v1,whsec_bG9jYWwtYXV0aC1zbXMtaG9vay1zZWNyZXQta2V5ISE=',
+  PICKUP_CODE_SECRET: 'local-pickup-code-secret-0123456789abcdef',
+} as const;
+
+const localDefault = (appEnv: string, key: keyof typeof LOCAL_DEFAULTS) =>
+  appEnv === 'local' ? LOCAL_DEFAULTS[key] : undefined;
+
 const envSchema = z
   .object({
     /** Which Supabase project this process talks to. `pnpm run seed` refuses to wipe `production`. */
@@ -73,6 +90,39 @@ const envSchema = z
      * spend it for everyone.
      */
     RATE_LIMIT_EMAIL_CODE_MAX: z.coerce.number().int().min(0).default(3),
+    /**
+     * Email codes checked per signed-in account per hour (security scan F5): with RATE_LIMIT_EMAIL_CODE_MAX alone, two
+     * free accounts could spend Supabase's shared budget for code checks every few minutes and block everyone's.
+     */
+    RATE_LIMIT_EMAIL_CODE_HOURLY_MAX: z.coerce.number().int().min(0).default(10),
+    /**
+     * Phone codes the Send SMS hook sends in a day (security scan F3, F8): to one account, to one number, and in all.
+     * Each is a billed WhatsApp template from the platform's number, and Supabase Auth's own limits leave one account
+     * free to send all day to any number.
+     */
+    RATE_LIMIT_PHONE_CODE_USER_MAX: z.coerce.number().int().min(1).default(5),
+    RATE_LIMIT_PHONE_CODE_NUMBER_MAX: z.coerce.number().int().min(1).default(5),
+    RATE_LIMIT_PHONE_CODE_DAILY_MAX: z.coerce.number().int().min(1).default(300),
+    /**
+     * Country calling codes the Send SMS hook sends to, comma-separated (security scan F3): the schema takes any 10-15
+     * digits, and a billed template to a premium number abroad is the costliest send of all.
+     */
+    PHONE_CODE_COUNTRY_CODES: z
+      .string()
+      .default('91')
+      .transform((v) => v.split(',').map((c) => c.trim()))
+      .pipe(
+        z
+          .array(
+            z
+              .string()
+              .regex(
+                /^[1-9][0-9]{0,2}$/,
+                'PHONE_CODE_COUNTRY_CODES must be calling codes, such as 91.',
+              ),
+          )
+          .min(1),
+      ),
     /** Complaints written per signed-in account per window (P7-B.7): each one is a person's work to read. */
     RATE_LIMIT_COMPLAINT_MAX: z.coerce.number().int().min(0).default(5),
     /**
@@ -117,25 +167,39 @@ const envSchema = z
     /**
      * Which payment provider new checkouts use (P5.1): `fake` (a provider of our own, for local, CI and staging) or
      * `none` (no provider: every checkout is 409 PAYMENTS_NOT_ENABLED). Unset: `none` in production, else `fake`.
-     * `fake` is refused in production. `cashfree` is P4's sandbox spike (step 5): refused in production too until
-     * ADR-003 names the provider and its adapter is completed for live keys.
+     * `fake` is refused in production. `cashfree` and `razorpay` are P4's sandbox spikes (step 5): refused in
+     * production too until the chosen one's adapter is completed for live keys (G3).
      */
     PAYMENT_PROVIDER: z
-      .enum(['none', 'fake', 'cashfree'], 'PAYMENT_PROVIDER must be none, fake or cashfree.')
+      .enum(
+        ['none', 'fake', 'cashfree', 'razorpay'],
+        'PAYMENT_PROVIDER must be none, fake, cashfree or razorpay.',
+      )
       .optional(),
     /** Cashfree's Payment Gateway keys (P4 step 5): its test environment's App ID and Secret Key. Secrets: never logged. */
     CASHFREE_APP_ID: z.string().min(1).optional(),
     CASHFREE_SECRET_KEY: z.string().min(1).optional(),
     /**
-     * Which Cashfree environment the keys belong to: only `sandbox` until G1, in every APP_ENV, so live keys on staging
-     * or a laptop cannot reach Cashfree's live API. The adapter's completion for live keys adds `production`.
+     * Which Cashfree environment the keys belong to. Tied to APP_ENV below (the user, 22 December 2026): `sandbox`
+     * wherever APP_ENV is local or staging, `production` only in production, which refuses the provider until G1.
      */
     CASHFREE_ENV: z
-      .enum(
-        ['sandbox'],
-        'CASHFREE_ENV must be sandbox until the adapter is completed for live keys (G1).',
-      )
+      .enum(['sandbox', 'production'], 'CASHFREE_ENV must be sandbox or production.')
       .default('sandbox'),
+    /**
+     * Razorpay's API key (test mode: the key decides, one base URL) and its webhook secret, set in the dashboard beside
+     * the webhook URL (P4 step 5). Secrets, apart from the key id, which Checkout.js is given: never logged.
+     */
+    // Test keys on a laptop and on staging, live keys only in production (tied to APP_ENV below).
+    RAZORPAY_KEY_ID: z
+      .string()
+      .regex(
+        /^rzp_(test|live)_/,
+        'RAZORPAY_KEY_ID must be a Razorpay key (rzp_test_… or rzp_live_…).',
+      )
+      .optional(),
+    RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
     /** Signs the fake provider's webhooks. Unset outside local: the fake signs nothing and accepts no webhook. */
     FAKE_GATEWAY_SECRET: z
       .string()
@@ -248,6 +312,39 @@ const envSchema = z
   )
   .refine(
     (env) =>
+      env.PAYMENT_PROVIDER !== 'razorpay' ||
+      Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET),
+    {
+      message:
+        'PAYMENT_PROVIDER=razorpay needs RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET.',
+      path: ['RAZORPAY_KEY_ID'],
+    },
+  )
+  // Staging is always test mode and production always live (the user, 22 December 2026): a test key in production
+  // would take no real money, a live one on staging or a laptop would. Checked for the provider in use: a laptop's
+  // test keys must not stop `pnpm run seed --production`, which loads the same server/.env.
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== 'razorpay' ||
+      !env.RAZORPAY_KEY_ID ||
+      env.RAZORPAY_KEY_ID.startsWith(env.APP_ENV === 'production' ? 'rzp_live_' : 'rzp_test_'),
+    {
+      message:
+        'RAZORPAY_KEY_ID must be a live key (rzp_live_…) in production and a test key (rzp_test_…) everywhere else.',
+      path: ['RAZORPAY_KEY_ID'],
+    },
+  )
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== 'cashfree' ||
+      env.CASHFREE_ENV === (env.APP_ENV === 'production' ? 'production' : 'sandbox'),
+    {
+      message: 'CASHFREE_ENV must be production in production and sandbox everywhere else.',
+      path: ['CASHFREE_ENV'],
+    },
+  )
+  .refine(
+    (env) =>
       new Set([env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].map(Boolean))
         .size === 1,
     {
@@ -265,36 +362,34 @@ const envSchema = z
       path: ['WHATSAPP_PROVIDER'],
     },
   )
+  .superRefine((env, ctx) => {
+    if (env.APP_ENV === 'local') return;
+    for (const [key, value] of Object.entries(LOCAL_DEFAULTS))
+      if (env[key as keyof typeof LOCAL_DEFAULTS] === value)
+        ctx.addIssue({
+          code: 'custom',
+          message: `${key} is the published local value: set a secret of its own on ${env.APP_ENV}.`,
+          path: [key],
+        });
+  })
   .transform((env) => ({
     ...env,
     LOG_LEVEL: env.LOG_LEVEL ?? (env.APP_ENV === 'local' ? 'debug' : 'info'),
     MEDIA_STORAGE: resolveMediaStorage(env.APP_ENV, env.MEDIA_STORAGE),
     PAYMENT_PROVIDER: env.PAYMENT_PROVIDER ?? (env.APP_ENV === 'production' ? 'none' : 'fake'),
-    // A published value is safe only where the fake's webhooks cannot reach anything real: a developer's machine.
     FAKE_GATEWAY_SECRET:
-      env.FAKE_GATEWAY_SECRET ??
-      (env.APP_ENV === 'local' ? 'local-fake-gateway-secret' : undefined),
+      env.FAKE_GATEWAY_SECRET ?? localDefault(env.APP_ENV, 'FAKE_GATEWAY_SECRET'),
     WHATSAPP_PROVIDER: env.WHATSAPP_PROVIDER ?? (env.APP_ENV === 'production' ? 'none' : 'fake'),
-    // Published, like the fake gateway's: only a developer's machine may sign and verify with them.
     WHATSAPP_APP_SECRET:
-      env.WHATSAPP_APP_SECRET ??
-      (env.APP_ENV === 'local' ? 'local-whatsapp-app-secret' : undefined),
+      env.WHATSAPP_APP_SECRET ?? localDefault(env.APP_ENV, 'WHATSAPP_APP_SECRET'),
     WHATSAPP_VERIFY_TOKEN:
-      env.WHATSAPP_VERIFY_TOKEN ??
-      (env.APP_ENV === 'local' ? 'local-whatsapp-verify-token' : undefined),
-    // Published, like the fake gateway's: the local stack's supabase/config.toml signs with it.
+      env.WHATSAPP_VERIFY_TOKEN ?? localDefault(env.APP_ENV, 'WHATSAPP_VERIFY_TOKEN'),
     AUTH_SMS_HOOK_SECRET:
-      env.AUTH_SMS_HOOK_SECRET ??
-      (env.APP_ENV === 'local'
-        ? 'v1,whsec_bG9jYWwtYXV0aC1zbXMtaG9vay1zZWNyZXQta2V5ISE='
-        : undefined),
+      env.AUTH_SMS_HOOK_SECRET ?? localDefault(env.APP_ENV, 'AUTH_SMS_HOOK_SECRET'),
     WHATSAPP_PLATFORM_PHONE_NUMBER_ID:
       env.WHATSAPP_PLATFORM_PHONE_NUMBER_ID ??
       (env.APP_ENV === 'local' ? '100000000000001' : undefined),
-    // Published, like the fake gateway's: only a developer's machine may use it.
-    PICKUP_CODE_SECRET:
-      env.PICKUP_CODE_SECRET ??
-      (env.APP_ENV === 'local' ? 'local-pickup-code-secret-0123456789abcdef' : undefined),
+    PICKUP_CODE_SECRET: env.PICKUP_CODE_SECRET ?? localDefault(env.APP_ENV, 'PICKUP_CODE_SECRET'),
   }));
 
 type Env = z.infer<typeof envSchema>;
@@ -368,6 +463,10 @@ export function productionProblems(
   if (e.PAYMENT_PROVIDER === 'cashfree')
     problems.push(
       'PAYMENT_PROVIDER=cashfree is the sandbox spike (P4 step 5): production waits for ADR-003 and the completed adapter.',
+    );
+  if (e.PAYMENT_PROVIDER === 'razorpay')
+    problems.push(
+      'PAYMENT_PROVIDER=razorpay is the test-mode spike (P4 step 5): production waits for the completed adapter (G3).',
     );
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(

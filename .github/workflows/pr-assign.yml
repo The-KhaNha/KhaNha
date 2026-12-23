@@ -1,0 +1,27 @@
+name: pr-assign
+
+# Every PR is assigned to whoever opened it (the user, 22 December 2026), so each person's queue on the Open PR queue
+# project and in the PR list is theirs alone. pull_request_target runs this file as it is on the base branch, with a
+# token that can write: nothing from the PR is checked out or run, and only the author's login is used.
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  assign:
+    # A bot's PR (Dependabot, the release App) has no person to assign.
+    if: github.event.pull_request.user.type == 'User'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Assign the PR to its author
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: gh pr edit "$PR" --add-assignee "$AUTHOR"

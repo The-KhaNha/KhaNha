@@ -1,6 +1,6 @@
 # Architecture
 
-How Food Pickup works end to end: which piece talks to which, and what happens, step by step, in every workflow the app has today. Each section names the files that implement it, so the diagrams can be checked against the code.
+How KhaNha works end to end: which piece talks to which, and what happens, step by step, in every workflow the app has today. Each section names the files that implement it, so the diagrams can be checked against the code.
 
 - **Web app**: React 19 + Vite, in `client/`. It signs in with supabase-js and gets all its data from the API.
 - **API**: Express 5, in `server/`. It verifies Supabase access tokens, holds all business rules, and reads and writes Postgres with the Supabase **secret** key.
@@ -50,8 +50,8 @@ This file owns the system overview, the cross-cutting flows and the diagrams. Ev
 flowchart LR
   subgraph Browser["Browser: React SPA (client/)"]
     UI["Pages and components"]
-    AuthStore["authStore (zustand)<br/>persisted as fp_auth"]
-    CartStore["cartStore (zustand)<br/>persisted as fp_cart"]
+    AuthStore["authStore (zustand)<br/>persisted as khanha_auth"]
+    CartStore["cartStore (zustand)<br/>persisted as khanha_cart"]
     SBJS["supabase-js<br/>(publishable key)<br/>session in localStorage"]
     ApiClient["services/api.ts<br/>fetch wrapper"]
   end
@@ -173,7 +173,7 @@ sequenceDiagram
   participant DB as Postgres
 
   App->>Store: module load
-  Store->>LS: rehydrate fp_auth (user, token), synchronous
+  Store->>LS: rehydrate khanha_auth (user, token), synchronous
   Note over Store: Route guards can render straight away from the persisted token
   SB->>LS: load session sb-ref-auth-token
   Store->>SB: onAuthStateChange(listener)
@@ -192,12 +192,12 @@ sequenceDiagram
   alt no session
     Store->>Store: user = null, token = null
   else session
-    Store->>LS: readLastActive() (fp_last_active)
+    Store->>LS: readLastActive() (khanha_last_active)
     alt idle more than 7 days (SESSION_IDLE_TTL_MS)
-      Store->>Store: clearSession(): signOut(local), clear fp_last_active
-      Note over Store: no fp_auth.me call — the device is treated as signed out
-    else within 7 days, or no fp_last_active record yet
-      Store->>LS: markActive(): fp_last_active = now
+      Store->>Store: clearSession(): signOut(local), clear khanha_last_active
+      Note over Store: no GET /api/auth/me call — the device is treated as signed out
+    else within 7 days, or no khanha_last_active record yet
+      Store->>LS: markActive(): khanha_last_active = now
       Store->>API: GET /api/auth/me (Bearer access token)
       API->>DB: profiles where id = sub
       alt 200
@@ -305,8 +305,10 @@ sequenceDiagram
 A code, not a link (P15 PR 02): it works when the email is read on another device, and a mail scanner opening links
 cannot spend it. Supabase Auth makes, sends, expires and checks the code; the API is not involved. The code is used on
 a supabase-js client of its own whose session lives in memory (`isolatedSupabase`), so the password is set on the
-account the code proved even if another tab signs in meanwhile, and the code never signs this device in. The page is
-open to a signed-in person too: the "your password was changed" email links to it.
+account the code proved even if another tab signs in meanwhile, and the code never signs this device in. Three steps
+(the user, 22 December 2026): the email, then the code alone, proved before anything else is asked, then the new
+password, which can be tried again on the proved code if Supabase refuses it. The page is open to a signed-in person
+too: the "your password was changed" email links to it.
 
 ```mermaid
 sequenceDiagram
@@ -318,20 +320,23 @@ sequenceDiagram
   U->>Page: email (handed over from Login)
   Page->>Auth: resetPasswordForEmail(email)
   Auth-->>U: the recovery email with a 6-digit code (sent or not, the page says the same)
-  U->>Page: code + new password
-  Page->>Iso: verifyOtp(email, code, type recovery)
+  U->>Page: the code ("Verify code")
+  Page->>Iso: verifyResetCode: verifyOtp(email, code, type recovery)
   Iso->>Auth: verify
   alt wrong or expired code
-    Auth-->>Page: otp_expired, shown on the code field
+    Auth-->>Page: otp_expired, shown on the code field (no password asked yet)
   else code accepted
+    Page-->>U: "Choose a new password"
+    U->>Page: new password
     Iso->>Auth: updateUser(password), which ends every other session
-    Iso->>Auth: signOut(local): the code's session ends, set or refused
     alt password refused (same as before, weak, an authenticator needed)
-      Auth-->>Page: the reason, on the page
+      Auth-->>Page: the reason, on the page; another password is tried on the same proved code
     else password set
+      Iso->>Auth: signOut(local): the code's session ends
       Page->>Page: authStore.login(email, password), see 3.3, then ?next
       Note over Page: if that sign-in fails, "Sign in" retries it alone: the code is spent
     end
+    Note over Page,Iso: leaving the page or starting again ends the proved code's session (end())
   end
 ```
 
@@ -511,7 +516,7 @@ flowchart TD
 
 ## 5. Cart
 
-The cart lives only in the browser (`fp_cart` in localStorage) and holds no server state. Code: [client/src/features/cart/cartStore.ts](../client/src/features/cart/cartStore.ts), [client/src/features/cart/cartRules.ts](../client/src/features/cart/cartRules.ts).
+The cart lives only in the browser (`khanha_cart` in localStorage) and holds no server state. Code: [client/src/features/cart/cartStore.ts](../client/src/features/cart/cartStore.ts), [client/src/features/cart/cartRules.ts](../client/src/features/cart/cartRules.ts).
 
 ### 5.1 Adding and changing quantities
 
@@ -586,7 +591,7 @@ sequenceDiagram
     CO->>U: Pay blocked, error names the item, Fix cart / Back to cart
   end
   U->>CO: Pay (name, optional phone, optional note)
-  CO->>CO: validate name, phone, note; key from checkoutKeyStore (fp_checkout_key)
+  CO->>CO: validate name, phone, note; key from checkoutKeyStore (khanha_checkout_key)
   CO->>API: POST /api/checkout { items, customerName, customerPhone, note, idempotencyKey, policyVersion, storeId }
   API->>API: requireAuth (3.4), writeLimiter
   API->>API: validate(createCheckoutSchema)<br/>1-30 lines, quantity ≥ 1 whole number,<br/>duplicate items merged, unknown keys such as price dropped

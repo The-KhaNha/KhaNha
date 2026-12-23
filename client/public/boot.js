@@ -4,7 +4,7 @@
 // and if that is not allowed or does not help, says so with a Try again; a load that only crawls gets the same offer.
 // The key and the window are lib/reloadPage.ts's (AUTO_RELOAD_KEY, AUTO_RELOAD_WINDOW_MS; reloadPage.test.ts).
 (function () {
-  var KEY = 'fp_auto_reload';
+  var KEY = 'khanha_auto_reload';
   var WINDOW_MS = 30000;
   // A wait before reloading: WebKit cancels downloads when a new navigation starts (a page being left), and that page is
   // replaced before the wait ends, so a reload never drags the person back. lib/reloadPage.ts RECOVERY_DELAY_MS.
@@ -78,7 +78,7 @@
       failed = true;
       setTimeout(function () {
         if (leaving || reloadOnce()) return;
-        offerRetry("Food Pickup didn't load. Check your connection and try again.");
+        offerRetry("KhaNha didn't load. Check your connection and try again.");
         // Not while leaving: a reload would replace the navigation the person has started.
         window.addEventListener(
           'online',

@@ -124,13 +124,13 @@ describe('sign-in as the way to sign up', () => {
     const link = await screen.findByRole('link', { name: 'New here? Create an account' });
     expect(link).toHaveAttribute('href', '/register?next=%2Fcheckout');
     fireEvent.click(link);
-    expect(JSON.parse(sessionStorage.getItem('fp_register') ?? '{}')).toEqual({
+    expect(JSON.parse(sessionStorage.getItem('khanha_register') ?? '{}')).toEqual({
       email: 'new@example.com',
     });
   });
 
   it('the sign-up form opens with that email filled in', () => {
-    sessionStorage.setItem('fp_register', JSON.stringify({ email: 'new@example.com' }));
+    sessionStorage.setItem('khanha_register', JSON.stringify({ email: 'new@example.com' }));
     at('/register?next=%2Fcheckout', <RegisterPage />);
     expect(screen.getByLabelText('Email')).toHaveValue('new@example.com');
   });
@@ -140,6 +140,6 @@ describe('sign-in as the way to sign up', () => {
     at('/login', <LoginPage />);
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@example.com' } });
     fireEvent.click(screen.getByRole('link', { name: 'Create an account' }));
-    expect(sessionStorage.getItem('fp_register')).toBeNull();
+    expect(sessionStorage.getItem('khanha_register')).toBeNull();
   });
 });

@@ -43,7 +43,7 @@ describe('LangGate when the Hindi chunk fails again on a retry', () => {
     fireEvent.click(reload);
     expect(reloadPage).toHaveBeenCalledTimes(1);
     expect(useLang.getState().lang).toBe('hi');
-    expect(JSON.parse(localStorage.getItem('fp_lang') ?? '{}')).toMatchObject({
+    expect(JSON.parse(localStorage.getItem('khanha_lang') ?? '{}')).toMatchObject({
       state: { lang: 'hi' },
     });
   });

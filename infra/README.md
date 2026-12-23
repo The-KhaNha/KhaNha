@@ -20,9 +20,10 @@ terraform/
     observability/    log groups, metric filters, 9 alarms, the dashboard, saved log queries
     email/            SES for khanha.in (production's root only): DKIM, MAIL FROM and DMARC records; Supabase Auth's mailer
 host/                 what the deploy document writes to the host and runs
-  compose.prod.yml    web, api, worker from ECR, with memory limits (scripts/ci/compose-parity.test.mjs)
+  compose.prod.yml    web, api, worker, reconciler from ECR, with memory limits (scripts/ci/compose-parity.test.mjs)
   render-env.sh       parameters and the secret -> env files on tmpfs, root only
   apply-release.sh    candidate tags, else the release parameter's; back to the parameter's if not ready
+  fence-jobs.sh       clears process_heartbeats around each start, so gated database jobs wait for the new processes
   host-metrics.sh     the host's used memory and swap -> CloudWatch, every 5 minutes (khanha-host-metrics@.timer)
 ```
 
@@ -110,7 +111,7 @@ In GitHub → Settings → **Environments**, create:
 | `infra-plan`       | none (it plans pull requests; its role is read-only)                                                                         | `terraform output` → `role_arns.infra-plan` |
 | `production-infra` | required reviewer: you; deployment branches: `main` only                                                                     | `role_arns.production-infra`                |
 | `production`       | required reviewer: you; deployment branches and tags: `main`, `client-v*`, `server-v*` (used from PR 07 on)                  | `role_arns.production`                      |
-| `staging-infra`    | required reviewer: you; deployment branches: `dev` only                                                                      | `role_arns.staging-infra`                   |
+| `staging-infra`    | no reviewer (staging applies on every merge into `dev`, the user, 23 December 2026); deployment branches: `dev` only         | `role_arns.staging-infra`                   |
 | `staging`          | none (it deploys every green `dev` push that changes what staging runs, deploy-staging.yml); deployment branches: `dev` only | `role_arns.staging`                         |
 
 Then the repository variables (Settings → Secrets and variables → Actions → **Variables**), or with `gh`:
@@ -148,9 +149,10 @@ Run workflow with its tag.
    `ci.yml`'s `infra` job also checks `terraform fmt` and `validate` for every root, without AWS. Only pull requests
    from branches of this repository are planned. A fork's pull request skips the plan, because its code would run with
    the account's read access; a maintainer re-opens it from a branch here to see a plan.
-2. It merges into `dev`, and `infra.yml`'s **apply-staging** job waits for you (the `staging-infra` Environment):
-   read the staging plan in that run's summary, then approve. Staging is where a change is applied first (ADR-007 as
-   amended). When a release reaches `main` (production), `infra.yml` plans again, then its **apply** job waits for
+2. It merges into `dev`, and `infra.yml`'s **apply-staging** job applies it at once (the `staging-infra` Environment
+   limits it to `dev` and asks no one); its plan is in that run's summary. `deploy-staging.yml` waits for that apply
+   before it touches the host, so a release that needs what it makes (a log group) never starts first. Staging is where
+   a change is applied first (ADR-007 as amended). When a release reaches `main` (production), `infra.yml` plans again, then its **apply** job waits for
    you (the `production-infra` Environment). Read the production plan in the summary, then approve.
 3. A second run on an unchanged tree plans "No changes".
 

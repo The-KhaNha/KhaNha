@@ -1,4 +1,4 @@
-# Food Pickup — V0
+# KhaNha — V0
 
 Order ahead from **Campus Cafe**, pay in a tap (simulated), and collect your food at the counter without standing in the ordering queue.
 One shop, one staff screen, real-time-enough status updates. The API and web app run on localhost; data and sign-in live in Supabase (a local Docker stack for development, plus hosted **staging** and **production** projects — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
@@ -189,7 +189,7 @@ Also worth showing: **Order Again** adds a past order to the cart (and says what
 ## Project layout
 
 ```
-food-pickup/
+KhaNha/
 ├── .agents/       project skill entry files and ignored local plugin wrappers (docs/CODEX.md)
 ├── .codex/        runtime configuration, lifecycle hooks and role adapters (docs/CODEX.md)
 ├── client/        React 19 + Vite web app (docs/FRONTEND_STRUCTURE.md)

@@ -20,8 +20,8 @@ interface Place {
 const SECTION_HOME: Record<Section, string> = { customer: '/', staff: '/staff', admin: '/admin' };
 // Signing in, registering, a forgotten password and the profile (with its sign-out) work on every host. Google returns
 // to /auth/callback on the host the sign-in began on: its storage holds the PKCE verifier.
-// Notifications and the policies too: staff and admin reach them from their profile, and the customer host must not claim
-// them.
+// Notifications, the policies and the legal pages too: staff and admin reach them from their profile, and the customer
+// host must not claim them.
 const SHARED = [
   '/login',
   '/register',
@@ -30,6 +30,7 @@ const SHARED = [
   '/profile',
   '/notifications',
   '/policies',
+  '/legal',
 ];
 
 const under = (pathname: string, prefix: string) =>
@@ -53,9 +54,9 @@ const configured = (hosts: Hosts): hosts is Required<Hosts> =>
 /** A section's home path: where a link meant for "home" goes without leaving the section's host. */
 export const sectionHome = (section: Section): string => SECTION_HOME[section];
 
-const SECTION_KEY = 'fp_section';
+const SECTION_KEY = 'khanha_section';
 /** The store this tab last opened in the staff shell (the staff Orders tab, components/BottomNav). */
-export const LAST_STORE_KEY = 'fp_last_store';
+export const LAST_STORE_KEY = 'khanha_last_store';
 
 /** Remembers the store this tab opened, for the staff Orders tab. The board hides the nav, so it calls this itself. */
 export function rememberStore(slug: string): void {

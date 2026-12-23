@@ -375,7 +375,7 @@ describe('toOrderDto', () => {
         status: 'PENDING_PAYMENT',
         payment_status: 'PENDING',
         hold_expires_at: '2026-09-25 10:10:00.000+00',
-        payment: { state: 'CREATED', provider: 'fake' },
+        payment: { state: 'CREATED', provider: 'fake', gateway_order_id: 'fake_1' },
       }),
     );
     expect(dto.holdExpiresAt).toBe(new Date('2026-09-25 10:10:00.000+00').toISOString());

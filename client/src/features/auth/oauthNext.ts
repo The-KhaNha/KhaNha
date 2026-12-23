@@ -5,7 +5,7 @@ import { safeNext } from './useAuthRedirect';
  * Where a Google sign-in returns to: the `next` the sign-in page would have used, kept in this tab's sessionStorage
  * across the trip to Google (the callback URL is fixed, so it cannot carry it). A path, no personal data.
  */
-export const OAUTH_NEXT_KEY = 'fp_oauth_next';
+export const OAUTH_NEXT_KEY = 'khanha_oauth_next';
 
 export function stashOAuthNext(next: string | null): void {
   try {

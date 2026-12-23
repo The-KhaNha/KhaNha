@@ -31,7 +31,7 @@ export function interpolate(key: string, vars?: Vars): string {
 export const tr = (key: string): string => key;
 
 /** This device's choice for the staff section. Storage may be blocked or hold anything: the answer is then English. */
-export const LANG_KEY = 'fp_lang';
+export const LANG_KEY = 'khanha_lang';
 
 interface LangState {
   lang: Lang;

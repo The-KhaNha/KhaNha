@@ -290,6 +290,8 @@ describe('opening hours editing', () => {
       ['an impossible date', { ...closed, startsOn: '2099-02-31' }],
       ['a month past 12', { ...closed, startsOn: '2099-13-01' }],
       ['a short label', { ...closed, label: 'x' }],
+      // The cap counts only exceptions still ahead, so a past one would never count (security scan F6).
+      ['one that already ended', { ...closed, startsOn: '2020-01-01', endsOn: '2020-01-02' }],
     ])('%s → 400', async (_label, body: object) => {
       expect((await post(body)).status).toBe(400);
     });
