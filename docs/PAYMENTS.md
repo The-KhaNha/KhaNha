@@ -146,7 +146,8 @@ runs with Razorpay's **test** keys on staging and a developer's machine: `produc
   Razorpay's work finish: no `payments` row of provider `razorpay` in `CREATED` or `PENDING` and no refund of one short
   of `PROCESSED` (the sweep and the webhooks finish them; a stuck one goes through the runbook below); (2) let the
   night after the last Razorpay payment run, or run each missed day by hand with Razorpay still selected
-  (`select public.emit_recon_settlement('<day + 1>T12:00:00+05:30')` emits `recon.settlement` for that day) and check
+  (`select public.emit_recon_settlement('<day + 1>T12:00:00+05:30', false)` emits `recon.settlement` for that day
+  alone: without `false` it also queues the three days before it, which could run after the switch) and check
   that `recon_runs` holds a `razorpay` row for it. Only then switch. Switching back later does not catch a day up by
   itself: emit it again as in (2).
 - **Units and ids.** Razorpay takes paise: nothing is converted. Razorpay names the order (`order_…`, the

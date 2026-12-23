@@ -262,6 +262,20 @@ export async function reconcileSettlement(
     log.info({ day }, 'No payment provider to reconcile');
     return null;
   }
+  // The nightly job asks again for the three days before yesterday (emit_recon_settlement's catch-up): a day already
+  // matched for this provider costs one read here, not a report from the provider; another provider's run of it does not
+  // count (a staging switch of provider still gets its own match).
+  const { data: done } = await supabaseAdmin
+    .from('recon_runs')
+    .select('id')
+    .eq('provider', provider)
+    .eq('day', day)
+    .maybeSingle()
+    .throwOnError();
+  if (done) {
+    log.info({ day, provider }, 'Settlement day already reconciled');
+    return null;
+  }
   const from = new Date(`${day}T00:00:00${SETTLEMENT_DAY_OFFSET}`);
   const to = new Date(from.getTime() + DAY_MS);
   const lag = SETTLEMENT_LAG_HOURS * HOUR_MS;

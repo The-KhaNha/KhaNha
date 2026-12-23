@@ -31,7 +31,7 @@ Where the app runs outside a laptop, as decided for P8 ([plan](../plans/P8_INFRA
 | Account     | one AWS account, the one holding the credits; every account-specific value is a variable, so the setup can move to another account                                                                                                                                                                                                                                                                           |
 | Region      | `ap-south-1` (Mumbai), the Supabase projects' region                                                                                                                                                                                                                                                                                                                                                         |
 | Domain      | `khanha.in`; three hosts, one build: the apex for customers, `staff.` for the board and Manage (`/staff`), `admin.` for `/admin` ([The three hosts](#the-three-hosts))                                                                                                                                                                                                                                       |
-| Size        | one EC2 `t4g.micro` (arm64, 1 GB, standard CPU credits) running `web`, `api` and `worker` with compose, behind CloudFront; no load balancer                                                                                                                                                                                                                                                                  |
+| Size        | one EC2 `t4g.micro` (arm64, 1 GB, standard CPU credits) running `web`, `api`, `worker` and `reconciler` with compose, behind CloudFront; no load balancer                                                                                                                                                                                                                                                    |
 | Budget      | about $11 a month planned (Mumbai prices), $35 a month at most, with an alert at 50%, 80% and 100%; paid from credits that expire on 18 February 2027                                                                                                                                                                                                                                                        |
 | Who changes | Terraform applies and deploys are pipeline runs that wait for the user's approval; migrations and seeds stay the user's (above)                                                                                                                                                                                                                                                                              |
 
@@ -353,12 +353,21 @@ before the host deploy. `scripts/ci/deploy-migrate.sh` (tested in `scripts/ci/de
 database is ahead of the code. A pg_cron job that needs the new worker or API is gated on their heartbeats and starts by
 itself once they run ([JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)); nothing to switch on by hand.
 
-**Rolling back past P5 PR 18 (the deadlines release).** Known limits until the rollback path is fenced (a follow-up:
-clear `process_heartbeats` before the old containers start, and refuse a rollback below a recorded minimum version):
-the older worker drops pickup reminders already queued and, for up to two minutes, `order.expired` pushes; the older
-API does not offer, and refuses, the full-refund cancel of an order already flagged late (staff can still cancel it,
-and the store's cancel refunds in full). Money and order states stay correct; only these notices and the customer's own
-late cancel are affected.
+**The fence.** `apply-release.sh` runs `fence-jobs.sh` before and after every start, the way back included: it deletes
+the `process_heartbeats` rows through PostgREST (the host's `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, the key in a header
+file, never on a command line), so a gated job waits for a fresh beat. It narrows the handoff, it does not close it:
+the outgoing containers can still beat while compose pulls, and work queued in that window stays queued
+([JOBS.md](JOBS.md#jobs-that-wait-for-their-processes)). A release older than the
+heartbeats never beats, so after a rollback to one its gated jobs stay paused, rather than trusting the newer processes'
+last beat for two minutes. A fence that fails warns, and the release goes on. On a normal deploy the jobs pause until
+the new processes' next beat (30 s at most). It reaches the host with the deploy document, so it is live once the
+compute root has been applied (infra/README.md).
+
+**Rolling back past P5 PR 18 (the deadlines release)** still loses two things: the older worker drops pickup reminders
+already queued, and the older API refuses the full-refund cancel of an order flagged late before the rollback (staff can
+still cancel it, and a store's cancel refunds in full). Money and order states stay correct. A version floor that refused
+such a rollback is not added: it would also refuse the automatic undo of that release's own first deploy, leaving the
+host on a candidate that never became ready.
 
 **Fix forward.** Once migrations are in, nothing rolls them back. If the host deploy or the smoke fails afterwards,
 the undo step puts the previous release's code back, on the new schema; expand and contract (migrations only add,
@@ -583,7 +592,8 @@ the new tag.
    `scripts/ci/image-smoke.sh` on exactly those images (a push without the layer cache is a fresh build), and
    **migrates** ([Applying migrations](#applying-migrations): migrations before code, a rollback skips). Then it runs
    `scripts/ci/deploy-host.sh`: the SSM document `khanha-deploy` on the host, which returns to the parameter's
-   release by itself if the new one never answers `/api/ready`.
+   release by itself if the new one never answers `/api/ready` or its reconciler's container never turns healthy (a
+   fresh beat; the way back needs only `/api/ready`, since a release from before the hosted reconciler has none).
 4. **smoke**: `scripts/ci/deploy-smoke.sh` through `PRODUCTION_URL` (an Environment or repository variable;
    `https://khanha.in` when unset): `/api/health` reports the commit, `/api/ready` is 200, `/` is uncached and the
    script it names is immutable, `/runtime-env.js` names the production project (`PRODUCTION_REF`), and
@@ -911,7 +921,7 @@ docker compose ps                                                               
 
 `web` waits for `api` to be healthy (`depends_on: condition: service_healthy`), because nginx resolves the upstream
 when it starts. The web container refuses to start without `SUPABASE_PUBLISHABLE_KEY`. Seed through the image with
-`docker compose run --rm api node dist/scripts/seed.js`. The worker ([JOBS.md](JOBS.md#the-worker-process)) runs wherever the API runs; more than one replica is safe. The reconciler ([JOBS.md](JOBS.md#the-reconciler)) is a third container of the same image; two at once are safe too (pgmq hands each message to one reader). It is measured on staging's host before production gets it, and `infra/host/compose.prod.yml` gains it with a memory limit in P8's next PR ([plan](../plans/P5_PAYMENTS.md)). `media` is RustFS ([Media storage](#media-storage)).
+`docker compose run --rm api node dist/scripts/seed.js`. The worker ([JOBS.md](JOBS.md#the-worker-process)) runs wherever the API runs; more than one replica is safe. The reconciler ([JOBS.md](JOBS.md#the-reconciler)) is a third container of the same image; two at once are safe too (pgmq hands each message to one reader). On the AWS host `infra/host/compose.prod.yml` runs it with the smallest limit (160 MB, a 112 MB heap; it is idle but for a sweep every ten minutes): staging gets it first, from `dev`, and production at the next release, after staging's host memory (the host-metrics timer) has been checked with it running. Its log group must exist before its container can start: apply the staging and production Terraform roots before that deploy. `media` is RustFS ([Media storage](#media-storage)).
 
 ### Media storage
 
@@ -930,8 +940,8 @@ as 503 rather than "not uploaded yet".
 **Private photos** (a complaint's, P7-B PR 07b) share the bucket under `private/`. CloudFront's bucket policy reads `stores/*` only,
 its function answers 404 for `/media/private/`, and nginx and the API's local route mount `/media/stores/` only; the API reads the
 bytes with its own role and hands them out after its own check. **Order:** the infrastructure comes first, or a private photo could be fetched by someone who knows its key (two random
-ids). On production, run `infra.yml` before the release that carries PR 07b. On staging the app deploys by itself on the merge, while
-**apply-staging** waits for approval: no screen sends a photo before PR 08, so approve it, and check it, before PR 08 merges. The check:
+ids). On production, run `infra.yml` before the release that carries PR 07b. On staging both run by themselves on the merge, and
+the deploy waits for **apply-staging**. The check:
 a menu photo still loads, and `https://<host>/media/<a private photo's full key>` is 404. A deleted private photo's old version expires
 after a day (the others' after 30); that is when S3 may remove it, not a deadline.
 With `MEDIA_STORAGE=local` behind compose's nginx, an upload over its 100 kB body limit is refused (413), a store's photo included:

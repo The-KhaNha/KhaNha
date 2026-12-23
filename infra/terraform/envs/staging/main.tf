@@ -117,7 +117,7 @@ module "compute" {
 # Declined on purpose: AWS-0017, a customer-managed key ($1 a month, ADR-011); CloudWatch encrypts logs at rest anyway.
 #trivy:ignore:AWS-0017
 resource "aws_cloudwatch_log_group" "service" {
-  for_each          = toset(["api", "web", "worker"])
+  for_each          = toset(["api", "web", "worker", "reconciler"])
   name              = "${local.log_group_prefix}/${each.key}"
   retention_in_days = 14
 }
