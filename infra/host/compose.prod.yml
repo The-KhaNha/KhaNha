@@ -1,4 +1,4 @@
-# The app on an AWS host (P8 PR 04): web, api and worker from ECR at the tags apply-release.sh passes, each with a
+# The app on an AWS host (P8 PR 04): web, api, worker and reconciler from ECR at the tags apply-release.sh passes, each with a
 # memory limit so one process cannot take the 1 GB host down. It travels inside the deploy document; the host never
 # builds. scripts/ci/compose-parity.test.mjs fails when it and compose.yaml disagree on a command, a health check or
 # the address web reaches the API at.
@@ -78,6 +78,30 @@ services:
         [
           'CMD-SHELL',
           'wget -qO- "http://127.0.0.1:$${WORKER_HEALTH_PORT:-8001}/health" > /dev/null || exit 1',
+        ]
+      interval: 15s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+  # The payment reconciler (docs/JOBS.md "The reconciler"): idle but for a sweep every ten minutes and the nightly
+  # match, so the smallest limit. Its cron jobs queue nothing until it beats, so it turns itself on here.
+  reconciler:
+    <<: *api
+    command: ['node', 'dist/src/reconciler.js']
+    environment:
+      NODE_OPTIONS: --max-old-space-size=112
+    mem_limit: 160m
+    logging:
+      driver: awslogs
+      options:
+        <<: *log-options
+        awslogs-group: ${LOG_GROUP_PREFIX:?}/reconciler
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'wget -qO- "http://127.0.0.1:$${RECONCILER_HEALTH_PORT:-8002}/health" > /dev/null || exit 1',
         ]
       interval: 15s
       timeout: 3s

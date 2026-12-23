@@ -318,7 +318,8 @@ Code: `server/src/reconciler.ts` → `jobs/reconcile.ts`. The third process
 ([ADR-005](adr/005-modular-monolith-three-processes.md) as amended on 17 November 2026): the same image and runner as
 the worker (`jobs/process.ts`), over `q_reconciliation` only, with its own `GET /health` on `RECONCILER_HEALTH_PORT`
 (default 8002) and the same shutdown. Command `node dist/src/reconciler.js` (`pnpm run dev:reconciler`,
-`start:reconciler`). `start.sh` does not run it. It beats like the worker, and its two cron jobs queue only while it
+`start:reconciler`); the AWS host runs it as a container of its own (`infra/host/compose.prod.yml`), `start.sh` does
+not. It beats like the worker, and its two cron jobs queue only while it
 does ([Jobs that wait for their processes](#jobs-that-wait-for-their-processes)). pgmq shows a message to one reader at a time, which is the
 reconciler's lease: two reconcilers never run the same sweep together, and every heal is idempotent in SQL besides.
 What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
@@ -335,7 +336,9 @@ What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
   `post_late_gateway_fees` (the fee of a payment the nightly match found unconfirmed, once it is confirmed). One `info` line "Reconciler
   healed" with the counts when anything changed, `debug` otherwise.
 - **`recon.settlement`** (cron `recon-settlement`, nightly, `emit_recon_settlement()`, payload `{ day }`: yesterday in
-  India). `reconcileSettlement(day)` reads the environment's provider's report (`listSettlements`, the day widened by
+  India, and again each of the three days before it, so a night the tick missed is caught up; a day already matched for
+  the reconciler's provider is skipped before that provider is asked, while another provider's run of it does not
+  count. A replay by hand passes `p_catch_up => false` and queues only its day). `reconcileSettlement(day)` reads the environment's provider's report (`listSettlements`, the day widened by
   `SETTLEMENT_LAG_HOURS`, 6, either side) and records it with `record_settlement` in one transaction, each line on the
   day we confirmed it ([PAYMENTS.md](PAYMENTS.md#reconciliation)). With `PAYMENT_PROVIDER=none` it does nothing. The
   provider is read when the job runs, so switching it away from one that took payments needs that provider's days
@@ -479,7 +482,18 @@ not honour a promise the job makes. Such a job waits instead, deployment-aware a
 - The job's command is gated: `select f(now()) where public.processes_handle(array['worker:<event>', 'api:<name>'])`.
   `processes_handle` is true when each named process beat within two minutes (four beats) with that capability, so the
   job starts on its own once the new containers run, and pauses again within two minutes if a rollback leaves a
-  process that never beats. A skipped tick loses nothing; the next one does the work.
+  process that never beats. A skipped tick of a job that looks at what is due now loses nothing; the next one does
+  the work. Two cases where it can (the review of #333): `recon-settlement` names one day, so its job asks again, each
+  night, for the three days before yesterday (`emit_recon_settlement`); and `sla-breaches` flags an order still
+  `PLACED` or `PREPARING` when the tick runs, so a fenced tick during a release can miss an order that turns `READY`
+  before the next one, or one the customer cancels before the next tick: that cancel then refunds by the policy, not
+  in full, since nothing flagged it late. The window is the fence's pause plus one tick; closing it means the cancel
+  checking the deadline itself rather than the flag, a change to `cancel_order` of its own (review of #333).
+- Every host start clears the heartbeats first and again after (`infra/host/fence-jobs.sh`,
+  [DEPLOYMENT.md](DEPLOYMENT.md#applying-migrations)), so a rollback to a release that never beats pauses its gated jobs
+  at once instead of within two minutes. It narrows the handoff, it does not close it: the outgoing containers can still
+  beat while compose pulls, and work a gated job queued in that window (an `order.expired` notice) can be read by
+  whichever worker runs next.
 - Gated now: `sla-breaches` on `api:cancel.sla_breach` only (the breach is the customer's right to cancel, which the
   order page offers from `sla_breached_at`; a worker that is down must not let a late order reach `READY` unflagged, so
   a push an older worker drops costs no right), `pickup-windows` on `worker:order.expired`, and `recon-sweep` and
