@@ -3030,10 +3030,7 @@ export type Database = {
         };
         Returns: string;
       };
-      emit_recon_settlement: {
-        Args: { p_catch_up?: boolean; p_now?: string };
-        Returns: string;
-      };
+      emit_recon_settlement: { Args: { p_catch_up?: boolean; p_now?: string }; Returns: string };
       emit_recon_sweep: { Args: Record<PropertyKey, never>; Returns: string };
       ensure_brand_template: {
         Args: { p_actor?: Json; p_brand_id: string; p_request_id?: string };
