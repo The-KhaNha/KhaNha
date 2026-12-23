@@ -7,7 +7,7 @@ import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { DomainEvent } from '../../src/jobs/runner';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { createTestUser, expectError, localExec } from '../setup/helpers';
+import { createTestUser, expectError, localExec, localSql } from '../setup/helpers';
 import {
   app,
   as,
@@ -373,7 +373,7 @@ describe('review round 1 (#340)', () => {
   });
 
   it("a grievance officer's complaint in the same words is not the chat's own complaint", async () => {
-    const { hasOrderComplaint } = await import('../../src/services/complaint.service.js');
+    const { orderComplaintOpenedBy } = await import('../../src/services/complaint.service.js');
     const id = await order(other, 'a', true);
     const body = `to the officer ${tag}`;
     const res = await request(server)
@@ -381,7 +381,28 @@ describe('review round 1 (#340)', () => {
       .set(as(other))
       .send({ kind: 'OTHER', body, orderId: id });
     expect(res.status).toBe(201);
-    expect(await hasOrderComplaint(other.id, id, body)).toBe(false);
+    expect(
+      await orderComplaintOpenedBy(other.id, id, body, res.headers['x-request-id'] ?? null),
+    ).toBeNull();
+  });
+
+  // The same words reported on the website first are not a chat message's retry (review of #340): only the request
+  // that opened the complaint matches it.
+  it("the store's complaint in the same words, written on the website, is not the chat message's own", async () => {
+    const { orderComplaintOpenedBy } = await import('../../src/services/complaint.service.js');
+    const id = await order(other, 'a', true);
+    const body = `on the website ${tag}`;
+    const res = await request(server)
+      .post(`/api/orders/${id}/complaints`)
+      .set(as(other))
+      .send({ kind: 'OTHER', body });
+    expect(res.status).toBe(201);
+    expect(await orderComplaintOpenedBy(other.id, id, body, 'chat-message-request')).toBeNull();
+    const [{ request_id: opener } = { request_id: null }] = localSql<{ request_id: string | null }>(
+      `select request_id from public.domain_events where type = 'complaint.opened'
+         and aggregate_id = '${res.body.complaint.id}'`,
+    );
+    expect(await orderComplaintOpenedBy(other.id, id, body, opener)).toEqual({ toStore: true });
   });
 });
 
@@ -423,12 +444,12 @@ describe('review round 2 (#340)', () => {
     expect((await chatOf('a', from)).mode).toBe('STAFF');
   });
 
-  it("an order complaint an admin took for REVIEW_LIMIT is the chat's own; one to the officer is not", async () => {
-    const { hasOrderComplaint } = await import('../../src/services/complaint.service.js');
+  it("an order complaint an admin took for REVIEW_LIMIT is the chat's own, and says the admin has it", async () => {
+    const { orderComplaintOpenedBy } = await import('../../src/services/complaint.service.js');
     const who = await freshCustomer();
     const id = await order(who, 'a', true);
     const body = `review limit ${tag}`;
-    await supabaseAdmin
+    const { data } = await supabaseAdmin
       .from('complaints')
       .insert({
         user_id: who.id,
@@ -440,8 +461,18 @@ describe('review round 2 (#340)', () => {
         escalation_reason: 'REVIEW_LIMIT',
         escalated_at: new Date().toISOString(),
       })
+      .select('id')
+      .single()
       .throwOnError();
-    expect(await hasOrderComplaint(who.id, id, body)).toBe(true);
+    // What open_complaint records with the complaint: its event, with the request that opened it.
+    localExec(
+      `insert into public.domain_events (type, aggregate_type, aggregate_id, payload, request_id)
+         values ('complaint.opened', 'complaint', '${data.id}', '{}', 'chat-${tag}')`,
+    );
+    expect(await orderComplaintOpenedBy(who.id, id, body, `chat-${tag}`)).toEqual({
+      toStore: false,
+    });
+    expect(await orderComplaintOpenedBy(who.id, id, body, `another-${tag}`)).toBeNull();
   });
 
   it('a reply whose check after reserving fails frees its key: the same draft is sent, not REPLY_UNCONFIRMED', async () => {

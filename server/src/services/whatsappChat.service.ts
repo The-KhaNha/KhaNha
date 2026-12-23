@@ -33,7 +33,7 @@ import { isUuid } from '../utils/ids';
 import { memoryLimit } from '../utils/memoryLimit';
 import type { StoreWithBrand } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
-import { hasOrderComplaint, reportOrder } from './complaint.service';
+import { orderComplaintOpenedBy, reportOrder } from './complaint.service';
 import { isEnabled } from './flags.service';
 import { getStoreMenu } from './menu.service';
 import { getOrder, listOrders, pickupTokens } from './order.service';
@@ -353,6 +353,8 @@ async function ownOrder(
 const complaintAllowed = memoryLimit('chat-complaint', env.RATE_LIMIT_COMPLAINT_MAX);
 const TOO_MANY_COMPLAINTS =
   "You've reported several problems just now. Try again in a few minutes.";
+/** A retry's answer when its complaint went to an admin (REVIEW_LIMIT), not the café: who answers is not the café. */
+const REPORT_RECEIVED = 'Thanks. We have your report and will answer you in the app.';
 
 /**
  * Opens a complaint about the order as its customer, from the chat; the refusal's text when it cannot. The same
@@ -365,24 +367,32 @@ async function report(
   requestId: string | null,
 ): Promise<string | null> {
   const body = text.slice(0, LIMITS.complaint.bodyMax);
-  if (!(await complaintAllowed(customer.id)))
-    return (await hasOrderComplaint(customer.id, orderId, body)) ? null : TOO_MANY_COMPLAINTS;
+  // This message's complaint, opened by an earlier try: no refusal, and the café's thanks only when the café has it.
+  const retried = async (): Promise<string | null | undefined> => {
+    const opened = await orderComplaintOpenedBy(customer.id, orderId, body, requestId);
+    if (!opened) return undefined;
+    return opened.toStore ? null : REPORT_RECEIVED;
+  };
+  if (!(await complaintAllowed(customer.id))) {
+    const answer = await retried();
+    return answer === undefined ? TOO_MANY_COMPLAINTS : answer;
+  }
   const ctx: RequestContext = {
     actor: { type: 'USER', id: customer.id, role: customer.role, channel: 'whatsapp' },
     // The webhook's request id the event carried; none is '' here and null in the complaint's event (reportOrder).
     requestId: requestId ?? '',
   };
   try {
-    await reportOrder(customer, orderId, { kind: 'OTHER', body }, ctx);
-    return null;
+    const opened = await reportOrder(customer, orderId, { kind: 'OTHER', body }, ctx);
+    // An admin took it (REVIEW_LIMIT): the café does not have it, so its thanks would be wrong.
+    return opened.store_id === null ? REPORT_RECEIVED : null;
   } catch (err) {
     if (!(err instanceof AppError) || err.status >= 500) throw err;
     // A retry after the window closed meets that refusal first; the complaint this message opened still stands.
-    if (
-      (err.code === 'COMPLAINT_EXISTS' || err.code === 'COMPLAINT_WINDOW_CLOSED') &&
-      (await hasOrderComplaint(customer.id, orderId, body))
-    )
-      return null;
+    if (err.code === 'COMPLAINT_EXISTS' || err.code === 'COMPLAINT_WINDOW_CLOSED') {
+      const answer = await retried();
+      if (answer !== undefined) return answer;
+    }
     return err.message;
   }
 }
