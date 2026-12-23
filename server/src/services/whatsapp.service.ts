@@ -94,6 +94,7 @@ export async function receiveWebhook(
         p_body: message.text as string,
         p_request_id: requestId,
         p_sender_name: message.senderName ?? undefined,
+        p_sent_at: message.sentAt ?? undefined,
       })
       .throwOnError();
     if (data === 'NEW') counts.stored += 1;
@@ -308,7 +309,7 @@ export async function handleInbound(eventRowId: string, requestId: string | null
   const { data: row } = await supabaseAdmin
     .from('whatsapp_events')
     .select(
-      'id, store_id, wa_id, sender_phone, sender_name, type, body, handled_at, phone_number_id, received_at',
+      'id, store_id, wa_id, sender_phone, sender_name, type, body, handled_at, phone_number_id, received_at, sent_at',
     )
     .eq('id', eventRowId)
     .maybeSingle()

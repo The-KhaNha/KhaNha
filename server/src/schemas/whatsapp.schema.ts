@@ -49,6 +49,14 @@ export type WhatsAppLinkCodeInput = z.infer<typeof whatsappLinkCodeSchema>;
 export const whatsappUpdatesSchema = z.object({ updates: z.boolean() }).strict();
 export type WhatsAppUpdatesInput = z.infer<typeof whatsappUpdatesSchema>;
 
+/**
+ * The handover the member is looking at (the chat's `handedOverAt`): a reply or hand-back meant for it is refused once
+ * the customer has handed the chat over again. Optional: a client that does not send it acts on the chat as it is.
+ */
+const handedOverAt = z.iso
+  .datetime({ offset: true, message: 'The handover time is not valid.' })
+  .optional();
+
 /** POST /api/stores/:storeId/chats/:chatId/messages: a member's reply, sent as WhatsApp text (up to 4096). */
 export const chatReplySchema = z
   .object({
@@ -58,9 +66,17 @@ export const chatReplySchema = z
     ),
     // One per draft, kept until it is sent: the same key again never sends the reply twice.
     clientKey: z.uuid('The reply key is not valid.').optional(),
+    handedOverAt,
   })
   .strict();
 export type ChatReplyInput = z.infer<typeof chatReplySchema>;
+
+/** POST /api/stores/:storeId/chats/:chatId/release: "Hand back to the bot". No body is the chat as it is. */
+export const chatReleaseSchema = z.object({ handedOverAt }).strict().default({});
+export type ChatReleaseInput = z.infer<typeof chatReleaseSchema>;
+
+/** Meta retries a webhook for up to 7 days; the fake goes no further back. */
+const LATE_DELIVERY_MAX_SECONDS = 7 * 24 * 60 * 60;
 
 /** POST /api/fake-whatsapp/inbound (not in production): a message as a customer would send it to a café's number. */
 export const fakeWhatsAppInboundSchema = z
@@ -73,6 +89,8 @@ export const fakeWhatsAppInboundSchema = z
     replyId: z.string().min(1).max(256).optional(),
     name: z.string().min(1).max(100).optional(),
     messageId: z.string().min(1).max(256).optional(),
+    /** How long ago the customer sent it (Meta's `timestamp`): a delivery Meta made late. Default: now. */
+    sentSecondsAgo: z.number().int().min(0).max(LATE_DELIVERY_MAX_SECONDS).optional(),
   })
   .strict()
   .refine((v) => (v.text === undefined) !== (v.replyId === undefined), {

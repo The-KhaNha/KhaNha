@@ -2574,6 +2574,7 @@ export type Database = {
           received_at: string;
           sender_name: string | null;
           sender_phone: string | null;
+          sent_at: string | null;
           store_id: string | null;
           type: string;
           wa_id: string;
@@ -2588,6 +2589,7 @@ export type Database = {
           received_at?: string;
           sender_name?: string | null;
           sender_phone?: string | null;
+          sent_at?: string | null;
           store_id?: string | null;
           type: string;
           wa_id: string;
@@ -2601,6 +2603,7 @@ export type Database = {
           received_at?: string;
           sender_name?: string | null;
           sender_phone?: string | null;
+          sent_at?: string | null;
           store_id?: string | null;
           type?: string;
           wa_id?: string;
@@ -3375,6 +3378,7 @@ export type Database = {
           p_request_id?: string;
           p_sender_name?: string;
           p_sender_phone: string;
+          p_sent_at?: string;
           p_type: string;
           p_wa_id: string;
         };

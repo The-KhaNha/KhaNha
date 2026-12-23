@@ -22,6 +22,7 @@ import {
 import { isUuid } from '../utils/ids';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import * as media from './media.service';
+import { aggregateOpenedBy } from './order.service';
 import { getStoreById } from './store.service';
 
 /** The most rows one list returns (docs/CONFIGURATION.md, platform constant); none is paginated. */
@@ -51,6 +52,38 @@ export const reportOrder = (
   input: OrderComplaintInput,
   ctx: RequestContext,
 ) => open(user, { ...input, orderId }, true, ctx);
+
+/**
+ * The order's complaint (one per order) that this very WhatsApp message opened, when a try of it already did: the
+ * chat's retry of one message. It is matched by the request id its first try recorded on `complaint.opened`, so the
+ * same words written on the website, or to the grievance officer, are never it (review of #340). Says whether the store
+ * has it, or an admin took it for REVIEW_LIMIT; null when no try of this message opened one.
+ */
+export async function orderComplaintOpenedBy(
+  userId: string,
+  orderId: string,
+  body: string,
+  requestId: string | null,
+): Promise<{ toStore: boolean } | null> {
+  if (!requestId) return null;
+  const { data } = await supabaseAdmin
+    .from('complaints')
+    .select('id, store_id')
+    .eq('user_id', userId)
+    .eq('order_id', orderId)
+    .eq('body', body)
+    // The order's complaint as open_complaint counts it: the store's, or one an admin took for REVIEW_LIMIT.
+    .or('store_id.not.is.null,escalation_reason.eq.REVIEW_LIMIT')
+    .throwOnError();
+  if (data.length === 0) return null;
+  const opener = await aggregateOpenedBy(
+    'complaint.opened',
+    data.map((c) => c.id),
+    requestId,
+  );
+  const mine = data.find((c) => c.id === opener);
+  return mine ? { toStore: mine.store_id !== null } : null;
+}
 
 /** POST /api/me/complaints: to the grievance officer. */
 export const writeToOfficer = (user: AuthUser, input: OfficerComplaintInput, ctx: RequestContext) =>

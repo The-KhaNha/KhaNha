@@ -253,7 +253,12 @@ describe('review round 1: a turn commits whole, replies are never sent twice', (
 
   it('a STOP whose chat update fails stays unhandled for the retry, so its window still moves', async () => {
     const from = sender();
-    await send('a', from, 'hi');
+    // Meta's times are whole seconds: the first message a minute back, so the STOP's window has somewhere to move.
+    await request(server)
+      .post('/api/fake-whatsapp/inbound')
+      .send({ phoneNumberId: numberId.a, from, name: NAME, text: 'hi', sentSecondsAgo: 60 })
+      .expect(200);
+    for (const event of await drain()) await runJob(event);
     localExec(`create or replace function public.test_fail_touch_${tag}() returns trigger language plpgsql as $f$
       begin if new.wa_id = '${from}' then raise exception 'injected'; end if; return new; end $f$;
       create trigger test_fail_touch_${tag} before update on public.whatsapp_chats
@@ -397,7 +402,8 @@ describe('review round 1: a turn commits whole, replies are never sent twice', (
       const at = new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
       await supabaseAdmin
         .from('whatsapp_events')
-        .update({ received_at: at })
+        // Late as Meta delivers it late: its own time (sent_at) is the old one.
+        .update({ received_at: at, sent_at: at })
         .eq('id', (await pendingEvent(from)).id)
         .throwOnError();
       await runJob(job as DomainEvent<unknown>);

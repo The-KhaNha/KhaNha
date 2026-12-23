@@ -41,4 +41,5 @@ export const SERVER_MESSAGES: readonly string[] = [
   tr('This café is not on WhatsApp yet.'),
   tr('Chat not found.'),
   tr('This chat went back to the bot.'),
+  tr('The customer asked for the café again. Read their new messages first.'),
 ];

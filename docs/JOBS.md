@@ -174,11 +174,17 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
   follows its "Report a problem" tap; only a `STOP` goes on past an older one that fails, and never past a `LINK`
   still unhandled, since that `LINK` says whose updates the `STOP` turns off.
 - **The chat (P7-B.3b/3c).** While `whatsapp_chat` is on for an `ACTIVE` store with a `LIVE` number, the handler
-  (`whatsappChat.service.chatTurn`) upserts the chat `(store_id, wa_id)` with `last_inbound_at`, loads only what this
+  (`whatsappChat.service.chatTurn`) upserts the chat `(store_id, wa_id)` with `last_inbound_at` (Meta's time for the
+  message, `sent_at`, so a webhook Meta delivered late does not reopen the café's window), loads only what this
   message needs (`botNeeds`: the linked profile's orders at this café, one order, the menu), runs the pure
   `domain/whatsappBot.ts`, saves what the turn changed of the chat's mode, state and cart, records a message for the
   inbox while the staff have the chat, opens a complaint for "Report a problem", then sends the replies in order from
-  the café's number (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A tap on a button or row
+  the café's number (a failed one stops the rest; logged `warn` "WhatsApp bot reply failed"). A message to a number
+  the café no longer holds (it changed before the worker got there; read from the database, not the cached store) is marked handled and answered by no one. A
+  handover is stamped when its turn commits, so the inbox's 24 hours (`hand_back_chats`) start when the staff can see
+  it. A complaint from the chat counts against `RATE_LIMIT_COMPLAINT_MAX` per account, in the worker's own memory (as
+  a second API instance counts on its own); the same message's retry after its complaint committed finds that
+  complaint (same order, same words) and is not refused as a second one. A tap on a button or row
   arrives as its id (`type` `interactive`) and is never a command. The handler runs four jobs at once, so two
   messages of one chat (or a turn and a staff release, the hand-back or the inbox switched off) can meet: the save is
   a compare-and-set on `whatsapp_chats.version`, and a turn that lost reads the chat again and answers from that (up

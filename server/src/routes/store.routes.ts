@@ -20,7 +20,7 @@ import { createAnnouncementSchema, updateAnnouncementSchema } from '../schemas/a
 import { decideComplaintSchema, listComplaintsQuerySchema } from '../schemas/complaint.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
 import { createUploadSchema } from '../schemas/media.schema';
-import { chatReplySchema } from '../schemas/whatsapp.schema';
+import { chatReleaseSchema, chatReplySchema } from '../schemas/whatsapp.schema';
 import { saveModifierGroupSchema, setItemModifierGroupsSchema } from '../schemas/modifier.schema';
 import {
   bulkAvailabilitySchema,
@@ -204,6 +204,7 @@ storesRouter.post(
   requireAuth,
   requireStore('chat.reply'),
   writeLimiter,
+  validate(chatReleaseSchema),
   chat.releaseChat,
 );
 // Pre-orders (P7-B.5): a store's order windows and their dated runs, for its managers and owner.

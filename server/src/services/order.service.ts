@@ -926,3 +926,23 @@ async function lookupUserName(userId: string): Promise<string> {
   const name = profile.name.slice(0, LIMITS.nameMax);
   return /[\uD800-\uDBFF]$/.test(name) ? name.slice(0, -1) : name;
 }
+
+/**
+ * Which of `aggregateIds` a `type` event recorded for request `requestId`, or null: the request that created it, as
+ * emit_event kept it (a WhatsApp chat's retry knows its complaint by this, review of #340).
+ */
+export async function aggregateOpenedBy(
+  type: string,
+  aggregateIds: string[],
+  requestId: string,
+): Promise<string | null> {
+  const { data } = await supabaseAdmin
+    .from('domain_events')
+    .select('aggregate_id')
+    .eq('type', type)
+    .eq('request_id', requestId)
+    .in('aggregate_id', aggregateIds)
+    .limit(1)
+    .throwOnError();
+  return data[0]?.aggregate_id ?? null;
+}

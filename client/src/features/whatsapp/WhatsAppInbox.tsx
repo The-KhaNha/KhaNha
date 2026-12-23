@@ -147,6 +147,9 @@ function Thread({
   const thread = useChatThread(storeId, chat.id);
   const now = useNow(WINDOW_TICK_MS).getTime();
   const [draft, setDraft] = useState('');
+  // The handover the draft was written under: a poll that brings a newer one does not carry the draft over to it. After
+  // a 409 CHAT_HANDED_OVER_AGAIN it is cleared, so sending again is the member's choice for the new one.
+  const draftHandover = useRef<string | null | undefined>(undefined);
   // The key of the draft being sent: kept across a retry of the same text, so a reply whose answer was lost is never
   // sent twice; a new text is a new reply.
   const sending = useRef<{ body: string; key: string } | null>(null);
@@ -164,6 +167,11 @@ function Thread({
     try {
       await action();
     } catch (err) {
+      // Handed over again since this thread was read: show the customer's new messages before anything else is sent.
+      if (err instanceof ApiError && err.code === 'CHAT_HANDED_OVER_AGAIN') {
+        draftHandover.current = undefined;
+        thread.reload();
+      }
       setError(errorText(err, tr('Something went wrong.')));
     } finally {
       setBusy(false);
@@ -176,17 +184,24 @@ function Thread({
     if (!body || busy || closed || gone) return;
     void act(async () => {
       if (sending.current?.body !== body) sending.current = { body, key: randomUuid() };
-      const message = await sendChatReply(storeId, chat.id, body, sending.current.key).catch(
-        (err: unknown) => {
-          // Meta never answered that send: the thread shows it "not confirmed", and sending again is the member's call.
-          if (err instanceof ApiError && err.code === 'REPLY_UNCONFIRMED') {
-            sending.current = null;
-            thread.reload();
-          }
-          throw err;
-        },
-      );
+      // Bound before the request, so a failed send keeps it: only the 409 lets the next send adopt a newer handover.
+      if (draftHandover.current === undefined) draftHandover.current = current.handedOverAt;
+      const message = await sendChatReply(
+        storeId,
+        chat.id,
+        body,
+        sending.current.key,
+        draftHandover.current,
+      ).catch((err: unknown) => {
+        // Meta never answered that send: the thread shows it "not confirmed", and sending again is the member's call.
+        if (err instanceof ApiError && err.code === 'REPLY_UNCONFIRMED') {
+          sending.current = null;
+          thread.reload();
+        }
+        throw err;
+      });
       sending.current = null;
+      draftHandover.current = undefined;
       setDraft('');
       // A poll may already hold the reply: the same id twice would be a duplicate React key.
       thread.mutate((previous) => ({
@@ -213,7 +228,7 @@ function Thread({
           disabled={busy || gone}
           onClick={() =>
             void act(async () => {
-              await releaseChat(storeId, chat.id);
+              await releaseChat(storeId, chat.id, current.handedOverAt);
               onReleased();
             })
           }
@@ -288,7 +303,10 @@ function Thread({
           maxLength={REPLY_MAX}
           disabled={busy || (closed && !gone)}
           readOnly={gone}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            if (draft === '') draftHandover.current = current.handedOverAt;
+            setDraft(e.target.value);
+          }}
         />
         {error && (
           <p role="alert" className="text-caption font-semibold text-brand-700">

@@ -45,6 +45,8 @@ export interface InboundMessage {
   text: string | null;
   /** The name WhatsApp shows for the sender (contacts[].profile.name), when Meta sent one. */
   senderName: string | null;
+  /** When the customer sent it (Meta's `timestamp`, Unix seconds), ISO; null when absent or not a time. */
+  sentAt: string | null;
 }
 
 /** Longest text kept from one message (whatsapp_events.body); WhatsApp allows 4096. */
@@ -114,6 +116,7 @@ export function parseInbound(body: unknown): InboundMessage[] {
           (c) => field(c, 'user_id') === waId || field(c, 'wa_id') === senderPhone,
         );
         const name = field(field(contact, 'profile'), 'name');
+        const timestamp = str(field(message, 'timestamp'), 12);
         messages.push({
           messageId,
           phoneNumberId,
@@ -124,6 +127,10 @@ export function parseInbound(body: unknown): InboundMessage[] {
           senderName:
             typeof name === 'string' && name.trim()
               ? truncateCodePoints(name.trim(), SENDER_NAME_MAX)
+              : null,
+          sentAt:
+            timestamp && /^\d+$/.test(timestamp)
+              ? new Date(Number(timestamp) * 1000).toISOString()
               : null,
         });
       }

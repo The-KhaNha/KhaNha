@@ -44,6 +44,7 @@ export type ErrorCode =
   | 'WHATSAPP_NUMBER_TAKEN'
   | 'CHAT_WINDOW_CLOSED'
   | 'CHAT_NOT_IN_INBOX'
+  | 'CHAT_HANDED_OVER_AGAIN'
   | 'REPLY_UNCONFIRMED'
   | 'EMAIL_PROOF_INVALID'
   | 'VERIFICATION_REQUIRED'
@@ -544,6 +545,14 @@ export const chatWindowClosed = (): AppError =>
 /** A staff reply to a chat the bot has again (released, handed back, or the inbox turned off) (P7-B.3b). */
 export const chatNotInInbox = (): AppError =>
   new AppError(409, 'CHAT_NOT_IN_INBOX', 'This chat went back to the bot.');
+
+/** The customer handed the chat over again since the member opened it: the reply or hand-back was for the old one. */
+export const chatHandedOverAgain = (): AppError =>
+  new AppError(
+    409,
+    'CHAT_HANDED_OVER_AGAIN',
+    'The customer asked for the café again. Read their new messages first.',
+  );
 
 /** The same draft again while its first send has no answer from Meta (still running, or timed out): never sent twice. */
 export const replyUnconfirmed = (): AppError =>
