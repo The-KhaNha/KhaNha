@@ -53,6 +53,9 @@ export async function createException(
   input: CreateExceptionInput,
   ctx: RequestContext,
 ): Promise<ScheduleExceptionDto> {
+  // The cap below counts only exceptions still ahead: one that already ended would never count, and the public open
+  // state expands every exception of the last two days on each read (security scan F6, 23 December 2026).
+  if (input.endsOn < today) throw validationError('An exception cannot end in the past.', 'endsOn');
   // ponytail: count then insert, so two adds at once can pass the cap by one; a lock in SQL if it ever matters.
   const { count } = await supabaseAdmin
     .from('store_schedule_exceptions')

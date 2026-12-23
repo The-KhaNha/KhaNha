@@ -228,6 +228,39 @@ describe('sending it', () => {
     expect((await complete(second)).body.complaint.photo).toBe('PROCESSING');
   });
 
+  // Uploads started and never attached are not the complaint's photo: unbounded, each completed one was a decode on the
+  // single media worker (security scan F9, 23 December 2026).
+  it('at most three uploads a day for one complaint, failed ones aside', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const res = await start();
+      expect(res.status).toBe(201);
+      ids.push(res.body.uploadId);
+    }
+    expectError(await start(), 400, 'UPLOAD_INVALID');
+    await supabaseAdmin
+      .from('media_uploads')
+      .update({ status: 'FAILED', failure: 'not a photo' })
+      .eq('id', ids[0]!)
+      .throwOnError();
+    expect((await start()).status).toBe(201);
+  });
+
+  it('an upload that can no longer go on the complaint is refused before it is queued for decoding', async () => {
+    const second = await sent();
+    await attached();
+    const before = (await upload(second))?.status;
+    expectError(await complete(second), 400, 'UPLOAD_INVALID');
+    expect((await upload(second))?.status).toBe(before);
+    const { data } = await supabaseAdmin
+      .from('domain_events')
+      .select('id')
+      .eq('aggregate_id', second)
+      .eq('type', 'media.uploaded')
+      .throwOnError();
+    expect(data).toEqual([]);
+  });
+
   it('not once it is answered, and not without an order', async () => {
     const uploadId = await sent();
     await api()

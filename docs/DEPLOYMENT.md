@@ -777,7 +777,10 @@ Once, by the user (production's identity serves both projects, since staging's h
    rename (22 December 2026) still sends under the old name: change its sender name here, in both projects.
 5. In each project → Authentication → Emails → Templates: for Reset password, Magic link and Change email address (it now shows a 6-digit code for both addresses),
    paste the subject and the body from `config.toml` and its file; under Security notifications, turn on Password
-   changed, Email address changed and Identity linked with theirs. A template changed later is pasted again.
+   changed, Email address changed, Phone number changed and Identity linked with theirs. A template changed later is
+   pasted again. Under Authentication → Providers → Email, set Email OTP Expiration to 600 seconds (`[auth.email]
+   otp_expiry`): code checks are limited per address, not per account, so an hour-long code can be guessed from
+   enough addresses (security scan F11).
 6. Check: "Forgot password?" on the site (P15 PR 02) delivers to an inbox, not to spam, and the mail's headers say
    `dkim=pass`, `spf=pass` and `dmarc=pass`.
 
