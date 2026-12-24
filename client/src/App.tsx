@@ -25,6 +25,8 @@ import { OutdatedBanner } from './features/version/OutdatedBanner';
 import { documentTitle, getShellConfig } from './appShell';
 import { cn } from './lib/cn';
 import { LangContext, translate, useEffectiveLang } from './lib/i18n';
+import { useMediaQuery } from './lib/useMediaQuery';
+import { ADMIN_HOME } from './features/admin/adminRules';
 import { currentSection, hostRedirect, sectionHome, sectionOfPath } from './lib/hosts';
 import { runtimeEnv } from './lib/runtimeEnv';
 import { orderPage } from './pageChunks';
@@ -105,6 +107,8 @@ function AppShell() {
   // The staff pages are the translated ones: their top bar, tabs and tab title follow the saved language with them.
   const { lang } = useEffectiveLang(pathname.startsWith('/staff'));
   const config = getShellConfig(pathname);
+  // The query pages/Admin.tsx calls DESKTOP (importing it would pull that lazy page into the first load).
+  const desktop = useMediaQuery('(min-width: 64rem)');
   const section = currentSection(pathname, window.location, runtimeEnv.hosts);
   const customer = section === 'customer';
   const cartCount = useCartStore(selectCount);
@@ -258,8 +262,10 @@ function AppShell() {
     );
 
   // Staff and admin never see the cart; their right slot is the profile. A back target on a customer path ("/") would
-  // jump to the customer host, so it becomes the section's own home.
-  const backTo = config.topBar?.backTo;
+  // jump to the customer host, so it becomes the section's own home. On a desktop the admin hub redirects to
+  // Complaints, so a section's Back would loop: it goes to Profile instead.
+  const backTo =
+    desktop && config.topBar?.backTo === ADMIN_HOME ? '/profile' : config.topBar?.backTo;
   const topBar = config.topBar && {
     ...config.topBar,
     backTo:

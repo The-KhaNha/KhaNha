@@ -100,6 +100,8 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
       setEmail('');
     } catch (err) {
       // The brand exists: it is in the list with "Invite owner", so a retry never makes a second one.
+      // No link panel to take focus here, so it goes back to "New restaurant".
+      moveFocus.current = true;
       setActionError(
         `The restaurant was created, but its invite was not: ${message(err)} Use "Invite owner" below.`,
       );

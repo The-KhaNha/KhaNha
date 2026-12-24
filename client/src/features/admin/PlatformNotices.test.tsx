@@ -76,6 +76,22 @@ describe('PlatformNotices', () => {
     }
   });
 
+  it('drops a notice that ends while the page is open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      vi.setSystemTime('2026-12-20T10:00:00Z');
+      svc.fetchAnnouncements.mockResolvedValue([{ ...notice, endsAt: '2026-12-20T10:00:30.000Z' }]);
+      render(<PlatformNotices />);
+      await act(async () => {});
+      expect(screen.getByText('Live')).toBeInTheDocument();
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(screen.queryByText(notice.title)).not.toBeInTheDocument();
+      expect(screen.getByText('No notices')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('posts a notice with no photo and no item, and drops the saved store list', async () => {
     localStorage.setItem(`${CACHE_PREFIX}stores`, '{}');
     render(<PlatformNotices />);

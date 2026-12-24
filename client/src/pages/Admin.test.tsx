@@ -195,6 +195,21 @@ describe('AdminPage', () => {
     expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(2);
   });
 
+  it('offers a retry when the recheck itself fails, and reloads the section', async () => {
+    admin.fetchSiteSettings
+      .mockResolvedValueOnce(saved)
+      .mockRejectedValueOnce(new ApiError(429, 'RATE_LIMITED', 'Slow down.'))
+      .mockResolvedValue(saved);
+    admin.fetchFeatureFlags
+      .mockRejectedValueOnce(new ApiError(403, 'MFA_REQUIRED', 'Enter the code.'))
+      .mockResolvedValue([]);
+    renderAt('/admin/flags');
+    expect(await screen.findByText("Couldn't check your sign-in")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(await screen.findByText('No feature switches')).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't check your sign-in")).not.toBeInTheDocument();
+  });
+
   it('reads site settings once across section switches (a desktop, with the rail)', async () => {
     desktop(true);
     admin.fetchSiteSettings.mockResolvedValue(saved);
@@ -245,8 +260,8 @@ describe('AdminPage', () => {
     fireEvent.change(screen.getByLabelText('Note for the customer'), { target: { value: 'No' } });
     const before = openReads();
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
-    // The page's own reload and the console's.
-    await waitFor(() => expect(openReads()).toBe(before + 2));
+    // The one shared read: the Complaints page answers through the console's.
+    await waitFor(() => expect(openReads()).toBe(before + 1));
     fireEvent.click(screen.getByRole('link', { name: 'back to hub' }));
     await waitFor(() => expect(complaintsRow()).toHaveTextContent('1'));
   });

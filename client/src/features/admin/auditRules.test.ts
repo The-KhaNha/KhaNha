@@ -43,5 +43,7 @@ describe('auditDayIso', () => {
 
   it('passes anything else on for the server to refuse', () => {
     expect(auditDayIso('yesterday')).toBe('yesterday');
+    expect(auditDayIso('2026-02-30')).toBe('2026-02-30');
+    expect(auditDayIso('2026-02-29', 1)).toBe('2026-02-29');
   });
 });

@@ -144,6 +144,43 @@ describe('App shell on navigation', () => {
     }
   });
 
+  // On a desktop /admin redirects to Complaints, so a section's Back to the hub looped.
+  it.each([
+    ['desktop', true, '/profile'],
+    ['phone', false, '/admin'],
+  ])('Back on an admin section, %s (desktop: %s) goes to %s', (_, desktop, target) => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: desktop,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u1',
+        email: 'a@example.com',
+        emailVerified: true,
+        name: 'Asha',
+        phone: null,
+        role: 'ADMIN',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [],
+        ownedBrands: [],
+      },
+    });
+    try {
+      // No history in this tab (idx 0), so Back takes the route's target.
+      window.history.replaceState({}, '', '/admin/complaints');
+      render(<App />);
+      act(() => screen.getByRole('button', { name: 'Back' }).click());
+      expect(window.location.pathname).toBe(target);
+    } finally {
+      window.matchMedia = original;
+      useAuthStore.setState({ token: null, user: null });
+    }
+  });
+
   it('catches a shell crash and still configures reporting', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const preventError = (event: ErrorEvent) => event.preventDefault();

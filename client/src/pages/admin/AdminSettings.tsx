@@ -82,7 +82,12 @@ function WithSettings({
         onRetry={retry}
       />
     );
-  return children(settings, (saved) => mutate(() => saved));
+  // Groups save independently, so answers can arrive out of order: an older snapshot never replaces a newer one.
+  return children(settings, (saved) =>
+    mutate((current) =>
+      Date.parse(saved.updatedAt) < Date.parse(current.updatedAt) ? current : saved,
+    ),
+  );
 }
 
 /** `/admin/settings`: the groups of site_settings, each row with its current values. */
@@ -119,7 +124,7 @@ export function AdminSettingsPage() {
 export function AdminSettingGroupPage() {
   const { group } = useParams();
   const found = SETTING_GROUPS.find(({ id }) => id === group);
-  // Held here, not in the form: a save changes updatedAt, which remounts the form with the saved values.
+  // Held here, not in the form: a save remounts the form with the saved values.
   const [savedAt, setSavedAt] = useState<string | null>(null);
   if (!found) return <NotFoundPage />;
   const keys = groupKeys(found.id);
@@ -130,7 +135,9 @@ export function AdminSettingGroupPage() {
       <WithSettings rows={keys.length}>
         {(settings, mutate) => (
           <SettingsForm
-            key={settings.updatedAt}
+            // Not updatedAt: another group's save must keep this draft. A change to this group's own values still
+            // remounts, so an untouched field is never stale enough to be sent back over someone's change.
+            key={JSON.stringify([found.id, savedAt, keys.map((key) => settings[key])])}
             keys={keys}
             settings={settings}
             justSaved={savedAt === settings.updatedAt}

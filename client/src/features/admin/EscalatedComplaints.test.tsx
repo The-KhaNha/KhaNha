@@ -11,6 +11,22 @@ const api = vi.hoisted(() => ({
 vi.mock('../../services/complaints', () => api);
 
 const { EscalatedComplaints } = await import('./EscalatedComplaints');
+const { AdminGateContext } = await import('./adminGate');
+const { useEscalatedComplaints } = await import('../complaints/useComplaints');
+
+/** The console around the page: it holds the open read, and the page arrives once `page` is set. */
+function Console({ page }: { page: boolean }) {
+  const openComplaints = useEscalatedComplaints('open');
+  const site = { settings: null, isLoading: false, error: null, retry: vi.fn(), mutate: vi.fn() };
+  return (
+    <AdminGateContext.Provider value={{ recheck: vi.fn(), site, openComplaints }}>
+      {openComplaints.data && <p>console loaded</p>}
+      {page && <EscalatedComplaints />}
+    </AdminGateContext.Provider>
+  );
+}
+
+const openReads = () => api.fetchEscalated.mock.calls.filter(([view]) => view === 'open').length;
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -48,5 +64,29 @@ describe('EscalatedComplaints', () => {
     expect(screen.queryByRole('heading', { name: 'Escalated complaints' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Answered' }));
     expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+  });
+
+  it('refreshes an already loaded console read once, and reads Answered itself', async () => {
+    api.fetchEscalated.mockResolvedValue([handled({ status: 'ESCALATED' })]);
+    const { rerender } = render(<Console page={false} />);
+    await screen.findByText('console loaded');
+    api.fetchEscalated.mockClear();
+    // The refresh never settles: what shows is the console's list.
+    api.fetchEscalated.mockImplementation((view: string) =>
+      view === 'open' ? new Promise(() => {}) : Promise.resolve([]),
+    );
+    rerender(<Console page />);
+    expect(screen.getByRole('button', { name: 'Open (1)' })).toBeInTheDocument();
+    await waitFor(() => expect(openReads()).toBe(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Answered' }));
+    await waitFor(() => expect(api.fetchEscalated).toHaveBeenCalledWith('resolved'));
+    expect(openReads()).toBe(1);
+  });
+
+  it('does not restart the console read still in flight on a direct link', async () => {
+    api.fetchEscalated.mockResolvedValue([]);
+    render(<Console page />);
+    expect(await screen.findByText('No open complaints.')).toBeInTheDocument();
+    expect(openReads()).toBe(1);
   });
 });

@@ -83,11 +83,7 @@ export function PlatformNotices() {
           <Button fullWidth onClick={() => setOpen({ id: null, notice: null })}>
             New notice
           </Button>
-          {data.length === 0 ? (
-            <EmptyState className="py-6" icon={Megaphone} title="No notices" />
-          ) : (
-            <NoticeList notices={data} onOpen={(notice) => setOpen({ id: notice.id, notice })} />
-          )}
+          <NoticeList notices={data} onOpen={(notice) => setOpen({ id: notice.id, notice })} />
         </>
       )}
     </section>
@@ -102,9 +98,14 @@ interface NoticeListProps {
 // Its own component so that the clock is read afresh when the editor closes: a notice posted just now reads Live.
 function NoticeList({ notices, onOpen }: NoticeListProps) {
   const now = useNow(60_000).getTime();
+  // The read leaves ended notices out, but one can end while the page stays open.
+  const current = notices.filter((n) => !n.endsAt || Date.parse(n.endsAt) > now);
+  if (current.length === 0) {
+    return <EmptyState className="py-6" icon={Megaphone} title="No notices" />;
+  }
   return (
     <ul className="space-y-2">
-      {sortNotices(notices, now).map((notice) => {
+      {sortNotices(current, now).map((notice) => {
         const live = noticeState(notice, now) === 'live';
         return (
           <li key={notice.id}>

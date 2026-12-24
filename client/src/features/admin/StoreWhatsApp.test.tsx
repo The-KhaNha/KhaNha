@@ -111,6 +111,40 @@ describe('StoreWhatsApp', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  /** Saves, closes the sheet with Back while it is in flight, and reopens the same store. */
+  async function saveThenBackAndReopen() {
+    let resolve: (saved: Row) => void = () => undefined;
+    let reject: (error: Error) => void = () => undefined;
+    svc.setStoreWhatsApp.mockReturnValueOnce(
+      new Promise<Row>((ok, fail) => ((resolve = ok), (reject = fail))),
+    );
+    render(<StoreWhatsApp />);
+    // Lets an earlier test's history.back() pop land first (see the test above).
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    const edit = await screen.findByRole('button', { name: 'Edit WhatsApp for North Cafe' });
+    fireEvent.click(edit);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate', { state: null })));
+    fireEvent.click(edit);
+    return { resolve, reject };
+  }
+
+  it('an earlier save that succeeds leaves the reopened editor and its draft', async () => {
+    const first = await saveThenBackAndReopen();
+    fireEvent.change(screen.getByLabelText(/Phone number id/), { target: { value: '2' } });
+    await act(async () => first.resolve(row({ phoneNumberId: '1' })));
+    expect(screen.getByLabelText(/Phone number id/)).toHaveValue('2');
+  });
+
+  it('drops the failure of a save that a newer successful one replaced', async () => {
+    const first = await saveThenBackAndReopen();
+    svc.setStoreWhatsApp.mockResolvedValue(row());
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => first.reject(new ApiError(500, 'INTERNAL', 'Down')));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('puts stores waiting for Meta first', async () => {
     svc.fetchStoreWhatsApp.mockResolvedValue([
       row({ status: 'LIVE' }),

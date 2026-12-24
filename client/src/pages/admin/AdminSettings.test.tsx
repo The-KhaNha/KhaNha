@@ -1,6 +1,6 @@
 import { Profiler, type ReactNode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SiteSettings } from '../../types/api';
 
@@ -91,6 +91,32 @@ function renderAt(path: string, wrap: (page: ReactNode) => ReactNode = (page) =>
       </Routes>
     </MemoryRouter>,
   );
+}
+
+/** Moves between groups without unmounting the console, as its back links do. */
+function GoTo({ group }: { group: string }) {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(`/admin/settings/${group}`)}>go {group}</button>;
+}
+
+/** Starts an Ordering save that stays unanswered until `answer` is called. */
+async function startSlowOrderingSave() {
+  let answer!: (settings: SiteSettings) => void;
+  admin.fetchSiteSettings.mockResolvedValue(saved);
+  admin.updateSiteSettings.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  renderAt('/admin/settings/ordering', (page) => (
+    <>
+      <GoTo group="ordering" />
+      <GoTo group="complaints" />
+      {page}
+    </>
+  ));
+  fireEvent.change(await screen.findByLabelText('Customer order history'), {
+    target: { value: '25' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'go complaints' }));
+  return (settings: SiteSettings) => act(async () => answer(settings));
 }
 
 describe('site settings', () => {
@@ -283,6 +309,36 @@ describe('site settings', () => {
     expect(screen.getByLabelText('Customer order history')).toHaveValue('25');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(screen.queryByLabelText('Complaint window (hours)')).toBeNull();
+  });
+
+  it("keeps this group's draft when another group's save completes", async () => {
+    const answer = await startSlowOrderingSave();
+    fireEvent.change(screen.getByLabelText('Complaint window (hours)'), {
+      target: { value: '48' },
+    });
+
+    await answer({ ...saved, customerOrderHistoryLimit: 25, updatedAt: '2026-09-28T00:00:00Z' });
+
+    expect(screen.getByLabelText('Complaint window (hours)')).toHaveValue('48');
+  });
+
+  it('ignores a save answered after a newer one', async () => {
+    const answer = await startSlowOrderingSave();
+    admin.updateSiteSettings.mockResolvedValue({
+      ...saved,
+      customerOrderHistoryLimit: 25,
+      complaintWindowHours: 48,
+      updatedAt: '2026-09-29T00:00:00Z',
+    });
+    fireEvent.change(screen.getByLabelText('Complaint window (hours)'), {
+      target: { value: '48' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('status');
+
+    await answer({ ...saved, customerOrderHistoryLimit: 25, updatedAt: '2026-09-28T00:00:00Z' });
+
+    expect(screen.getByLabelText('Complaint window (hours)')).toHaveValue('48');
   });
 
   it('asks before saving the commission, with old and new values', async () => {

@@ -40,6 +40,9 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
   // A save that failed after Android Back had already closed its sheet, by store id: shown on that row.
   const [unsaved, setUnsaved] = useState<Record<string, string>>({});
   const forget = (storeId: string) => setUnsaved(({ [storeId]: _, ...rest }) => rest);
+  // Saves are numbered so that a late failure never outlives a newer save that succeeded.
+  const attempts = useRef(0);
+  const lastSaved = useRef<Record<string, number>>({});
 
   if (error?.code === 'MFA_REQUIRED') return null;
   const edited = data?.find((store) => store.storeId === editing);
@@ -123,12 +126,16 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
         <NumberSheet
           key={edited.storeId}
           store={edited}
-          onSaved={(saved) => {
+          nextAttempt={() => ++attempts.current}
+          onSaved={(saved, attempt) => {
+            lastSaved.current[saved.storeId] = attempt;
             mutate((rows) => rows.map((r) => (r.storeId === saved.storeId ? saved : r)));
-            setEditing((open) => (open === saved.storeId ? null : open));
             forget(saved.storeId);
           }}
-          onLostFailure={(text) => setUnsaved((all) => ({ ...all, [edited.storeId]: text }))}
+          onLostFailure={(text, attempt) => {
+            if ((lastSaved.current[edited.storeId] ?? 0) > attempt) return;
+            setUnsaved((all) => ({ ...all, [edited.storeId]: text }));
+          }}
           onCancel={() => setEditing(null)}
         />
       )}
@@ -138,13 +145,15 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
 
 function NumberSheet({
   store,
+  nextAttempt,
   onSaved,
   onLostFailure,
   onCancel,
 }: {
   store: StoreWhatsAppRow;
-  onSaved: (saved: StoreWhatsAppRow) => void;
-  onLostFailure: (text: string) => void;
+  nextAttempt: () => number;
+  onSaved: (saved: StoreWhatsAppRow, attempt: number) => void;
+  onLostFailure: (text: string, attempt: number) => void;
   onCancel: () => void;
 }) {
   const [phoneNumberId, setPhoneNumberId] = useState(store.phoneNumberId ?? '');
@@ -173,16 +182,18 @@ function NumberSheet({
     setConfirming(false);
     setSaving(true);
     setFailure(null);
+    const attempt = nextAttempt();
     try {
-      onSaved(
-        await setStoreWhatsApp(store.storeId, {
-          phoneNumberId: phoneNumberId.trim() || null,
-          number: number.trim() || null,
-          status,
-        }),
-      );
+      const saved = await setStoreWhatsApp(store.storeId, {
+        phoneNumberId: phoneNumberId.trim() || null,
+        number: number.trim() || null,
+        status,
+      });
+      onSaved(saved, attempt);
+      // Only the sheet that saved closes itself: after Back, a newer one may be open with a draft.
+      if (mounted.current) onCancel();
     } catch (err) {
-      if (!mounted.current) return onLostFailure(errorText(err));
+      if (!mounted.current) return onLostFailure(errorText(err), attempt);
       const field = (err as { details?: { field?: unknown } }).details?.field;
       setFailure({ field: typeof field === 'string' ? field : undefined, text: errorText(err) });
       setSaving(false);

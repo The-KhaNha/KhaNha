@@ -59,11 +59,12 @@ export function changeLines(
 
 /**
  * A date field's day as the API's timestamp: local midnight, `addDays` later (`to` is exclusive, so it takes the next
- * midnight). Anything else from a hand-edited URL goes as it is, for the server to refuse with its own message.
+ * midnight). Anything else from a hand-edited URL goes as it is, for the server to refuse with its own message: that
+ * includes a day the calendar lacks (30 February), which Date would roll into March.
  */
 export function auditDayIso(day: string, addDays = 0): string {
   const date = new Date(`${day}T00:00:00`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(date.getTime())) return day;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || date.getDate() !== Number(day.slice(8))) return day;
   date.setDate(date.getDate() + addDays);
   return date.toISOString();
 }

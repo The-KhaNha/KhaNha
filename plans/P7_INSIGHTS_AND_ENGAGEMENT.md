@@ -588,7 +588,8 @@ Built by [P7_ADMIN_CONSOLE_DESIGN.md](P7_ADMIN_CONSOLE_DESIGN.md) (branch `feat/
 Flags, Settings, Audit), one lazy chunk per section, `/admin/<section>` routes inside the existing `RequireAuth`
 and second-factor gate. Restaurants, Site settings and the flagged reviews move in unchanged. **Flags**:
 `GET /api/admin/flags` (new) and the existing `PATCH`, with each flag's rules. **Audit**: a viewer over the existing
-`GET /api/admin/audit` with its filters and cursor. A `ConfirmSheet` variant that asks for a typed word.
+`GET /api/admin/audit` with its filters and cursor. (The `ConfirmSheet` variant that asks for a typed word moved to PR 19,
+its first user.)
 
 Tests: each section is its own chunk; a non-admin and an admin without `aal2` reach none of them; flipping a flag
 writes the audit row the viewer then shows; the typed confirmation.

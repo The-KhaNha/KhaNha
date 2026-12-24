@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { HandledComplaints } from '../complaints/HandledComplaints';
 import { useEscalatedComplaints } from '../complaints/useComplaints';
 import { resolveComplaint, type ComplaintView } from '../../services/complaints';
@@ -9,9 +9,15 @@ import { cappedCount } from './complaintsSummary';
 /** The complaints that reached the platform: written to the grievance officer, past the review limit, a refund asked, or 48 hours unanswered. */
 export function EscalatedComplaints() {
   const [view, setView] = useState<ComplaintView>('open');
-  const read = useEscalatedComplaints(view);
-  useMfaRecheck(read.error);
   const hubRead = useAdminOpenComplaints();
+  // Inside the console, Open is its read (the hub's count too); only Answered, or a standalone render, reads here.
+  const shared = view === 'open' ? hubRead : null;
+  const own = useEscalatedComplaints(view, !shared);
+  const read = shared ?? own;
+  useMfaRecheck(read.error);
+  // Refresh a queue the console loaded earlier; a first request still in flight (a direct link) is left alone.
+  const [refresh] = useState(() => (hubRead?.updatedAt ? hubRead.reload : undefined));
+  useEffect(() => refresh?.(), [refresh]);
   return (
     <>
       <p className="mb-3 text-sm text-muted">
@@ -26,15 +32,12 @@ export function EscalatedComplaints() {
         openCount={
           view === 'open' && read.data ? cappedCount(read.data.length, LIST_MAX) : undefined
         }
-        answer={async (complaint, decision, note) => {
-          const saved = await resolveComplaint(complaint.id, {
+        answer={(complaint, decision, note) =>
+          resolveComplaint(complaint.id, {
             decision: decision === 'DECLINED' ? 'DECLINED' : 'PUT_RIGHT',
             ...(note && { note }),
-          });
-          // The hub's count comes from the console's read, not from this page's.
-          hubRead?.reload();
-          return saved;
-        }}
+          })
+        }
       />
     </>
   );

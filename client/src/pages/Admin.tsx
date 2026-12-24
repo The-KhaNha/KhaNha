@@ -1,5 +1,6 @@
-import { lazy, useCallback, type ComponentType, type LazyExoticComponent } from 'react';
+import { lazy, useCallback, useState, type ComponentType, type LazyExoticComponent } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { ErrorState } from '../components/ErrorState';
 import { PageBoundary } from '../components/PageBoundary';
 import { AdminGateContext } from '../features/admin/adminGate';
 import { AdminNav } from '../features/admin/AdminNav';
@@ -53,7 +54,16 @@ export function AdminPage() {
   const { pathname } = useLocation();
   const desktop = useMediaQuery(DESKTOP);
   const { retry } = site;
-  const recheck = useCallback(() => retry(), [retry]);
+  // Where a section last asked for a recheck: if that read fails for another reason, the section has nothing to show.
+  const [askedAt, setAskedAt] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const recheck = useCallback(() => {
+    setAskedAt(pathname);
+    retry();
+  }, [pathname, retry]);
+  // The settings pages show this read's error themselves.
+  const recheckFailed =
+    askedAt === pathname && !pathname.startsWith('/admin/settings') ? site.error : null;
 
   // The settings read is the check: the API refuses every admin route until this sign-in has a TOTP code. The
   // sections unmount meanwhile, so each reads afresh once the code is in.
@@ -79,7 +89,23 @@ export function AdminPage() {
           </aside>
         )}
         <div className="min-w-0">
-          <PageBoundary key={pathname}>
+          {recheckFailed && (
+            <ErrorState
+              compact
+              className="mb-4"
+              title="Couldn't check your sign-in"
+              message={recheckFailed.message}
+              unreachable={recheckFailed.isUnreachable}
+              code={recheckFailed.code}
+              onRetry={() => {
+                retry();
+                openComplaints.reload();
+                // Remounts the section, so it reads its own data again.
+                setAttempt((n) => n + 1);
+              }}
+            />
+          )}
+          <PageBoundary key={`${pathname}:${attempt}`}>
             <Routes>
               {/* A desktop has the rail for a hub, so its home opens the first queue. */}
               <Route

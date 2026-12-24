@@ -33,9 +33,10 @@ export const useStoreComplaints = (storeId: string, view: ComplaintView) =>
     pollInterval: usePhotoPoll(),
   });
 
-export const useEscalatedComplaints = (view: ComplaintView) =>
+export const useEscalatedComplaints = (view: ComplaintView, enabled = true) =>
   useResource(() => fetchEscalated(view), {
     key: `complaints:escalated:${view}`,
+    enabled,
     pollInterval: usePhotoPoll(),
   });
 

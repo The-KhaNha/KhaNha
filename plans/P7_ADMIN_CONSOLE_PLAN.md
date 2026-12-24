@@ -313,7 +313,7 @@ before?: number }): Promise<AdminAuditPage>` → `GET /admin/audit` with those a
   `.changes/` via `pnpm run change`
 
 - [ ] **Step 1:** Add the e2e case and run `cd client && pnpm run e2e:chromium`. Expected: PASS.
-- [ ] **Step 2:** Update the docs and the P7 plan; `pnpm run change -- --server minor --client minor`.
+- [ ] **Step 2:** Update the docs and the P7 plan; `pnpm run change -- --server minor --client minor "Add the admin console"`.
 - [ ] **Step 3:** Full gates: `client/` and `server/` `pnpm run typecheck && pnpm run lint && pnpm test`; root
       `pnpm run format:check && pnpm test`; `pnpm run check:dto-parity`; `pnpm run check:durations`; `pnpm run check:bundle` (after `cd client && pnpm run build`). Expected: all green.
 - [ ] **Step 4:** Visual gate: Playwright at 390px (Slow 4G, 4× CPU) and 1280px on the hub, every section, a
