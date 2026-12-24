@@ -59,7 +59,8 @@ services:
           'CMD-SHELL',
           'wget -qO- "http://127.0.0.1:$${WORKER_HEALTH_PORT:-8001}/health" > /dev/null || exit 1',
         ]
-      interval: 15s
+      # 60 s, not 15: every probe reads each queue's metrics from Supabase (a billed request; runner.ts POLL_SECONDS).
+      interval: 60s
       timeout: 3s
       start_period: 10s
       retries: 3
@@ -74,7 +75,8 @@ services:
           'CMD-SHELL',
           'wget -qO- "http://127.0.0.1:$${RECONCILER_HEALTH_PORT:-8002}/health" > /dev/null || exit 1',
         ]
-      interval: 15s
+      # 60 s, not 15: every probe reads each queue's metrics from Supabase (a billed request; runner.ts POLL_SECONDS).
+      interval: 60s
       timeout: 3s
       start_period: 10s
       retries: 3

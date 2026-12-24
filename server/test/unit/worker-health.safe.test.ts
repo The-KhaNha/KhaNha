@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { healthReport, queueFields, staleAfterSec, type QueueState } from '../../src/jobs/health';
 import { PROCESS_METRICS_MSG, logProcessMetrics } from '../../src/utils/processMetrics';
 import { notifyHandler } from '../../src/jobs/notify';
-import { POLL_SECONDS } from '../../src/jobs/runner';
+import { RECONCILER_HANDLERS, WORKER_HANDLERS } from '../../src/jobs/handlers';
+import { IDLE_READS_PER_SECOND, POLL_SECONDS, SLOW_POLL_SECONDS } from '../../src/jobs/runner';
 
 const T0 = Date.parse('2026-11-01T10:00:00Z');
 
@@ -21,6 +22,22 @@ describe('the worker health report', () => {
     expect(staleAfterSec({ queue: 'q', visibilityTimeoutSec: 1 })).toBe(3 * POLL_SECONDS);
     expect(staleAfterSec({ queue: 'q', visibilityTimeoutSec: 60 })).toBe(60);
     expect(staleAfterSec(notifyHandler)).toBe(30);
+  });
+
+  it("waits three of the queue's own polls when it has a slower one", () => {
+    expect(
+      staleAfterSec({ queue: 'q', visibilityTimeoutSec: 1, pollSeconds: SLOW_POLL_SECONDS }),
+    ).toBe(3 * SLOW_POLL_SECONDS);
+  });
+
+  // Every idle read is a hosted-Supabase request it logs and bills as egress: at 2 s for six queues they alone took
+  // the Free plan past its quotas (24 December 2026). A new queue, or a shorter wait, must fit the same budget.
+  it('keeps the idle reads of every queue a deployment runs within IDLE_READS_PER_SECOND', () => {
+    const perSecond = [...WORKER_HANDLERS, ...RECONCILER_HANDLERS].reduce(
+      (sum, handler) => sum + 1 / (handler.pollSeconds ?? POLL_SECONDS),
+      0,
+    );
+    expect(perSecond).toBeLessThanOrEqual(IDLE_READS_PER_SECOND);
   });
 
   it('is 200 while every loop is active, and 503 once one stays quiet past its limit', () => {
