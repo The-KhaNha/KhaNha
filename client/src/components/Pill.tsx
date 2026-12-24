@@ -20,7 +20,13 @@ interface PillProps {
 
 export function Pill({ tone, children, className }: PillProps) {
   return (
-    <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', tones[tone], className)}>
+    <span
+      className={cn(
+        'whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold',
+        tones[tone],
+        className,
+      )}
+    >
       {children}
     </span>
   );

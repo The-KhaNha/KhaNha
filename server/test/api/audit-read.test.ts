@@ -1,7 +1,7 @@
 // Local only: writes audit rows (append-only, they stay) by changing a throwaway profile's role.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Role } from '../../src/types/enums';
-import type { AdminAuditPageDto, AuditEntryDto, AuditPageDto } from '../../src/types/api';
+import type { AdminAuditEntryDto, AdminAuditPageDto, AuditPageDto } from '../../src/types/api';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { AUDIT_ENTITY_TYPES } from '../../src/schemas/admin.schema';
 import {
@@ -26,10 +26,10 @@ async function readAudit(query: Record<string, string | number>) {
 }
 
 /** Every row of the subject's profile, newest first, read through the endpoint itself. */
-async function subjectRows(): Promise<AuditEntryDto[]> {
+async function subjectRows(): Promise<AdminAuditEntryDto[]> {
   const res = await readAudit({ entityType: 'profile', entityId: subject.id, limit: 100 });
   expect(res.status).toBe(200);
-  return (res.body as AuditPageDto).entries;
+  return (res.body as AdminAuditPageDto).entries;
 }
 
 beforeAll(async () => {
@@ -129,6 +129,7 @@ describe('GET /api/admin/audit: filters', () => {
       changes: { role: ['CUSTOMER', 'STAFF'] },
       reason: null,
       requestId: `audit-read-${ROLE_CHANGES - 1}`,
+      actorName: expect.any(String),
     });
   });
 
