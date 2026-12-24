@@ -150,7 +150,7 @@ describe('site settings', () => {
     });
     renderAt('/admin/settings/app-health');
 
-    fireEvent.change(await screen.findByLabelText('Order page refresh (ms)'), {
+    fireEvent.change(await screen.findByLabelText('Order page refresh (milliseconds)'), {
       target: { value: '6000' },
     });
     fireEvent.change(screen.getByLabelText('Minimum app version'), { target: { value: '0.2.0' } });
@@ -402,18 +402,18 @@ describe('site settings', () => {
     });
     renderAt('/admin/settings/cancellation');
 
-    fireEvent.change(await screen.findByLabelText('Default commission (bps)'), {
+    fireEvent.change(await screen.findByLabelText('Platform commission (basis points)'), {
       target: { value: '250' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Default commission (bps): 0 → 250');
+    expect(dialog).toHaveTextContent('Platform commission (basis points): 0 → 250');
     expect(admin.updateSiteSettings).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(admin.updateSiteSettings).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('Default commission (bps)')).toHaveValue('250');
+    expect(screen.getByLabelText('Platform commission (basis points)')).toHaveValue('250');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(
