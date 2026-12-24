@@ -321,6 +321,7 @@ export function timelineLabel(
 ): TimelineLabel {
   switch (order.status) {
     case 'PENDING_PAYMENT':
+    case 'ABANDONED':
       // Not placed and not promised until it is paid: an ETA here read as a promise the café never made.
       return { label: tr('Started'), iso: order.createdAt };
     case 'READY':
@@ -332,7 +333,6 @@ export function timelineLabel(
     case 'CANCELLED':
     case 'REJECTED':
     case 'EXPIRED':
-    case 'ABANDONED':
       // Finished without being made: no "Ready by" for an order that will never be ready.
       return { label: tr('Placed'), iso: placedAt(order) };
     default:
@@ -378,11 +378,12 @@ export function timelineEntries(
 }
 
 /**
- * When the order was placed: its timeline's "placed" moment (the payment's confirmation), else when the checkout
- * started (an order older than the events kept). The page's foot and the timeline then agree.
+ * When the order was placed: its timeline's first "placed" or "awaiting_acceptance" moment (the payment's
+ * confirmation; which one depends on the store's acceptance flow), else when the checkout started (an order older than the events kept). The page's foot and the timeline then agree.
  */
 export function placedAt(
   order: Pick<Order, 'createdAt'> & { timeline?: OrderTimelineEntry[] },
 ): string {
-  return order.timeline?.find((e) => e.type === 'placed')?.at ?? order.createdAt;
+  const paid = order.timeline?.find((e) => e.type === 'placed' || e.type === 'awaiting_acceptance');
+  return paid?.at ?? order.createdAt;
 }

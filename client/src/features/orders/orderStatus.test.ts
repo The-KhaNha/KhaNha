@@ -15,7 +15,7 @@ import {
   timelineEntries,
   timelineLabel,
 } from './orderStatus';
-import type { Order, OrderStatus } from '../../types/api';
+import type { Order, OrderStatus, OrderTimelineEntry } from '../../types/api';
 
 describe('isTerminal / isActive', () => {
   it('COLLECTED and CANCELLED are terminal', () => {
@@ -238,8 +238,24 @@ describe('timelineLabel', () => {
     });
   });
 
-  it('REJECTED / EXPIRED / ABANDONED -> "Placed", at the timeline\'s placed moment when there is one', () => {
-    for (const status of ['REJECTED', 'EXPIRED', 'ABANDONED'] as const)
+  it('ABANDONED -> "Started" at createdAt: an expired unpaid checkout was never placed', () => {
+    expect(timelineLabel(order({ status: 'ABANDONED' }))).toEqual({
+      label: 'Started',
+      iso: '2026-09-26T10:00:00.000Z',
+    });
+  });
+
+  it("with acceptance on, the payment's awaiting_acceptance moment is when it was placed", () => {
+    const paidAt = '2026-09-26T10:02:00.000Z';
+    const timeline = [
+      { type: 'awaiting_acceptance', at: paidAt, by: 'system' },
+      { type: 'rejected', at: '2026-09-26T10:04:00.000Z', by: 'store' },
+    ] satisfies OrderTimelineEntry[];
+    expect(timelineLabel({ ...order({ status: 'REJECTED' }), timeline }).iso).toBe(paidAt);
+  });
+
+  it('REJECTED / EXPIRED -> "Placed", at the timeline\'s placed moment when there is one', () => {
+    for (const status of ['REJECTED', 'EXPIRED'] as const)
       expect(timelineLabel(order({ status })).label).toBe('Placed');
     const placed = { type: 'placed', at: '2026-09-26T10:01:30.000Z', by: 'system' } as const;
     expect(timelineLabel({ ...order({ status: 'REJECTED' }), timeline: [placed] }).iso).toBe(

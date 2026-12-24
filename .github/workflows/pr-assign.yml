@@ -58,6 +58,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # A failed list would otherwise feed the loop nothing and pass.
+          set -euo pipefail
           gh pr list --state open --limit 200 --json number,author,assignees,isCrossRepository \
             --jq '.[] | select(.assignees == [] and .isCrossRepository == false and .author.is_bot == false)
                   | "\(.number) \(.author.login)"' |

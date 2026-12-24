@@ -15,6 +15,7 @@ import { useReorder } from '../features/cart/useReorder';
 import { CancelOrder } from '../features/orders/CancelOrder';
 import { OrderHero } from '../features/orders/OrderHero';
 import {
+  HIDDEN_STATUSES,
   amountLabel,
   isTerminal,
   isWatched,
@@ -210,9 +211,9 @@ export function OrderPage() {
       {order.status === 'COLLECTED' && <ReportProblem order={order} />}
 
       <p className="wrap-anywhere pb-2 text-center text-caption text-muted">
-        {order.status === 'PENDING_PAYMENT' ? 'Started' : 'Placed'}{' '}
+        {HIDDEN_STATUSES.includes(order.status) ? 'Started' : 'Placed'}{' '}
         <TimeText
-          iso={order.status === 'PENDING_PAYMENT' ? order.createdAt : placedAt(order)}
+          iso={HIDDEN_STATUSES.includes(order.status) ? order.createdAt : placedAt(order)}
           withDay
         />{' '}
         · Picking up as <bdi>{order.customerName}</bdi>

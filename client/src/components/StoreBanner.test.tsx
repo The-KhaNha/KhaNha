@@ -59,6 +59,8 @@ describe('StoreBanner', () => {
   it('gives every dot a 44 x 44 px tap target', () => {
     render(<StoreBanner slides={[slide(), slide({ id: 'b2', title: 'Diwali menu' })]} />);
     for (const n of [1, 2]) expect(dot(n, 2)).toHaveClass('h-11', 'w-11');
+    // Eight dots (352 px) exceed the 328 px column at 360 px: they wrap instead of shrinking.
+    expect(dot(1, 2).parentElement).toHaveClass('flex-wrap');
   });
 
   it('reserves an aspect box for the photo, so a late image shifts nothing', () => {

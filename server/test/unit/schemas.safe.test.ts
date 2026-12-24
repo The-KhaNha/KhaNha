@@ -4,6 +4,7 @@ import { registerSchema } from '../../src/schemas/auth.schema';
 import { phoneField, requiredPhoneField } from '../../src/schemas/common';
 import { quoteSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
 import { createExceptionSchema } from '../../src/schemas/storeHours.schema';
+import { createException } from '../../src/services/storeHours.service';
 
 const validOrder = {
   storeId: '11111111-1111-4111-8111-111111111111',
@@ -371,13 +372,26 @@ describe('createExceptionSchema bounds', () => {
     expect(closed(day(700), day(730)).success).toBe(true);
   });
 
-  it('refuses one longer than 366 days, or ending more than two years ahead', () => {
+  it('refuses one longer than 366 days', () => {
     expect(closed(day(10), day(10 + 366)).error?.issues[0]?.message).toBe(
       'An exception lasts at most 366 days.',
     );
-    expect(closed(day(731), day(731)).error?.issues[0]?.message).toBe(
-      'An exception ends at most 730 days from today.',
-    );
     expect(closed('2027-01-01', '9999-12-31').success).toBe(false);
+  });
+
+  // Refused before any query. The horizon counts from the store's today, not the server's UTC date.
+  it("refuses one ending more than 730 days after the store's today", async () => {
+    const input = { startsOn: '2002-01-01', endsOn: '2002-01-01', label: 'Term break' };
+    await expect(
+      createException(
+        'store-1',
+        '2000-01-01',
+        { ...input, kind: 'CLOSED' },
+        {
+          actor: { type: 'USER', id: 'user-1', role: 'CUSTOMER' },
+          requestId: 'req-1',
+        },
+      ),
+    ).rejects.toThrow('An exception ends at most 730 days from today.');
   });
 });

@@ -293,7 +293,7 @@ describe('opening hours editing', () => {
       ['ends before it starts', { ...closed, endsOn: ahead(59) }],
       // /break (23 Dec): any span was accepted, 2027 to 9999 (HOURS_LIMITS).
       ['longer than 366 days', { ...closed, endsOn: ahead(60 + 366) }],
-      ['ending more than 730 days ahead', { ...closed, startsOn: ahead(731), endsOn: ahead(731) }],
+      ['ending more than 730 days ahead', { ...closed, startsOn: ahead(740), endsOn: ahead(740) }],
       ['an impossible date', { ...closed, startsOn: '2099-02-31' }],
       ['a month past 12', { ...closed, startsOn: '2099-13-01' }],
       ['a short label', { ...closed, label: 'x' }],

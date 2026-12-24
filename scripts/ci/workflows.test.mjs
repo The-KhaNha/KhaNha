@@ -354,4 +354,6 @@ test('pr-assign sweeps unassigned PRs on a schedule, skipping forks and bots', (
   assert.match(text, /isCrossRepository == false/);
   assert.match(text, /author\.is_bot == false/);
   assert.match(text, /assignees == \[\]/);
+  // A failed `gh pr list` must fail the step, not leave the loop empty and green (review of PR 368).
+  assert.match(text, /set -euo pipefail/);
 });

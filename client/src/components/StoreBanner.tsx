@@ -98,7 +98,7 @@ export function StoreBanner({ slides, onOpenItem, preview = false }: StoreBanner
         ))}
       </ul>
       {shown.length > 1 && (
-        <div className="flex justify-center">
+        <div className="flex flex-wrap justify-center">
           {shown.map((slide, i) => (
             <button
               key={slide.id}
