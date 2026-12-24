@@ -9,6 +9,7 @@ const admin = vi.hoisted(() => ({
   updateSiteSettings: vi.fn(),
   fetchAdminBrands: vi.fn().mockResolvedValue([]),
   fetchFeatureFlags: vi.fn().mockResolvedValue([]),
+  fetchAdminAudit: vi.fn().mockResolvedValue({ entries: [], nextCursor: null }),
   setFeatureFlag: vi.fn(),
   createBrand: vi.fn(),
   createOwnerInvite: vi.fn(),
@@ -132,7 +133,8 @@ describe('AdminPage', () => {
       .mockResolvedValue(saved);
     renderAt('/admin/audit?entityType=feature_flag');
     fireEvent.click(await screen.findByRole('button', { name: 'verify second factor' }));
-    expect(await screen.findByText('Coming next.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing recorded for these filters')).toBeInTheDocument();
+    expect(admin.fetchAdminAudit).toHaveBeenCalledWith({ entityType: 'feature_flag' });
     expect(screen.getByTestId('location')).toHaveTextContent(
       '/admin/audit?entityType=feature_flag',
     );
