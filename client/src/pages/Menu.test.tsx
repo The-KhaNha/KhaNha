@@ -46,9 +46,12 @@ const state = vi.hoisted(() => ({
 vi.mock('../features/stores/useStoreMenu', () => ({
   useStoreMenu: () => ({ menu, isLoading: false, error: state.error, retry: state.retry }),
 }));
-const usuals = vi.hoisted(() => ({ list: [] as { menuItemId: string; orderCount: number }[] }));
+const usuals = vi.hoisted(() => ({
+  list: [] as { menuItemId: string; orderCount: number }[],
+  active: false,
+}));
 vi.mock('../features/menu/useUsuals', () => ({
-  useUsuals: () => ({ usuals: usuals.list, isLoading: false }),
+  useUsuals: () => ({ usuals: usuals.list, isLoading: false, active: usuals.active }),
 }));
 const { MenuPage } = await import('./Menu');
 
@@ -205,14 +208,34 @@ describe('MenuPage usuals', () => {
   };
 
   beforeEach(() => {
+    Element.prototype.scrollTo = () => {};
     state.error = null;
+    usuals.active = true;
     usuals.list = [{ menuItemId: chai.id, orderCount: 5 }];
     menu.categories = [{ name: 'Tea', items: [chai] }];
     useCartStore.getState().clear();
   });
   afterEach(() => {
     usuals.list = [];
+    usuals.active = false;
+    menu.popular = [];
     menu.categories = [];
+  });
+
+  // One slot, held from the first paint (the user, 25 Dec): the customer's usuals, else Popular in the same place.
+  it('shows Popular in the slot when there are no usuals, once', () => {
+    usuals.list = [];
+    menu.popular = [{ ...chai, isPopular: true }];
+    renderMenu();
+    expect(screen.getAllByRole('region', { name: 'Popular' })).toHaveLength(1);
+    expect(screen.queryByText('Your usuals')).not.toBeInTheDocument();
+  });
+
+  it('draws the usuals in place of Popular, never both', () => {
+    menu.popular = [{ ...chai, isPopular: true }];
+    renderMenu();
+    expect(screen.getByRole('region', { name: 'Your usuals' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Popular' })).not.toBeInTheDocument();
   });
 
   it('shows the rail with how often each was ordered, and adds to the cart', () => {

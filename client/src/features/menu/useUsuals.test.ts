@@ -34,7 +34,7 @@ describe('useUsuals', () => {
   ])('asks for nothing while %s', (_label, set) => {
     set();
     const { result } = renderHook(() => useUsuals('s1'));
-    expect(result.current).toEqual({ usuals: [], isLoading: false });
+    expect(result.current).toEqual({ usuals: [], isLoading: false, active: false });
     expect(fetchUsuals).not.toHaveBeenCalled();
   });
 

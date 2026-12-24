@@ -19,5 +19,10 @@ export function useUsuals(storeId: string | undefined) {
     key: `usuals:${userId}:${storeId}`,
     enabled,
   });
-  return { usuals: (enabled && data?.items) || NONE, isLoading: enabled && isLoading };
+  // `active`: the menu gives this customer the usuals slot (their usuals, else Popular, in one place).
+  return {
+    usuals: (enabled && data?.items) || NONE,
+    isLoading: enabled && isLoading,
+    active: enabled,
+  };
 }

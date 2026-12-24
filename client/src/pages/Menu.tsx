@@ -47,7 +47,7 @@ export function MenuPage() {
   const { storeSlug = '' } = useParams();
   const { menu, isLoading, error, retry } = useStoreMenu(storeSlug);
   // After the menu (it needs the store's id), and never in its way.
-  const { usuals, isLoading: usualsLoading } = useUsuals(menu?.store.id);
+  const { usuals, isLoading: usualsLoading, active: usualsSlot } = useUsuals(menu?.store.id);
   const { ref: coverRef, painted: coverPainted } = useImagePainted(COVER_MAX_WAIT_MS);
   // The cover shows its 400px file first, the page's fastest large paint, and sharpens in the background.
   const { src: coverSrc, attach: sharpenCover } = useSharperPhoto(menu?.store.imageUrl ?? null);
@@ -85,14 +85,17 @@ export function MenuPage() {
 
   const sections = useMemo<Section[]>(() => {
     if (!menu) return [];
-    const popular: Section[] = menu.popular.length
-      ? [{ id: POPULAR_ID, name: 'Popular', items: menu.popular, isPopular: true }]
-      : [];
+    // With the usuals slot, Popular is drawn in that slot instead (the customer's usuals, else Popular): one rail
+    // whose space is held from the first paint, so nothing below moves when the usuals answer (the user, 25 Dec).
+    const popular: Section[] =
+      menu.popular.length && !usualsSlot
+        ? [{ id: POPULAR_ID, name: 'Popular', items: menu.popular, isPopular: true }]
+        : [];
     return [
       ...popular,
       ...menu.categories.map((c) => ({ id: slugify(c.name), name: c.name, items: c.items })),
     ];
-  }, [menu]);
+  }, [menu, usualsSlot]);
 
   useEffect(() => {
     if (sections.length === 0) return;
@@ -218,10 +221,10 @@ export function MenuPage() {
               description="The kitchen is updating it. Check back in a little while."
             />
           )}
-          {usualsLoading ? (
-            <PopularRailSkeleton hint />
-          ) : (
-            usual.length > 0 && (
+          {usualsSlot &&
+            (usualsLoading ? (
+              <PopularRailSkeleton hint />
+            ) : usual.length > 0 ? (
               <PopularRail
                 id="usuals"
                 title="Your usuals"
@@ -230,8 +233,11 @@ export function MenuPage() {
                 hint={(item) => usualHint(usuals, item.id)}
                 onOpen={setSelected}
               />
-            )
-          )}
+            ) : (
+              menu.popular.length > 0 && (
+                <PopularRail id={POPULAR_ID} items={menu.popular} onOpen={setSelected} />
+              )
+            ))}
           {sections.map((section) =>
             section.isPopular ? (
               <PopularRail
