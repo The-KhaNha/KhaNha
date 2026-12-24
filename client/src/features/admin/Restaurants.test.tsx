@@ -102,6 +102,9 @@ describe('Restaurants', () => {
     expect(await screen.findByText(url('tok123'))).toBeInTheDocument();
     expect(svc.createBrand).toHaveBeenCalledWith({ name: 'Chai Point' });
     expect(svc.createOwnerInvite).toHaveBeenCalledWith('b1', 'o@x.test');
+    // The form is gone: focus is on the panel around the link, not on <body>.
+    expect(document.activeElement).toContainElement(screen.getByText(url('tok123')));
+    expect(document.activeElement).not.toBe(document.body);
     await waitFor(() => expect(svc.fetchAdminBrands).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByText(url('tok123'))).toBeNull();

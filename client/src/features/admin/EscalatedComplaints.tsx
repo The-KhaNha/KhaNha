@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { HandledComplaints } from '../complaints/HandledComplaints';
 import { useEscalatedComplaints } from '../complaints/useComplaints';
 import { resolveComplaint, type ComplaintView } from '../../services/complaints';
+import { LIST_MAX } from '../complaints/complaintRules';
 import { useMfaRecheck } from './adminGate';
+import { cappedCount } from './complaintsSummary';
 
 /** The complaints that reached the platform: written to the grievance officer, past the review limit, a refund asked, or 48 hours unanswered. */
 export function EscalatedComplaints() {
@@ -20,7 +22,9 @@ export function EscalatedComplaints() {
         view={view}
         onView={setView}
         refund={false}
-        openCount={view === 'open' ? read.data?.length : undefined}
+        openCount={
+          view === 'open' && read.data ? cappedCount(read.data.length, LIST_MAX) : undefined
+        }
         answer={(complaint, decision, note) =>
           resolveComplaint(complaint.id, {
             decision: decision === 'DECLINED' ? 'DECLINED' : 'PUT_RIGHT',

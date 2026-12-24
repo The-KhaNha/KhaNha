@@ -153,8 +153,8 @@ export function HandledComplaints({
     decision: Decision,
     note: string,
   ) => Promise<HandledComplaint>;
-  /** Shown on the Open button: "Open (3)". */
-  openCount?: number;
+  /** Shown on the Open button: "Open (3)", or "Open (200+)" for a list the server cut. */
+  openCount?: string;
 }) {
   const t = useT();
   const { data, isLoading, error, reload } = read;

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LIST_MAX } from '../complaints/complaintRules';
 import { handled } from '../complaints/fixtures';
 
 const api = vi.hoisted(() => ({
@@ -14,6 +15,14 @@ const { EscalatedComplaints } = await import('./EscalatedComplaints');
 beforeEach(() => vi.resetAllMocks());
 
 describe('EscalatedComplaints', () => {
+  it('says a full page may hide more on the Open button', async () => {
+    api.fetchEscalated.mockResolvedValue(
+      Array.from({ length: LIST_MAX }, (_, i) => handled({ id: `c${i}`, status: 'ESCALATED' })),
+    );
+    render(<EscalatedComplaints />);
+    expect(await screen.findByRole('button', { name: `Open (${LIST_MAX}+)` })).toBeInTheDocument();
+  });
+
   it('lists what reached the platform and resolves one, never offering the refund hand-over', async () => {
     api.fetchEscalated
       .mockResolvedValueOnce([

@@ -169,6 +169,26 @@ describe('AdminPage', () => {
     expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(1);
   });
 
+  // A recheck that fails for another reason flips the read's loading state, which must not ask again for the same refusal.
+  it('rechecks a lapsed second factor once, though the recheck itself keeps failing', async () => {
+    // A new error each time, a tick later: a loop then shows as a count, not a hung test.
+    admin.fetchSiteSettings.mockImplementation(
+      () =>
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new ApiError(429, 'RATE_LIMITED', 'Slow down.')), 5),
+        ),
+    );
+    admin.fetchFeatureFlags.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new ApiError(403, 'MFA_REQUIRED', 'Enter the code.')), 20),
+        ),
+    );
+    renderAt('/admin/flags');
+    await new Promise((done) => setTimeout(done, 150));
+    expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(2);
+  });
+
   it('reads site settings once across section switches (a desktop, with the rail)', async () => {
     desktop(true);
     admin.fetchSiteSettings.mockResolvedValue(saved);

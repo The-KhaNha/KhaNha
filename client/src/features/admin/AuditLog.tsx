@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { History } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -54,6 +54,13 @@ export function AuditLog() {
     // A date is typed part by part, each part a change: replaced, so Back does not walk through them.
     setParams(next, { replace });
   };
+  // A filter button goes with the list it was in (or with "Clear filters" itself), so focus moves to the results,
+  // which stay. The fields above keep their own focus.
+  const results = useRef<HTMLDivElement>(null);
+  const narrow = (changes: Filters) => {
+    set(changes);
+    results.current?.focus();
+  };
 
   return (
     <section aria-label="Audit log" className="space-y-4">
@@ -86,12 +93,26 @@ export function AuditLog() {
         <p className="text-sm text-muted wrap-anywhere">Only record {filters.entityId}</p>
       )}
       {Object.keys(filters).length > 0 && (
-        <Button variant="ghost" onClick={() => setParams({})}>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setParams({});
+            results.current?.focus();
+          }}
+        >
           Clear filters
         </Button>
       )}
       {/* Keyed by the filters: a change starts over, and a page still loading for the old ones lands nowhere. */}
-      <Entries key={JSON.stringify(filters)} filters={filters} onFilter={set} />
+      <div
+        ref={results}
+        role="region"
+        aria-label="Matching changes"
+        tabIndex={-1}
+        className="space-y-4"
+      >
+        <Entries key={JSON.stringify(filters)} filters={filters} onFilter={narrow} />
+      </div>
     </section>
   );
 }
@@ -203,6 +224,7 @@ function Entry({ entry, onFilter }: { entry: AdminAuditEntry; onFilter: (f: Filt
         {actorId ? (
           <button
             type="button"
+            aria-label={`Only changes by ${actor}`}
             onClick={() => onFilter({ actorId })}
             className="min-h-11 min-w-11 text-left font-semibold text-brand-700 underline"
           >

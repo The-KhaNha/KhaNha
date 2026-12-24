@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import type { useSiteSettings } from './useSiteSettings';
 
 interface AdminGate {
@@ -23,10 +23,14 @@ export function useMfaRecheck(error: { code?: string } | null | undefined) {
   // While the console's own read is in flight it settles the question itself: a recheck then would cancel it and
   // send another (a deep link before the code would read settings three times on a slow connection).
   const settling = gate?.site.isLoading ?? false;
-  const mfa = error?.code === 'MFA_REQUIRED';
+  // Once per refusal: a recheck that fails for another reason (timeout, 429) ends `settling` with the same error
+  // still held, and asking again each time would loop.
+  const checked = useRef<object | null>(null);
   useEffect(() => {
-    if (mfa && !settling) recheck?.();
-  }, [mfa, settling, recheck]);
+    if (error?.code !== 'MFA_REQUIRED' || settling || checked.current === error) return;
+    checked.current = error;
+    recheck?.();
+  }, [error, settling, recheck]);
 }
 
 /** The shared settings read, for a section page (always inside the console). */

@@ -139,6 +139,8 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     pattern: `${adminHref('settings')}/:group`,
     config: admin('Site settings', adminHref('settings')),
   },
+  // Any other address under the console: still its width, and back to the hub. After every section above.
+  { pattern: `${ADMIN_HOME}/*`, config: admin('Page not found', ADMIN_HOME) },
   // The management area: the owner's and managers' pages, with no customer tabs or cart.
   {
     pattern: '/staff/:storeSlug/manage/*',

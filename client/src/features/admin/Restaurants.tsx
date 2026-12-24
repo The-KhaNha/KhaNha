@@ -22,8 +22,11 @@ import { useMfaRecheck } from './adminGate';
 import { brandStatus, sortBrands } from './adminStatus';
 
 type NewLink = { email: string; url: string };
-type Link = NewLink & { brandId: string };
+type Link = NewLink & { brandId: string; focus?: boolean };
 type Pending = { brandId: string; inviteId: string; email: string } | null;
+
+// Stable, so the panel takes focus once, when it mounts.
+const takeFocus = (panel: HTMLDivElement | null) => panel?.focus();
 
 const message = (err: unknown) => errorText(err, 'Something went wrong.');
 // On the staff host, where /join/owner lives, though this page is on admin. (absoluteHref); ManageTeam does the same.
@@ -92,7 +95,8 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
     }
     try {
       const { token } = await createOwnerInvite(brandId, email.trim());
-      setShown({ brandId, email: email.trim(), url: ownerLink(token) });
+      // The form that had focus goes: the new link takes it.
+      setShown({ brandId, email: email.trim(), url: ownerLink(token), focus: true });
       setEmail('');
     } catch (err) {
       // The brand exists: it is in the list with "Invite owner", so a retry never makes a second one.
@@ -163,12 +167,9 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
         )}
       </div>
       {link && (
-        <InviteLink
-          key={link.url}
-          email={link.email}
-          url={link.url}
-          onDone={() => setShown(null)}
-        />
+        <div key={link.url} ref={link.focus ? takeFocus : undefined} tabIndex={-1}>
+          <InviteLink email={link.email} url={link.url} onDone={() => setShown(null)} />
+        </div>
       )}
 
       {actionError && (

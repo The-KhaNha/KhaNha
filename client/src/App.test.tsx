@@ -231,7 +231,12 @@ describe('shell by route', () => {
       title: 'Site settings',
       topBar: { backTo: '/admin/settings' },
     });
-    expect(getShellConfig('/admin/nope').title).toBe(getShellConfig('/nowhere').title);
+    // An unknown section stays in the console: its width, and back to the hub.
+    expect(getShellConfig('/admin/nope')).toMatchObject({
+      title: 'Page not found',
+      topBar: { backTo: '/admin' },
+      width: 'console',
+    });
   });
 
   // Staff pick their language in the bar; a customer or an admin has nothing to pick.

@@ -95,8 +95,30 @@ describe('AuditLog', () => {
   it('filters by the actor from their name', async () => {
     admin.fetchAdminAudit.mockResolvedValue({ entries: [entry(9)], nextCursor: null });
     renderAt('');
-    fireEvent.click(await screen.findByRole('button', { name: 'Asha' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Only changes by Asha' }));
     expect(screen.getByTestId('location')).toHaveTextContent('?actorId=a1');
+  });
+
+  // Each of these remounts the list, taking the pressed button with it: focus must not fall to <body>.
+  it('moves focus to the results after a filter button', async () => {
+    admin.fetchAdminAudit.mockResolvedValue({ entries: [entry(9)], nextCursor: null });
+    renderAt('');
+    const results = screen.getByRole('region', { name: 'Matching changes' });
+    for (const name of ['Only this feature flag flag-9', 'Only changes by Asha', 'Clear filters']) {
+      const button = await screen.findByRole('button', { name });
+      button.focus();
+      fireEvent.click(button);
+      expect(document.activeElement, name).toBe(results);
+    }
+  });
+
+  it('leaves focus in a filter control while it is being used', () => {
+    admin.fetchAdminAudit.mockResolvedValue({ entries: [], nextCursor: null });
+    renderAt('');
+    const from = screen.getByLabelText('From');
+    from.focus();
+    fireEvent.change(from, { target: { value: '2026-12-01' } });
+    expect(document.activeElement).toBe(from);
   });
 
   it('shows three change lines, then all of them', async () => {
