@@ -345,7 +345,10 @@ test("ci's Chromium install skips apt (the runner image has its libraries)", () 
 // A branch cut before pr-assign listened to pull_request never runs it (#367, 24 December 2026): the scheduled sweep,
 // which runs from the default branch, assigns those PRs, with the same rule (a person's PR, not a fork's).
 test('pr-assign sweeps unassigned PRs on a schedule, skipping forks and bots', () => {
-  const text = readFileSync(new URL('../../.github/workflows/pr-assign.yml', import.meta.url), 'utf8');
+  const text = readFileSync(
+    new URL('../../.github/workflows/pr-assign.yml', import.meta.url),
+    'utf8',
+  );
   assert.match(text, /^ {2}schedule:\n {4}- cron: '[^']+'/m);
   assert.match(text, /^ {2}sweep:/m);
   assert.match(text, /isCrossRepository == false/);
