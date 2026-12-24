@@ -710,12 +710,20 @@ the release's tags in the environment, which only `apply-release.sh` sets.
 P15 part 05. Once per hosted project (staging and production), by the user:
 
 1. The **Before User Created** hook exists and **Allow new users to sign up** is on ([Production first-time setup](#production-first-time-setup), step 6). The hook comes first.
-2. Google Cloud Console → APIs & Services → Credentials → **OAuth client ID** (Web application). Authorized redirect URI:
-   `https://<ref>.supabase.co/auth/v1/callback` (the project's own ref).
-3. Supabase → Authentication → Sign In / Providers → **Google**: enable it, paste the client ID and secret.
-4. Authentication → URL Configuration → Redirect URLs: `<origin>/auth/callback` for each host (customer, staff, admin) of staging and of production; Google returns to the host the sign-in began on, whose storage holds the PKCE verifier.
-5. Turn on the flag `google_sign_in` on `/admin` ([CONFIGURATION.md](CONFIGURATION.md#feature-flags)).
-6. Only after SES sends in that environment ([Email](#email)) and a client that handles `VERIFICATION_REQUIRED` is live there, turn on `verify_email_to_order`.
+2. Google Cloud Console → **Google Auth Platform**, once for the Google project: the consent screen (app name `KhaNha`,
+   audience **External**, then **Publish app** so any Google account can sign in; the basic scopes need no review).
+   Branding: home page `https://khanha.in`, privacy `https://khanha.in/legal/privacy`, terms
+   `https://khanha.in/legal/terms`, authorized domains `khanha.in` and each project's `<ref>.supabase.co` (bare
+   `supabase.co` is refused: it is a public suffix). Until the brand is verified (Verification Center; it needs
+   khanha.in proved in Search Console, the apex TXT record `aws_route53_record.apex_txt` in `envs/production`),
+   Google's page names `<ref>.supabase.co` instead of KhaNha; sign-in works either way. No logo until then: it adds
+   a heavier review.
+3. **Clients** → create a **Web application** client. Authorized redirect URI:
+   `https://<ref>.supabase.co/auth/v1/callback` (the project's own ref); no JavaScript origins (the redirect flow).
+4. Supabase → Authentication → Sign In / Providers → **Google**: enable it, paste the client ID and secret.
+5. Authentication → URL Configuration → Redirect URLs: `<origin>/auth/callback` for each host (customer, staff, admin) of staging and of production; Google returns to the host the sign-in began on, whose storage holds the PKCE verifier.
+6. Turn on the flag `google_sign_in` on `/admin` ([CONFIGURATION.md](CONFIGURATION.md#feature-flags)).
+7. Only after SES sends in that environment ([Email](#email)) and a client that handles `VERIFICATION_REQUIRED` is live there, turn on `verify_email_to_order`.
 
 Locally the provider is off (`[auth.external.google] enabled = false`): the CLI refuses to start with it on and no client
 ID. To try it, set `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` for the Supabase
