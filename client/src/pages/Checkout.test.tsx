@@ -1300,6 +1300,23 @@ describe('CheckoutPage for a pre-order', () => {
     expect(screen.getByRole('button', { name: /^Pay/ })).toBeDisabled();
   });
 
+  it('lets an unanswered Pay be sent again under its key after the run has closed', async () => {
+    useCartStore.setState({ run: { ...ramen, cutoffAt: '2020-01-01T00:00:00.000Z' } });
+    const key = useCheckoutKeyStore
+      .getState()
+      .ensureKey(attemptCart(useCartStore.getState().lines));
+    quoteCheckout.mockRejectedValue(
+      new ApiError(400, 'ORDER_WINDOW_CLOSED', 'Orders for this pickup have closed.'),
+    );
+    createCheckout.mockReturnValueOnce(new Promise(() => {}));
+    renderCheckout();
+    await waitFor(() => expect(quoteCheckout).toHaveBeenCalled());
+    expect(screen.queryByText('Ramen night has stopped taking orders.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    await waitFor(() => expect(createCheckout).toHaveBeenCalledTimes(1));
+    expect(createCheckout.mock.calls[0]![0].idempotencyKey).toBe(key);
+  });
+
   it('offers no retry for a closed run’s refused quote: it could only be refused again', async () => {
     useCartStore.setState({ run: { ...ramen, cutoffAt: '2020-01-01T00:00:00.000Z' } });
     quoteCheckout.mockRejectedValue(

@@ -208,9 +208,10 @@ export function CheckoutPage() {
   // A paused store takes no orders: say why before Pay, not after. Opening hours are left to the server's answer.
   // A pre-order skips the pause (its window is the rule).
   const paused = !leaving && !run && menu?.store.openState === 'PAUSED' ? menu.store : null;
-  // A saved pre-order cart whose cutoff has passed cannot be placed: say so instead of a refused Pay.
+  // A saved pre-order cart whose cutoff has passed cannot be placed: say so instead of a refused Pay. An unanswered Pay
+  // is not stopped: the server replays its checkout before it looks at the cutoff.
   const cutoff = useRunClosed(run);
-  const closedRun = !leaving && cutoff.closed ? run : null;
+  const closedRun = !leaving && !unanswered && cutoff.closed ? run : null;
   // An API without the quote route (a new page before its server, mid-deploy) answers 404: Pay goes ahead without it,
   // and a store that is really gone gets the same answer from Pay.
   const quoteMissing = quoteError?.code === 'NOT_FOUND';
@@ -220,10 +221,11 @@ export function CheckoutPage() {
     repricing ||
     paused !== null ||
     closedRun !== null ||
-    (!quote && !quoteMissing);
+    // A closed run gets no quote, so that replay (the page reloaded) does not wait for one.
+    (!quote && !quoteMissing && !(unanswered && cutoff.closed));
   // A cart problem the flagged lines or the reprice already show is not shown twice.
   // A closed run already says why; a retry could only be refused again.
-  const quoteFailure = quoteError && !blocked && !repricing && !closedRun ? quoteError : null;
+  const quoteFailure = quoteError && !blocked && !repricing && !cutoff.closed ? quoteError : null;
   // An error about one specific line; anything else gets the plain retry block.
   const itemError = error && isItemErrorCode(error.code) ? error : null;
 
@@ -356,7 +358,7 @@ export function CheckoutPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (submitting || payDisabled || cutoff.recheck()) return;
+    if (submitting || payDisabled || (cutoff.recheck() && !unanswered)) return;
     void placeOrder();
   }
 

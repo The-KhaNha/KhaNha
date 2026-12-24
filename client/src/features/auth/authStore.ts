@@ -306,11 +306,12 @@ export const selectUser = (state: AuthState) => state.user;
 /**
  * What one person typed on this device never reaches the next: every user-typed draft (and the device's push
  * subscription, the saved café features) is dropped when a session ends
- * (log out, a 401, the idle expiry, a sign-out in another tab) and when one starts. Lives here because this module is
+ * (log out, a 401, the idle expiry, a sign-out in another tab), when one starts, and when another person's replaces it. Lives here because this module is
  * always loaded; lib/storageKeys.test.ts fails for a new storage key nobody classified.
  */
 useAuthStore.subscribe((state, previous) => {
-  if (Boolean(previous.user) === Boolean(state.user)) return;
+  // By id: a Google callback can adopt a new person over a signed-in one; a profile update keeps the id.
+  if (previous.user?.id === state.user?.id) return;
   // Every way a session ends passes here (log out, a 401, the idle expiry, a sign-out seen by supabase-js): a shared
   // phone must not keep showing the previous person's order pushes (P6.3).
   if (previous.user) void forgetDevicePush();
