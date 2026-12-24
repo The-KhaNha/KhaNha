@@ -18,23 +18,25 @@ export function NavRow({ to, icon, label, hint, count, className }: NavRowProps)
     <NavLink
       to={to}
       className={cn(
-        'flex items-center gap-3 px-5 text-body font-semibold transition-colors hover:bg-surface-2 active:bg-line/60',
+        // A minimum, not a fixed height: at large text the row grows instead of covering the next one.
+        'flex min-h-16 items-center gap-3 px-5 py-2 text-body font-semibold transition-colors hover:bg-surface-2 active:bg-line/60',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
-        // A hint adds a line, so that row grows instead of clipping at large text.
-        hint ? 'min-h-16 py-2' : 'h-16',
         className,
       )}
     >
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600">
+      {/* The icons give way before the label does: it keeps its longest word whole at large text. */}
+      <span className="grid h-10 w-10 place-items-center rounded-full bg-brand-50 text-brand-600">
         {icon}
       </span>
-      {/* A word wider than the row at large text breaks rather than spilling past the row ("Notifications" at 200%). */}
-      <span className="min-w-0 flex-1 wrap-break-word">
-        <span className="block">{label}</span>
-        {hint && <span className="block text-caption font-normal text-muted">{hint}</span>}
+      {/* The count drops under the label when the two cannot share the row. */}
+      <span className="flex flex-1 flex-wrap items-center gap-x-3">
+        <span className="flex-1">
+          <span className="block">{label}</span>
+          {hint && <span className="block text-caption font-normal text-muted">{hint}</span>}
+        </span>
+        {count && <Pill tone="brand">{count}</Pill>}
       </span>
-      {count && <Pill tone="brand">{count}</Pill>}
-      <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
+      <ChevronRight className="h-5 w-5 text-muted" aria-hidden />
     </NavLink>
   );
 }

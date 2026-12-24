@@ -28,6 +28,9 @@ type Filters = Partial<Record<(typeof FILTERS)[number], string>>;
 
 const LINES_SHOWN = 3;
 
+// Stable, so a row takes focus once, when the ref is first attached.
+const takeFocus = (row: HTMLLIElement | null) => row?.focus();
+
 const typeOptions = [
   { value: '', label: 'All changes' },
   ...AUDIT_ENTITY_TYPES.map((type) => ({ value: type, label: entityTypeName(type) })),
@@ -54,7 +57,8 @@ export function AuditLog() {
 
   return (
     <section aria-label="Audit log" className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      {/* A date field's own width would otherwise hold its column past a 360px screen at large text. */}
+      <div className="grid gap-3 *:min-w-0 sm:grid-cols-2">
         <Select
           label="Kind of record"
           className="sm:col-span-2"
@@ -103,6 +107,7 @@ function Entries({ filters, onFilter }: { filters: Filters; onFilter: (f: Filter
   });
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<unknown>(null);
+  const [focusId, setFocusId] = useState<number | null>(null);
   useMfaRecheck(error ?? (moreError instanceof ApiError ? moreError : null));
 
   if (error?.code === 'MFA_REQUIRED') return null;
@@ -124,6 +129,8 @@ function Entries({ filters, onFilter }: { filters: Filters; onFilter: (f: Filter
         entries: [...shown.entries, ...page.entries],
         nextCursor: page.nextCursor,
       }));
+      // "Load more" goes with the last page: focus moves to what it loaded, not to <body>.
+      if (page.nextCursor === null) setFocusId(page.entries[0]?.id ?? null);
     } catch (err) {
       setMoreError(err);
     } finally {
@@ -153,7 +160,7 @@ function Entries({ filters, onFilter }: { filters: Filters; onFilter: (f: Filter
       ) : (
         <ul className="space-y-3">
           {data.entries.map((entry) => (
-            <li key={entry.id}>
+            <li key={entry.id} ref={entry.id === focusId ? takeFocus : undefined} tabIndex={-1}>
               <Entry entry={entry} onFilter={onFilter} />
             </li>
           ))}
@@ -221,9 +228,14 @@ function Entry({ entry, onFilter }: { entry: AdminAuditEntry; onFilter: (f: Filt
         </dl>
       )}
       <div className="flex flex-wrap gap-2">
-        {!all && (long || lines.length > LINES_SHOWN) && (
-          <Button variant="ghost" onClick={() => setAll(true)}>
-            {lines.length > LINES_SHOWN ? `Show all ${lines.length}` : 'Show full values'}
+        {(long || lines.length > LINES_SHOWN) && (
+          // Stays once pressed, so keyboard focus has somewhere to stay.
+          <Button variant="ghost" onClick={() => setAll(!all)}>
+            {all
+              ? 'Show less'
+              : lines.length > LINES_SHOWN
+                ? `Show all ${lines.length}`
+                : 'Show full values'}
           </Button>
         )}
         <Button

@@ -177,7 +177,7 @@ export function HandledComplaints({
   };
   return (
     <div className="space-y-3">
-      <div role="group" aria-label={t('Show')} className="flex gap-1">
+      <div role="group" aria-label={t('Show')} className="flex flex-wrap gap-1">
         {(['open', 'resolved'] as const).map((v) => (
           <Button
             key={v}

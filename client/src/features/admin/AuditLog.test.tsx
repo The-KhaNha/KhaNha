@@ -70,6 +70,8 @@ describe('AuditLog', () => {
       before: 9,
     });
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    // The button is gone: keyboard focus goes to the first row it loaded, not to <body>.
+    expect(document.activeElement).toBe(screen.getByText('feature_flag.updated.8').closest('li'));
   });
 
   it('starts over when a filter changes', async () => {
@@ -108,8 +110,15 @@ describe('AuditLog', () => {
     renderAt('');
     expect(await screen.findByText('three')).toBeInTheDocument();
     expect(screen.queryByText('four')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show all 5' }));
+    const toggle = screen.getByRole('button', { name: 'Show all 5' });
+    toggle.focus();
+    fireEvent.click(toggle);
     expect(screen.getByText('five')).toBeInTheDocument();
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle).toHaveAccessibleName('Show less');
+    fireEvent.click(toggle);
+    expect(screen.queryByText('five')).not.toBeInTheDocument();
+    expect(toggle).toHaveAccessibleName('Show all 5');
   });
 
   it('cuts a long unbroken value, which wraps, and shows it whole on "Show full values"', async () => {

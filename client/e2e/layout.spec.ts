@@ -153,6 +153,47 @@ async function textCutOff(page: Page): Promise<string[]> {
   });
 }
 
+/** Controls shorter than what is in them: a fixed height at large text, so one row's words cover the next's. */
+async function contentTallerThanControl(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('a[href], button'))
+      .filter(
+        (el) =>
+          el.getClientRects().length > 0 &&
+          getComputedStyle(el).overflowY === 'visible' &&
+          el.scrollHeight > el.clientHeight + 1,
+      )
+      .map(
+        (el) =>
+          `${el.tagName.toLowerCase()} "${(el.textContent ?? '').trim().slice(0, 30)}" ${el.scrollHeight} in ${el.clientHeight}`,
+      ),
+  );
+}
+
+/** Control labels squeezed so narrow that their words break letter by letter. */
+async function squeezedControlLabels(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('a[href], button'))) {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const label = node.textContent?.trim() ?? '';
+        if (label.replace(/\s/g, '').length < 4 || !node.parentElement) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const { width } = range.getBoundingClientRect();
+        // One line is not broken: "Save" alone is under 2.5em. No box or 1px: hidden, or screen-reader-only text.
+        if (range.getClientRects().length < 2 || width <= 1) continue;
+        if (width < parseFloat(getComputedStyle(node.parentElement).fontSize) * 2.5)
+          out.push(
+            `${el.tagName.toLowerCase()} "${label.slice(0, 30)}" ${Math.round(width)}px wide`,
+          );
+      }
+    }
+    return out;
+  });
+}
+
 const manager: Partial<User> = {
   memberships: [
     { storeId: store.id, storeSlug: store.slug, storeName: store.name, role: 'MANAGER' },
@@ -190,6 +231,12 @@ const teamAnswer = {
     },
   ],
 };
+
+// The console's gate: every admin route reads site settings before it draws its section.
+const adminSettings = (page: Page) =>
+  page.route('**/api/admin/settings', (route) =>
+    route.fulfill({ json: { settings: { updatedAt: '2026-09-27T00:00:00Z' } } }),
+  );
 
 const LAYOUT_ROUTES: {
   path: string;
@@ -257,9 +304,7 @@ const LAYOUT_ROUTES: {
     path: '/admin',
     role: 'ADMIN',
     setup: async (page) => {
-      await page.route('**/api/admin/settings', (route) =>
-        route.fulfill({ json: { settings: { updatedAt: '2026-09-27T00:00:00Z' } } }),
-      );
+      await adminSettings(page);
       await page.route('**/api/admin/complaints?status=open', (route) =>
         route.fulfill({
           json: { complaints: [{ id: 'c1', status: 'OPEN', createdAt: '2026-09-27T00:00:00Z' }] },
@@ -267,6 +312,65 @@ const LAYOUT_ROUTES: {
       );
     },
     ready: (page) => expect(page.getByRole('link', { name: /Feature switches/ })).toBeVisible(),
+  },
+  // The Open | Answered pair above a complaint.
+  {
+    path: '/admin/complaints',
+    role: 'ADMIN',
+    setup: async (page) => {
+      await adminSettings(page);
+      await page.route('**/api/admin/complaints?status=open', (route) =>
+        route.fulfill({
+          json: {
+            complaints: [
+              {
+                id: 'c1',
+                kind: 'ORDER',
+                status: 'ESCALATED',
+                customerName: 'Asha',
+                order: null,
+                body: 'The order was cold.',
+                photo: null,
+                storeNote: null,
+                resolutionNote: null,
+                escalationReason: 'STORE_TIMEOUT',
+                createdAt: '2026-09-27T00:00:00Z',
+              },
+            ],
+          },
+        }),
+      );
+    },
+    ready: (page) => expect(page.getByText('The order was cold.')).toBeVisible(),
+  },
+  // The filter grid's two date fields and select, above one entry.
+  {
+    path: '/admin/audit',
+    role: 'ADMIN',
+    setup: async (page) => {
+      await adminSettings(page);
+      await page.route('**/api/admin/audit', (route) =>
+        route.fulfill({
+          json: {
+            entries: [
+              {
+                id: 1,
+                occurredAt: '2026-09-27T00:00:00Z',
+                actorType: 'USER',
+                actorId: 'a1',
+                actorName: 'Asha',
+                action: 'feature_flag.updated',
+                entityType: 'feature_flag',
+                entityId: 'online_payments',
+                changes: { enabled: [false, true] },
+              },
+            ],
+            nextCursor: null,
+          },
+        }),
+      );
+    },
+    ready: (page) => expect(page.getByText('feature_flag.updated')).toBeVisible(),
   },
   {
     path: '/profile',
@@ -369,6 +473,8 @@ async function fitsScreen(page: Page, when: string): Promise<void> {
     .toEqual([]);
   expect(await labelsWiderThanControl(page), `labels past their button ${when}`).toEqual([]);
   expect(await textCutOff(page), `text cut off ${when}`).toEqual([]);
+  expect(await contentTallerThanControl(page), `controls shorter than content ${when}`).toEqual([]);
+  expect(await squeezedControlLabels(page), `control labels squeezed ${when}`).toEqual([]);
   // An ellipsis is meant, but not on a label squeezed to nothing: at 200% text every store name once measured 0px.
   expect(
     await page.evaluate(() =>
