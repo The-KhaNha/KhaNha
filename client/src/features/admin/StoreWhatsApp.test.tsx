@@ -97,6 +97,9 @@ describe('StoreWhatsApp', () => {
     let fail: (error: Error) => void = () => undefined;
     svc.setStoreWhatsApp.mockReturnValue(new Promise<Row>((_, reject) => (fail = reject)));
     render(<StoreWhatsApp />);
+    // The last test's sheet took its history entry back with history.back(), whose popstate lands a task later: let
+    // it land first, or useBackToClose counts this test's Back as that pop and the sheet stays open (flaked in suite).
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     act(() => void window.dispatchEvent(new PopStateEvent('popstate', { state: null })));

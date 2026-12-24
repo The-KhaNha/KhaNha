@@ -16,6 +16,7 @@ import { useResource } from '../../lib/useResource';
 import { fetchStoreWhatsApp, setStoreWhatsApp } from '../../services/whatsapp';
 import type { StoreWhatsApp as StoreWhatsAppRow } from '../../types/api';
 import { useMfaRecheck } from './adminGate';
+import { adminHref } from './adminRules';
 import { sortStores, whatsAppTone } from './adminStatus';
 
 const STATUS_OPTIONS = [
@@ -56,7 +57,7 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
             {monthlyCap === 0 && ' (none are sent)'}.
           </span>
           <Link
-            to="/admin/settings/whatsapp"
+            to={`${adminHref('settings')}/whatsapp`}
             className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline"
           >
             Change the cap

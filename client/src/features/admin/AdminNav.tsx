@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { cardClasses } from '../../components/Card';
 import { NavRow } from '../../components/NavRow';
-import { cn } from '../../lib/cn';
 import { ADMIN_GROUPS, ADMIN_SECTIONS, adminHref, type AdminSectionPath } from './adminRules';
 
 /** What each section is for, under its name on the hub. */
@@ -50,7 +49,7 @@ export function AdminNav({
   hints?: Partial<Record<AdminSectionPath, string>>;
 }) {
   return (
-    <nav aria-label="Admin sections" className={cn('space-y-5', variant === 'rail' && 'space-y-4')}>
+    <nav aria-label="Admin sections" className={variant === 'rail' ? 'space-y-4' : 'space-y-5'}>
       {ADMIN_GROUPS.map((group) => {
         const sections = ADMIN_SECTIONS.filter((section) => section.group === group.id);
         if (sections.length === 0) return null;

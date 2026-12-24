@@ -1,7 +1,7 @@
 import type { PillTone } from '../../components/Pill';
 import type { AdminBrand, StoreWhatsApp } from '../../types/api';
 
-export interface BrandStatus {
+interface BrandStatus {
   label: 'Owner' | 'Invite open' | 'Invite expired' | 'No owner';
   tone: PillTone;
   needsAction: boolean;

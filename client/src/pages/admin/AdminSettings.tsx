@@ -34,7 +34,7 @@ import {
   type SettingKey,
   type SettingsDraft,
 } from '../../features/admin/settingsRules';
-import { ApiError } from '../../services/api';
+import { errorText } from '../../lib/errorText';
 import { updateSiteSettings } from '../../services/admin';
 import type { SiteSettings } from '../../types/api';
 import { NotFoundPage } from '../NotFound';
@@ -199,7 +199,7 @@ function SettingsForm({
     try {
       onSaved(await updateSiteSettings(changes));
     } catch (err) {
-      setSaveError(err instanceof ApiError ? err.message : 'Something went wrong.');
+      setSaveError(errorText(err, 'Something went wrong.'));
     } finally {
       setSaving(false);
     }

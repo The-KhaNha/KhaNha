@@ -5,7 +5,7 @@
  * No icons or hints here: `appShell.ts` reads this for the titles and ships in the customer app's first chunk, so the
  * rest stays with the nav (`AdminNav.tsx`).
  */
-export type AdminGroup = 'needs-you' | 'restaurants' | 'platform' | 'activity';
+type AdminGroup = 'needs-you' | 'restaurants' | 'platform' | 'activity';
 
 export const ADMIN_GROUPS: readonly { id: AdminGroup; label: string }[] = [
   { id: 'needs-you', label: 'Needs you' },
@@ -44,7 +44,7 @@ export const ADMIN_SECTIONS = [
   { path: 'audit', label: 'Audit log', group: 'activity' },
 ] as const satisfies readonly { path: string; label: string; group: AdminGroup }[];
 
-export type AdminSection = (typeof ADMIN_SECTIONS)[number];
+type AdminSection = (typeof ADMIN_SECTIONS)[number];
 export type AdminSectionPath = AdminSection['path'];
 
 /** The console's home: the hub on a phone, where every section's back arrow leads. */

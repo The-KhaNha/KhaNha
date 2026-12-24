@@ -22,6 +22,7 @@ import type {
 import type { AdminAuditPageDto, AuditPageDto } from '../types/api';
 import type { BodyHandler, QueryHandler } from '../types/http';
 import {
+  toAdminAuditEntryDto,
   toAdminRefundDto,
   toAuditEntryDto,
   toFeatureFlagDto,
@@ -45,10 +46,7 @@ export const listAudit: QueryHandler<AuditQuery> = async (req, res) => {
   const { rows, nextCursor } = await auditService.listAudit(req.query);
   const names = await auditService.actorNames(rows.map((row) => row.actor_id));
   const page: AdminAuditPageDto = {
-    entries: rows.map((row) => ({
-      ...toAuditEntryDto(row),
-      actorName: (row.actor_id && names.get(row.actor_id)) ?? null,
-    })),
+    entries: rows.map((row) => toAdminAuditEntryDto(row, names)),
     nextCursor,
   };
   // Who changed what, by whom: kept out of the browser's cache so it cannot outlive the admin's sign-out. Not polled,

@@ -2,7 +2,6 @@ import type { SiteSettings } from '../../types/api';
 import { validateEmail, validatePhone } from '../auth/validation';
 import { VALIDATION } from '../config/fallbacks';
 
-/**
 /** Every setting the form edits: the keys of SiteSettings except the timestamp. */
 export type SettingKey = Exclude<keyof SiteSettings, 'updatedAt'>;
 
@@ -42,7 +41,7 @@ interface TextSetting extends Setting {
   max: number;
 }
 
-export type SettingField = IntegerSetting | SemverSetting | TextSetting;
+type SettingField = IntegerSetting | SemverSetting | TextSetting;
 
 /**
  * The admin form's registry, in display order within each group. Bounds are the API's (server/src/schemas/admin.schema.ts) and the

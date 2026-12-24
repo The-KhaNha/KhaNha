@@ -10,7 +10,7 @@ import { InviteLink } from '../../components/InviteLink';
 import { Pill } from '../../components/Pill';
 import { Skeleton } from '../../components/Skeleton';
 import { TimeText } from '../../components/TimeText';
-import { ApiError } from '../../services/api';
+import { errorText } from '../../lib/errorText';
 import { createBrand, createOwnerInvite, revokeOwnerInvite } from '../../services/admin';
 import type { AdminBrand } from '../../types/api';
 import { validateEmail } from '../auth/validation';
@@ -25,12 +25,12 @@ type NewLink = { email: string; url: string };
 type Link = NewLink & { brandId: string };
 type Pending = { brandId: string; inviteId: string; email: string } | null;
 
-const message = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong.');
+const message = (err: unknown) => errorText(err, 'Something went wrong.');
 // On the staff host, where /join/owner lives, though this page is on admin. (absoluteHref); ManageTeam does the same.
 const ownerLink = (token: string) =>
   `${absoluteHref('/join/owner', window.location, runtimeEnv.hosts)}#${token}`;
 
-/** The Restaurants section of `/admin`: make a restaurant, share its owner's invite link, see who owns what. */
+/** The Restaurants section, `/admin/restaurants`: make a restaurant, share its owner's invite link, see who owns what. */
 export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
   const { data, isLoading, error, reload } = useAdminBrands();
   useMfaRecheck(error);

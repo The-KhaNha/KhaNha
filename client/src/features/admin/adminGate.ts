@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect } from 'react';
 import type { useSiteSettings } from './useSiteSettings';
 
-export interface AdminGate {
+interface AdminGate {
   /** Read site settings again: the console shows the second-factor step if the API now answers MFA_REQUIRED. */
   recheck: () => void;
   /** The console's one settings read (also its second-factor check), shared so no section reads it a second time. */
@@ -11,7 +11,7 @@ export interface AdminGate {
 export const AdminGateContext = createContext<AdminGate | null>(null);
 
 /** The console around a section; null when a section renders on its own (its tests). */
-export const useAdminGate = () => useContext(AdminGateContext);
+const useAdminGate = () => useContext(AdminGateContext);
 
 /**
  * A section whose read answered MFA_REQUIRED (the second factor lapsed mid-session) asks the console to check again,

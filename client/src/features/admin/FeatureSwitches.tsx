@@ -14,7 +14,7 @@ import type { FeatureFlag } from '../../types/api';
 import { flagLimit, flagName, flagSummary, sortFlags } from './flagRules';
 import { useMfaRecheck } from './adminGate';
 
-/** `/admin`: every feature flag with its switch. Turning one off asks first; the description says what stops. */
+/** `/admin/flags`: every feature flag with its switch. Turning one off asks first; the description says what stops. */
 export function FeatureSwitches() {
   const { data, isLoading, error, reload, mutate } = useResource(fetchFeatureFlags, {
     key: 'admin:flags',

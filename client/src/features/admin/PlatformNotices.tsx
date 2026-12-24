@@ -20,7 +20,7 @@ import { BannerSlideForm } from '../manage/BannerSlideForm';
 import { useMfaRecheck } from './adminGate';
 import { noticeState, sortNotices } from './noticeRules';
 
-/** `/admin`: the platform's notices, the banner over the store list (no photo, no item). */
+/** `/admin/notices`: the platform's notices, the banner over the store list (no photo, no item). */
 export function PlatformNotices() {
   const { data, isLoading, error, reload } = useResource(() => fetchAnnouncements(null), {
     key: 'admin:announcements',
