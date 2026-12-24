@@ -1,4 +1,5 @@
 // Local only: writes audit rows (append-only, they stay) by changing a throwaway profile's role.
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Role } from '../../src/types/enums';
 import type { AdminAuditEntryDto, AdminAuditPageDto, AuditPageDto } from '../../src/types/api';
@@ -108,6 +109,50 @@ describe('GET /api/admin/audit: actor names', () => {
       expect(system).toMatchObject({ actorType: 'SYSTEM', actorId: null, actorName: null });
     } finally {
       await deleteTestUser(other);
+    }
+  });
+});
+
+describe('GET /api/admin/audit: several actors on one page', () => {
+  it('gives each row its own actor, and null for an actor with no profile row', async () => {
+    // Actors of its own: the actorId filter's test counts the shared admin's rows.
+    const [target, first, second] = await Promise.all([
+      createTestUser('CUSTOMER'),
+      createTestUser('CUSTOMER'),
+      createTestUser('CUSTOMER'),
+    ]);
+    try {
+      await Promise.all(
+        [
+          [first.id, 'Audit One'],
+          [second.id, 'Audit Two'],
+        ].map(([id, name]) =>
+          supabaseAdmin.from('profiles').update({ name }).eq('id', id!).throwOnError(),
+        ),
+      );
+      // audit_log.actor_id has no foreign key, so a row can name an id that no profile has.
+      const writes: [string, Role][] = [
+        [first.id, 'STAFF'],
+        [second.id, 'CUSTOMER'],
+        [randomUUID(), 'STAFF'],
+      ];
+      for (const [id, role] of writes) {
+        await supabaseAdmin
+          .from('profiles')
+          .update({ role })
+          .eq('id', target.id)
+          .setHeader('x-actor', JSON.stringify({ type: 'USER', id, role: 'ADMIN' }))
+          .throwOnError();
+      }
+      const res = await readAudit({ entityType: 'profile', entityId: target.id, limit: 3 });
+      expect(res.status).toBe(200);
+      expect((res.body as AdminAuditPageDto).entries.map((e) => [e.actorId, e.actorName])).toEqual([
+        [writes[2]![0], null],
+        [second.id, 'Audit Two'],
+        [first.id, 'Audit One'],
+      ]);
+    } finally {
+      await Promise.all([target, first, second].map((user) => deleteTestUser(user)));
     }
   });
 });

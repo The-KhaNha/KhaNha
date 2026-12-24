@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { notifyHandler } from '../../src/jobs/notify';
 import type { DomainEvent } from '../../src/jobs/runner';
 import { COMPLAINT_KINDS } from '../../src/schemas/complaint.schema';
-import { OPEN_COMPLAINTS_MAX } from '../../src/schemas/limits';
+import { LIMITS, OPEN_COMPLAINTS_MAX } from '../../src/schemas/limits';
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -572,5 +572,42 @@ describe('who is told, and what is kept', () => {
     });
     expect(JSON.stringify(res.body)).not.toContain(SECRET);
     expect(JSON.stringify(await events(id))).not.toContain(SECRET);
+  });
+});
+
+describe('the complaint lists stop at LIMITS.complaint.listMax', () => {
+  const { listMax } = LIMITS.complaint;
+  let ids: string[] = []; // oldest first
+
+  // Straight into the table: the API's open-complaint limit would stop this long before the cap. afterEach removes them.
+  async function fill() {
+    const { data } = await supabaseAdmin
+      .from('complaints')
+      .insert(
+        Array.from({ length: listMax + 1 }, (_, i) => ({
+          user_id: customer1.id,
+          kind: 'OTHER',
+          body: 'cap',
+          status: 'ESCALATED',
+          escalation_reason: 'GRIEVANCE_OFFICER',
+          escalated_at: at(0),
+          // Older than anything another file may have left, so the admin's oldest-first page starts with these.
+          created_at: at(-400 * DAY + i * 1000),
+        })),
+      )
+      .select('id, created_at')
+      .throwOnError();
+    ids = data.sort((a, b) => a.created_at.localeCompare(b.created_at)).map((row) => row.id);
+  }
+
+  it("the customer's own list keeps the newest", async () => {
+    await fill();
+    const own = await list('/api/me/complaints', customer1);
+    expect(own.map((c) => c.id)).toEqual(ids.slice(1).reverse());
+  });
+
+  it("the admin's open list keeps the oldest waiting", async () => {
+    await fill();
+    expect((await adminList()).map((c) => c.id)).toEqual(ids.slice(0, listMax));
   });
 });

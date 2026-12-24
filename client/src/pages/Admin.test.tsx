@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SiteSettings } from '../types/api';
 
@@ -151,6 +151,22 @@ describe('AdminPage', () => {
     );
     renderAt('/admin/flags');
     expect(await screen.findByRole('button', { name: 'verify second factor' })).toBeInTheDocument();
+  });
+
+  it("leaves a lapsed second factor to the console's own read while that is still in flight", async () => {
+    let answer = (_: unknown) => {};
+    admin.fetchSiteSettings.mockReturnValue(new Promise((_, reject) => (answer = reject)));
+    admin.fetchFeatureFlags.mockRejectedValueOnce(
+      new ApiError(403, 'MFA_REQUIRED', 'Enter the code.'),
+    );
+    renderAt('/admin/flags');
+    await waitFor(() => expect(admin.fetchFeatureFlags).toHaveBeenCalled());
+    // Let the section take the refusal and run its recheck effect.
+    await act(() => admin.fetchFeatureFlags.mock.results[0]?.value.catch(() => {}));
+    expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(1);
+    await act(async () => answer(new ApiError(403, 'MFA_REQUIRED', 'Enter the code.')));
+    expect(screen.getByRole('button', { name: 'verify second factor' })).toBeInTheDocument();
+    expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(1);
   });
 
   it('reads site settings once across section switches (a desktop, with the rail)', async () => {
