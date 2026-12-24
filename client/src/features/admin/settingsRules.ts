@@ -99,8 +99,8 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
   defaultCommissionBps: {
     group: 'cancellation',
     kind: 'integer',
-    label: 'Platform commission (basis points)',
-    hint: "The platform's share of each order. 100 is 1%, so 250 means 2.5%. An order already paid keeps the share it was paid at",
+    label: 'Default platform commission (basis points)',
+    hint: "The platform's share of each order. A café that has its own rate keeps that rate instead. 100 is 1%, so 250 means 2.5%. An order already paid keeps the share it was paid at",
     min: 0,
     max: 5000,
   },

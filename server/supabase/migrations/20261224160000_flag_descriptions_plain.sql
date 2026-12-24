@@ -38,7 +38,7 @@ update public.feature_flags set description =
   'Customers who linked their WhatsApp get order updates there, from the café''s own WhatsApp number. Each message costs money and counts against the monthly limit in Site settings. When off, none are sent.'
  where key = 'notifications_whatsapp';
 update public.feature_flags set description =
-  'Customers can message a café on WhatsApp: an automatic assistant answers, and messages for the café reach its staff. When off, nothing on WhatsApp replies.'
+  'Customers can message a café on WhatsApp: an automatic assistant answers, and messages for the café reach its staff. When off, neither happens, but linking a chat for order updates, or asking to stop them, still gets a reply.'
  where key = 'whatsapp_chat';
 update public.feature_flags set description =
   'Customers can order inside the WhatsApp chat by picking items from a list, then pay on the website. When off, the chat cannot take orders.'

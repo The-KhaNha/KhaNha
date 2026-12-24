@@ -64,7 +64,7 @@ const DESKTOP = '(min-width: 64rem)';
 export function AdminPage() {
   const site = useSiteSettings();
   const openComplaints = useEscalatedComplaints('open');
-  const { reload: reloadOpen, updatedAt: openReadAt } = openComplaints;
+  const { reload: reloadOpen, updatedAt: openReadAt, error: openError } = openComplaints;
   const { pathname } = useLocation();
   const desktop = useMediaQuery(DESKTOP);
   const { retry } = site;
@@ -82,11 +82,22 @@ export function AdminPage() {
   // Arriving at the hub or Complaints from another console page reads the queue again: it may have changed meanwhile.
   // A first load (or the desktop's redirect to Complaints) is no arrival, and a read still out is never restarted.
   const from = useRef(pathname);
+  const rereading = useRef(false);
+  // It settles with a new time or a new error. Apart, because reload() clearing the old error settles nothing.
+  useEffect(() => {
+    rereading.current = false;
+  }, [openReadAt]);
+  useEffect(() => {
+    if (openError) rereading.current = false;
+  }, [openError]);
   useEffect(() => {
     const arrived = from.current !== pathname;
     from.current = pathname;
-    if (arrived && openReadAt && (pathname === ADMIN_HOME || pathname === adminHref('complaints')))
+    const shows = pathname === ADMIN_HOME || pathname === adminHref('complaints');
+    if (arrived && shows && openReadAt && !rereading.current) {
+      rereading.current = true;
       reloadOpen();
+    }
   }, [pathname, openReadAt, reloadOpen]);
 
   // The settings read is the check: the API refuses every admin route until this sign-in has a TOTP code. The

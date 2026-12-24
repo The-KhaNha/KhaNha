@@ -402,18 +402,18 @@ describe('site settings', () => {
     });
     renderAt('/admin/settings/cancellation');
 
-    fireEvent.change(await screen.findByLabelText('Platform commission (basis points)'), {
+    fireEvent.change(await screen.findByLabelText('Default platform commission (basis points)'), {
       target: { value: '250' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Platform commission (basis points): 0 → 250');
+    expect(dialog).toHaveTextContent('Default platform commission (basis points): 0 → 250');
     expect(admin.updateSiteSettings).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(admin.updateSiteSettings).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('Platform commission (basis points)')).toHaveValue('250');
+    expect(screen.getByLabelText('Default platform commission (basis points)')).toHaveValue('250');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(

@@ -255,6 +255,32 @@ describe('AdminPage', () => {
     await waitFor(() => expect(openReads()).toBe(2));
   });
 
+  it('never restarts a re-read that is still out, and reads again after it fails', async () => {
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    let fail = (_: unknown) => {};
+    const held = () => new Promise((_, reject) => (fail = reject));
+    complaints.fetchEscalated
+      .mockResolvedValueOnce(waiting)
+      .mockImplementationOnce(held)
+      .mockImplementationOnce(held);
+    renderAt('/admin');
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
+    const leaveAndReturn = async () => {
+      fireEvent.click(screen.getByRole('link', { name: /Feature switches/ }));
+      expect(await screen.findByText('No feature switches')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('link', { name: 'back to hub' }));
+      await screen.findByRole('navigation', { name: 'Admin sections' });
+    };
+    await leaveAndReturn();
+    await leaveAndReturn();
+    expect(openReads()).toBe(2);
+    await act(async () => fail(new ApiError(0, 'UNREACHABLE', 'Offline.')));
+    await leaveAndReturn();
+    // A retry clears the old error: that is not the read settling.
+    await leaveAndReturn();
+    expect(openReads()).toBe(3);
+  });
+
   it("reloads the hub's count after a complaint is answered", async () => {
     let open = waiting;
     admin.fetchSiteSettings.mockResolvedValue(saved);
