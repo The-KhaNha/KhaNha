@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { accountsHandler } from '../../src/jobs/accounts';
+import { PAYMENT_LOOKBACK_HOURS } from '../../src/jobs/reconcile';
 import type { QueueMessage } from '../../src/jobs/runner';
 import type { TablesInsert } from '../../src/types/database';
 import { logger } from '../../src/utils/logger';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
+import { activePolicyVersion } from '../setup/payments';
 import {
   createTestUser,
   deleteAccountByEmail,
@@ -17,7 +21,14 @@ import {
   throwawayClient,
   type TestUser,
 } from '../setup/helpers';
-import { auth, moveStatus, placeOrder, storeId, useOrdersFixture } from '../setup/orders';
+import {
+  auth,
+  moveStatus,
+  orderBody,
+  placeOrder,
+  storeId,
+  useOrdersFixture,
+} from '../setup/orders';
 
 // DELETE /api/me (ROADMAP P9.4): delete_own_account anonymises the account and its orders, then the auth user is
 // soft-deleted. The orders stay, for the money and the café's history.
@@ -182,6 +193,41 @@ describe('DELETE /api/me', () => {
       email: user.email,
       deleted_at: null,
     });
+  });
+
+  // /break, 23 December 2026: an abandoned checkout keeps its payment CREATED (nothing expires it), so anyone who once
+  // opened Pay and left was refused for good. Past the reconciler's lookback it can no longer settle.
+  it('an abandoned checkout holds deletion up only while its payment could still settle', async () => {
+    const user = await fresh();
+    const started = await api()
+      .post('/api/checkout')
+      .set(auth(user.token))
+      .send({
+        ...orderBody(),
+        idempotencyKey: randomUUID(),
+        policyVersion: await activePolicyVersion(storeId),
+      });
+    expect(started.status).toBe(201);
+    const id = (started.body as { order: { id: string } }).order.id;
+    expect((await api().post(`/api/orders/${id}/abandon`).set(auth(user.token))).status).toBe(200);
+    const age = (hours: number) =>
+      supabaseAdmin
+        .from('orders')
+        .update({ hold_expires_at: new Date(Date.now() - hours * 3_600_000).toISOString() })
+        .eq('id', id)
+        .throwOnError();
+    await age(1);
+    expectError(await deleteMe(user), 409, 'ACCOUNT_IN_USE');
+    await age(PAYMENT_LOOKBACK_HOURS + 1);
+    expect((await deleteMe(user)).status).toBe(204);
+  });
+
+  it("the deletion's lookback is the reconciler's", () => {
+    const sql = readFileSync(
+      join(__dirname, '../../supabase/migrations/20261223110000_break_fixes.sql'),
+      'utf8',
+    );
+    expect(sql).toContain(`interval '${PAYMENT_LOOKBACK_HOURS} hours'`);
   });
 
   it('refuses an admin', async () => {

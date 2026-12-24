@@ -634,6 +634,9 @@ stage's terms. The items go back in stock only before `PREPARING`.
 - 409 `NOT_CANCELLABLE` when the terms no longer allow it: the free minutes are over, the store has started the order
   (unless its Custom policy still allows cancelling then), or the policy allows no cancellation. Always when the store
   moves the order while this request runs.
+- 409 `NOT_CANCELLABLE` from `PLACED` or `PREPARING` while the flag `cancellation_by_customer` is off for the order's
+  store (the policy's cancellation, P5.8; off by default), and the order's `cancel` field is null then. A cancel from
+  `AWAITING_ACCEPTANCE` and one after a breach do not wait for the flag.
 - 409 `NOT_CANCELLABLE` too for an order placed before orders kept their terms. An order with an online payment is
   cancellable like any other and is refunded.
 - 409 `CANCEL_TERMS_CHANGED` when `refundPercent` was sent and the terms judged now refund less (the café started it, a
@@ -1839,8 +1842,9 @@ Code: `webhooks.routes.ts` (raw body, at most 20 KB) → `authHook.controller.au
   account (a new one replaces the last), and only its SHA-256 is stored. 409 `WHATSAPP_NOT_AVAILABLE` as above;
   404 for a store that does not exist or is not `ACTIVE`. Sending `LINK <code>` to any café's number links the chat to the account
   (`link_whatsapp`): one link covers every café. A wrong, used or expired code gets the same reply; a chat
-  already linked to another account (by its id or its number) is refused. The chat's number marks the profile's
-  phone verified only when it is the profile's number, and never an admin's.
+  already linked to another account (by its id or its number) is refused. A link never marks the profile's phone
+  verified, even from the profile's own number (`20261223090200_whatsapp_link_proves_no_phone.sql`): a phone is proved
+  only by a code sent to it.
 - `PATCH /me/whatsapp` `{ updates: boolean }`: 204. Turns order updates on or off; 404 when no chat is linked.
 - `DELETE /me/whatsapp`: 204. Unlinks the chat and clears the opt-in; repeating it is 204.
 - `STOP` sent in the chat clears the opt-in and nothing else; the reply says updates are off only when a linked

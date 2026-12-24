@@ -485,7 +485,12 @@ database, below.
   (`handle_google_identity`, in the linking transaction, when the account also holds an `email` identity) or an emailed
   code Supabase Auth accepts, "Forgot password?" or a sign-in by email code (`handle_inbox_code_proved`, on
   `auth.users.recovery_token` being cleared; security scan F1, F4, F23, F26, 23 December 2026). The session the proof
-  opens is issued after the row, so it stays. Closing the tab mid-way cannot leave the squatter's password working; the
+  opens is issued after the row, so it stays. It also stamps `profiles.sessions_revoked_at`, and `requireAuth`
+  refuses every access token issued before that second (`iat`), on every process: a squatter's token, still valid for
+  up to an hour, cannot use the minutes the idle check caches "ok" to link a chat again or delete the account
+  (/break, 23 December 2026). A token from that same second passes, as the owner's does, but its session is asked
+  about afresh: each cached or in-flight idle check keeps the `sessions_revoked_at` it was made under, and a request
+  that reads another value never reuses it. Closing the tab mid-way cannot leave the squatter's password working; the
   owner sets a new one through "Forgot password?". Only the first proof does it (`email_verified_at` still null), so a
   person who proved a phone before their inbox proves the phone again once.
 - **A WhatsApp link proves no phone** (security scan F12): the LINK message runs from the phone to a code the account

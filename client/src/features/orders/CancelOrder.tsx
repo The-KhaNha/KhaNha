@@ -21,7 +21,12 @@ interface CancelOrderProps {
  * clock, which may be wrong. A poll that ends the offer leaves an open question, or a refusal's reason, on screen.
  */
 export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps) {
-  const [asking, setAsking] = useState(false);
+  // The offer as the sheet showed it when it opened: what it says and what it sends, whatever a poll brings meanwhile
+  // (/break, 23 December 2026: a poll that lowered the refund changed both, so the server's CANCEL_TERMS_CHANGED never
+  // saw the percent the person agreed to).
+  const [shown, setShown] = useState<OrderCancel | null>(null);
+  const asking = shown !== null;
+  const setAsking = (open: boolean) => setShown(open ? (order.cancel ?? null) : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,7 +35,7 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
     setError(null);
     try {
       // The refund they were shown: the server refuses (and the reload shows the new one) if it would now give less.
-      const cancelled = await cancelOrder(order.id, order.cancel?.refundPercent);
+      const cancelled = await cancelOrder(order.id, shown?.refundPercent);
       onCancelled(cancelled);
     } catch (err) {
       // A cancel whose answer was lost may have landed; asking again is safe (a repeat is a 200).
@@ -53,10 +58,13 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
   const free = (order.cancel?.refundPercent ?? 100) >= 100;
   // The café missed its promise: a full refund whatever the policy says, so the offer is a notice, not a fee line.
   const late = offersLateCancel(order);
-  const refund =
-    order.cancel && order.cancel.refundPaise !== undefined
-      ? refundLine(order.cancel.refundPaise)
-      : null;
+  const refundOf = (offer: OrderCancel | null | undefined) =>
+    offer && offer.refundPaise !== undefined ? refundLine(offer.refundPaise) : null;
+  const refund = refundOf(order.cancel);
+  const shownRefund = refundOf(shown);
+  // A poll while the sheet is open lowered the refund or ended the offer: say so and ask again, never a quiet change.
+  const worse =
+    shown !== null && (!order.cancel || order.cancel.refundPercent < shown.refundPercent);
   return (
     <div className="text-center">
       {error && (
@@ -104,12 +112,32 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
           {refund && <p className="mt-1 text-sm font-semibold text-ink">{refund}</p>}
         </>
       )}
-      {asking && (
+      {asking && worse && !busy && !order.cancel && (
+        <ConfirmSheet
+          title="This order can't be cancelled now"
+          text="Its cancellation window ended while you were deciding."
+          confirmLabel="OK"
+          onConfirm={() => setAsking(false)}
+          onCancel={() => setAsking(false)}
+        />
+      )}
+      {asking && worse && !busy && order.cancel && (
+        <ConfirmSheet
+          title="The refund has changed"
+          text={`It changed while you were deciding. ${refund ?? 'Nothing comes back'} now.`}
+          confirmLabel="See the new terms"
+          // A fresh look at the new offer: cancelling still needs its own tap.
+          onConfirm={() => setAsking(true)}
+          onCancel={() => setAsking(false)}
+        />
+      )}
+      {/* A cancel in flight keeps its locked question: closing it would not stop the request (review of PR 348). */}
+      {asking && (!worse || busy) && (
         <ConfirmSheet
           title="Cancel this order?"
           text={
-            refund
-              ? `${order.store.name} won't make it. ${refund}.`
+            shownRefund
+              ? `${order.store.name} won't make it. ${shownRefund}.`
               : `${order.store.name} won't make it, and there's nothing to pay.`
           }
           confirmLabel="Cancel order"

@@ -24,6 +24,7 @@ import {
   storeId,
   useOrdersFixture,
 } from '../setup/orders';
+import { useFlag } from '../setup/flags';
 
 useOrdersFixture();
 
@@ -131,6 +132,9 @@ const expireAcceptance = async (now = new Date()) => {
     .throwOnError();
   return data;
 };
+
+// The customer's cancel by the policy waits for this flag (off by default since /break, 23 December 2026).
+useFlag('cancellation_by_customer', true);
 
 beforeAll(async () => {
   await supabaseAdmin

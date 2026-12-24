@@ -191,10 +191,10 @@ export function useResource<T>(
         failures === 0
           ? period
           : Math.min(period * 2 ** failures, Math.max(period, POLL_BACKOFF.maxMs));
-      timer = window.setTimeout(run, delay);
+      timer = window.setTimeout(() => void run(true), delay);
     };
 
-    const run = async () => {
+    const run = async (fromPoll = false) => {
       window.clearTimeout(timer);
       window.clearTimeout(retryTimer);
       const startedAt = version.current;
@@ -207,9 +207,24 @@ export function useResource<T>(
         retried = false;
         failures = 0;
         if (startedAt === version.current) {
-          dataRef.current = data;
+          // An answer equal to what is shown keeps its object: a poll that changed nothing (most of them, a 304) must
+          // not hand every memo and card new data to work through again (/break, 23 December 2026: three ~120 ms long
+          // tasks every 4 s on a 300-order staff board at 4x CPU). One JSON pass costs far less than that.
+          // ponytail: JSON equality, as both come from the same serializer; a structural diff if key order ever varies.
+          // Only a poll: an explicit reload() hands out a new object, for callers that act on the reload itself (checkout
+          // syncing the cart after a refused price, review of PR 348).
+          const unchanged =
+            fromPoll &&
+            dataRef.current !== null &&
+            JSON.stringify(dataRef.current) === JSON.stringify(data);
+          // Stored either way: a mutate() since may have left storage behind the confirmed data.
           if (persist) writeCache(key, data);
-          setState({ data, isLoading: false, error: null, updatedAt: Date.now() });
+          if (unchanged) {
+            setState((s) => ({ ...s, isLoading: false, error: null, updatedAt: Date.now() }));
+          } else {
+            dataRef.current = data;
+            setState({ data, isLoading: false, error: null, updatedAt: Date.now() });
+          }
         }
       } catch (err) {
         if (cancelled || thisRun !== latestRun) return;
@@ -222,7 +237,7 @@ export function useResource<T>(
           Date.now() - began < QUICK_RETRY.fastFailureMs
         ) {
           retried = true;
-          retryTimer = window.setTimeout(run, QUICK_RETRY.delayMs);
+          retryTimer = window.setTimeout(() => void run(), QUICK_RETRY.delayMs);
           return;
         }
         failed = true;

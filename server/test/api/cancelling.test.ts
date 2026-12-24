@@ -25,6 +25,7 @@ import {
   storeId,
   useOrdersFixture,
 } from '../setup/orders';
+import { useFlag } from '../setup/flags';
 
 useOrdersFixture();
 
@@ -121,6 +122,9 @@ const setStock = (n: number) =>
     .update({ stock_quantity: n })
     .eq('id', menuItem(ITEM).id)
     .throwOnError();
+
+// The customer's cancel by the policy waits for this flag (off by default since /break, 23 December 2026).
+useFlag('cancellation_by_customer', true);
 
 beforeAll(async () => {
   manager = await createStoreMember(storeId, 'MANAGER');

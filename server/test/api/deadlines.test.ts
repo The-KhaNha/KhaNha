@@ -18,6 +18,7 @@ import {
   storeId,
   useOrdersFixture,
 } from '../setup/orders';
+import { useFlag } from '../setup/flags';
 
 useOrdersFixture();
 
@@ -99,6 +100,9 @@ const sweep = async (fn: 'detect_sla_breaches' | 'expire_pickup_windows', now: D
 const at = (iso: string | null, offsetMs: number) => new Date(Date.parse(iso ?? '') + offsetMs);
 const detail = async (id: string) =>
   (await api().get(`/api/orders/${id}`).set(auth(customer1.token))).body;
+
+// The customer's cancel by the policy waits for this flag (off by default since /break, 23 December 2026).
+useFlag('cancellation_by_customer', true);
 
 beforeAll(() => {
   // Snapshotted at payment (confirm_payment), so set before any order here is paid.

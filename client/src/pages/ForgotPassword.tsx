@@ -5,7 +5,7 @@ import { Button } from '../components/Button';
 import { IconButton } from '../components/IconButton';
 import { Input } from '../components/Input';
 import { AuthCard } from '../features/auth/AuthCard';
-import { useAuthStore } from '../features/auth/authStore';
+import { FORGOT_DRAFT_KEY, useAuthStore } from '../features/auth/authStore';
 import { useAuthRedirect } from '../features/auth/useAuthRedirect';
 import {
   errorOnBlur,
@@ -14,6 +14,7 @@ import {
   validateEmail,
   validatePassword,
 } from '../features/auth/validation';
+import { useSessionDraft } from '../lib/sessionDraft';
 import { ApiError } from '../services/api';
 import { requestPasswordReset, verifyResetCode, type PasswordReset } from '../services/auth';
 
@@ -32,7 +33,12 @@ export function ForgotPasswordPage() {
   const handed = (location.state as { email?: string } | null)?.email ?? '';
 
   const [email, setEmail] = useState(handed);
-  const [sentTo, setSentTo] = useState<string | null>(null);
+  // The address the code went to, kept in this tab (never the code or a password): opening the mail app on a phone
+  // often reloads the page, which lost the code step (/break, 23 December 2026). Cleared on sign-in and sign-out.
+  const [draft, updateDraft, clearDraft] = useSessionDraft(FORGOT_DRAFT_KEY, { sentTo: '' });
+  const sentTo = draft.sentTo || null;
+  const setSentTo = (address: string | null) =>
+    address ? updateDraft({ sentTo: address }) : clearDraft();
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -106,7 +112,10 @@ export function ForgotPasswordPage() {
         set = true;
         setPasswordSet(true);
       }
-      redirectAfterAuth(await login(sentTo, password));
+      const signedIn = await login(sentTo, password);
+      // Spent: a signed-in person's login keeps the user, so the auth store's own clearing may not run (review of 348).
+      clearDraft();
+      redirectAfterAuth(signedIn);
     } catch (err) {
       if (set) setServerError(`Your new password is set, but signing in failed. ${message(err)}`);
       else setServerError(message(err));

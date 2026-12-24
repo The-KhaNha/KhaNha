@@ -86,6 +86,10 @@ const STORAGE_KEYS: Record<
     scope: 'user-typed',
     why: 'sign-up name, email, phone; cleared on sign-in and sign-out',
   },
+  khanha_forgot: {
+    scope: 'user-typed',
+    why: 'sessionStorage: the address a reset code went to (never the code or a password), so a reload keeps the code step; cleared on starting again, sign-in and sign-out',
+  },
   khanha_oauth_next: {
     scope: 'device',
     why: 'sessionStorage: the in-app path a Google sign-in returns to (no personal data); /auth/callback reads and removes it',
