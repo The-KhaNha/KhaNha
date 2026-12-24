@@ -119,4 +119,26 @@ describe('the Pre-orders lane', () => {
     expect(document.querySelector('[data-print-only]')).toBeNull();
     vi.unstubAllGlobals();
   });
+
+  it('shows a failed read and its retry over an earlier answer', () => {
+    const onRetry = vi.fn();
+    for (const runs of [[run()], []]) {
+      const view = render(
+        <StaffPreorders
+          storeId="s1"
+          runs={runs}
+          waiting={[]}
+          searching={false}
+          error={new ApiError(0, 'UNKNOWN', 'No connection.')}
+          offline={false}
+          onRetry={onRetry}
+          onMoved={onMoved}
+          cards={() => null}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      view.unmount();
+    }
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
 });

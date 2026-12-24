@@ -39,9 +39,16 @@ export function optionsOffered(run: PreorderRun | null): boolean {
 /**
  * The item as a line for `run` takes it: a run that makes it one fixed way prices its fixed choices in (`run.price`), so
  * the cart shows, and sends as the expected price, what checkout charges.
- * shortcut: a PRICE_CHANGED refusal reprices such a line to the menu's plain price (syncPrices); the next refusal then
- * names the run's price again. Upgrade if fixed-choice prices start changing mid-run.
  */
 export function itemForRun<T extends Pick<MenuItem, 'price'>>(item: T, run: PreorderRun | null): T {
   return run && !run.allowModifiers ? { ...item, price: run.price } : item;
+}
+
+/**
+ * A menu item as `syncPrices` must read it for the cart's run (null: ASAP): on a fixed run, at the run's price and with
+ * no groups, so a reprice adds no default choice on top of the fixed ones.
+ */
+export function pricedForRun(item: MenuItem, runId: string | null): MenuItem {
+  const run = item.preorder?.find((r) => r.runId === runId);
+  return run && !run.allowModifiers ? { ...itemForRun(item, run), modifierGroupIds: [] } : item;
 }

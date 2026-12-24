@@ -1,5 +1,5 @@
 import { STANDARD_POLICY } from '../test/fixtures';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutQuote, CheckoutInput, MenuItem, MenuResponse, User } from '../types/api';
@@ -1309,6 +1309,84 @@ describe('CheckoutPage for a pre-order', () => {
     await screen.findByText('Ramen night has stopped taking orders.');
     await waitFor(() => expect(quoteCheckout).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+  });
+
+  const fixedMenu = (price: number, openState: 'OPEN' | 'PAUSED' = 'OPEN') =>
+    ({
+      store: { name: 'Cafe', openState, openLabel: 'Back soon', allowOrderNotes: true },
+      popular: [],
+      modifierGroups: {
+        size: {
+          id: 'size',
+          name: 'Size',
+          minSelect: 1,
+          maxSelect: 1,
+          options: [
+            { id: 'small', name: 'Small', priceDelta: 5, isDefault: true, isAvailable: true },
+          ],
+        },
+      },
+      categories: [
+        {
+          name: 'Coffee',
+          items: [
+            {
+              id: 'i1',
+              name: 'Espresso',
+              price: 80,
+              modifierGroupIds: ['size'],
+              preorder: [{ runId: 'r1', allowModifiers: false, price }],
+            },
+          ],
+        },
+      ],
+    }) as unknown as MenuResponse;
+
+  it('pays for an open run while the store is paused for ordinary orders', async () => {
+    fetchMenu.mockResolvedValue(fixedMenu(90, 'PAUSED'));
+    renderCheckout();
+    await screen.findByText(/Ramen night: pickup/);
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Pay/ })).toBeEnabled());
+    expect(screen.queryByText(/isn't taking orders/)).not.toBeInTheDocument();
+  });
+
+  it("reprices a fixed-choice line to the run's price, adding no default choice", async () => {
+    fetchMenu.mockReset();
+    fetchMenu.mockResolvedValueOnce(fixedMenu(90)).mockResolvedValue(fixedMenu(110));
+    createCheckout.mockRejectedValueOnce(
+      new ApiError(409, 'PRICE_CHANGED', 'The price of Espresso just changed.'),
+    );
+    renderCheckout();
+    await screen.findByText(/Ramen night: pickup/);
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    await waitFor(() => expect(useCartStore.getState().lines[0]?.unitPrice).toBe(110));
+    expect(useCartStore.getState().lines[0]?.options).toEqual([]);
+  });
+
+  describe('as the cutoff passes', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(new Date(Date.parse(ramen.cutoffAt) - 60_000));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('turns Pay off on a page left open', async () => {
+      renderCheckout();
+      await screen.findByText(/Ramen night: pickup/);
+      expect(screen.getByRole('button', { name: /^Pay/ })).toBeEnabled();
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+      expect(screen.getByText('Ramen night has stopped taking orders.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Pay/ })).toBeDisabled();
+    });
+
+    it('sends nothing on a tap when the timer has not fired yet (a phone that slept)', async () => {
+      renderCheckout();
+      await screen.findByText(/Ramen night: pickup/);
+      vi.setSystemTime(new Date(ramen.cutoffAt));
+      fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+      expect(createCheckout).not.toHaveBeenCalled();
+      expect(screen.getByText('Ramen night has stopped taking orders.')).toBeInTheDocument();
+    });
   });
 
   it('asks for no new quote while a line note is typed: a note changes no price or wait', async () => {

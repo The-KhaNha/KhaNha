@@ -47,29 +47,31 @@ export function StaffPreorders({
   cards,
 }: StaffPreordersProps) {
   const t = useT();
+  // Shown over an earlier answer too: what is listed below it may be out of date.
+  const failed = error && (
+    <ErrorState
+      compact
+      title={t('Unable to load pre-orders.')}
+      message={error.message}
+      onRetry={onRetry}
+      retryLabel={t('Retry')}
+      unreachable={error.isUnreachable}
+      className="mb-4"
+    />
+  );
   if (!runs) {
-    return error ? (
-      <ErrorState
-        compact
-        title={t('Unable to load pre-orders.')}
-        message={error.message}
-        onRetry={onRetry}
-        retryLabel={t('Retry')}
-        unreachable={error.isUnreachable}
-        className="mb-4"
-      />
-    ) : waiting.length > 0 ? (
-      // Held out of the live lanes until the runs say which have reached their cutoff.
-      <Skeleton className="mb-4 h-16 rounded-card" />
-    ) : null;
+    if (failed) return failed;
+    // Held out of the live lanes until the runs say which have reached their cutoff.
+    return waiting.length > 0 ? <Skeleton className="mb-4 h-16 rounded-card" /> : null;
   }
   const open = runs.filter((run) => !run.closed);
   const closed = runs.filter((run) => run.closed && run.orders.total > 0);
-  if (open.length === 0 && closed.length === 0) return null;
+  if (open.length === 0 && closed.length === 0) return failed;
 
   return (
     <section aria-label={t('Pre-orders')} className="mb-4 space-y-3">
       <h2 className="text-sm font-bold text-ink">{t('Pre-orders')}</h2>
+      {failed}
       {closed.map((run) => (
         <ClosedRun key={run.id} storeId={storeId} run={run} offline={offline} onMoved={onMoved} />
       ))}

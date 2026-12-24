@@ -9,6 +9,7 @@ import { AddControl } from './AddControl';
 import { FoodPhoto } from './FoodPhoto';
 import { Price } from './Price';
 import { isCustomisable } from '../features/menu/modifierRules';
+import { cardRun, itemForRun } from '../features/menu/preorderRules';
 import { Skeleton } from './Skeleton';
 import { StockPill } from './StockPill';
 
@@ -128,7 +129,7 @@ function RailCard({
         )}
         <div className="mt-auto flex items-start justify-between gap-2 pl-1 pt-1.5">
           <Price
-            value={item.price}
+            value={itemForRun(item, cardRun(item)).price}
             className={cn(
               'inline-flex h-11 shrink-0 items-center text-lead font-extrabold',
               unavailable && 'text-muted',

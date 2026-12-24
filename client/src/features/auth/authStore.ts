@@ -14,6 +14,7 @@ import { clearSessionDraft } from '../../lib/sessionDraft';
 import { useCheckoutDraftStore } from '../checkout/checkoutDraftStore';
 import { useCheckoutKeyStore } from '../checkout/checkoutKeyStore';
 import { clearSavedFeatures } from '../stores/savedFeatures';
+import { useCartStore } from '../cart/cartStore';
 
 /** The sign-up form's draft (pages/Register.tsx): typed before any account exists. */
 export const REGISTER_DRAFT_KEY = 'khanha_register';
@@ -314,6 +315,8 @@ useAuthStore.subscribe((state, previous) => {
   // phone must not keep showing the previous person's order pushes (P6.3).
   if (previous.user) void forgetDevicePush();
   useCheckoutDraftStore.getState().reset();
+  // The cart is the device's and stays; the notes typed on its lines are the person's.
+  useCartStore.getState().clearNotes();
   // The attempt key and its order belong to the previous person's checkout: gone from storage, not only emptied.
   useCheckoutKeyStore.getState().reset();
   useCheckoutKeyStore.persist.clearStorage();

@@ -10,6 +10,7 @@ import { PopularBadge } from './PopularBadge';
 import { Price } from './Price';
 import { isCustomisable } from '../features/menu/modifierRules';
 import { PreorderNote } from '../features/menu/PreorderNote';
+import { cardRun, itemForRun } from '../features/menu/preorderRules';
 import { Skeleton } from './Skeleton';
 import { StockPill } from './StockPill';
 
@@ -95,7 +96,7 @@ export const FoodCard = memo(function FoodCard({
         {/* items-start + a 44px price box keeps the price centred on the stepper even when a note hangs below it. */}
         <div className="mt-2 flex flex-wrap items-start justify-between gap-2">
           <Price
-            value={item.price}
+            value={itemForRun(item, cardRun(item)).price}
             className={cn(
               'inline-flex h-11 items-center text-lead font-extrabold',
               unavailable && 'text-muted',

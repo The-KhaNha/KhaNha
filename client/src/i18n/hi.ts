@@ -708,6 +708,9 @@ const hi: Record<string, string> = {
   'Go to my cart': 'मेरे कार्ट पर जाएँ',
   'Clear my cart and add this': 'कार्ट खाली करके इसे जोड़ें',
   'Which pickup?': 'कौन-सा पिकअप?',
+  'That pickup is no longer taking orders. Choose another one.':
+    'यह पिकअप अब ऑर्डर नहीं ले रहा। कोई दूसरा पिकअप चुनें।',
+  'That pickup is no longer taking orders.': 'यह पिकअप अब ऑर्डर नहीं ले रहा।',
   'Made with {choices} for this pre-order.': 'इस प्री-ऑर्डर के लिए {choices} के साथ बनता है।',
   'Made one way for this pre-order.': 'इस प्री-ऑर्डर के लिए एक ही तरह बनता है।',
   'Pre-order': 'प्री-ऑर्डर',

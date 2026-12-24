@@ -40,7 +40,7 @@ const STORAGE_KEYS: Record<
   },
   khanha_cart: {
     scope: 'device',
-    why: "item ids and quantities, no personal data; a shared phone's cart by design",
+    why: "items and quantities, a shared phone's cart by design; its typed line notes are cleared on sign-in and sign-out",
   },
   khanha_checkout: {
     scope: 'user-typed',
@@ -134,6 +134,14 @@ describe('browser storage keys', () => {
       );
       for (const key of userData)
         localStorage.setItem(key, JSON.stringify({ s1: { pickup_qr: true } }));
+      const line = { lineKey: 'i1', menuItemId: 'i1', quantity: 1, options: [] };
+      localStorage.setItem(
+        'khanha_cart',
+        JSON.stringify({
+          state: { storeId: 's1', lines: [{ ...line, note: 'Alice Private' }] },
+          version: 4,
+        }),
+      );
       // Only the always-loaded auth store: no page, no checkout chunk.
       const { useAuthStore } = await import('../features/auth/authStore');
       useAuthStore.setState({
@@ -156,6 +164,9 @@ describe('browser storage keys', () => {
         expect(sessionStorage.getItem(key) ?? '', key).not.toContain('Alice Private');
       }
       for (const key of userData) expect(localStorage.getItem(key), key).toBeNull();
+      // The cart itself stays; what was typed on it does not.
+      expect(localStorage.getItem('khanha_cart')).toContain('"menuItemId":"i1"');
+      expect(localStorage.getItem('khanha_cart')).not.toContain('Alice Private');
     });
   });
 });
