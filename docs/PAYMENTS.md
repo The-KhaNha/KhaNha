@@ -141,6 +141,12 @@ runs with Razorpay's **test** keys on staging and a developer's machine: `produc
   user, 22 December 2026): the key id must be `rzp_test_…` wherever `APP_ENV` is local or staging and `rzp_live_…` in
   production, which still refuses the provider until G3. Test or live is the key itself: one base URL,
   `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
+- **On staging.** `envs/staging` sets `PAYMENT_PROVIDER=razorpay` and Razorpay's `PAYMENT_SDK_ORIGINS` in Parameter
+  Store; the three keys live in the secret `khanha/staging/app`, set **before** that apply reaches the host (the API
+  will not start with `razorpay` and no keys). In Razorpay's dashboard, Test Mode: the webhook
+  `https://staging.khanha.in/api/webhooks/razorpay` with the five events below and the secret typed there as
+  `RAZORPAY_WEBHOOK_SECRET`; automatic capture on. After the apply, infra.yml starts
+  deploy-staging's reload, which renders the new parameters on the host (`scripts/ci/deploy-reload.sh`).
 - **Switching away, or rolling back.** The nightly job carries only the day; the worker reads the provider when it
   runs. Before `PAYMENT_PROVIDER` leaves `razorpay` on staging, or a release without this adapter is put back: (1) let
   Razorpay's work finish: no `payments` row of provider `razorpay` in `CREATED` or `PENDING` and no refund of one short

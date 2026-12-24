@@ -21,6 +21,11 @@ on:
         type: choice
         options: [none, api-fails, smoke-fails]
         default: none
+      # infra.yml starts this after every staging apply (the reload job below); rehearse is ignored then.
+      reload:
+        description: Reload the recorded release so changed parameters reach the containers (no new deploy)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +36,7 @@ defaults:
 
 jobs:
   ci:
+    if: ${{ !inputs.reload }}
     runs-on: ubuntu-latest
     timeout-minutes: 80
     permissions:
@@ -103,9 +109,12 @@ jobs:
     timeout-minutes: 90
     # No reviewer: every green dev push that changes what staging runs deploys. The role behind it reaches staging only (bootstrap).
     environment: staging
-    # One staging deploy at a time, and a running one is never cancelled (P8 plan; review on #149).
+    # One staging deploy at a time, and a running one is never cancelled (P8 plan; review on #149). queue: max keeps
+    # every pending run, so a reload never replaces a deploy nor a deploy a reload: each reads the head of dev inside
+    # the lock, and one that finds it deployed already does nothing.
     concurrency:
       group: deploy-staging
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
@@ -316,6 +325,43 @@ jobs:
           now=$(aws ssm get-parameter --name "$RELEASE_PARAMETER" --query Parameter.Value --output text)
           [ "$now" = "$PREVIOUS" ] || { echo "::error::The release parameter changed to $now (was $PREVIOUS)."; exit 1; }
           echo "Rehearsal $REHEARSE: the release parameter still names $PREVIOUS." >> "$GITHUB_STEP_SUMMARY"
+
+  # The recorded release again, so a parameter or a file in infra/host that infra.yml just applied reaches the containers
+  # (scripts/ci/deploy-reload.sh). In the deploy job's lock: never between a deploy's host, smoke and record steps.
+  reload:
+    if: ${{ inputs.reload }}
+    runs-on: ubuntu-latest
+    # One host wait (about 26 minutes) and the smoke.
+    timeout-minutes: 40
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_PARAMETER: /khanha/staging/release
+      DEPLOY_ENV: staging
+      DEPLOY_DOCUMENT: khanha-staging-deploy
+    steps:
+      # Full history: the recorded tag names its commit by its first seven characters.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+      - name: Reload the recorded release
+        env:
+          PUBLIC_URL: ${{ vars.STAGING_URL || 'https://staging.khanha.in' }}
+        run: |
+          ref=$(sed -n 's/^STAGING_REF="\([a-z0-9]*\)".*/\1/p' server/scripts/db-push.sh)
+          [ -n "$ref" ] || { echo "::error::STAGING_REF is empty in server/scripts/db-push.sh"; exit 1; }
+          scripts/ci/deploy-reload.sh "$PUBLIC_URL" "https://$ref.supabase.co"
 
   # One real order in a phone-sized browser against what was just deployed (P8 plan, item 3). After the deploy, not
   # inside it: a failure here marks the run red for a person to look at, but does not take staging back, since the
