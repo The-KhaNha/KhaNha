@@ -47,7 +47,8 @@ export function checkWorkflow(text) {
   const problems = [];
   // This repository's Actions never start a pull_request_target run (every pr-assign run was a startup_failure,
   // 24 December 2026); pull_request gives a branch of the repository a writing token anyway.
-  if (triggers.includes('pull_request_target'))
+  // Any uncommented mention, so no YAML spelling slips by (an inline comment, quotes, a list, a quoted key).
+  if (/^[^#\n]*\bpull_request_target\b/m.test(text))
     problems.push('starts on pull_request_target, which never starts here: use pull_request');
   if (jobsAt === -1) return problems;
 
@@ -159,8 +160,17 @@ test('the guard refuses pull_request_target', () => {
 });
 
 test('the guard refuses pull_request_target in any workflow, a token or not', () => {
-  const text = 'on:\n  pull_request_target:\njobs:\n  assign:\n    runs-on: ubuntu-latest\n';
-  assert.match(checkWorkflow(text).join(), /never starts here/);
+  const body = 'jobs:\n  assign:\n    runs-on: ubuntu-latest\n';
+  for (const on of [
+    'on:\n  pull_request_target:\n',
+    'on: pull_request_target # assign\n',
+    "on: 'pull_request_target'\n",
+    'on: [push, pull_request_target]\n',
+    'on:\n  - push\n  - pull_request_target\n',
+    'on:\n  "pull_request_target":\n',
+  ])
+    assert.match(checkWorkflow(on + body).join(), /never starts here/, on);
+  assert.deepEqual(checkWorkflow('# not pull_request_target\non: push\n' + body), []);
 });
 
 test("the guard refuses checking out a pull request's head", () => {

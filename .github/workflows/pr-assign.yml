@@ -7,14 +7,20 @@ name: pr-assign
 # used.
 on:
   pull_request:
-    types: [opened, reopened]
+    # synchronize too: GitHub runs no pull_request workflow while a PR has conflicts, so one opened with them is
+    # assigned on the push that resolves them. The guard below skips a PR that already has an assignee.
+    types: [opened, reopened, synchronize]
 
 permissions: {}
 
 jobs:
   assign:
-    # A bot's PR (Dependabot, the release App) has no person to assign.
-    if: github.event.pull_request.user.type == 'User'
+    # A bot's PR (Dependabot, the release App) has no person to assign; a fork's gets a read-only token, so it is left
+    # for a person to assign; an assigned one is done.
+    if: >-
+      github.event.pull_request.user.type == 'User' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.assignees[0] == null
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

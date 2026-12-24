@@ -522,7 +522,9 @@ Each PR opened or reopened by a person is assigned to its author, and to no one 
 bot's PR is left alone. It runs on `pull_request` with a token that may write `issues` and `pull-requests` (assignees
 are written through the Issues API); nothing from the PR is checked out. Not `pull_request_target`: every run of that
 failed at startup here (24 December 2026), and a branch of this repository gets a writing token on `pull_request`
-anyway; a fork's PR gets a read-only one and stays unassigned (assign it by hand). The Open PR queue project
+anyway; a fork's PR is skipped (its token is read-only: assign it by hand). It also runs on `synchronize`, as GitHub
+runs nothing on a PR with conflicts, so one opened with them is assigned when they are resolved; an assigned PR is
+skipped. The Open PR queue project
 (https://github.com/orgs/The-KhaNha/projects/1) adds new PRs with its own Auto-add workflow (set in the project's
 settings) and moves a merged or closed one to Done.
 
