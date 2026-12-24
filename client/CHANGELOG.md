@@ -2,6 +2,45 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.9.0 — 2026-12-24
+
+- A menu item's category is optional when it is saved.
+- An item saved without a category goes in the category Others, an ordinary category.
+- Signing up is easy to find from the sign-in page
+- Outside production, an admin can make any account (another admin included) a store's owner, manager or staff from /admin, with no invite.
+- Paid checkout end to end (P5 PRs 07-13): customers pay through the payment provider (the fake one outside production) and the order is placed once the payment is confirmed; refunds, the webhook inbox and the refund job; POST /api/orders retires. Cancelling a paid order, by the customer or the store, now refunds what was paid in the same step.
+- A phone number is required to sign up and to order, and can be changed on the profile
+- The staff board lines up orders placed close together so alike dishes are cooked in one go, marked "Cook together", with a store setting for how close (0 turns it off).
+- Admins can see every feature switch on the admin page and turn one on or off, with who changed it last.
+- No cancellation fees, and an admin sets how long cancelling is free on the Standard policy: 1 minute by default, was 2.
+- A customer can cancel their own order for the first minute (an admin sets how long), unless the café has started it.
+- A public Policies page states the cancellation, refund and complaint rules, with the grievance officer and business details an admin sets
+- Customers can report a problem with a collected order, or write to the grievance officer; the café or an admin answers, and an admin sets the window and the review limit
+- A customer can add a photo to a complaint; it is private, and only the customer, the café's managers and an admin can open it
+- Customers report a problem with a photo; managers and admins answer complaints
+- Forgot password: an emailed code and a new password, from the sign-in page.
+- Pre-orders in Manage: a store's managers set up order windows (items, cutoff, a set pickup time, once or weekly) and move or skip one pickup; admins set how many weeks ahead.
+- Verify your email by code, change it by two codes, sign in with Google, and an optional verify-to-order gate
+- WhatsApp order updates: each café's number, a signed webhook, linking a chat from an order or a store page, and order updates from the café's own number under a monthly cap
+- The store banner: cafés post specials, holiday menus, news and offers that show at the top of their menu, alongside automatic slides (closing soon, pre-orders open, open late, trending, new); admins post notices over the store list.
+- Dev tooling: vite 8.4.2 and minimatch 11.0.13 (security advisories), Node 24.24 or later 24.x.
+- Acceptance: the store accepts or rejects a paid order (refunded in full), with a deadline that rejects it for them.
+- Cancelling: the store cancels with a reason, the customer by the policy they paid under (also before acceptance), a kept fee is posted to the ledger; the policy editor.
+- Terms of use and Privacy policy pages (/legal/terms, /legal/privacy), linked from sign-up, Profile, Policies and the public page footer; /legal/refunds and /legal/contact lead to /policies.
+- Self-service account deletion: DELETE /api/me and Delete account on Profile; profiles.deleted_at and delete_own_account().
+- Deadlines and settlement: the café's promise and the late flag, the pickup window and expiry, the store's share settling at collection or expiry, the pickup reminder; the order page, board and settings show them
+- Platform notices: admins post the notices shown over the store list
+- Cashfree sandbox adapter (P4 step 5): checkout through Cashfree's test environment, refused in production
+- WhatsApp in the chat: the bot on each café's number with the website first, My orders and Report a problem for a linked chat, Message the café into a staff inbox on the board or the café's own number, the café's wa.me link and QR code, and ordering by list messages (behind whatsapp_ordering)
+- Razorpay test-mode adapter beside Cashfree's: checkout through Razorpay's popup, dark
+- The product is named KhaNha everywhere: titles, emails, logs, package and project names.
+- Internal names use khanha: browser storage keys, image names and the compose environment variable.
+- Phone numbers verified by a WhatsApp code: change or prove the phone from Profile (or at checkout behind verify_phone_to_order), every number kept with its country code (a country picker on sign-up, Profile and checkout; bare 10-digit numbers get +91), and the email code now checked by the server
+- WhatsApp chat follow-ups: a staff reply or hand-back is refused once the customer has handed the chat over again, the café's 24-hour window runs from Meta's time for the message, a reply that may have reached the customer keeps the chat in the inbox, a message to a number the café no longer holds gets no answer, and complaints from the chat are rate-limited and never refused on their own retry
+- Faster on a slow phone network: photos 400w first then sharper in the background, the landing data starts before the app's code, settings in the page, self-hosted font, smaller sign-in chunk, polls back off
+- Forgot password asks for the code first and the new password after it is proved
+- Pre-release /break fixes: a reclaim refuses the squatter's tokens at once, the cancel sheet sends what it showed, an abandoned checkout no longer blocks deletion, customer policy cancels wait for their flag, the reset code step survives a reload, unchanged polls keep their data
+
 ## 0.8.1 — 2026-12-14
 
 - A reload right after placing an order lands on the order; a lost Pay can be retried even when the item now reads sold out; invite errors link home; no vibration errors before a tap; a finished order history stops polling; owner pages fit large text.
