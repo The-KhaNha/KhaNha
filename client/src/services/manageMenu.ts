@@ -19,10 +19,13 @@ export interface MenuItemInput {
   imageUploadId?: string | null;
 }
 
+/** A new item from a file also sets its starting stock; absent: not tracked. */
+export type MenuItemImport = MenuItemInput & { stockQuantity?: number };
+
 export const fetchManagedMenu = async (storeId: string) =>
   (await request<{ items: ManagedMenuItem[] }>(base(storeId))).items;
 
-export const createMenuItem = async (storeId: string, input: MenuItemInput) =>
+export const createMenuItem = async (storeId: string, input: MenuItemImport) =>
   (await request<{ item: ManagedMenuItem }>(base(storeId), { method: 'POST', body: input })).item;
 
 export const updateMenuItem = async (

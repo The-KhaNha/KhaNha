@@ -8,6 +8,7 @@ import {
   reorderMenu,
   setAvailability,
   updateMenuItem,
+  type MenuItemImport,
   type MenuItemInput,
 } from '../../services/manageMenu';
 import type { ManagedMenuItem } from '../../types/api';
@@ -146,6 +147,9 @@ export function useManageMenu(
       refresh();
       return saved;
     },
+    /** One row of a CSV import: no reload of its own, `refresh` runs once when the run ends. */
+    importItem: (input: MenuItemImport) => createMenuItem(store.id, input),
+    refresh,
     archive: (item: ManagedMenuItem) => attempt(() => archiveMenuItem(store.id, item.id)),
   };
 }

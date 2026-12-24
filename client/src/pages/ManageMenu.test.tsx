@@ -288,3 +288,27 @@ describe('ManageMenuTab with choices (P3.2)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
+
+describe('ManageMenuTab: import from CSV', () => {
+  it('previews the bad rows, adds the good ones, names a refused one and reloads the menu', async () => {
+    api.createMenuItem.mockImplementation((_store: string, input: { name: string }) =>
+      input.name === 'Lassi'
+        ? Promise.reject(new ApiError(400, 'VALIDATION', 'No more drinks.'))
+        : Promise.resolve(item('n', input.name, 'Others')),
+    );
+    render(<ManageMenuTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
+    const file = new File(['name,price\nVada,25\nIdli,2.5\nLassi,40'], 'menu.csv', {
+      type: 'text/csv',
+    });
+    fireEvent.change(await screen.findByTestId('csv-file'), { target: { files: [file] } });
+    expect(await screen.findByText('Ready to add: 2')).toBeInTheDocument();
+    expect(screen.getByText('Line 3 · Idli')).toBeInTheDocument();
+    expect(api.createMenuItem).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add these items' }));
+    expect(await screen.findByText('Items added: 1')).toBeInTheDocument();
+    expect(screen.getByText('Line 4 · Lassi')).toBeInTheDocument();
+    expect(screen.getByText('No more drinks.')).toBeInTheDocument();
+    await waitFor(() => expect(api.fetchManagedMenu).toHaveBeenCalledTimes(2));
+  });
+});
