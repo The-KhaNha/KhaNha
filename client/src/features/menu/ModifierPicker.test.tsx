@@ -82,10 +82,15 @@ describe('ModifierPicker in the item sheet', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /honey/i }));
     expect(addButton()).toHaveTextContent('₹80');
     fireEvent.click(addButton());
-    expect(add).toHaveBeenCalledWith(item, 1, [
-      { id: 'large', groupName: 'Size', name: 'Large', priceDelta: 20 },
-      { id: 'honey', groupName: 'Add-ons', name: 'Honey', priceDelta: 10 },
-    ]);
+    expect(add).toHaveBeenCalledWith(
+      item,
+      1,
+      [
+        { id: 'large', groupName: 'Size', name: 'Large', priceDelta: 20 },
+        { id: 'honey', groupName: 'Add-ons', name: 'Honey', priceDelta: 10 },
+      ],
+      null,
+    );
   });
 
   it('starts the first item it opens with at its defaults', () => {
@@ -101,9 +106,12 @@ describe('ModifierPicker in the item sheet', () => {
     );
     expect(screen.getByRole('radio', { name: /small/i })).toBeChecked();
     fireEvent.click(addButton());
-    expect(add).toHaveBeenCalledWith(item, 1, [
-      { id: 'small', groupName: 'Size', name: 'Small', priceDelta: 0 },
-    ]);
+    expect(add).toHaveBeenCalledWith(
+      item,
+      1,
+      [{ id: 'small', groupName: 'Size', name: 'Small', priceDelta: 0 }],
+      null,
+    );
   });
 
   it('a choice that sells out while the sheet is open frees its place', () => {

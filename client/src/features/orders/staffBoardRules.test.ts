@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { makeOrder } from '../../test/orderFixture';
+import type { StoreRun } from '../../types/api';
 import type { Order } from '../../types/api';
 import {
   countByFilter,
@@ -11,6 +13,8 @@ import {
   newPlacedOrders,
   queueOrder,
   visibleActionErrors,
+  splitPreorders,
+  alertOrders,
 } from './staffBoardRules';
 
 describe('visibleActionErrors', () => {
@@ -202,5 +206,68 @@ describe('hasRefundablePayment', () => {
     expect(hasRefundablePayment({ payment: { state: 'REFUNDED', provider: 'cashfree' } })).toBe(
       false,
     );
+  });
+});
+
+describe('splitPreorders (P7-B.5)', () => {
+  const run = (id: string, closed: boolean): StoreRun => ({
+    id,
+    windowId: 'w1',
+    name: 'Ramen night',
+    pickupOn: '2026-12-25',
+    cutoffAt: '2026-12-25T10:00:00.000Z',
+    pickupFrom: '2026-12-25T14:00:00.000Z',
+    pickupUntil: '2026-12-25T15:00:00.000Z',
+    closed,
+    orders: { total: 1, placed: 1, preparing: 0, ready: 0 },
+  });
+  const pre = (runId: string, status: Order['status'] = 'PLACED') =>
+    makeOrder({
+      status,
+      preorder: {
+        runId,
+        name: 'Ramen night',
+        pickupFrom: '2026-12-25T14:00:00.000Z',
+        pickupUntil: '2026-12-25T15:00:00.000Z',
+      },
+    });
+  const where = (order: Order, runs: StoreRun[] | null) =>
+    splitPreorders([order], runs).waiting.length === 1 ? 'preorders' : 'live';
+
+  it('keeps a pre-order out of the live lanes before its cutoff', () => {
+    expect(where(pre('r1'), [run('r1', false)])).toBe('preorders');
+  });
+
+  it('puts it in the live lanes after the cutoff', () => {
+    expect(where(pre('r1'), [run('r1', true)])).toBe('live');
+  });
+
+  it('puts it in the live lanes with no matching run, or when the runs could not be read', () => {
+    expect(where(pre('r1'), [run('r2', false)])).toBe('live');
+    expect(where(pre('r1'), null)).toBe('live');
+  });
+
+  it('holds every live pre-order out of the live lanes while the runs load, so none is started early', () => {
+    const split = splitPreorders(
+      [pre('r1'), pre('r2', 'CANCELLED'), makeOrder({ status: 'PLACED' })],
+      null,
+      true,
+    );
+    expect(split.waiting.map((o) => o.preorder?.runId)).toEqual(['r1']);
+    expect(split.live).toHaveLength(2);
+  });
+
+  it('leaves ordinary and finished orders where they were', () => {
+    expect(where(makeOrder({ status: 'PLACED' }), [run('r1', false)])).toBe('live');
+    expect(where(pre('r1', 'CANCELLED'), [run('r1', false)])).toBe('live');
+  });
+});
+
+describe('alertOrders (P7-B.5)', () => {
+  it('watches nothing until the runs load, so a closed run’s pre-orders never ring as new on opening', () => {
+    const live = [makeOrder({ status: 'PLACED' })];
+    expect(alertOrders(live, live, true)).toBeNull();
+    expect(alertOrders(live, live, false)).toBe(live);
+    expect(alertOrders(null, [], false)).toBeNull();
   });
 });

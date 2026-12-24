@@ -14,6 +14,11 @@ import {
   problemLabel,
   unavailableLabel,
   type CartLimits,
+  notesAllowed,
+  openRuns,
+  runClosed,
+  sameKind,
+  toCartRun,
 } from './cartRules';
 import type { CartLine } from './cartStore';
 
@@ -386,5 +391,73 @@ describe('optionsUnorderable edges', () => {
     });
     // Only the first default is added: 100 - 60 = 40, not 100 - 120.
     expect(optionsUnorderable({ modifierGroupIds: ['g'], price: 100 }, { g }, [])).toBe(false);
+  });
+});
+
+// P7-B.5: a cart is for now or for one pre-order run.
+describe('pre-order carts', () => {
+  const run = {
+    runId: 'r1',
+    name: 'Ramen night',
+    cutoffAt: '2026-12-25T11:30:00.000Z',
+    pickupFrom: '2026-12-25T14:00:00.000Z',
+    pickupUntil: '2026-12-25T15:00:00.000Z',
+    allowNotes: true,
+  };
+  const menuRun = {
+    ...run,
+    state: 'OPEN' as const,
+    opensAt: '2026-12-20T03:30:00.000Z',
+    ordersLeft: null,
+    itemLeft: null,
+    allowModifiers: false,
+    price: 200,
+    fixedChoices: [],
+  };
+  const beforeCutoff = new Date('2026-12-25T11:29:59.000Z').getTime();
+  const atCutoff = new Date(run.cutoffAt).getTime();
+
+  it('takes either kind into an empty cart, and only its own kind after that', () => {
+    expect(sameKind({ lines: [], run: null }, run)).toBe(true);
+    expect(sameKind({ lines: [{}], run: null }, null)).toBe(true);
+    expect(sameKind({ lines: [{}], run: null }, run)).toBe(false);
+    expect(sameKind({ lines: [{}], run }, null)).toBe(false);
+    expect(sameKind({ lines: [{}], run }, { ...run, runId: 'r2' })).toBe(false);
+    expect(sameKind({ lines: [{}], run }, run)).toBe(true);
+  });
+
+  it('offers only the runs open before their cutoff', () => {
+    const upcoming = { ...menuRun, runId: 'r2', state: 'UPCOMING' as const };
+    expect(openRuns({ preorder: [menuRun, upcoming] }, beforeCutoff).map((r) => r.runId)).toEqual([
+      'r1',
+    ]);
+    expect(openRuns({ preorder: [menuRun] }, atCutoff)).toEqual([]);
+    expect(openRuns({ preorder: null }, beforeCutoff)).toEqual([]);
+    expect(toCartRun(menuRun)).toEqual(run);
+  });
+
+  it('says a saved pre-order cart closed at its cutoff; an ordinary cart never does', () => {
+    expect(runClosed(run, beforeCutoff)).toBe(false);
+    expect(runClosed(run, atCutoff)).toBe(true);
+    expect(runClosed(null, atCutoff)).toBe(false);
+  });
+
+  it('sends line notes only where the store and the run take them', () => {
+    expect(notesAllowed(true, null)).toBe(true);
+    expect(notesAllowed(false, null)).toBe(false);
+    expect(notesAllowed(true, { ...run, allowNotes: false })).toBe(false);
+    const line = {
+      lineKey: 'a',
+      menuItemId: 'a',
+      name: 'Ramen',
+      unitPrice: 200,
+      options: [],
+      imageUrl: null,
+      quantity: 1,
+      maxQuantity: null,
+      note: '  less spicy ',
+    };
+    expect(orderItems([line], true)[0]).toMatchObject({ note: 'less spicy' });
+    expect(orderItems([line], false)[0]).not.toHaveProperty('note');
   });
 });

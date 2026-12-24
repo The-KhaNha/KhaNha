@@ -43,7 +43,11 @@ import {
   updateStoreProfileSchema,
 } from '../schemas/store.schema';
 import { createExceptionSchema, setStoreHoursSchema } from '../schemas/storeHours.schema';
-import { changeOrderWindowRunSchema, saveOrderWindowSchema } from '../schemas/orderWindow.schema';
+import {
+  changeOrderWindowRunSchema,
+  saveOrderWindowSchema,
+  transitionRunSchema,
+} from '../schemas/orderWindow.schema';
 import { adjustStockSchema, stockMovementsQuerySchema } from '../schemas/stock.schema';
 import { createInviteSchema } from '../schemas/team.schema';
 import { pauseStoreSchema } from '../schemas/storePause.schema';
@@ -250,6 +254,27 @@ storesRouter.patch(
   writeLimiter,
   validate(changeOrderWindowRunSchema),
   orderWindow.changeOrderWindowRun,
+);
+// The board's Pre-orders lane (P7-B.5): any staff member reads the runs and cooks the batch.
+storesRouter.get(
+  '/:storeId/order-window-runs',
+  requireAuth,
+  requireStore('orders.view'),
+  orders.listStoreRuns,
+);
+storesRouter.get(
+  '/:storeId/order-window-runs/:runId/prep-list',
+  requireAuth,
+  requireStore('orders.view'),
+  orders.getPrepList,
+);
+storesRouter.post(
+  '/:storeId/order-window-runs/:runId/transition',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  validate(transitionRunSchema),
+  orders.transitionRun,
 );
 // The banner's posted slides (P7-B.4): today's special, a holiday, an announcement, a promotion.
 storesRouter.get(

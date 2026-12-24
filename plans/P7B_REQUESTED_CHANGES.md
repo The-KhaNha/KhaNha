@@ -301,7 +301,7 @@ verdict is named where the plan already knows it.
 
 ### PR 01 — Optional menu category (P7-B.1)
 
-- [x] Merged ([#290](https://github.com/The-KhaNha/KhaNha/pull/290), 15 December 2026)
+- [ ] Merged ([#290](https://github.com/The-KhaNha/KhaNha/pull/290), 15 December 2026)
 - [x] PR 01b merged: "Others" instead of none ([#291](https://github.com/The-KhaNha/KhaNha/pull/291), 15 December 2026)
 
 PR 01 made `category` nullable and listed such items last under "More items". The same day the user decided an item
@@ -314,7 +314,7 @@ See [ROADMAP P7-B.1](ROADMAP.md#p7-b1-optional-menu-category), `docs/API.md` and
 
 ### PR 02 — Sign-up that is easy to find (P7-B.6)
 
-- [x] Merged ([#293](https://github.com/The-KhaNha/KhaNha/pull/293), 15 December 2026)
+- [ ] Merged ([#293](https://github.com/The-KhaNha/KhaNha/pull/293), 15 December 2026)
 
 The sign-in and sign-up pages offer each other as a full-width button (`AuthCard`'s `secondary`), and a wrong sign-in
 carries the typed email into the sign-up draft, never into the URL. See `docs/COMPONENTS.md` (`AuthCard`) and the e2e
@@ -322,7 +322,7 @@ case in `forms.spec.ts`.
 
 ### PR 03 — Required phone number (P7-B.2)
 
-- [x] Merged ([#295](https://github.com/The-KhaNha/KhaNha/pull/295), 16 December 2026)
+- [ ] Merged ([#295](https://github.com/The-KhaNha/KhaNha/pull/295), 16 December 2026)
 
 A phone number is required to sign up and to place an order, not to price a cart. `PATCH /api/me` changes it from a
 sheet on the profile, and a profile with none takes the number its next order is placed with, never over an existing
@@ -354,7 +354,7 @@ green.
 
 ### PR 04 — Prep order: alike dishes together (P7-B.8)
 
-- [x] Merged ([#300](https://github.com/The-KhaNha/KhaNha/pull/300), 16 December 2026)
+- [ ] Merged ([#300](https://github.com/The-KhaNha/KhaNha/pull/300), 16 December 2026)
 
 Orders placed within a store's `prep_group_minutes` (default 5, 0 = off) are lined up same dish, then same category, then
 oldest; the board follows that line and marks each batch "Cook together". "Others" counts as no category. PR 11 leaves
@@ -363,7 +363,7 @@ an order of an open pre-order run out of the line (`prep: null`). See `docs/API.
 
 ### PR 04b — Admin: feature switches (P1.7, P7.4)
 
-- [x] Merged ([#301](https://github.com/The-KhaNha/KhaNha/pull/301), 16 December 2026)
+- [ ] Merged ([#301](https://github.com/The-KhaNha/KhaNha/pull/301), 16 December 2026)
 
 `/admin` has a "Feature switches" section over `GET /api/admin/flags`: each flag in plain words, who changed it last, and
 a switch that asks before turning one off. A new flag's migration writes its description as "… When off, …", which the
@@ -371,7 +371,7 @@ confirm sheet shows. See `docs/API.md` ("GET /admin/flags"), `docs/COMPONENTS.md
 
 ### PR 05 — No cancellation fees (P7-B.7)
 
-- [x] Merged ([#302](https://github.com/The-KhaNha/KhaNha/pull/302), 17 December 2026)
+- [ ] Merged ([#302](https://github.com/The-KhaNha/KhaNha/pull/302), 17 December 2026)
 
 Every cancellation refunds everything or is refused: the maximum fee is 0, and the Standard policy is free for
 `standard_cancel_minutes` (1 by default, an admin's site setting), then not offered; preparing ends it early. See
@@ -379,7 +379,7 @@ Every cancellation refunds everything or is refused: the maximum fee is 0, and t
 
 ### PR 05b — The customer cancels their own order (P7-B.7)
 
-- [x] Merged ([#303](https://github.com/The-KhaNha/KhaNha/pull/303), 17 December 2026)
+- [ ] Merged ([#303](https://github.com/The-KhaNha/KhaNha/pull/303), 17 December 2026)
 
 **Cancel order** on the order page and `POST /orders/:id/cancel`, the customer only, judged by the policy the order was
 placed under; the minutes count from placing, and preparing ends them. An order with an online payment is refused: its
@@ -387,7 +387,7 @@ refund is P5 PR 16. See `docs/API.md` and `docs/PAYMENTS.md` "Cancellation polic
 
 ### PR 06 — The policies page and the grievance officer (P7-B.7)
 
-- [x] Merged ([#304](https://github.com/The-KhaNha/KhaNha/pull/304), 17 December 2026)
+- [ ] Merged ([#304](https://github.com/The-KhaNha/KhaNha/pull/304), 17 December 2026)
 
 `/policies` is public: cancellation, refunds, no-shows, complaints, the grievance officer and the seller, with the numbers
 and the names read from `legal` in `GET /api/config` (seven site settings, empty until an admin types them in). **The user
@@ -396,7 +396,7 @@ fills them in on `/admin` right after the release that carries this deploys.** S
 
 ### PR 07 — Complaints: the rows, the report, the decision, the escalation (P7-B.7)
 
-- [x] Merged ([#305](https://github.com/The-KhaNha/KhaNha/pull/305), 17 December 2026)
+- [ ] Merged ([#305](https://github.com/The-KhaNha/KhaNha/pull/305), 17 December 2026)
 
 A customer reports a collected order to its store, or writes to the grievance officer; the store answers within 48 hours or
 an admin does. A customer past the review limit goes straight to an admin, and the store never learns of it. API only: the
@@ -404,7 +404,7 @@ screens are PR 08. See `docs/API.md` "Complaints", `docs/SCHEMA.md` and `docs/JO
 
 ### PR 07b — Private media, and a photo on a complaint (P7-B.7)
 
-- [x] Merged ([#306](https://github.com/The-KhaNha/KhaNha/pull/306), 18 December 2026)
+- [ ] Merged ([#306](https://github.com/The-KhaNha/KhaNha/pull/306), 18 December 2026)
 
 A complaint's photo is private: uploads under `private/`, one WebP without metadata, read only through
 `GET /api/complaints/:id/photo` by the people who may read the complaint; CloudFront reads `stores/*` only and answers 404
@@ -413,7 +413,7 @@ the release that carries it. See `docs/API.md` "Complaints", `docs/DEPLOYMENT.md
 
 ### PR 08 — Client: report a problem, a store's complaints, the escalations (P7-B.7)
 
-- [x] Merged ([#308](https://github.com/The-KhaNha/KhaNha/pull/308), 18 December 2026)
+- [ ] Merged ([#308](https://github.com/The-KhaNha/KhaNha/pull/308), 18 December 2026)
 
 A customer reports a problem with a photo from the order page; a store's managers answer it on the Complaints tab of Manage; an
 admin decides the escalations on the admin page. See `docs/COMPONENTS.md` and `docs/FRONTEND_STRUCTURE.md`.

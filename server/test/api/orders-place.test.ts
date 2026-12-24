@@ -488,6 +488,7 @@ describe('envelope and DTO keys', () => {
         'payment',
         'refunds',
         'pickup',
+        'preorder',
       ].sort(),
     );
     for (const item of res.body.order.items as Record<string, unknown>[]) {
@@ -502,6 +503,7 @@ describe('envelope and DTO keys', () => {
           'imageUrl',
           'baseUnitPrice',
           'modifiers',
+          'note',
         ].sort(),
       );
     }

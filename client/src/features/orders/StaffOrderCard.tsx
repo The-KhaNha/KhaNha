@@ -40,6 +40,8 @@ interface StaffOrderCardProps {
   offline?: boolean;
   /** The board's clock (ms, moved once a minute), so "Late" and "ago" update without a timer per card. */
   now?: number;
+  /** A pre-order before its cutoff (P7-B.5): no step forward (the batch starts it), only Cancel. */
+  waiting?: boolean;
 }
 
 /**
@@ -60,6 +62,7 @@ function OrderCard({
   onOpen,
   offline = false,
   now,
+  waiting = false,
 }: StaffOrderCardProps) {
   const t = useT();
   const meta = statusMeta(order.status);
@@ -181,6 +184,11 @@ function OrderCard({
                 {orderLineOptions(item) && (
                   <span className="block font-semibold">{orderLineOptions(item)}</span>
                 )}
+                {item.note && (
+                  <span className="block text-gold-700">
+                    <bdi>{item.note}</bdi>
+                  </span>
+                )}
               </span>
               <Price value={item.lineTotal} className="shrink-0 text-muted" />
             </li>
@@ -273,15 +281,19 @@ function OrderCard({
             <div className="mt-3 space-y-2">
               {/* One row: the step forward fills it and Cancel sits beside it, so a lane shows more tickets. */}
               <div className="flex flex-wrap gap-2">
-                <Button
-                  fullWidth
-                  className="flex-1 basis-32"
-                  loading={pending}
-                  disabled={offline}
-                  onClick={() => (verifying ? onVerify(order) : onChangeStatus(order, nextStatus))}
-                >
-                  {verifying ? t('Hand over') : t(meta.actionLabel)}
-                </Button>
+                {!waiting && (
+                  <Button
+                    fullWidth
+                    className="flex-1 basis-32"
+                    loading={pending}
+                    disabled={offline}
+                    onClick={() =>
+                      verifying ? onVerify(order) : onChangeStatus(order, nextStatus)
+                    }
+                  >
+                    {verifying ? t('Hand over') : t(meta.actionLabel)}
+                  </Button>
+                )}
                 {meta.canCancel && (
                   <Button
                     variant="ghost-danger"
@@ -328,6 +340,7 @@ export const StaffOrderCard = memo(
     a.error === b.error &&
     a.fresh === b.fresh &&
     a.leaving === b.leaving &&
+    a.waiting === b.waiting &&
     a.offline === b.offline &&
     a.now === b.now &&
     a.onOpen === b.onOpen &&

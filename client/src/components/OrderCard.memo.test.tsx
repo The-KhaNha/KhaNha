@@ -19,6 +19,7 @@ const { MemoOrderCard } = await import('./OrderCard');
 
 const now = new Date().toISOString();
 const order = (status: Order['status'] = 'COLLECTED', updatedAt = now): Order => ({
+  preorder: null,
   id: 'o1',
   orderNumber: 7,
   status,
@@ -43,6 +44,7 @@ const order = (status: Order['status'] = 'COLLECTED', updatedAt = now): Order =>
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
   items: [
     {
+      note: null,
       id: 'l1',
       menuItemId: 'i1',
       name: 'Cold Coffee',
@@ -98,5 +100,26 @@ describe('MemoOrderCard in a polled history', () => {
     const { rerender } = render(view(order()));
     rerender(view({ ...order(), store: { ...order().store, name: 'Campus Cafe North Gate' } }));
     expect(screen.getByText(/Campus Cafe North Gate/)).toBeInTheDocument();
+  });
+});
+
+describe('OrderCard for a pre-order (P7-B.5)', () => {
+  it('names its pickup, by which the history sorts it, instead of when it was placed', () => {
+    const pre: Order = {
+      ...order('PLACED'),
+      preorder: {
+        runId: 'r1',
+        name: 'Ramen night',
+        pickupFrom: '2099-12-25T14:00:00.000Z',
+        pickupUntil: '2099-12-25T15:00:00.000Z',
+      },
+    };
+    render(
+      <MemoryRouter>
+        <MemoOrderCard order={pre} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Ramen night · Pickup/)).toBeInTheDocument();
+    expect(document.querySelector('time')).toHaveAttribute('datetime', '2099-12-25T14:00:00.000Z');
   });
 });

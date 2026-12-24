@@ -1133,6 +1133,7 @@ export type Database = {
           line_total_paise: number;
           menu_item_id: string;
           name: string;
+          note: string | null;
           order_id: string;
           quantity: number;
           requested_modifier_option_ids: string[];
@@ -1149,6 +1150,7 @@ export type Database = {
           line_total_paise: number;
           menu_item_id: string;
           name: string;
+          note?: string | null;
           order_id: string;
           quantity: number;
           requested_modifier_option_ids?: string[];
@@ -1164,6 +1166,7 @@ export type Database = {
           line_total_paise?: number;
           menu_item_id?: string;
           name?: string;
+          note?: string | null;
           order_id?: string;
           quantity?: number;
           requested_modifier_option_ids?: string[];
@@ -1373,8 +1376,10 @@ export type Database = {
           payment_status: Database['public']['Enums']['payment_status'];
           pickup_deadline: string | null;
           pickup_failed_attempts: number;
+          pickup_from: string | null;
           pickup_method: string | null;
           pickup_token: string | null;
+          pickup_until: string | null;
           pickup_verified_at: string | null;
           policy_snapshot: Json | null;
           promised_ready_at: string | null;
@@ -1411,8 +1416,10 @@ export type Database = {
           payment_status?: Database['public']['Enums']['payment_status'];
           pickup_deadline?: string | null;
           pickup_failed_attempts?: number;
+          pickup_from?: string | null;
           pickup_method?: string | null;
           pickup_token?: string | null;
+          pickup_until?: string | null;
           pickup_verified_at?: string | null;
           policy_snapshot?: Json | null;
           promised_ready_at?: string | null;
@@ -1448,8 +1455,10 @@ export type Database = {
           payment_status?: Database['public']['Enums']['payment_status'];
           pickup_deadline?: string | null;
           pickup_failed_attempts?: number;
+          pickup_from?: string | null;
           pickup_method?: string | null;
           pickup_token?: string | null;
+          pickup_until?: string | null;
           pickup_verified_at?: string | null;
           policy_snapshot?: Json | null;
           promised_ready_at?: string | null;
@@ -1979,6 +1988,7 @@ export type Database = {
           order_poll_ms: number;
           order_window_horizon_weeks: number;
           orders_poll_ms: number;
+          pickup_reminder_minutes: number;
           seller_address: string;
           seller_legal_name: string;
           staff_board_poll_ms: number;
@@ -2012,6 +2022,7 @@ export type Database = {
           order_poll_ms?: number;
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
+          pickup_reminder_minutes?: number;
           seller_address?: string;
           seller_legal_name?: string;
           staff_board_poll_ms?: number;
@@ -2044,6 +2055,7 @@ export type Database = {
           order_poll_ms?: number;
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
+          pickup_reminder_minutes?: number;
           seller_address?: string;
           seller_legal_name?: string;
           staff_board_poll_ms?: number;
@@ -2350,6 +2362,7 @@ export type Database = {
           acceptance_timeout_seconds: number;
           accepting_orders: boolean;
           address_line: string | null;
+          allow_order_notes: boolean;
           area: string | null;
           banner_auto_off: string[];
           brand_id: string;
@@ -2399,6 +2412,7 @@ export type Database = {
           acceptance_timeout_seconds?: number;
           accepting_orders?: boolean;
           address_line?: string | null;
+          allow_order_notes?: boolean;
           area?: string | null;
           banner_auto_off?: string[];
           brand_id: string;
@@ -2447,6 +2461,7 @@ export type Database = {
           acceptance_timeout_seconds?: number;
           accepting_orders?: boolean;
           address_line?: string | null;
+          allow_order_notes?: boolean;
           area?: string | null;
           banner_auto_off?: string[];
           brand_id?: string;
@@ -2960,6 +2975,7 @@ export type Database = {
         Args: { p_notification_id: string; p_now?: string; p_store_id: string };
         Returns: string;
       };
+      close_order_window_runs: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       collect_order: {
         Args: {
           p_actor?: Json;
@@ -3038,11 +3054,14 @@ export type Database = {
           p_lines: Json;
           p_modifiers_enabled?: boolean;
           p_note?: string;
+          p_now?: string;
           p_policy_snapshot: Json;
           p_policy_version: number;
+          p_preorders_on?: boolean;
           p_request_id?: string;
           p_store_id: string;
           p_user_id: string;
+          p_window_run_id?: string;
         };
         Returns: string;
       };
@@ -3395,6 +3414,7 @@ export type Database = {
         Returns: boolean;
       };
       release_whatsapp_send: { Args: { p_notification_id: string }; Returns: undefined };
+      remind_order_window_pickups: { Args: { p_limit?: number; p_now?: string }; Returns: number };
       reorder_menu: {
         Args: { p_actor?: Json; p_item_ids: string[]; p_request_id?: string; p_store_id: string };
         Returns: undefined;
@@ -3433,6 +3453,36 @@ export type Database = {
         Returns: string;
       };
       run_order_deadlines: { Args: Record<PropertyKey, never>; Returns: undefined };
+      run_places_taken: {
+        Args: { p_run_ids: string[]; p_store_id: string };
+        Returns: {
+          orders: number;
+          run_id: string;
+          units: Json;
+        }[];
+      };
+      run_prep_list: {
+        Args: {
+          p_run_id: string;
+          p_statuses: Database['public']['Enums']['order_status'][];
+          p_store_id: string;
+        };
+        Returns: {
+          menu_item_id: string;
+          name: string;
+          notes: string[];
+          options: Json;
+          quantity: number;
+        }[];
+      };
+      run_status_counts: {
+        Args: { p_run_ids: string[]; p_store_id: string };
+        Returns: {
+          orders: number;
+          run_id: string;
+          status: Database['public']['Enums']['order_status'];
+        }[];
+      };
       save_modifier_group: {
         Args: {
           p_actor?: Json;
@@ -3513,6 +3563,16 @@ export type Database = {
       touch_session: {
         Args: { p_idle: string; p_now?: string; p_session_id: string; p_user_id: string };
         Returns: boolean;
+      };
+      transition_run_orders: {
+        Args: {
+          p_actor?: Json;
+          p_next_status: Database['public']['Enums']['order_status'];
+          p_request_id?: string;
+          p_run_id: string;
+          p_store_id: string;
+        };
+        Returns: number;
       };
       trending_items: {
         Args: { p_limit: number; p_min_orders: number; p_since: string; p_store_id: string };

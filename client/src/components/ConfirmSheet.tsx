@@ -15,6 +15,10 @@ interface ConfirmSheetProps {
   children?: ReactNode;
   /** Disables the confirm button (a picker with nothing chosen yet). */
   confirmDisabled?: boolean;
+  /** `primary` for a step forward (moving a batch), where red would read as destructive. */
+  confirmVariant?: 'danger' | 'primary';
+  /** Instead of "Keep", where nothing is being kept. */
+  cancelLabel?: string;
 }
 
 /** "Are you sure?" for a destructive tap: the ReplaceCartSheet pattern. Mount it only while the question is open. */
@@ -27,6 +31,8 @@ export function ConfirmSheet({
   busy,
   children,
   confirmDisabled,
+  confirmVariant = 'danger',
+  cancelLabel,
 }: ConfirmSheetProps) {
   const t = useT();
   // While the action is out, Keep would only look like it stopped it: the server carries it out regardless.
@@ -56,12 +62,12 @@ export function ConfirmSheet({
           aria-disabled={busy || undefined}
           onClick={cancel}
         >
-          {t('Keep')}
+          {cancelLabel ?? t('Keep')}
         </Button>
         <Button
           size="lg"
           fullWidth
-          variant="danger"
+          variant={confirmVariant}
           loading={busy}
           disabled={confirmDisabled}
           onClick={onConfirm}

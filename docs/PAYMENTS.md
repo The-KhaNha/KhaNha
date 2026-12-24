@@ -477,6 +477,25 @@ gets its pickup token. `payment.confirmed`, then `order.placed`, are emitted. Wi
 again, all lines or none. When it cannot, the order is `REJECTED` and the whole total is refunded (`LATE_PAYMENT`) with
 no pickup token: the customer is never charged for an order the kitchen cannot make.
 
+## Pre-orders
+
+P7-B.5 (PR 11). A pre-order is an ordinary order with a run: the same hold, payment, statuses and ledger. The rules of the
+run are in [API.md](API.md#pre-orders), the SQL in [SCHEMA.md](SCHEMA.md#create_checkout).
+
+- **Price.** When the window bars options, a line is charged the run's price: the item's price plus its fixed choices'
+  deltas, computed again by `create_checkout` with `price_order_line`.
+- **Policy.** The store's cancellation policy does not apply. The quote and the order's `policy_snapshot` carry "Free to
+  cancel until <cutoff>. After that, no cancellation or refund." with the store's policy version. Its stage rules refuse a
+  customer's cancel for now: the cutoff rule arrives in `cancel_order` with P7-B PR 14b, and `order_windows` stays off
+  until then.
+- **Confirm.** `confirm_payment` places it without acceptance, promises `pickup_from`, sets `sla_deadline` to
+  `pickup_until` and draws the token for the pickup day. A late payment whose place in the run is gone is rejected and
+  refunded in full ([SCHEMA.md](SCHEMA.md#confirm_payment)).
+
+**Decision.** Context: pre-orders needed their own timing without a second order system. Decision: the run and its pickup
+window are copied onto the order, and the two checkout functions branch on them. Consequence: every queue (the ETA, the
+prep order, the board) leaves a pre-order out until its run has closed.
+
 ## Acceptance
 
 Acceptance (P5.5, P5 PR 14) lets a store look at a paid order before it commits to it. It is off until the

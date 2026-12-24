@@ -211,6 +211,100 @@ describe('order events become notifications', () => {
     expect(fresh?.data).toEqual({ path: `/staff/notify-a-${tag}`, orderId: order.id });
   });
 
+  it('tells the store nothing when a pre-order is paid: the run-closed notice does, at its cutoff (P7-B.5)', async () => {
+    const order = await place();
+    const { run } = await testRun();
+    await supabaseAdmin
+      .from('orders')
+      .update({
+        window_run_id: run.id,
+        pickup_from: '2020-01-01T14:00:00Z',
+        pickup_until: '2020-01-01T15:00:00Z',
+      })
+      .eq('id', order.id)
+      .throwOnError();
+    await handle(await eventOf(order.id, 'order.placed'));
+    const rows = await rowsFor(order.id);
+    // Back to an ordinary order, so the run can be deleted when the test ends.
+    await supabaseAdmin
+      .from('orders')
+      .update({ window_run_id: null, pickup_from: null, pickup_until: null })
+      .eq('id', order.id)
+      .throwOnError();
+    expect(rows.map((row) => [row.user_id, row.type])).toEqual([[customer.id, 'order.confirmed']]);
+  });
+
+  // P7-B.5: close_order_window_runs's notice goes to the store's people, in the inbox only (a push names an order).
+  /** A store A window and its one run, on a past day (P7-B.5); both deleted when the test ends. */
+  async function testRun() {
+    const { data: window } = await supabaseAdmin
+      .from('order_windows')
+      .insert({
+        store_id: store.a,
+        name: 'Ramen night',
+        once_on: '2020-01-01',
+        cutoff_at: '17:00',
+        pickup_from: '19:30',
+        pickup_until: '20:30',
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    onTestFinished(async () => {
+      await supabaseAdmin.from('order_windows').delete().eq('id', window.id).throwOnError();
+    });
+    const { data: run } = await supabaseAdmin
+      .from('order_window_runs')
+      .insert({
+        window_id: window.id,
+        store_id: store.a,
+        occurrence_on: '2020-01-01',
+        pickup_on: '2020-01-01',
+        opens_at: '2020-01-01T08:00:00Z',
+        cutoff_at: '2020-01-01T11:30:00Z',
+        pickup_from: '2020-01-01T14:00:00Z',
+        pickup_until: '2020-01-01T15:00:00Z',
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    return { window, run };
+  }
+
+  it("tells the store's people a pre-order run closed, once however often the event arrives", async () => {
+    const { window, run } = await testRun();
+    const closed: DomainEvent<unknown> = {
+      eventId: randomUUID(),
+      type: 'order_window.closed',
+      aggregateId: run.id,
+      storeId: store.a,
+      payload: {
+        windowId: window.id,
+        name: 'Ramen night',
+        orders: 3,
+        pickupFrom: '2020-01-01T14:00:00Z',
+      },
+      actor: { type: 'SCHEDULER' },
+      requestId: null,
+      occurredAt: new Date().toISOString(),
+    };
+    await handle(closed);
+    await handle(closed);
+    const { data: rows } = await supabaseAdmin
+      .from('notifications')
+      .select('id, user_id, type, title')
+      .eq('data->>windowRunId', run.id)
+      .throwOnError();
+    expect(rows.map((row) => [row.user_id, row.type]).sort()).toEqual(
+      [
+        [owner.id, 'preorder.closed'],
+        [staffA.id, 'preorder.closed'],
+      ].sort(),
+    );
+    expect(rows[0]?.title).toBe('Ramen night has closed');
+    expect(await pushesFor(rows.map((row) => row.id))).toEqual([]);
+  });
+
   it("names the token when it is ready, and says nothing for a ready event once it's collected", async () => {
     const order = await place();
     await move(order.id, 'PREPARING');

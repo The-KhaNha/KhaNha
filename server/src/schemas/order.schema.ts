@@ -45,6 +45,10 @@ const orderItemInput = z.object({
     )
     .max(20, 'A line can have at most 20 options.')
     .optional(),
+  // The customer's note for this line (P7-B.5), where the café and a pre-order allow notes.
+  note: optionalField(
+    typedText(LIMITS.noteMax, `Note must be at most ${LIMITS.noteMax} characters.`),
+  ),
 });
 
 type OrderItemInput = z.infer<typeof orderItemInput>;
@@ -56,6 +60,7 @@ interface MergedOrderItem {
   expectedUnitPrices: number[];
   /** Sorted, so the same choice in any order is one line. */
   modifierOptionIds: string[];
+  note?: string;
 }
 
 /**
@@ -65,14 +70,16 @@ interface MergedOrderItem {
  */
 function mergeDuplicateItems(items: OrderItemInput[]): MergedOrderItem[] {
   const merged = new Map<string, MergedOrderItem>();
-  for (const { menuItemId, quantity, expectedUnitPrice, modifierOptionIds = [] } of items) {
+  for (const { menuItemId, quantity, expectedUnitPrice, modifierOptionIds = [], note } of items) {
     const options = [...modifierOptionIds].map((id) => id.toLowerCase()).sort();
-    const key = `${menuItemId}:${options.join(',')}`;
+    // A different note is a different line: "no onion" on one of two plates.
+    const key = JSON.stringify([menuItemId, options, note ?? null]);
     const line = merged.get(key) ?? {
       menuItemId,
       quantity: 0,
       expectedUnitPrices: [],
       modifierOptionIds: options,
+      ...(note !== undefined && { note }),
     };
     line.quantity += quantity;
     if (expectedUnitPrice !== undefined) line.expectedUnitPrices.push(expectedUnitPrice);
@@ -101,6 +108,13 @@ const orderFields = z.object({
   // server answers a repeat with the checkout it already started (create_checkout). Optional for a quote; checkout
   // requires it (createCheckoutSchema).
   idempotencyKey: z.string().uuid('idempotencyKey must be a UUID.').optional(),
+  // The pre-order run the cart is for (P7-B.5); absent for an ordinary cart, or from a client before pre-orders (the
+  // API then picks the soonest open run that has every item).
+  windowRunId: z
+    .string()
+    .uuid('windowRunId must be a UUID.')
+    .transform((id) => id.toLowerCase())
+    .optional(),
   // The store the order is for: required (400 without), every order belongs to one store.
   storeId: z
     .string('storeId is required.')

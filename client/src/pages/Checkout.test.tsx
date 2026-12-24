@@ -22,7 +22,9 @@ vi.mock('../lib/supabase', () => ({
 const fetchMenu = vi.hoisted(() => vi.fn<() => Promise<MenuResponse>>(() => new Promise(() => {})));
 vi.mock('../services/stores', () => ({ fetchStoreMenu: fetchMenu }));
 const createCheckout = vi.hoisted(() => vi.fn<(input: CheckoutInput) => Promise<unknown>>());
-const quoteCheckout = vi.hoisted(() => vi.fn<() => Promise<CheckoutQuote>>());
+const quoteCheckout = vi.hoisted(() =>
+  vi.fn<(input: Partial<CheckoutInput>) => Promise<CheckoutQuote>>(),
+);
 vi.mock('../services/checkout', () => ({ createCheckout }));
 vi.mock('../services/orders', () => ({ quoteCheckout }));
 // The browser's navigation to the payment page: jsdom cannot leave the page.
@@ -49,6 +51,7 @@ vi.mock('../services/auth', async (importOriginal) => ({
   confirmPhoneChange,
 }));
 const QUOTE: CheckoutQuote = {
+  preorder: null,
   total: 180,
   etaMinutes: { low: 12, high: 15 },
   cancellationPolicy: STANDARD_POLICY,
@@ -78,7 +81,7 @@ beforeEach(() => {
   fetchMe.mockReset();
   quoteCheckout.mockReset();
   quoteCheckout.mockResolvedValue(QUOTE);
-  useCartStore.setState({ storeId: 's1', storeSlug: 'cafe', storeName: 'Cafe' });
+  useCartStore.setState({ storeId: 's1', storeSlug: 'cafe', storeName: 'Cafe', run: null });
 });
 
 describe('CheckoutPage when the key already placed a different order', () => {
@@ -211,6 +214,7 @@ describe('CheckoutPage when the server rejects one field', () => {
 describe('CheckoutPage when a price changed before the order was placed', () => {
   const menuAt = (price: number): MenuResponse => {
     const espresso: MenuItem = {
+      preorder: null,
       id: 'i1',
       category: 'Coffee',
       name: 'Espresso',
@@ -225,6 +229,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     };
     return {
       store: {
+        allowOrderNotes: true,
         id: 's1',
         slug: 'cafe',
         brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },
@@ -1222,5 +1227,101 @@ describe('CheckoutPage when ordering needs a verified email', () => {
     fireEvent.click(code.getByRole('button', { name: 'Verify' }));
     await waitFor(() => expect(createCheckout).toHaveBeenCalledTimes(2));
     expect(createCheckout.mock.calls[1]?.[0].customerPhone).toBe('+919123456780');
+  });
+});
+
+// P7-B.5: a cart held for a pre-order's pickup.
+describe('CheckoutPage for a pre-order', () => {
+  const ramen = {
+    runId: 'r1',
+    name: 'Ramen night',
+    cutoffAt: '2099-12-25T11:30:00.000Z',
+    pickupFrom: '2099-12-25T14:00:00.000Z',
+    pickupUntil: '2099-12-25T15:00:00.000Z',
+    allowNotes: false,
+  };
+  beforeEach(() => {
+    sessionStorage.clear();
+    createCheckout.mockReset();
+    useCheckoutDraftStore.getState().reset();
+    useCheckoutKeyStore.getState().reset();
+    useCheckoutDraftStore.getState().setField('name', 'Ravi');
+    useCheckoutDraftStore.getState().setField('phone', '9876543210');
+    useCartStore.setState({ lines: [{ ...ESPRESSO_LINE, note: 'less ice' }], run: ramen });
+    quoteCheckout.mockResolvedValue({
+      ...QUOTE,
+      preorder: {
+        runId: 'r1',
+        name: 'Ramen night',
+        pickupFrom: ramen.pickupFrom,
+        pickupUntil: ramen.pickupUntil,
+      },
+      cancellationPolicy: {
+        ...STANDARD_POLICY,
+        summary: 'Free to cancel until 25 Dec, 5:00 pm. After that, no cancellation or refund.',
+      },
+    });
+  });
+
+  it('shows the pickup window and the cancel sentence, quotes and places for the run, and sends no note it would refuse', async () => {
+    createCheckout.mockReturnValueOnce(new Promise(() => {}));
+    renderCheckout();
+    await screen.findByText(/Ramen night: pickup/);
+    expect(screen.queryByText(/Ready in/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Free to cancel until/)).toBeInTheDocument();
+    // The run takes no notes: neither the order's nor a line's field is offered.
+    expect(screen.queryByLabelText('Note for the kitchen')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Note for Espresso/)).not.toBeInTheDocument();
+    expect(quoteCheckout.mock.calls[0]?.[0]).toMatchObject({ windowRunId: 'r1' });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    await waitFor(() => expect(createCheckout).toHaveBeenCalledTimes(1));
+    const sent = createCheckout.mock.calls[0]![0];
+    expect(sent).toMatchObject({ windowRunId: 'r1' });
+    expect(sent.items[0]).not.toHaveProperty('note');
+  });
+
+  it('sends a line note where the run takes notes', async () => {
+    useCartStore.setState({ run: { ...ramen, allowNotes: true } });
+    createCheckout.mockReturnValueOnce(new Promise(() => {}));
+    renderCheckout();
+    await screen.findByText(/Ramen night: pickup/);
+    expect(screen.getByLabelText(/Note for Espresso/)).toHaveValue('less ice');
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    await waitFor(() => expect(createCheckout).toHaveBeenCalledTimes(1));
+    expect(createCheckout.mock.calls[0]![0].items[0]).toMatchObject({ note: 'less ice' });
+  });
+
+  it('keeps Pay off for a saved cart whose run has closed, and says so', async () => {
+    useCartStore.setState({ run: { ...ramen, cutoffAt: '2020-01-01T00:00:00.000Z' } });
+    renderCheckout();
+    await screen.findByText(/Ramen night: pickup/);
+    expect(screen.getByText('Ramen night has stopped taking orders.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Pay/ })).toBeDisabled();
+  });
+
+  it('offers no retry for a closed run’s refused quote: it could only be refused again', async () => {
+    useCartStore.setState({ run: { ...ramen, cutoffAt: '2020-01-01T00:00:00.000Z' } });
+    quoteCheckout.mockRejectedValue(
+      new ApiError(400, 'ORDER_WINDOW_CLOSED', 'Orders for this pickup have closed.'),
+    );
+    renderCheckout();
+    await screen.findByText('Ramen night has stopped taking orders.');
+    await waitFor(() => expect(quoteCheckout).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+  });
+
+  it('asks for no new quote while a line note is typed: a note changes no price or wait', async () => {
+    useCartStore.setState({ run: { ...ramen, allowNotes: true } });
+    quoteCheckout.mockClear();
+    renderCheckout();
+    await screen.findByText(/Ramen night: pickup/);
+    await waitFor(() => expect(quoteCheckout).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText(/Note for Espresso/), {
+      target: { value: 'no ice' },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(quoteCheckout).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /^Pay/ })).toBeEnabled();
   });
 });

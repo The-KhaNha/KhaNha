@@ -3,6 +3,7 @@ import { orderLineOptions } from '../features/menu/modifierRules';
 import { RotateCcw } from 'lucide-react';
 import type { Order } from '../types/api';
 import { isTerminal } from '../features/orders/orderStatus';
+import { useT } from '../lib/i18n';
 import { orderNumberRef, orderTitle } from '../features/orders/pickupRules';
 import { Button, ButtonLink } from './Button';
 import { Card } from './Card';
@@ -30,6 +31,7 @@ export function summarizeItems(order: Order): string {
 }
 
 export function OrderCard({ order, onReorder, reordering = false }: OrderCardProps) {
+  const t = useT();
   const finished = isTerminal(order.status);
   const thumbs = order.items.slice(0, MAX_THUMBS);
   const overflow = order.items.length - thumbs.length;
@@ -42,7 +44,15 @@ export function OrderCard({ order, onReorder, reordering = false }: OrderCardPro
           <p className="mt-0.5 text-caption text-muted">
             {order.store.name}
             {orderNumberRef(order) && ` · ${orderNumberRef(order)}`} ·{' '}
-            <TimeText iso={order.createdAt} withDay />
+            {/* A pre-order is sorted and collected by its pickup, so that is the time it names (P7-B.5). */}
+            {order.preorder ? (
+              <>
+                {order.preorder.name} · {t('Pickup')}{' '}
+                <TimeText iso={order.preorder.pickupFrom} withDay />
+              </>
+            ) : (
+              <TimeText iso={order.createdAt} withDay />
+            )}
           </p>
         </div>
         <StatusBadge status={order.status} />

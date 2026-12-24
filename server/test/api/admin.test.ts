@@ -85,6 +85,7 @@ describe('admin settings: read and validate', () => {
         complaintWindowHours: 24,
         complaintReviewLimit: 2,
         orderWindowHorizonWeeks: 4,
+        pickupReminderMinutes: 30,
         whatsappMonthlyTemplateCap: 0,
         maxActiveAnnouncements: 3,
         maxBannerSlides: 5,
@@ -134,6 +135,8 @@ describe('admin settings: read and validate', () => {
     [{ complaintReviewLimit: 21 }, 'Complaint review limit must be at most 20'],
     [{ orderWindowHorizonWeeks: 0 }, 'Pre-order weeks ahead must be at least 1'],
     [{ orderWindowHorizonWeeks: 13 }, 'Pre-order weeks ahead must be at most 12'],
+    [{ pickupReminderMinutes: 4 }, 'Pre-order pickup reminder must be at least 5'],
+    [{ pickupReminderMinutes: 241 }, 'Pre-order pickup reminder must be at most 240'],
     [{ whatsappMonthlyTemplateCap: -1 }, 'WhatsApp messages a month must be at least 0'],
     [
       { whatsappMonthlyTemplateCap: 1_000_001 },
