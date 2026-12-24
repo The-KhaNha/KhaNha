@@ -118,6 +118,12 @@ interface CartState {
   lines: CartLine[];
   /** The pre-order run the cart is for; null for an ordinary (ASAP) cart. */
   run: CartRun | null;
+  /**
+   * The WhatsApp chat's cart this one was filled from ("Review and pay", P7-B PR 26), sent with checkout so the order
+   * page can link that chat. Not personal: it proves nothing, and the server links only a matching proved phone.
+   */
+  handoffId: string | null;
+  setHandoff: (id: string | null) => void;
   /** The store's limits from its last menu (`MenuResponse.rules`); persisted so the cart page has them without a menu. */
   limits: CartLimits;
   /** Records a loaded menu's rules; an older menu without them keeps the defaults. */
@@ -167,6 +173,8 @@ interface PersistedCart {
   limits?: CartLimits;
   /** Missing on carts saved before pre-orders: an ordinary cart. */
   run?: CartRun | null;
+  /** Missing on carts saved before the cart handoff: none. */
+  handoffId?: string | null;
 }
 
 /** The store of the saved (persisted) menu that lists this item, if any menu on this device does. */
@@ -249,7 +257,12 @@ export const useCartStore = create<CartState>()(
       storeName: null,
       lines: [],
       run: null,
+      handoffId: null,
       limits: DEFAULT_LIMITS,
+
+      setHandoff(id) {
+        set({ handoffId: id });
+      },
 
       setLimits(rules) {
         const limits = rules ?? DEFAULT_LIMITS;
@@ -340,7 +353,14 @@ export const useCartStore = create<CartState>()(
       },
 
       clear() {
-        set({ lines: [], storeId: null, storeSlug: null, storeName: null, run: null });
+        set({
+          lines: [],
+          storeId: null,
+          storeSlug: null,
+          storeName: null,
+          run: null,
+          handoffId: null,
+        });
       },
 
       setNote(lineKey, note) {
@@ -472,6 +492,7 @@ export const useCartStore = create<CartState>()(
         lines: state.lines.map(({ optionsStale: _stale, ...line }) => line),
         limits: state.limits,
         run: state.run,
+        handoffId: state.handoffId,
       }),
       // Carts saved before stock limits existed have no maxQuantity: treat them as unlimited until a menu load says
       // otherwise. A version-1 cart names no store: it takes the one whose saved menu holds its first line, and is

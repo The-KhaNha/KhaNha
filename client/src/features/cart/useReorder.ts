@@ -14,7 +14,7 @@ import {
 import { selectQuantityOf, useCartStore, type CartOption, type CartStoreRef } from './cartStore';
 
 /** Router-state key under which /cart receives one line per item that could not be added in full. */
-const REORDER_NOTICE_STATE = 'reorderNotice';
+export const REORDER_NOTICE_STATE = 'reorderNotice';
 
 export function readReorderNotice(state: unknown): string[] {
   if (typeof state !== 'object' || state === null) return [];
@@ -43,8 +43,9 @@ export function useReorder() {
     try {
       const menu = await fetchStoreMenu(order.store.slug);
       if (replace) useCartStore.getState().clear();
-      notice = addOrderToCart(
-        order,
+      notice = addItemsToCart(
+        order.store,
+        order.items,
         menu.categories.flatMap((category) => category.items),
         menu.rules,
         menu.modifierGroups,
@@ -108,14 +109,25 @@ function reorderOptions(
   return { options, dropped, missing: missingGroups(choices, selection)[0]?.name ?? null };
 }
 
-/** Adds the order's items to the cart, each capped by what the menu can sell right now. Returns the shortfalls. */
-function addOrderToCart(
-  order: Order,
+/** An item to add: an order's line (Order again) or a WhatsApp chat's (the cart handoff, which has no name or options). */
+export interface WantedItem {
+  menuItemId: string;
+  quantity: number;
+  name?: string;
+  modifiers?: OrderItem['modifiers'];
+}
+
+/**
+ * Adds items to the cart, each capped by what the menu can sell right now; a cart of another store is cleared by the
+ * caller first. Returns the shortfalls, one line each, for the cart page: nothing is dropped silently.
+ */
+export function addItemsToCart(
+  store: CartStoreRef,
+  items: WantedItem[],
   menuItems: MenuItem[],
   rules: MenuResponse['rules'],
   groups?: Record<string, ModifierGroup>,
 ): string[] {
-  const store: CartStoreRef = order.store;
   const cart = useCartStore.getState();
   // Order again fills a cart for now: a cart held for a pre-order's pickup takes nothing else (P7-B.5).
   if (cart.lines.length > 0 && cart.run)
@@ -126,10 +138,10 @@ function addOrderToCart(
   const byId = new Map(menuItems.map((item) => [item.id, item]));
   const notice: string[] = [];
 
-  for (const wanted of order.items) {
+  for (const wanted of items) {
     const item = byId.get(wanted.menuItemId);
     if (!item) {
-      notice.push(`${wanted.name} is no longer on the menu, skipped`);
+      notice.push(`${wanted.name ?? 'An item'} is no longer on the menu, skipped`);
       continue;
     }
     // Sold only for a pickup its customer picks on the menu, never for now.

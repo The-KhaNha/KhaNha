@@ -1098,7 +1098,9 @@ flowchart LR
   X -->|inbox| I[chat STAFF: the board WhatsApp tab answers]
   X -->|own number| N[wa.me link to the café own number]
   B -->|Order in WhatsApp| C[chat cart: items and quantities, no price]
-  C -->|Review and pay| Web[the website prices and takes the order]
+  C -->|Review and pay| H[cart_handoffs: one-time link, cart emptied]
+  H -->|/cart?handoff=| Web[the website claims it, prices and takes the order]
+  Web -->|Get updates on WhatsApp| K[link_whatsapp_from_order or a link code]
 ```
 
 With the inbox on and an own number the customer chooses; with neither the button is not offered. While the staff
@@ -1106,6 +1108,16 @@ have a chat the bot only listens for "Back to the menu"; `hand_back_chats` retur
 chat does not do goes to the website with the item's own link (`/s/<slug>/menu?item=<id>` opens it): an item with a
 required option, options, a note, and every pre-order. Code: `domain/whatsappBot.ts`, `services/whatsappChat.service.ts`;
 the jobs side is [JOBS.md](JOBS.md#whatsapp), the routes [API.md](API.md#whatsapp).
+
+**The cart handoff (P7-B PR 26).** "Review and pay" with ordering on and a non-empty cart saves the cart to
+`cart_handoffs` in the turn's own transaction, empties the chat cart and sends the link. The website claims it once,
+adds the items to this device's cart as Order again does, and sends `handoffId` with checkout.
+
+**Decision: the link is claimed by a `POST`, once.** Context: the link carries a chat's cart to a browser that may not be
+signed in. Decision: `POST /api/cart-handoffs/claim` spends the token, rather than a `GET` with the token in its path.
+Consequences: the read is never cached and the token stays out of request paths and logs; a second open of the link
+says it was used, and the cart lives on in the first browser's storage. The one-tap link never proves a phone
+([API.md](API.md#the-cart-handoff)).
 
 ## 9. Server request pipeline and error handling
 

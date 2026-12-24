@@ -18,9 +18,11 @@ import {
   policyChanged,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
+import { logger } from '../utils/logger';
 import { selectOrders, type OrderWithDetails } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { saveFirstPhone } from './auth.service';
+import { recordHandoffOrder } from './cartHandoff.service';
 import { invalidateMenus } from './menu.service';
 import { confirmPaidOrder, gatewayOf, type PaymentContext } from './payment.service';
 import {
@@ -188,6 +190,7 @@ export async function createCheckout(
   // the profile.
   const paying = await pay(order, () => gateway, user, ctx);
   await saveFirstPhone(user.id, input.customerPhone, ctx);
+  if (input.handoffId) await recordHandoffOrder(input.handoffId, order.id, store.id, logger);
   return { ...paying, replayed: false };
 }
 

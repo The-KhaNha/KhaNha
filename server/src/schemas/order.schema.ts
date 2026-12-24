@@ -115,6 +115,13 @@ const orderFields = z.object({
     .uuid('windowRunId must be a UUID.')
     .transform((id) => id.toLowerCase())
     .optional(),
+  // The WhatsApp chat's cart this order came from (POST /api/cart-handoffs/claim, P7-B PR 26): its order page then
+  // offers the chat's link. A capability that proves nothing; prices and items still come from the cart and the menu.
+  handoffId: z
+    .string()
+    .uuid('handoffId must be a UUID.')
+    .transform((id) => id.toLowerCase())
+    .optional(),
   // The store the order is for: required (400 without), every order belongs to one store.
   storeId: z
     .string('storeId is required.')

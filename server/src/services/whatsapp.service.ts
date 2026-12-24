@@ -9,8 +9,8 @@ import {
   type StoreWhatsAppInput,
   type WhatsAppStatus,
 } from '../schemas/whatsapp.schema';
-import type { StoreWhatsAppDto, WhatsAppLinkDto } from '../types/api';
-import type { RequestContext } from '../types/auth';
+import type { OrderWhatsAppLinkDto, StoreWhatsAppDto, WhatsAppLinkDto } from '../types/api';
+import type { AuthUser, RequestContext } from '../types/auth';
 import { env } from '../utils/env';
 import {
   IntegrationError,
@@ -21,6 +21,7 @@ import {
 import { supabaseAdmin } from '../utils/supabase';
 import { isEnabled } from './flags.service';
 import { notificationForSend, orderFacts, whatsappOn } from './notification.service';
+import { getOrder } from './order.service';
 import { getActiveStore, invalidateStore } from './store.service';
 import { chatTurn, touchChat } from './whatsappChat.service';
 import { audited } from './team.service';
@@ -256,6 +257,30 @@ export async function createLinkCode(
     )
     .throwOnError();
   return { url: `https://wa.me/${number}?text=${encodeURIComponent(`LINK ${code}`)}`, expiresAt };
+}
+
+/**
+ * "Get updates on WhatsApp?" on an order page, tapped (P7-B PR 26). An order that came from the chat's "Review and pay"
+ * links that chat at once when the account's phone is proved and is the number the chat wrote from
+ * (link_whatsapp_from_order); otherwise, or when another account has the chat, the customer gets a link code to send
+ * from the chat, as from any page. Someone else's order is 404. Never proves a phone.
+ */
+export async function linkWhatsAppFromOrder(
+  user: AuthUser,
+  orderId: string,
+  ctx: RequestContext,
+): Promise<OrderWhatsAppLinkDto> {
+  const order = await getOrder(user, orderId);
+  await liveNumber(order.store_id, user.id);
+  const { data } = await supabaseAdmin
+    .rpc('link_whatsapp_from_order', {
+      p_user_id: user.id,
+      p_order_id: order.id,
+      p_request_id: ctx.requestId,
+    })
+    .throwOnError();
+  if (data === 'LINKED') return { linked: true };
+  return { linked: false, link: await createLinkCode(user.id, order.store_id) };
 }
 
 /** Order updates on or off for the caller's linked chat; no chat linked is 404. */

@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import {
   botNeeds,
   botTurn,
+  CART_HANDOFF_MINUTES,
   type BotChat,
   type BotFacts,
   type BotMenu,
@@ -33,6 +34,7 @@ import { isUuid } from '../utils/ids';
 import { memoryLimit } from '../utils/memoryLimit';
 import type { StoreWithBrand } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
+import { hashHandoffToken, newHandoffToken } from './cartHandoff.service';
 import { orderComplaintOpenedBy, reportOrder } from './complaint.service';
 import { isEnabled } from './flags.service';
 import { getStoreMenu } from './menu.service';
@@ -173,7 +175,7 @@ export async function chatTurn(
   for (let attempt = 1; ; attempt++) {
     // Read on every attempt: a customer who unlinked meanwhile acts as no one (not as the profile they left).
     const customer = await linkedCustomer(keys);
-    const turn = await answer(facts, chatRow, inbound, customer);
+    const { turn, handoffToken } = await answer(facts, chatRow, inbound, customer);
     const { replies, inbox } = await durableEffects(turn, customer, requestId, reported);
     const { data: result } = await supabaseAdmin
       .rpc('apply_chat_turn', {
@@ -182,6 +184,14 @@ export async function chatTurn(
         p_version: chatRow.version,
         p_changes: changes(chatRow, turn) as Json,
         p_inbox: inbox,
+        ...(handoffToken &&
+          turn.effects.some((e) => e.type === 'handoff') && {
+            p_handoff: {
+              tokenHash: hashHandoffToken(handoffToken),
+              senderPhone: row.sender_phone,
+              ttlSeconds: CART_HANDOFF_MINUTES * 60,
+            },
+          }),
       })
       .throwOnError();
     if (result === 'DONE') return 'repeat';
@@ -275,7 +285,10 @@ async function answer(
   if (needs.orderId !== null)
     facts.order = customer ? await ownOrder(customer, needs.orderId, store.id) : null;
   if (settings) facts.menu = botMenu(await getStoreMenu(store), settings.max_lines_per_order);
-  return botTurn(chat, inbound, facts);
+  // A fresh token on every attempt: a STALE attempt saved no handoff, so its link would open nothing.
+  const handoffToken = needs.handoff && ordering ? newHandoffToken() : undefined;
+  if (handoffToken) facts.handoffUrl = `${origin()}/cart?handoff=${handoffToken}`;
+  return { turn: botTurn(chat, inbound, facts), handoffToken };
 }
 
 /**

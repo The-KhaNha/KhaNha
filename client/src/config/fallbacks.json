@@ -10,7 +10,7 @@
     "google_sign_in": false,
     "pickup_qr": false,
     "whatsapp_chat": true,
-    "whatsapp_ordering": false
+    "whatsapp_ordering": true
   },
   "payment": null,
   "limits": {

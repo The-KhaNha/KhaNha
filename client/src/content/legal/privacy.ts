@@ -11,7 +11,7 @@ import type { LegalDocument } from './types';
 
 export const privacy: LegalDocument = {
   title: 'Privacy policy',
-  effectiveFrom: '2026-12-21',
+  effectiveFrom: '2026-12-24',
   intro: [
     `${APP_TITLE} lets you order food from campus cafés and collect it at the counter. This policy explains what personal data we collect when you use it, why, who we share it with, how long we keep it, and the rights you have under India’s Digital Personal Data Protection Act, 2023 and the rules made under it.`,
     `“We” and “us” means the business that runs ${APP_TITLE}, whose legal name and address are on the Policies and contact page. We decide why and how your personal data is used, which makes us its data fiduciary under the Act.`,
@@ -91,7 +91,7 @@ export const privacy: LegalDocument = {
             'Orders, payments and refunds: for as long as tax and accounting law requires, currently up to eight years after the end of the financial year, and only for that purpose once your account is closed.',
             'Complaints: the complaint with the order’s records; any photos for 90 days after the complaint is closed.',
             'In-app notifications: 30 days.',
-            'WhatsApp: the messages you exchange with a café or with us, 90 days; records of the updates we sent you, 62 days; the technical notices WhatsApp sends us about messages, 14 days; your linked number, until you unlink it or delete your account; the record of your chat with each café (your WhatsApp number, your WhatsApp profile name and where the conversation stands), for as long as that café uses the service, or until you ask us to delete it.',
+            'WhatsApp: the messages you exchange with a café or with us, 90 days; records of the updates we sent you, 62 days; the technical notices WhatsApp sends us about messages, 14 days; your linked number, until you unlink it or delete your account; the record of your chat with each café (your WhatsApp number, your WhatsApp profile name and where the conversation stands), for as long as that café uses the service, or until you ask us to delete it; a cart you send from the chat to the website ("Review and pay": its items and your WhatsApp number), until a day after its link expires.',
             'Notification delivery details: until you turn notifications off or your browser withdraws them.',
             'Sign-in activity: until that sign-in ends.',
             'Server records of requests: 30 days.',

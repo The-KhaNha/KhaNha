@@ -90,6 +90,7 @@ export function CheckoutPage() {
   const storeName = useCartStore(selectStoreName);
   // The pre-order run the cart is for (P7-B.5); null for an ordinary cart.
   const run = useCartStore((s) => s.run);
+  const handoffId = useCartStore((s) => s.handoffId);
   const setLineNote = useCartStore((s) => s.setNote);
   const user = useAuthStore(selectUser);
   const provider = useConfig().payment?.provider ?? null;
@@ -265,6 +266,7 @@ export function CheckoutPage() {
         items: orderItems(lines, notesOn),
         ...(storeId ? { storeId } : {}),
         ...(run ? { windowRunId: run.runId } : {}),
+        ...(handoffId ? { handoffId } : {}),
         customerName: name.trim(),
         customerPhone: orderPhone.trim(),
         ...(trimmedNote && notesOn ? { note: trimmedNote } : {}),

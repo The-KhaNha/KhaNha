@@ -373,6 +373,7 @@ describe("a café's own number and the inbox switch", () => {
 describe('ordering in the chat (PR 25)', () => {
   it('two plain items go in the cart and "Review and pay" is offered; nothing with the flag off', async () => {
     const from = sender();
+    await setFlag('whatsapp_ordering', false);
     expect(words(await tap('a', from, 'SHOP'))).not.toContain('C:0:Drinks');
     await setFlag('whatsapp_ordering', true);
     expect(rowIds((await tap('a', from, 'SHOP'))[0])).toEqual(['C:0:Drinks']);
@@ -381,7 +382,6 @@ describe('ordering in the chat (PR 25)', () => {
     const added = await send('a', from, '2');
     expect(words(added)).toContain('REVIEW');
     expect((await chatOf('a', from)).cart).toEqual([{ itemId: item.a, quantity: 2 }]);
-    await setFlag('whatsapp_ordering', false);
   });
 });
 
@@ -429,7 +429,6 @@ describe('two messages from one chat answered at once', () => {
         ]);
       }
     } finally {
-      await setFlag('whatsapp_ordering', false);
       await supabaseAdmin.from('menu_items').delete().eq('id', cake.id).throwOnError();
       app.invalidate();
     }

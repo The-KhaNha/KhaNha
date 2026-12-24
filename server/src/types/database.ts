@@ -309,6 +309,61 @@ export type Database = {
           },
         ];
       };
+      cart_handoffs: {
+        Row: {
+          chat_id: string;
+          created_at: string;
+          expires_at: string;
+          id: string;
+          items: NonNullable<Json>;
+          order_id: string | null;
+          read_at: string | null;
+          sender_phone: string | null;
+          store_id: string;
+          token_hash: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          chat_id: string;
+          created_at?: string;
+          expires_at: string;
+          id?: string;
+          items: NonNullable<Json>;
+          order_id?: string | null;
+          read_at?: string | null;
+          sender_phone?: string | null;
+          store_id: string;
+          token_hash: string;
+        };
+        Update: {
+          chat_id?: string;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          items?: NonNullable<Json>;
+          order_id?: string | null;
+          read_at?: string | null;
+          sender_phone?: string | null;
+          store_id?: string;
+          token_hash?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'cart_handoffs_chat_id_fkey';
+            columns: ['chat_id'];
+            isOneToOne: false;
+            referencedRelation: 'whatsapp_chats';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'cart_handoffs_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       complaints: {
         Row: {
           acknowledged_at: string;
@@ -2884,6 +2939,7 @@ export type Database = {
           p_changes: Json;
           p_chat_id: string;
           p_event_id: string;
+          p_handoff?: Json;
           p_inbox?: string[];
           p_version: number;
         };
@@ -2965,6 +3021,16 @@ export type Database = {
           p_window_id: string;
         };
         Returns: boolean;
+      };
+      claim_cart_handoff: {
+        Args: { p_now?: string; p_token_hash: string };
+        Returns: {
+          id: string;
+          items: Json;
+          store_id: string;
+          store_name: string;
+          store_slug: string;
+        }[];
       };
       claim_phone_code: {
         Args: {
@@ -3183,6 +3249,10 @@ export type Database = {
         };
         Returns: string;
       };
+      link_whatsapp_from_order: {
+        Args: { p_now?: string; p_order_id: string; p_request_id?: string; p_user_id: string };
+        Returns: string;
+      };
       lock_store_menu: { Args: { p_store_id: string }; Returns: undefined };
       mark_email_verified: {
         Args: {
@@ -3307,6 +3377,7 @@ export type Database = {
       processes_handle: { Args: { p_max_age?: string; p_needs: string[] }; Returns: boolean };
       profile_name: { Args: { p_email: string; p_name: string }; Returns: string };
       profile_phone: { Args: { p_phone: string }; Returns: string };
+      purge_cart_handoffs: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_cron_history: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_domain_events: { Args: { p_keep?: string; p_now?: string }; Returns: number };
       purge_fake_gateway_orders: { Args: { p_keep?: string; p_now?: string }; Returns: number };

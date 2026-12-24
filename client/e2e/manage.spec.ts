@@ -445,8 +445,9 @@ test('a manager sets up a weekly pre-order at 360px without typing a time', asyn
   });
 
   await page.goto('/staff/cafe/manage/pre-orders');
-  await expect(page.getByText(/customers cannot order these yet/)).toBeVisible();
   await page.getByRole('button', { name: 'New pre-order' }).click();
+  // Pre-orders are on site-wide now, so the "not switched on" notice is gone.
+  await expect(page.getByText(/customers cannot order these yet/)).toBeHidden();
   await page.getByLabel('Name', { exact: true }).fill('Friday coffee night');
   const first = menu.categories[0]!.items[0]!.name;
   await page.getByRole('button', { name: new RegExp(first) }).click();

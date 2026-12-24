@@ -145,7 +145,7 @@ export function OrderPage() {
       />
 
       {asksForPushOnOrder(order.status) && <PushAsk />}
-      {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} />}
+      {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} orderId={order.id} />}
 
       <Card padding="lg">
         <StatusTracker status={order.status} />

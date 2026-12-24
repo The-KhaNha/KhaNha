@@ -1281,6 +1281,16 @@ describe('CheckoutPage for a pre-order', () => {
     expect(sent.items[0]).not.toHaveProperty('note');
   });
 
+  it('sends the WhatsApp handoff the cart came from', async () => {
+    useCartStore.setState({ handoffId: 'h1' });
+    createCheckout.mockReturnValueOnce(new Promise(() => {}));
+    renderCheckout();
+    await screen.findByText(/Ramen night: pickup/);
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    await waitFor(() => expect(createCheckout).toHaveBeenCalledTimes(1));
+    expect(createCheckout.mock.calls[0]![0]).toMatchObject({ handoffId: 'h1' });
+  });
+
   it('sends a line note where the run takes notes', async () => {
     useCartStore.setState({ run: { ...ramen, allowNotes: true } });
     createCheckout.mockReturnValueOnce(new Promise(() => {}));
