@@ -169,7 +169,8 @@ const envSchema = z
      * `none` (no provider: every checkout is 409 PAYMENTS_NOT_ENABLED). Unset: `none` in production, else `fake`.
      * `fake` is refused in production. `razorpay` is the provider (P5 go-live): live keys (`rzp_live_…`) in
      * production, test keys everywhere else; real money then reaches only stores with the `real_payments` flag
-     * (`takesRealMoney`). `cashfree` is P4's sandbox spike, kept but refused in production.
+     * (`takesRealMoney`). Razorpay is interim: `cashfree` is the planned provider (docs/PAYMENTS.md "Razorpay now,
+     * Cashfree later"), refused in production until its settlement report is built.
      */
     PAYMENT_PROVIDER: z
       .enum(

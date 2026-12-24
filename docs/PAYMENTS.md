@@ -44,8 +44,16 @@ Rules for every adapter:
 
 `PAYMENT_PROVIDER` is `none`, `fake`, `cashfree` or `razorpay`; unset, it is `none` in production and `fake` elsewhere
 ([CONFIGURATION.md](CONFIGURATION.md#deployment-settings), [DEPLOYMENT.md](DEPLOYMENT.md#server-environment-variables)).
-`productionProblems` in `utils/env.ts` refuses `fake`, `cashfree` and `razorpay` when `APP_ENV=production`: the API and worker
-exit. Nothing else in the API needs a provider, so production starts and serves menus with `none`.
+`productionProblems` in `utils/env.ts` refuses `fake` and `cashfree` when `APP_ENV=production`, and `razorpay` with test
+keys: the API and worker exit. Nothing else in the API needs a provider, so production starts and serves menus with `none`.
+
+**Razorpay now, Cashfree later** (the user, 24 December 2026). Razorpay is the provider for go-live and is temporary;
+Cashfree is the planned one, so its adapter stays in the code and keeps passing the contract suite. Nothing about a
+payment depends on the default: each payment keeps its own `provider`, so refunds and status checks of Razorpay payments
+still go to Razorpay after a switch (`gatewayFor`). Switching needs, before `PAYMENT_PROVIDER=cashfree` in production:
+Cashfree accepted by `productionProblems` (its `CASHFREE_ENV=production` rule already holds), Cashfree's `listSettlements`
+for the nightly match (not built: the night's run fails loudly under `cashfree`), its checkout origins in
+`PAYMENT_SDK_ORIGINS`, live keys and the webhook URL, and a test-mode run on staging first.
 
 ## The fake provider
 
