@@ -5,6 +5,7 @@ import {
   HIDDEN_STATUSES,
   LISTED_STATUSES,
   exitsOf,
+  refusedMoveMessage,
   sourcesOf,
 } from '../domain/orderMachine';
 import {
@@ -731,7 +732,13 @@ export async function updateOrderStatus(
       throw new AppError(
         409,
         'INVALID_STATUS_TRANSITION',
-        `Order #${String(current.orderNumber)} cannot move from ${String(current.status)} to ${nextStatus}.`,
+        (ORDER_STATUSES as readonly unknown[]).includes(current.status)
+          ? refusedMoveMessage(
+              Number(current.orderNumber),
+              current.status as OrderStatus,
+              nextStatus,
+            )
+          : `Order #${String(current.orderNumber)} cannot move from ${String(current.status)} to ${nextStatus}.`,
       );
     }
     throw err;

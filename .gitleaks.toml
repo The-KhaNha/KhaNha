@@ -25,4 +25,7 @@ regexes = [
   # A made-up HMAC key in server/test/unit/pickup-code.safe.test.ts (P6 PR 2): the pickup code's derivation is tested
   # with it. Not a secret by construction; in history since that PR.
   '''a-test-secret-that-is-long-enough-0123''',
+  # A made-up chat-handoff token in client/e2e/whatsapp.spec.ts (P7-B PR 26, #367) on mocked answers. Not a secret
+  # by construction; in history on that branch, which the scan's --all reads.
+  '''A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6''',
 ]

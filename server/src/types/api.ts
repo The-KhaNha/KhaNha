@@ -739,7 +739,7 @@ export interface PushSubscriptionDto {
   id: string;
 }
 
-/** One audit_log row (GET /api/admin/audit): who changed what, when. */
+/** One audit_log row (GET /api/stores/:storeId/audit; the admin read adds the actor's name): who changed what, when. */
 export interface AuditEntryDto {
   id: number;
   occurredAt: string;
@@ -759,9 +759,24 @@ export interface AuditEntryDto {
   requestId: string | null;
 }
 
-/** GET /api/admin/audit: one page, newest first. Pass nextCursor back as `before`; null on the last page. */
+/** GET /api/stores/:storeId/audit: one page, newest first. Pass nextCursor back as `before`; null on the last page. */
 export interface AuditPageDto {
   entries: AuditEntryDto[];
+  nextCursor: number | null;
+}
+
+/**
+ * One row of the admin's audit read, with the actor's name. Admin only: the store read shares the row shape but names
+ * no one, so a manager learns no admin's or customer's name from it.
+ */
+export interface AdminAuditEntryDto extends AuditEntryDto {
+  /** The actor's profile name ('Deleted customer' for an erased account); null for a system actor or a missing profile row. */
+  actorName: string | null;
+}
+
+/** GET /api/admin/audit: one page, newest first, paged like AuditPageDto. */
+export interface AdminAuditPageDto {
+  entries: AdminAuditEntryDto[];
   nextCursor: number | null;
 }
 

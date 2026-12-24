@@ -13,6 +13,10 @@ import {
   expectError,
 } from '../setup/helpers';
 
+/** A YYYY-MM-DD `days` from today: an exception must end within two years (HOURS_LIMITS). */
+const ahead = (days: number) =>
+  new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 const tag = randomUUID().slice(0, 8);
 let brandId = '';
 let storeId = '';
@@ -82,8 +86,8 @@ testStoreIsolation(
   'POST /api/stores/:storeId/schedule-exceptions',
   (http, id) =>
     http.post(`/api/stores/${id}/schedule-exceptions`).send({
-      startsOn: '2099-01-01',
-      endsOn: '2099-01-01',
+      startsOn: ahead(30),
+      endsOn: ahead(30),
       kind: 'CLOSED',
       label: 'Iso',
     }),
@@ -247,8 +251,8 @@ describe('opening hours editing', () => {
     const post = (body: object, user = manager) =>
       api().post(`/api/stores/${storeId}/schedule-exceptions`).set(as(user)).send(body);
     const closed = {
-      startsOn: '2099-05-01',
-      endsOn: '2099-05-02',
+      startsOn: ahead(60),
+      endsOn: ahead(61),
       kind: 'CLOSED',
       label: 'Holiday',
     };
@@ -286,7 +290,10 @@ describe('opening hours editing', () => {
     it.each([
       ['CLOSED with times', { ...closed, opensAt: '09:00', closesAt: '12:00' }],
       ['SPECIAL_HOURS without times', { ...closed, kind: 'SPECIAL_HOURS' }],
-      ['ends before it starts', { ...closed, endsOn: '2099-04-01' }],
+      ['ends before it starts', { ...closed, endsOn: ahead(59) }],
+      // /break (23 Dec): any span was accepted, 2027 to 9999 (HOURS_LIMITS).
+      ['longer than 366 days', { ...closed, endsOn: ahead(60 + 366) }],
+      ['ending more than 730 days ahead', { ...closed, startsOn: ahead(740), endsOn: ahead(740) }],
       ['an impossible date', { ...closed, startsOn: '2099-02-31' }],
       ['a month past 12', { ...closed, startsOn: '2099-13-01' }],
       ['a short label', { ...closed, label: 'x' }],

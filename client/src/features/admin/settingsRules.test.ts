@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RISKY_SETTINGS,
   SETTING_FIELDS,
+  SETTING_GROUPS,
   SETTING_KEYS,
   changedSettings,
+  groupKeys,
+  groupSummary,
   settingHint,
   toDraft,
   validateSetting,
@@ -42,7 +46,7 @@ const saved: SiteSettings = {
 
 describe('SETTING_FIELDS', () => {
   it('covers every editable SiteSettings field', () => {
-    expect(SETTING_KEYS.sort()).toEqual(
+    expect([...SETTING_KEYS].sort()).toEqual(
       Object.keys(saved)
         .filter((k) => k !== 'updatedAt')
         .sort(),
@@ -147,6 +151,19 @@ describe('toDraft and settingHint', () => {
   });
 });
 
+describe('the words an admin reads', () => {
+  // The admin may not be technical: a unit is spelled out, and a hint says what the number means rather than its range.
+  it('spells out every unit in a label', () => {
+    for (const key of SETTING_KEYS)
+      expect(SETTING_FIELDS[key].label, key).not.toMatch(/\((s|ms|bps|min|h)\)/);
+  });
+
+  it('never repeats in a hint the range the form already adds', () => {
+    for (const key of SETTING_KEYS)
+      expect(SETTING_FIELDS[key].hint, key).not.toMatch(/\(\d+ to \d+|\(\d+\s*[–-]\s*\d+\)/);
+  });
+});
+
 describe('changedSettings', () => {
   it('sends only the fields that differ from what is saved, typed for the API', () => {
     expect(changedSettings(saved, toDraft(saved))).toEqual({});
@@ -157,5 +174,50 @@ describe('changedSettings', () => {
         minClientVersion: ' 0.2.0 ',
       }),
     ).toEqual({ customerOrderHistoryLimit: 25, minClientVersion: '0.2.0' });
+  });
+});
+
+describe('setting groups', () => {
+  it('puts every setting key in exactly one group', () => {
+    const grouped = SETTING_GROUPS.flatMap(({ id }) => groupKeys(id));
+    expect(new Set(grouped).size).toBe(grouped.length);
+    expect([...grouped].sort()).toEqual([...SETTING_KEYS].sort());
+  });
+
+  it('holds the fields of the design, in its order', () => {
+    expect(SETTING_GROUPS.map(({ id }) => [id, groupKeys(id).length])).toEqual([
+      ['ordering', 4],
+      ['cancellation', 3],
+      ['complaints', 2],
+      ['banner', 5],
+      ['whatsapp', 1],
+      ['legal', 7],
+      ['app-health', 5],
+    ]);
+    expect(groupKeys('cancellation')).toEqual([
+      'standardCancelMinutes',
+      'maxCancellationFeePercent',
+      'defaultCommissionBps',
+    ]);
+    expect(RISKY_SETTINGS).toEqual([
+      'maxCancellationFeePercent',
+      'defaultCommissionBps',
+      'minClientVersion',
+    ]);
+  });
+
+  it('sends only the group\u2019s keys', () => {
+    const draft = { ...toDraft(saved), standardCancelMinutes: '5', maxLinesPerOrder: '40' };
+    expect(changedSettings(saved, draft, groupKeys('cancellation'))).toEqual({
+      standardCancelMinutes: 5,
+    });
+  });
+
+  it('summarizes each group\u2019s current values, empty ones included', () => {
+    expect(groupSummary('cancellation', { ...saved, standardCancelMinutes: 5 })).toBe(
+      'Free cancel 5 min \u00b7 fee 0%',
+    );
+    expect(groupSummary('legal', saved)).toBe('No grievance officer \u00b7 no support email');
+    for (const { id } of SETTING_GROUPS) expect(groupSummary(id, saved)).not.toMatch(/undefined/);
   });
 });

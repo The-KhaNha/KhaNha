@@ -1,9 +1,8 @@
-import { useState, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   BadgeCheck,
   Bell,
-  ChevronRight,
   LayoutDashboard,
   LogOut,
   Mail,
@@ -17,6 +16,7 @@ import { Button, ButtonLink } from '../components/Button';
 import { Card } from '../components/Card';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { EmptyState } from '../components/EmptyState';
+import { NavRow } from '../components/NavRow';
 import { PoliciesLink } from '../components/PoliciesLink';
 import { currentSessionEpoch, selectUser, useAuthStore } from '../features/auth/authStore';
 import { DeleteAccount } from '../features/auth/DeleteAccount';
@@ -102,12 +102,13 @@ export function ProfilePage() {
           </div>
         </div>
         <dl className="mt-5 space-y-3 border-t border-line/70 pt-5 text-body">
-          <div className="flex items-center gap-3">
+          {/* Details narrower than 12rem beside the icon (large text) take their own line, so nothing leaves the card. */}
+          <div className="flex flex-wrap items-center gap-3">
             <dt className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted">
               <Mail className="h-4 w-4" aria-hidden />
               <span className="sr-only">Email</span>
             </dt>
-            <dd className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+            <dd className="flex min-w-0 grow basis-48 flex-wrap items-center justify-between gap-x-3">
               {/* Wraps, never truncates: at 200% text the badge would leave the address a few letters. */}
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="min-w-0 wrap-anywhere">{user.email}</span>
@@ -138,14 +139,14 @@ export function ProfilePage() {
               </span>
             </dd>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <dt className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted">
               <Phone className="h-4 w-4" aria-hidden />
               <span className="sr-only">Phone</span>
             </dt>
             <dd
               className={cn(
-                'flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3',
+                'flex min-w-0 grow basis-48 flex-wrap items-center justify-between gap-x-3',
                 user.phone ? 'tabular-nums' : 'text-muted',
               )}
             >
@@ -220,13 +221,13 @@ export function ProfilePage() {
 
       <Card padding="none" className="overflow-hidden">
         {customer && (
-          <ProfileRow
+          <NavRow
             to="/orders"
             icon={<ReceiptText className="h-5 w-5" aria-hidden />}
             label="Order history"
           />
         )}
-        <ProfileRow
+        <NavRow
           to="/notifications"
           icon={<Bell className="h-5 w-5" aria-hidden />}
           label="Notifications"
@@ -234,14 +235,14 @@ export function ProfilePage() {
         />
         <PushSwitch />
         <WhatsAppSwitch />
-        <ProfileRow
+        <NavRow
           to="/policies"
           icon={<ScrollText className="h-5 w-5" aria-hidden />}
           label="Policies and contact"
           className="border-t border-line/70"
         />
         {worksAStore(user) && (
-          <ProfileRow
+          <NavRow
             to={hrefFor('/staff', window.location, runtimeEnv.hosts)}
             icon={<LayoutDashboard className="h-5 w-5" aria-hidden />}
             label="Staff dashboard"
@@ -249,7 +250,7 @@ export function ProfilePage() {
           />
         )}
         {user.role === 'ADMIN' && (
-          <ProfileRow
+          <NavRow
             to={hrefFor('/admin', window.location, runtimeEnv.hosts)}
             icon={<Settings className="h-5 w-5" aria-hidden />}
             label="Admin dashboard"
@@ -361,31 +362,5 @@ function YourStores({
         />
       )}
     </Card>
-  );
-}
-
-interface ProfileRowProps {
-  to: string;
-  icon: ReactNode;
-  label: string;
-  className?: string;
-}
-
-function ProfileRow({ to, icon, label, className }: ProfileRowProps) {
-  return (
-    <Link
-      to={to}
-      className={cn(
-        'flex h-16 items-center gap-3 px-5 text-body font-semibold transition-colors hover:bg-surface-2 active:bg-line/60',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
-        className,
-      )}
-    >
-      <span className="grid h-10 w-10 place-items-center rounded-full bg-brand-50 text-brand-600">
-        {icon}
-      </span>
-      <span className="flex-1">{label}</span>
-      <ChevronRight className="h-5 w-5 text-muted" aria-hidden />
-    </Link>
   );
 }

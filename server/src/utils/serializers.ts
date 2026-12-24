@@ -8,6 +8,7 @@ import type {
   AdminRefundDto,
   ReconExceptionDto,
   AnnouncementDto,
+  AdminAuditEntryDto,
   AuditEntryDto,
   CancellationPolicyDto,
   ComplaintDto,
@@ -590,6 +591,17 @@ export function toAuditEntryDto(entry: Tables<'audit_log'>): AuditEntryDto {
     changes: entry.changes as AuditEntryDto['changes'],
     reason: entry.reason,
     requestId: entry.request_id,
+  };
+}
+
+/** The admin's audit row: the store's row plus the actor's name (`names` from audit.service.actorNames, one read per page). */
+export function toAdminAuditEntryDto(
+  entry: Tables<'audit_log'>,
+  names: ReadonlyMap<string, string>,
+): AdminAuditEntryDto {
+  return {
+    ...toAuditEntryDto(entry),
+    actorName: (entry.actor_id && names.get(entry.actor_id)) ?? null,
   };
 }
 
