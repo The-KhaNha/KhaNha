@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ADMIN_SECTIONS, adminHref } from '../../features/admin/adminRules';
@@ -25,6 +25,8 @@ describe('AdminHubPage', () => {
     api.fetchEscalated.mockRejectedValue(new Error('offline'));
     renderHub();
     await waitFor(() => expect(api.fetchEscalated).toHaveBeenCalledWith('open'));
+    // Let the rejection reach the hub and re-render it, so the assertions see the error state.
+    await act(() => api.fetchEscalated.mock.results[0]?.value.catch(() => {}));
     const links = screen.getAllByRole('link');
     expect(links.map((a) => a.getAttribute('href'))).toEqual(
       expect.arrayContaining(ADMIN_SECTIONS.map((s) => adminHref(s.path))),

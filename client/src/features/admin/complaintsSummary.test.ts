@@ -22,6 +22,12 @@ describe('complaintsSummary', () => {
     });
   });
 
+  it('never reads a negative wait when the clock is behind the complaint', () => {
+    expect(complaintsSummary([at('2026-12-20T13:30:00.000Z')], 200, NOW)?.hint).toBe(
+      'Oldest waiting 0 h',
+    );
+  });
+
   it('says the page is full rather than claiming an exact count', () => {
     const open = Array.from({ length: 3 }, () => at('2026-12-20T11:00:00.000Z'));
     expect(complaintsSummary(open, 3, NOW)?.count).toBe('3+');
