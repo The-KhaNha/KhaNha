@@ -135,6 +135,10 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     pattern: adminHref(path),
     config: admin(label, ADMIN_HOME),
   })),
+  {
+    pattern: `${adminHref('settings')}/:group`,
+    config: admin('Site settings', adminHref('settings')),
+  },
   // The management area: the owner's and managers' pages, with no customer tabs or cart.
   {
     pattern: '/staff/:storeSlug/manage/*',

@@ -13,6 +13,10 @@ const AdminHubPage = lazy(() =>
   import('./admin/AdminHub').then((m) => ({ default: m.AdminHubPage })),
 );
 
+const AdminSettingGroupPage = lazy(() =>
+  import('./admin/AdminSettings').then((m) => ({ default: m.AdminSettingGroupPage })),
+);
+
 // One chunk per section: opening one never downloads the others, and none reaches the customer app.
 const SECTION_PAGES: Record<AdminSectionPath, LazyExoticComponent<ComponentType>> = {
   complaints: lazy(() =>
@@ -78,6 +82,7 @@ export function AdminPage() {
                 const Page = SECTION_PAGES[path];
                 return <Route key={path} path={path} element={<Page />} />;
               })}
+              <Route path="settings/:group" element={<AdminSettingGroupPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </PageBoundary>
