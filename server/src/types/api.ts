@@ -770,7 +770,7 @@ export interface AuditPageDto {
  * no one, so a manager learns no admin's or customer's name from it.
  */
 export interface AdminAuditEntryDto extends AuditEntryDto {
-  /** The actor's profile name; null for a system actor or a deleted profile. */
+  /** The actor's profile name ('Deleted customer' for an erased account); null for a system actor or a missing profile row. */
   actorName: string | null;
 }
 

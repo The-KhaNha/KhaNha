@@ -860,7 +860,7 @@ export interface AuditPage {
 
 /** One row of the admin's audit read (server AdminAuditEntryDto): the actor named. */
 export interface AdminAuditEntry extends AuditEntry {
-  /** Null for a system actor or a deleted profile. */
+  /** 'Deleted customer' for an erased account; null for a system actor or a missing profile row. */
   actorName: string | null;
 }
 

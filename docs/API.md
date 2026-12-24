@@ -1560,7 +1560,7 @@ routes.
 Code: `requireAuth` → `requireAdmin` → `validate(auditQuerySchema, 'query')` → `admin.controller.listAudit` →
 `audit.service.listAudit`. One page of the `audit_log` ([SCHEMA.md](SCHEMA.md#audit_log)), newest first, as
 `AdminAuditPageDto`: each entry is an `AuditEntryDto` plus `actorName`, the actor's profile name (null for a system
-actor or a deleted profile), from one extra `profiles` read per page (`audit.service.actorNames`; `actor_id` has no
+actor or a missing profile row; an erased account keeps its row, named `Deleted customer`), from one extra `profiles` read per page (`audit.service.actorNames`; `actor_id` has no
 foreign key to join on). Never read through the process cache: every request reads the table. Answered with
 `Cache-Control: no-store` instead of the global `no-cache`, so the log never stays in the browser's cache after the
 admin signs out (it is not polled, so an ETag would save nothing). The admin console's Audit log reads it.

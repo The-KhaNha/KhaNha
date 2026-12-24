@@ -37,8 +37,8 @@ export async function listAudit(query: AuditQuery, storeId?: string): Promise<Au
 }
 
 /**
- * The names of a page's actors, by profile id. A second read, not an embed: audit_log.actor_id has no foreign key (a
- * deleted profile keeps its rows), so PostgREST cannot join it. One query per page, none for a page with no person.
+ * The names of a page's actors, by profile id. A second read, not an embed: audit_log.actor_id has no foreign key (rows
+ * outlive their profile), so PostgREST cannot join it. One query per page, none for a page with no person.
  */
 export async function actorNames(ids: readonly (string | null)[]): Promise<Map<string, string>> {
   const unique = [...new Set(ids.filter((id): id is string => id !== null))];
