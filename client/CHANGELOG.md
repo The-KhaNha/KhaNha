@@ -2,6 +2,10 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.9.1 — 2026-12-24
+
+- Food photos that fail to load are retried and never show a broken image
+
 ## 0.9.0 — 2026-12-24
 
 - A menu item's category is optional when it is saved.

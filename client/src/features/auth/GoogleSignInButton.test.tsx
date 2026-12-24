@@ -121,7 +121,8 @@ describe('sign-up offers the email proof before moving on', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByRole('dialog', { name: 'Verify your email' })).toBeVisible();
-    expect(sendEmailCode).toHaveBeenCalledWith('ravi@example.com');
+    // The sheet sends the code once it is open: on a slow runner the dialog shows first (back-merge #350 CI).
+    await waitFor(() => expect(sendEmailCode).toHaveBeenCalledWith('ravi@example.com'));
     expect(screen.queryByText('Checkout page')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Verify later' }));
     await waitFor(() => expect(screen.getByText('Checkout page')).toBeInTheDocument());
