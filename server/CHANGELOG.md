@@ -2,6 +2,10 @@
 
 All notable changes to the API server (`server/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.10.1 — 2026-12-24
+
+- The worker reads idle queues less often (5 s, 15 s for media, 60 s for accounts and the reconciler) and its health probe runs every minute, cutting hosted Supabase requests about fourfold
+
 ## 0.10.0 — 2026-12-24
 
 - A menu item's category is optional when it is saved.

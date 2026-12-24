@@ -158,6 +158,8 @@ export async function sweepMedia(
 export const mediaHandler: JobHandler<{ key?: string }> = {
   queue: 'q_media',
   concurrency: 1,
+  // An owner waits on a new photo's variants in /manage: quicker than a queue nobody watches, slower than an order's.
+  pollSeconds: 15,
   // An 8 MB, 6000×6000 photo takes a few seconds on one thread; the margin covers a slow store.
   visibilityTimeoutSec: 120,
   maxAttempts: 5,
