@@ -205,7 +205,8 @@ the open count and the oldest wait on the Complaints row')`.
 - `RISKY_SETTINGS: SettingKey[] = ['maxCancellationFeePercent', 'defaultCommissionBps', 'minClientVersion']`; a save
   that changes any of them opens `ConfirmSheet` listing each "label: old → new" first.
 - Routes: `/admin/settings` (the group list as `NavRow`s with `groupSummary` hints), `/admin/settings/:group`
-  (unknown group → not found).
+  (unknown group → not found). `appShell.ts` gets an entry for `/admin/settings/:group` (title "Site settings", back
+  to `/admin/settings`), built with the existing `admin(title, backTo)` helper.
 
 - [ ] **Step 1: Write the failing tests:** `it('puts every setting key in exactly one group')` (union of `groupKeys`
       equals `SETTING_KEYS`, no duplicates); `it('sends only the group's keys')`; `it('shows the values the server
@@ -233,6 +234,8 @@ tone: PillTone; needsAction: boolean }`: owner → Owner/success; invite with `e
   `needsAction` first, then by name.
 - `whatsAppTone(status: StoreWhatsApp['status']): PillTone` (OFF neutral, PENDING warning, LIVE success); labels Off,
   Waiting for Meta, Live; PENDING rows first.
+- Both sections drop their outer `Card` and its `h2` (the top bar already carries the section's name); a
+  description line, if any, stays as plain muted text.
 - Restaurants: the create form sits behind a "New restaurant" button (open state like `BrandRow`'s); revoke's
   `ConfirmSheet` and the one-link lock stay.
 - WhatsApp: editing opens a `Sheet` with the existing fields; choosing Live opens a `ConfirmSheet` ("Customers will
@@ -256,6 +259,7 @@ tone: PillTone; needsAction: boolean }`: owner → Owner/success; invite with `e
 
 **Interfaces:**
 
+- Both sections drop their outer `Card` and its `h2` (the top bar already carries the section's name).
 - `flagSummary(flags: FeatureFlag[]): string` ("6 on · 2 off"); `sortFlags(flags)`: `rules === null` first (shown in
   the warning tone with `flagLimit`'s text), then by name.
 - `noticeState(notice: Announcement, now: number): 'live' | 'scheduled'` (`startsAt <= now` is live) with a `Pill`

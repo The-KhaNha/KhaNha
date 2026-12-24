@@ -13,6 +13,17 @@ import { NavRow } from '../../components/NavRow';
 import { cn } from '../../lib/cn';
 import { ADMIN_GROUPS, ADMIN_SECTIONS, adminHref, type AdminSectionPath } from './adminRules';
 
+/** What each section is for, under its name on the hub. */
+const HINTS: Record<AdminSectionPath, string> = {
+  complaints: 'Escalated to the platform',
+  restaurants: 'Create one, invite its owner',
+  whatsapp: "Set a café's number live",
+  flags: 'Turn features on or off',
+  notices: 'The banner over the store list',
+  settings: 'Limits that apply to every store',
+  audit: 'Who changed what, and when',
+};
+
 const ICONS: Record<AdminSectionPath, LucideIcon> = {
   complaints: MessageSquareWarning,
   restaurants: Store,
@@ -61,7 +72,11 @@ export function AdminNav({
                       to={adminHref(section.path)}
                       icon={<Icon className="h-5 w-5" aria-hidden />}
                       label={section.label}
-                      hint={variant === 'hub' ? (hints?.[section.path] ?? section.hint) : undefined}
+                      hint={
+                        variant === 'hub'
+                          ? (hints?.[section.path] ?? HINTS[section.path])
+                          : undefined
+                      }
                       count={counts?.[section.path]}
                       className="aria-[current=page]:bg-surface-2"
                     />

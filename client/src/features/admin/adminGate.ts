@@ -18,11 +18,15 @@ export const useAdminGate = () => useContext(AdminGateContext);
  * so the admin sees the code prompt instead of a section that silently renders nothing.
  */
 export function useMfaRecheck(error: { code?: string } | null | undefined) {
-  const recheck = useAdminGate()?.recheck;
+  const gate = useAdminGate();
+  const recheck = gate?.recheck;
+  // While the console's own read is in flight it settles the question itself: a recheck then would cancel it and
+  // send another (a deep link before the code would read settings three times on a slow connection).
+  const settling = gate?.site.isLoading ?? false;
   const mfa = error?.code === 'MFA_REQUIRED';
   useEffect(() => {
-    if (mfa) recheck?.();
-  }, [mfa, recheck]);
+    if (mfa && !settling) recheck?.();
+  }, [mfa, settling, recheck]);
 }
 
 /** The shared settings read, for a section page (always inside the console). */
