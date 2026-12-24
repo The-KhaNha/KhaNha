@@ -120,7 +120,11 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ap-south-1
       - run: terraform init -backend-config="bucket=$TF_STATE_BUCKET"
-      - run: terraform apply -auto-approve -no-color -lock-timeout=5m
+      # Applies, then reloads the staging host when a parameter or the deploy document changed (infra-apply.sh).
+      - run: '"$GITHUB_WORKSPACE/scripts/ci/infra-apply.sh"'
+        env:
+          DEPLOY_ENV: staging
+          DEPLOY_DOCUMENT: khanha-staging-deploy
 
   apply:
     needs: plan
@@ -145,4 +149,9 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ap-south-1
       - run: terraform init -backend-config="bucket=$TF_STATE_BUCKET"
-      - run: terraform apply -auto-approve -no-color -lock-timeout=5m
+      # Applies, then reloads the production host on its recorded release when a parameter or the deploy document
+      # changed (infra-apply.sh); this job already waited for the user's approval.
+      - run: '"$GITHUB_WORKSPACE/scripts/ci/infra-apply.sh"'
+        env:
+          DEPLOY_ENV: production
+          DEPLOY_DOCUMENT: khanha-deploy
