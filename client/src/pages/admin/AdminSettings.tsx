@@ -251,7 +251,7 @@ function SettingsForm({
       {confirming && (
         <ConfirmSheet
           title="Save these changes?"
-          text="They change what people pay or which app versions still work."
+          text="They change what people pay or receive, or which app versions still work."
           confirmLabel="Save changes"
           onConfirm={() => void save()}
           onCancel={() => setConfirming(false)}

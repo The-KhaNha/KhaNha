@@ -226,6 +226,11 @@ describe('shell by route', () => {
       cartButton: false,
     });
     expect(getShellConfig('/admin/audit').title).toBe('Audit log');
+    // A settings group backs up to the group list, not the hub.
+    expect(getShellConfig('/admin/settings/ordering')).toMatchObject({
+      title: 'Site settings',
+      topBar: { backTo: '/admin/settings' },
+    });
     expect(getShellConfig('/admin/nope').title).toBe(getShellConfig('/nowhere').title);
   });
 

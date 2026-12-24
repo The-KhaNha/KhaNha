@@ -129,9 +129,11 @@ describe('site settings', () => {
     });
     fireEvent.change(screen.getByLabelText('Minimum app version'), { target: { value: '0.2.0' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Save changes' }),
-    );
+    // Only the risky change is spelt out: the poll interval saves without asking.
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Minimum app version: 0.0.0 → 0.2.0');
+    expect(dialog).not.toHaveTextContent('Order page refresh');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => {
       expect(admin.updateSiteSettings).toHaveBeenCalledWith({
