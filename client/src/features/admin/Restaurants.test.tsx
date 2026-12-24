@@ -182,6 +182,16 @@ describe('Restaurants', () => {
     expect(screen.getByLabelText('Restaurant name')).toBeInTheDocument();
   });
 
+  it('moves focus to the name field on open and back to the button on Cancel', async () => {
+    render(<Restaurants />);
+    await openForm();
+    expect(screen.getByLabelText('Restaurant name')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Restaurant name')).toBeNull();
+    expect(screen.getByRole('button', { name: 'New restaurant' })).toHaveFocus();
+    expect(svc.createBrand).not.toHaveBeenCalled();
+  });
+
   it('lists a brand with an expired invite above an owned one, each with its status', async () => {
     svc.fetchAdminBrands.mockResolvedValue([
       brand({ id: 'a', name: 'Alpha', owner: { id: 'u', name: 'Olive', email: 'olive@x.test' } }),

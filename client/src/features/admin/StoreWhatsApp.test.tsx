@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreWhatsApp as Row } from '../../types/api';
@@ -75,6 +75,37 @@ describe('StoreWhatsApp', () => {
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('saves a store that is already live without asking', async () => {
+    const live = row({ status: 'LIVE', phoneNumberId: '1', number: '919876543210' });
+    svc.fetchStoreWhatsApp.mockResolvedValue([live]);
+    svc.setStoreWhatsApp.mockResolvedValue(live);
+    render(<StoreWhatsApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('button', { name: 'Go live' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(svc.setStoreWhatsApp).toHaveBeenCalledWith('s1', {
+      phoneNumberId: '1',
+      number: '919876543210',
+      status: 'LIVE',
+    });
+  });
+
+  it('shows a save that fails after Back closed the sheet on the store row', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    svc.setStoreWhatsApp.mockReturnValue(new Promise<Row>((_, reject) => (fail = reject)));
+    render(<StoreWhatsApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate', { state: null })));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => fail(new ApiError(500, 'INTERNAL', 'Down')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Not saved: Down');
+    // Opening the editor again drops the old message.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('puts stores waiting for Meta first', async () => {

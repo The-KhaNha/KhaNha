@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Store } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -41,6 +41,19 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
   // A minute is fine-grained enough to flip an invite to expired on a list an admin leaves open.
   const now = useNow(60_000).getTime();
   const [creating, setCreating] = useState(false);
+  // Opening and Cancel each remove the control that had focus, so focus follows: to the name field, then back.
+  const createRef = useRef<HTMLDivElement>(null);
+  const moveFocus = useRef(false);
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    createRef.current?.querySelector<HTMLElement>(creating ? 'input' : 'button')?.focus();
+  }, [creating]);
+  const toggleCreate = (open: boolean) => {
+    moveFocus.current = true;
+    setErrors({});
+    setCreating(open);
+  };
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
@@ -114,36 +127,41 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
         Create a restaurant, then share the link with its owner. Nothing is emailed.
       </p>
 
-      {creating ? (
-        <Card as="section" padding="lg">
-          <h2 className="text-lg font-extrabold">New restaurant</h2>
-          <form onSubmit={create} noValidate className="mt-3 space-y-4">
-            <Input
-              label="Restaurant name"
-              autoComplete="off"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              error={errors.name}
-            />
-            <Input
-              label="Owner email"
-              type="email"
-              autoComplete="off"
-              inputMode="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              error={errors.email}
-            />
-            <Button type="submit" fullWidth loading={busy && !pending} disabled={linkLocked}>
-              Create and get link
-            </Button>
-          </form>
-        </Card>
-      ) : (
-        <Button disabled={linkLocked} onClick={() => setCreating(true)}>
-          New restaurant
-        </Button>
-      )}
+      <div ref={createRef}>
+        {creating ? (
+          <Card as="section" padding="lg">
+            <h2 className="text-lg font-extrabold">New restaurant</h2>
+            <form onSubmit={create} noValidate className="mt-3 space-y-4">
+              <Input
+                label="Restaurant name"
+                autoComplete="off"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                error={errors.name}
+              />
+              <Input
+                label="Owner email"
+                type="email"
+                autoComplete="off"
+                inputMode="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                error={errors.email}
+              />
+              <Button type="submit" fullWidth loading={busy && !pending} disabled={linkLocked}>
+                Create and get link
+              </Button>
+              <Button variant="ghost" fullWidth disabled={busy} onClick={() => toggleCreate(false)}>
+                Cancel
+              </Button>
+            </form>
+          </Card>
+        ) : (
+          <Button disabled={linkLocked} onClick={() => toggleCreate(true)}>
+            New restaurant
+          </Button>
+        )}
+      </div>
       {link && (
         <InviteLink
           key={link.url}

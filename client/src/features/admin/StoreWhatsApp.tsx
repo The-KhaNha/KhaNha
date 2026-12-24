@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -36,6 +36,9 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
   });
   useMfaRecheck(error);
   const [editing, setEditing] = useState<string | null>(null);
+  // A save that failed after Android Back had already closed its sheet, by store id: shown on that row.
+  const [unsaved, setUnsaved] = useState<Record<string, string>>({});
+  const forget = (storeId: string) => setUnsaved(({ [storeId]: _, ...rest }) => rest);
 
   if (error?.code === 'MFA_REQUIRED') return null;
   const edited = data?.find((store) => store.storeId === editing);
@@ -83,23 +86,33 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
         <ul className="space-y-3">
           {sortStores(data).map((store) => (
             <li key={store.storeId}>
-              <Card padding="lg" className="flex items-center justify-between gap-3">
-                <div className="min-w-0 space-y-1 wrap-anywhere">
-                  <h2 className="font-bold">
-                    {store.storeName} <span className="text-muted">· {store.brandName}</span>
-                  </h2>
-                  <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
-                    <Pill tone={whatsAppTone(store.status)}>{statusLabel(store.status)}</Pill>
-                    {store.number && <span className="tabular-nums">+{store.number}</span>}
-                  </p>
+              <Card padding="lg">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-1 wrap-anywhere">
+                    <h2 className="font-bold">
+                      {store.storeName} <span className="text-muted">· {store.brandName}</span>
+                    </h2>
+                    <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                      <Pill tone={whatsAppTone(store.status)}>{statusLabel(store.status)}</Pill>
+                      {store.number && <span className="tabular-nums">+{store.number}</span>}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    aria-label={`Edit WhatsApp for ${store.storeName}`}
+                    onClick={() => {
+                      forget(store.storeId);
+                      setEditing(store.storeId);
+                    }}
+                  >
+                    Edit
+                  </Button>
                 </div>
-                <Button
-                  variant="ghost"
-                  aria-label={`Edit WhatsApp for ${store.storeName}`}
-                  onClick={() => setEditing(store.storeId)}
-                >
-                  Edit
-                </Button>
+                {unsaved[store.storeId] && (
+                  <p role="alert" className="mt-2 text-sm font-semibold text-brand-700">
+                    Not saved: {unsaved[store.storeId]}
+                  </p>
+                )}
               </Card>
             </li>
           ))}
@@ -112,7 +125,9 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
           onSaved={(saved) => {
             mutate((rows) => rows.map((r) => (r.storeId === saved.storeId ? saved : r)));
             setEditing((open) => (open === saved.storeId ? null : open));
+            forget(saved.storeId);
           }}
+          onLostFailure={(text) => setUnsaved((all) => ({ ...all, [edited.storeId]: text }))}
           onCancel={() => setEditing(null)}
         />
       )}
@@ -123,10 +138,12 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
 function NumberSheet({
   store,
   onSaved,
+  onLostFailure,
   onCancel,
 }: {
   store: StoreWhatsAppRow;
   onSaved: (saved: StoreWhatsAppRow) => void;
+  onLostFailure: (text: string) => void;
   onCancel: () => void;
 }) {
   const [phoneNumberId, setPhoneNumberId] = useState(store.phoneNumberId ?? '');
@@ -135,6 +152,14 @@ function NumberSheet({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<{ field?: string; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // Back closes a sheet even while it is locked (its history entry is already gone), so a save can outlive it.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -156,6 +181,7 @@ function NumberSheet({
         }),
       );
     } catch (err) {
+      if (!mounted.current) return onLostFailure(errorText(err));
       const field = (err as { details?: { field?: unknown } }).details?.field;
       setFailure({ field: typeof field === 'string' ? field : undefined, text: errorText(err) });
       setSaving(false);
