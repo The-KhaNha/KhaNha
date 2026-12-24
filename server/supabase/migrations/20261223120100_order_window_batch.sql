@@ -59,10 +59,11 @@ begin
       join public.order_windows w on w.id = r.window_id
      where r.closed_at is null and r.cutoff_at <= p_now
        -- A checkout started before the cutoff may still be paying (its hold outlives the cutoff): wait for it, so the
-       -- store's count includes it. The hold bounds the wait; once it has run out, the run closes without it.
+       -- store's count includes it. Even past its hold, until expire_holds abandons it: confirm_payment still takes a
+       -- PENDING_PAYMENT order as it stands, and only an ABANDONED one is refused after the cutoff.
        and not exists (
          select 1 from public.orders o
-          where o.window_run_id = r.id and o.status = 'PENDING_PAYMENT' and o.hold_expires_at > p_now
+          where o.window_run_id = r.id and o.status = 'PENDING_PAYMENT'
        )
      order by r.cutoff_at
      limit p_limit

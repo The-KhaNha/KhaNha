@@ -600,6 +600,11 @@ and the customer's cancel route) is in `dev`.
   refunds 100%, and from the cutoff on it is refused. `order_window_runs.cancel_until`: when the café moves a run
   that has orders, each customer may cancel free until the new pickup time. Skipping a run that has orders
   cancels each of them as the store, 100%, through the same function, one event each.
+- Also left here by PR 13's review (PR 353): a moved run that has orders gets its orders' `pickup_from`/`pickup_until`
+  moved with it and both sweep marks cleared, so the reminder and the close notice follow the new times
+  (`order_window_runs_rearm` clears them only for an empty run today, and `confirm_payment`'s late reminder reads
+  `reminded_at`); the worker drops an `order_window.closed` whose `pickupFrom` is no longer the run's; a skipped
+  run's orders are cancelled before the close sweep can close it quietly.
 - Server: the owner's order DTO's `cancel` block (P5's PR 16) reads the window rule; the store's cancel of a
   pre-order is P5's route, unchanged. Notifications: the run was moved (with "Cancel for a full refund"), the run
   was cancelled.

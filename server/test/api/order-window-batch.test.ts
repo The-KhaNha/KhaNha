@@ -119,13 +119,21 @@ describe('close_order_window_runs', () => {
     expect(closed[0]?.payload).toMatchObject({ orders: 2 });
   });
 
-  it('closes once a payment still open at the cutoff has run out of hold', async () => {
+  it('closes once a payment still open at the cutoff has been abandoned', async () => {
     const { runId } = await preorder({
       items: [{ name: 'Cold Coffee' }],
       cutoffAt: at(2 * MINUTE),
     });
     const { error } = await checkoutRpc([line('Cold Coffee')], { runId });
     expect(error).toBeNull();
+
+    // Past its hold but not yet abandoned, it could still be paid as it stands: the count must wait.
+    await sweep('close_order_window_runs', at(11 * MINUTE));
+    expect((await runRow(runId)).closed_at).toBeNull();
+
+    await supabaseAdmin
+      .rpc('expire_holds', { p_now: at(11 * MINUTE).toISOString(), p_limit: 1000 })
+      .throwOnError();
     await sweep('close_order_window_runs', at(11 * MINUTE));
     expect((await runRow(runId)).closed_at).not.toBeNull();
   });

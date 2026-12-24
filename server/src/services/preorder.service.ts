@@ -1,5 +1,5 @@
 import { LISTED_STATUSES } from '../domain/orderMachine';
-import { chooseRun, type PreorderRun, type PreorderWindow } from '../domain/preorder';
+import { chooseRun, RUNS_LISTED, type PreorderRun, type PreorderWindow } from '../domain/preorder';
 import type { QuoteInput } from '../schemas/order.schema';
 import type { PrepListDto, StoreRunDto } from '../types/api';
 import type { RequestContext } from '../types/auth';
@@ -121,6 +121,7 @@ export async function listStoreRuns(storeId: string, now = new Date()): Promise<
     .lte('opens_at', now.toISOString())
     .gt('pickup_until', now.toISOString())
     .order('pickup_from')
+    .limit(RUNS_LISTED)
     .throwOnError();
   if (runs.length === 0) return [];
   const { data: counts } = await supabaseAdmin

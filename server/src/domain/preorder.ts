@@ -1,8 +1,16 @@
+import { ORDER_STATUSES } from '../types/enums';
+
 /**
  * Pre-orders as checkout and the menu read them (P7-B.5; docs/PAYMENTS.md "Pre-orders"). Pure: the service loads a
  * store's live windows with their coming runs, and these rules pick the run a cart is for and the runs an item shows.
  * create_checkout decides again under the run's lock; these only choose what to ask it for and answer early.
  */
+
+/**
+ * The most runs the board's Pre-orders lane lists: run_status_counts answers a row per run and status, and the Data
+ * API cuts silently at max_rows (1000, supabase/config.toml).
+ */
+export const RUNS_LISTED = Math.floor(1000 / ORDER_STATUSES.length);
 
 /** One dated run of a window, not skipped, its cutoff still ahead. */
 export interface PreorderRun {
