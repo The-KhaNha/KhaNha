@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { auditDayIso, changeLines, formatAuditValue } from './auditRules';
 
 describe('formatAuditValue', () => {
@@ -33,13 +33,12 @@ describe('changeLines', () => {
 });
 
 describe('auditDayIso', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  // Pinned off UTC: there (as on CI) local midnight and UTC midnight are the same instant.
+  // Expected values come from the local clock, so the test holds in any zone: in IST (where the admins and this
+  // machine are) a UTC-midnight version fails it. A stubbed TZ does not work here: the suite runs in worker threads,
+  // where changing process.env.TZ does not move the zone Node uses (CI runs in UTC, so local and UTC midnight match).
   it('turns a day into local midnight, or the midnight after it', () => {
-    vi.stubEnv('TZ', 'Asia/Kolkata');
-    expect(auditDayIso('2026-12-24')).toBe('2026-12-23T18:30:00.000Z');
-    expect(auditDayIso('2026-12-31', 1)).toBe('2026-12-31T18:30:00.000Z');
+    expect(auditDayIso('2026-12-24')).toBe(new Date(2026, 11, 24).toISOString());
+    expect(auditDayIso('2026-12-31', 1)).toBe(new Date(2027, 0, 1).toISOString());
   });
 
   it('passes anything else on for the server to refuse', () => {
