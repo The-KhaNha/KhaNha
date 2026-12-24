@@ -12,6 +12,7 @@ import { SEED_CHECKOUT_ARGS, payAtRpc, placePaidOrder } from '../setup/payments'
 import { auth, customer1, customer2, menuItem, storeId, useOrdersFixture } from '../setup/orders';
 import {
   MINUTE,
+  abandonedAfterPaying,
   at,
   checkoutRpc,
   line,
@@ -37,7 +38,7 @@ async function orderRow(id: string) {
   return data;
 }
 
-afterAll(() => setFlag(false));
+afterAll(() => setFlag(true));
 
 describe('create_checkout: a pre-order run', () => {
   it('takes an order a second before the cutoff and refuses one at it, on the injected clock', async () => {
@@ -234,38 +235,6 @@ describe('create_checkout: a pre-order run', () => {
 
 describe('confirm_payment: a pre-order', () => {
   /** A pre-order whose payment page was reached (the payment attached) before its hold ran out; pay() lands it late. */
-  async function abandonedAfterPaying(runId: string, quantity: number) {
-    const orderId = (await checkoutRpc([line('Cold Coffee', quantity)], { runId })).data as string;
-    const gatewayOrderId = randomUUID();
-    const total = menuItem('Cold Coffee').price * 100 * quantity;
-    await supabaseAdmin
-      .rpc('attach_payment', {
-        p_order_id: orderId,
-        p_provider: 'fake',
-        p_gateway_order_id: gatewayOrderId,
-        p_amount_paise: total,
-      })
-      .throwOnError();
-    await supabaseAdmin
-      .rpc('abandon_checkout', { p_order_id: orderId, p_reason: 'HOLD_EXPIRED' })
-      .throwOnError();
-    const pay = async () =>
-      (
-        await supabaseAdmin
-          .rpc('confirm_payment', {
-            p_order_id: orderId,
-            p_provider: 'fake',
-            p_gateway_order_id: gatewayOrderId,
-            p_amount_paise: total,
-            p_method: 'upi',
-            p_paid_at: new Date().toISOString(),
-            p_acceptance_enabled: false,
-          })
-          .throwOnError()
-      ).data;
-    return { orderId, pay };
-  }
-
   it('is PLACED, never awaiting acceptance, promised for its pickup, with the pickup day’s token', async () => {
     await supabaseAdmin
       .from('stores')
@@ -418,6 +387,8 @@ describe('POST /api/checkout with order_windows on', () => {
   });
 
   it('with the flag off, sells a pre-order item as an ordinary one, as before', async () => {
+    // Off for this test: the flag is on since PR 14b, and the reset after each test turns it back on.
+    await setFlag(false);
     await preorder({ items: [{ name: 'Cold Coffee' }] });
     const placed = await placePaidOrder(auth(customer1.token), body([item('Cold Coffee')]));
     expect(placed.status).toBe(201);

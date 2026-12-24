@@ -16,10 +16,15 @@ const TABLE_OWNERS = {
     'src/services/preorder.service.ts',
     'src/utils/serializers.ts',
   ],
-  order_items: ['src/services/order.service.ts'],
+  // Placing an order reads the cart's items and checks a line (split from order.service.ts).
+  order_items: ['src/services/order.service.ts', 'src/services/orderPlacement.service.ts'],
   complaints: ['src/services/complaint.service.ts'],
   media_uploads: ['src/services/media.service.ts'],
-  menu_items: ['src/services/menu.service.ts', 'src/services/order.service.ts'],
+  menu_items: [
+    'src/services/menu.service.ts',
+    'src/services/order.service.ts',
+    'src/services/orderPlacement.service.ts',
+  ],
   store_memberships: ['src/services/team.service.ts'],
   store_invites: ['src/services/team.service.ts'],
   stock_movements: ['src/services/stock.service.ts'],

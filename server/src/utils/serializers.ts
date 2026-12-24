@@ -61,7 +61,7 @@ export function selectOrders() {
        acceptance_deadline, status_reason, promised_ready_at, sla_breached_at, ready_at, pickup_deadline,
        window_run_id, pickup_from, pickup_until,
        store:stores!inner (slug, brand_id),
-       window_run:order_window_runs (cutoff_at, window:order_windows (name)),
+       window_run:order_window_runs (cutoff_at, cancel_until, window:order_windows (name)),
        payment:payments (state, provider, gateway_order_id),
        refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
        order_items (id, line_number, menu_item_id, name, category, unit_price_paise, base_unit_price_paise, quantity,

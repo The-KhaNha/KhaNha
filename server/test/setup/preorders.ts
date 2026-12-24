@@ -1,5 +1,6 @@
 // Pre-order fixtures (P7-B.5): a window with one run at exact instants, create_checkout called as the API calls it, and
 // the reset after each test. Local only: the tests that use them move money and stock.
+import { randomUUID } from 'node:crypto';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { invalidate } from '../../src/utils/cache';
 import { SEED_CHECKOUT_ARGS } from './payments';
@@ -135,6 +136,40 @@ export async function resetPreorders(): Promise<void> {
     .update({ is_open: true, allow_order_notes: true, acceptance_mode: 'LIMITED_ITEMS' })
     .eq('id', storeId)
     .throwOnError();
-  await setFlag(false);
+  // On since PR 14b's migration (order_windows goes on with the customer's cancel).
+  await setFlag(true);
   invalidate();
+}
+
+/** A pre-order checkout with a payment attached, then abandoned (its hold let go); `pay` lands that payment late. */
+export async function abandonedAfterPaying(runId: string, quantity: number) {
+  const orderId = (await checkoutRpc([line('Cold Coffee', quantity)], { runId })).data as string;
+  const gatewayOrderId = randomUUID();
+  const total = menuItem('Cold Coffee').price * 100 * quantity;
+  await supabaseAdmin
+    .rpc('attach_payment', {
+      p_order_id: orderId,
+      p_provider: 'fake',
+      p_gateway_order_id: gatewayOrderId,
+      p_amount_paise: total,
+    })
+    .throwOnError();
+  await supabaseAdmin
+    .rpc('abandon_checkout', { p_order_id: orderId, p_reason: 'HOLD_EXPIRED' })
+    .throwOnError();
+  const pay = async () =>
+    (
+      await supabaseAdmin
+        .rpc('confirm_payment', {
+          p_order_id: orderId,
+          p_provider: 'fake',
+          p_gateway_order_id: gatewayOrderId,
+          p_amount_paise: total,
+          p_method: 'upi',
+          p_paid_at: new Date().toISOString(),
+          p_acceptance_enabled: false,
+        })
+        .throwOnError()
+    ).data;
+  return { orderId, pay };
 }

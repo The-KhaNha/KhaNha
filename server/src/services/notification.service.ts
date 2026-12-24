@@ -226,12 +226,15 @@ export async function notifyComplaintEvent(event: OrderEvent): Promise<number> {
 export async function notifyRunEvent(event: OrderEvent): Promise<number> {
   const { data: run } = await supabaseAdmin
     .from('order_window_runs')
-    .select('store_id, store:stores!inner (slug, timezone)')
+    .select('store_id, pickup_from, skipped, store:stores!inner (slug, timezone)')
     .eq('id', event.aggregateId)
     .maybeSingle()
     .throwOnError();
   if (!run) return 0;
   const payload = event.payload as { name: string; orders: number; pickupFrom: string };
+  // Moved or skipped since it closed (P7-B PR 14b): a moved run closes again at its new time with its own notice, and
+  // a skipped one has nothing left to make. This one would send the café to cook the old batch.
+  if (run.skipped || Date.parse(run.pickup_from) !== Date.parse(payload.pickupFrom)) return 0;
   const content = runClosedNotice(payload, run.store);
   let written = 0;
   for (const userId of await storePeopleIds(run.store_id)) {

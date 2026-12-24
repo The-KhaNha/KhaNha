@@ -232,6 +232,20 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       path: orderPath(order),
     }),
   },
+  // A pre-order's run was moved (change_order_window_run, P7-B PR 14b): the new pickup, and a free cancel until it
+  // starts. The order's times moved with the run, so the time read here is the new one.
+  {
+    event: 'order.pickup_moved',
+    id: 'preorder.pickup_moved',
+    audience: 'customer',
+    while: ['PLACED', 'PREPARING', 'READY'],
+    push: true,
+    render: (order) => ({
+      title: `${orderLabel(order)}: pickup moved to ${pickupTime(order)}`,
+      body: `${order.storeName} moved your pre-order's pickup. You can cancel it for a full refund until then.`,
+      path: orderPath(order),
+    }),
+  },
   // Queued by schedulePickupReminder, not emitted: it arrives PICKUP_REMINDER_MINUTES before the window ends.
   {
     event: 'pickup.reminder',

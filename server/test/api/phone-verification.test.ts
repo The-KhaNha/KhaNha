@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app';
-import { requireVerifiedToOrder } from '../../src/services/order.service';
+import { requireVerifiedToOrder } from '../../src/services/orderPlacement.service';
 import { fakeWhatsAppSender } from '../../src/integrations/whatsapp/fake';
 import { useWhatsAppSender } from '../../src/integrations/whatsapp';
 import { invalidate } from '../../src/utils/cache';

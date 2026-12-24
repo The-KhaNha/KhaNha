@@ -4,6 +4,16 @@
  * create_checkout decides again under the run's lock; these only choose what to ask it for and answer early.
  */
 
+/**
+ * Until when a pre-order's customer may cancel it, free: its run's cutoff, or the pickup a move gave it (cancel_until),
+ * whichever is later (P7-B PR 14b). cancel_order applies the same rule on the database clock.
+ */
+export function preorderCancelUntil(run: { cutoff_at: string; cancel_until: string | null }): Date {
+  return new Date(
+    Math.max(Date.parse(run.cutoff_at), Date.parse(run.cancel_until ?? run.cutoff_at)),
+  );
+}
+
 /** One dated run of a window, not skipped, its cutoff still ahead. */
 export interface PreorderRun {
   id: string;

@@ -6,7 +6,7 @@
     "modifiers": false,
     "notifications_push": false,
     "notifications_whatsapp": true,
-    "order_windows": false,
+    "order_windows": true,
     "google_sign_in": false,
     "pickup_qr": false,
     "whatsapp_chat": true,

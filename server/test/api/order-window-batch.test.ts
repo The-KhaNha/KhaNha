@@ -26,7 +26,7 @@ afterEach(async () => {
   await resetPreorders();
   await setFlag(true);
 });
-afterAll(() => setFlag(false));
+afterAll(() => setFlag(true));
 
 const runsPath = () => `/api/stores/${storeId}/order-window-runs`;
 const runPath = (runId: string, rest: string) =>

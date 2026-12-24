@@ -11,7 +11,17 @@ const { CancelOrder } = await import('./CancelOrder');
 
 const onCancelled = vi.fn();
 const onRefused = vi.fn();
-const view = (cancel: Partial<OrderCancel> | null | undefined, status: OrderStatus = 'PLACED') => (
+const PREORDER = {
+  runId: 'r1',
+  name: 'Ramen night',
+  pickupFrom: '2026-12-16T13:00:00.000Z',
+  pickupUntil: '2026-12-16T14:00:00.000Z',
+};
+const view = (
+  cancel: Partial<OrderCancel> | null | undefined,
+  status: OrderStatus = 'PLACED',
+  preorder: typeof PREORDER | null = null,
+) => (
   <CancelOrder
     order={
       {
@@ -19,6 +29,7 @@ const view = (cancel: Partial<OrderCancel> | null | undefined, status: OrderStat
         status,
         store: { id: 's1', name: 'Campus Cafe', slug: 'cafe' },
         cancel,
+        preorder,
       } as unknown as Order
     }
     onCancelled={onCancelled}
@@ -35,6 +46,24 @@ describe('CancelOrder', () => {
   it.each([null, undefined])('shows nothing when the server offers no cancel (%s)', (cancel) => {
     const { container } = render(view(cancel));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  // P7-B PR 14b: a pre-order is free to cancel until its cutoff, which the café cannot start it before.
+  it('offers a pre-order free until its cutoff, and says why once that has passed', () => {
+    const { rerender } = render(
+      view({ until: '2026-12-16T10:00:00.000Z', refundPercent: 100 }, 'PLACED', PREORDER),
+    );
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+    expect(screen.queryByText(/unless the café starts it/)).not.toBeInTheDocument();
+    rerender(view(null, 'PLACED', PREORDER));
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/can no longer be cancelled: free cancelling ended at its cutoff/),
+    ).toBeInTheDocument();
+    rerender(view(null, 'PENDING_PAYMENT', PREORDER));
+    expect(screen.queryByText(/can no longer be cancelled/)).not.toBeInTheDocument();
+    rerender(view(null, 'CANCELLED', PREORDER));
+    expect(screen.queryByText(/can no longer be cancelled/)).not.toBeInTheDocument();
   });
 
   it('says until when, or that only the café starting it ends it', () => {

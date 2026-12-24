@@ -154,6 +154,10 @@ function mapped(err: unknown): unknown {
   )
     return validationError('This pre-order already has a pickup on that day.', 'pickupOn');
   if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION')) return pickupOver();
+  if (raisedByDatabase(err, 'ORDER_WINDOW_RUN_READY'))
+    return validationError(
+      'Some orders for this pickup are ready. Hand them over or cancel them one by one before skipping it.',
+    );
   return err;
 }
 
