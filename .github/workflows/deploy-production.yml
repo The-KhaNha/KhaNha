@@ -18,6 +18,11 @@ on:
         description: A release tag (deploy or roll back), or while PRODUCTION_DARK is true a dev commit (rehearsal)
         required: true
         type: string
+      # infra.yml starts this after every production apply (the reload job below); ref is ignored then.
+      reload:
+        description: Reload the recorded release so changed parameters reach the containers (no new deploy)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,6 +33,7 @@ defaults:
 
 jobs:
   build:
+    if: ${{ !inputs.reload }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     outputs:
@@ -125,8 +131,11 @@ jobs:
     # One production deploy at a time, and a running one is never cancelled. On this job, not the workflow, so both
     # tag runs of a release reach the build job's duplicate check before any queueing: a newer pending deploy
     # replacing an older pending one is then always a newer release (or a rollback) replacing an older one.
+    # queue: max keeps every pending run, so a reload never replaces a release nor a release a reload; an older
+    # release that runs after a newer one stops at "Deployed already?" (superseded).
     concurrency:
       group: deploy-production
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
@@ -286,3 +295,40 @@ jobs:
           fi
           scripts/ci/deploy-host.sh
           echo "The deploy failed; the host is back on $PREVIOUS." >> "$GITHUB_STEP_SUMMARY"
+
+  # The recorded release again, so a parameter or a file in infra/host that infra.yml just applied reaches the containers
+  # (scripts/ci/deploy-reload.sh). In the deploy job's lock, and after the user's approval in the production
+  # Environment like any deploy.
+  reload:
+    if: ${{ inputs.reload }}
+    runs-on: ubuntu-latest
+    # One host wait (about 26 minutes) and the smoke.
+    timeout-minutes: 40
+    environment: production
+    concurrency:
+      group: deploy-production
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_PARAMETER: /khanha/production/release
+      DEPLOY_ENV: production
+      DEPLOY_DOCUMENT: khanha-deploy
+    steps:
+      # Full history: the recorded tag names its commit by its first seven characters.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+      - name: Reload the recorded release
+        env:
+          PUBLIC_URL: ${{ vars.PRODUCTION_URL || 'https://khanha.in' }}
+        run: |
+          ref=$(sed -n 's/^PRODUCTION_REF="\([a-z0-9]*\)".*/\1/p' server/scripts/db-push.sh)
+          [ -n "$ref" ] || { echo "::error::PRODUCTION_REF is empty in server/scripts/db-push.sh"; exit 1; }
+          scripts/ci/deploy-reload.sh "$PUBLIC_URL" "https://$ref.supabase.co"
