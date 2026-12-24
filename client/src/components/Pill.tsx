@@ -5,7 +5,8 @@ import { cn } from '../lib/cn';
 const tones = {
   success: 'bg-success-50 text-success-700',
   warning: 'bg-gold-50 text-gold-700',
-  danger: 'bg-brand-100 text-brand-700',
+  // The ring tells it from `brand`, whose fill is only one tint lighter.
+  danger: 'bg-brand-100 text-brand-700 ring-1 ring-inset ring-brand-500/40',
   neutral: 'bg-surface-2 text-muted',
   brand: 'bg-brand-50 text-brand-700',
 };

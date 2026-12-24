@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreWhatsApp as Row } from '../../types/api';
 
@@ -37,6 +38,7 @@ describe('StoreWhatsApp', () => {
     fireEvent.click(within(form).getByRole('button', { name: /State/ }));
     fireEvent.click(screen.getByRole('option', { name: 'Live' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
     await waitFor(() =>
       expect(svc.setStoreWhatsApp).toHaveBeenCalledWith('s1', {
         phoneNumberId: '1065',
@@ -44,9 +46,55 @@ describe('StoreWhatsApp', () => {
         status: 'LIVE',
       }),
     );
+    expect(await screen.findByText('+919876543210')).toBeVisible();
+    expect(screen.getByText('Live')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('asks before going live, and keeping it off sends nothing', async () => {
+    render(<StoreWhatsApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
+    fireEvent.click(screen.getByRole('button', { name: /State/ }));
+    fireEvent.click(screen.getByRole('option', { name: 'Live' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(
-      await screen.findByText((_, el) => el?.textContent === 'Live · +919876543210'),
+      screen.getByText(
+        'Customers will see Get updates on WhatsApp, and each message counts against the monthly cap.',
+      ),
     ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.queryByRole('button', { name: 'Go live' })).toBeNull();
+    expect(svc.setStoreWhatsApp).not.toHaveBeenCalled();
+    expect(screen.getByRole('form', { name: 'North Cafe' })).toBeVisible();
+  });
+
+  it('Escape on the open state list closes the list, not the sheet', async () => {
+    render(<StoreWhatsApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
+    fireEvent.click(screen.getByRole('button', { name: /State/ }));
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('puts stores waiting for Meta first', async () => {
+    svc.fetchStoreWhatsApp.mockResolvedValue([
+      row({ status: 'LIVE' }),
+      row({ storeId: 's2', storeName: 'South Cafe', status: 'PENDING' }),
+    ]);
+    render(<StoreWhatsApp />);
+    const rows = await screen.findAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('South Cafe');
+    expect(rows[0]).toHaveTextContent('Waiting for Meta');
+  });
+
+  it('shows the monthly cap with a link to change it', async () => {
+    render(<StoreWhatsApp monthlyCap={500} />, { wrapper: MemoryRouter });
+    expect(await screen.findByText(/500 WhatsApp order updates a month/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Change the cap' })).toHaveAttribute(
+      'href',
+      '/admin/settings/whatsapp',
+    );
   });
 
   it('shows a number another store holds on its field', async () => {
@@ -95,9 +143,7 @@ describe('StoreWhatsApp', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit WhatsApp for South Cafe' }));
     finish(row({ status: 'LIVE', phoneNumberId: '1', number: '919876543210' }));
-    expect(
-      await screen.findByText((_, el) => el?.textContent === 'Live · +919876543210'),
-    ).toBeVisible();
+    expect(await screen.findByText('+919876543210')).toBeVisible();
     expect(screen.getByRole('form', { name: 'South Cafe' })).toBeVisible();
   });
 

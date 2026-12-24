@@ -7,6 +7,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { Input } from '../../components/Input';
 import { InviteLink } from '../../components/InviteLink';
+import { Pill } from '../../components/Pill';
 import { Skeleton } from '../../components/Skeleton';
 import { TimeText } from '../../components/TimeText';
 import { ApiError } from '../../services/api';
@@ -18,6 +19,7 @@ import { runtimeEnv } from '../../lib/runtimeEnv';
 import { useNow } from '../../lib/useNow';
 import { useAdminBrands } from './useAdminBrands';
 import { useMfaRecheck } from './adminGate';
+import { brandStatus, sortBrands } from './adminStatus';
 
 type NewLink = { email: string; url: string };
 type Link = NewLink & { brandId: string };
@@ -36,6 +38,9 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
   useEffect(() => {
     if (reloadSignal) reload();
   }, [reloadSignal, reload]);
+  // A minute is fine-grained enough to flip an invite to expired on a list an admin leaves open.
+  const now = useNow(60_000).getTime();
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
@@ -83,6 +88,7 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
       );
     }
     setName('');
+    setCreating(false);
     reload();
     setBusy(false);
   }
@@ -104,45 +110,48 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
 
   return (
     <section aria-label="Restaurants" className="space-y-4">
-      <div>
-        <h2 className="text-xl font-extrabold">Restaurants</h2>
-        <p className="mt-1 text-sm text-muted">
-          Create a restaurant, then share the link with its owner. Nothing is emailed.
-        </p>
-      </div>
+      <p className="text-sm text-muted">
+        Create a restaurant, then share the link with its owner. Nothing is emailed.
+      </p>
 
-      <Card as="section" padding="lg">
-        <h3 className="text-lg font-extrabold">New restaurant</h3>
-        <form onSubmit={create} noValidate className="mt-3 space-y-4">
-          <Input
-            label="Restaurant name"
-            autoComplete="off"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            error={errors.name}
-          />
-          <Input
-            label="Owner email"
-            type="email"
-            autoComplete="off"
-            inputMode="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={errors.email}
-          />
-          <Button type="submit" fullWidth loading={busy && !pending} disabled={linkLocked}>
-            Create and get link
-          </Button>
-        </form>
-        {link && (
-          <InviteLink
-            key={link.url}
-            email={link.email}
-            url={link.url}
-            onDone={() => setShown(null)}
-          />
-        )}
-      </Card>
+      {creating ? (
+        <Card as="section" padding="lg">
+          <h2 className="text-lg font-extrabold">New restaurant</h2>
+          <form onSubmit={create} noValidate className="mt-3 space-y-4">
+            <Input
+              label="Restaurant name"
+              autoComplete="off"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              error={errors.name}
+            />
+            <Input
+              label="Owner email"
+              type="email"
+              autoComplete="off"
+              inputMode="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              error={errors.email}
+            />
+            <Button type="submit" fullWidth loading={busy && !pending} disabled={linkLocked}>
+              Create and get link
+            </Button>
+          </form>
+        </Card>
+      ) : (
+        <Button disabled={linkLocked} onClick={() => setCreating(true)}>
+          New restaurant
+        </Button>
+      )}
+      {link && (
+        <InviteLink
+          key={link.url}
+          email={link.email}
+          url={link.url}
+          onDone={() => setShown(null)}
+        />
+      )}
 
       {actionError && (
         <p role="alert" className="wrap-anywhere text-sm font-semibold text-brand-700">
@@ -171,10 +180,11 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
         />
       ) : (
         <ul className="space-y-3">
-          {data.map((brand) => (
+          {sortBrands(data, now).map((brand) => (
             <BrandRow
               key={brand.id}
               brand={brand}
+              now={now}
               locked={busy || linkLocked}
               onSending={setSending}
               onLink={(next) => {
@@ -206,12 +216,14 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
 
 function BrandRow({
   brand,
+  now,
   locked,
   onSending,
   onLink,
   onRevoke,
 }: {
   brand: AdminBrand;
+  now: number;
   locked: boolean;
   onSending: (sending: boolean) => void;
   onLink: (link: NewLink) => void;
@@ -223,8 +235,8 @@ function BrandRow({
   const [busy, setBusy] = useState(false);
 
   const invite = brand.invite;
-  // A minute is fine-grained enough to flip "expires" to "expired" on a list an admin leaves open.
-  const now = useNow(60_000);
+  const status = brandStatus(brand, now);
+  const expired = status.label === 'Invite expired';
 
   async function sendInvite(to: string) {
     setBusy(true);
@@ -254,7 +266,10 @@ function BrandRow({
   return (
     <li>
       <Card padding="lg">
-        <p className="wrap-anywhere font-semibold">{brand.name}</p>
+        <div className="flex items-start justify-between gap-3">
+          <p className="wrap-anywhere min-w-0 font-semibold">{brand.name}</p>
+          <Pill tone={status.tone}>{status.label}</Pill>
+        </div>
         <p className="text-caption text-muted">
           {brand.branchCount} {brand.branchCount === 1 ? 'branch' : 'branches'}
         </p>
@@ -265,9 +280,8 @@ function BrandRow({
         ) : invite ? (
           <div className="mt-2 space-y-2">
             <p className="wrap-anywhere text-sm">
-              Invite open for {invite.email},{' '}
-              {Date.parse(invite.expiresAt) <= now.getTime() ? 'expired' : 'expires'}{' '}
-              <TimeText iso={invite.expiresAt} withDay />
+              {expired ? 'Invite for' : 'Invite open for'} {invite.email},{' '}
+              {expired ? 'expired' : 'expires'} <TimeText iso={invite.expiresAt} withDay />
             </p>
             <div className="flex gap-2">
               <Button
@@ -289,7 +303,6 @@ function BrandRow({
           </div>
         ) : (
           <div className="mt-2 space-y-2">
-            <p className="text-sm text-muted">No owner</p>
             {open ? (
               <form onSubmit={submit} noValidate className="space-y-3">
                 <Input
