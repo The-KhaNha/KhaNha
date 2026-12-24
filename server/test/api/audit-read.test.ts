@@ -364,4 +364,12 @@ describe('audit_log indexes', () => {
       ]),
     );
   });
+
+  // The console's Audit log filters by date alone; without this a from/to read scanned the whole table.
+  it('a date range has an index on occurred_at', () => {
+    const defs = localSql<{ indexdef: string }>(
+      `select indexdef from pg_indexes where schemaname = 'public' and tablename = 'audit_log'`,
+    ).map((row) => row.indexdef.replace(/^.* USING btree /, ''));
+    expect(defs).toContain('(occurred_at)');
+  });
 });
