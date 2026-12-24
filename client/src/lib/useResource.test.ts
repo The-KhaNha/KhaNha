@@ -313,6 +313,33 @@ describe('useResource after 426 CLIENT_OUTDATED', () => {
   });
 });
 
+// /break (23 Dec): a staff member removed from a store kept the board's three polls running on 403/404.
+describe('useResource after 403 / 404', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    [403, 'FORBIDDEN'],
+    [404, 'NOT_FOUND'],
+  ] as const)('stops polling on %s: asking again changes nothing', async (status, code) => {
+    vi.useFakeTimers();
+    const { ApiError } = await import('../services/api');
+    let calls = 0;
+    const fetcher = async () => {
+      calls += 1;
+      if (calls === 1) return { n: 1 };
+      throw Object.assign(new ApiError(status, code, 'gone'), { status });
+    };
+    const { result } = renderHook(() =>
+      useResource(fetcher, { key: 'board', pollInterval: () => 5 }),
+    );
+    await advance(10);
+    expect(result.current.error?.status).toBe(status);
+    const after = calls;
+    await advance(40);
+    expect(calls).toBe(after);
+  });
+});
+
 describe('dropOldCacheVersions', () => {
   afterEach(() => localStorage.clear());
 

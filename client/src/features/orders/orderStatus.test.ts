@@ -11,6 +11,7 @@ import {
   matchesFilter,
   statusMeta,
   stepIndex,
+  placedAt,
   timelineEntries,
   timelineLabel,
 } from './orderStatus';
@@ -226,6 +227,32 @@ describe('timelineLabel', () => {
       label: 'Placed',
       iso: '2026-09-26T10:00:00.000Z',
     });
+  });
+
+  // /break (23 Dec): an unpaid order showed "Ready by about", a rejected one too, and the foot's "Placed" was the
+  // checkout's start while the timeline's was the payment.
+  it('PENDING_PAYMENT -> "Started" at createdAt, never an ETA', () => {
+    expect(timelineLabel(order({ status: 'PENDING_PAYMENT' }))).toEqual({
+      label: 'Started',
+      iso: '2026-09-26T10:00:00.000Z',
+    });
+  });
+
+  it('REJECTED / EXPIRED / ABANDONED -> "Placed", at the timeline\'s placed moment when there is one', () => {
+    for (const status of ['REJECTED', 'EXPIRED', 'ABANDONED'] as const)
+      expect(timelineLabel(order({ status })).label).toBe('Placed');
+    const placed = { type: 'placed', at: '2026-09-26T10:01:30.000Z', by: 'system' } as const;
+    expect(timelineLabel({ ...order({ status: 'REJECTED' }), timeline: [placed] }).iso).toBe(
+      placed.at,
+    );
+  });
+
+  it('an unpaid checkout gets no invented "placed" line; the foot reads the timeline\'s placed time', () => {
+    expect(timelineEntries({ ...order({ status: 'PENDING_PAYMENT' }), timeline: [] })).toEqual([]);
+    expect(timelineEntries({ ...order({ status: 'PLACED' }), timeline: [] })).toHaveLength(1);
+    const placed = { type: 'placed', at: '2026-09-26T10:01:30.000Z', by: 'system' } as const;
+    expect(placedAt({ ...order({ status: 'PLACED' }), timeline: [placed] })).toBe(placed.at);
+    expect(placedAt(order({ status: 'PLACED' }))).toBe('2026-09-26T10:00:00.000Z');
   });
 
   it('PLACED / PREPARING -> "Ready by about" at estimatedReadyAt', () => {

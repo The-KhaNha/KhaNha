@@ -249,6 +249,10 @@ export function useResource<T>(
           outdated = true;
           return;
         }
+        // 403/404: this account may no longer see it (a staff member removed from the store, an order gone). Asking
+        // again every few seconds changes nothing (/break, 23 December 2026: the board's three polls ran on until the
+        // 401 signed the person out). Stop; showing the tab again or a reload() asks once more.
+        if (apiError.status === 403 || apiError.status === 404) return;
       }
       schedule();
     };

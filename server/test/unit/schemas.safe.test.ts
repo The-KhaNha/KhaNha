@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { registerSchema } from '../../src/schemas/auth.schema';
 import { phoneField, requiredPhoneField } from '../../src/schemas/common';
 import { quoteSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
+import { createExceptionSchema } from '../../src/schemas/storeHours.schema';
 
 const validOrder = {
   storeId: '11111111-1111-4111-8111-111111111111',
@@ -354,5 +355,29 @@ describe('typed text: characters and length', () => {
     ['one emoji (2 units, the minimum)', '🍔', true],
   ])('limits a register name of %s by UTF-16 units -> ok=%s', (_label, name, ok) => {
     expect(registerSchema.safeParse({ ...register, name }).success).toBe(ok);
+  });
+});
+
+// /break (23 Dec): an exception accepted any span, 2027 to 9999. A closure is a holiday or a term break.
+describe('createExceptionSchema bounds', () => {
+  const day = (offset: number) =>
+    new Date(Date.now() + offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const closed = (startsOn: string, endsOn: string) =>
+    createExceptionSchema.safeParse({ startsOn, endsOn, kind: 'CLOSED', label: 'Term break' });
+
+  it('takes a closure of up to 366 days that ends within two years', () => {
+    expect(closed(day(10), day(10)).success).toBe(true);
+    expect(closed(day(10), day(10 + 365)).success).toBe(true);
+    expect(closed(day(700), day(730)).success).toBe(true);
+  });
+
+  it('refuses one longer than 366 days, or ending more than two years ahead', () => {
+    expect(closed(day(10), day(10 + 366)).error?.issues[0]?.message).toBe(
+      'An exception lasts at most 366 days.',
+    );
+    expect(closed(day(731), day(731)).error?.issues[0]?.message).toBe(
+      'An exception ends at most 730 days from today.',
+    );
+    expect(closed('2027-01-01', '9999-12-31').success).toBe(false);
   });
 });

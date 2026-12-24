@@ -317,9 +317,12 @@ interface TimelineLabel {
 /** The one time that matters now: the ETA while it's being made, when it became ready, when it was collected. */
 export function timelineLabel(
   order: Pick<Order, 'status' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'> &
-    Partial<Pick<Order, 'readyAt'>>,
+    Partial<Pick<Order, 'readyAt'>> & { timeline?: OrderTimelineEntry[] },
 ): TimelineLabel {
   switch (order.status) {
+    case 'PENDING_PAYMENT':
+      // Not placed and not promised until it is paid: an ETA here read as a promise the café never made.
+      return { label: tr('Started'), iso: order.createdAt };
     case 'READY':
       // readyAt is when it was marked READY; updatedAt moves on with anything after (a wrong pickup code, a backfill).
       // An order from before P5.9 has none.
@@ -327,7 +330,11 @@ export function timelineLabel(
     case 'COLLECTED':
       return { label: tr('Collected'), iso: order.updatedAt };
     case 'CANCELLED':
-      return { label: tr('Placed'), iso: order.createdAt };
+    case 'REJECTED':
+    case 'EXPIRED':
+    case 'ABANDONED':
+      // Finished without being made: no "Ready by" for an order that will never be ready.
+      return { label: tr('Placed'), iso: placedAt(order) };
     default:
       return { label: tr('Ready by about'), iso: order.estimatedReadyAt };
   }
@@ -361,9 +368,21 @@ export const TIMELINE_LABEL: Record<OrderTimelineEntry['type'], string> = {
  * empty timeline), the one moment the order itself stores.
  */
 export function timelineEntries(
-  order: Pick<Order, 'createdAt'> & { timeline?: OrderTimelineEntry[] },
+  order: Pick<Order, 'createdAt'> &
+    Partial<Pick<Order, 'status'>> & { timeline?: OrderTimelineEntry[] },
 ): OrderTimelineEntry[] {
-  return order.timeline && order.timeline.length > 0
-    ? order.timeline
-    : [{ type: 'placed', at: order.createdAt, by: 'system' }];
+  if (order.timeline && order.timeline.length > 0) return order.timeline;
+  // A checkout never paid was never placed: inventing the line would say otherwise.
+  if (order.status === 'PENDING_PAYMENT' || order.status === 'ABANDONED') return [];
+  return [{ type: 'placed', at: order.createdAt, by: 'system' }];
+}
+
+/**
+ * When the order was placed: its timeline's "placed" moment (the payment's confirmation), else when the checkout
+ * started (an order older than the events kept). The page's foot and the timeline then agree.
+ */
+export function placedAt(
+  order: Pick<Order, 'createdAt'> & { timeline?: OrderTimelineEntry[] },
+): string {
+  return order.timeline?.find((e) => e.type === 'placed')?.at ?? order.createdAt;
 }
