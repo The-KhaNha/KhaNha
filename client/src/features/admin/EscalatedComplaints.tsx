@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Card } from '../../components/Card';
 import { HandledComplaints } from '../complaints/HandledComplaints';
 import { useEscalatedComplaints } from '../complaints/useComplaints';
 import { resolveComplaint, type ComplaintView } from '../../services/complaints';
@@ -11,9 +10,8 @@ export function EscalatedComplaints() {
   const read = useEscalatedComplaints(view);
   useMfaRecheck(read.error);
   return (
-    <Card as="section" padding="lg" aria-label="Escalated complaints">
-      <h2 className="text-xl font-extrabold">Escalated complaints</h2>
-      <p className="mb-3 mt-1 text-sm text-muted">
+    <>
+      <p className="mb-3 text-sm text-muted">
         Written to the grievance officer, or a café did not answer or asked for a refund. No refund
         is paid from here yet.
       </p>
@@ -22,6 +20,7 @@ export function EscalatedComplaints() {
         view={view}
         onView={setView}
         refund={false}
+        openCount={view === 'open' ? read.data?.length : undefined}
         answer={(complaint, decision, note) =>
           resolveComplaint(complaint.id, {
             decision: decision === 'DECLINED' ? 'DECLINED' : 'PUT_RIGHT',
@@ -29,6 +28,6 @@ export function EscalatedComplaints() {
           })
         }
       />
-    </Card>
+    </>
   );
 }

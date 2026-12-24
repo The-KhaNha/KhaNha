@@ -663,11 +663,12 @@ customer's own words, so none of its reads is persisted (`useResource` without `
   order, then its `ComplaintCard`.
 - **`OfficerComplaints()`**: on `/policies` for a signed-in customer: "Contact the grievance officer" and every one of
   their own complaints with its answer.
-- **`HandledComplaints({ read, view, onView, refund, answer })`** with **`AnswerSheet({ refund, onAnswer, onClose })`**: the
+- **`HandledComplaints({ read, view, onView, refund, answer, openCount? })`** with **`AnswerSheet({ refund, onAnswer, onClose })`**: the
   manager's and the admin's list (Open oldest first with each one's age against its 48 hours and its photo, or Answered)
   and the sheet that answers it (put right, decline with a reason, and for a café only, ask an admin for a refund).
   `pages/ManageComplaints.tsx` (the `complaints` Manage tab, `complaints.decide`: owner and MANAGER) and
-  `features/admin/EscalatedComplaints.tsx` (the "Escalated complaints" section of `/admin`) are the two callers.
+  `features/admin/EscalatedComplaints.tsx` (`/admin/complaints`, which passes `openCount`: "Open (3)") are the two callers.
+  `features/admin/complaintsSummary.ts` turns the open list into the admin hub's count and "Oldest waiting" hint.
 
 ### features/notifications
 

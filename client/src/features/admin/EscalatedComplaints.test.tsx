@@ -25,6 +25,7 @@ describe('EscalatedComplaints', () => {
     );
     render(<EscalatedComplaints />);
     expect(await screen.findByText('Written to the grievance officer')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open (1)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     fireEvent.click(screen.getByRole('button', { name: /Put it right/ }));
     expect(screen.queryByRole('option', { name: 'Ask an admin for a refund' })).toBeNull();
@@ -35,5 +36,8 @@ describe('EscalatedComplaints', () => {
       expect(api.resolveComplaint).toHaveBeenCalledWith('c1', { decision: 'DECLINED', note: 'No' }),
     );
     expect(await screen.findByText('No open complaints.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Escalated complaints' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Answered' }));
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
   });
 });

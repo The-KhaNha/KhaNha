@@ -142,6 +142,7 @@ export function HandledComplaints({
   onView,
   refund,
   answer,
+  openCount,
 }: {
   read: ComplaintsRead;
   view: ComplaintView;
@@ -152,6 +153,8 @@ export function HandledComplaints({
     decision: Decision,
     note: string,
   ) => Promise<HandledComplaint>;
+  /** Shown on the Open button: "Open (3)". */
+  openCount?: number;
 }) {
   const t = useT();
   const { data, isLoading, error, reload } = read;
@@ -183,6 +186,7 @@ export function HandledComplaints({
             onClick={() => onView(v)}
           >
             {v === 'open' ? t('Open') : t('Answered')}
+            {v === 'open' && openCount !== undefined && ` (${openCount})`}
           </Button>
         ))}
       </div>
