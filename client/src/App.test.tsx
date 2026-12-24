@@ -34,6 +34,20 @@ vi.mock('./components/TopBar', async (importOriginal) => {
   };
 });
 
+// The admin console's reads, for the section-switch case below; no other test here opens it.
+const adminApi = vi.hoisted(() => ({
+  fetchSiteSettings: vi.fn(),
+  fetchFeatureFlags: vi.fn(),
+}));
+vi.mock('./services/admin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./services/admin')>()),
+  ...adminApi,
+}));
+vi.mock('./services/announcements', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./services/announcements')>()),
+  fetchAnnouncements: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock('./lib/supabase', () => ({
   getSupabase: () => new Promise(() => {}),
   mayHaveSession: () => false,
@@ -74,6 +88,97 @@ describe('App shell on navigation', () => {
     go(path);
     render(<App />);
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  });
+
+  it('a signed-in customer opening an admin section lands on the not-found page', () => {
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u2',
+        email: 'c@example.com',
+        emailVerified: true,
+        name: 'Ravi',
+        phone: null,
+        role: 'CUSTOMER',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [],
+        ownedBrands: [],
+      },
+    });
+    try {
+      go('/admin/flags');
+      render(<App />);
+      expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    } finally {
+      useAuthStore.setState({ token: null, user: null });
+    }
+  });
+
+  // App keyed its boundary on the path, so every admin section switch remounted the console and read settings again.
+  it('keeps the admin console mounted across section switches: one settings read', async () => {
+    adminApi.fetchSiteSettings.mockResolvedValue({ updatedAt: '2026-09-27T00:00:00Z' });
+    adminApi.fetchFeatureFlags.mockResolvedValue([]);
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u1',
+        email: 'a@example.com',
+        emailVerified: true,
+        name: 'Asha',
+        phone: null,
+        role: 'ADMIN',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [],
+        ownedBrands: [],
+      },
+    });
+    try {
+      go('/admin/flags');
+      render(<App />);
+      expect(await screen.findByText('No feature switches')).toBeInTheDocument();
+      go('/admin/notices');
+      expect(await screen.findByText('No notices')).toBeInTheDocument();
+      expect(adminApi.fetchSiteSettings).toHaveBeenCalledTimes(1);
+    } finally {
+      useAuthStore.setState({ token: null, user: null });
+    }
+  });
+
+  // On a desktop /admin redirects to Complaints, so a section's Back to the hub looped.
+  it.each([
+    ['desktop', true, '/profile'],
+    ['phone', false, '/admin'],
+  ])('Back on an admin section, %s (desktop: %s) goes to %s', (_, desktop, target) => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: desktop,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+    useAuthStore.setState({
+      token: 't',
+      user: {
+        id: 'u1',
+        email: 'a@example.com',
+        emailVerified: true,
+        name: 'Asha',
+        phone: null,
+        role: 'ADMIN',
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [],
+        ownedBrands: [],
+      },
+    });
+    try {
+      // No history in this tab (idx 0), so Back takes the route's target.
+      window.history.replaceState({}, '', '/admin/complaints');
+      render(<App />);
+      act(() => screen.getByRole('button', { name: 'Back' }).click());
+      expect(window.location.pathname).toBe(target);
+    } finally {
+      window.matchMedia = original;
+      useAuthStore.setState({ token: null, user: null });
+    }
   });
 
   it('catches a shell crash and still configures reporting', () => {
@@ -144,6 +249,31 @@ describe('shell by route', () => {
     // The staff pages carry the staff tabs (BottomNav picks them by section).
     for (const path of ['/staff', '/staff/a/manage/hours'])
       expect(getShellConfig(path).bottomNav, path).toBe(true);
+  });
+
+  it('gives each admin section its own title and a back arrow to the hub', () => {
+    expect(getShellConfig('/admin')).toMatchObject({
+      title: 'Admin',
+      topBar: { backTo: '/profile' },
+    });
+    expect(getShellConfig('/admin/flags')).toMatchObject({
+      title: 'Feature switches',
+      topBar: { title: 'Feature switches', backTo: '/admin' },
+      bottomNav: false,
+      cartButton: false,
+    });
+    expect(getShellConfig('/admin/audit').title).toBe('Audit log');
+    // A settings group backs up to the group list, not the hub.
+    expect(getShellConfig('/admin/settings/ordering')).toMatchObject({
+      title: 'Site settings',
+      topBar: { backTo: '/admin/settings' },
+    });
+    // An unknown section stays in the console: its width, and back to the hub.
+    expect(getShellConfig('/admin/nope')).toMatchObject({
+      title: 'Page not found',
+      topBar: { backTo: '/admin' },
+      width: 'console',
+    });
   });
 
   // Staff pick their language in the bar; a customer or an admin has nothing to pick.

@@ -1,199 +1,127 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { Check } from 'lucide-react';
-import { Button } from '../components/Button';
-import { Card } from '../components/Card';
+import { lazy, useCallback, useState, type ComponentType, type LazyExoticComponent } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorState } from '../components/ErrorState';
-import { Input } from '../components/Input';
-import { Skeleton } from '../components/Skeleton';
-import { TimeText } from '../components/TimeText';
-import {
-  SETTING_FIELDS,
-  SETTING_KEYS,
-  changedSettings,
-  settingHint,
-  toDraft,
-  validateSetting,
-  type SettingsDraft,
-} from '../features/admin/settingsRules';
-import { EscalatedComplaints } from '../features/admin/EscalatedComplaints';
-import { FeatureSwitches } from '../features/admin/FeatureSwitches';
-import { PlatformNotices } from '../features/admin/PlatformNotices';
-import { Restaurants } from '../features/admin/Restaurants';
+import { PageBoundary } from '../components/PageBoundary';
+import { AdminGateContext } from '../features/admin/adminGate';
+import { AdminNav } from '../features/admin/AdminNav';
+import { ADMIN_SECTIONS, type AdminSectionPath } from '../features/admin/adminRules';
 import { SecondFactor } from '../features/admin/SecondFactor';
-import { StagingTeam } from '../features/admin/StagingTeam';
-import { StoreWhatsApp } from '../features/admin/StoreWhatsApp';
 import { useSiteSettings } from '../features/admin/useSiteSettings';
-import { ApiError } from '../services/api';
-import { updateSiteSettings } from '../services/admin';
-import type { SiteSettings } from '../types/api';
+import { useEscalatedComplaints } from '../features/complaints/useComplaints';
+import { useMediaQuery } from '../lib/useMediaQuery';
+import { NotFoundPage } from './NotFound';
 
-/** Site-wide admin dashboard (developer/operator, not the restaurant): everything in site_settings. */
+const AdminHubPage = lazy(() =>
+  import('./admin/AdminHub').then((m) => ({ default: m.AdminHubPage })),
+);
+
+const AdminSettingGroupPage = lazy(() =>
+  import('./admin/AdminSettings').then((m) => ({ default: m.AdminSettingGroupPage })),
+);
+
+// One chunk per section: opening one never downloads the others, and none reaches the customer app.
+const SECTION_PAGES: Record<AdminSectionPath, LazyExoticComponent<ComponentType>> = {
+  complaints: lazy(() =>
+    import('./admin/AdminComplaints').then((m) => ({ default: m.AdminComplaintsPage })),
+  ),
+  restaurants: lazy(() =>
+    import('./admin/AdminRestaurants').then((m) => ({ default: m.AdminRestaurantsPage })),
+  ),
+  whatsapp: lazy(() =>
+    import('./admin/AdminWhatsApp').then((m) => ({ default: m.AdminWhatsAppPage })),
+  ),
+  flags: lazy(() => import('./admin/AdminFlags').then((m) => ({ default: m.AdminFlagsPage }))),
+  notices: lazy(() =>
+    import('./admin/AdminNotices').then((m) => ({ default: m.AdminNoticesPage })),
+  ),
+  settings: lazy(() =>
+    import('./admin/AdminSettings').then((m) => ({ default: m.AdminSettingsPage })),
+  ),
+  audit: lazy(() => import('./admin/AdminAudit').then((m) => ({ default: m.AdminAuditPage }))),
+};
+
+/** Tailwind's `lg`: from here the section list stays beside the section instead of being a page of its own. */
+const DESKTOP = '(min-width: 64rem)';
+
+/**
+ * `/admin/*`, the site admin's console (the developer/operator, not a restaurant). It holds what every section shares:
+ * the second-factor gate and the one site-settings read that doubles as its check, the hub's open-complaints read, the
+ * desktop rail, and a boundary per section so switching sections keeps the console (and both reads) mounted.
+ */
 export function AdminPage() {
-  const { settings, isLoading, error, retry, mutate } = useSiteSettings();
-  // Held here, not in the form: a save changes updatedAt, which remounts the form with the saved values.
-  const [savedAt, setSavedAt] = useState<string | null>(null);
-  // Bumped after the second factor: the Restaurants section mounts afresh with the upgraded session.
-  const [verifiedAt, setVerifiedAt] = useState(0);
-  // Bumped when StagingTeam changes a brand's owner, which the Restaurants list shows.
-  const [ownersChangedAt, setOwnersChangedAt] = useState(0);
+  const site = useSiteSettings();
+  const openComplaints = useEscalatedComplaints('open');
+  const { pathname } = useLocation();
+  const desktop = useMediaQuery(DESKTOP);
+  const { retry } = site;
+  // Where a section last asked for a recheck: if that read fails for another reason, the section has nothing to show.
+  const [askedAt, setAskedAt] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const recheck = useCallback(() => {
+    setAskedAt(pathname);
+    retry();
+  }, [pathname, retry]);
+  // The settings pages show this read's error themselves.
+  const recheckFailed =
+    askedAt === pathname && !pathname.startsWith('/admin/settings') ? site.error : null;
 
-  // The settings read is the check: the API refuses every admin route until this sign-in has a TOTP code.
-  if (error?.code === 'MFA_REQUIRED')
+  // The settings read is the check: the API refuses every admin route until this sign-in has a TOTP code. The
+  // sections unmount meanwhile, so each reads afresh once the code is in.
+  if (site.error?.code === 'MFA_REQUIRED')
     return (
-      <div className="space-y-4 pt-4 animate-fade-up">
+      <div className="pt-4 animate-fade-up">
         <SecondFactor
           onVerified={() => {
-            setVerifiedAt(Date.now());
             retry();
+            // Held here, so it does not remount with the sections: its refusal would otherwise stay.
+            openComplaints.reload();
           }}
         />
       </div>
     );
 
   return (
-    <div className="space-y-4 pt-4 animate-fade-up">
-      <EscalatedComplaints key={`complaints-${verifiedAt}`} />
-      <StagingTeam
-        key={`team-${verifiedAt}`}
-        onOwnerChanged={() => setOwnersChangedAt(Date.now())}
-      />
-      <Restaurants key={verifiedAt} reloadSignal={ownersChangedAt} />
-      <StoreWhatsApp key={`whatsapp-${verifiedAt}`} />
-      <FeatureSwitches key={`flags-${verifiedAt}`} />
-      <PlatformNotices key={`notices-${verifiedAt}`} />
-      <div>
-        <h2 className="text-xl font-extrabold">Site settings</h2>
-        <p className="mt-1 text-sm text-muted">
-          Apply to every store. Changes take effect on the next request.
-        </p>
-      </div>
-      {isLoading ? (
-        <Card as="section" padding="lg" aria-busy aria-label="Loading settings">
-          <div className="space-y-5">
-            {SETTING_KEYS.map((key) => (
-              <div key={key}>
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="mt-2 h-11 w-full rounded-control" />
-              </div>
-            ))}
-          </div>
-        </Card>
-      ) : error || !settings ? (
-        <ErrorState
-          unreachable={error?.isUnreachable}
-          code={error?.code}
-          title="Settings didn't load"
-          message={error?.message}
-          onRetry={retry}
-        />
-      ) : (
-        <SettingsForm
-          key={settings.updatedAt}
-          settings={settings}
-          justSaved={savedAt === settings.updatedAt}
-          onSaved={(saved) => {
-            setSavedAt(saved.updatedAt);
-            mutate(() => saved);
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-const INPUT_MODE = {
-  integer: 'numeric',
-  semver: 'decimal',
-  text: 'text',
-  email: 'email',
-  tel: 'tel',
-} as const;
-
-function SettingsForm({
-  settings,
-  justSaved,
-  onSaved,
-}: {
-  settings: SiteSettings;
-  /** This form was just remounted by a successful save: confirm it and keep keyboard focus. */
-  justSaved: boolean;
-  onSaved: (settings: SiteSettings) => void;
-}) {
-  const [draft, setDraft] = useState<SettingsDraft>(() => toDraft(settings));
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [edited, setEdited] = useState(false);
-  const savedRef = useRef<HTMLParagraphElement>(null);
-  // The save remounts this form, so the focused Save button is gone: focus moves to the confirmation in the same
-  // commit. A useEffect after an awaited save runs a task later, leaving focus on <body> for any key pressed meanwhile.
-  useLayoutEffect(() => {
-    if (justSaved) savedRef.current?.focus();
-  }, [justSaved]);
-
-  const fieldErrors = Object.fromEntries(
-    SETTING_KEYS.map((key) => [key, validateSetting(key, draft[key])]),
-  );
-  const valid = SETTING_KEYS.every((key) => fieldErrors[key] === null);
-  const changes = valid ? changedSettings(settings, draft) : {};
-  const dirty = Object.keys(changes).length > 0;
-
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!valid || !dirty || saving) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      onSaved(await updateSiteSettings(changes));
-    } catch (err) {
-      setSaveError(err instanceof ApiError ? err.message : 'Something went wrong.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Card as="section" padding="lg">
-      <form onSubmit={handleSubmit} noValidate className="space-y-5">
-        {SETTING_KEYS.map((key) => (
-          <Input
-            key={key}
-            label={SETTING_FIELDS[key].label}
-            hint={settingHint(key)}
-            hintPlacement="below"
-            inputMode={INPUT_MODE[SETTING_FIELDS[key].kind]}
-            value={draft[key]}
-            error={fieldErrors[key] ?? undefined}
-            onChange={(event) => {
-              setEdited(true);
-              setDraft((d) => ({ ...d, [key]: event.target.value }));
-            }}
-          />
-        ))}
-        {saveError && (
-          <p role="alert" className="text-sm font-semibold text-brand-700">
-            {saveError}
-          </p>
+    <AdminGateContext.Provider value={{ recheck, site, openComplaints }}>
+      <div className="pt-4 animate-fade-up lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6">
+        {desktop && (
+          <aside className="sticky top-20">
+            <AdminNav variant="rail" />
+          </aside>
         )}
-        <div className="flex items-center justify-between gap-3 border-t border-line/70 pt-4">
-          {justSaved && !edited ? (
-            <p
-              ref={savedRef}
-              tabIndex={-1}
-              role="status"
-              className="inline-flex items-center gap-1.5 text-caption font-semibold text-success-700 focus:outline-none"
-            >
-              <Check className="h-4 w-4" strokeWidth={2.5} aria-hidden /> Saved
-            </p>
-          ) : (
-            <p className="text-caption text-muted">
-              Last saved <TimeText iso={settings.updatedAt} withDay />
-            </p>
+        <div className="min-w-0">
+          {recheckFailed && (
+            <ErrorState
+              compact
+              className="mb-4"
+              title="Couldn't check your sign-in"
+              message={recheckFailed.message}
+              unreachable={recheckFailed.isUnreachable}
+              code={recheckFailed.code}
+              onRetry={() => {
+                retry();
+                openComplaints.reload();
+                // Remounts the section, so it reads its own data again.
+                setAttempt((n) => n + 1);
+              }}
+            />
           )}
-          <Button type="submit" loading={saving} disabled={!valid || !dirty}>
-            Save
-          </Button>
+          <PageBoundary key={`${pathname}:${attempt}`}>
+            <Routes>
+              {/* A desktop has the rail for a hub, so its home opens the first queue. */}
+              <Route
+                index
+                element={desktop ? <Navigate to="complaints" replace /> : <AdminHubPage />}
+              />
+              {ADMIN_SECTIONS.map(({ path }) => {
+                const Page = SECTION_PAGES[path];
+                return <Route key={path} path={path} element={<Page />} />;
+              })}
+              <Route path="settings/:group" element={<AdminSettingGroupPage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </PageBoundary>
         </div>
-      </form>
-    </Card>
+      </div>
+    </AdminGateContext.Provider>
   );
 }

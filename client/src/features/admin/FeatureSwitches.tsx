@@ -1,23 +1,25 @@
 import { useState } from 'react';
 import { ToggleLeft } from 'lucide-react';
-import { Card } from '../../components/Card';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { Switch } from '../../components/Switch';
 import { TimeText } from '../../components/TimeText';
+import { cn } from '../../lib/cn';
 import { errorText } from '../../lib/errorText';
 import { useResource } from '../../lib/useResource';
 import { fetchFeatureFlags, setFeatureFlag } from '../../services/admin';
 import type { FeatureFlag } from '../../types/api';
-import { flagLimit, flagName } from './flagRules';
+import { flagLimit, flagName, flagSummary, sortFlags } from './flagRules';
+import { useMfaRecheck } from './adminGate';
 
-/** `/admin`: every feature flag with its switch. Turning one off asks first; the description says what stops. */
+/** `/admin/flags`: every feature flag with its switch. Turning one off asks first; the description says what stops. */
 export function FeatureSwitches() {
   const { data, isLoading, error, reload, mutate } = useResource(fetchFeatureFlags, {
     key: 'admin:flags',
   });
+  useMfaRecheck(error);
   const [asking, setAsking] = useState<FeatureFlag | null>(null);
   const [saving, setSaving] = useState<{ key: string; enabled: boolean } | null>(null);
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
@@ -42,18 +44,15 @@ export function FeatureSwitches() {
 
   return (
     <section aria-label="Feature switches" className="space-y-4">
-      <div>
-        <h2 className="text-xl font-extrabold">Feature switches</h2>
-        <p className="mt-1 text-sm text-muted">
-          Turn a feature on or off for everyone. It can take a minute to reach everyone, and a
-          screen that is already open keeps the old setting until it is opened again.
-        </p>
-      </div>
+      <p className="text-sm text-muted">
+        Turn a feature on or off for everyone. It can take a minute to reach everyone, and a screen
+        that is already open keeps the old setting until it is opened again.
+      </p>
       {isLoading ? (
-        <Card as="section" padding="lg" aria-busy aria-label="Loading feature switches">
+        <div aria-busy aria-label="Loading feature switches">
           <Skeleton className="h-11 w-full rounded-control" />
           <Skeleton className="mt-4 h-11 w-full rounded-control" />
-        </Card>
+        </div>
       ) : error || !data ? (
         <ErrorState
           compact
@@ -70,17 +69,28 @@ export function FeatureSwitches() {
           description="A feature that can be switched off shows here."
         />
       ) : (
-        <Card as="section" padding="lg">
+        <>
+          <p className="text-sm font-semibold">{flagSummary(data)}</p>
           <ul className="divide-y divide-line/70">
-            {data.map((flag) => {
+            {sortFlags(data).map((flag) => {
               const limit = flagLimit(flag.rules);
               return (
                 <li key={flag.key} className="py-4 first:pt-0 last:pb-0">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 wrap-anywhere">
-                      <h3 className="font-bold">{flagName(flag.key)}</h3>
+                      <h2 className="font-bold">{flagName(flag.key)}</h2>
                       <p className="mt-1 text-sm text-muted">{flag.description}</p>
-                      {limit && <p className="mt-1 text-sm font-semibold">{limit}</p>}
+                      {limit && (
+                        <p
+                          className={cn(
+                            'mt-1 text-sm font-semibold',
+                            flag.rules === null &&
+                              'rounded-control bg-gold-50 px-3 py-2 text-gold-700',
+                          )}
+                        >
+                          {limit}
+                        </p>
+                      )}
                       {flag.updatedByName && (
                         <p className="mt-1 text-caption text-muted">
                           Changed by {flag.updatedByName}, <TimeText iso={flag.updatedAt} withDay />
@@ -111,7 +121,7 @@ export function FeatureSwitches() {
               );
             })}
           </ul>
-        </Card>
+        </>
       )}
       {asking && (
         <ConfirmSheet
