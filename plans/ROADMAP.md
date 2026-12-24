@@ -1,4 +1,4 @@
-# Food Pickup roadmap
+# KhaNha roadmap
 
 From the single-store V0 to a multi-store, multi-branch pickup platform with real escrowed payments, restaurant and
 platform dashboards, background jobs and production hosting on AWS. This file is the plan for every item in the
@@ -188,6 +188,8 @@ Every roadmap item, and the steps that deliver it.
 | R41    | Pre-orders: chosen items ordered until a cutoff, cooked as one batch, collected at a set time; set up by the manager                                                               | [P7-B.5](#p7-b5-pre-orders-order-windows-with-a-set-pickup-time)                                                                                                                                                                                                                                                                             |
 | R42    | Sign-up easy to find: a "Create an account" button beside "Sign in", and a failed sign-in offers sign-up                                                                           | [P7-B.6](#p7-b6-sign-up-that-is-easy-to-find)                                                                                                                                                                                                                                                                                                |
 | R43    | Order policies: cancellation, refunds, no-shows, food that cannot be made, complaints and the grievance officer, researched and decided                                            | [P7-B.7](#p7-b7-order-policies-cancellation-refunds-no-shows-and-complaints)                                                                                                                                                                                                                                                                 |
+| R44    | Orders placed less than a store-set number of minutes apart (default 5) are prepared same item first, then same category, then FIFO                                                | [P7-B.8](#p7-b8-prep-order-group-orders-that-arrive-close-together)                                                                                                                                                                                                                                                                          |
+| R45    | Email and phone verification, forgot password, changing email and phone with verification, sign in with Google                                                                     | [P15](#p15--account-verification-recovery-and-google-sign-in)                                                                                                                                                                                                                                                                                |
 
 ## Phases and milestones
 
@@ -210,6 +212,7 @@ flowchart LR
   P8 --> P9
   P8 --> P14["P14 Hindi and i18n"]
   P14 --> P9
+  P15["P15 Verification and recovery"] --> P9
   P9 --> P10["P10 Scale after the pilot"]
   P6 --> P11["P11 QR ordering and dine-in"]
   P7 --> P12["P12 Discovery and My restaurants"]
@@ -236,20 +239,21 @@ flowchart LR
 As of 14 December 2026, checked against `dev`. A phase that is done has no plan file any more: its section below
 carries the done mark and what it left for a later phase.
 
-| Phase | State                                                                                                        | Plan                                                                            |
-| ----- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| P0    | **Done**                                                                                                     | deleted                                                                         |
-| P1    | **Done** (P1.8 included)                                                                                     | deleted                                                                         |
-| P2    | **Done**                                                                                                     | deleted                                                                         |
-| P3    | Built: every PR merged (12b, the bundled photos leave the client, included)                                  | [P3_CATALOG_AND_MEDIA.md](P3_CATALOG_AND_MEDIA.md)                              |
-| P4    | Open: no step is ticked; ADR-003 is Proposed                                                                 | [P4_PAYMENT_SELECTION.md](P4_PAYMENT_SELECTION.md)                              |
-| P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                                                |
-| P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)                                |
-| P7    | The onboarding slice of P7.4 and admin MFA are built (#184); the rest is planned and starts after P5's PR 21 | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md)                  |
-| P7-B  | Added 14 December 2026, not started; unlike the rest of P7 it does not wait for P5                           | none yet: [the roadmap section](#p7-b-requested-changes-added-14-december-2026) |
-| P8    | Every PR merged; five closing checks are open (the way back, an alarm, the proxy hops, the CSP, the bill)    | [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md)                                    |
-| P14   | The staff section is in Hindi (#260, ADR-012); the customer app is not started                               | none yet                                                                        |
-| P9–13 | Not started                                                                                                  | none yet                                                                        |
+| Phase | State                                                                                                        | Plan                                                           |
+| ----- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| P0    | **Done**                                                                                                     | deleted                                                        |
+| P1    | **Done** (P1.8 included)                                                                                     | deleted                                                        |
+| P2    | **Done**                                                                                                     | deleted                                                        |
+| P3    | **Done**                                                                                                     | deleted                                                        |
+| P4    | Open: no step is ticked; ADR-003 is Proposed                                                                 | [P4_PAYMENT_SELECTION.md](P4_PAYMENT_SELECTION.md)             |
+| P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
+| P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)               |
+| P7    | The onboarding slice of P7.4 and admin MFA are built (#184); the rest is planned and starts after P5's PR 21 | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
+| P7-B  | PRs 01–08 merged; the rest grouped into six PRs (G1–G6) on 18 December 2026; G5–G6 wait for P5               | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
+| P8    | Every PR merged; five closing checks are open (the way back, an alarm, the proxy hops, the CSP, the bill)    | [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md)                   |
+| P14   | The staff section is in Hindi (#260, ADR-012); the customer app is not started                               | none yet                                                       |
+| P15   | Planned 18 December 2026, not started; before P9, its phone PRs after P7-B PR 19                             | [P15_ACCOUNT_VERIFICATION.md](P15_ACCOUNT_VERIFICATION.md)     |
+| P9–13 | Not started                                                                                                  | none yet                                                       |
 
 ## Design principles
 
@@ -298,7 +302,7 @@ flowchart TB
   Staff(["Store staff<br/>counter tablet or phone"])
   Manager(["Restaurant owner or manager"])
   Admin(["Platform admin (us)"])
-  subgraph Platform["Food Pickup platform"]
+  subgraph Platform["KhaNha platform"]
     App["Web app, API and background services"]
   end
   Supabase[("Supabase<br/>Auth + Postgres")]
@@ -853,7 +857,7 @@ a temp file and a script applies the bump.
   | Package | major                                                                                                                                                   | minor                                                                    | patch                                    |
   | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
   | server  | a breaking contract change for the deployed client (a field removed or renamed, a changed meaning or error code); should not happen, given CLAUDE.md §2 | a new endpoint, field, error code, setting or migration adding behaviour | a fix, performance, refactor, logging    |
-  | client  | a removed route, or persisted storage (`fp_cart`, `fp_cache`) reset without a migration                                                                 | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
+  | client  | a removed route, or persisted storage (`khanha_cart`, `khanha_cache`) reset without a migration                                                         | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
 
   Docs-only changes need no intent.
 
@@ -1128,7 +1132,7 @@ CMD ["node", "dist/src/server.js"]
 - [x] **Client-version gate.** Migration: `site_settings.min_client_version` (`'0.0.0'`, semver check). Middleware
       reads `X-Client-Version` (validated against `^\d+\.\d+\.\d+(-[\w.]+)?$`; a missing or malformed header counts as
       the legacy `0.1.0`), compares the numeric triple with the cached settings and answers 426 `CLIENT_OUTDATED`:
-      "A new version of Food Pickup is available. Refresh the page to continue." Exemption is by mount order:
+      "A new version of KhaNha is available. Refresh the page to continue." Exemption is by mount order:
       `/health`, `/ready`, `/config` and later the webhooks are registered before the gate, so there is no path list
       (and no `OPTIONS` case: `cors()` answers preflights before the router). The server logs a 426 at `debug`,
       because a stale tab will keep asking. From here on, any release the old client cannot survive ships with a
@@ -1941,8 +1945,8 @@ alter table public.stores
   - The legacy `/menu` redirects to the oldest store's menu (PR 16 removes the old routes).
   - `/staff` (with a store switcher) and `/staff/:storeSlug`.
 - **Data hooks.** `useStores()` and `useStoreMenu(storeRef)` are `useResource` with `persist: true`, keyed
-  `stores` and `menu:<storeId>`. Bump `CACHE_PREFIX` to `fp_cache:v2:`, because the menu shape gains `rules`.
-- **Cart.** `cartStore` moves to v2 (`fp_cart`, version 2):
+  `stores` and `menu:<storeId>`. Bump `CACHE_PREFIX` to `khanha_cache:v2:`, because the menu shape gains `rules`.
+- **Cart.** `cartStore` moves to v2 (`khanha_cart`, version 2):
   - It holds `{ storeId, storeSlug, storeName, lines }`, and `migrate` gives v1 carts the oldest store.
   - Adding an item from another store opens a sheet: "Start a new cart? Your cart has items from Campus Cafe"
     (Replace or Keep).
@@ -1999,11 +2003,15 @@ variant), CONFIGURATION (store settings), README (demo script for two stores).
 edit an item once for every branch. **Items:** R1 (multi-branch catalog), R4.2.1, R11.2 (menu and stock), R17, R24.
 **Depends on:** P2, and P8.3 for the staging bucket. **Size:** L. **Flag:** `modifiers`.
 
-> **How it is built:** [P3_CATALOG_AND_MEDIA.md](P3_CATALOG_AND_MEDIA.md), PR by PR on the `feat/P3` branch. P3.1
-> below is the brand template of [ADR-001](../docs/adr/001-brands-own-stores.md) as amended (a live catalog with
-> per-store overrides was rejected there). P3.2 to P3.5 below still say "brand" and `catalog_items` in places: the
-> plan's differences table wins. The user decided (12 November 2026) that P3.6 waits for P5.9 and that a brand's
-> owner opens and publishes branches from `/manage` (plan D4, D6).
+> **Done** (every PR merged on `feat/P3`, then into `dev`; the last, 12b, on 14 December 2026). Its plan file is
+> deleted. P3.1 below is the brand template of [ADR-001](../docs/adr/001-brands-own-stores.md) as amended (a live
+> catalog with per-store overrides was rejected there). P3.2 to P3.5 below still say "brand" and `catalog_items` in
+> places: where this section and `docs/` disagree, `docs/` describe what was built. The user decided (12 November 2026) that P3.6 waits for P5.9 and that a brand's owner opens and publishes branches from `/manage`.
+>
+> **Left for later:** P3.6 (surplus and deals) whole, after P5.9; a `menu_categories` table when a category needs data
+> of its own; HEIC uploads and drag-to-reorder on a measured need; `stock_movements` rows for sales if P7.1's reports
+> need one table; brands and owners created by the admin console (P7.4; the seed creates them until then);
+> `stock.low` and `media.processed` events when something consumes them.
 
 ### P3.1 Catalog for multi-branch brands
 
@@ -2043,8 +2051,8 @@ create index menu_items_template_item_id_idx on public.menu_items (template_item
 - **Today's café** becomes a brand with one store: its menu is both the template and the store's copy (the
   migration's backfill).
 - **Differences from this section's earlier text** (live `catalog_items`, `menu_categories`, `price_override`,
-  `base_price`, `prep_offset_minutes`, `requires_acceptance`) are listed with their reasons in the
-  [P3 plan](P3_CATALOG_AND_MEDIA.md#where-p3-differs-from-the-roadmap).
+  `base_price`, `prep_offset_minutes`, `requires_acceptance`): none of these was built; `docs/SCHEMA.md` and
+  `docs/API.md` describe what was.
 
 ### P3.2 Modifiers
 
@@ -2122,7 +2130,7 @@ alter table public.order_items add column base_unit_price integer;   -- price be
 
 R17. Photos move from the bundle to S3, and restaurants upload their own.
 
-- **Bucket and CDN** ([P8.3](#p83-media-bucket-and-cdn)): the private bucket `food-pickup-media-<env>` is served
+- **Bucket and CDN** ([P8.3](#p83-media-bucket-and-cdn)): the private bucket `khanha-media-<env>-<account_id>` is served
   through CloudFront (OAC) at `/media/*` **on the app's own origin**. `img-src 'self'` still holds, and no new runtime
   host is needed for viewing.
 - **Keys are content-addressed**: `brands/<brandId>/items/<catalogItemId>/<sha256-prefix>-<width>.webp`. Each object
@@ -3731,15 +3739,15 @@ R22 (similarity, popularity, other users' orders) and R28.7 (recommendation upda
 
 ### P7-B Requested changes (added 14 December 2026)
 
-Eight changes the user asked for on 14 December 2026, checked against the code that day; P7-B.3–P7-B.5 were widened
-and P7-B.6 and P7-B.7 added the same day with the user's clarifications. Seven are not built and are planned here as
-**R37**–**R43**. The eighth, payment integration, is **R2** and stays in
+Nine changes the user asked for on 14 December 2026, checked against the code that day; P7-B.3–P7-B.5 were widened
+and P7-B.6–P7-B.8 added the same day with the user's clarifications. Eight are not built and are planned here as
+**R37**–**R44**. The ninth, payment integration, is **R2** and stays in
 [P5](#p5--payments-escrow-and-refunds): PRs 01–06 are merged (the gateway port, the fake gateway, lifecycle v2, the
 ledger), no real provider is wired yet, and the phase is paused. Resuming P5 delivers it, so it is not repeated here.
 
 **Depends on:** shipped work only (P2.4 hours, P3 menu management, P6.1 ETA, P6.3 notifications), so P7-B can run
 before P7.1–P7.7 and does not wait for P5. P7-B.3 also needs P7-B.2 and a WhatsApp provider (decision 7). **Size:** L.
-**Flags:** `announcements`, `order_windows`, `notifications_whatsapp`, `whatsapp_chat`, `whatsapp_ordering`. **Order:** P7-B.1, P7-B.2 and P7-B.6 first (small), P7-B.7's policy page and settings with them (its refunds wait for P5),
+**Flags:** `announcements`, `order_windows`, `notifications_whatsapp`, `whatsapp_chat`, `whatsapp_ordering`. **Order:** P7-B.1, P7-B.2, P7-B.6 and P7-B.8 first (small), P7-B.7's policy page and settings with them (its refunds wait for P5),
 then P7-B.5 and P7-B.4 (the banner's pre-order slide needs P7-B.5), then P7-B.3 in its three slices. Start P7-B.3's Meta business verification and template approval now: like the DLT
 registration in P4, they take the longest. Client copy is written in English and Hindi (P14).
 
@@ -3752,6 +3760,7 @@ registration in P4, they take the longest. Client copy is written in English and
 | P7-B.5 | Pre-orders: order until a cutoff, cook one batch, collect at a set time | not built; a store only stops taking orders `last_order_minutes_before_close` before closing, and each order gets its own ETA (P6.1) |
 | P7-B.6 | Make "Create an account" easy to find                                   | a small footer link under the login form                                                                                             |
 | P7-B.7 | Decide the cancellation, refund, no-show and complaint policies         | P5.7–P5.9 plan them per store; P5.8 allows a 50% fee, which India's E-Commerce Rules restrict; no complaints or grievance officer    |
+| P7-B.8 | Orders placed close together: same item, then same category, then FIFO  | the board is strictly FIFO (`listStoreOrders`, oldest first)                                                                         |
 
 #### P7-B.1 Optional menu category
 
@@ -3760,19 +3769,19 @@ R37: an item can be saved with no category, for a café whose menu is one short 
 - **Today.** `menu_items.category text not null` (the init migration) is required by `createMenuItemSchema`
   (`server/src/schemas/menuItem.schema.ts`), copied into the order snapshot `order_items.category` (also `not null`),
   and grouped by `groupByCategory` in `server/src/services/menu.service.ts`.
-- **Migration.** Drop `not null` on `menu_items.category` and `order_items.category`, and check that a category, when
-  present, is not blank, so an empty string and null never become two different "no category" values.
-- **API.** `category` becomes optional on create, and `null` clears it on update. The deployed client reads
-  `MenuItem.category` as a string, so the DTO keeps it one: uncategorised items go out with `category: ""` in a single
-  group placed last, and an additive `uncategorised: true` on that group lets new clients label it. The bulk "Sold out:
-  all juices" switch takes named categories only. Bump `CACHE_PREFIX`, because the persisted menu's shape changes.
-- **UI.** The item editor in `/manage` marks Category optional. The menu shows uncategorised items last, under a
-  heading such as "More items" (copy to confirm). When no item has a category, `CategoryChips` is hidden and the menu is
-  one list. The stock list, the item sheet and reorder all handle a missing category.
-- **Tests.** Create, edit and clear a category; an order of an uncategorised item keeps a null snapshot; a menu with no
-  categories at all; the DTO parity check.
-- **Done when** an item saved with no category appears last on the menu and can be ordered, and an older client still
-  renders the menu.
+- **Decision (the user, 15 December 2026).** An item saved without a category goes in a real category, "Others",
+  rather than having none. "Others" is an ordinary category: its own chip, placed by its first item like any other,
+  renamable, and reachable by "Sold out: all of a category". This replaced the first build (PR 01, #290), which stored
+  null and listed such items last under "More items".
+- **Migration.** Every null becomes `'Others'`; `menu_items.category` and `order_items.category` are `not null`, and
+  `menu_items.category` defaults to `'Others'`. The blank checks stay, so a blank string is never a category.
+- **API.** `category` is optional on create; absent or `null` files the item under `OTHERS_CATEGORY` (`"Others"`,
+  `menuItem.schema.ts`), and `null` on an edit moves it there. A blank string is 400. The DTO is unchanged.
+- **UI.** The item editor in `/manage` marks Category optional ("leave it blank for Others") and sends `null` when it is
+  empty. The menu needs nothing new: "Others" is a category like the rest.
+- **Tests.** Create with no category and with `null`, edit to `null`, a blank string refused; the column's default
+  equals `OTHERS_CATEGORY`; the editor sends `null`; one e2e case at 360px.
+- **Done when** an item saved with no category appears under "Others" on the menu and can be ordered.
 
 #### P7-B.2 Required phone number
 
@@ -4178,7 +4187,7 @@ the complaints, the grievance officer, the abuse limits and the policy page.
 | Payment debited, no order created                                    | reconciliation refunds it automatically (P5.10)                                                                                                                                                                           | 100%                                               |
 
 - **When self-cancel ends** is the only thing a store's policy chooses (P5.8): **Flexible**, until the order is
-  PREPARING; **Standard** (the default), until the store accepts or 2 minutes after paying, whichever is later;
+  PREPARING; **Standard** (the default), until the store accepts or 1 minute after paying (an admin sets it), whichever is later, and never once preparing starts;
   **Strict**, until the store accepts. Every allowed customer cancellation refunds 100%:
   `max_cancellation_fee_percent`
   becomes 0 (a one-row migration in P7-B.7's first PR), so the fee path built in P5 PR 04 takes nothing. Raising it later needs the
@@ -4204,22 +4213,7 @@ the complaints, the grievance officer, the abuse limits and the policy page.
 
 **Complaints and the grievance officer**
 
-```sql
-create table public.complaints (
-  id uuid primary key default gen_random_uuid(),
-  order_id uuid references public.orders (id) on delete set null,   -- null for a complaint about no single order
-  user_id uuid not null references public.profiles (id),
-  store_id uuid references public.stores (id),
-  kind text not null check (kind in ('WRONG_ITEM', 'MISSING_ITEM', 'QUALITY', 'LATE', 'REFUND', 'OTHER')),
-  body text not null check (char_length(body) between 1 and 1000),
-  photo_url text,                                                   -- the media pipeline (P3.3)
-  status text not null default 'OPEN' check (status in ('OPEN', 'ACKNOWLEDGED', 'RESOLVED', 'ESCALATED')),
-  resolution text,
-  created_at timestamptz not null default now(),
-  acknowledged_at timestamptz,
-  resolved_at timestamptz
-);
-```
+The table and its functions are in [SCHEMA.md](../docs/SCHEMA.md#complaints).
 
 - **Customers** report from the order page ("Report a problem"), or from WhatsApp (P7-B.3). An order complaint is
   accepted until `complaint_window_hours` after collection; anything else, and anything later, goes to the grievance
@@ -4264,6 +4258,49 @@ create table public.complaints (
 - Uber Eats order errors: <https://merchants.ubereats.com/us/en/order-errors/>
 - DoorDash, orders never picked up: <https://help.doordash.com/merchants/s/article/What-if-a-Dasher-or-customer-never-picked-up-the-order?language=en_US>
 - Razorpay refunds: <https://razorpay.com/docs/payments/refunds.md>
+
+#### P7-B.8 Prep order: group orders that arrive close together
+
+R44: orders that arrive close together are lined up so the kitchen can cook alike dishes in one batch.
+
+- **Why.** A dish often costs most in its setup: heating the pan, the wok, the fryer. If a cook has just started one
+  fried rice and a second fried-rice order arrives a minute later, they want to see both together and cook them in
+  one go: one setup instead of two, and close to the time of one order instead of double. The same holds, a little
+  less, for different dishes of one category (two kinds of noodles share the wok and most of the prep). The dishes
+  here are examples only: nothing in the rule names an item or a category.
+- **Today.** The board lists active orders oldest first (`listStoreOrders` in
+  `server/src/services/order.service.ts`, `.order('created_at')`), so two orders of the same dish can sit apart with
+  other tickets between them.
+- **Setting.** A store setting `prep_group_minutes` (default 5, bounds 0–30; 0 turns grouping off, plain FIFO),
+  edited on `/manage/:storeSlug/settings` (`settings.edit`) and audited like the other store settings. Each café
+  picks the gap that fits how long its dishes take.
+- **Rule.** It is a pure function in `server/src/domain/prepOrder.ts`. It applies only to `PLACED` orders, so anything
+  already `PREPARING` or `READY` keeps its place. "Same item" means the same `menu_item_id` and "same category" the
+  same menu category, both read from the order's own lines.
+  1. **Groups.** Walk the queue oldest first. A group starts at its oldest order and takes every order placed within
+     `prep_group_minutes` of that first order; the next order starts a new group. Measuring from the group's first
+     order, not from the previous order, bounds the wait: no order is passed over by one placed more than
+     `prep_group_minutes` after it, so a long rush cannot starve the oldest ticket.
+  2. **Inside a group, same item together.** Orders that share an item sit next to each other (both fried rice).
+  3. **Then same category together.** Orders whose items differ but share a category come next to each other (two
+     different noodles).
+  4. **Then FIFO.** Everything else, and every tie, goes oldest first. Concretely, starting from the oldest order,
+     each next order is the oldest remaining one that shares an item with the order before it; if none does, the
+     oldest that shares a category; if none, the oldest.
+  5. **Groups stay in FIFO order** with each other.
+- **What does not change.** Tokens, the customer's ETA and the SLA still count from placement time; the shift is at
+  most `prep_group_minutes`, inside the ETA's buffer (decision 29). Items with no category (P7-B.1) match on items
+  only. P7-B.5's pre-order batches have their own prep list and are not regrouped.
+- **UI.** The board shows the order the server sends and marks each batch it can cook at once: a run of tickets
+  sharing a dish carries a "cook together" label with the dish and the total quantity (for example "Fried rice × 2"),
+  and a same-category run is marked more lightly. Staff still move each order on its own.
+- **Tests.** Property-based (`fast-check`, like `schedule.safe.test.ts`): the output is a permutation of the input;
+  with the setting at 0, or with every gap ≥ the setting, it is exactly FIFO; no order moves behind one placed more
+  than `prep_group_minutes` after it. Example cases use generated items and categories, not real dish names: same
+  item beats same category beats FIFO, and ties go to the older order.
+- **Done when** three orders placed within the gap (item A, item B, item A) show as A, A, B with "A × 2" marked; two
+  different items of one category placed within the gap sit together; the same orders placed further apart than the
+  gap stay FIFO; and a store with the setting at 0 sees no change.
 
 **Tests for P7-B:** each step's own, plus the lifecycle walk (CLAUDE.md §14) for P7-B.2 and P7-B.5, checking each
 change's `domain_events` row.
@@ -4340,7 +4377,7 @@ R17, R18, R21, R3 (secrets), R6 (observability), R14 (usage load). **Depends on:
 > (`/assets/*` comes from the web container through CloudFront, and `PageBoundary` reloads a stale tab); no WAF yet
 > (P9.3).
 
-- **S3 bucket** `food-pickup-media-<env>`:
+- **S3 bucket** `khanha-media-<env>-<account_id>`:
   - public access blocked, SSE-S3 encryption, versioning on;
   - CORS for presigned POST from the app origin;
   - lifecycle rules: `tmp/` uploads expire after 1 day, and old noncurrent versions after 30 days.
@@ -4368,7 +4405,7 @@ R18.
   its own queue, so one of them does each piece of work, and no lease table is built (ADR-005 as amended on 17
   November 2026; first written as a `leases` row with `acquire_lease` and `renew_lease`).
 - **Environment.** A start script renders each service's environment from Secrets Manager and SSM
-  (`/food-pickup/<env>/*`) into a tmpfs file. Secrets never go into images or onto disk.
+  (`/khanha/<env>/*`) into a tmpfs file. Secrets never go into images or onto disk.
 - **ALB.** A target group points at the `web` container on each host. Its health check is `GET /api/ready` through
   nginx. The deregistration delay is 30 s, and the idle timeout is 60 s, below the API's 65 s keep-alive (P0.7).
 - **Deploys.** The SSM Run Command document `khanha-deploy (tags)` runs on one host at a time:
@@ -4849,7 +4886,7 @@ flowchart LR
   Argo["Argo CD"] --> EKS
 ```
 
-- **Packaging.** A Helm chart `infra/helm/food-pickup` with values per environment:
+- **Packaging.** A Helm chart `infra/helm/khanha` with values per environment:
   - Deployments for `web`, `api`, `worker` and `reconciler`;
   - readiness on `/api/ready` and liveness on `/api/health` (P0.7);
   - PodDisruptionBudgets, and requests and limits sized from P9.1.
@@ -5307,6 +5344,18 @@ Each pass:
 **Done when** every machine found has been removed, merged, converted and tested, or left as it is with the reason
 written down.
 
+## P15 — Account verification, recovery and Google sign-in
+
+> **Added on 18 December 2026.** It runs before P9 (the pilot needs real people to recover their accounts); its
+> phone PRs wait for P7-B's WhatsApp port. Plan: [P15_ACCOUNT_VERIFICATION.md](P15_ACCOUNT_VERIFICATION.md).
+
+**Goal:** a person proves their email and phone, recovers a forgotten password, changes their email or phone from the
+profile with a fresh proof, and may sign in with Google. Email goes out through Amazon SES as Supabase Auth's
+mailer; the phone code goes out on WhatsApp. An unverified email or phone may browse and sign in, not order (two
+flags). **Size:** L.
+
+**Done when** each P15 PR's "Done when" holds on staging, and both flags are on there.
+
 ## Testing strategy
 
 What is tested where. The existing edge-case matrix (`docs/TESTING.md`) applies to every new endpoint.
@@ -5415,36 +5464,37 @@ README's "What V0 deliberately leaves out" section shrinks as each phase ships.
 
 The ones marked ★ block a phase.
 
-| #   | Decision                                                                                                                    | Needed by            | Default proposed here                                                                                                                                                                                                                                 |
-| --- | --------------------------------------------------------------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 ★ | Payment aggregator, plan and written UPI rate (P4)                                                                          | before P5            | the pilot runs 6–12 months on a temporary 0% (Cashfree's, with the cap and end date extended if possible), then a negotiated rate or the next rung of the P4.5 ladder, switched as in P5.12                                                           |
-| 2 ★ | Commission model: rate per store or per brand, and who bears gateway fees                                                   | P5.6                 | a per-store `commission_bps`, with the platform bearing gateway fees                                                                                                                                                                                  |
-| 3 ★ | Money model: A, a marketplace with the PA's deferred split; or B, merchant of record with scheduled payouts (P4.4)          | P4.7, with a CA      | B for the pilot if split products are gated; A once eligible                                                                                                                                                                                          |
-| 4   | Refund speed: normal, or instant at extra cost                                                                              | P5.7                 | normal; instant for restaurant-fault refunds, if the cost is acceptable                                                                                                                                                                               |
-| 5   | Cancellation fees, and how one would be split                                                                               | P5.8                 | **decided 14 December 2026 (P7-B.7):** no fees; `max_cancellation_fee_percent` is 0. A fee returns only with a symmetric charge on store cancellations and a lawyer's yes                                                                             |
-| 6   | Can a customer still collect after the pickup window closes (EXPIRED → COLLECTED)?                                          | P5.9                 | yes, until the surplus is used or discarded                                                                                                                                                                                                           |
-| 7   | SMS / WhatsApp provider                                                                                                     | P6.3, P7-B.3         | an Indian SMS provider with DLT support; for WhatsApp, Meta's Cloud API directly (the user's choice), with a monthly cap on template messages                                                                                                         |
-| 8   | Error tracking: self-reported (P1.6) or Sentry (a new runtime host, about 25 KB)                                            | P1.6                 | decided 2026-10-24: self-reported in P1; Sentry later, low priority ([P10.4](#p104-observability-v2-sentry-prometheus-and-grafana-low-priority))                                                                                                      |
-| 9   | CAPTCHA on registration (a new runtime host)                                                                                | P9.3                 | Turnstile on register only                                                                                                                                                                                                                            |
-| 10  | Browser-to-S3 presigned uploads (a new CSP host) or proxied uploads                                                         | P3.3                 | presigned                                                                                                                                                                                                                                             |
-| 11  | Production migrations inside the pipeline (behind approval) or kept manual                                                  | P8.5                 | inside the pipeline, behind the approval **(answered: the user, 21 November 2026; manual until then)**                                                                                                                                                |
-| 12  | ECS instead of compose on EC2                                                                                               | P8.4                 | compose on EC2 (ADR-007) **(answered: ADR-007 as amended, 11 November 2026)**                                                                                                                                                                         |
-| 13  | AWS account structure, region and domain name                                                                               | P8.1                 | **answered:** one account, ap-south-1; the domain is **`khanha.in`**, bought; customers on the apex, `staff.` and `admin.` for the rest (P8 plan D1–D3)                                                                                               |
-| 14  | Supabase plan tier (PITR, compute, read replicas)                                                                           | P8.4, P9.1           | a tier with PITR for production                                                                                                                                                                                                                       |
-| 15  | Token format and business-day start                                                                                         | P6.2                 | `A-017`, rolling over at 04:00                                                                                                                                                                                                                        |
-| 16  | Whether staff may edit stock by default                                                                                     | P3.5                 | yes (`staff_can_edit_stock` defaults on)                                                                                                                                                                                                              |
-| 17  | Platform commission on dine-in bills settled at the counter (that money never passes through the platform)                  | P11.4                | none in the pilot: commission only on bills paid in the app; a monthly invoice to the brand if that changes                                                                                                                                           |
-| 18  | Does the first order of every dine-in tab need staff acceptance?                                                            | P11.3                | yes, per store (the walk-out and photographed-QR guard)                                                                                                                                                                                               |
-| 19  | Which screens are in Hindi for the pilot                                                                                    | P14.2, P14.5         | the customer app and the staff board, then `/manage`; `/admin` stays in English                                                                                                                                                                       |
-| 20  | Who reviews the Hindi copy before the switcher ships (P14.4 waits for it)                                                   | P14.4                | a fluent Hindi reader the user names; nothing ships on a machine draft alone                                                                                                                                                                          |
-| 21  | Devanagari font: the device's own, or a web font                                                                            | P14.4                | the device's own (no bytes); a web font only if the visual gate fails on the target phones                                                                                                                                                            |
-| 22  | Required phone: for staff and admin accounts too? Checked for shape only, or verified by a one-time code?                   | P7-B.2               | required for everyone who signs up; shape only until WhatsApp linking (P7-B.3) or an SMS provider lands; linking WhatsApp verifies the number                                                                                                         |
-| 23  | "Advertisement": the stores' own promotions only, or paid placement the platform sells                                      | P7-B.4               | stores' own promotions and platform notices only; no paid placement or ad network in the pilot (an ad network is a new runtime host)                                                                                                                  |
-| 24  | Pre-orders: mixing with ASAP items, acceptance, cancelling                                                                  | P7-B.5               | **decided by the user, 14 December 2026:** each pre-order is ordered and paid separately; free cancel until the cutoff, then no cancel or refund unless the café fails to deliver. A default: pre-orders skip acceptance but respect stock and limits |
-| 25  | WhatsApp number: one platform number for every store, or a number per store                                                 | P7-B.3               | one platform number, the store picked by its link or QR code; a store's own number later if one asks (each needs Meta's display-name approval)                                                                                                        |
-| 26  | Ordering inside WhatsApp: Meta's catalogue and cart, or the bot's own list messages                                         | P7-B.3               | Meta's catalogue, synced from the menu (a native cart with photos); list messages only if the catalogue's commerce rules refuse a store                                                                                                               |
-| 27  | "Message the café": an inbox on `/staff`, or a link to the café's own WhatsApp number                                       | P7-B.3               | the inbox on `/staff` (no second phone at the counter, replies stay on the platform number); the link to the café's own number until the inbox ships                                                                                                  |
-| 28  | A lawyer confirms the order policies (P7-B.7's questions): rule 4(8), marketplace or inventory entity, the complaint window | P7-B.7, before P5.11 | ask before live payments; until then the rules stand as written, with no fees                                                                                                                                                                         |
+| #   | Decision                                                                                                                    | Needed by            | Default proposed here                                                                                                                                                                                                                                                                           |
+| --- | --------------------------------------------------------------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 ★ | Payment aggregator, plan and written UPI rate (P4)                                                                          | before P5            | the pilot runs 6–12 months on a temporary 0% (Cashfree's, with the cap and end date extended if possible), then a negotiated rate or the next rung of the P4.5 ladder, switched as in P5.12                                                                                                     |
+| 2 ★ | Commission model: rate per store or per brand, and who bears gateway fees                                                   | P5.6                 | a per-store `commission_bps`, with the platform bearing gateway fees                                                                                                                                                                                                                            |
+| 3 ★ | Money model: A, a marketplace with the PA's deferred split; or B, merchant of record with scheduled payouts (P4.4)          | P4.7, with a CA      | B for the pilot if split products are gated; A once eligible                                                                                                                                                                                                                                    |
+| 4   | Refund speed: normal, or instant at extra cost                                                                              | P5.7                 | normal; instant for restaurant-fault refunds, if the cost is acceptable                                                                                                                                                                                                                         |
+| 5   | Cancellation fees, and how one would be split                                                                               | P5.8                 | **decided 14 December 2026 (P7-B.7):** no fees; `max_cancellation_fee_percent` is 0. A fee returns only with a symmetric charge on store cancellations and a lawyer's yes                                                                                                                       |
+| 6   | Can a customer still collect after the pickup window closes (EXPIRED → COLLECTED)?                                          | P5.9                 | yes, until the surplus is used or discarded                                                                                                                                                                                                                                                     |
+| 7   | SMS / WhatsApp provider                                                                                                     | P6.3, P7-B.3         | an Indian SMS provider with DLT support; for WhatsApp, Meta's Cloud API directly (the user's choice), with a monthly cap on template messages                                                                                                                                                   |
+| 8   | Error tracking: self-reported (P1.6) or Sentry (a new runtime host, about 25 KB)                                            | P1.6                 | decided 2026-10-24: self-reported in P1; Sentry later, low priority ([P10.4](#p104-observability-v2-sentry-prometheus-and-grafana-low-priority))                                                                                                                                                |
+| 9   | CAPTCHA on registration (a new runtime host)                                                                                | P9.3                 | Turnstile on register only                                                                                                                                                                                                                                                                      |
+| 10  | Browser-to-S3 presigned uploads (a new CSP host) or proxied uploads                                                         | P3.3                 | presigned                                                                                                                                                                                                                                                                                       |
+| 11  | Production migrations inside the pipeline (behind approval) or kept manual                                                  | P8.5                 | inside the pipeline, behind the approval **(answered: the user, 21 November 2026; manual until then)**                                                                                                                                                                                          |
+| 12  | ECS instead of compose on EC2                                                                                               | P8.4                 | compose on EC2 (ADR-007) **(answered: ADR-007 as amended, 11 November 2026)**                                                                                                                                                                                                                   |
+| 13  | AWS account structure, region and domain name                                                                               | P8.1                 | **answered:** one account, ap-south-1; the domain is **`khanha.in`**, bought; customers on the apex, `staff.` and `admin.` for the rest (P8 plan D1–D3)                                                                                                                                         |
+| 14  | Supabase plan tier (PITR, compute, read replicas)                                                                           | P8.4, P9.1           | a tier with PITR for production                                                                                                                                                                                                                                                                 |
+| 15  | Token format and business-day start                                                                                         | P6.2                 | `A-017`, rolling over at 04:00                                                                                                                                                                                                                                                                  |
+| 16  | Whether staff may edit stock by default                                                                                     | P3.5                 | yes (`staff_can_edit_stock` defaults on)                                                                                                                                                                                                                                                        |
+| 17  | Platform commission on dine-in bills settled at the counter (that money never passes through the platform)                  | P11.4                | none in the pilot: commission only on bills paid in the app; a monthly invoice to the brand if that changes                                                                                                                                                                                     |
+| 18  | Does the first order of every dine-in tab need staff acceptance?                                                            | P11.3                | yes, per store (the walk-out and photographed-QR guard)                                                                                                                                                                                                                                         |
+| 19  | Which screens are in Hindi for the pilot                                                                                    | P14.2, P14.5         | the customer app and the staff board, then `/manage`; `/admin` stays in English                                                                                                                                                                                                                 |
+| 20  | Who reviews the Hindi copy before the switcher ships (P14.4 waits for it)                                                   | P14.4                | a fluent Hindi reader the user names; nothing ships on a machine draft alone                                                                                                                                                                                                                    |
+| 21  | Devanagari font: the device's own, or a web font                                                                            | P14.4                | the device's own (no bytes); a web font only if the visual gate fails on the target phones                                                                                                                                                                                                      |
+| 22  | Required phone: for staff and admin accounts too? Checked for shape only, or verified by a one-time code?                   | P7-B.2               | **decided by the user, 15 December 2026:** required for everyone, and the column becomes `not null` (no production account exists yet); checked for shape now, verified when a WhatsApp chat is linked; an SMS one-time code is outlined for later in the [P7-B plan](P7B_REQUESTED_CHANGES.md) |
+| 23  | "Advertisement": the stores' own promotions only, or paid placement the platform sells                                      | P7-B.4               | stores' own promotions and platform notices only; no paid placement or ad network in the pilot (an ad network is a new runtime host)                                                                                                                                                            |
+| 24  | Pre-orders: mixing with ASAP items, acceptance, cancelling                                                                  | P7-B.5               | **decided by the user, 14 December 2026:** each pre-order is ordered and paid separately; free cancel until the cutoff, then no cancel or refund unless the café fails to deliver. A default: pre-orders skip acceptance but respect stock and limits                                           |
+| 25  | WhatsApp number: one platform number for every store, or a number per store                                                 | P7-B.3               | **decided by the user, 15 December 2026:** a number per store, each with its own display name, all held in the platform's Meta business account (one token, one webhook, shared templates)                                                                                                      |
+| 26  | Ordering inside WhatsApp: Meta's catalogue and cart, or the bot's own list messages                                         | P7-B.3               | **decided by the user, 15 December 2026:** the bot's own list messages, with no Meta catalogue; ordering on the website is pushed first at every step                                                                                                                                           |
+| 27  | "Message the café": an inbox on `/staff`, or a link to the café's own WhatsApp number                                       | P7-B.3               | **decided by the user, 15 December 2026:** both: the inbox on `/staff`, and a link to the café's own WhatsApp number where it has one; a café uses either or both                                                                                                                               |
+| 28  | A lawyer confirms the order policies (P7-B.7's questions): rule 4(8), marketplace or inventory entity, the complaint window | P7-B.7, before P5.11 | ask before live payments; until then the rules stand as written, with no fees                                                                                                                                                                                                                   |
+| 29  | Prep order: should the customer's ETA follow the regrouped queue, or keep counting from placement?                          | P7-B.8               | keep counting from placement; the shift is at most `prep_group_minutes`, inside the ETA's buffer                                                                                                                                                                                                |
 
 ## Appendices
 
@@ -5471,11 +5521,11 @@ Each value gets the destination that the P0.4 policy gives it.
 | `STORE`, `MENU`, demo accounts                                          | `server/scripts/seed.ts`                                    | `server/scripts/seed-data.ts` (a typed fixture module)                                                                       | P0.4 |
 | Ports 8000 and 5173                                                     | `client/vite.config.ts`, `start.sh`, `package.json` scripts | env (`PORT`, `VITE_API_PROXY_TARGET`), with defaults in `.env.example`                                                       | P0.4 |
 | `http://127.0.0.1:54321` probe                                          | `start.sh`                                                  | read from `SUPABASE_URL` in `server/.env`                                                                                    | P0.4 |
-| `APP_TITLE = 'Food Pickup'`                                             | `client/src/pages/Order.tsx`                                | one `client/src/config/app.ts` (presentation, named once)                                                                    | P0.4 |
+| `APP_TITLE = 'KhaNha'`                                                  | `client/src/pages/Order.tsx`                                | one `client/src/config/app.ts` (presentation, named once)                                                                    | P0.4 |
 | "Payment is simulated", "No taxes or fees"                              | `client/src/pages/Checkout.tsx`                             | copy updated with real payments; the fee line comes from the quote                                                           | P5.3 |
 | `STAGING_REF` / `PRODUCTION_REF`                                        | `server/scripts/db-push.sh`                                 | stays: project refs are not secret, and are named in one place                                                               | –    |
 | `PAID_HOLD_MS`, `LEAVE_MS`, `FLIGHT_MS`, `ADDED_HOLD_MS`, layout pixels | several UI files                                            | stay: presentation constants, named, next to their use (policy exception)                                                    | –    |
-| `CACHE_PREFIX = 'fp_cache:v1:'`                                         | `client/src/lib/useResource.ts`                             | stays: a versioned storage key by design; bumped in P2.6                                                                     | –    |
+| `CACHE_PREFIX = 'khanha_cache:v1:'`                                     | `client/src/lib/useResource.ts`                             | stays: a versioned storage key by design; bumped in P2.6                                                                     | –    |
 
 ### A2 Settings registry
 
@@ -5519,6 +5569,7 @@ are proposals, and the bounds become check constraints. The full registry, with 
 | `last_order_minutes_before_close`                                                            | 15                  | 0–120                     | P2.3   |
 | `staff_can_edit_stock`                                                                       | true                | –                         | P3.5   |
 | `ordering_mode`                                                                              | `ASAP`              | `ASAP`, `WINDOWS`         | P7-B.5 |
+| `prep_group_minutes`                                                                         | 5                   | 0–30 (0 = plain FIFO)     | P7-B.8 |
 | `surplus_shelf_minutes` / `create_surplus_on_no_show` / `max_active_deals`                   | 120 / true / 5      | 15–480 / – / 0–20         | P3.6   |
 | `acceptance_mode` / `acceptance_timeout_seconds`                                             | LIMITED_ITEMS / 300 | – / 60–900                | P5.5   |
 | `restore_stock_on_prep_cancel`                                                               | false               | –                         | P5.2   |

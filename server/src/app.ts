@@ -8,11 +8,13 @@ import pino from 'pino';
 import { pinoHttp } from 'pino-http';
 import { readClientVersion } from './middleware/clientVersion';
 import { errorHandler, loggedAtDebug, notFoundHandler } from './middleware/errorHandler';
-import { floodLimiter } from './middleware/rateLimit';
+import { floodLimiter, whatsappWebhookLimiter } from './middleware/rateLimit';
 import { securityHeaders } from './middleware/securityHeaders';
 import { MEDIA_UPLOAD } from './schemas/limits';
 import { payloadTooLarge } from './utils/errors';
 import { apiRouter } from './routes/index';
+import { webhookRouter } from './routes/webhook.routes';
+import { WHATSAPP_WEBHOOK_BODY_LIMIT_BYTES, webhooksRouter } from './routes/webhooks.routes';
 import { env } from './utils/env';
 import { LOG_SERIALIZERS, logger } from './utils/logger';
 import { countRequests } from './utils/processMetrics';
@@ -23,8 +25,13 @@ const REQUEST_ID = /^[\w.-]{1,64}$/;
 /** Largest JSON body accepted (docs/API.md "Headers and limits"); the web image's nginx enforces the same. */
 export const JSON_BODY_LIMIT_BYTES = 100 * 1024;
 
-// The local-mode photo upload route under /api (store.routes MEDIA_FILE_ROUTE).
-const MEDIA_FILE_PATH = /^\/stores\/[^/]+\/media\/uploads\/[^/]+\/file\/?$/i;
+// The local-mode photo upload routes under /api (store.routes MEDIA_FILE_ROUTE, complaint.routes).
+const MEDIA_FILE_PATH =
+  /^\/(stores\/[^/]+\/media\/uploads|complaints\/[^/]+\/photo-uploads)\/[^/]+\/file\/?$/i;
+
+/** Meta's delivery to the WhatsApp webhook, seen from a middleware mounted at /api. */
+const isWhatsAppWebhook = (req: express.Request) =>
+  req.method === 'POST' && /^\/webhooks\/whatsapp\/?$/.test(req.path);
 
 // An upload refused for its declared size is read and thrown away before the 413, up to these bounds. Answering with it
 // unread made the OS reset the connection, and a client still sending could lose the 413 to the reset (nginx in front
@@ -140,6 +147,10 @@ export function createApp(): Express {
       customProps: (req) => ({ clientVersion: readClientVersion(req) ?? 'none' }),
     }),
   );
+  // Payment providers' webhooks (P5.4): ahead of the flood limiter (their own limiter instead), the body-size check and
+  // express.json() (the signature is over the raw body, read by the route itself up to its own limit), and outside
+  // apiRouter, so the client-version gate never sees them.
+  app.use('/api/webhooks', webhookRouter);
   // Preflights are counted here, before cors() answers them itself and ends the request: a limiter mounted only after
   // it never saw one, so a scripted flood of OPTIONS went uncounted. Every other request is counted below.
   app.use('/api', (req, res, next) =>
@@ -147,15 +158,25 @@ export function createApp(): Express {
   );
   app.use(cors({ origin: env.CLIENT_ORIGIN }));
   // After the access log (a refused request still gets its line) and before the body is parsed (a flood is refused
-  // before it costs anything). The probes in routes/index.ts count too: they are only cheaper, not exempt.
-  app.use('/api', floodLimiter);
+  // before it costs anything). The probes in routes/index.ts count too: they are only cheaper, not exempt. Meta's
+  // webhook has its own, far higher, per-address ceiling: its deliveries come from a small pool of addresses and a 429
+  // makes Meta back off for hours (whatsappWebhookLimiter).
+  app.use('/api', (req, res, next) =>
+    isWhatsAppWebhook(req) ? whatsappWebhookLimiter(req, res, next) : floodLimiter(req, res, next),
+  );
   // body-parser reads an oversized body to its end, however long, before answering 413. Refusing on the declared
   // length reads at most the drain bounds instead, then answers and closes the connection.
   app.use('/api', (req, res, next) => {
     // The local-mode photo route takes up to MEDIA_UPLOAD.maxBytes of raw bytes (store.routes); still refused on its
     // declared length past that, so a huge body is never read.
     const mediaFile = req.method === 'PUT' && MEDIA_FILE_PATH.test(req.path);
-    const limit = mediaFile ? MEDIA_UPLOAD.maxBytes : JSON_BODY_LIMIT_BYTES;
+    // Meta's webhook may batch up to 3 MB (routes/webhooks.routes.ts); still refused on its declared length past that.
+    const webhook = isWhatsAppWebhook(req);
+    const limit = mediaFile
+      ? MEDIA_UPLOAD.maxBytes
+      : webhook
+        ? WHATSAPP_WEBHOOK_BODY_LIMIT_BYTES
+        : JSON_BODY_LIMIT_BYTES;
     if (Number(req.headers['content-length']) > limit) {
       res.set('Connection', 'close');
       drainThen(req, () => next(payloadTooLarge()));
@@ -163,18 +184,22 @@ export function createApp(): Express {
     }
     next();
   });
+  // Providers' webhooks read the raw body (their signatures are over its bytes), so they come before express.json(),
+  // and before the client-version gate in apiRouter: a provider sends no client version.
+  app.use('/api/webhooks', webhooksRouter);
   app.use(express.json({ limit: JSON_BODY_LIMIT_BYTES }));
   app.use('/api', apiRouter);
   // Local media (development): the uploaded photos, by their keys. Off unless MEDIA_STORAGE=local; in production a CDN
-  // serves them. Keys never change once written, so they are cached for good.
-  const localMedia = express.static(resolve(env.MEDIA_LOCAL_DIR), {
+  // serves them. Keys never change once written, so they are cached for good. Only stores/ is mounted, as CloudFront may
+  // read only stores/: no spelling of a private/ path reaches a file.
+  const localMedia = express.static(resolve(env.MEDIA_LOCAL_DIR, 'stores'), {
     index: false,
     dotfiles: 'deny',
     fallthrough: true,
     immutable: true,
     maxAge: '365d',
   });
-  app.use('/media', (req, res, next) =>
+  app.use('/media/stores', (req, res, next) =>
     env.MEDIA_STORAGE === 'local' ? localMedia(req, res, next) : next(),
   );
 

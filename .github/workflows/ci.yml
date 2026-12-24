@@ -65,8 +65,10 @@ jobs:
               - '.github/workflows/ci.yml'
             server:
               - 'server/**'
-              # The parity tests read the client's fallbacks.
-              - 'client/src/config/fallbacks.json'
+              # What server tests read of the client: parity tests read its files, and retired-routes scans all of
+              # client/src. scripts/ci/ci-filters.test.mjs keeps this complete.
+              - 'client/src/**'
+              - 'client/perf-budget.json'
               - '.node-version'
               - '.github/actions/setup-pnpm/**'
               - '.github/workflows/ci.yml'
@@ -141,11 +143,25 @@ jobs:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
+    # The suite runs its files one at a time against one database (vitest.config.ts), ~11 minutes in one job by Dec
+    # 2026. Four jobs, each with its own database, run a quarter of the files each (vitest --shard): about 4 minutes
+    # of tests plus 1-2 of setup. Add a shard when the slowest one passes 7 minutes; ci-ok waits for every one.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: server-tests (${{ matrix.shard }}/${{ strategy.job-total }})
     timeout-minutes: 15
     defaults:
       run:
         working-directory: server
     steps:
+      # Supabase listens on 54320-54329, inside Linux's ephemeral range (32768-60999): an outgoing connection (the
+      # install, an image pull) once held 54322 and the database could not start. Four shards meet that four times as
+      # often, so outgoing connections are kept above Supabase's ports before anything connects.
+      - name: Keep outgoing ports clear of Supabase's
+        working-directory: . # before the checkout, server/ does not exist yet
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="55000 60999"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
         with:
@@ -173,8 +189,11 @@ jobs:
       # server/.env.example holds the local CLI's default keys and URL, so the test-target guard sees APP_ENV=local.
       - run: cp .env.example .env
       - run: pnpm run seed
-      - run: pnpm test
+      # The total comes from the matrix, so a shard added there is never a slice nobody runs (server-shards.test.mjs).
+      - run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # Once: every shard applies the same migrations.
       - name: Generated types match the migrations
+        if: matrix.shard == 1
         # The CLI's warnings go to stderr: a deprecated flag or key fails here too, not only on the v4 upgrade.
         run: |
           # `|| status=$?`: the step runs under bash -e, which would exit before printing the CLI's error.
@@ -195,7 +214,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - env:
@@ -209,7 +228,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       # Release tags are needed for the release-PR check.
@@ -317,7 +336,7 @@ jobs:
           context: server
           push: false
           load: true
-          tags: fp-api:ci
+          tags: khanha-api:ci
           build-args: GIT_COMMIT=${{ github.sha }}
           cache-from: type=gha,scope=api-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=api-${{ matrix.arch }}
@@ -326,7 +345,7 @@ jobs:
           context: client
           push: false
           load: true
-          tags: fp-web:ci
+          tags: khanha-web:ci
           build-args: GIT_COMMIT=${{ github.sha }}
           cache-from: type=gha,scope=web-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=web-${{ matrix.arch }}

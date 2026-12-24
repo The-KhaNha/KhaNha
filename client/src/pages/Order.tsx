@@ -1,8 +1,9 @@
 import { orderLineOptions } from '../features/menu/modifierRules';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { MessageSquareText } from 'lucide-react';
-import type { OrderStatus } from '../types/api';
+import type { Order, OrderStatus } from '../types/api';
+import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { ErrorState } from '../components/ErrorState';
 import { Price } from '../components/Price';
@@ -11,20 +12,42 @@ import { StatusTracker } from '../components/StatusTracker';
 import { TimeText } from '../components/TimeText';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
+import { CancelOrder } from '../features/orders/CancelOrder';
 import { OrderHero } from '../features/orders/OrderHero';
-import { amountLabel, timelineEntries, timelineLabel } from '../features/orders/orderStatus';
+import {
+  amountLabel,
+  isTerminal,
+  isWatched,
+  timelineEntries,
+  timelineLabel,
+} from '../features/orders/orderStatus';
 import { OrderTimeline } from '../features/orders/OrderTimeline';
 import { PickupCard } from '../features/orders/PickupCard';
 import { pickupHeadline } from '../features/orders/pickupRules';
 import { PushAsk } from '../features/notifications/PushAsk';
 import { asksForPushOnOrder } from '../features/notifications/notificationRules';
+import { ReportProblem } from '../features/complaints/ReportProblem';
 import { useOrder } from '../features/orders/useOrder';
+import { PaymentStep } from '../features/checkout/PaymentStep';
+import { isAwaitingPayment } from '../features/checkout/paymentRules';
+import { useSettleCheckout } from '../features/checkout/useSettleCheckout';
+import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { APP_TITLE } from '../config/app';
 import { buzz } from '../lib/buzz';
 
 export function OrderPage() {
   const { id } = useParams<{ id: string }>();
-  const { order, isLoading, error, retry } = useOrder(id);
+  const { order, isLoading, error, retry, mutate } = useOrder(id);
+  useSettleCheckout(order);
+  // A confirm answers the bare order, without the timeline or `cancel` the page reads: show it at once over what the
+  // page holds, then read the detail, so a paid order's Cancel does not wait for the next poll (its window is short).
+  const showOrder = useCallback(
+    (confirmed: Order) => {
+      mutate((held) => ({ ...held, ...confirmed }));
+      retry();
+    },
+    [mutate, retry],
+  );
   const { reorder, reorderingId, replace } = useReorder();
 
   const status = order?.status;
@@ -73,6 +96,10 @@ export function OrderPage() {
 
   return (
     <div className="space-y-4 pt-4">
+      {/* The sheet and its button leave with the cancel, so a screen reader would hear nothing of it. */}
+      <p role="status" className="sr-only">
+        {order.status === 'CANCELLED' && firstStatus !== 'CANCELLED' && 'Order cancelled'}
+      </p>
       {/* Keyed on status so each state plays its entrance once when a poll changes it. */}
       <OrderHero
         key={order.status}
@@ -82,18 +109,41 @@ export function OrderPage() {
         reordering={reorderingId === order.id}
       />
 
-      {error && (
-        <p
-          role="status"
-          className="rounded-2xl bg-gold-50 px-4 py-2.5 text-center text-caption font-semibold text-gold-700 animate-fade-in"
-        >
-          Live updates paused — reconnecting…
-        </p>
+      {error && !isWatched(order.status) ? (
+        // A finished order is not polled, so nothing but this would read it again.
+        <div role="status" className="text-center text-caption text-muted">
+          We couldn&rsquo;t refresh this order.{' '}
+          <Button variant="ghost" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        error && (
+          <p
+            role="status"
+            className="rounded-2xl bg-gold-50 px-4 py-2.5 text-center text-caption font-semibold text-gold-700 animate-fade-in"
+          >
+            Live updates paused — reconnecting…
+          </p>
+        )
       )}
+
+      {isAwaitingPayment(order.status) && <PaymentStep order={order} onOrder={showOrder} />}
 
       <PickupCard order={order} />
 
+      <CancelOrder
+        order={order}
+        onCancelled={(cancelled) => {
+          mutate((held) => ({ ...held, ...cancelled, cancel: null }));
+          // For the timeline's "Cancelled" line, which the answer does not carry.
+          retry();
+        }}
+        onRefused={retry}
+      />
+
       {asksForPushOnOrder(order.status) && <PushAsk />}
+      {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} />}
 
       <Card padding="lg">
         <StatusTracker status={order.status} />
@@ -152,6 +202,8 @@ export function OrderPage() {
           </div>
         )}
       </Card>
+
+      {order.status === 'COLLECTED' && <ReportProblem order={order} />}
 
       <p className="wrap-anywhere pb-2 text-center text-caption text-muted">
         Placed <TimeText iso={order.createdAt} withDay /> · Picking up as{' '}

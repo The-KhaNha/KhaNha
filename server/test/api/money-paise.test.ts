@@ -15,6 +15,7 @@ import {
   type TestUser,
 } from '../setup/helpers';
 import { resolveTestTarget } from '../setup/target';
+import { SEED_CHECKOUT_ARGS, paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 let item: { id: string; store_id: string; name: string; price_paise: number };
@@ -23,7 +24,7 @@ let orderId: string;
 beforeAll(async () => {
   // The seeded menu and an open store, whatever an earlier suite left behind (a closed store or an unavailable item
   // turns the POST /orders cases below into a 400).
-  resetDemoData();
+  await resetDemoData();
   customer = await createTestUser('CUSTOMER');
   // An available item without a stock count, so the order moves no stock.
   ({ data: item } = await supabaseAdmin
@@ -38,11 +39,11 @@ beforeAll(async () => {
     .throwOnError());
   // A real order at the stored price, so the whole-rupee CHECK cases below have rows to try to break.
   const { data: placed } = await supabaseAdmin
-    .rpc('place_order', {
+    .rpc('create_checkout', {
+      ...SEED_CHECKOUT_ARGS,
       p_user_id: customer.id,
       p_store_id: item.store_id,
       p_customer_name: 'Money Test',
-      p_payment_status: 'PAID',
       p_lines: [{ menu_item_id: item.id, quantity: 2, unit_price_paise: item.price_paise }],
     })
     .throwOnError();
@@ -66,11 +67,11 @@ it('a call without unit_price_paise is refused with PRICE_CHANGED and places not
         .throwOnError()
     ).count;
   const before = await orders();
-  const placed = await supabaseAdmin.rpc('place_order', {
+  const placed = await supabaseAdmin.rpc('create_checkout', {
+    ...SEED_CHECKOUT_ARGS,
     p_user_id: customer.id,
     p_store_id: item.store_id,
     p_customer_name: 'Money Test',
-    p_payment_status: 'PAID',
     // The pre-paise API's shape: with no price to check against, the contract refuses it rather than trusting it.
     p_lines: [{ menu_item_id: item.id, name: 'x', unit_price: 1, quantity: 2 }],
   });
@@ -90,11 +91,11 @@ describe('a price that changed after the API charged for it', () => {
       .eq('id', item.id)
       .throwOnError();
     try {
-      const { error } = await supabaseAdmin.rpc('place_order', {
+      const { error } = await supabaseAdmin.rpc('create_checkout', {
+        ...SEED_CHECKOUT_ARGS,
         p_user_id: customer.id,
         p_store_id: item.store_id,
         p_customer_name: 'Money Test',
-        p_payment_status: 'PAID',
         p_lines: [
           { menu_item_id: item.id, name: 'x', unit_price_paise: stalePaise(), quantity: 2 },
         ],
@@ -133,17 +134,17 @@ describe('a price that changed after the API charged for it', () => {
     // The race, made certain: the price the API charged for is stale by the time place_order reads the menu.
     const real = supabaseAdmin.rpc.bind(supabaseAdmin);
     vi.spyOn(supabaseAdmin, 'rpc').mockImplementation(((fn: string, args: object) => {
-      if (fn !== 'place_order') return real(fn as 'place_order', args as never);
+      if (fn !== 'create_checkout') return real(fn as 'create_checkout', args as never);
       const placeArgs = args as { p_lines: { unit_price_paise: number }[] };
       // Shifted, not set: an API that stopped sending unit_price_paise would send NaN (null), go unchecked and 201.
       for (const line of placeArgs.p_lines) line.unit_price_paise += 100;
-      return real('place_order', placeArgs as never);
+      return real('create_checkout', placeArgs as never);
     }) as unknown as typeof supabaseAdmin.rpc);
     try {
-      const res = await api()
-        .post('/api/orders')
+      const res = await paidOrderRequest()
         .set('Authorization', `Bearer ${customer.token}`)
         .send({
+          customerPhone: '9876543210',
           storeId: await oldestStoreId(),
           idempotencyKey: randomUUID(),
           items: [{ menuItemId: item.id, quantity: 1 }],
@@ -231,11 +232,12 @@ describe('the API still speaks whole rupees', () => {
     const quantityOf = (i: number) => 2 * i + 1;
     const body = {
       storeId: await oldestStoreId(),
+      customerPhone: '9876543210',
       idempotencyKey: randomUUID(),
       items: rows.map((row, i) => ({ menuItemId: row.id, quantity: quantityOf(i) })),
     };
     const place = () =>
-      api().post('/api/orders').set('Authorization', `Bearer ${customer.token}`).send(body);
+      paidOrderRequest().set('Authorization', `Bearer ${customer.token}`).send(body);
 
     const res = await place();
     expect(res.status).toBe(201);
@@ -314,10 +316,10 @@ describe('every read path derives rupees from paise (PR 16)', () => {
       .limit(1)
       .single()
       .throwOnError();
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set('Authorization', `Bearer ${customer.token}`)
       .send({
+        customerPhone: '9876543210',
         storeId: await oldestStoreId(),
         idempotencyKey: randomUUID(),
         items: [{ menuItemId: row.id, quantity: 3 }],

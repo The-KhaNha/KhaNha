@@ -74,6 +74,7 @@ describe('toProfileDraft', () => {
       area: '',
       addressLine: '',
       contactPhone: '',
+      supportWhatsappNumber: '',
     });
   });
 

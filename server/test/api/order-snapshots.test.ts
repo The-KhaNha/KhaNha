@@ -10,11 +10,12 @@ import {
 } from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
+import { SEED_CHECKOUT_ARGS, paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   customer = await createTestUser('CUSTOMER');
 }, 30_000);
 
@@ -23,7 +24,7 @@ afterAll(async () => {
   if (resolveTestTarget() !== 'local') return;
   await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
   await deleteTestUser(customer);
-  resetDemoData();
+  await resetDemoData();
 });
 
 it('an order reads the same after its item and store are edited (P1.5 snapshots)', async () => {
@@ -36,10 +37,13 @@ it('an order reads the same after its item and store are edited (P1.5 snapshots)
     .throwOnError();
   const auth = { Authorization: `Bearer ${customer.token}` };
 
-  const placed = await api()
-    .post('/api/orders')
+  const placed = await paidOrderRequest()
     .set(auth)
-    .send({ storeId: await oldestStoreId(), items: [{ menuItemId: item.id, quantity: 1 }] });
+    .send({
+      customerPhone: '9876543210',
+      storeId: await oldestStoreId(),
+      items: [{ menuItemId: item.id, quantity: 1 }],
+    });
   expect(placed.status).toBe(201);
   const before = await api().get(`/api/orders/${placed.body.order.id}`).set(auth);
   expect(before.status).toBe(200);
@@ -89,10 +93,13 @@ it('the customer list and the staff list read the snapshots too, even after the 
     const auth = { Authorization: `Bearer ${customer.token}` };
     const staffAuth = { Authorization: `Bearer ${staff.token}` };
 
-    const placed = await api()
-      .post('/api/orders')
+    const placed = await paidOrderRequest()
       .set(auth)
-      .send({ storeId: await oldestStoreId(), items: [{ menuItemId: item.id, quantity: 2 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId: await oldestStoreId(),
+        items: [{ menuItemId: item.id, quantity: 2 }],
+      });
     expect(placed.status).toBe(201);
     const id: string = placed.body.order.id;
     const pick = (body: { orders: { id: string }[] }) => body.orders.find((o) => o.id === id);
@@ -146,11 +153,11 @@ it("stores the menu item's own name, never the name a caller sends in p_lines", 
     .single()
     .throwOnError();
   const { data: orderId } = await supabaseAdmin
-    .rpc('place_order', {
+    .rpc('create_checkout', {
+      ...SEED_CHECKOUT_ARGS,
       p_user_id: customer.id,
       p_store_id: item.store_id,
       p_customer_name: 'Snapshot Test',
-      p_payment_status: 'PAID',
       p_lines: [
         {
           menu_item_id: item.id,

@@ -179,15 +179,17 @@ export const STATUS_META: Record<OrderStatus, StatusMeta> = {
   EXPIRED: {
     label: tr('Not collected'),
     customerTitle: 'Pickup time is over',
-    customerCopy: "This order wasn't collected in time. Ask at the counter if you're still nearby.",
+    // An order paid at the counter expires too; customerCopyFor adds the payment line only when one was paid.
+    customerCopy: "Not collected. If you're on your way, talk to the café.",
     icon: TimerOff,
     badgeClass: 'bg-surface-2 text-collected-700',
     fillClass: 'bg-collected-500',
     onFillClass: 'text-white',
     railClass: 'bg-collected-500',
     pulseColor: 'var(--color-collected-500)',
-    next: null,
-    actionLabel: null,
+    // The café may still hand it over late (P5.9): the board's collect command is accepted from EXPIRED.
+    next: 'COLLECTED',
+    actionLabel: tr('Collected late'),
     canCancel: false,
   },
   ABANDONED: {
@@ -237,6 +239,11 @@ export function isTerminal(status: OrderStatus): boolean {
   return TERMINAL_STATUSES.includes(status);
 }
 
+/** Whether the customer's page keeps polling it: a live order, or an EXPIRED one the café may still hand over late. */
+export function isWatched(status: OrderStatus): boolean {
+  return !isTerminal(status) || status === 'EXPIRED';
+}
+
 export function isActive(status: OrderStatus): boolean {
   return !isTerminal(status);
 }
@@ -247,7 +254,7 @@ export function stepIndex(status: OrderStatus): number {
 }
 
 /** Staff dashboard filter tabs. */
-export type StaffFilterKey = 'ALL' | 'NEW' | 'PREPARING' | 'READY' | 'COLLECTED';
+export type StaffFilterKey = 'ALL' | 'ACCEPT' | 'NEW' | 'PREPARING' | 'READY' | 'COLLECTED';
 
 export interface StaffFilter {
   key: StaffFilterKey;
@@ -258,7 +265,9 @@ export interface StaffFilter {
 
 export const STAFF_FILTERS: readonly StaffFilter[] = [
   { key: 'ALL', label: tr('All'), statuses: null },
-  { key: 'NEW', label: tr('New'), statuses: ['PLACED', 'AWAITING_ACCEPTANCE'] },
+  // Paid orders the store has not answered yet (P5.5): first, because each one runs a clock.
+  { key: 'ACCEPT', label: tr('To accept'), statuses: ['AWAITING_ACCEPTANCE'] },
+  { key: 'NEW', label: tr('New'), statuses: ['PLACED'] },
   { key: 'PREPARING', label: tr('Preparing'), statuses: ['PREPARING'] },
   { key: 'READY', label: tr('Ready'), statuses: ['READY'] },
   // Finished orders: collected, cancelled, rejected and not collected together, so the tab is "Done".
@@ -307,11 +316,14 @@ interface TimelineLabel {
 
 /** The one time that matters now: the ETA while it's being made, when it became ready, when it was collected. */
 export function timelineLabel(
-  order: Pick<Order, 'status' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'>,
+  order: Pick<Order, 'status' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'> &
+    Partial<Pick<Order, 'readyAt'>>,
 ): TimelineLabel {
   switch (order.status) {
     case 'READY':
-      return { label: tr('Ready since'), iso: order.updatedAt };
+      // readyAt is when it was marked READY; updatedAt moves on with anything after (a wrong pickup code, a backfill).
+      // An order from before P5.9 has none.
+      return { label: tr('Ready since'), iso: order.readyAt ?? order.updatedAt };
     case 'COLLECTED':
       return { label: tr('Collected'), iso: order.updatedAt };
     case 'CANCELLED':
@@ -321,20 +333,23 @@ export function timelineLabel(
   }
 }
 
-/** An order still to be made whose promised time has passed: the board's "Late" badge. */
-export function isLate(
-  order: Pick<Order, 'status' | 'estimatedReadyAt'>,
-  now: number = Date.now(),
-): boolean {
+/**
+ * An order still to be made that the server found late (past its promise and the store's grace): the board's "Late"
+ * badge and the customer's full-refund cancel. The server decides (`slaBreachedAt`), never this phone's clock.
+ */
+export function isLate(order: Pick<Order, 'status' | 'slaBreachedAt'>): boolean {
+  // Truthy, not `!== null`: an older API sends no field at all, which is not a breach.
   return (
-    (order.status === 'PLACED' || order.status === 'PREPARING') &&
-    Date.parse(order.estimatedReadyAt) < now
+    (order.status === 'PLACED' || order.status === 'PREPARING') && Boolean(order.slaBreachedAt)
   );
 }
 
 /** The timeline's words, for the customer's page and the board's sheet; `by` is added where it is known. */
 export const TIMELINE_LABEL: Record<OrderTimelineEntry['type'], string> = {
   placed: tr('Placed'),
+  awaiting_acceptance: tr('Waiting for the café'),
+  accepted: tr('Accepted'),
+  rejected: tr('Rejected'),
   preparing: tr('Being prepared'),
   ready: tr('Ready for pickup'),
   collected: tr('Collected'),

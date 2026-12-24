@@ -11,7 +11,9 @@ import {
   deleteTestStores,
   type TestUser,
   expectError,
+  deleteOrders,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const COPIED = [
@@ -74,6 +76,8 @@ beforeAll(async () => {
       description: 'The template source',
       max_quantity_per_item: 7,
       staff_order_list_limit: 40,
+      prep_group_minutes: 12,
+      ...DEADLINE_SETTINGS,
     })
     .select('id')
     .single()
@@ -166,16 +170,27 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await supabaseAdmin.from('orders').delete().in('store_id', storeIds);
+  await deleteOrders('store_id', storeIds);
   await supabaseAdmin.from('menu_items').delete().in('store_id', storeIds);
   await deleteTestStores(storeIds, [brandId], users);
 });
+
+// Off their defaults, so a template or branch that fell back to a column default fails (P5.5, P5.9).
+const DEADLINE_SETTINGS = {
+  acceptance_mode: 'ALL' as const,
+  acceptance_timeout_seconds: 600,
+  sla_buffer_minutes: 20,
+  pickup_window_minutes: 45,
+};
+const DEADLINE_COLUMNS = Object.keys(DEADLINE_SETTINGS).join(', ');
 
 describe('the template', () => {
   it('is a DRAFT store of the brand, made once from its oldest store', async () => {
     const { data: template } = await supabaseAdmin
       .from('stores')
-      .select('status, is_template, brand_id, max_quantity_per_item, staff_order_list_limit')
+      .select(
+        `status, is_template, brand_id, max_quantity_per_item, staff_order_list_limit, prep_group_minutes, ${DEADLINE_COLUMNS}`,
+      )
       .eq('id', templateId)
       .single()
       .throwOnError();
@@ -185,6 +200,8 @@ describe('the template', () => {
       brand_id: brandId,
       max_quantity_per_item: 7,
       staff_order_list_limit: 40,
+      prep_group_minutes: 12,
+      ...DEADLINE_SETTINGS,
     });
     const { data: again } = await supabaseAdmin
       .rpc('ensure_brand_template', { p_brand_id: brandId })
@@ -281,10 +298,13 @@ describe('the template', () => {
     expectError(await api().get(`/api/stores/${templateId}/menu`), 404, 'NOT_FOUND');
 
     const [item] = await itemsOf(templateId);
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set(auth(customer))
-      .send({ storeId: templateId, items: [{ menuItemId: item?.id, quantity: 1 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId: templateId,
+        items: [{ menuItemId: item?.id, quantity: 1 }],
+      });
     expectError(res, 404, 'NOT_FOUND');
   });
 });
@@ -348,7 +368,9 @@ describe('create_store_from_template', () => {
   it('opens a DRAFT branch with the template settings and its unarchived items, each with lineage', async () => {
     const { data: branch } = await supabaseAdmin
       .from('stores')
-      .select('status, is_template, area, address_line, max_quantity_per_item, low_stock_threshold')
+      .select(
+        `status, is_template, area, address_line, max_quantity_per_item, low_stock_threshold, prep_group_minutes, ${DEADLINE_COLUMNS}`,
+      )
       .eq('id', branchId)
       .single()
       .throwOnError();
@@ -359,6 +381,8 @@ describe('create_store_from_template', () => {
       address_line: '1 Road',
       max_quantity_per_item: 7,
       low_stock_threshold: 9,
+      prep_group_minutes: 12,
+      ...DEADLINE_SETTINGS,
     });
     const template = (await itemsOf(templateId)).filter((item) => item.archived_at === null);
     const copies = await itemsOf(branchId);

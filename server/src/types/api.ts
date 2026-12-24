@@ -1,12 +1,23 @@
 // Response shapes shared with the client. Keep these in sync with the API contract.
 import type { PolicySnapshot } from '../domain/cancellation';
 import type { OpenStateName } from '../domain/schedule';
-import type { ActorType, OrderStatus, PaymentState, PaymentStatus, Role, StoreRole } from './enums';
+import type {
+  ActorType,
+  OrderStatus,
+  PaymentState,
+  PaymentStatus,
+  RefundReason,
+  RefundState,
+  Role,
+  StoreRole,
+} from './enums';
 
 export interface UserDto {
   id: string;
   name: string;
   email: string;
+  /** The person proved the inbox (an emailed code, an email change, or Google): P15 part 03. */
+  emailVerified: boolean;
   phone: string | null;
   role: Role;
   createdAt: string;
@@ -21,6 +32,51 @@ export interface UserDto {
   }[];
   /** The brands this account owns: OWNER of every store of each (ADR-001). */
   ownedBrands: { id: string; name: string; slug: string }[];
+  /** The phone number was shown to be this account's (a linked WhatsApp chat from it, P7-B.3a). */
+  phoneVerified: boolean;
+  /** A WhatsApp chat is linked, and order updates are on for it (P7-B.3a). */
+  whatsapp: { linked: boolean; updates: boolean };
+}
+
+/** GET/PATCH /api/admin/stores/whatsapp: a store's WhatsApp number as an admin sets it (P7-B.3a). */
+export interface StoreWhatsAppDto {
+  storeId: string;
+  storeName: string;
+  brandName: string;
+  phoneNumberId: string | null;
+  number: string | null;
+  status: 'OFF' | 'PENDING' | 'LIVE';
+}
+
+/** GET /api/stores/:storeId/chats: a chat handed to the café's staff (P7-B.3b). Never the customer's number. */
+export interface WhatsAppChatDto {
+  id: string;
+  /** The name WhatsApp shows for the customer; null when Meta sent none. */
+  customerName: string | null;
+  /** The order a "Report a problem" handed over with, and its pickup token. */
+  orderId: string | null;
+  orderToken: string | null;
+  mode: 'BOT' | 'STAFF';
+  lastInboundAt: string;
+  handedOverAt: string | null;
+  /** After this, WhatsApp will not deliver a reply (24 hours after the customer last wrote). */
+  windowClosesAt: string;
+}
+
+/** One message of a chat in the inbox: the customer's (IN) or the café's (OUT). */
+export interface WhatsAppChatMessageDto {
+  id: string;
+  direction: 'IN' | 'OUT';
+  body: string;
+  createdAt: string;
+  /** A staff reply whose send has no answer from Meta yet (running, or timed out): it may not have reached them. */
+  pending: boolean;
+}
+
+/** POST /api/me/whatsapp/link-code: the link that opens the café's chat with the code typed in. */
+export interface WhatsAppLinkDto {
+  url: string;
+  expiresAt: string;
 }
 
 export interface StoreDto {
@@ -44,8 +100,12 @@ export interface StoreDto {
   prepTimeMaxMinutes: number;
   /** The wait now for one typical item, queue included (domain/eta.ts); `high` is what an order would be promised. */
   etaMinutes: { low: number; high: number };
+  /** Minutes a READY order waits at the counter before it expires and the café is paid (P5.9). */
+  pickupWindowMinutes: number;
   /** The store's active cancellation policy, under the site's maximum fee; version 0 is the default (P5 PR 04). */
   cancellationPolicy: CancellationPolicyDto;
+  /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); null otherwise. */
+  whatsapp: { number: string } | null;
 }
 
 /** A cancellation policy as the customer reads it: the generated sentence and the rules it came from. */
@@ -79,6 +139,10 @@ export interface ManagedStoreDto {
   area: string | null;
   address: string | null;
   contactPhone: string | null;
+  /** The café's own WhatsApp number, one a person answers (P7-B.3b); digits with the country code. */
+  supportWhatsappNumber: string | null;
+  /** The store's live WhatsApp number (P7-B.3a), for its wa.me link and QR code; null unless LIVE. */
+  whatsappNumber: string | null;
   tagline: string;
   description: string;
   imageUrl: string | null;
@@ -177,6 +241,56 @@ export interface MenuResponse {
   categories: MenuCategoryDto[];
   /** Every modifier group the menu's items offer, once (items name them by id); empty while `modifiers` is off. */
   modifierGroups: Record<string, ModifierGroupDto>;
+  /** The store banner's slides, built and in display order (P7-B.4); absent while the `announcements` flag is off. */
+  banner?: BannerSlideDto[];
+}
+
+/** GET /api/stores: the active stores, and the platform's notices (absent while the `announcements` flag is off). */
+export interface StoreListResponseDto {
+  stores: StoreSummaryDto[];
+  banner?: BannerSlideDto[];
+}
+
+/** A posted slide's kind (announcements.kind), then the automatic ones (domain/banner.ts). */
+export type BannerSlideKind =
+  | 'SPECIAL'
+  | 'HOLIDAY'
+  | 'ANNOUNCEMENT'
+  | 'PROMOTION'
+  | 'CLOSING_SOON'
+  | 'OPEN_LATE'
+  | 'PREORDER'
+  | 'NEW'
+  | 'TRENDING';
+
+/** One banner slide (P7-B.4). The client applies no rule of its own: it shows what is here, in this order. */
+export interface BannerSlideDto {
+  /** A posted slide's id (what a dismissal remembers); `auto:<KIND>` or `run:<id>` for an automatic one. */
+  id: string;
+  kind: BannerSlideKind;
+  title: string;
+  body: string | null;
+  /** A posted slide's photo (the widest variant); null: a text slide. */
+  imageUrl: string | null;
+  /** The slide's action opens this item of the menu; null: none. */
+  menuItemId: string | null;
+  /** A PREORDER slide's run: its action starts that pre-order. */
+  orderWindowRunId: string | null;
+}
+
+/** A posted slide as its editor reads it (GET …/announcements); only those not yet ended. */
+export interface AnnouncementDto {
+  id: string;
+  kind: 'SPECIAL' | 'HOLIDAY' | 'ANNOUNCEMENT' | 'PROMOTION';
+  title: string;
+  body: string | null;
+  imageUrl: string | null;
+  menuItemId: string | null;
+  position: number;
+  startsAt: string;
+  /** null: until it is taken down. */
+  endsAt: string | null;
+  createdAt: string;
 }
 
 /** A choice on an item (P3.2): "Size" (choose 1), "Add-ons" (up to 3). */
@@ -196,6 +310,13 @@ export interface ModifierGroupDto {
     isAvailable: boolean;
   }[];
 }
+
+/**
+ * Why an order ended where it did (orders.status_reason): a store's reason for rejecting or cancelling it, the
+ * deadline's, or the customer's own cancel.
+ */
+export type StatusReason =
+  'OUT_OF_STOCK' | 'TOO_BUSY' | 'CLOSING' | 'OTHER' | 'ACCEPTANCE_TIMEOUT' | 'CUSTOMER_CANCELLED';
 
 /** A store's own limits (GET/PATCH /api/stores/:storeId/settings), edited by its manager or owner. */
 export interface StoreSettingsDto {
@@ -218,6 +339,21 @@ export interface StoreSettingsDto {
   etaBufferMinutes: number;
   /** Never promise more than this (at least etaBaseMinutes). */
   etaMaxMinutes: number;
+  /** Orders placed within this many minutes are lined up alike dishes together (P7-B.8); 0 = oldest first. */
+  prepGroupMinutes: number;
+  /** "Message the café" on WhatsApp may hand a chat to the staff inbox (P7-B.3b). */
+  whatsappInboxEnabled: boolean;
+  /** The banner's automatic slides this café switched off (P7-B.4). */
+  bannerAutoOff: ('CLOSING_SOON' | 'OPEN_LATE' | 'PREORDER' | 'NEW' | 'TRENDING')[];
+  /** Which paid orders wait for the store to accept them (P5.5, with the acceptance_flow flag): never, those holding a
+   * stock-tracked item, or all. */
+  acceptanceMode: 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
+  /** How long the store has to accept, in seconds; then the order is rejected and refunded. */
+  acceptanceTimeoutSeconds: number;
+  /** Minutes past the promised time after which an order counts as late. */
+  slaBufferMinutes: number;
+  /** Minutes a READY order waits at the counter before it expires (P5.9). */
+  pickupWindowMinutes: number;
 }
 
 /** One hand-made stock change (GET /api/stores/:storeId/stock-movements). Sales are not movements. */
@@ -275,10 +411,17 @@ export interface AdminBrandDto {
   invite: BrandInviteDto | null;
 }
 
+/** GET /api/admin/staging/team (staging only): who can be put on a team, and where. */
+export interface StagingTeamDto {
+  people: { id: string; name: string; email: string; role: Role }[];
+  /** Every store but brand templates, with its brand's name. */
+  stores: { id: string; name: string; brandName: string }[];
+}
+
 /** Site-wide limits edited on the admin dashboard (the site_settings row). */
 export interface SiteSettingsDto {
   customerOrderHistoryLimit: number;
-  /** Most lines one order may have (enforced by createOrder). */
+  /** Most lines one order may have (enforced by createCheckout). */
   maxLinesPerOrder: number;
   /** Client poll intervals in ms: one order's page, the customer's order list, the staff board. */
   orderPollMs: number;
@@ -288,10 +431,38 @@ export interface SiteSettingsDto {
   clientErrorSamplePercent: number;
   /** The highest fee (0–100%) a cancellation policy may keep; every refund is capped at it. */
   maxCancellationFeePercent: number;
+  /** How long after paying a customer may still cancel for free at a store on the Standard policy (1–60 minutes). */
+  standardCancelMinutes: number;
   /** How long a checkout keeps its stock while the customer pays, in seconds (120–1800). */
   holdTtlSeconds: number;
+  /** The platform's share of an order, in basis points (0–5000), unless the operator sets the store's own. */
+  defaultCommissionBps: number;
+  /** How long after collection a customer may report an order to its store, in hours (1–168). */
+  complaintWindowHours: number;
+  /** Upheld complaints in 30 days (0–20) above which a customer's next ones go to an admin. */
+  complaintReviewLimit: number;
+  /** How many weeks ahead each pre-order's runs are made (1–12). */
+  orderWindowHorizonWeeks: number;
+  /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
+  whatsappMonthlyTemplateCap: number;
+  /** The banner (P7-B.4): posted slides not yet ended per store (1–10), and slides on one banner (1–8). */
+  maxActiveAnnouncements: number;
+  maxBannerSlides: number;
+  /** How long an item is "New on the menu", in days (1–30). */
+  newItemDays: number;
+  /** Trending: orders of the last this many minutes (30–720), in at least this many of them (2–100). */
+  trendingWindowMinutes: number;
+  trendingMinOrders: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
+  /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
+  grievanceOfficerName: string;
+  grievanceOfficerDesignation: string;
+  grievanceOfficerEmail: string;
+  grievanceOfficerPhone: string;
+  sellerLegalName: string;
+  sellerAddress: string;
+  supportEmail: string;
   updatedAt: string;
 }
 
@@ -318,6 +489,24 @@ export interface OrderItemDto {
   }[];
 }
 
+export interface RefundDto {
+  amountPaise: number;
+  state: RefundState;
+  reason: RefundReason;
+  reference: string | null;
+  requestedAt: string;
+  processedAt: string | null;
+}
+
+/**
+ * Where a PLACED order stands in the kitchen's line (P7-B.8): its place, from 0, and the neighbours it is cooked with.
+ * `quantity` counts the batch's units of that dish (ITEM) or category (CATEGORY).
+ */
+export interface OrderPrepDto {
+  position: number;
+  batch: { kind: 'ITEM' | 'CATEGORY'; label: string; quantity: number } | null;
+}
+
 export interface OrderDto {
   id: string;
   orderNumber: number;
@@ -339,14 +528,39 @@ export interface OrderDto {
   items: OrderItemDto[];
   /** While the order waits for payment, when its hold ends and its stock goes back; null otherwise. */
   holdExpiresAt: string | null;
+  /** While the order waits for the store to accept it (P5.5), until when; then it is rejected and refunded. */
+  acceptanceDeadline: string | null;
+  /**
+   * Why the order ended where it did: on a REJECTED order OUT_OF_STOCK, TOO_BUSY, CLOSING, OTHER or ACCEPTANCE_TIMEOUT;
+   * null when none was recorded (a late payment's rejection, an older order).
+   */
+  statusReason: StatusReason | null;
+  /**
+   * The time the café promised when the order was paid (P5.9; estimatedReadyAt carries the same); null for an order paid
+   * before promises were kept.
+   */
+  promisedReadyAt: string | null;
+  /** When the café was found late with it (past the promise and its grace): the customer may cancel for a full refund. */
+  slaBreachedAt: string | null;
+  /** When staff marked it ready; null before, and for an order made ready before this was recorded. */
+  readyAt: string | null;
+  /** Until when a READY order waits at the counter; then it expires and the café is paid. Null before READY. */
+  pickupDeadline: string | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
+  /**
+   * The order's refunds, oldest first (P5.7): empty for an order never refunded. `reference` is the provider's, for
+   * the customer's bank, once the refund is processed. Amounts in paise (new money fields are, ADR-004).
+   */
+  refunds: RefundDto[];
   /**
    * The order's pickup (P6.2), from the moment it is placed; null for an order not placed yet or placed before tokens.
    * `token` (482) is public: called out and shown on the counter screen. `code` and `qrPayload` prove the order
    * is yours: only its owner gets them, only while it is READY or EXPIRED, and only where codes are on.
    */
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;
+  /** Only in a store's board list: the order's place in the kitchen (P7-B.8); null once it is not PLACED. */
+  prep?: OrderPrepDto | null;
 }
 
 /**
@@ -355,14 +569,33 @@ export interface OrderDto {
  * Events are kept 30 days, so an older order has an empty timeline.
  */
 export interface OrderTimelineEntryDto {
-  type: 'placed' | 'preparing' | 'ready' | 'collected' | 'cancelled';
+  /** awaiting_acceptance: paid, waiting for the store; accepted / rejected: its answer (P5.5). */
+  type:
+    | 'awaiting_acceptance'
+    | 'accepted'
+    | 'rejected'
+    | 'placed'
+    | 'preparing'
+    | 'ready'
+    | 'collected'
+    | 'cancelled';
   at: string;
   by: string;
+}
+
+/** The owner may cancel now: until `until`, or, when it is null, for as long as the order is in this status. */
+export interface OrderCancelDto {
+  until: string | null;
+  /** The share of the total that comes back if they cancel now (P5.8), and the amount in paise. */
+  refundPercent: number;
+  refundPaise: number;
 }
 
 /** GET /api/orders/:id and GET /api/stores/:storeId/orders/:orderId: one order, with its timeline. */
 export interface OrderDetailDto extends OrderDto {
   timeline: OrderTimelineEntryDto[];
+  /** Set while the owner may cancel the order themselves, as of this answer; always null for the store. */
+  cancel: OrderCancelDto | null;
 }
 
 /** POST /api/stores/:storeId/orders/:orderId/reveal-phone (P6.4): null when the customer left no number. */
@@ -392,13 +625,30 @@ export interface CheckoutQuoteDto {
   cancellationPolicy: CancellationPolicyDto;
 }
 
+/**
+ * Where the customer pays: a page to send the browser to, or (Cashfree and Razorpay, P4 step 5) a session the
+ * provider's browser script opens, loaded by the checkout page only then.
+ */
+export type CheckoutSessionDto =
+  | { mode: 'redirect'; url: string }
+  | { mode: 'sdk'; provider: 'cashfree'; sessionId: string; environment: 'sandbox' | 'production' }
+  | {
+      mode: 'sdk';
+      provider: 'razorpay';
+      keyId: string;
+      orderId: string;
+      returnUrl: string;
+      /** The customer's checkout details, filled into the popup so it does not ask for them again. */
+      prefill?: { name?: string; contact?: string };
+    };
+
 /** POST /api/checkout: the order waiting for payment, and where the customer pays it. */
 export interface CheckoutDto {
   order: OrderDto;
   /** null when the order no longer waits for payment (a replay of a checkout already paid). */
   payment: {
     provider: string;
-    session: { mode: 'redirect'; url: string };
+    session: CheckoutSessionDto;
     /** When the hold ends: the customer must pay before then. */
     expiresAt: string;
   } | null;
@@ -410,9 +660,13 @@ export interface ConfigDto {
   minClientVersion: string;
   /** Feature flags by name; empty until P1.7. */
   features: Record<string, boolean>;
-  /** The payment provider's public details; null until P5. */
+  /** The provider a new checkout uses (`fake` outside production); null where checkout is off (no provider). */
   payment: { provider: string; publicKey: string | null } | null;
-  limits: { maxLinesPerOrder: number };
+  limits: {
+    maxLinesPerOrder: number;
+    /** The highest fee (0–100%) a store's cancellation policy may keep (P5.8); the policy editor hides it at 0. */
+    maxCancellationFeePercent: number;
+  };
   /** Poll intervals in ms: one order's page, the customer's order list, the staff board. */
   polling: { orderMs: number; ordersMs: number; staffBoardMs: number };
   session: { idleDays: number };
@@ -420,12 +674,51 @@ export interface ConfigDto {
   clientErrors: { samplePercent: number };
   /** Web Push's VAPID public key; null when push is not configured (P6.3). */
   push: { publicKey: string } | null;
+  /** What the public /policies page needs (P7-B.7): site settings, "" for a detail no admin has typed in. */
+  legal: {
+    /** The Standard policy's free minutes after ordering. */
+    standardCancelMinutes: number;
+    officerName: string;
+    officerDesignation: string;
+    officerEmail: string;
+    officerPhone: string;
+    sellerName: string;
+    sellerAddress: string;
+    supportEmail: string;
+  };
+}
+
+/** A customer's complaint (P7-B.7), as they see it themselves. */
+export interface ComplaintDto {
+  id: string;
+  /** The order it is about; null for one about no single order. */
+  order: { id: string; orderNumber: number; pickupToken: string | null; storeName: string } | null;
+  kind: 'WRONG_ITEM' | 'MISSING_ITEM' | 'QUALITY' | 'LATE' | 'REFUND' | 'OTHER';
+  body: string;
+  /** OPEN: with the café. ESCALATED: with the platform. RESOLVED: answered. */
+  status: 'OPEN' | 'ESCALATED' | 'RESOLVED';
+  /** The answer, once there is one. */
+  resolution: 'PUT_RIGHT' | 'DECLINED' | null;
+  resolutionNote: string | null;
+  /** Its photo, from GET /api/complaints/:id/photo once READY; FAILED may be sent again. Null without one. */
+  photo: 'PROCESSING' | 'READY' | 'FAILED' | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+/** The same complaint for who handles it: the store's managers and owner, or an admin. */
+export interface HandledComplaintDto extends ComplaintDto {
+  customerName: string;
+  /** Why it is an admin's; null while it is the store's. */
+  escalationReason: 'GRIEVANCE_OFFICER' | 'REVIEW_LIMIT' | 'REFUND_ASKED' | 'STORE_TIMEOUT' | null;
+  /** What the store told the admin when it asked for a refund. */
+  storeNote: string | null;
 }
 
 /** One of the caller's notifications (GET /api/me/notifications, P6.3). */
 export interface NotificationDto {
   id: string;
-  /** The template: 'order.confirmed', 'order.new', 'order.ready', 'order.cancelled'. */
+  /** The template: 'order.confirmed', 'order.new', 'order.ready', 'order.cancelled', or a 'complaint.*' one. */
   type: string;
   title: string;
   body: string;
@@ -472,18 +765,56 @@ export interface AuditPageDto {
   nextCursor: number | null;
 }
 
-/** One feature_flags row (PATCH /api/admin/flags/:key). */
+/**
+ * A reconciliation exception (GET /api/admin/recon/exceptions, P5.10): something about money that did not agree, for a
+ * person. `kind` is a settlement mismatch (MISSING_OURS, MISSING_THEIRS, AMOUNT_MISMATCH, STATE_MISMATCH), a ledger
+ * violation (UNBALANCED_TRANSACTION, NEGATIVE_BALANCE, ORDER_FUNDS_MISMATCH) or PAID_ORDER_NOT_REFUNDED.
+ */
+export interface ReconExceptionDto {
+  id: string;
+  kind: string;
+  provider: string | null;
+  orderId: string | null;
+  /** Ids, amounts in paise and states: what the runbook (docs/PAYMENTS.md) needs to find it. */
+  detail: Record<string, unknown>;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+  resolutionNote: string | null;
+}
+
+/** A refund as an admin sees it (GET /api/admin/refunds, POST /api/admin/refunds/:id/retry). */
+export interface AdminRefundDto {
+  id: string;
+  orderId: string;
+  paymentId: string;
+  amountPaise: number;
+  reason: RefundReason;
+  state: RefundState;
+  attempts: number;
+  /** What the last failed attempt said: the provider's error, never a payload. */
+  lastError: string | null;
+  gatewayRefundId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  processedAt: string | null;
+}
+
+/** One feature_flags row (GET /api/admin/flags, PATCH /api/admin/flags/:key). */
 export interface FeatureFlagDto {
   key: string;
   description: string;
   enabled: boolean;
   /** Served to the client through GET /api/config (P1.7, PR 14). */
   clientVisible: boolean;
-  /** Who gets it once enabled: each list narrows, `percent` is a stable share of signed-in users. */
-  rules: { storeIds?: string[]; roles?: Role[]; percent?: number };
+  /** Who gets it once enabled: each list narrows, `percent` is a stable share of signed-in users. Null when the
+   * stored rules do not parse (a hand edit): the flag is then off for everyone, whatever `enabled` says. */
+  rules: { storeIds?: string[]; roles?: Role[]; percent?: number } | null;
   updatedAt: string;
   /** The admin who last changed it; null for a migration or a deleted account. */
   updatedBy: string | null;
+  /** Their name, for the switches screen; null when `updatedBy` is. */
+  updatedByName: string | null;
 }
 
 /** One photo upload (P3.3): its progress and, once the pipeline has run, its variants. */
@@ -498,4 +829,59 @@ export interface MediaUploadDto {
   variants: { width: number; height: number; url: string }[] | null;
   failure: string | null;
   createdAt: string;
+}
+
+/** One dated occurrence of a pre-order (P7-B.5); instants are ISO, the day is the store's. */
+export interface OrderWindowRunDto {
+  id: string;
+  pickupOn: string;
+  opensAt: string;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  skipped: boolean;
+  /** A manager moved or skipped this run alone; editing the pre-order leaves it as it is. */
+  changed: boolean;
+  orderCount: number;
+  /** The run as it stands, store-local: where its editor starts. */
+  local: OrderWindowRunLocalDto;
+}
+
+/** A run's opening, cutoff and pickup in the store's clock, in the pre-order's own terms (days before its pickup day). */
+export interface OrderWindowRunLocalDto {
+  opensDaysBefore: number;
+  opensAt: string;
+  cutoffDaysBefore: number;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+}
+
+export interface OrderWindowItemDto {
+  menuItemId: string;
+  /** The most portions per run; null for no limit. */
+  maxQty: number | null;
+  /** The choice the batch is cooked with when customers may not pick options. */
+  fixedOptionIds: string[];
+}
+
+/** A store's pre-order as Manage edits it: store-local days and times (HH:MM), its items and its next runs. */
+export interface OrderWindowDto {
+  id: string;
+  name: string;
+  /** ISO weekdays (1 = Monday) it repeats on; empty for a one-off on `onceOn`. */
+  repeatWeekdays: number[];
+  onceOn: string | null;
+  opensDaysBefore: number;
+  /** Null for a one-off that took orders from the moment it was saved. */
+  opensAt: string | null;
+  cutoffDaysBefore: number;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  maxOrders: number | null;
+  allowModifiers: boolean;
+  allowNotes: boolean;
+  items: OrderWindowItemDto[];
+  runs: OrderWindowRunDto[];
 }

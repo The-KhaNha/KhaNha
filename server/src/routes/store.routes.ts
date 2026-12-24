@@ -1,5 +1,8 @@
 import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as announcements from '../controllers/announcement.controller';
+import * as complaint from '../controllers/complaint.controller';
+import * as orderWindow from '../controllers/orderWindow.controller';
 import { getStoreFeatures } from '../controllers/config.controller';
 import * as media from '../controllers/media.controller';
 import * as menu from '../controllers/menu.controller';
@@ -8,12 +11,16 @@ import * as orders from '../controllers/order.controller';
 import * as store from '../controllers/store.controller';
 import * as stock from '../controllers/stock.controller';
 import * as team from '../controllers/team.controller';
+import * as chat from '../controllers/whatsappChat.controller';
 import { requireAuth, requireStore } from '../middleware/auth';
 import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { auditQuerySchema } from '../schemas/admin.schema';
+import { createAnnouncementSchema, updateAnnouncementSchema } from '../schemas/announcement.schema';
+import { decideComplaintSchema, listComplaintsQuerySchema } from '../schemas/complaint.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
 import { createUploadSchema } from '../schemas/media.schema';
+import { chatReleaseSchema, chatReplySchema } from '../schemas/whatsapp.schema';
 import { saveModifierGroupSchema, setItemModifierGroupsSchema } from '../schemas/modifier.schema';
 import {
   bulkAvailabilitySchema,
@@ -22,8 +29,10 @@ import {
   updateMenuItemSchema,
 } from '../schemas/menuItem.schema';
 import {
+  cancelStoreOrderSchema,
   collectOrderSchema,
   listOrdersQuerySchema,
+  rejectOrderSchema,
   verifyPickupSchema,
 } from '../schemas/order.schema';
 import { updateStoreSettingsSchema } from '../schemas/storeSettings.schema';
@@ -34,6 +43,7 @@ import {
   updateStoreProfileSchema,
 } from '../schemas/store.schema';
 import { createExceptionSchema, setStoreHoursSchema } from '../schemas/storeHours.schema';
+import { changeOrderWindowRunSchema, saveOrderWindowSchema } from '../schemas/orderWindow.schema';
 import { adjustStockSchema, stockMovementsQuerySchema } from '../schemas/stock.schema';
 import { createInviteSchema } from '../schemas/team.schema';
 import { pauseStoreSchema } from '../schemas/storePause.schema';
@@ -88,7 +98,23 @@ storesRouter.post(
   requireAuth,
   requireStore('orders.transition'),
   writeLimiter,
+  validate(cancelStoreOrderSchema),
   orders.cancelStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/accept',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  orders.acceptStoreOrder,
+);
+storesRouter.post(
+  '/:storeId/orders/:orderId/reject',
+  requireAuth,
+  requireStore('orders.transition'),
+  writeLimiter,
+  validate(rejectOrderSchema),
+  orders.rejectStoreOrder,
 );
 // The customer's number, one order at a time, audited.
 storesRouter.post(
@@ -140,6 +166,120 @@ storesRouter.put(
   writeLimiter,
   validate(setCancellationPolicySchema),
   store.setCancellationPolicy,
+);
+// Complaints about the store's collected orders (P7-B.7).
+storesRouter.get(
+  '/:storeId/complaints',
+  requireAuth,
+  requireStore('complaints.decide'),
+  validate(listComplaintsQuerySchema, 'query'),
+  complaint.listStoreComplaints,
+);
+storesRouter.post(
+  '/:storeId/complaints/:complaintId/decide',
+  requireAuth,
+  requireStore('complaints.decide'),
+  writeLimiter,
+  validate(decideComplaintSchema),
+  complaint.decideComplaint,
+);
+// The WhatsApp inbox (P7-B.3b): chats a customer handed to the café with "Message the café".
+storesRouter.get('/:storeId/chats', requireAuth, requireStore('chat.reply'), chat.listChats);
+storesRouter.get(
+  '/:storeId/chats/:chatId/messages',
+  requireAuth,
+  requireStore('chat.reply'),
+  chat.chatThread,
+);
+storesRouter.post(
+  '/:storeId/chats/:chatId/messages',
+  requireAuth,
+  requireStore('chat.reply'),
+  writeLimiter,
+  validate(chatReplySchema),
+  chat.replyToChat,
+);
+storesRouter.post(
+  '/:storeId/chats/:chatId/release',
+  requireAuth,
+  requireStore('chat.reply'),
+  writeLimiter,
+  validate(chatReleaseSchema),
+  chat.releaseChat,
+);
+// Pre-orders (P7-B.5): a store's order windows and their dated runs, for its managers and owner.
+storesRouter.get(
+  '/:storeId/order-windows',
+  requireAuth,
+  requireStore('preorders.manage'),
+  orderWindow.listOrderWindows,
+);
+storesRouter.get(
+  '/:storeId/order-windows/:windowId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  orderWindow.getOrderWindow,
+);
+storesRouter.post(
+  '/:storeId/order-windows',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  validate(saveOrderWindowSchema),
+  orderWindow.createOrderWindow,
+);
+storesRouter.patch(
+  '/:storeId/order-windows/:windowId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  validate(saveOrderWindowSchema),
+  orderWindow.updateOrderWindow,
+);
+storesRouter.delete(
+  '/:storeId/order-windows/:windowId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  orderWindow.deleteOrderWindow,
+);
+storesRouter.patch(
+  '/:storeId/order-windows/:windowId/runs/:runId',
+  requireAuth,
+  requireStore('preorders.manage'),
+  writeLimiter,
+  validate(changeOrderWindowRunSchema),
+  orderWindow.changeOrderWindowRun,
+);
+// The banner's posted slides (P7-B.4): today's special, a holiday, an announcement, a promotion.
+storesRouter.get(
+  '/:storeId/announcements',
+  requireAuth,
+  requireStore('announcements.manage'),
+  announcements.listAnnouncements,
+);
+storesRouter.post(
+  '/:storeId/announcements',
+  requireAuth,
+  requireStore('announcements.manage'),
+  writeLimiter,
+  validate(createAnnouncementSchema),
+  announcements.createAnnouncement,
+);
+storesRouter.patch(
+  '/:storeId/announcements/:announcementId',
+  requireAuth,
+  requireStore('announcements.manage'),
+  writeLimiter,
+  validate(updateAnnouncementSchema),
+  announcements.updateAnnouncement,
+);
+storesRouter.delete(
+  '/:storeId/announcements/:announcementId',
+  requireAuth,
+  requireStore('announcements.manage'),
+  writeLimiter,
+  announcements.deleteAnnouncement,
 );
 // Opening hours (P2.4): the week is replaced whole; exceptions are added and removed one at a time.
 storesRouter.put(

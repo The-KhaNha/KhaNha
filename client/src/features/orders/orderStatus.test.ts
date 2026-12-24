@@ -73,7 +73,7 @@ const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   PENDING_PAYMENT: [],
   AWAITING_ACCEPTANCE: [],
   REJECTED: [],
-  EXPIRED: [],
+  EXPIRED: ['COLLECTED'],
   ABANDONED: [],
 };
 
@@ -107,8 +107,10 @@ describe('matchesFilter', () => {
     }
   });
 
-  it('puts an order awaiting the café under New, and rejected and not collected ones under Done', () => {
-    expect(matchesFilter('AWAITING_ACCEPTANCE', newFilter)).toBe(true);
+  it('puts an order awaiting the café under To accept (not New), and rejected and not collected ones under Done', () => {
+    expect(matchesFilter('AWAITING_ACCEPTANCE', filter('ACCEPT'))).toBe(true);
+    expect(matchesFilter('AWAITING_ACCEPTANCE', newFilter)).toBe(false);
+    expect(STAFF_FILTERS[1]!.key).toBe('ACCEPT');
     expect(matchesFilter('REJECTED', completed)).toBe(true);
     expect(matchesFilter('EXPIRED', completed)).toBe(true);
   });
@@ -133,12 +135,19 @@ function order(
   overrides: Partial<Order> = {},
 ): Pick<
   Order,
-  'status' | 'paymentStatus' | 'payment' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'
+  | 'status'
+  | 'paymentStatus'
+  | 'payment'
+  | 'estimatedReadyAt'
+  | 'updatedAt'
+  | 'createdAt'
+  | 'readyAt'
 > {
   return {
     status: 'PLACED',
     paymentStatus: 'PAID',
     payment: null,
+    readyAt: null,
     estimatedReadyAt: '2026-09-26T10:15:00.000Z',
     updatedAt: '2026-09-26T10:05:00.000Z',
     createdAt: '2026-09-26T10:00:00.000Z',
@@ -191,7 +200,14 @@ describe('paysAtCounter', () => {
 });
 
 describe('timelineLabel', () => {
-  it('READY -> "Ready since" at updatedAt', () => {
+  it('READY -> "Ready since" at readyAt, not a later updatedAt (a wrong pickup code moves that)', () => {
+    expect(timelineLabel(order({ status: 'READY', readyAt: '2026-09-26T10:02:00.000Z' }))).toEqual({
+      label: 'Ready since',
+      iso: '2026-09-26T10:02:00.000Z',
+    });
+  });
+
+  it('READY with no readyAt (from before P5.9) -> "Ready since" at updatedAt', () => {
     expect(timelineLabel(order({ status: 'READY' }))).toEqual({
       label: 'Ready since',
       iso: '2026-09-26T10:05:00.000Z',
@@ -268,12 +284,17 @@ describe('the payment states (P5)', () => {
 });
 
 describe('isLate / timelineEntries', () => {
-  const at = (iso: string) => Date.parse(iso);
-  it('is late only while still to be made and past the promised time', () => {
-    const o = { estimatedReadyAt: '2026-09-26T10:15:00.000Z' };
-    expect(isLate({ ...o, status: 'PLACED' }, at('2026-09-26T10:16:00Z'))).toBe(true);
-    expect(isLate({ ...o, status: 'PREPARING' }, at('2026-09-26T10:14:00Z'))).toBe(false);
-    expect(isLate({ ...o, status: 'READY' }, at('2026-09-26T11:00:00Z'))).toBe(false);
+  it('is late only while still to be made and found late by the server', () => {
+    const breached = { slaBreachedAt: '2026-09-26T10:20:00.000Z' };
+    expect(isLate({ ...breached, status: 'PLACED' })).toBe(true);
+    expect(isLate({ ...breached, status: 'PREPARING' })).toBe(true);
+    expect(isLate({ ...breached, status: 'READY' })).toBe(false);
+    expect(isLate({ slaBreachedAt: null, status: 'PREPARING' })).toBe(false);
+  });
+
+  it('lets staff collect an expired order late', () => {
+    expect(statusMeta('EXPIRED').next).toBe('COLLECTED');
+    expect(statusMeta('EXPIRED').actionLabel).toBe('Collected late');
   });
 
   it("falls back to the order's own placed moment when events are gone", () => {

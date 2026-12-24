@@ -17,3 +17,8 @@ output "certificate_arn" {
   description = "The domain's certificate, for the expiry alarm; null until domain_live."
   value       = one(aws_acm_certificate.this[*].arn)
 }
+
+output "zone_id" {
+  description = "The domain's zone (its own, or the one passed in), for the mail records (modules/email)."
+  value       = local.zone_id
+}

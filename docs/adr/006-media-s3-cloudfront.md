@@ -5,11 +5,12 @@
 Accepted with amendments (2026-10-24), by the user: uploads are presigned; a local-disk store for development,
 switched on by a runtime flag, sits alongside minio. Amended (2026-11-18), by the user: the app has three hosts,
 `khanha.in`, `staff.khanha.in` and `admin.khanha.in`, on one distribution; `/media/*` is served on each, and the
-bucket's CORS admits all three ([P8 plan][p8-plan], D3).
+bucket's CORS admits all three ([P8 plan][p8-plan], D3). Amended (2026-12-17): a private prefix for a complaint's photo
+([P7-B plan][p7b-plan], D7).
 
 ## Date
 
-2026-09-28 (proposed), 2026-10-24 (accepted), 2026-11-18 (amended)
+2026-09-28 (proposed), 2026-10-24 (accepted), 2026-11-18 and 2026-12-17 (amended)
 
 ## Context
 
@@ -28,11 +29,14 @@ Media lives in S3 behind CloudFront, served at `/media/*` on the app's own origi
 three hosts, amended 2026-11-18). Uploads go by presigned POST, and
 the worker builds the variants. This replaces the Supabase Storage plan in CLAUDE.md §9.
 
-- The bucket `food-pickup-media-<env>` is private and served through CloudFront with OAC.
+- The bucket `khanha-media-<env>-<account_id>` is private and served through CloudFront with OAC.
 - Keys are content-addressed, and each object is `public, max-age=31536000, immutable`, so a new photo is a new URL.
 - The worker re-checks the real type, strips metadata and writes 400w and 900w WebP variants.
 - **Presigned uploads** (the roadmap's decision 10): the browser posts straight to the bucket, so upload bytes never
   pass through the API.
+- **Private photos** (amended 2026-12-17): keys under `private/` in the same bucket. CloudFront may read `stores/*` only, and the
+  API streams a private photo to the people it checks. One bucket keeps one role, one set of rules and one store port; the price
+  is that the bucket policy's path is now a security boundary, so a Terraform test pins it.
 - **Local storage for development.** `MEDIA_STORAGE=s3|local` is a runtime env setting, default `s3`. With `local`,
   the API writes media to a folder on its host and serves it at `/media`, and uploads go through the API instead of a
   presigned post. The API refuses to start with `local` when `APP_ENV` is `production`. minio stays the default `s3`
@@ -61,3 +65,4 @@ the worker builds the variants. This replaces the Supabase Storage plan in CLAUD
 [docs-and-rule-changes]: ../../plans/ROADMAP.md#docs-and-rule-changes
 [adr-011]: 011-free-tiers.md
 [p8-plan]: ../../plans/P8_INFRASTRUCTURE.md
+[p7b-plan]: ../../plans/P7B_REQUESTED_CHANGES.md

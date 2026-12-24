@@ -1,14 +1,14 @@
 import { useCallback } from 'react';
-import type { Order, OrderTimelineEntry } from '../../types/api';
+import type { Order, OrderCancel, OrderTimelineEntry } from '../../types/api';
 import { fetchOrder, fetchStoreOrder } from '../../services/orders';
 import { useResource } from '../../lib/useResource';
 import { useConfig } from '../config/useConfig';
-import { isTerminal } from './orderStatus';
+import { isWatched } from './orderStatus';
 
-/** The order as the page holds it: the timeline is absent on a copy handed over by the page that placed it. */
-type OrderView = Order & { timeline?: OrderTimelineEntry[] };
+/** The order as the page holds it: a copy handed over by the page that placed it has no timeline or `cancel`. */
+type OrderView = Order & { timeline?: OrderTimelineEntry[]; cancel?: OrderCancel | null };
 
-/** Fetches one order and polls (config `polling.orderMs`) until it reaches a terminal status. */
+/** Fetches one order and polls (config `polling.orderMs`) while `isWatched` holds. */
 export function useOrder(id: string | undefined, initialData: OrderView | null = null) {
   const { polling } = useConfig();
   const fetcher = useCallback(() => {
@@ -19,7 +19,7 @@ export function useOrder(id: string | undefined, initialData: OrderView | null =
   const { data, isLoading, error, reload, mutate } = useResource(fetcher, {
     key: `order:${id ?? ''}`,
     initialData: initialData && initialData.id === id ? initialData : null,
-    pollInterval: (order) => (isTerminal(order.status) ? null : polling.orderMs),
+    pollInterval: (order) => (isWatched(order.status) ? polling.orderMs : null),
     enabled: Boolean(id),
   });
 

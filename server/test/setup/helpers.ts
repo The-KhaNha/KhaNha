@@ -1,14 +1,18 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { createClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OrderStatus, Role, StoreRole } from '../../src/types/enums';
+import { resetSiteSettings as resetSiteSettingsRow, seedDemo } from '../../scripts/seed';
 import { invalidate } from '../../src/utils/cache';
 import { env } from '../../src/utils/env';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { resolveTestTarget } from './target';
 import { api } from './api';
+import { sqlStatement } from './sqlStatement';
 
 export interface TestUser {
   id: string;
@@ -136,12 +140,23 @@ export async function deleteTestUser(user: TestUser | undefined): Promise<void> 
   if (error) throw error;
 }
 
-/** Wipes orders and restores the demo store, menu and accounts (`pnpm run seed`). Local only. */
-export function resetDemoData(): void {
+/**
+ * Wipes orders and restores the demo store, menu and accounts (`pnpm run seed`), in-process: a `tsx` process per call
+ * cost a few seconds, about 65 times a run. Local only.
+ */
+export async function resetDemoData(): Promise<void> {
   if (resolveTestTarget() !== 'local') throw new Error('resetDemoData is destructive: local only.');
-  execFileSync('pnpm', ['exec', 'tsx', 'scripts/seed.ts'], { stdio: 'ignore' });
+  await seedDemo();
   // The seed rewrote the menu behind the API's back; drop the in-process read cache (utils/cache.ts).
   invalidate();
+}
+
+/** site_settings back to the seeded defaults, for a suite that changes nothing else (a full seed costs seconds). */
+export async function resetSiteSettings(): Promise<void> {
+  if (resolveTestTarget() !== 'local')
+    throw new Error('resetSiteSettings is destructive: local only.');
+  await resetSiteSettingsRow();
+  invalidate('site_settings');
 }
 
 /**
@@ -162,36 +177,90 @@ export async function oldestStoreId(): Promise<string> {
   return data.id;
 }
 
-/**
- * Runs one row-returning SQL statement on the local database as `postgres`, for what the API cannot reach: pgmq,
- * `cron.job`, the catalogs. Local only.
- */
-export function localSql<Row>(sql: string): Row[] {
+// psql straight at the local database: `supabase db query` costs a CLI process (~1.1 s) per call, and the suites make
+// over a hundred of them. The port is the CLI's own (supabase/config.toml [db]); the local password is fixed.
+const LOCAL_DB_PORT = /\[db\][^[]*?\nport = (\d+)/.exec(
+  readFileSync(join(__dirname, '../../supabase/config.toml'), 'utf8'),
+)?.[1];
+if (!LOCAL_DB_PORT) throw new Error('supabase/config.toml has no [db] port');
+export const LOCAL_DB_URL = `postgresql://postgres:postgres@127.0.0.1:${LOCAL_DB_PORT}/postgres`;
+
+/** Runs SQL through psql; a database error is thrown with the database's own message (psql prints it on stderr). */
+function psql(sql: string): string {
   if (resolveTestTarget() !== 'local')
     throw new Error('localSql reaches past the API: local only.');
-  const out = execFileSync(
-    'pnpm',
-    ['exec', 'supabase', 'db', 'query', '--output-format', 'json', sql],
-    {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  // A bare array, or `{ rows, boundary, warning }` in some local shells. Anything else throws: an empty fallback let
-  // the lockdown test pass in CI without checking anything.
-  const parsed = JSON.parse(out) as Row[] | { rows?: Row[] };
-  const rows = Array.isArray(parsed) ? parsed : parsed.rows;
-  if (!rows) throw new Error(`localSql: no rows in the CLI's output: ${out.slice(0, 200)}`);
-  return rows;
+  try {
+    return execFileSync(
+      'psql',
+      [LOCAL_DB_URL, '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', sql],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+  } catch (error) {
+    const stderr = String((error as { stderr?: unknown }).stderr ?? '');
+    throw new Error(stderr.trim() || String(error), { cause: error });
+  }
 }
 
-/** Runs one statement that returns no rows (a `do` block) on the local database as `postgres`. Local only. */
+/**
+ * Runs one SQL statement on the local database as `postgres`, for what the API cannot reach: pgmq, `cron.job`, the
+ * catalogs. A query (or a write with `returning`) gives its rows as JSON values; any other statement (`truncate`)
+ * gives none. One statement only: several would hide all but one result. Local only.
+ */
+export function localSql<Row>(sql: string): Row[] {
+  const { body, returnsRows } = sqlStatement(sql);
+  if (!returnsRows) {
+    psql(body);
+    return [];
+  }
+  // The newlines keep a trailing `--` comment from swallowing the closing parenthesis.
+  const out = psql(`with t as (\n${body}\n) select coalesce(json_agg(t), '[]'::json) from t`);
+  // Anything but a JSON array throws: an empty fallback once let the lockdown test pass without checking anything.
+  const rows = JSON.parse(out) as unknown;
+  if (!Array.isArray(rows)) throw new Error(`localSql: not a row list: ${out.slice(0, 200)}`);
+  return rows as Row[];
+}
+
+/** Runs statements that return no rows (a `do` block, a transaction) on the local database as `postgres`. Local only. */
 export function localExec(sql: string): void {
-  if (resolveTestTarget() !== 'local')
-    throw new Error('localExec reaches past the API: local only.');
-  execFileSync('pnpm', ['exec', 'supabase', 'db', 'query', sql], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  psql(sql);
+}
+
+/**
+ * Deletes orders a test made, with what points at them since P5: their ledger postings, refunds and payment. `column`
+ * picks the orders: by id, by store or by customer. The service role may only read payments and refunds, and the
+ * ledger is append-only, so the delete runs through `localExec` with the ledger's guards off for the one transaction,
+ * as reset_demo_orders does. That costs a CLI process per call, and most suites' teardown (deleteTestStores) has no
+ * order at all: the Data API checks first, and nothing runs when nothing matches. Local only when an order is found.
+ */
+export async function deleteOrders(
+  column: 'id' | 'store_id' | 'user_id',
+  ids: readonly string[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  if (!ids.every((id) => /^[0-9a-f-]{36}$/i.test(id)))
+    throw new Error('deleteOrders takes uuids only.');
+  const { count } = await supabaseAdmin
+    .from('orders')
+    .select('id', { count: 'exact', head: true })
+    .in(column, ids)
+    .throwOnError();
+  if (!count) return;
+  const orders = `(select id from public.orders where ${column} in (${ids.map((id) => `'${id}'`).join(', ')}))`;
+  localExec(`do $$ begin
+    alter table public.ledger_entries disable trigger ledger_entries_no_change;
+    alter table public.ledger_transactions disable trigger ledger_transactions_no_change;
+    delete from public.ledger_entries
+     where transaction_id in (select id from public.ledger_transactions where order_id in ${orders});
+    delete from public.ledger_transactions where order_id in ${orders};
+    alter table public.ledger_entries enable trigger ledger_entries_no_change;
+    alter table public.ledger_transactions enable trigger ledger_transactions_no_change;
+    delete from public.refunds where order_id in ${orders};
+    delete from public.payments where order_id in ${orders};
+    delete from public.orders where id in ${orders};
+  end $$`);
 }
 
 /** Deletes an account created through `POST /api/auth/register` (not `createTestUser`), by email. */
@@ -298,9 +367,12 @@ export async function deleteTestStores(
   users: TestUser[],
 ): Promise<void> {
   await supabaseAdmin.from('domain_events').delete().in('store_id', storeIds).throwOnError();
-  await supabaseAdmin.from('orders').delete().in('store_id', storeIds).throwOnError();
   const userIds = users.map((user) => user.id);
-  await supabaseAdmin.from('orders').delete().in('user_id', userIds).throwOnError();
+  // Complaints point at orders: they go first.
+  await supabaseAdmin.from('complaints').delete().in('store_id', storeIds).throwOnError();
+  await supabaseAdmin.from('complaints').delete().in('user_id', userIds).throwOnError();
+  await deleteOrders('store_id', storeIds);
+  await deleteOrders('user_id', userIds);
   await supabaseAdmin.from('stock_movements').delete().in('store_id', storeIds).throwOnError();
   await supabaseAdmin.from('media_uploads').delete().in('store_id', storeIds).throwOnError();
   // After the orders and movements: both point at the items. Nothing cascades from a store to its menu.
@@ -308,6 +380,14 @@ export async function deleteTestStores(
   // A branch's groups are copied with its items (copy_template_modifiers); options and links cascade.
   await supabaseAdmin.from('modifier_groups').delete().in('store_id', storeIds).throwOnError();
   await Promise.all(users.map((user) => deleteTestUser(user)));
+  // A settled order (P5 PR 18) or a kept fee made the store's VENDOR_PAYABLE; its entries went with the orders, and
+  // the account is as append-only as they are.
+  if (storeIds.length > 0 && storeIds.every((id) => /^[0-9a-f-]{36}$/i.test(id)))
+    localExec(`do $$ begin
+      alter table public.ledger_accounts disable trigger ledger_accounts_no_change;
+      delete from public.ledger_accounts where store_id in (${storeIds.map((id) => `'${id}'`).join(', ')});
+      alter table public.ledger_accounts enable trigger ledger_accounts_no_change;
+    end $$`);
   await supabaseAdmin.from('stores').delete().in('id', storeIds).throwOnError();
   await supabaseAdmin.from('brands').delete().in('id', brandIds).throwOnError();
   invalidate();
@@ -315,6 +395,9 @@ export async function deleteTestStores(
 
 // The board's commands (P6.4): since P6 PR 5 the only way an order moves through the API.
 const COMMAND_FOR: Partial<Record<OrderStatus, string>> = {
+  // Acceptance (P5.5): accept leads to PLACED, reject (with a reason) to REJECTED.
+  PLACED: 'accept',
+  REJECTED: 'reject',
   PREPARING: 'start',
   READY: 'ready',
   CANCELLED: 'cancel',
@@ -333,7 +416,8 @@ export function moveOrder(
   const command = COMMAND_FOR[status];
   if (!command) throw new Error(`No command moves an order to ${status}.`);
   const req = http.post(`/api/stores/${storeId}/orders/${orderId}/${command}`);
-  return status === 'COLLECTED' ? req.send({ method: 'MANUAL' }) : req;
+  if (status === 'COLLECTED') return req.send({ method: 'MANUAL' });
+  return status === 'REJECTED' ? req.send({ reason: 'OTHER' }) : req;
 }
 
 /**

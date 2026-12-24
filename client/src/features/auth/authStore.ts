@@ -12,10 +12,13 @@ import type { RegisterInput } from '../../services/auth';
 import { clearActivity, isIdleExpired, markActive, readLastActive } from './sessionActivity';
 import { clearSessionDraft } from '../../lib/sessionDraft';
 import { useCheckoutDraftStore } from '../checkout/checkoutDraftStore';
+import { useCheckoutKeyStore } from '../checkout/checkoutKeyStore';
 import { clearSavedFeatures } from '../stores/savedFeatures';
 
 /** The sign-up form's draft (pages/Register.tsx): typed before any account exists. */
-export const REGISTER_DRAFT_KEY = 'fp_register';
+export const REGISTER_DRAFT_KEY = 'khanha_register';
+/** Forgot password's step: the address the code went to, so a reload (the mail app on a phone) keeps the code step. */
+export const FORGOT_DRAFT_KEY = 'khanha_forgot';
 
 interface AuthState {
   user: User | null;
@@ -25,6 +28,8 @@ interface AuthState {
    */
   token: string | null;
   login: (email: string, password: string) => Promise<User>;
+  /** Finishes a sign-in whose session supabase-js already holds (Google, P15 part 05), as login does after signIn. */
+  adoptSession: (accessToken: string) => Promise<User>;
   register: (input: RegisterInput) => Promise<User>;
   logout: () => void;
   /** Validates the stored Supabase session against GET /api/auth/me on app start. */
@@ -40,12 +45,20 @@ interface AuthState {
    * `currentSessionEpoch()` read before the request: if that session has ended since, nothing is removed.
    */
   removeMembership: (storeId: string, epoch?: number) => void;
+  /** Records the phone number the API just saved; `epoch` as in removeMembership. */
+  setPhone: (phone: string | null, epoch: number) => void;
+  /**
+   * Reads the profile afresh after a change the API made (the order that saved a first phone, a proved or changed
+   * email), and stores what the server answers. Best effort: a failure changes nothing; `epoch` as in removeMembership.
+   * True only when a fresh profile was stored.
+   */
+  refreshProfile: (epoch: number) => Promise<boolean>;
 }
 
 let hydrating: Promise<void> | null = null;
 /**
- * Bumped by every grant or leave the API just made (an accepted invite, a store left). A profile read that started
- * before one is older than it, so hydrate reads again instead of letting the late answer undo the change.
+ * Bumped by every change the API just made (an accepted invite, a store left, a new phone number). A profile read
+ * that started before one is older than it, so hydrate reads again instead of letting the late answer undo the change.
  */
 let grantsVersion = 0;
 /**
@@ -57,6 +70,21 @@ let sessionEpoch = 0;
 /** The session a request starts under; hand it back to an action that must not outlive that session. */
 export function currentSessionEpoch(): number {
   return sessionEpoch;
+}
+
+/**
+ * The profile as the server has it. A change landing mid-read makes that answer stale: read again (the server has the
+ * change by then). Null when the session ended meanwhile, or changes kept landing.
+ */
+async function readProfile(): Promise<User | null> {
+  const epoch = sessionEpoch;
+  for (let read = 0; read < 3; read += 1) {
+    const before = grantsVersion;
+    const { user } = await fetchMe();
+    if (epoch !== sessionEpoch) return null;
+    if (before === grantsVersion) return user;
+  }
+  return null;
 }
 
 /** warn, the lowest level production builds keep: a "why was I signed out?" report then has a trace. */
@@ -84,6 +112,23 @@ export const useAuthStore = create<AuthState>()(
         } catch (err) {
           // Signed in to Supabase but the profile could not be loaded: don't leave a half-signed-in session behind.
           get().clearSession();
+          throw err;
+        }
+      },
+
+      async adoptSession(accessToken) {
+        watchAuth().catch(() => undefined);
+        sessionEpoch += 1;
+        const epoch = sessionEpoch;
+        try {
+          const { user } = await fetchMe();
+          // The person signed in as someone else (or out) while this read was out: leave that session alone.
+          if (epoch !== sessionEpoch) return user;
+          set({ user, token: accessToken });
+          markActive();
+          return user;
+        } catch (err) {
+          if (epoch === sessionEpoch) get().clearSession();
           throw err;
         }
       },
@@ -131,6 +176,29 @@ export const useAuthStore = create<AuthState>()(
         set({
           user: { ...user, memberships: user.memberships.filter((m) => m.storeId !== storeId) },
         });
+      },
+
+      setPhone(phone, epoch) {
+        const user = get().user;
+        if (!user || epoch !== sessionEpoch) return;
+        grantsVersion += 1;
+        set({ user: { ...user, phone } });
+      },
+
+      async refreshProfile(epoch) {
+        // A change made under a session that has ended says nothing about this one: leave its own reads alone.
+        if (epoch !== sessionEpoch) return false;
+        // Bumped first: a read already in flight began before the change, so it reads again instead of winning.
+        grantsVersion += 1;
+        try {
+          const user = await readProfile();
+          if (!user || !get().user) return false;
+          set({ user });
+          return true;
+        } catch {
+          // Best effort: the persisted profile stays, and a 401 is handled in the API layer.
+          return false;
+        }
       },
 
       hydrate() {
@@ -182,17 +250,8 @@ export const useAuthStore = create<AuthState>()(
           markActive();
           set({ token: data.session.access_token });
           try {
-            // A grant landing mid-read makes that answer stale: read again (the server has the grant by then).
-            for (let read = 0; read < 3; read += 1) {
-              const before = grantsVersion;
-              const epoch = sessionEpoch;
-              const { user } = await fetchMe();
-              if (epoch !== sessionEpoch) return;
-              if (before === grantsVersion) {
-                set({ user });
-                break;
-              }
-            }
+            const user = await readProfile();
+            if (user) set({ user });
           } catch (err) {
             // A 401 has already cleared the session in the API layer.
             // Any other failure (server down) keeps the persisted session so the app stays usable.
@@ -202,7 +261,7 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      name: 'fp_auth',
+      name: 'khanha_auth',
       storage: safeJSONStorage(),
       partialize: (state) => ({ user: state.user, token: state.token }),
     },
@@ -255,7 +314,11 @@ useAuthStore.subscribe((state, previous) => {
   // phone must not keep showing the previous person's order pushes (P6.3).
   if (previous.user) void forgetDevicePush();
   useCheckoutDraftStore.getState().reset();
+  // The attempt key and its order belong to the previous person's checkout: gone from storage, not only emptied.
+  useCheckoutKeyStore.getState().reset();
+  useCheckoutKeyStore.persist.clearStorage();
   clearSessionDraft(REGISTER_DRAFT_KEY);
+  clearSessionDraft(FORGOT_DRAFT_KEY);
   // The café features were evaluated for the previous person (their role at each store).
   clearSavedFeatures();
   // The staff shell's memory names the stores the previous person works at.

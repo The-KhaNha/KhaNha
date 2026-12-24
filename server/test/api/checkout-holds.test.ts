@@ -412,9 +412,8 @@ describe('holds: limits and guards', () => {
        end $$`,
       );
     } catch (e) {
-      // The CLI reports a SQL error on stdout (as JSON), not stderr.
-      const { stdout, stderr } = e as { stdout?: unknown; stderr?: unknown };
-      output = `${String(stdout)} ${String(stderr)}`;
+      // localExec throws with the database's own message.
+      output = (e as Error).message;
     }
     // Any other message is an assertion of the block failing.
     expect(output).toMatch(/purge_test_rolled_back/);
@@ -492,7 +491,21 @@ describe('the sweep and lock order', () => {
 });
 
 describe('holds under lock waits', () => {
-  /** Holds the item's row lock for a few seconds in another session; resolves when that session ends. */
+  // How long the other session holds the row. The API's requests wait for it under PostgREST's lock_timeout (8 s, on
+  // `authenticator`): a hold of 8 s once timed the waiting request out instead of letting it through.
+  // Long enough that a request plainly waited (the tests look for over 1.5 s), well inside that limit.
+  const HOLD_SECONDS = 3;
+
+  it('holds well inside the lock_timeout the waiting request runs under', () => {
+    const [row] = localSql<{ ms: number }>(
+      `select extract(epoch from (split_part(c, '=', 2))::interval) * 1000 as ms
+         from pg_roles, unnest(rolconfig) as c where rolname = 'authenticator' and c like 'lock_timeout=%'`,
+    );
+    expect(row?.ms).toBeGreaterThan(0);
+    expect(HOLD_SECONDS * 1000).toBeLessThan((row?.ms ?? 0) / 2);
+  });
+
+  /** Holds the item's row lock for HOLD_SECONDS in another session; resolves when that session ends. */
   function holdItemLock(name: string, key: number) {
     return run('pnpm', [
       'exec',
@@ -502,7 +515,7 @@ describe('holds under lock waits', () => {
       `do $$ begin
          perform 1 from public.menu_items where id = '${menuItem(name).id}' for no key update;
          perform pg_advisory_xact_lock(${key});
-         perform pg_sleep(8);
+         perform pg_sleep(${HOLD_SECONDS});
        end $$`,
     ]);
   }
@@ -546,20 +559,4 @@ describe('holds under lock waits', () => {
       await settle(locking);
     }
   }, 40_000);
-});
-
-describe('the old route on create_checkout', () => {
-  it('still places a paid order at once, with no hold, through the checkout', async () => {
-    const placed = await placeOrder(customer1);
-    expect(placed.status).toBe(201);
-    const orderId = placed.body.order.id as string;
-    expect(placed.body.order.status).toBe('PLACED');
-    expect(await order(orderId)).toMatchObject({
-      status: 'PLACED',
-      payment_status: 'PAID',
-      hold_expires_at: null,
-      policy_snapshot: null,
-    });
-    expect(await eventTypes(orderId)).toEqual(['order.checkout_started', 'order.placed']);
-  });
 });

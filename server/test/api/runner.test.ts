@@ -193,6 +193,28 @@ describe('runQueue', () => {
     expect(next - jobEnd).toBeLessThan(500);
   });
 
+  // A long job (the reconciler's sweep) reports its own progress: without it the slot looks stuck past the timeout.
+  it('a job reports progress through ctx.active while it runs', async () => {
+    const { log } = capture();
+    let active = 0;
+    let during = 0;
+    let done = false;
+    const runner = start(
+      handler(async (_message, ctx) => {
+        const before = active;
+        ctx.active?.();
+        ctx.active?.();
+        during = active - before;
+        done = true;
+      }),
+      { log, onActive: () => (active += 1) },
+    );
+    send(event(11));
+    await waitFor(() => done);
+    await runner.stop();
+    expect(during).toBe(2);
+  });
+
   it('never waits in the database: every read returns at once, and an empty queue is read about once per poll', async () => {
     const { log } = capture();
     const real = supabaseAdmin.rpc.bind(supabaseAdmin);
@@ -350,6 +372,34 @@ describe('runQueue', () => {
     await supabaseAdmin.from('job_failures').delete().eq('queue_name', Q).throwOnError();
   });
 
+  // A message that kills the worker (an OOM mid-decode) never reaches the handler's catch: without the cap on
+  // deliveries it would come back after every visibility timeout, for good (security scan F10, 23 December 2026).
+  it('dead-letters a message delivered more than maxAttempts times without an outcome, never handling it', async () => {
+    const { log, at } = capture();
+    send(event(6));
+    // Three deliveries that each ended with no outcome recorded, as when the process died each time.
+    for (let i = 0; i < 3; i += 1) localSql(`select msg_id from pgmq.read('${Q}', 0, 1)`);
+    let handled = 0;
+    const runner = start(
+      handler(async () => {
+        handled += 1;
+      }),
+      { log },
+    );
+    await waitFor(async () => (await failures()).length === 1);
+    await runner.stop();
+
+    const [row] = await failures();
+    expect(row).toMatchObject({
+      attempts: 4,
+      last_error: 'PermanentError: delivered 4 times without an outcome',
+    });
+    expect(handled).toBe(0);
+    expect(at('Job dead-lettered')).toHaveLength(1);
+    expect(await depth()).toBe(0);
+    await supabaseAdmin.from('job_failures').delete().eq('queue_name', Q).throwOnError();
+  });
+
   it('a message whose worker died comes back after its visibility timeout and is handled once', async () => {
     const crashed = capture();
     let crashedSaw = 0;
@@ -486,6 +536,20 @@ describe('runQueue', () => {
     });
     expect(second.at('Job failed, retrying')).toHaveLength(0);
     await supabaseAdmin.from('job_failures').delete().eq('queue_name', Q).throwOnError();
+  });
+
+  it("retries a database call that never got an answer (undici's raw `fetch failed`)", async () => {
+    const { log, at } = capture();
+    send(event(11));
+    const runner = start(
+      handler(async (m) => {
+        if (m.attempt === 1) throw new TypeError('fetch failed');
+      }),
+      { log },
+    );
+    await waitFor(async () => at('Job failed, retrying').length === 1 && (await depth()) === 0);
+    await runner.stop();
+    expect(await failures()).toEqual([]);
   });
 
   it.each([

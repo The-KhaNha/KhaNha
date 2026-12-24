@@ -7,11 +7,24 @@ const admin = vi.hoisted(() => ({
   fetchSiteSettings: vi.fn(),
   updateSiteSettings: vi.fn(),
   fetchAdminBrands: vi.fn().mockResolvedValue([]),
+  fetchFeatureFlags: vi.fn().mockResolvedValue([]),
+  setFeatureFlag: vi.fn(),
   createBrand: vi.fn(),
   createOwnerInvite: vi.fn(),
   revokeOwnerInvite: vi.fn(),
+  // As in production, where the route does not exist: the Team access section renders nothing.
+  fetchStagingTeam: vi.fn(async () => {
+    const { ApiError } = await import('../services/api');
+    throw new ApiError(404, 'NOT_FOUND', 'Not found');
+  }),
+  assignStagingTeam: vi.fn(),
 }));
+vi.mock('../services/announcements', () => ({ fetchAnnouncements: vi.fn().mockResolvedValue([]) }));
 vi.mock('../services/admin', () => admin);
+const complaints = vi.hoisted(() => ({ fetchEscalated: vi.fn().mockResolvedValue([]) }));
+vi.mock('../services/complaints', () => complaints);
+const whatsapp = vi.hoisted(() => ({ fetchStoreWhatsApp: vi.fn().mockResolvedValue([]) }));
+vi.mock('../services/whatsapp', () => whatsapp);
 // The real step talks to Supabase Auth (SecondFactor.test.tsx); here it only has to appear and report back.
 vi.mock('../features/admin/SecondFactor', () => ({
   SecondFactor: ({ onVerified }: { onVerified: () => void }) => (
@@ -40,8 +53,26 @@ const saved: SiteSettings = {
   ordersPollMs: 8000,
   staffBoardPollMs: 4000,
   clientErrorSamplePercent: 100,
-  maxCancellationFeePercent: 50,
+  maxCancellationFeePercent: 0,
+  standardCancelMinutes: 1,
   holdTtlSeconds: 600,
+  defaultCommissionBps: 0,
+  complaintWindowHours: 24,
+  complaintReviewLimit: 2,
+  orderWindowHorizonWeeks: 4,
+  whatsappMonthlyTemplateCap: 0,
+  maxActiveAnnouncements: 3,
+  maxBannerSlides: 5,
+  newItemDays: 7,
+  trendingWindowMinutes: 120,
+  trendingMinOrders: 5,
+  grievanceOfficerName: '',
+  grievanceOfficerDesignation: '',
+  grievanceOfficerEmail: '',
+  grievanceOfficerPhone: '',
+  sellerLegalName: '',
+  sellerAddress: '',
+  supportEmail: '',
   minClientVersion: '0.0.0',
   updatedAt: '2026-09-27T00:00:00Z',
 };
@@ -60,6 +91,16 @@ describe('AdminPage', () => {
     expect(await screen.findByRole('heading', { name: 'Site settings' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Restaurants' })).toBeInTheDocument();
     expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders the escalated complaints above the rest, read as open ones', async () => {
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    render(<AdminPage />);
+    expect(
+      await screen.findByRole('heading', { name: 'Escalated complaints' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('No open complaints.')).toBeInTheDocument();
+    expect(complaints.fetchEscalated).toHaveBeenCalledWith('open');
   });
 
   it('renders the Restaurants section above Site settings', async () => {

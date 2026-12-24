@@ -14,6 +14,7 @@ import {
 } from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
+import { paidOrderRequest } from '../setup/payments';
 
 let admin: TestUser;
 let staff: TestUser;
@@ -23,7 +24,7 @@ let menuItemId: string; // Cold Coffee: no stock count
 let tracked: string; // Blueberry Muffin: stock-counted, so a cancel moves its stock back
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   const { data: rows } = await supabaseAdmin
     .from('menu_items')
     .select('id, name, store_id')
@@ -46,7 +47,7 @@ afterAll(async () => {
   if (resolveTestTarget() !== 'local') return;
   await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
   await Promise.all([admin, staff, customer].map((user) => deleteTestUser(user)));
-  resetDemoData();
+  await resetDemoData();
 });
 
 const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
@@ -118,12 +119,10 @@ describe('orders', () => {
     // Other files' availability edits leave rows for the muffin (append-only), so only rows added here count.
     const muffinRowsBefore = (await auditForEntity('menu_item', tracked)).length;
     const placedBy = randomUUID();
-    const placed = await api()
-      .post('/api/orders')
+    const placed = await paidOrderRequest()
       .set(auth(customer))
       .set('x-request-id', placedBy)
-      .send({ storeId, items: [{ menuItemId: tracked, quantity: 1 }] })
-      .expect(201);
+      .send({ storeId, items: [{ menuItemId: tracked, quantity: 1 }] });
     const orderId: string = placed.body.order.id;
     // The old route checks out, then places at once (create_checkout, P5 PR 05): one status change, the customer's.
     expect(await auditForRequest(placedBy)).toMatchObject([
@@ -269,13 +268,13 @@ describe('append-only', () => {
   });
 
   it("not even the table's owner can update, delete or truncate it", () => {
-    // The CLI prints the database's error on stdout, which the thrown error carries apart from its message.
+    // localSql throws with the database's own message.
     const refusal = (sql: string): string => {
       try {
         localSql(sql);
         return 'ran';
       } catch (error) {
-        return String((error as { stdout?: unknown }).stdout);
+        return (error as Error).message;
       }
     };
     for (const sql of [

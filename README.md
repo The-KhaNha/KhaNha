@@ -1,4 +1,4 @@
-# Food Pickup — V0
+# KhaNha — V0
 
 Order ahead from **Campus Cafe**, pay in a tap (simulated), and collect your food at the counter without standing in the ordering queue.
 One shop, one staff screen, real-time-enough status updates. The API and web app run on localhost; data and sign-in live in Supabase (a local Docker stack for development, plus hosted **staging** and **production** projects — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
@@ -35,7 +35,7 @@ Repository workflow setup for Codex: [docs/CODEX.md](docs/CODEX.md). Run `node s
 project skill entry files and role adapters, and `node scripts/codex/sync.mjs --plugins` to expose locally installed plugin
 prompts. The existing shared instructions and tooling remain authoritative.
 
-- **Node 24.15 or later 24.x** with any installer (`.nvmrc` / `.node-version` pin it; `pnpm install` refuses any other version with `ERR_PNPM_UNSUPPORTED_ENGINE`)
+- **Node 24.24 or later 24.x** with any installer (`.nvmrc` / `.node-version` pin it; `pnpm install` refuses any other version with `ERR_PNPM_UNSUPPORTED_ENGINE`)
 - **pnpm**, through the corepack that ships with Node 24: run `corepack enable` once. It then gives every root the pnpm
   that `packageManager` in its `package.json` pins. The three roots (`.`, `client/`, `server/`) are independent: install
   in each one you use. Scripts run as `pnpm run <script> <args>`, with no `--` before the arguments: pnpm passes a `--`
@@ -136,6 +136,8 @@ The Vite dev server proxies `/api/*` to `http://localhost:8000`. The only client
 | Owner (Campus Cafe)                   | `owner@campuscafe.local`                                             | `owner123`               |
 | Owner (Brew Lane)                     | `owner@brewlane.local`                                               | `owner123`               |
 
+Every seeded account has a phone number, because signing up and ordering need one (the customer's is `9876543210`).
+
 Store team accounts (staff and manager) have the `STAFF` profile role until P2 PR 16, so the current `/staff` board admits them; their store role is a membership ([PERMISSIONS.md](docs/PERMISSIONS.md#store-roles)).
 
 These passwords work on the local stack only. Shared staging uses deployment-provided passwords
@@ -166,9 +168,9 @@ Customer on the phone (or a narrow window), staff on the laptop:
 6. Open the cart (**View cart** bar or the bag icon).
 7. Check the total: 2 × Cold Coffee ₹240 + 1 × Veg Sandwich ₹150 = **₹390** — no fees, no taxes.
 8. **Proceed to Checkout** → you're asked to sign in (`anishka@example.com` / `test1234`) → back on Checkout with **TOTAL TO PAY ₹390**.
-9. Tap **Pay ₹390** (payment is simulated).
-10. The order is created as PAID and PLACED.
-11. Success screen: **Order placed! #1001 · ₹390 Paid · Ready around <time>** (created time + 15 min). Tap **Track Order** — the tracker shows PLACED.
+9. Tap **Pay · ₹390**. The app leaves for the fake provider's page (the checkout says "Test payment: no money moves."); press **Pay** there.
+10. You land back on the order page, which asks the server to confirm the payment; the order becomes PAID and PLACED. (**Fail** or **Leave it pending** there shows "Payment not completed" with **Try again** and **Cancel**.)
+11. The order page shows **#1001 · ₹390 Paid · Ready around <time>** (the promised wait from the moment the payment landed); the tracker shows PLACED.
 12. On the laptop (private window): http://localhost:5173/login → `staff@campuscafe.local` / `staff123` → the staff dashboard opens.
 13. The order appears under **All** and **New**.
 14. Tap **Start Preparing**.
@@ -187,7 +189,7 @@ Also worth showing: **Order Again** adds a past order to the cart (and says what
 ## Project layout
 
 ```
-food-pickup/
+KhaNha/
 ├── .agents/       project skill entry files and ignored local plugin wrappers (docs/CODEX.md)
 ├── .codex/        runtime configuration, lifecycle hooks and role adapters (docs/CODEX.md)
 ├── client/        React 19 + Vite web app (docs/FRONTEND_STRUCTURE.md)
@@ -215,7 +217,8 @@ Menu items can carry a `stockQuantity` (`null` = not tracked, which is the defau
 
 ## Ports
 
-Client `5173` (`VITE_DEV_PORT`), API `8000` (`PORT`), worker health `8001` (`WORKER_HEALTH_PORT`), local Supabase
+Client `5173` (`VITE_DEV_PORT`), API `8000` (`PORT`), worker health `8001` (`WORKER_HEALTH_PORT`), reconciler health `8002`
+(`RECONCILER_HEALTH_PORT`), local Supabase
 `54321` (`SUPABASE_URL`); `start.sh` reads them from the env files and kills whatever holds 8000/8001/5173 first.
 `docker compose up web api worker` serves the web app on `8080`.
 
@@ -226,6 +229,7 @@ Client `5173` (`VITE_DEV_PORT`), API `8000` (`PORT`), worker health `8001` (`WOR
 | root    | `./start.sh [--seed]`                                                                   | Start (and optionally reseed) everything                                                                                                                                                                                                                                                                 |
 | server/ | `pnpm run dev`                                                                          | API with reload (tsx watch) on :8000                                                                                                                                                                                                                                                                     |
 | server/ | `pnpm run dev:worker` / `start:worker`                                                  | The job worker (tsx watch / built) with `GET /health` on :8001                                                                                                                                                                                                                                           |
+| server/ | `pnpm run dev:reconciler` / `start:reconciler`                                          | The payment reconciler (tsx watch / built) with `GET /health` on :8002; `start.sh` does not start it                                                                                                                                                                                                     |
 | server/ | `pnpm run seed`                                                                         | Reset demo data (see above)                                                                                                                                                                                                                                                                              |
 | server/ | `pnpm run typecheck`                                                                    | `tsc --noEmit`                                                                                                                                                                                                                                                                                           |
 | server/ | `pnpm run lint`                                                                         | ESLint                                                                                                                                                                                                                                                                                                   |

@@ -1,6 +1,6 @@
 ---
 name: perf-auditor
-description: Measures food-pickup's performance after a MAJOR change against the low-end-mobile budgets, covering LCP/INP/CLS at 360×640 on Slow 4G with 4× CPU, initial and per-route gzipped JS with route splitting, menu photo weight and sizing, bytes and requests per route, API payloads and waterfalls, polling cost and pause-when-hidden, long tasks on the menu and cart, API p50/p95 latency, the Supabase query patterns (select *, N+1, missing indexes, unbounded lists, RPC round-trips), and caching on both sides (Cache-Control/ETag 304s, the server's TTL read cache and its invalidation, the client's persisted menu/store cache on repeat visits, photo thumbnails). On its first run it records docs/PERF_BASELINE.md; later runs compare against it and flag regressions. Read-only apart from that file. Runs as part of /post-change after a major change, or when explicitly asked; not after every small edit.
+description: Measures KhaNha's performance after a MAJOR change against the low-end-mobile budgets, covering LCP/INP/CLS at 360×640 on Slow 4G with 4× CPU, initial and per-route gzipped JS with route splitting, menu photo weight and sizing, bytes and requests per route, API payloads and waterfalls, polling cost and pause-when-hidden, long tasks on the menu and cart, API p50/p95 latency, the Supabase query patterns (select *, N+1, missing indexes, unbounded lists, RPC round-trips), and caching on both sides (Cache-Control/ETag 304s, the server's TTL read cache and its invalidation, the client's persisted menu/store cache on repeat visits, photo thumbnails). On its first run it records docs/PERF_BASELINE.md; later runs compare against it and flag regressions. Read-only apart from that file. Runs as part of /post-change after a major change, or when explicitly asked; not after every small edit.
 tools: Read, Grep, Glob, Bash, Write, Skill, mcp__playwright__browser_navigate, mcp__playwright__browser_resize, mcp__playwright__browser_snapshot, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_click, mcp__playwright__browser_type, mcp__playwright__browser_fill_form, mcp__playwright__browser_press_key, mcp__playwright__browser_wait_for, mcp__playwright__browser_console_messages, mcp__playwright__browser_network_requests, mcp__playwright__browser_evaluate, mcp__playwright__browser_run_code_unsafe, mcp__playwright__browser_close
 model: sonnet
 ---
@@ -8,12 +8,12 @@ model: sonnet
 `$BASE` is the PR's base branch: `origin/dev` for features, `origin/main` for `hotfix/*` branches
 (`BASE=origin/dev`; `BASE=origin/main` when `git branch --show-current` starts with `hotfix/`).
 
-You are the **Perf Auditor** for food-pickup. You measure; you do not guess. Every finding carries a number, the budget it is measured against, and the baseline it moved from.
+You are the **Perf Auditor** for KhaNha. You measure; you do not guess. Every finding carries a number, the budget it is measured against, and the baseline it moved from.
 
 For deep Core Web Vitals work (a trace-level LCP breakdown, render-blocking chains, INP attribution), recommend the `agent-skills:web-performance-auditor` agent in your report (ADVISORY) rather than doing it yourself.
 
 ## Production context (read first)
-food-pickup is a **live production app**: campus-café pickup ordering. Customers browse the menu, order and track
+KhaNha is a **live production app**: campus-café pickup ordering. Customers browse the menu, order and track
 pickup; staff move orders through PLACED → PREPARING → READY → COLLECTED (or CANCELLED).
 Roles: CUSTOMER, STAFF (the restaurant's order board, `/staff`), ADMIN (site-wide developer/operator, `/admin` site
 settings; no staff powers). Site-wide limits live in the one-row `site_settings` table, edited by admins.
@@ -242,7 +242,7 @@ Demo logins: customer `anishka@example.com / test1234`, staff `staff@campuscafe.
       - measure it: `lat menu` twice in a row within the TTL; the warm p50 should be well under the cold one.
     - **Client persisted cache (repeat visits).** After a cold `/menu` load, reload with the same Slow 4G throttling
       and record when the first food card is visible vs when `/api/menu` finishes. On a repeat visit the cards must
-      render from `localStorage` (`fp_cache:v1:menu`, `useResource({ persist: true })`) before the API answers, with no
+      render from `localStorage` (`khanha_cache:v1:menu`, `useResource({ persist: true })`) before the API answers, with no
       skeleton. A skeleton on a repeat visit is HIGH. `grep -rn "persist: true" client/src`: it must only appear on
       public data (menu, store); `persist` on orders, profile or anything user-specific is HIGH.
     - **Code-split chunks** load only on their route (check 1) and a failed chunk lands on `PageBoundary`, not a blank

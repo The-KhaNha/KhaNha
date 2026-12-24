@@ -62,14 +62,37 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   const { data: profile } = await supabaseAdmin
     .from('profiles')
     .select(
-      'id, role, memberships:store_memberships!store_memberships_user_id_fkey(store_id, role), brands!brands_owner_id_fkey(id)',
+      'id, role, deleted_at, sessions_revoked_at, memberships:store_memberships!store_memberships_user_id_fkey(store_id, role), brands!brands_owner_id_fkey(id)',
     )
     .eq('id', auth.userClaims.id)
     .maybeSingle()
     .throwOnError();
-  if (!profile) throw unauthorized('That account no longer exists. Please sign in again.');
+  // A deleted account (DELETE /api/me) keeps its row for its orders; its access token, valid for up to an hour, and the
+  // session check's cached "ok" must not outlive it on any process.
+  if (!profile || profile.deleted_at)
+    throw unauthorized('That account no longer exists. Please sign in again.');
 
-  await enforceSessionIdle(auth.jwtClaims?.session_id, profile.id, token, req.log);
+  // The owner took the account back (forget_unproved_ways_in ended every session in Supabase Auth), but a squatter's
+  // access token stays valid for up to an hour and the idle check below caches "ok" for minutes: every token issued
+  // before that second is refused here, on every process (/break, 23 December 2026). Whole seconds, as `iat` is: the
+  // owner's own session is issued within the same second.
+  const revokedAt = profile.sessions_revoked_at ? Date.parse(profile.sessions_revoked_at) : null;
+  if (revokedAt !== null) {
+    const issued = auth.jwtClaims?.iat;
+    if (typeof issued !== 'number' || issued < Math.floor(revokedAt / 1000))
+      throw unauthorized(SESSION_EXPIRED);
+  }
+  // A token from the reclaim's own second passes the line above (the owner's does): its session is then asked about
+  // afresh, never by a check made under an earlier revocation value, so a squatter's deleted session is refused
+  // (review of PR 348).
+  await enforceSessionIdle(
+    auth.jwtClaims?.session_id,
+    profile.id,
+    token,
+    req.log,
+    Date.now(),
+    revokedAt,
+  );
   // An admin's powers need the second factor: without it the admin is a customer here, everywhere at once (requireAdmin
   // and the ADMIN standing in domain/permissions.ts both read `role`). GET /auth/me reads the profile, so the client
   // still knows the account is an admin and can ask for the code.
@@ -92,9 +115,9 @@ export const SESSION_TOUCH_EVERY_MS = 5 * 60 * 1000;
  * at the first fresh entry: an entry is stamped with its request's start but set when the RPC answers, so under
  * concurrency an expired one can sit behind a fresher one and outlive the window by at most one RPC's latency.
  */
-const checked = new Map<string, { at: number; refused: boolean }>();
+const checked = new Map<string, { at: number; refused: boolean; revokedAt: number | null }>();
 /** session id → the check still waiting on its RPC, shared by every request that arrives meanwhile. */
-const inFlight = new Map<string, Promise<'ok' | 'refused'>>();
+const inFlight = new Map<string, { revokedAt: number | null; check: Promise<'ok' | 'refused'> }>();
 // A failing check (the function missing before its migration lands) fails the same way for every session, so it logs
 // once per window per process, with how many failures it stayed quiet about since the last line.
 let idleCheckErrorAt = Number.NEGATIVE_INFINITY;
@@ -114,9 +137,17 @@ export async function enforceSessionIdle(
   token: string,
   log: Logger,
   now = Date.now(),
+  /**
+   * The account's sessions_revoked_at (ms) this request read. A check made under another value is never reused: the
+   * reclaim stamps the value when its transaction starts and ends the sessions when it commits, so a check's own time
+   * cannot show it saw the sessions gone (review of PR 348).
+   */
+  revokedAt: number | null = null,
 ): Promise<void> {
   // Every Supabase Auth access token carries one; without it there is no session to key the check on.
   if (typeof sessionId !== 'string' || !isUuid(sessionId)) return;
+  const before = checked.get(sessionId);
+  if (before && before.revokedAt !== revokedAt) checked.delete(sessionId);
   for (const [id, { at }] of checked) {
     if (now - at < SESSION_TOUCH_EVERY_MS) break;
     checked.delete(id);
@@ -126,14 +157,18 @@ export async function enforceSessionIdle(
   if (seen) return;
 
   // A page load sends several requests at once: they share one check instead of one RPC each.
-  let check = inFlight.get(sessionId);
-  if (!check) {
-    check = checkSession(sessionId, userId, token, log, now).finally(() =>
-      inFlight.delete(sessionId),
-    );
-    inFlight.set(sessionId, check);
+  let pending = inFlight.get(sessionId);
+  if (pending?.revokedAt !== revokedAt) {
+    const entry = {
+      revokedAt,
+      check: checkSession(sessionId, userId, token, log, now, revokedAt).finally(() => {
+        if (inFlight.get(sessionId) === entry) inFlight.delete(sessionId);
+      }),
+    };
+    pending = entry;
+    inFlight.set(sessionId, entry);
   }
-  if ((await check) === 'refused') throw unauthorized(SESSION_EXPIRED);
+  if ((await pending.check) === 'refused') throw unauthorized(SESSION_EXPIRED);
 }
 
 /** One touch_session call and, for a refused session, its revoke. Records the outcome for the window. */
@@ -143,6 +178,7 @@ async function checkSession(
   token: string,
   log: Logger,
   now: number,
+  revokedAt: number | null,
 ): Promise<'ok' | 'refused'> {
   const { data: active, error } = await supabaseAdmin.rpc('touch_session', {
     p_session_id: sessionId,
@@ -162,7 +198,7 @@ async function checkSession(
       idleCheckErrorsSuppressed += 1;
     }
   } else if (!active) {
-    checked.set(sessionId, { at: now, refused: true });
+    checked.set(sessionId, { at: now, refused: true, revokedAt });
     const { error: signOutError } = await supabaseAdmin.auth.admin.signOut(token, 'local');
     // A session already gone (signed out, or revoked by an earlier refusal) answers session_not_found, which auth-js
     // turns into AuthSessionMissingError: nothing left to revoke. Any other failure leaves the refresh token alive.
@@ -171,7 +207,7 @@ async function checkSession(
     }
     return 'refused';
   }
-  checked.set(sessionId, { at: now, refused: false });
+  checked.set(sessionId, { at: now, refused: false, revokedAt });
   return 'ok';
 }
 

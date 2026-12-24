@@ -17,6 +17,7 @@ import {
   type TestUser,
   expectError,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const brandIds: string[] = [];
@@ -97,10 +98,9 @@ const publicStock = async () => {
   return items.find((row) => row.id === itemId)?.stockQuantity;
 };
 const placeOrder = (customer: TestUser) =>
-  api()
-    .post('/api/orders')
+  paidOrderRequest()
     .set(auth(customer))
-    .send({ storeId, items: [{ menuItemId: itemId, quantity: 1 }] });
+    .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId: itemId, quantity: 1 }] });
 
 beforeAll(async () => {
   const { data: brand } = await supabaseAdmin

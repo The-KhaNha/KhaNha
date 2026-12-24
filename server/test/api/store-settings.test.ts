@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STORE_SETTING_BOUNDS } from '../../src/schemas/storeSettings.schema';
+import { SETTINGS_SELECT } from '../../src/services/storeSettings.service';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
@@ -13,7 +14,9 @@ import {
   testStoreIsolation,
   type TestUser,
   expectError,
+  deleteOrders,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const store = { a: '', b: '' };
@@ -28,10 +31,9 @@ const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
 const patch = (storeId: string, body: object, user = manager) =>
   api().patch(`/api/stores/${storeId}/settings`).set(auth(user)).send(body);
 const order = (storeId: string, menuItemId: string, quantity: number) =>
-  api()
-    .post('/api/orders')
+  paidOrderRequest()
     .set(auth(customer))
-    .send({ storeId, items: [{ menuItemId, quantity }] });
+    .send({ customerPhone: '9876543210', storeId, items: [{ menuItemId, quantity }] });
 const rulesOf = async (slug: string) =>
   (await api().get(`/api/stores/store-settings-${slug}-${tag}/menu`)).body.rules;
 
@@ -82,7 +84,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  await supabaseAdmin.from('orders').delete().in('store_id', Object.values(store));
+  await deleteOrders('store_id', Object.values(store));
   await supabaseAdmin.from('menu_items').delete().in('store_id', Object.values(store));
   await deleteTestStores(Object.values(store), [brandId], users);
 });
@@ -103,6 +105,13 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       etaQueueMinutes: 3,
       etaBufferMinutes: 3,
       etaMaxMinutes: 90,
+      prepGroupMinutes: 5,
+      whatsappInboxEnabled: true,
+      bannerAutoOff: [],
+      acceptanceMode: 'LIMITED_ITEMS',
+      acceptanceTimeoutSeconds: 300,
+      slaBufferMinutes: 10,
+      pickupWindowMinutes: 30,
     });
   });
 
@@ -146,6 +155,7 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       etaQueueMinutes: 3,
       etaBufferMinutes: 3,
       etaMaxMinutes: 90,
+      prepGroupMinutes: 5,
     });
   });
 
@@ -154,7 +164,7 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
   });
 
   it('is audited as store_settings.changed with the actor', async () => {
-    await patch(store.a, { lastOrderMinutesBeforeClose: 15 });
+    await patch(store.a, { lastOrderMinutesBeforeClose: 15, prepGroupMinutes: 10 });
     const { data } = await supabaseAdmin
       .from('audit_log')
       .select('actor_id, actor_role, store_id, changes')
@@ -168,6 +178,45 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
     expect(data.actor_role).toBe('MANAGER');
     expect(data.store_id).toBe(store.a);
     expect(data.changes).toHaveProperty('last_order_minutes_before_close');
+    expect(data.changes).toHaveProperty('prep_group_minutes');
+    await patch(store.a, { prepGroupMinutes: 5 });
+  });
+
+  // The class of the gap CodeRabbit found on #314: a setting added to the endpoint but not to the trigger changed
+  // unrecorded (the eta_* ones since P6.1, acceptance's in P5 PR 14).
+  it('audits every setting the endpoint returns: an audit trigger on stores watches and records each column', () => {
+    // stores_settings_audit holds most; a setting with its own action (store_chat.changed for the inbox) has its own.
+    const defs = localSql<{ def: string }>(
+      `select pg_get_triggerdef(oid) as def from pg_trigger
+        where tgrelid = 'public.stores'::regclass and tgfoid = 'public.audit_row_change'::regproc`,
+    ).map((row) => row.def);
+    // AFTER UPDATE OF <the columns that fire it> ON public.stores … audit_row_change('<action>', '<columns recorded>')
+    const audited = (column: string) =>
+      defs.some(
+        (def) =>
+          (def.match(/UPDATE OF (.*?) ON public\.stores/)?.[1] ?? '')
+            .split(', ')
+            .includes(column) && [...def.matchAll(/'([a-z_]+)'/g)].some((m) => m[1] === column),
+      );
+    const missing = SETTINGS_SELECT.split(',')
+      .map((column) => column.trim())
+      .filter((column) => !audited(column));
+    expect(missing).toEqual([]);
+  });
+
+  it('records a change of an acceptance setting alone', async () => {
+    await patch(store.a, { acceptanceTimeoutSeconds: 240 });
+    const { data } = await supabaseAdmin
+      .from('audit_log')
+      .select('changes')
+      .eq('action', 'store_settings.changed')
+      .eq('entity_id', store.a)
+      .order('id', { ascending: false })
+      .limit(1)
+      .single()
+      .throwOnError();
+    expect(data.changes).toHaveProperty('acceptance_timeout_seconds');
+    await patch(store.a, { acceptanceTimeoutSeconds: 300 });
   });
 
   it('is not part of the public store', async () => {

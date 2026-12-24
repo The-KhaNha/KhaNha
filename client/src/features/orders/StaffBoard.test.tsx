@@ -25,6 +25,13 @@ const order = (n: number): Order => ({
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  acceptanceDeadline: null,
+  promisedReadyAt: null,
+  slaBreachedAt: null,
+  readyAt: null,
+  pickupDeadline: null,
+  statusReason: null,
+  refunds: [],
   payment: null,
   pickup: null,
   createdAt: now,
@@ -67,9 +74,9 @@ describe('StaffBoard', () => {
     const { rerender } = render(board(orders));
     const last = () => screen.getByText('Customer 13').closest('article')!;
     fireEvent.click(within(last()).getByRole('button', { name: /Cancel order/ }));
-    expect(within(last()).getByRole('button', { name: /Yes, cancel order/ })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Cancel this order?' })).toBeInTheDocument();
     rerender(board(orders.slice(1)));
-    expect(within(last()).getByRole('button', { name: /Yes, cancel order/ })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Cancel this order?' })).toBeInTheDocument();
   });
 });
 
@@ -308,7 +315,7 @@ describe('useOrderAlert', () => {
     rerender({ orders: [order(1), order(2), order(3)] });
     expect(tones).toHaveBeenCalledTimes(2);
     act(() => result.current.toggle(false));
-    expect(localStorage.getItem('fp_board_sound')).toBeNull();
+    expect(localStorage.getItem('khanha_board_sound')).toBeNull();
   });
 
   it('plays only for a new PLACED order, once, and never before the switch is on or for the first load', () => {

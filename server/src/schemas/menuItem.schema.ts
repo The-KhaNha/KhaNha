@@ -15,6 +15,12 @@ const {
 
 export const DIETS = ['VEG', 'NON_VEG', 'EGG'] as const;
 
+/**
+ * Where an item saved without a category goes (P7-B.1, revised): an ordinary category, so it has a chip and can be
+ * renamed. The column's default (20261215110244_others_category.sql) must match; menu-items.test.ts checks it.
+ */
+export const OTHERS_CATEGORY = 'Others';
+
 // A processed upload of the same store (POST …/media/uploads, then the worker); null removes the photo.
 const imageUploadId = z.uuid('imageUploadId must be an upload id.').nullable().optional();
 
@@ -59,7 +65,11 @@ export const createMenuItemSchema = z.strictObject({
   name: fields.name,
   description: fields.description.default(''),
   price: fields.price,
-  category: fields.category,
+  // None (absent or null) is the category "Others"; a blank string is still refused.
+  category: fields.category
+    .nullable()
+    .optional()
+    .transform((value) => value ?? OTHERS_CATEGORY),
   diet: fields.diet.optional(),
   isPopular: fields.isPopular.optional(),
   stockQuantity: fields.stockQuantity.optional(),
@@ -72,7 +82,11 @@ export const updateMenuItemSchema = z
     name: fields.name.optional(),
     description: fields.description.optional(),
     price: fields.price.optional(),
-    category: fields.category.optional(),
+    // null clears it: the item moves to the category "Others". Absent leaves it as it is.
+    category: fields.category
+      .nullable()
+      .optional()
+      .transform((value) => (value === null ? OTHERS_CATEGORY : value)),
     diet: fields.diet.optional(),
     isPopular: fields.isPopular.optional(),
     // No stockQuantity: a stock edit goes through the stock function and its trail (PR 04).

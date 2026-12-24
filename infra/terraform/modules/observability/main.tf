@@ -3,7 +3,7 @@
 # letters, 2 from the host's timer) and 1 dashboard. Adding an alarm or a metric starts billing past those counts.
 
 locals {
-  services = toset(["api", "web", "worker"])
+  services = toset(["api", "web", "worker", "reconciler"])
 
   # The "Process metrics" line (server/src/utils/processMetrics.ts) and the fields each metric reads.
   # server/test/logging.safe.test.ts reads these locals: renaming a field in the code without here fails it, so a
@@ -61,6 +61,21 @@ resource "aws_cloudwatch_log_metric_filter" "line" {
 resource "aws_cloudwatch_log_metric_filter" "dead_letters" {
   name           = "DeadLetters"
   log_group_name = aws_cloudwatch_log_group.service["worker"].name
+  pattern        = "{ $.msg = \"${local.dead_letter_message}\" }"
+
+  metric_transformation {
+    name      = "DeadLetters"
+    namespace = var.namespace
+    value     = "1"
+  }
+}
+
+# The reconciler runs the same job runner over q_reconciliation, in its own log group: its dead letters feed the same
+# metric, so the one DeadLetters alarm covers both (review of #333). Its own resource, so the worker's filter keeps its
+# address in the state.
+resource "aws_cloudwatch_log_metric_filter" "reconciler_dead_letters" {
+  name           = "DeadLetters-reconciler"
+  log_group_name = aws_cloudwatch_log_group.service["reconciler"].name
   pattern        = "{ $.msg = \"${local.dead_letter_message}\" }"
 
   metric_transformation {
@@ -303,7 +318,7 @@ locals {
     }
     # Replace REQUEST_ID: the API's access line carries it as req.id, a job's lines as requestId.
     "one-request" = {
-      groups = ["api", "worker"]
+      groups = ["api", "worker", "reconciler"]
       query  = <<-EOT
         fields @timestamp, @log, level, msg
         | filter req.id = "REQUEST_ID" or requestId = "REQUEST_ID"
@@ -311,7 +326,7 @@ locals {
       EOT
     }
     "dead-letters" = {
-      groups = ["worker"]
+      groups = ["worker", "reconciler"]
       query  = <<-EOT
         fields @timestamp, queue, eventType, eventId, requestId, attempt, err.message
         | filter msg = "${local.dead_letter_message}"

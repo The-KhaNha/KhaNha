@@ -1,6 +1,6 @@
 # Design system
 
-The one source for how food-pickup looks: every colour, size, radius, shadow and motion on screen comes from the
+The one source for how KhaNha looks: every colour, size, radius, shadow and motion on screen comes from the
 `@theme` tokens in `client/src/index.css`, used as Tailwind classes. The atoms that apply them are catalogued in
 [COMPONENTS.md](COMPONENTS.md). `client/src/lib/designTokens.test.ts` fails on an arbitrary text size, radius, shadow,
 hex, `rgb()` or bare RGB colour anywhere in `client/src`, on a raw colour in `index.css` outside a token definition
@@ -54,7 +54,7 @@ type, so it is `border-hint` (3:1 against the card, WCAG 1.4.11; `lib/palette.te
 
 ## Type
 
-Plus Jakarta Sans (`--font-sans`, `display=swap`), loaded after the first paint. Until it lands, text is set in a metric-matched fallback: the `Jakarta Fallback Roboto` / `Jakarta Fallback Arial` faces at the top of `src/index.css` stretch the system font to Jakarta's width and line box, so the swap moves nothing (the e2e "a late web font does not shift the layout"). Recompute their `size-adjust` / `ascent-override` / `descent-override` if the web font changes. A layout that only just fits (a badge beside a heading on a phone) still flips when the font swaps: give it a line of its own below `sm`. Tailwind's default steps plus the in-between sizes this design uses
+Plus Jakarta Sans (`--font-sans`, `display=swap`), self-hosted from `client/src/assets/fonts` (SIL Open Font License, `OFL.txt` there): one variable file of Google Fonts' latin subset (weights 200-800, 27 KB) and the rupee sign alone (1 KB, inlined into the CSS), cut from Google's latin-ext file with fontTools (`pyftsubset latin-ext.woff2 --unicodes=U+20B9 --flavor=woff2`). Loaded after the first paint. Until it lands, text is set in a metric-matched fallback: the `Jakarta Fallback Roboto` / `Jakarta Fallback Arial` faces at the top of `src/index.css` stretch the system font to Jakarta's width and line box, so the swap moves nothing (the e2e "a late web font does not shift the layout"). Recompute their `size-adjust` / `ascent-override` / `descent-override` if the web font changes. A layout that only just fits (a badge beside a heading on a phone) still flips when the font swaps: give it a line of its own below `sm`. Tailwind's default steps plus the in-between sizes this design uses
 on purpose, all rem:
 
 | Class               | Size                                    | Use                                                                                                |

@@ -6,10 +6,12 @@
     <meta name="theme-color" content="#FBF5EC" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#16110E" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
-    <title>Food Pickup</title>
+    <title>KhaNha</title>
     <!-- public/boot.js: reload once or offer Try again if the app's download fails. Must stay ahead of the module script
          (scripts/ci/check-bundle.mjs). -->
     <script defer src="/boot.js"></script>
+    <!-- package.json's version (vite.config.ts): boot.js sends it with the landing page's early request. -->
+    <meta name="khanha-version" content="%VITE_APP_VERSION%" />
     <meta
       name="description"
       content="Order ahead from your campus café and pick it up without the queue."
@@ -17,8 +19,8 @@
     <!-- Link previews (WhatsApp, Slack, iMessage): text only, by decision. og:image needs an absolute URL and the build
          does not know its domain; adding one would take a runtime origin setting. -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Food Pickup" />
-    <meta property="og:title" content="Food Pickup" />
+    <meta property="og:site_name" content="KhaNha" />
+    <meta property="og:title" content="KhaNha" />
     <meta
       property="og:description"
       content="Order ahead from your campus café and pick it up without the queue."
@@ -137,31 +139,17 @@
         }
       }
     </style>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <!-- Non-blocking: paint in the system font, swap in Plus Jakarta Sans once its CSS lands. -->
-    <!-- main.tsx turns it into a stylesheet (no inline handler, so the CSP needs no 'unsafe-inline' for scripts). -->
-    <link
-      rel="preload"
-      as="style"
-      data-font-stylesheet
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-    />
     <noscript>
       <style>
         .boot {
           display: none;
         }
       </style>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-      />
     </noscript>
   </head>
   <body>
     <div id="root">
-      <div class="boot" role="status" aria-label="Loading Food Pickup">
+      <div class="boot" role="status" aria-label="Loading KhaNha">
         <div class="boot-bar"><span class="boot-mark"></span><span class="boot-name"></span></div>
         <div class="boot-block" style="height: 184px"></div>
         <div class="boot-block" style="height: 112px"></div>
@@ -182,12 +170,15 @@
           line-height: 1.5;
         "
       >
-        Food Pickup needs JavaScript to take your order. Turn it on in your browser settings and
-        reload the page.
+        KhaNha needs JavaScript to take your order. Turn it on in your browser settings and reload
+        the page.
       </p>
     </noscript>
-    <!-- Classic script, before the module: sets window.__RUNTIME_ENV__ (lib/runtimeEnv.ts). -->
-    <script src="/runtime-env.js"></script>
+    <!-- The web image's runtime values (lib/runtimeEnv.ts): nginx/runtime-env.sh writes them over the {} at start. A
+         data block, not a script, so the CSP allows it, and inline, so a visit waits for no second request. -->
+    <!-- One line, the {} on it: nginx/runtime-env.sh fills it there (scripts/ci/runtime-env.test.mjs). -->
+    <!-- prettier-ignore -->
+    <script type="application/json" id="runtime-env">{}</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

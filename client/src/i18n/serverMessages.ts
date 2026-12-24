@@ -37,4 +37,9 @@ export const SERVER_MESSAGES: readonly string[] = [
   tr('Only the owner can remove a manager.'),
   tr('Only the owner can invite a manager.'),
   tr('That account no longer exists. Please sign in again.'),
+  tr("It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply."),
+  tr('This café is not on WhatsApp yet.'),
+  tr('Chat not found.'),
+  tr('This chat went back to the bot.'),
+  tr('The customer asked for the café again. Read their new messages first.'),
 ];

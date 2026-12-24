@@ -1,7 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import fallbacks from '../src/config/fallbacks.json' with { type: 'json' };
 import type { Order, OrderStatus, User } from '../src/types/api';
-import { CART_LINE, mockApi, mockSupabaseToken, seedCart, signIn, store } from './fixtures';
+import {
+  apiError,
+  CART_LINE,
+  mockApi,
+  mockSupabaseToken,
+  seedCart,
+  signIn,
+  store,
+} from './fixtures';
 
 // The user stories end to end on mocked answers: what a person does, and what the client sends and shows for it. The
 // mocks are strict (fixtures.ts): a request the real client would not send is refused, so a spec cannot pass on one.
@@ -21,7 +29,14 @@ const orderAt = (status: OrderStatus): Order => {
     note: null,
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    acceptanceDeadline: null,
+    promisedReadyAt: null,
+    slaBreachedAt: null,
+    readyAt: null,
+    pickupDeadline: null,
+    statusReason: null,
     payment: null,
+    refunds: [],
     pickup: null,
     createdAt: now,
     updatedAt: now,
@@ -45,7 +60,7 @@ const storage = (page: Page) =>
     session: Object.fromEntries(Object.entries(sessionStorage)),
   }));
 
-test('a customer pays and lands on the order, with an empty cart and the body the server expects', async ({
+test('a customer pays and lands on the placed order, the cart emptied only then, with the body the server expects', async ({
   page,
 }) => {
   await signIn(page, 'CUSTOMER');
@@ -54,19 +69,25 @@ test('a customer pays and lands on the order, with an empty cart and the body th
   await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
   const [request] = await Promise.all([
     page.waitForRequest(
-      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/orders',
+      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/checkout',
     ),
-    page.getByRole('button', { name: /^Place order · ₹240/ }).click(),
+    page.getByRole('button', { name: /^Pay · ₹240/ }).click(),
   ]);
 
   expect(request.postDataJSON()).toMatchObject({
     storeId: store.id,
     items: [{ menuItemId: CART_LINE.menuItemId, quantity: CART_LINE.quantity }],
     idempotencyKey: expect.any(String),
+    policyVersion: expect.any(Number),
   });
-  await expect(page).toHaveURL(/\/orders\/o1\/success$/);
+  // The fixture's payment page sends the browser straight back to the order, which asks the server to confirm it.
+  await expect(page).toHaveURL(/\/orders\/o1$/);
+  await expect(page.getByText('#1042').first()).toBeVisible();
+  await expect
+    .poll(async () => JSON.parse((await storage(page)).local.khanha_cart ?? '{}').state.lines)
+    .toEqual([]);
   const { local } = await storage(page);
-  expect(JSON.parse(local.fp_cart ?? '{}').state.lines, 'the paid cart is emptied').toEqual([]);
+  expect(JSON.parse(local.khanha_checkout_key ?? '{}').state?.idempotencyKey ?? null).toBeNull();
 });
 
 test('staff move an order PLACED, PREPARING, READY, COLLECTED; Cancel is offered only before READY', async ({
@@ -149,7 +170,7 @@ test('signing out leaves no user data in browser storage', async ({ page }) => {
   );
   await page.goto('/orders');
   await expect(page.getByText('#1042')).toBeVisible();
-  // A draft typed at checkout is user data too (fp_checkout).
+  // A draft typed at checkout is user data too (khanha_checkout).
   await page.goto('/checkout');
   await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
   expect(JSON.stringify(await storage(page))).toContain('98765');
@@ -159,16 +180,16 @@ test('signing out leaves no user data in browser storage', async ({ page }) => {
   await expect(page).toHaveURL(/\/(s\/cafe)?$/);
 
   const { local, session } = await storage(page);
-  // lib/storageKeys.test.ts classifies the keys: the public cache (fp_cache:v<n>:<key>) and the device's cart may stay.
-  const kept = (key: string) => key.startsWith('fp_cache') || key === 'fp_cart';
+  // lib/storageKeys.test.ts classifies the keys: the public cache (khanha_cache:v<n>:<key>) and the device's cart may stay.
+  const kept = (key: string) => key.startsWith('khanha_cache') || key === 'khanha_cart';
   // A store that was reset keeps its key with every field null: nobody's data.
   const emptied = (value: string) =>
     Object.values(JSON.parse(value).state as Record<string, unknown>).every((v) => v === null);
   const left = Object.entries({ ...local, ...session }).filter(
     ([key, value]) =>
       !kept(key) &&
-      (key.startsWith('fp_') || key.startsWith('sb-')) &&
-      !(['fp_auth', 'fp_checkout'].includes(key) && emptied(value)),
+      (key.startsWith('khanha_') || key.startsWith('sb-')) &&
+      !(['khanha_auth', 'khanha_checkout'].includes(key) && emptied(value)),
   );
   expect(left.map(([key]) => key)).toEqual([]);
   expect(JSON.stringify({ local, session })).not.toContain('98765');
@@ -182,6 +203,7 @@ test('an invite link: sign in, land on the store board, and the token leaves the
     id: 'u2',
     name: 'Ravi',
     email: 'ravi@example.com',
+    emailVerified: true,
     phone: null,
     role: 'CUSTOMER',
     createdAt: new Date().toISOString(),
@@ -272,4 +294,38 @@ test('the board never renders a customer phone it was handed before a reveal', a
   await page.goto('/staff/cafe');
   await expect(page.getByRole('button', { name: /Open order/ })).toBeVisible();
   await expect(page.getByText(/91234\s?56789/)).toHaveCount(0);
+});
+
+test('a customer cancels their order, and the page follows the server when the time is up', async ({
+  page,
+}) => {
+  await signIn(page, 'CUSTOMER');
+  let status: OrderStatus = 'PLACED';
+  let refuse = true;
+  await page.route('**/api/orders/o1', (route) => {
+    const cancel = status === 'PLACED' ? { until: new Date().toISOString() } : null;
+    return route.fulfill({ json: { order: { ...orderAt(status), timeline: [], cancel } } });
+  });
+  await page.route('**/api/orders/o1/cancel', (route) => {
+    if (refuse)
+      return route.fulfill({
+        status: 409,
+        json: apiError('NOT_CANCELLABLE', 'Ask at the counter.'),
+      });
+    status = 'CANCELLED';
+    return route.fulfill({ json: { order: orderAt(status) } });
+  });
+  await page.goto('/orders/o1');
+
+  const ask = page.getByRole('button', { name: 'Cancel order' });
+  const sheet = page.getByRole('dialog', { name: 'Cancel this order?' });
+  await ask.click();
+  await sheet.getByRole('button', { name: 'Cancel order' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Ask at the counter.');
+
+  refuse = false;
+  await ask.click();
+  await sheet.getByRole('button', { name: 'Cancel order' }).click();
+  await expect(page.getByText('This order was cancelled.')).toBeVisible();
+  await expect(ask).toHaveCount(0);
 });

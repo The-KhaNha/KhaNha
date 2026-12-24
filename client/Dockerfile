@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # The web image: the built SPA behind nginx, configured at start from the environment (docs/DEPLOYMENT.md
-# "Containers"). Build from client/:  docker build -t fp-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) client
+# "Containers"). Build from client/:  docker build -t khanha-web --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) client
 
-FROM node:24-alpine AS build
+FROM node:24.24-alpine AS build
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # corepack (shipped with Node 24) fetches the pnpm that package.json's packageManager pins.
@@ -33,6 +33,8 @@ COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY nginx/security.conf.template /etc/nginx/templates/snippets/security.conf.template
 # Set, so the template's ${MEDIA_UPLOAD_ORIGIN} renders empty rather than literally when uploads need no bucket.
 ENV MEDIA_UPLOAD_ORIGIN=""
+# Likewise empty unless a payment provider's browser SDK is turned on (its origins, space separated).
+ENV PAYMENT_SDK_ORIGINS=""
 COPY --chmod=755 nginx/runtime-env.sh /docker-entrypoint.d/40-runtime-env.sh
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \

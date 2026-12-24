@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { mediaStore } from '../integrations/media';
+import { isPrivateKey } from '../integrations/media/port';
 import { MEDIA_UPLOAD, MEDIA_VARIANTS } from '../schemas/limits';
 import {
   deleteUpload,
@@ -43,6 +44,8 @@ class Refused extends Error {
 export async function makeVariants(
   storeId: string,
   original: Buffer,
+  /** A private photo's key: one picture is made, under this key. */
+  privateKey?: string,
 ): Promise<{ variant: MediaVariant; bytes: Buffer }[]> {
   const input = () =>
     sharp(original, { limitInputPixels: MEDIA_VARIANTS.maxSide * MEDIA_VARIANTS.maxSide });
@@ -57,7 +60,8 @@ export async function makeVariants(
     throw new Refused(`larger than ${MEDIA_VARIANTS.maxSide} pixels on a side`);
 
   // One decode: rotated by the EXIF orientation and cut to the widest variant, kept raw; every width comes from it.
-  const widest = Math.max(...MEDIA_VARIANTS.widths);
+  const widths = privateKey ? [MEDIA_VARIANTS.privateWidth] : MEDIA_VARIANTS.widths;
+  const widest = Math.max(...widths);
   const { data: pixels, info: raw } = await input()
     .rotate()
     .resize({ width: widest, withoutEnlargement: true })
@@ -68,7 +72,7 @@ export async function makeVariants(
     });
   const hash = createHash('sha256').update(original).digest('hex').slice(0, 16);
   const variants = [];
-  for (const width of MEDIA_VARIANTS.widths) {
+  for (const width of widths) {
     const { data, info } = await sharp(pixels, {
       raw: { width: raw.width, height: raw.height, channels: raw.channels },
     })
@@ -79,13 +83,20 @@ export async function makeVariants(
       variant: {
         width: info.width,
         height: info.height,
-        key: `stores/${storeId}/variants/${hash}-${width}.webp`,
+        key: privateKey ?? `stores/${storeId}/variants/${hash}-${width}.webp`,
       },
       bytes: data,
     });
   }
   return variants;
 }
+
+/**
+ * Where a private upload's one picture goes: named by the upload, not the content, so the key says nothing about the photo
+ * and no other upload shares it.
+ */
+const privateVariantKey = (originalKey: string) =>
+  originalKey.replace(/\/uploads\/([^.]+)\..*$/, '/variants/$1.webp');
 
 /** How long one sweep may run: well inside the handler's visibility timeout, so no second reader takes the message. */
 const SWEEP_BUDGET_MS = 60_000;
@@ -117,7 +128,9 @@ export async function sweepMedia(
         if (await uploadShown(upload_id)) continue;
         // The batch was chosen together; an upload sharing a key may have been kept since (shown, or skipped on a
         // failure), so a key goes only while no other upload still lists it.
-        for (const key of remove_keys)
+        // A private photo's key follows from its original's, so it goes even when the job died before recording it.
+        const keys = isPrivateKey(original_key) ? [privateVariantKey(original_key)] : remove_keys;
+        for (const key of keys)
           if (!(await variantHeldElsewhere(upload_id, key))) await store.remove(key);
         await store.remove(original_key);
         await deleteUpload(upload_id);
@@ -140,7 +153,7 @@ export async function sweepMedia(
  * media.uploaded → the upload's variants; media.sweep → sweepMedia (docs/JOBS.md "Media events"). A finished upload (PROCESSED or FAILED) is
  * acknowledged without reading the store: a redelivery after a completed run costs one row read and an idempotent
  * removal of the original. A crash before
- * the mark reruns the whole handler, which writes the same content-addressed keys. The original is deleted last.
+ * the mark reruns the whole handler, which writes the same keys. The original is deleted last.
  */
 export const mediaHandler: JobHandler<{ key?: string }> = {
   queue: 'q_media',
@@ -170,15 +183,23 @@ export const mediaHandler: JobHandler<{ key?: string }> = {
     if (!original) return refuse('the original is missing');
     let made;
     try {
-      made = await makeVariants(upload.store_id, original);
+      made = await makeVariants(
+        upload.store_id,
+        original,
+        upload.visibility === 'PRIVATE' ? privateVariantKey(upload.original_key) : undefined,
+      );
     } catch (err) {
       if (err instanceof Refused) return refuse(err.message, err.detail);
       throw err;
     }
     for (const { variant, bytes } of made)
-      await store.write(variant.key, bytes, 'image/webp').catch((err: unknown) => {
-        // Content-addressed: the same key already holds these bytes (a rerun, or the same photo again).
+      await store.write(variant.key, bytes, 'image/webp').catch(async (err: unknown) => {
         if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+        // A public key names its bytes, so they are already there (a rerun, or the same photo again). A private key
+        // names the upload, whose original may have been sent again since: keep the bytes the row will describe.
+        if (upload.visibility !== 'PRIVATE') return;
+        await store.remove(variant.key);
+        await store.write(variant.key, bytes, 'image/webp');
       });
     await finishUpload(upload.id, { variants: made.map((m) => m.variant) }, event.requestId);
     await store.remove(upload.original_key);

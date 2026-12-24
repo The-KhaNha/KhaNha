@@ -4,8 +4,11 @@ import { Card } from '../components/Card';
 import { ErrorState } from '../components/ErrorState';
 import { Input } from '../components/Input';
 import { Skeleton } from '../components/Skeleton';
+import { Switch } from '../components/Switch';
 import {
   EDITED_SETTING_KEYS,
+  PICKUP_WINDOW_FIELD,
+  PICKUP_WINDOW_KEY,
   type EditedSettingKey,
   STORE_SETTING_FIELDS,
   STORE_SETTING_KEYS,
@@ -14,7 +17,16 @@ import {
   validateDraftField,
 } from '../features/manage/storeSettingsRules';
 import { ETA_FIELDS, ETA_KEYS, etaExample } from '../features/manage/etaRules';
+import {
+  ACCEPTANCE_FIELDS,
+  ACCEPTANCE_MODES,
+  ACCEPTANCE_NUMBER_KEYS,
+  changedAcceptance,
+  toAcceptanceDraft,
+  validateAcceptanceField,
+} from '../features/manage/acceptanceRules';
 import { useStoreSettings } from '../features/manage/useManage';
+import { useStoreFeatures } from '../features/stores/useStores';
 import { updateStoreSettings } from '../services/manage';
 import type { StoreSettings } from '../types/api';
 import { formatPrepRange } from '../lib/format';
@@ -22,10 +34,15 @@ import { errorText } from '../lib/errorText';
 import { tr, useT } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
 
-/** `/manage/:storeSlug/settings`: the store's four limits and its wait time. Not persisted: it is the manager's own data. */
+/** `/manage/:storeSlug/settings`: the store's limits, its prep grouping and its wait time. Not persisted: it is the manager's own data. */
 export function ManageSettingsTab({ storeId }: { storeId: string }) {
   const t = useT();
   const { data, isLoading, error, reload, mutate } = useStoreSettings(storeId);
+  // Store-aware, like the board: the acceptance settings show only where the flag is on for this store.
+  // A failed read is not "off": the form stays usable and the acceptance part offers Retry instead of vanishing.
+  const flags = useStoreFeatures(storeId);
+  const acceptance = flags.features?.acceptance_flow === true;
+  const acceptanceState = flags.features ? 'ready' : flags.failed ? 'failed' : 'loading';
   if (isLoading)
     return (
       <Card as="section" padding="lg" className="mt-4" aria-busy aria-label={t('Loading settings')}>
@@ -42,31 +59,128 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
         onRetry={reload}
       />
     );
-  return <SettingsForm storeId={storeId} settings={data} onSaved={(s) => mutate(() => s)} />;
+  return (
+    <>
+      <InboxSwitch
+        storeId={storeId}
+        visible={flags.features?.whatsapp_chat === true}
+        on={data.whatsappInboxEnabled}
+        // Each save merges only the field it owns, so a late response cannot restore the other's stale value.
+        onSaved={(s) => mutate((d) => ({ ...d, whatsappInboxEnabled: s.whatsappInboxEnabled }))}
+      />
+      <SettingsForm
+        storeId={storeId}
+        settings={data}
+        acceptance={acceptance}
+        acceptanceState={acceptanceState}
+        onRetryFeatures={flags.retry}
+        onSaved={(s) => mutate((d) => ({ ...s, whatsappInboxEnabled: d.whatsappInboxEnabled }))}
+      />
+    </>
+  );
+}
+
+/**
+ * "Message the café" into the staff inbox (P7-B.3b), saved as it flips. Off, the WhatsApp bot offers only the café's
+ * own number (Profile), or nothing. Shown while the `whatsapp_chat` flag is on.
+ */
+function InboxSwitch({
+  storeId,
+  visible,
+  on,
+  onSaved,
+}: {
+  storeId: string;
+  visible: boolean;
+  on: boolean;
+  onSaved: (s: StoreSettings) => void;
+}) {
+  const t = useT();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!visible) return null;
+
+  async function flip(next: boolean) {
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(await updateStoreSettings(storeId, { whatsappInboxEnabled: next }));
+    } catch (err) {
+      setError(errorText(err, tr('Something went wrong.')));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card as="section" padding="md" className="mt-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-semibold">{t('WhatsApp inbox')}</p>
+          <p className="text-caption text-muted">
+            {t(
+              'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.',
+            )}
+          </p>
+        </div>
+        <Switch
+          checked={on}
+          label={t('WhatsApp inbox')}
+          disabled={saving}
+          onChange={(next) => void flip(next)}
+        />
+      </div>
+      {error && (
+        <p role="alert" className="mt-2 text-caption font-medium text-brand-700">
+          {t(error)}
+        </p>
+      )}
+    </Card>
+  );
 }
 
 function SettingsForm({
   storeId,
   settings,
+  acceptance,
+  acceptanceState,
+  onRetryFeatures,
   onSaved,
 }: {
   storeId: string;
   settings: StoreSettings;
+  acceptance: boolean;
+  acceptanceState: 'ready' | 'loading' | 'failed';
+  onRetryFeatures: () => void;
   onSaved: (s: StoreSettings) => void;
 }) {
   const t = useT();
   const [draft, setDraft] = useState(() => toStoreDraft(settings));
+  const [accDraft, setAccDraft] = useState(() => toAcceptanceDraft(settings));
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const valid = EDITED_SETTING_KEYS.every((k) => validateDraftField(k, draft, t) === null);
-  const changes = valid ? changedStoreSettings(settings, draft) : {};
+  const accValid =
+    !acceptance ||
+    ACCEPTANCE_NUMBER_KEYS.every((k) => validateAcceptanceField(k, accDraft[k], t) === null);
+  const valid =
+    accValid && EDITED_SETTING_KEYS.every((k) => validateDraftField(k, draft, t) === null);
+  const changes = valid
+    ? {
+        ...changedStoreSettings(settings, draft),
+        ...(acceptance ? changedAcceptance(settings, accDraft) : {}),
+      }
+    : {};
   const dirty = Object.keys(changes).length > 0;
   // Unsaved edits are judged on the raw draft, not `changes`: an emptied input makes the draft invalid and `changes`
   // empty, which must not silence the warning for the other edited fields.
   const loaded = toStoreDraft(settings);
-  useLeaveWarning(EDITED_SETTING_KEYS.some((k) => draft[k] !== loaded[k]));
+  const loadedAcc = toAcceptanceDraft(settings);
+  useLeaveWarning(
+    EDITED_SETTING_KEYS.some((k) => draft[k] !== loaded[k]) ||
+      (acceptance && JSON.stringify(accDraft) !== JSON.stringify(loadedAcc)),
+  );
 
   const example = etaExample(draft);
 
@@ -96,7 +210,12 @@ function SettingsForm({
     setSaving(true);
     setSaveError(null);
     try {
-      onSaved(await updateStoreSettings(storeId, changes));
+      const next = await updateStoreSettings(storeId, changes);
+      onSaved(next);
+      // The server's normalised values (`0120` is stored as 120), so the draft equals what is loaded and the leave
+      // warning goes quiet.
+      setDraft(toStoreDraft(next));
+      setAccDraft(toAcceptanceDraft(next));
       setSaved(true);
     } catch (err) {
       // A 400 carries the API's own bounds ("must be between 1 and 50"): kept as it is, drawn through t().
@@ -127,6 +246,72 @@ function SettingsForm({
             </p>
           )}
         </fieldset>
+        <fieldset className="space-y-5 border-t border-line/70 pt-4">
+          <legend className="text-sm font-extrabold text-ink">{t('Pickup')}</legend>
+          {field(PICKUP_WINDOW_KEY, PICKUP_WINDOW_FIELD)}
+        </fieldset>
+        {acceptanceState === 'loading' && (
+          <div aria-busy aria-label={t('Loading settings')}>
+            <Skeleton className="h-11 w-full rounded-control" />
+          </div>
+        )}
+        {acceptanceState === 'failed' && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 border-t border-line/70 pt-4"
+          >
+            <p className="text-caption text-muted">{t("Acceptance settings didn't load")}</p>
+            <Button type="button" variant="secondary" onClick={onRetryFeatures}>
+              {t('Retry')}
+            </Button>
+          </div>
+        )}
+        {acceptance && (
+          <fieldset className="space-y-5 border-t border-line/70 pt-4">
+            <legend className="text-sm font-extrabold text-ink">{t('Accepting orders')}</legend>
+            <p className="text-caption text-muted">
+              {t(
+                'Whether the café confirms a paid order before it starts. A refund is automatic if it does not.',
+              )}
+            </p>
+            <div role="radiogroup" aria-label={t('When to ask')} className="space-y-1">
+              {ACCEPTANCE_MODES.map((m) => (
+                <label key={m.value} className="flex min-h-11 items-center gap-3 text-body">
+                  <input
+                    type="radio"
+                    name="acceptanceMode"
+                    className="h-5 w-5 accent-brand-500"
+                    checked={accDraft.acceptanceMode === m.value}
+                    disabled={saving}
+                    onChange={() => {
+                      setSaved(false);
+                      setSaveError(null);
+                      setAccDraft((d) => ({ ...d, acceptanceMode: m.value }));
+                    }}
+                  />
+                  {t(m.label)}
+                </label>
+              ))}
+            </div>
+            {ACCEPTANCE_NUMBER_KEYS.map((key) => (
+              <Input
+                key={key}
+                label={t(ACCEPTANCE_FIELDS[key].label)}
+                hint={t(ACCEPTANCE_FIELDS[key].hint)}
+                hintPlacement="below"
+                inputMode="numeric"
+                value={accDraft[key]}
+                disabled={saving}
+                error={validateAcceptanceField(key, accDraft[key], t) ?? undefined}
+                onChange={(e) => {
+                  setSaved(false);
+                  setSaveError(null);
+                  setAccDraft((d) => ({ ...d, [key]: e.target.value }));
+                }}
+              />
+            ))}
+          </fieldset>
+        )}
         {saveError && (
           <p role="alert" className="text-sm font-semibold text-brand-700">
             {t(saveError)}

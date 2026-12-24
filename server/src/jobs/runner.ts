@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Logger } from 'pino';
-import { IntegrationError, InvariantError, RetryableError } from '../utils/errors';
-import { supabaseAdmin } from '../utils/supabase';
+import { IntegrationError, InvariantError, PermanentError, RetryableError } from '../utils/errors';
+import { asDatabaseUnavailable, supabaseAdmin } from '../utils/supabase';
 
 /** What emit_event sends to a queue (docs/JOBS.md "The outbox"). */
 export interface DomainEvent<T> {
@@ -28,6 +28,11 @@ export interface JobContext {
   log: Logger;
   /** Aborted when the worker shuts down; a long handler may stop early and throw RetryableError. */
   signal: AbortSignal;
+  /**
+   * Tells the health check the loop is working (RunOptions.onActive). A handler that can run longer than its
+   * visibility timeout calls it as it makes progress, so a job still working never reads as a stuck loop.
+   */
+  active?: () => void;
 }
 
 export interface Backoff {
@@ -153,7 +158,7 @@ async function read(handler: JobHandler<unknown>, qty: number, timeoutMs: number
 async function handleOne<T>(
   handler: JobHandler<T>,
   row: Row,
-  { signal, log, now = Date.now, random = Math.random }: RunOptions,
+  { signal, log, now = Date.now, random = Math.random, onActive }: RunOptions,
 ): Promise<void> {
   const event = isDomainEvent(row.message) ? (row.message as unknown as DomainEvent<T>) : undefined;
   const jobLog = log.child({
@@ -173,9 +178,13 @@ async function handleOne<T>(
     if (row.read_ct < 1)
       throw new InvariantError(`queue_read returned message ${row.msg_id} as never read`);
     if (!event) throw new InvariantError(`message ${row.msg_id} is not a domain event`);
+    // A delivery that killed the worker (an OOM mid-decode) never reaches the catch below, so maxAttempts alone would
+    // let such a message come back after every visibility timeout, for good (security scan F10, 23 December 2026).
+    if (row.read_ct > handler.maxAttempts)
+      throw new PermanentError(`delivered ${row.read_ct} times without an outcome`);
     await handler.handle(
       { msgId: row.msg_id, attempt: row.read_ct, enqueuedAt: row.enqueued_at, event },
-      { log: jobLog, signal },
+      { log: jobLog, signal, active: onActive },
     );
   } catch (err) {
     failed = true;
@@ -217,7 +226,10 @@ async function handleOne<T>(
 }
 
 function isRetryable(err: unknown): boolean {
-  return err instanceof RetryableError || (err instanceof IntegrationError && err.retryable);
+  // A handler's database call that never got an answer (`.throwOnError()` rethrows undici's `fetch failed`) is a blip,
+  // not a verdict: a refund the provider already paid would otherwise stay PROCESSING for good (code review, 20 Dec).
+  const known = asDatabaseUnavailable(err) ?? err;
+  return known instanceof RetryableError || (known instanceof IntegrationError && known.retryable);
 }
 
 function isDomainEvent(message: unknown): boolean {

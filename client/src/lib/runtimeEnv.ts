@@ -1,5 +1,6 @@
-// Values the web image sets at start (nginx/runtime-env.sh writes window.__RUNTIME_ENV__ in /runtime-env.js), so one
-// image serves every environment. Each falls back to the build's VITE_ value (dev, the staging build, tests).
+// Values the web image sets at start (nginx/runtime-env.sh writes them into index.html's <script type="application/json"
+// id="runtime-env">), so one image serves every environment. Each falls back to the build's VITE_ value (dev, the
+// staging build, tests), where the block holds {}.
 
 export interface RuntimeEnv {
   SUPABASE_URL?: string;
@@ -23,6 +24,18 @@ function positiveInt(value: string | undefined): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
+/** index.html's runtime-env block, or {} when there is none or it does not parse (then the build values hold). */
+export function readRuntimeEnv(doc: Pick<Document, 'getElementById'> | null): RuntimeEnv {
+  const text = doc?.getElementById('runtime-env')?.textContent;
+  if (!text) return {};
+  try {
+    const value: unknown = JSON.parse(text);
+    return value !== null && typeof value === 'object' ? (value as RuntimeEnv) : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Runtime wins over build; an unset or empty runtime value falls back to the build value. */
 export function resolveRuntimeEnv(runtime: RuntimeEnv, build: RuntimeEnv) {
   return {
@@ -44,7 +57,7 @@ export function resolveRuntimeEnv(runtime: RuntimeEnv, build: RuntimeEnv) {
 
 // Static property access on import.meta.env, so Vite still inlines each build value.
 export const runtimeEnv = resolveRuntimeEnv(
-  (typeof window === 'undefined' ? undefined : window.__RUNTIME_ENV__) ?? {},
+  readRuntimeEnv(typeof document === 'undefined' ? null : document),
   {
     SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
     SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,

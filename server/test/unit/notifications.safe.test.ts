@@ -82,7 +82,43 @@ describe('templates', () => {
     pickupToken: 'A-017',
     storeName: 'Campus Cafe',
     storeSlug: 'campus-cafe',
+    // 11:05 UTC is 4:35 PM in India.
+    estimatedReadyAt: '2026-12-19T11:05:00.000Z',
+    timezone: 'Asia/Kolkata',
   };
+
+  // A reminder can arrive late and a counter order expires unpaid: neither push may claim time left or a payment.
+  it('the pickup pushes promise no time left and no payment', () => {
+    for (const id of ['pickup.reminder', 'order.expired']) {
+      const body = templateById(id)?.render(order).body ?? '';
+      expect(body).toContain('Campus Cafe');
+      expect(body).not.toMatch(/\d+ minutes?|paid/);
+    }
+  });
+
+  it('gives the confirmation, the outcome and the pickup updates, and only those, a WhatsApp template (P7-B.3a)', () => {
+    const whatsapp = [
+      'order.placed',
+      'order.awaiting_acceptance',
+      'order.accepted',
+      'order.rejected',
+      'order.ready',
+      'order.cancelled',
+    ].flatMap((event) =>
+      templatesFor(event).map((t) => [t.id, t.whatsapp?.name, t.whatsapp?.params(order)]),
+    );
+    expect(whatsapp).toEqual([
+      ['order.confirmed', 'order_confirmed', ['A-017', 'Campus Cafe', '4:35 PM']],
+      ['order.new', undefined, undefined],
+      ['order.to_accept', undefined, undefined],
+      ['order.waiting', undefined, undefined],
+      // With acceptance_flow on, the acceptance is the confirmation: the same approved template.
+      ['order.accepted', 'order_confirmed', ['A-017', 'Campus Cafe', '4:35 PM']],
+      ['order.rejected', 'order_rejected', ['A-017', 'Campus Cafe']],
+      ['order.ready', 'order_ready', ['A-017', 'Campus Cafe']],
+      ['order.cancelled', 'order_cancelled', ['A-017', 'Campus Cafe']],
+    ]);
+  });
 
   it('tells the customer and the store about a placed order; the customer is not pushed', () => {
     expect(templatesFor('order.placed').map((t) => [t.id, t.audience, t.push])).toEqual([
@@ -96,6 +132,29 @@ describe('templates', () => {
     expect(templateById('order.ready')?.render({ ...order, pickupToken: null }).title).toBe(
       '#1042 is ready at the counter',
     );
+  });
+
+  // Acceptance (P5.5): with acceptance_flow on a paid order raises order.awaiting_acceptance instead of order.placed,
+  // so the store's push and the customer's confirmation come from these.
+  it('asks the store to accept, tells the customer they wait, then confirms or says it could not be made', () => {
+    expect(
+      templatesFor('order.awaiting_acceptance').map((t) => [t.id, t.audience, t.push, t.while]),
+    ).toEqual([
+      ['order.to_accept', 'store', true, ['AWAITING_ACCEPTANCE']],
+      ['order.waiting', 'customer', false, ['AWAITING_ACCEPTANCE']],
+    ]);
+    expect(templateById('order.to_accept')?.render(order).title).toBe('Accept order A-017');
+    expect(templatesFor('order.accepted').map((t) => [t.id, t.audience, t.push])).toEqual([
+      ['order.accepted', 'customer', true],
+    ]);
+    expect(templateById('order.accepted')?.render(order).title).toBe('Order confirmed');
+    const [rejected] = templatesFor('order.rejected');
+    expect([rejected?.audience, rejected?.while]).toEqual(['customer', ['REJECTED']]);
+    expect(rejected?.render(order)).toMatchObject({
+      title: "Order A-017 couldn't be made",
+      body: expect.stringContaining('refund is on its way'),
+      path: '/orders/o1',
+    });
   });
 
   it('has nothing for events nobody is told about', () => {
@@ -185,5 +244,42 @@ describe('the web-push adapter', () => {
       .catch((e: unknown) => e);
     expect((err as IntegrationError).retryable).toBe(false);
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('the refund template (P5 PR 11)', () => {
+  const order = {
+    id: 'o1',
+    orderNumber: 7,
+    pickupToken: '042',
+    storeName: 'Campus Cafe',
+    estimatedReadyAt: '2026-12-19T11:05:00.000Z',
+    timezone: 'Asia/Kolkata',
+    storeSlug: 'campus-cafe',
+  };
+  const [template] = templatesFor('refund.processed');
+
+  it('is pushed to the customer and is news in any status', () => {
+    expect(template).toMatchObject({ id: 'refund.processed', audience: 'customer', push: true });
+    expect(
+      quietReason(template!, {
+        occurredAt: new Date().toISOString(),
+        status: 'COLLECTED',
+        now: Date.now(),
+      }),
+    ).toBeNull();
+  });
+
+  // A partial refund (a cancellation fee) need not be whole rupees: the copy says so instead of failing the job.
+  it.each([
+    [20000, '₹200 refunded'],
+    [1250, '₹12.50 refunded'],
+    [5, '₹0.05 refunded'],
+  ])('says %i paise as %s, never a fixed time', (refundPaise, title) => {
+    const content = template!.render({ ...order, refundPaise });
+    expect(content.title).toBe(title);
+    expect(content.body).toContain('042');
+    expect(content.body).not.toMatch(/\bwithin \d+ (minutes|hours)\b/);
+    expect(content.path).toBe('/orders/o1');
   });
 });

@@ -1,8 +1,13 @@
 import { useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { AuthCard } from '../features/auth/AuthCard';
+import { ConsentNotice } from '../features/auth/ConsentNotice';
+import { GoogleSignInButton } from '../features/auth/GoogleSignInButton';
+import { PhoneField } from '../features/auth/PhoneField';
+import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { REGISTER_DRAFT_KEY, selectUser, useAuthStore } from '../features/auth/authStore';
 import { homeHere, useAuthRedirect } from '../features/auth/useAuthRedirect';
 import {
@@ -16,6 +21,7 @@ import {
   validatePhone,
 } from '../features/auth/validation';
 import { ApiError } from '../services/api';
+import type { User } from '../types/api';
 import { useSessionDraft } from '../lib/sessionDraft';
 
 type Field = 'name' | 'email' | 'phone' | 'password';
@@ -40,8 +46,17 @@ export function RegisterPage() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // The account just made: offered the email proof before the redirect (P15 part 03).
+  const [created, setCreated] = useState<User | null>(null);
 
-  if (user) return <Navigate to={homeHere(user)} replace />;
+  // While submitting, the sign-up's own redirect (below) decides where to go, not this guard.
+  if (user && !submitting) return <Navigate to={homeHere(user)} replace />;
+
+  function leave(account: User) {
+    // The sheet is closed (its history entry taken back) before the navigation, so Back does not land on it.
+    flushSync(() => setCreated(null));
+    redirectAfterAuth(account);
+  }
 
   const validators: Record<Field, (value: string) => string | undefined> = {
     name: validateName,
@@ -74,14 +89,14 @@ export function RegisterPage() {
     setSubmitting(true);
     setServerError(null);
     try {
-      const phone = values.phone.trim();
-      const created = await register({
+      const account = await register({
         name: values.name.trim(),
         email: values.email.trim(),
         password: values.password,
-        ...(phone ? { phone } : {}),
+        phone: values.phone.trim(),
       });
-      redirectAfterAuth(created);
+      if (account.emailVerified) redirectAfterAuth(account);
+      else setCreated(account);
     } catch (err) {
       // About one field (EMAIL_TAKEN, a bad phone): say it on that field, where the eye already is.
       const field = err instanceof ApiError ? err.details?.field : undefined;
@@ -101,7 +116,7 @@ export function RegisterPage() {
       subtitle="Order ahead and skip the queue in seconds."
       error={serverError}
       backTo={`/login${location.search}`}
-      footer={{ prompt: 'Already have an account?', to: '/login', label: 'Sign in' }}
+      secondary={{ label: 'Already have an account? Sign in', to: '/login' }}
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <Input
@@ -127,16 +142,11 @@ export function RegisterPage() {
           onBlur={() => validateField('email')}
           error={errors.email}
         />
-        <Input
+        <PhoneField
           label="Phone"
-          hint="Optional"
-          type="tel"
           name="phone"
-          autoComplete="tel"
-          inputMode="tel"
-          placeholder="98765 43210"
           value={values.phone}
-          onChange={(e) => update('phone', e.target.value)}
+          onChange={(next) => update('phone', next)}
           onBlur={() => validateField('phone')}
           error={errors.phone}
         />
@@ -155,7 +165,17 @@ export function RegisterPage() {
         <Button type="submit" size="lg" fullWidth loading={submitting} className="mt-2">
           Create account
         </Button>
+        <ConsentNotice action="signing up" />
       </form>
+      <GoogleSignInButton onError={setServerError} />
+      {created && (
+        <VerifyEmailSheet
+          email={created.email}
+          intro="Your account is ready. Enter the code we email you, or do it later from your profile."
+          onVerified={() => leave(created)}
+          onClose={() => leave(created)}
+        />
+      )}
     </AuthCard>
   );
 }

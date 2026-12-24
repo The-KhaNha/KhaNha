@@ -1,6 +1,6 @@
 # Payment options
 
-How Food Pickup should take money: which payment aggregator (PA), which money model, what each costs, and how to
+How KhaNha should take money: which payment aggregator (PA), which money model, what each costs, and how to
 switch later. This file is the reference behind [ROADMAP.md P4](ROADMAP.md#p4--payment-aggregator-research-and-selection)
 and the ADR-003 it produces. The ranking tables, the model A vs B requirements and trade-offs, the fallback ladder and
 the switching options live here, so they survive when the roadmap's P4 checklist is trimmed.

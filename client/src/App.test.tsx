@@ -116,7 +116,7 @@ describe('App shell on navigation', () => {
 
   it('titles the tab after the page, announces it, and moves focus only after the first page', async () => {
     render(<App />);
-    expect(document.title).toBe('Page not found · Food Pickup');
+    expect(document.title).toBe('Page not found · KhaNha');
     expect(document.body).toHaveFocus();
 
     go('/also-nowhere');
@@ -130,7 +130,7 @@ describe('App shell on navigation', () => {
   it('uses the bare app name as the title on the home page', () => {
     window.history.pushState({}, '', '/');
     render(<App />);
-    expect(document.title).toBe('Food Pickup');
+    expect(document.title).toBe('KhaNha');
   });
 });
 
@@ -155,6 +155,7 @@ describe('shell by route', () => {
       user: {
         id: 'u1',
         email: 'a@example.com',
+        emailVerified: true,
         name: 'Asha',
         phone: null,
         role: 'ADMIN',
@@ -194,6 +195,7 @@ describe('shell by route', () => {
       user: {
         id: 'u1',
         email: 's@example.com',
+        emailVerified: true,
         name: 'Sam',
         phone: null,
         role: 'CUSTOMER',
@@ -226,6 +228,7 @@ describe('shell by route', () => {
       user: {
         id: 'u1',
         email: 'a@example.com',
+        emailVerified: true,
         name: 'Asha',
         phone: null,
         role: 'ADMIN',
@@ -244,7 +247,7 @@ describe('shell by route', () => {
       expect(screen.getByRole('button', { name: 'वापस' })).toBeInTheDocument();
       // The top bar's own Profile link, not only the board header's and the tabs'.
       expect(screen.getByRole('link', { name: 'प्रोफ़ाइल' })).toBeInTheDocument();
-      expect(document.title).toBe('आपके स्टोर · Food Pickup');
+      expect(document.title).toBe('आपके स्टोर · KhaNha');
       view.unmount();
 
       // A staff path that matches no page: the bar and the page both say so in Hindi.
@@ -258,7 +261,7 @@ describe('shell by route', () => {
       render(<App />);
       expect(await screen.findByRole('link', { name: 'Home' })).toBeInTheDocument();
       expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
-      expect(document.title).toBe('Your orders · Food Pickup');
+      expect(document.title).toBe('Your orders · KhaNha');
     } finally {
       useAuthStore.setState({ token: null, user: null });
       useLang.setState({ lang: 'en' });

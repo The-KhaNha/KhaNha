@@ -10,6 +10,7 @@ import {
   MANAGE_TABS,
   TEMPLATE_TABS,
   canEditMenu,
+  canEditPolicy,
   canEditSettings,
   canManage,
   canPublish,
@@ -23,13 +24,17 @@ import { useStoreByRef, useStores } from '../features/stores/useStores';
 import { cn } from '../lib/cn';
 import { useT } from '../lib/i18n';
 import { dropPersisted } from '../lib/useResource';
+import { ManagePolicyTab } from './ManagePolicy';
 import { ManageSettingsTab } from './ManageSettings';
 import { ManageTeamTab } from './ManageTeam';
 import { NotFoundPage } from './NotFound';
 import { ManageHoursPage } from './ManageHours';
 import { ManageMenuTab } from './ManageMenu';
 import { ManageProfileTab } from './ManageProfile';
+import { ManageComplaintsTab } from './ManageComplaints';
 import { ManageStockTab } from './ManageStock';
+import { ManagePreOrdersTab } from './ManagePreOrders';
+import { ManageBannerTab } from './ManageBanner';
 
 const ComingNext = () => {
   const t = useT();
@@ -121,7 +126,10 @@ export function ManageStorePage() {
 
   const allowed = (path: string) =>
     (!view.isTemplate || TEMPLATE_TABS.includes(path)) &&
-    ((path !== 'settings' && path !== 'team') || canEditSettings(user, view)) &&
+    // `complaints.decide`, `preorders.manage` and `announcements.manage` are the same two roles as `settings.edit`.
+    (!['settings', 'team', 'complaints', 'pre-orders', 'banner'].includes(path) ||
+      canEditSettings(user, view)) &&
+    (path !== 'policy' || canEditPolicy(user, view)) &&
     ((path !== 'stock' && path !== 'profile') || canEditMenu(user, view));
   const tabs = MANAGE_TABS.filter((tab) => allowed(tab.path));
   const elements: Record<string, ReactNode> = {
@@ -130,7 +138,11 @@ export function ManageStorePage() {
     profile: managed.data && <ManageProfileTab store={managed.data.store} onSaved={refresh} />,
     hours: <ManageHoursPage store={view} onChanged={refresh} />,
     settings: <ManageSettingsTab storeId={view.id} />,
+    policy: <ManagePolicyTab store={view} />,
     team: <ManageTeamTab store={view} user={user} />,
+    complaints: <ManageComplaintsTab store={view} />,
+    'pre-orders': <ManagePreOrdersTab store={view} />,
+    banner: <ManageBannerTab store={view} />,
   };
 
   return (

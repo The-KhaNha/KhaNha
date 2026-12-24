@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LIMITS } from '../../src/schemas/limits';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { api } from '../setup/api';
-import { throwawayClient, oldestStoreId } from '../setup/helpers';
+import { throwawayClient, oldestStoreId, deleteOrders } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 // An account can be made without POST /api/auth/register (a direct Auth signup with the bundled publishable key, the
 // dashboard), so its metadata never met the API's zod rules. handle_new_user is the one door every account passes:
@@ -33,8 +33,7 @@ async function accountWith(metadata: Record<string, unknown>) {
 
 afterAll(async () => {
   // Orders hold their customer (no cascade), so they go first; a failed delete must fail the run, not leak rows.
-  if (created.length)
-    await supabaseAdmin.from('orders').delete().in('user_id', created).throwOnError();
+  if (created.length) await deleteOrders('user_id', created);
   for (const id of created) {
     const { error } = await supabaseAdmin.auth.admin.deleteUser(id);
     if (error) throw error;
@@ -98,22 +97,28 @@ describe('profiles made from Auth metadata keep the API bounds', () => {
       .single()
       .throwOnError();
 
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set('Authorization', `Bearer ${session.session.access_token}`)
-      .send({ storeId: await oldestStoreId(), items: [{ menuItemId: item.id, quantity: 1 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId: await oldestStoreId(),
+        items: [{ menuItemId: item.id, quantity: 1 }],
+      });
     expect(res.status).toBe(201);
     expect(res.body.order.customerName).toHaveLength(LIMITS.nameMax);
   });
 });
 
 describe('direct sign-up', () => {
-  it('is closed: accounts are made only through the API (local config.toml)', async () => {
+  // Sign-up is open in config.toml only for Google: hook_before_user_created refuses every other provider. A stack
+  // started from an older config.toml refuses it with GoTrue's own message.
+  it('is closed to email and password: accounts are made only through the API', async () => {
     const { data, error } = await throwawayClient().auth.signUp({
       email: `direct-${randomUUID()}@example.test`,
       password: `pw-${randomUUID()}`,
     });
     if (data.user) created.push(data.user.id);
-    expect(error?.message).toMatch(/signups? not allowed/i);
+    expect(data.user).toBeNull();
+    expect(error?.message).toMatch(/continue with Google|signups? not allowed/i);
   });
 });

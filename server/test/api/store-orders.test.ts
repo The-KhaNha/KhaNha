@@ -1,7 +1,8 @@
 // Local only: the store-scoped order routes (P2.3) on their own brand and stores, the tenant matrix on each, and the
 // old routes scoped to the caller's stores (the cross-store read P2 PR 04 closed).
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { OTHERS_CATEGORY } from '../../src/schemas/menuItem.schema';
 import { MAX_ITEM_LINES_HARD } from '../../src/schemas/order.schema';
 import { ORDER_STATUSES, type OrderStatus } from '../../src/types/enums';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -18,6 +19,7 @@ import {
   MOVE_TARGETS,
   moveOrder,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const store = { x: '', y: '', draft: '' };
@@ -199,9 +201,139 @@ describe('GET /api/stores/:storeId/orders', () => {
   });
 });
 
-describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/start|ready|cancel|collect", () => {
-  // Every status, the payment states (P5) included: the staff route neither enters nor leaves them until the PRs that
-  // write them give it those moves, with their refunds.
+describe('the prep order (P7-B.8)', () => {
+  type Prep = { position: number; batch: { kind: string; label: string; quantity: number } | null };
+  const dish: Record<string, string> = {};
+
+  beforeAll(async () => {
+    const { data } = await supabaseAdmin
+      .from('menu_items')
+      .insert(
+        ['A', 'B', 'C'].map((name) => ({
+          store_id: store.y,
+          name: `Dish ${name}`,
+          description: 'Test',
+          category: name === 'C' ? OTHERS_CATEGORY : `Category ${name}`,
+          price_paise: 10_000,
+        })),
+      )
+      .select('id, name')
+      .throwOnError();
+    for (const item of data) dish[item.name.slice(-1)] = item.id;
+  });
+
+  /** A PLACED order of one unit of `name` at store y, placed `minutesAgo`. */
+  async function order(name: string, minutesAgo: number) {
+    const id = await insertOrder(store.y);
+    await supabaseAdmin
+      .from('orders')
+      .update({ created_at: new Date(Date.now() - minutesAgo * 60_000).toISOString() })
+      .eq('id', id)
+      .throwOnError();
+    await supabaseAdmin
+      .from('order_items')
+      .insert({
+        order_id: id,
+        line_number: 1,
+        menu_item_id: dish[name] ?? '',
+        name: `Dish ${name}`,
+        category: name === 'C' ? OTHERS_CATEGORY : `Category ${name}`,
+        unit_price_paise: 10_000,
+        quantity: 1,
+        reserved_quantity: 0,
+        line_total_paise: 10_000,
+      })
+      .throwOnError();
+    return id;
+  }
+  const board = async (query = '') => {
+    const res = await api().get(`/api/stores/${store.y}/orders${query}`).set(auth(staffBoth));
+    expect(res.status).toBe(200);
+    return new Map(
+      (res.body.orders as { id: string; prep: Prep | null }[]).map((o) => [o.id, o.prep]),
+    );
+  };
+  const group = async (prepGroupMinutes: number) => {
+    const res = await api()
+      .patch(`/api/stores/${store.y}/settings`)
+      .set(auth(owner))
+      .send({ prepGroupMinutes });
+    expect(res.status).toBe(200);
+  };
+  beforeEach(() => supabaseAdmin.from('orders').delete().eq('store_id', store.y).throwOnError());
+
+  it('lines A, B, A up as A, A, B with the batch named, and turns off at 0 on the next read', async () => {
+    const a1 = await order('A', 4);
+    const b = await order('B', 3);
+    const a2 = await order('A', 2);
+    const batch = { kind: 'ITEM', label: 'Dish A', quantity: 2 };
+    for (const query of ['', '?status=PLACED']) {
+      const prep = await board(query);
+      expect(prep.get(a1)).toEqual({ position: 0, batch });
+      expect(prep.get(a2)).toEqual({ position: 1, batch });
+      expect(prep.get(b)).toEqual({ position: 2, batch: null });
+    }
+    await group(0);
+    const off = await board();
+    expect([a1, b, a2].map((id) => off.get(id))).toEqual(
+      [0, 1, 2].map((position) => ({ position, batch: null })),
+    );
+    await group(5);
+  });
+
+  it('keeps orders placed further apart oldest first', async () => {
+    const ids = [await order('A', 14), await order('B', 8), await order('A', 2)];
+    const prep = await board();
+    expect(ids.map((id) => prep.get(id))).toEqual(
+      [0, 1, 2].map((position) => ({ position, batch: null })),
+    );
+  });
+
+  it('leaves an order being prepared out of the line and the batch', async () => {
+    const started = await order('A', 3);
+    const waiting = await order('A', 2);
+    expect(
+      (await moveOrder(api(), store.y, started, 'PREPARING').set(auth(staffBoth))).status,
+    ).toBe(200);
+    const prep = await board();
+    expect(prep.get(started)).toBeNull();
+    expect(prep.get(waiting)).toEqual({ position: 0, batch: null });
+  });
+
+  it("counts only its own store, and never appears in the customer's own orders", async () => {
+    await insertOrder(store.x);
+    const id = await order('A', 1);
+    expect((await board()).get(id)?.position).toBe(0);
+    const mine = await api().get('/api/orders').set(auth(customer));
+    expect((mine.body.orders as { id: string }[]).find((o) => o.id === id)).not.toHaveProperty(
+      'prep',
+    );
+  });
+
+  it('two different dishes under "Others" have nothing in common', async () => {
+    const { data } = await supabaseAdmin
+      .from('menu_items')
+      .insert({
+        store_id: store.y,
+        name: 'Dish D',
+        description: 'Test',
+        category: OTHERS_CATEGORY,
+        price_paise: 10_000,
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    const c = await order('C', 3);
+    dish.C = data.id;
+    const d = await order('C', 2);
+    const prep = await board();
+    expect([prep.get(c)?.batch, prep.get(d)?.batch]).toEqual([null, null]);
+  });
+});
+
+describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/accept|reject|start|ready|cancel|collect", () => {
+  // Every status, the payment states (P5) included: accept and reject (P5 PR 14) are the staff's only way out of
+  // AWAITING_ACCEPTANCE; a late collection (EXPIRED → COLLECTED) came with PR 18.
   const ALL = ORDER_STATUSES;
   const NEXT: Record<OrderStatus, OrderStatus[]> = {
     PLACED: ['PREPARING', 'CANCELLED'],
@@ -210,16 +342,16 @@ describe("the board's commands: POST /api/stores/:storeId/orders/:orderId/start|
     COLLECTED: [],
     CANCELLED: [],
     PENDING_PAYMENT: [],
-    AWAITING_ACCEPTANCE: [],
+    AWAITING_ACCEPTANCE: ['PLACED', 'REJECTED'],
     REJECTED: [],
-    EXPIRED: [],
+    EXPIRED: ['COLLECTED'],
     ABANDONED: [],
   };
   // A repeat of a transition that already happened is 200 unchanged; only a status some move leads to has one
   // (PLACED → PLACED is not a transition).
   const ok = (from: OrderStatus, to: OrderStatus) =>
     NEXT[from].includes(to) || (from === to && ALL.some((s) => NEXT[s].includes(to)));
-  // Only the statuses a command moves to: nothing asks for PLACED or a payment state any more (P6 PR 5).
+  // Only the statuses a command moves to (accept's PLACED and reject's REJECTED among them).
   const pairs = ALL.flatMap((from) =>
     MOVE_TARGETS.map((to): [OrderStatus, OrderStatus] => [from, to]),
   );
@@ -324,10 +456,13 @@ describe('POST /api/orders with a storeId', () => {
     item = data;
   });
   const place = (storeId: unknown) =>
-    api()
-      .post('/api/orders')
+    paidOrderRequest()
       .set(auth(customer))
-      .send({ storeId, items: [{ menuItemId: item.id, quantity: 1 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: item.id, quantity: 1 }],
+      });
 
   it("orders at the named store, with that store's slug", async () => {
     const oldest = await oldestStoreId();
@@ -355,10 +490,14 @@ describe('POST /api/orders with a storeId', () => {
   it('the same idempotencyKey at another store is 409 IDEMPOTENCY_KEY_REUSED, never a replay', async () => {
     const idempotencyKey = randomUUID();
     const send = (storeId: string) =>
-      api()
-        .post('/api/orders')
+      paidOrderRequest()
         .set(auth(customer))
-        .send({ storeId, idempotencyKey, items: [{ menuItemId: item.id, quantity: 1 }] });
+        .send({
+          customerPhone: '9876543210',
+          storeId,
+          idempotencyKey,
+          items: [{ menuItemId: item.id, quantity: 1 }],
+        });
     expect((await send(await oldestStoreId())).status).toBe(201);
     const again = await send(store.x);
     expect(again.status).toBe(409);
@@ -379,16 +518,17 @@ describe('POST /api/orders with a storeId', () => {
     }));
     const idempotencyKey = randomUUID();
     const reuse = (storeId: string) =>
-      api()
-        .post('/api/orders')
+      paidOrderRequest()
         .set(auth(customer))
-        .send({ storeId, idempotencyKey, items: [{ menuItemId: item.id, quantity: 1 }] });
+        .send({
+          customerPhone: '9876543210',
+          storeId,
+          idempotencyKey,
+          items: [{ menuItemId: item.id, quantity: 1 }],
+        });
     expect((await reuse(await oldestStoreId())).status).toBe(201);
     const answer = async (storeId: string) => {
-      const many = await api()
-        .post('/api/orders')
-        .set(auth(customer))
-        .send({ storeId, items: lines });
+      const many = await paidOrderRequest().set(auth(customer)).send({ storeId, items: lines });
       const key = await reuse(storeId);
       for (const res of [many, key]) {
         expectError(res, 404, 'NOT_FOUND');

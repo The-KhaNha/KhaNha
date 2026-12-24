@@ -1,6 +1,30 @@
 @import 'tailwindcss';
 
-/* Plus Jakarta Sans arrives after the first paint (non-blocking, display=swap). Until then text is set in a system font
+/* Plus Jakarta Sans, served from our own /assets (src/assets/fonts, SIL Open Font License: OFL.txt there): Google Fonts
+   cost a Slow 4G phone two extra connections and 49 KB (the 22 December 2026 audit). One variable file holds every
+   weight (200-800) of Google's latin subset; the rupee sign, which Google files under latin-ext, is its own 1 KB file,
+   so the other 20 KB of latin-ext never download. Rebuild both with fontTools (docs/DESIGN.md "Type") if the font
+   changes. */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('./assets/fonts/plus-jakarta-sans-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('./assets/fonts/plus-jakarta-sans-rupee.woff2') format('woff2');
+  unicode-range: U+20B9;
+}
+
+/* Plus Jakarta Sans arrives after the first paint (display=swap). Until then text is set in a system font
    stretched to its metrics, so the swap moves nothing (CLS; e2e "a late web font does not shift the layout"). Values
    come from the fonts' hhea metrics and letter-frequency-weighted widths, per weight: Roboto for Android and ChromeOS,
    Arial (or the metric-identical Liberation Sans / Arimo on Linux) elsewhere. Recompute them if the web font changes. */
@@ -154,10 +178,6 @@
   --animate-sheet-down: sheet-down 220ms var(--ease-in-quick) both;
   --animate-scale-in: scale-in 220ms var(--ease-out-soft) both;
   --animate-check-pop: check-pop 520ms var(--ease-out-soft) both;
-  --animate-draw: draw 420ms 260ms ease-out both;
-  /* backwards, not both: when it ends the ring drops back behind the check circle instead of staying scaled up, where
-     (invisible) it would still widen the page at large text. */
-  --animate-ring: ring 900ms ease-out 2 backwards;
   --animate-shimmer: shimmer 1.4s linear infinite;
   --animate-count-in: count-in 160ms var(--ease-out-soft) both;
   --animate-stepper-in: stepper-in 220ms var(--ease-out-soft) both;
@@ -254,14 +274,6 @@
       transform: scale(1);
     }
   }
-  @keyframes draw {
-    from {
-      stroke-dashoffset: 48;
-    }
-    to {
-      stroke-dashoffset: 0;
-    }
-  }
   @keyframes pulse-soft {
     0%,
     100% {
@@ -270,16 +282,6 @@
     }
     50% {
       transform: scale(1);
-      opacity: 0;
-    }
-  }
-  @keyframes ring {
-    0% {
-      transform: scale(1);
-      opacity: 0.55;
-    }
-    100% {
-      transform: scale(1.7);
       opacity: 0;
     }
   }

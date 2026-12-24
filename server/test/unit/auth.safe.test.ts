@@ -95,6 +95,34 @@ describe('enforceSessionIdle (the RPC and the sign-out stubbed)', () => {
     expect(signOut).toHaveBeenCalledTimes(1);
   });
 
+  it('never reuses a check made under an earlier revocation value, cached or still in flight', async () => {
+    // The reclaim stamps sessions_revoked_at when its transaction starts and ends the sessions at commit: a check
+    // between the two answered "ok", later than the stamp (review of PR 348).
+    let answer: (v: { data: boolean; error: null }) => void = () => {};
+    const rpc = vi
+      .spyOn(supabaseAdmin, 'rpc')
+      .mockImplementationOnce(() => new Promise((r) => (answer = r)) as never)
+      .mockResolvedValue({ data: false, error: null } as never);
+    stubSignOut();
+    const session = randomUUID();
+    const l = log() as unknown as Logger;
+    // Before T: the cache sweeps in time order, and later tests stamp T.
+    const revoked = T - 40;
+    const early = enforceSessionIdle(session, 'u1', 'tok', l, T - 30, null);
+    const late = enforceSessionIdle(session, 'u1', 'tok', l, T - 29, revoked);
+    answer({ data: true, error: null });
+    await early;
+    await expect(late).rejects.toMatchObject({ status: 401 });
+    // The early "ok" (stamped after the revocation) answered last and is cached: a request that read the revocation
+    // asks again instead of taking it, one RPC more.
+    await expect(
+      enforceSessionIdle(session, 'u1', 'tok', l, T - 28, revoked),
+    ).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(rpc).toHaveBeenCalledTimes(3);
+  });
+
   it('records a session once per window per process, then again after it', async () => {
     const rpc = stubTouch({ data: true, error: null });
     const session = randomUUID();

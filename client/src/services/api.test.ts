@@ -6,7 +6,9 @@ const getSupabase = vi.hoisted(() =>
 );
 vi.mock('../lib/supabase', () => ({ getSupabase }));
 const clearSession = vi.hoisted(() => vi.fn());
+const epoch = vi.hoisted(() => ({ value: 0 }));
 vi.mock('../features/auth/authStore', () => ({
+  currentSessionEpoch: () => epoch.value,
   useAuthStore: { getState: () => ({ clearSession }) },
 }));
 
@@ -133,6 +135,21 @@ describe('a 401 mid-session', () => {
     expect(clearSession).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves a new session alone when the 401 is for one that ended in flight, and still throws', async () => {
+    getSupabase.mockResolvedValueOnce({
+      auth: { getSession: async () => ({ data: { session: { access_token: 'old' } } }) },
+    } as never);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        epoch.value += 1; // another account signs in while this request is pending
+        return new Response(JSON.stringify(unauthorized), { status: 401 });
+      }),
+    );
+    await expect(request('/orders')).rejects.toMatchObject({ status: 401, code: 'UNAUTHORIZED' });
+    expect(clearSession).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a public request', { auth: false }],
     ['a request sent without a token', {}],
@@ -157,6 +174,80 @@ describe('client version header', () => {
     await request('/menu');
     const init = fetchMock.mock.calls[0]?.[1];
     expect((init?.headers as Record<string, string>)['X-Client-Version']).toMatch(/^\d+\.\d+\.\d+/);
+  });
+});
+
+describe("the landing page's early read (public/boot.js)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+  const early = (path: string, response: Promise<Response>, expires = Date.now() + 30_000) => {
+    const controller = new AbortController();
+    vi.stubGlobal('window', { __KHANHA_EARLY__: { path, response, expires, controller } });
+    return controller;
+  };
+
+  it('takes the response boot.js started for the same public read, once, instead of asking again', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"n":2}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    early('/stores', Promise.resolve(new Response('{"n":1}', { status: 200 })));
+    expect(await request('/stores', { auth: false })).toEqual({ n: 1 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await request('/stores', { auth: false })).toEqual({ n: 2 }); // used once
+  });
+
+  it('leaves it for its own path: another read, or a signed-in one, asks the server', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"n":2}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    early('/stores', Promise.resolve(new Response('{"n":1}', { status: 200 })));
+    expect(await request('/config', { auth: false })).toEqual({ n: 2 });
+    expect(await request('/stores', { auth: false, method: 'POST', body: {} })).toEqual({ n: 2 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles its errors as its own: a 426 is CLIENT_OUTDATED', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const body = JSON.stringify({ error: { code: 'CLIENT_OUTDATED', message: 'Refresh' } });
+    early('/stores', Promise.resolve(new Response(body, { status: 426 })));
+    await expect(request('/stores', { auth: false })).rejects.toMatchObject({
+      status: 426,
+      code: 'CLIENT_OUTDATED',
+    });
+  });
+
+  it('asks again, and ends the early download, once the early response is stale', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"n":2}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = early(
+      '/stores',
+      Promise.resolve(new Response('{"n":1}', { status: 200 })),
+      Date.now(),
+    );
+    expect(await request('/stores', { auth: false })).toEqual({ n: 2 });
+    expect(controller.signal.aborted).toBe(true);
+  });
+
+  it("ends the early download on the caller's abort", async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const controller = early('/stores', new Promise<Response>(() => {}));
+    const caller = new AbortController();
+    const pending = request('/stores', { auth: false, signal: caller.signal });
+    const outcome = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    caller.abort();
+    await outcome;
+    expect(controller.signal.aborted).toBe(true);
+  });
+
+  it('still ends at the deadline when the early response never comes, and ends its download', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn());
+    const controller = early('/stores', new Promise<Response>(() => {}));
+    const pending = request('/stores', { auth: false });
+    const outcome = expect(pending).rejects.toMatchObject({ code: 'UNREACHABLE' });
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+    await outcome;
+    expect(controller.signal.aborted).toBe(true);
   });
 });
 
@@ -271,5 +362,23 @@ describe('supabase-js loading', () => {
       }));
       logError.mockRestore();
     }
+  });
+});
+
+describe('request asBlob', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads a 2xx body as bytes, and an error as the JSON envelope', async () => {
+    const photo = new Blob(['webp'], { type: 'image/webp' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(photo, { status: 200 })));
+    const blob = await request<Blob>('/complaints/c1/photo', { asBlob: true });
+    expect(await blob.text()).toBe('webp');
+
+    const refused = JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found.' } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(refused, { status: 404 })));
+    await expect(request('/complaints/c1/photo', { asBlob: true })).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
   });
 });

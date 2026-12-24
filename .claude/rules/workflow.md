@@ -68,6 +68,15 @@ decision.
 
 **Skills** (`.claude/skills/`): `/post-change`, `/fix-coderabbit`, `/resolve-conflicts`, `/before-write`,
 `/new-endpoint`, `/db-migration`, `/break`.
+**Project MCP** (`.mcp.json`): `razorpay`, Razorpay's own MCP server (`razorpay/razorpay-mcp-server`, its Docker image
+pinned to a commit tag) in **test mode only**, through `scripts/mcp/razorpay.sh`: it reads `RAZORPAY_KEY_ID` and
+`RAZORPAY_KEY_SECRET` from `server/.env` (gitignored, never printed, passed to the container by name), refuses any key
+that is not `rzp_test_`, and needs Docker running. Claude Code asks once before it starts a project server. Use it to
+read what the adapter did (orders, payments, refunds) or set up test data; never as a source of truth for our state,
+which the database holds. `scripts/mcp/razorpay.test.mjs` (root `pnpm test`) holds the test-key guard and keeps the
+secret off command lines. Razorpay's hosted MCP is not used: it is live mode only.
+
+**Vendor skills** (`.claude/skills/cashfree-*`): reference for the Cashfree adapter (P4; `server/src/integrations/payments/cashfree.ts`): webhooks, refunds, the REST APIs, the web SDK, go-live, security review, common mistakes, settlements and reconciliation, testing. From Cashfree's own `@cashfreepayments/agent-skills` (v0.3.2, 22 Dec 2026), renamed `cashfree-*` and kept one level deep. Left out: its CLAUDE.md manifest (CLAUDE.md stays static), the products we do not use, and `getting-started` and `progress-and-skill-feedback`, which run its telemetry command. Their links to skills we did not take (payouts, backend SDKs, token vault) lead nowhere. To refresh: run `npx @cashfreepayments/agent-skills add skills --frameworks claude-code --path <scratch dir>` outside the repo, then copy these nine over again. Cashfree's facts win over ours only when its docs agree; our adapter's tests are the truth for what we send.
 
 ### What counts as a major change
 
@@ -253,8 +262,11 @@ changes.
   review does not free one, time does. `@coderabbitai rate limit` on an open PR says when, without spending a review.
 - After a `coderabbit-fixer` round, push once. Comment `@coderabbitai review` only when the round changed behaviour,
   not for nitpicks.
-- A "rate limited" comment means that review did not run: wait for the time it gives, then comment
-  `@coderabbitai review` once. Never push again, or close and reopen, to trigger it.
+- A "rate limited" comment ("Review limit reached") means that review did not run: wait for the time it gives, then
+  comment `@coderabbitai review` once. Never push again, or close and reopen, to trigger it. Stopping after opening a
+  PR does not excuse this: read the PR's comments once a minute or two after opening it or marking it ready.
+  `.claude/hooks/coderabbit-pr-reminder.js` (`PreToolUse` on `Bash`) prints these duties whenever a command runs
+  `gh pr create` or `gh pr ready`, since this file does not load in a session that touched only `client/` or `server/`.
 - Mention `@coderabbitai` only to ask it something: each mention spends a chat message.
 - A phase branch's PR into `dev` bundles reviewed work: put `@coderabbitai ignore` in its description.
 
@@ -269,7 +281,7 @@ pnpm run change --client minor --server patch "Store list and per-store menus be
 | Package | major                                                                                                                                         | minor                                                                    | patch                                    |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
 | server  | a breaking contract change for the deployed client (a field removed or renamed, a changed meaning or error code); should not happen, given §2 | a new endpoint, field, error code, setting or migration adding behaviour | a fix, performance, refactor, logging    |
-| client  | a removed route, or persisted storage (`fp_cart`, `fp_cache`) reset without a migration                                                       | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
+| client  | a removed route, or persisted storage (`khanha_cart`, `khanha_cache`) reset without a migration                                                       | a new user-visible feature or screen                                     | a fix, copy, style or performance change |
 
 Docs-only, CI and tooling changes need no intent (label the PR `no-release`). The format is in `.changes/README.md`.
 Three places enforce it: the `version-intent` CI job (`scripts/version/check.mjs`), the last step of `/post-change`,

@@ -22,61 +22,77 @@ const STORAGE_KEYS: Record<
   string,
   { scope: 'public' | 'device' | 'session' | 'user-typed' | 'user-data'; why: string }
 > = {
-  fp_auth: {
+  khanha_auth: {
     scope: 'session',
     why: 'the signed-in user and token mirror; logout itself empties it',
   },
-  fp_last_active: {
+  khanha_last_active: {
     scope: 'session',
     why: 'the idle sign-out clock; clearActivity() on every sign-out',
   },
-  fp_auto_reload: {
+  khanha_auto_reload: {
     scope: 'device',
     why: 'sessionStorage: when the app last reloaded itself after a failed download (a time, no personal data)',
   },
-  fp_cache: {
+  khanha_cache: {
     scope: 'public',
     why: 'useResource({ persist }) for public reads only (menu, store, config)',
   },
-  fp_cart: {
+  khanha_cart: {
     scope: 'device',
     why: "item ids and quantities, no personal data; a shared phone's cart by design",
   },
-  fp_checkout: {
+  khanha_checkout: {
     scope: 'user-typed',
-    why: 'checkout name, phone, note and key; cleared on sign-in and sign-out',
+    why: 'sessionStorage: checkout name, phone and note; cleared on sign-in and sign-out',
   },
-  fp_push_dismissed: {
+  khanha_checkout_key: {
+    scope: 'user-data',
+    why: "the checkout attempt's idempotency key, its cart lines and its order id (ids only, localStorage so a second tab finds the same checkout); cleared on sign-in and sign-out",
+  },
+  khanha_push_dismissed: {
     scope: 'device',
     why: 'a flag: this device said "not now" to the notification ask; no personal data',
   },
-  fp_push_subscription: {
+  khanha_banner_dismissed: {
+    scope: 'device',
+    why: 'the ids of banner slides this device hid; no personal data',
+  },
+  khanha_push_subscription: {
     scope: 'device',
     why: "the opaque id of this device's push subscription, kept to delete it when push is turned off",
   },
-  fp_board_sound: {
+  khanha_board_sound: {
     scope: 'device',
     why: 'a flag: the staff board sound switch is on for this device; no personal data, kept through sign-out',
   },
-  fp_lang: {
+  khanha_lang: {
     scope: 'device',
     why: 'the staff language choice (en or hi) for this device; no personal data, kept through sign-out',
   },
-  fp_store_features: {
+  khanha_store_features: {
     scope: 'user-data',
     why: "the last good per-caller café feature flags (localStorage), the staff board's fallback; cleared on sign-in and sign-out",
   },
-  fp_section: {
+  khanha_section: {
     scope: 'device',
     why: 'sessionStorage: the last section (customer, staff, admin) this tab showed, so a shared page keeps its chrome; cleared on sign-in and sign-out',
   },
-  fp_last_store: {
+  khanha_last_store: {
     scope: 'device',
     why: 'sessionStorage: the slug of the store this tab last opened in the staff shell, for the Orders tab; still cleared on sign-in and sign-out (forgetShellMemory)',
   },
-  fp_register: {
+  khanha_register: {
     scope: 'user-typed',
     why: 'sign-up name, email, phone; cleared on sign-in and sign-out',
+  },
+  khanha_forgot: {
+    scope: 'user-typed',
+    why: 'sessionStorage: the address a reset code went to (never the code or a password), so a reload keeps the code step; cleared on starting again, sign-in and sign-out',
+  },
+  khanha_oauth_next: {
+    scope: 'device',
+    why: 'sessionStorage: the in-app path a Google sign-in returns to (no personal data); /auth/callback reads and removes it',
   },
 };
 
@@ -87,10 +103,10 @@ const sources = import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx
 }) as Record<string, string>;
 
 describe('browser storage keys', () => {
-  it('every fp_ key in the source is classified', () => {
+  it('every khanha_ key in the source is classified', () => {
     const found = new Set<string>();
     for (const text of Object.values(sources)) {
-      for (const match of text.matchAll(/['"`](fp_[a-z_]+)/g)) found.add(match[1] ?? '');
+      for (const match of text.matchAll(/['"`](khanha_[a-z_]+)/g)) found.add(match[1] ?? '');
     }
     const unclassified = [...found].filter((key) => !(key in STORAGE_KEYS));
     expect(unclassified, 'classify each new key in lib/storageKeys.test.ts').toEqual([]);
@@ -124,6 +140,7 @@ describe('browser storage keys', () => {
         user: {
           id: 'u1',
           email: 'a@example.com',
+          emailVerified: true,
           name: 'Alice',
           phone: null,
           role: 'CUSTOMER',

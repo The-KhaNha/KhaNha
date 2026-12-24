@@ -8,8 +8,9 @@ import type { PricingGroup } from '../../src/domain/pricing';
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
-import { createTestUser, deleteTestStores, type TestUser } from '../setup/helpers';
+import { createTestUser, deleteTestStores, type TestUser, deleteOrders } from '../setup/helpers';
 import { ADDONS, MILK, MODIFIER_CASES, SIZE } from '../setup/modifierCases';
+import { SEED_CHECKOUT_ARGS, paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const brandIds: string[] = [];
@@ -93,10 +94,10 @@ async function itemFor(base: number, groups: PricingGroup[], stock: number | nul
 const order = (
   lines: { menuItemId: string; quantity?: number; options?: string[]; expected?: number }[],
 ) =>
-  api()
-    .post('/api/orders')
+  paidOrderRequest()
     .set({ Authorization: `Bearer ${customer.token}` })
     .send({
+      customerPhone: '9876543210',
       storeId,
       items: lines.map((l) => ({
         menuItemId: l.menuItemId,
@@ -136,7 +137,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await setFlag(false);
-  await supabaseAdmin.from('orders').delete().eq('store_id', storeId).throwOnError();
+  await deleteOrders('store_id', [storeId]);
   await supabaseAdmin.from('modifier_groups').delete().eq('store_id', storeId).throwOnError();
   await deleteTestStores(storeIds, brandIds, users);
 });
@@ -171,11 +172,11 @@ describe('the shared case table, straight to place_order (the API check skipped)
     async ({ basePricePaise, groups, chosen, enabled, expect: want }) => {
       const item = await itemFor(basePricePaise, groups);
       const expected = 'code' in want ? basePricePaise : want.unitPricePaise;
-      const { data, error } = await supabaseAdmin.rpc('place_order', {
+      const { data, error } = await supabaseAdmin.rpc('create_checkout', {
+        ...SEED_CHECKOUT_ARGS,
         p_user_id: customer.id,
         p_store_id: storeId,
         p_customer_name: 'Test',
-        p_payment_status: 'PAID',
         p_lines: [
           {
             menu_item_id: item.id,
@@ -284,10 +285,14 @@ describe('ordering with options, beyond the table', () => {
     await setFlag(true);
     const item = await itemFor(12000, [SIZE]);
     const send = (key: string) =>
-      api()
-        .post('/api/orders')
+      paidOrderRequest()
         .set({ Authorization: `Bearer ${customer.token}` })
-        .send({ storeId, idempotencyKey: key, items: [{ menuItemId: item.id, quantity: 1 }] });
+        .send({
+          customerPhone: '9876543210',
+          storeId,
+          idempotencyKey: key,
+          items: [{ menuItemId: item.id, quantity: 1 }],
+        });
     const key = randomUUID();
     const first = await send(key);
     expect(first.status).toBe(201);
@@ -297,20 +302,20 @@ describe('ordering with options, beyond the table', () => {
     const again = await send(key);
     expect(again.body.order.id).toBe(first.body.order.id);
     // The same key for the same item with another option is another order, never a replay.
-    const other = await api()
-      .post('/api/orders')
+    const other = await paidOrderRequest()
       .set({ Authorization: `Bearer ${customer.token}` })
       .send({
+        customerPhone: '9876543210',
         storeId,
         idempotencyKey: key,
         items: [{ menuItemId: item.id, quantity: 1, modifierOptionIds: [real.get('o-large')] }],
       });
     expect(other.body.error.code).toBe('IDEMPOTENCY_KEY_REUSED');
     // Naming the default the first request left out is another request too: the options asked for are compared.
-    const named = await api()
-      .post('/api/orders')
+    const named = await paidOrderRequest()
       .set({ Authorization: `Bearer ${customer.token}` })
       .send({
+        customerPhone: '9876543210',
         storeId,
         idempotencyKey: key,
         items: [{ menuItemId: item.id, quantity: 1, modifierOptionIds: [real.get('o-regular')] }],
@@ -369,10 +374,10 @@ describe('upper-case ids with modifiers', () => {
         ],
       },
     ]);
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set({ Authorization: `Bearer ${customer.token}` })
       .send({
+        customerPhone: '9876543210',
         storeId: storeId.toUpperCase(),
         items: [
           {

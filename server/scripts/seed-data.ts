@@ -205,7 +205,7 @@ export const DEMO_ACCOUNTS: {
   email: string;
   localPassword: string;
   stagingPassword: StagingPasswordKey;
-  phone: string | null;
+  phone: string;
   /** The store the account works at (P2.2), by slug. */
   store?: { slug: string; role: StoreRole };
 }[] = [
@@ -221,7 +221,7 @@ export const DEMO_ACCOUNTS: {
     email: 'admin@campuscafe.local',
     localPassword: 'admin123',
     stagingPassword: 'SEED_ADMIN_PASSWORD',
-    phone: null,
+    phone: '9000000001',
   },
   {
     role: 'CUSTOMER',
@@ -238,7 +238,7 @@ export const DEMO_ACCOUNTS: {
     email: 'owner@campuscafe.local',
     localPassword: 'owner123',
     stagingPassword: 'SEED_OWNER_PASSWORD',
-    phone: null,
+    phone: '9000000002',
   },
   {
     role: 'CUSTOMER',
@@ -246,7 +246,7 @@ export const DEMO_ACCOUNTS: {
     email: 'owner@brewlane.local',
     localPassword: 'owner123',
     stagingPassword: 'SEED_OWNER_PASSWORD',
-    phone: null,
+    phone: '9000000003',
   },
 ];
 
@@ -257,7 +257,7 @@ function teamAccounts(storeName: string, domain: string, slug: string) {
     email: `${role.toLowerCase()}@${domain}`,
     localPassword: `${role.toLowerCase()}123`,
     stagingPassword: 'SEED_STAFF_PASSWORD' as const,
-    phone: null,
+    phone: '9000000004',
     store: { slug, role },
   }));
 }

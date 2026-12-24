@@ -1,5 +1,13 @@
 import { lazy, useEffect, useMemo, useRef } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useParams,
+} from 'react-router-dom';
 import { UserRound } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { CartButton } from './components/CartButton';
@@ -39,16 +47,23 @@ const OrderPage = orderPage.Page;
 const CheckoutPage = lazy(() =>
   import('./pages/Checkout').then((m) => ({ default: m.CheckoutPage })),
 );
-const OrderSuccessPage = lazy(() =>
-  import('./pages/OrderSuccess').then((m) => ({ default: m.OrderSuccessPage })),
-);
 const LoginPage = lazy(() => import('./pages/Login').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() =>
   import('./pages/Register').then((m) => ({ default: m.RegisterPage })),
 );
+const ForgotPasswordPage = lazy(() =>
+  import('./pages/ForgotPassword').then((m) => ({ default: m.ForgotPasswordPage })),
+);
+const AuthCallbackPage = lazy(() =>
+  import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallbackPage })),
+);
 const NotificationsPage = lazy(() =>
   import('./pages/Notifications').then((m) => ({ default: m.NotificationsPage })),
 );
+const PoliciesPage = lazy(() =>
+  import('./pages/Policies').then((m) => ({ default: m.PoliciesPage })),
+);
+const LegalPage = lazy(() => import('./pages/Legal').then((m) => ({ default: m.LegalPage })));
 const AdminPage = lazy(() => import('./pages/Admin').then((m) => ({ default: m.AdminPage })));
 const JoinPage = lazy(() => import('./pages/Join').then((m) => ({ default: m.JoinPage })));
 const ManageStorePage = lazy(() =>
@@ -152,14 +167,9 @@ function AppShell() {
                 </RequireAuth>
               }
             />
-            <Route
-              path="/orders/:id/success"
-              element={
-                <RequireAuth>
-                  <OrderSuccessPage />
-                </RequireAuth>
-              }
-            />
+            {/* The old success screen's address (P5 PR 12): the order page now shows the order from payment on. Kept, so a
+                link or a tab from before still lands somewhere (no client major). */}
+            <Route path="/orders/:id/success" element={<OrderSuccessRedirect />} />
             <Route
               path="/notifications"
               element={
@@ -169,8 +179,16 @@ function AppShell() {
               }
             />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/policies" element={<PoliciesPage />} />
+            <Route path="/legal/terms" element={<LegalPage name="terms" />} />
+            <Route path="/legal/privacy" element={<LegalPage name="privacy" />} />
+            {/* The addresses a payment provider's KYC reviewer looks for (P4 PR 01); /policies already holds both. */}
+            <Route path="/legal/refunds" element={<Navigate to="/policies" replace />} />
+            <Route path="/legal/contact" element={<Navigate to="/policies" replace />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/join" element={<JoinPage />} />
             <Route path="/join/owner" element={<JoinPage kind="owner" />} />
             <Route
@@ -317,4 +335,10 @@ export default function App() {
       </PageBoundary>
     </>
   );
+}
+
+/** /orders/:id/success → /orders/:id. */
+function OrderSuccessRedirect() {
+  const { id = '' } = useParams<{ id: string }>();
+  return <Navigate to={`/orders/${encodeURIComponent(id)}`} replace />;
 }

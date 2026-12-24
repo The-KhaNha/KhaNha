@@ -2,7 +2,12 @@
 // or on a process exiting (a bad env, refuseUnsafeProduction) spawns a child.
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { parseEnv, productionProblems, resolveMediaStorage } from '../../src/utils/env';
+import {
+  LOCAL_DEFAULTS,
+  parseEnv,
+  productionProblems,
+  resolveMediaStorage,
+} from '../../src/utils/env';
 
 const base = {
   APP_ENV: 'local',
@@ -92,6 +97,33 @@ describe('parseEnv SEED_STAFF_PASSWORD bound', () => {
   });
 });
 
+describe('the published local secrets', () => {
+  const published = Object.entries(LOCAL_DEFAULTS);
+
+  it('fill in each one on a developer machine', () => {
+    const result = parse();
+    if (!result.ok) throw new Error(result.problems);
+    for (const [key, value] of published)
+      expect(result.env[key as keyof typeof LOCAL_DEFAULTS]).toBe(value);
+  });
+
+  it.each(['staging', 'production'])(
+    'are refused on %s, each by name and never by value',
+    (appEnv) => {
+      for (const [key, value] of published) {
+        const text = problems({ APP_ENV: appEnv, [key]: value });
+        expect(text).toContain(`${key} is the published local value`);
+        expect(text).not.toContain(value);
+      }
+    },
+  );
+
+  it('leave a secret of its own alone off local', () => {
+    const result = parse({ APP_ENV: 'staging', PICKUP_CODE_SECRET: 'a'.repeat(40) });
+    if (!result.ok) expect(result.problems).not.toContain('PICKUP_CODE_SECRET');
+  });
+});
+
 describe('resolveMediaStorage', () => {
   it('defaults to local on a developer machine and to S3 everywhere else', () => {
     expect(resolveMediaStorage('local', undefined)).toBe('local');
@@ -114,6 +146,7 @@ const safe = {
   MEDIA_STORAGE: 's3' as const,
   PAYMENT_PROVIDER: 'none' as const,
   ADMIN_MFA_REQUIRED: true,
+  WHATSAPP_PROVIDER: 'meta' as const,
 };
 
 describe('productionProblems', () => {
@@ -164,6 +197,13 @@ describe('productionProblems', () => {
     ]);
   });
 
+  it('refuses the fake WhatsApp provider (it sends nothing and its secret is published)', () => {
+    expect(productionProblems({ ...safe, WHATSAPP_PROVIDER: 'fake' })).toEqual([
+      expect.stringContaining('WHATSAPP_PROVIDER'),
+    ]);
+    expect(productionProblems({ ...safe, WHATSAPP_PROVIDER: 'none' })).toEqual([]);
+  });
+
   it('leaves staging and local alone (a local stack against staging uses localhost)', () => {
     const loose = {
       CLIENT_ORIGIN: ['http://localhost:5173'],
@@ -172,6 +212,7 @@ describe('productionProblems', () => {
       MEDIA_STORAGE: 'local' as const,
       PAYMENT_PROVIDER: 'fake' as const,
       ADMIN_MFA_REQUIRED: false,
+      WHATSAPP_PROVIDER: 'fake' as const,
     };
     expect(productionProblems({ ...loose, APP_ENV: 'staging' })).toEqual([]);
     expect(productionProblems({ ...loose, APP_ENV: 'local' })).toEqual([]);
@@ -237,6 +278,46 @@ describe('a production process with an unsafe environment', () => {
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('MEDIA_STORAGE=local is for development');
+  });
+});
+
+describe('WhatsApp (P7-B.3a)', () => {
+  const meta = {
+    WHATSAPP_PROVIDER: 'meta',
+    WHATSAPP_ACCESS_TOKEN: 'token',
+    WHATSAPP_APP_SECRET: 'a'.repeat(32),
+    WHATSAPP_VERIFY_TOKEN: 'v'.repeat(32),
+  };
+
+  it('defaults to none in production and fake elsewhere, with published secrets on local only', () => {
+    const value = (overrides: Record<string, string>) => {
+      const result = parse(overrides);
+      if (!result.ok) throw new Error(result.problems);
+      return result.env;
+    };
+    expect(value({ APP_ENV: 'production' }).WHATSAPP_PROVIDER).toBe('none');
+    expect(value({ APP_ENV: 'staging' })).toMatchObject({
+      WHATSAPP_PROVIDER: 'fake',
+      WHATSAPP_APP_SECRET: undefined,
+      WHATSAPP_VERIFY_TOKEN: undefined,
+    });
+    expect(value({}).WHATSAPP_APP_SECRET).toBe('local-whatsapp-app-secret');
+  });
+
+  it('meta needs its token, app secret and verify token', () => {
+    expect(parse(meta).ok).toBe(true);
+    for (const missing of [
+      'WHATSAPP_ACCESS_TOKEN',
+      'WHATSAPP_APP_SECRET',
+      'WHATSAPP_VERIFY_TOKEN',
+    ]) {
+      expect(problems({ ...meta, APP_ENV: 'staging', [missing]: undefined })).toContain(
+        'WHATSAPP_PROVIDER=meta needs WHATSAPP_ACCESS_TOKEN, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN.',
+      );
+    }
+    expect(problems({ ...meta, WHATSAPP_APP_SECRET: 'short' })).toContain(
+      'WHATSAPP_APP_SECRET must be at least 16 characters.',
+    );
   });
 });
 

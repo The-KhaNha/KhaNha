@@ -1,13 +1,21 @@
 {
   "minClientVersion": "0.0.0",
   "features": {
+    "acceptance_flow": false,
+    "cancellation_by_customer": false,
     "modifiers": false,
     "notifications_push": false,
-    "pickup_qr": false
+    "notifications_whatsapp": true,
+    "order_windows": false,
+    "google_sign_in": false,
+    "pickup_qr": false,
+    "whatsapp_chat": true,
+    "whatsapp_ordering": false
   },
   "payment": null,
   "limits": {
-    "maxLinesPerOrder": 30
+    "maxLinesPerOrder": 30,
+    "maxCancellationFeePercent": 0
   },
   "storeDefaults": {
     "maxQuantityPerItem": 10,
@@ -25,6 +33,16 @@
     "samplePercent": 100
   },
   "push": null,
+  "legal": {
+    "standardCancelMinutes": 1,
+    "officerName": "",
+    "officerDesignation": "",
+    "officerEmail": "",
+    "officerPhone": "",
+    "sellerName": "",
+    "sellerAddress": "",
+    "supportEmail": ""
+  },
   "validation": {
     "nameMin": 2,
     "nameMax": 60,
@@ -67,6 +85,24 @@
       "areaMax": 60,
       "addressMax": 200,
       "pauseReasonMax": 120
+    },
+    "legal": {
+      "nameMax": 80,
+      "emailMax": 254,
+      "phoneMax": 30,
+      "sellerNameMax": 120,
+      "addressMax": 300
+    },
+    "complaint": {
+      "bodyMax": 1000,
+      "noteMax": 500
+    },
+    "announcement": {
+      "titleMax": 60,
+      "bodyMax": 200
+    },
+    "recon": {
+      "noteMax": 500
     }
   }
 }

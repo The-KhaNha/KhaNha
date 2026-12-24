@@ -3,14 +3,24 @@ import { fetchStoreByRef, fetchStoreFeatures, fetchStores } from '../../services
 import { useResource } from '../../lib/useResource';
 import { readSavedFeatures, saveFeatures } from './savedFeatures';
 
-/** The active stores (the list at `/`). Public, so the last answer shows at once on the next visit. */
+/**
+ * The active stores (the list at `/`) and the platform's banner. Public, so the last answer shows at once on the next
+ * visit.
+ */
 export function useStores(enabled = true) {
   const { data, isLoading, error, reload, updatedAt } = useResource(fetchStores, {
     key: 'stores',
     persist: true,
     enabled,
   });
-  return { stores: data, isLoading, error, retry: reload, updatedAt };
+  return {
+    stores: data?.stores ?? null,
+    banner: data?.banner,
+    isLoading,
+    error,
+    retry: reload,
+    updatedAt,
+  };
 }
 
 /** One store by slug or id (`/s/:storeSlug`). */

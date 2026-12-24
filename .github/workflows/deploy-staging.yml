@@ -73,6 +73,27 @@ jobs:
           done
           echo "::error::ci-ok did not finish for $SHA within 75 minutes."
           exit 1
+      # infra.yml applies the staging root on the same push, with no approval (the staging-infra Environment only limits it
+      # to dev). A release can need what that apply makes (a log group the host's containers write to): the host deploy
+      # waits for it. By now, after ci-ok, the apply's check run exists if the push changed infra/terraform at all.
+      - name: Wait for this push's staging infra apply
+        if: steps.needed.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          for _ in $(seq 1 60); do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=apply-staging&filter=latest" \
+              --jq '.check_runs[0] | if . == null then "none" else "\(.status) \(.conclusion)" end')
+            case $run in
+              none) echo "No staging infra apply on $SHA: nothing in infra/terraform changed."; exit 0 ;;
+              "completed success" | "completed skipped") echo "Staging infra applied for $SHA."; exit 0 ;;
+              completed*) echo "::error::The staging infra apply for $SHA ended '$run': fix it before staging deploys."; exit 1 ;;
+            esac
+            sleep 20
+          done
+          echo "::error::The staging infra apply for $SHA did not finish within 20 minutes."
+          exit 1
 
   deploy:
     needs: ci
@@ -128,7 +149,7 @@ jobs:
             echo "supabase_url=https://$ref.supabase.co"
             echo "project_ref=$ref"
           } >> "$GITHUB_OUTPUT"
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         if: steps.what.outputs.skip != 'true'
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
@@ -207,8 +228,8 @@ jobs:
         run: |
           docker pull "$REGISTRY/khanha/staging/server:$TAG"
           docker pull "$REGISTRY/khanha/staging/web:$TAG"
-          docker tag "$REGISTRY/khanha/staging/server:$TAG" fp-api:ci
-          docker tag "$REGISTRY/khanha/staging/web:$TAG" fp-web:ci
+          docker tag "$REGISTRY/khanha/staging/server:$TAG" khanha-api:ci
+          docker tag "$REGISTRY/khanha/staging/web:$TAG" khanha-web:ci
           scripts/ci/image-smoke.sh "$COMMIT"
       # api-fails: the candidate's server image is this commit's with an entrypoint that exits at once (the worker's
       # command becomes its ignored arguments), under a tag of its own, so the host can never become ready.

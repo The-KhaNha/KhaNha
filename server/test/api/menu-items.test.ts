@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LIMITS } from '../../src/schemas/limits';
+import { OTHERS_CATEGORY } from '../../src/schemas/menuItem.schema';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
@@ -17,6 +18,7 @@ import {
   type TestUser,
   expectError,
 } from '../setup/helpers';
+import { paidOrderRequest } from '../setup/payments';
 
 const tag = randomUUID().slice(0, 8);
 const B = LIMITS.menuItem;
@@ -204,8 +206,8 @@ describe('the bounds', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
-  it('refuses a create without a name, price or category, and an empty edit', async () => {
-    for (const key of ['name', 'price', 'category'] as const) {
+  it('refuses a create without a name or price, and an empty edit', async () => {
+    for (const key of ['name', 'price'] as const) {
       const { [key]: _dropped, ...rest } = valid;
       expectError(await create(rest), 400, 'VALIDATION_ERROR');
     }
@@ -374,10 +376,13 @@ describe('creating, editing and archiving an item', () => {
 
   it('a stock move alone (every order) is not a menu change', async () => {
     const before = (await eventsFor(chai)).length;
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set(auth(customer))
-      .send({ storeId, items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }],
+      });
     expect(res.status).toBe(201);
     const { data } = await supabaseAdmin
       .from('menu_items')
@@ -402,10 +407,13 @@ describe('creating, editing and archiving an item', () => {
     const orders = (await api().get('/api/orders').set(auth(customer))).body.orders;
     expect(orders[0].items[0].menuItemId).toBe(chai);
 
-    const res = await api()
-      .post('/api/orders')
+    const res = await paidOrderRequest()
       .set(auth(customer))
-      .send({ storeId, items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: chai, quantity: 1, expectedUnitPrice: 35 }],
+      });
     expect(res.body.error.code).toBe('ITEM_UNAVAILABLE');
   });
 
@@ -431,5 +439,54 @@ describe('creating, editing and archiving an item', () => {
       is_available: [true, false],
     });
     expect(await archive(snack)).toHaveProperty('status', 204);
+  });
+});
+
+describe('an item saved without a category goes in "Others" (P7-B.1)', () => {
+  it('is created in Others when the category is absent or null, and null on an edit moves it there', async () => {
+    const { category: _none, ...noCategory } = valid;
+    const absent = await create({ ...noCategory, name: 'Loose tea' });
+    expect(absent.status).toBe(201);
+    expect(absent.body.item.category).toBe(OTHERS_CATEGORY);
+    const sent = await create({ ...valid, name: 'Null tea', category: null });
+    expect(sent.status).toBe(201);
+    expect(sent.body.item.category).toBe(OTHERS_CATEGORY);
+
+    // An ordinary category on the menu: a group of its own, named Others.
+    const menu = (await api().get(`/api/stores/${storeId}/menu`)).body.categories as {
+      name: string;
+      items: { id: string }[];
+    }[];
+    const others = menu.find((group) => group.name === OTHERS_CATEGORY);
+    expect(others?.items.map((item) => item.id)).toEqual(
+      expect.arrayContaining([absent.body.item.id, sent.body.item.id]),
+    );
+
+    const id = absent.body.item.id as string;
+    expect((await patch(id, { category: 'Test' })).body.item.category).toBe('Test');
+    expect((await patch(id, { category: null })).body.item.category).toBe(OTHERS_CATEGORY);
+    expectError(await patch(id, { category: '  ' }), 400, 'VALIDATION_ERROR');
+    expectError(await create({ ...valid, category: '  ' }), 400, 'VALIDATION_ERROR');
+    expect((await archive(id)).status).toBe(204);
+    expect((await archive(sent.body.item.id)).status).toBe(204);
+  });
+
+  it("the column's default is the same Others as the API's", async () => {
+    const { data } = await supabaseAdmin
+      .from('menu_items')
+      .insert({ store_id: storeId, name: 'Default tea', description: '', price_paise: 1000 })
+      .select('id, category')
+      .single()
+      .throwOnError();
+    expect(data.category).toBe(OTHERS_CATEGORY);
+    await supabaseAdmin.from('menu_items').delete().eq('id', data.id).throwOnError();
+  });
+
+  it('the database refuses a blank category', async () => {
+    const { error } = await supabaseAdmin
+      .from('menu_items')
+      .update({ category: ' ' })
+      .eq('id', seeded);
+    expect(error?.message).toContain('menu_items_category_not_blank');
   });
 });

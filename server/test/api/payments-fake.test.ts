@@ -17,10 +17,13 @@ gatewayContract(() => gatewayFor('fake'), {
   pay: async (id) => {
     await setFakeOutcome(id, 'PAID');
   },
-  signedWebhook: (body) => ({
-    rawBody: Buffer.from(body),
-    headers: { [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body) },
-  }),
+  signedWebhook: ({ gatewayOrderId, status }) => {
+    const body = JSON.stringify({ kind: 'payment', eventId: randomUUID(), gatewayOrderId, status });
+    return {
+      rawBody: Buffer.from(body),
+      headers: { [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body) },
+    };
+  },
 });
 
 const provider = env.PAYMENT_PROVIDER;
@@ -29,7 +32,7 @@ afterEach(() => {
 });
 
 async function fakeOrder(returnUrl = 'http://localhost:5173/checkout/return?o=1') {
-  return gatewayFor('fake').createOrder({
+  const created = await gatewayFor('fake').createOrder({
     orderId: randomUUID(),
     amountPaise: 12_345,
     customer: { id: randomUUID() },
@@ -37,6 +40,9 @@ async function fakeOrder(returnUrl = 'http://localhost:5173/checkout/return?o=1'
     notifyUrl: 'http://localhost:8000/api/webhooks/payments',
     expiresAt: new Date(Date.now() + 600_000),
   });
+  // The fake's page is a redirect: its own, served by the API.
+  if (created.session.mode !== 'redirect') throw new Error('the fake gives a redirect session');
+  return { ...created, session: created.session };
 }
 
 describe('paymentGateway()', () => {
@@ -216,7 +222,12 @@ describe('the fake webhook edge cases', () => {
 
   it('answers null when no secret is set, and refuses to sign', () => {
     const { rawBody, headers } = sign(
-      JSON.stringify({ kind: 'payment', gatewayOrderId: randomUUID(), status: 'PAID' }),
+      JSON.stringify({
+        kind: 'payment',
+        eventId: randomUUID(),
+        gatewayOrderId: randomUUID(),
+        status: 'PAID',
+      }),
     );
     env.FAKE_GATEWAY_SECRET = undefined;
     expect(gatewayFor('fake').verifyWebhook(rawBody, headers)).toBeNull();
@@ -229,9 +240,26 @@ describe('the fake webhook edge cases', () => {
     ['an unknown kind', JSON.stringify({ kind: 'dispute', gatewayOrderId: randomUUID() })],
     [
       'a bad status',
-      JSON.stringify({ kind: 'payment', gatewayOrderId: randomUUID(), status: 'X' }),
+      JSON.stringify({
+        kind: 'payment',
+        eventId: randomUUID(),
+        gatewayOrderId: randomUUID(),
+        status: 'X',
+      }),
     ],
-    ['a non-uuid id', JSON.stringify({ kind: 'payment', gatewayOrderId: '1', status: 'PAID' })],
+    [
+      'a non-uuid id',
+      JSON.stringify({
+        kind: 'payment',
+        eventId: randomUUID(),
+        gatewayOrderId: '1',
+        status: 'PAID',
+      }),
+    ],
+    [
+      'an event with no id (a retried delivery could not be told apart)',
+      JSON.stringify({ kind: 'payment', gatewayOrderId: randomUUID(), status: 'PAID' }),
+    ],
     ['an array', '[]'],
   ])('answers null for a correctly signed body that is %s', (_name, body) => {
     const { rawBody, headers } = sign(body);

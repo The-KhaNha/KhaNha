@@ -5,6 +5,7 @@ import { env } from '../../src/utils/env';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { createTestUser, deleteTestUser, type TestUser, oldestStoreId } from '../setup/helpers';
 import { resolveTestTarget } from '../setup/target';
+import { activePolicyVersion } from '../setup/payments';
 
 // createOrder's reads before place_order (the key's earlier order, the store, the customer's name, the items' prices)
 // do not depend on each other, so they go out together: on a slow link to the database each one in series is another
@@ -56,15 +57,19 @@ afterAll(async () => {
   await deleteTestUser(customer);
 });
 
-it('placing an order reads the key, store, name and prices together, not one after another', async () => {
+it('checking out reads the key, store, name and prices together, not one after another', async () => {
+  const storeId = await oldestStoreId();
+  const policyVersion = await activePolicyVersion(storeId);
   counting = true;
   const res = await request(app)
-    .post('/api/orders')
+    .post('/api/checkout')
     .set('Authorization', `Bearer ${customer.token}`)
     .send({
-      storeId: await oldestStoreId(),
+      customerPhone: '9876543210',
+      storeId,
       items: [{ menuItemId, quantity: 1 }],
       idempotencyKey: randomUUID(),
+      policyVersion,
     });
   counting = false;
 

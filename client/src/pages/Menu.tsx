@@ -2,7 +2,7 @@ import { cn } from '../lib/cn';
 import { LazyGroup } from '../components/LazyGroup';
 import { CARD_GROUP, chunked } from '../lib/chunked';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Clock, UtensilsCrossed } from 'lucide-react';
 import type { MenuItem } from '../types/api';
 import { EmptyState } from '../components/EmptyState';
@@ -12,13 +12,16 @@ import { FoodPhotoGate } from '../components/FoodPhoto';
 import { OpenPill } from '../components/OpenPill';
 import { PopularRail, PopularRailSkeleton } from '../components/PopularRail';
 import { Skeleton } from '../components/Skeleton';
+import { StoreBanner } from '../components/StoreBanner';
 import { CategoryChips, type MenuSection } from '../features/menu/CategoryChips';
 import { AddToCartProvider } from '../features/cart/AddToCart';
 import { ItemDetailSheet } from '../features/menu/ItemDetailSheet';
 import { useStoreMenu } from '../features/stores/useStoreMenu';
+import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { NotFoundPage } from './NotFound';
 import { formatPrepRange } from '../lib/format';
-import { LCP_IMAGE_PROPS, photoSrcSet } from '../lib/photo';
+import { LCP_IMAGE_PROPS } from '../lib/photo';
+import { useSharperPhoto } from '../lib/useSharperPhoto';
 import { useImagePainted } from '../lib/useImagePainted';
 import { scrollBehavior } from '../lib/useReducedMotion';
 
@@ -42,10 +45,39 @@ export function MenuPage() {
   const { storeSlug = '' } = useParams();
   const { menu, isLoading, error, retry } = useStoreMenu(storeSlug);
   const { ref: coverRef, painted: coverPainted } = useImagePainted(COVER_MAX_WAIT_MS);
+  // The cover shows its 400px file first, the page's fastest large paint, and sharpens in the background.
+  const { src: coverSrc, attach: sharpenCover } = useSharperPhoto(menu?.store.imageUrl ?? null);
+  const attachCover = useCallback(
+    (img: HTMLImageElement | null) => {
+      coverRef(img);
+      sharpenCover(img);
+    },
+    [coverRef, sharpenCover],
+  );
   const [selected, setSelected] = useState<MenuItem | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const closeSheet = useCallback(() => setSelected(null), []);
+  // ?item=<id> opens that item once: the WhatsApp bot's link for one whose options are chosen here (P7-B.3c). Adjusted
+  // during render; an unknown or sold-out id just shows the menu.
+  const linkedItem = useSearchParams()[0].get('item');
+  const [openedLink, setOpenedLink] = useState<string | null>(null);
+  if (linkedItem && menu && linkedItem !== openedLink) {
+    const found = menu.categories.flatMap((c) => c.items).find((item) => item.id === linkedItem);
+    // Marked opened only once found, so a refreshed menu that gains the item can still open it.
+    if (found) {
+      setOpenedLink(linkedItem);
+      setSelected(found);
+    }
+  }
+  // A slide names an item by id; one missing from this menu (an older saved copy) opens nothing.
+  const openItem = useCallback(
+    (id: string) => {
+      const found = menu?.categories.flatMap((c) => c.items).find((item) => item.id === id);
+      if (found) setSelected(found);
+    },
+    [menu],
+  );
 
   const sections = useMemo<Section[]>(() => {
     if (!menu) return [];
@@ -128,12 +160,10 @@ export function MenuPage() {
         {/* In-flow pills and title, and no overflow clip, so enlarged text makes the cover taller instead of stacking
             the title under the pills (the photo and scrim carry the rounding). */}
         <div className="relative flex aspect-[21/9] flex-col justify-between rounded-card bg-surface-2 shadow-card">
-          {store.imageUrl && (
+          {coverSrc && (
             <img
-              ref={coverRef}
-              src={store.imageUrl}
-              srcSet={photoSrcSet(store.imageUrl)}
-              sizes="(min-width: 768px) 640px, calc(100vw - 32px)"
+              ref={attachCover}
+              src={coverSrc}
               {...LCP_IMAGE_PROPS}
               alt=""
               className="absolute inset-0 h-full w-full rounded-card object-cover"
@@ -156,6 +186,13 @@ export function MenuPage() {
           </div>
         </div>
       </section>
+
+      {/* Its photos wait for the cover like the menu's (one eager image, and only after the largest paint). */}
+      {menu.banner && (
+        <FoodPhotoGate held={Boolean(store.imageUrl) && !coverPainted}>
+          <StoreBanner slides={menu.banner} onOpenItem={openItem} />
+        </FoodPhotoGate>
+      )}
 
       {/* Not wrapped in a div on purpose: a sticky element can only travel inside its
           parent's box, so its parent has to be this full-height page column. */}
@@ -230,6 +267,9 @@ export function MenuPage() {
           )}
         </div>
       </FoodPhotoGate>
+
+      {/* Below the menu: the cover above is the page's largest paint, and ordering comes first. */}
+      <WhatsAppAsk storeId={store.id} number={store.whatsapp?.number ?? null} className="mt-8" />
 
       <ItemDetailSheet item={selected} onClose={closeSheet} groups={menu.modifierGroups} />
     </AddToCartProvider>

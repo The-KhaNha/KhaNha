@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite';
 import pkg from './package.json' with { type: 'json' };
 
 const REQUIRED_ENV = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY'];
+// index.html's %VITE_APP_VERSION% (the khanha-version meta, read by public/boot.js).
+process.env.VITE_APP_VERSION = pkg.version;
 
 const APP_VERSION_DEFINE = {
   __APP_VERSION__: JSON.stringify(pkg.version),
@@ -27,7 +29,23 @@ export default defineConfig(({ mode }) => {
     // lib/appVersion.ts; vitest.config.ts defines the same, or api.ts throws a ReferenceError in unit tests.
     define: APP_VERSION_DEFINE,
     // scripts/ci/check-bundle.mjs reads the manifest to size the initial chunk graph.
-    build: { manifest: true },
+    build: {
+      manifest: true,
+      rolldownOptions: {
+        output: {
+          // React and the router change far less often than the app: in their own chunk they stay cached across a
+          // release, so a returning phone on a slow link downloads only the app's part again.
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor',
+                test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+              },
+            ],
+          },
+        },
+      },
+    },
     // Ports from client/.env.<mode> (VITE_DEV_PORT, VITE_API_PROXY_TARGET), so start.sh and the API can move together.
     // strictPort: a busy port is an error, not a silent move to the next one start.sh would not probe.
     server: {

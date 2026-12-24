@@ -5,6 +5,8 @@ import { closeSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// The name from before the rename, on purpose: a checkout of an older branch takes this same file, so it and a new one
+// still never reseed the shared database together. Never shown to anyone (scripts/ci/old-name.test.mjs allows it).
 const LOCK = join(tmpdir(), 'food-pickup-server-tests.lock');
 const WAIT_MS = 5 * 60_000;
 

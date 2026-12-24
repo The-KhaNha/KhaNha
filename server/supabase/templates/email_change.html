@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+  <body
+    style="
+      margin: 0;
+      padding: 24px;
+      font-family: Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.5;
+      color: #1f2937;
+    "
+  >
+    <p>
+      To change the email of your KhaNha account from {{ .Email }} to {{ .NewEmail }}, enter this
+      code in the app:
+    </p>
+    <p style="font-size: 28px; font-weight: bold; letter-spacing: 6px">{{ .Token }}</p>
+    <p>
+      Both addresses get a code of their own; the app asks for both. Never share it with anyone.
+    </p>
+    <p>If you didn't ask for this, ignore this email: nothing changes.</p>
+    <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 24px 0" />
+    <div lang="hi">
+      <p>
+        अपने KhaNha खाते का ईमेल {{ .Email }} से {{ .NewEmail }} में बदलने के लिए यह कोड ऐप में डालें:
+        <strong>{{ .Token }}</strong>
+      </p>
+      <p>दोनों पतों पर अलग-अलग कोड आता है; ऐप दोनों माँगता है। इसे किसी के साथ साझा न करें।</p>
+      <p>अगर आपने यह अनुरोध नहीं किया, तो इस ईमेल को अनदेखा करें: कुछ नहीं बदलेगा।</p>
+    </div>
+  </body>
+</html>

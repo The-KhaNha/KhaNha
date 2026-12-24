@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Order, OrderStatus } from '../types/api';
 
 const now = new Date().toISOString();
@@ -15,6 +15,13 @@ const order = (status: OrderStatus): Order => ({
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  acceptanceDeadline: null,
+  promisedReadyAt: null,
+  slaBreachedAt: null,
+  readyAt: null,
+  pickupDeadline: null,
+  statusReason: null,
+  refunds: [],
   payment: null,
   pickup: null,
   createdAt: now,
@@ -31,12 +38,33 @@ const order = (status: OrderStatus): Order => ({
     },
   ],
 });
-const state = vi.hoisted(() => ({ order: null as Order | null }));
+const state = vi.hoisted(() => ({
+  order: null as Order | null,
+  error: null as object | null,
+  retry: vi.fn(),
+  mutate: vi.fn(),
+}));
 vi.mock('../features/orders/useOrder', () => ({
-  useOrder: () => ({ order: state.order, isLoading: false, error: null, retry: () => {} }),
+  useOrder: () => ({
+    order: state.order,
+    isLoading: false,
+    error: state.error,
+    retry: state.retry,
+    mutate: state.mutate,
+  }),
 }));
 vi.mock('../features/cart/useReorder', () => ({
   useReorder: () => ({ reorder: () => {}, reorderingId: null }),
+}));
+vi.mock('../features/checkout/PaymentStep', () => ({
+  PaymentStep: ({ onOrder }: { onOrder: (order: { id: string }) => void }) => (
+    <button type="button" onClick={() => onOrder({ id: 'o1' })}>
+      payment step
+    </button>
+  ),
+}));
+vi.mock('../features/complaints/ReportProblem', () => ({
+  ReportProblem: () => <p>report a problem</p>,
 }));
 const { OrderPage } = await import('./Order');
 
@@ -61,6 +89,49 @@ describe('OrderPage hero entrance', () => {
     state.order = order('PREPARING');
     rerender(page());
     expect(heroEnters(container)).toBe(true);
+  });
+});
+
+describe('OrderPage refresh that failed', () => {
+  afterEach(() => void (state.error = null));
+
+  it('offers a retry on a finished order, which no poll reads again', () => {
+    state.error = { status: 503, message: 'x' };
+    state.order = order('CANCELLED');
+    render(page());
+    expect(screen.queryByText(/reconnecting/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(state.retry).toHaveBeenCalledOnce();
+  });
+
+  it('says it is reconnecting on a live one, which the next poll reads', () => {
+    state.error = { status: 503, message: 'x' };
+    state.order = order('PLACED');
+    render(page());
+    expect(screen.getByText(/reconnecting/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('says it is reconnecting on an expired one, which may still be collected late', () => {
+    state.error = { status: 503, message: 'x' };
+    state.order = order('EXPIRED');
+    render(page());
+    expect(screen.getByText(/reconnecting/)).toBeInTheDocument();
+  });
+});
+
+describe('OrderPage cancelled', () => {
+  it('announces a cancel that happens while the page is open, not one it opened on', () => {
+    state.order = order('CANCELLED');
+    const opened = render(page());
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    opened.unmount();
+
+    state.order = order('PLACED');
+    const { rerender } = render(page());
+    state.order = order('CANCELLED');
+    rerender(page());
+    expect(screen.getByRole('status')).toHaveTextContent('Order cancelled');
   });
 });
 
@@ -124,5 +195,39 @@ describe('OrderPage timeline', () => {
     const list = screen.getByRole('heading', { name: 'Timeline' }).nextElementSibling;
     expect(list?.querySelectorAll('li')[0]).not.toHaveTextContent('·');
     expect(list).not.toHaveTextContent('Asha');
+  });
+
+  it('offers to report a problem on a collected order only', () => {
+    state.order = order('COLLECTED');
+    const view = render(page());
+    expect(screen.getByText('report a problem')).toBeInTheDocument();
+    view.unmount();
+    state.order = order('READY');
+    render(page());
+    expect(screen.queryByText('report a problem')).toBeNull();
+  });
+});
+
+describe('OrderPage payment step', () => {
+  it('offers the payment step while the order waits for payment, and never on a placed one', () => {
+    state.order = order('PENDING_PAYMENT');
+    const view = render(page());
+    expect(screen.getByText('payment step')).toBeInTheDocument();
+    view.unmount();
+    state.order = order('PLACED');
+    render(page());
+    expect(screen.queryByText('payment step')).toBeNull();
+  });
+
+  // A confirm answers the bare order, with no `cancel`: the page must read the detail at once, or a paid order's
+  // Cancel button waits for the next poll and the customer loses part of a short free-cancel window.
+  it('shows a confirmed order at once and reads its detail again', () => {
+    state.order = order('PENDING_PAYMENT');
+    state.retry.mockClear();
+    state.mutate.mockClear();
+    render(page());
+    fireEvent.click(screen.getByText('payment step'));
+    expect(state.mutate).toHaveBeenCalledTimes(1);
+    expect(state.retry).toHaveBeenCalledTimes(1);
   });
 });

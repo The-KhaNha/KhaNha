@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// Anonymous visitors must never download supabase-js (~59 KB gzip) just to find out they are signed out.
+// Anonymous visitors must never download the auth client (~23 KB gzip) just to find out they are signed out.
 const getSupabase = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/supabase', () => ({ getSupabase, mayHaveSession: () => false }));
 vi.mock('../../services/auth', () => ({

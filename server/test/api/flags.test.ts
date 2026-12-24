@@ -75,6 +75,94 @@ afterAll(async () => {
   await Promise.all([admin, staff, customer].map((user) => deleteTestUser(user)));
 });
 
+describe('GET /api/admin/flags', () => {
+  const list = (user: TestUser) =>
+    api().get('/api/admin/flags').set('Authorization', `Bearer ${user.token}`);
+  const find = async (key: string) =>
+    ((await list(admin).expect(200)).body.flags as FeatureFlagDto[]).find((f) => f.key === key);
+
+  it('lists every flag by key, and names who flipped one last', async () => {
+    const key = await insertFlag();
+    expect(await find(key)).toMatchObject({ enabled: false, updatedBy: null, updatedByName: null });
+    await flip(key, admin, { enabled: true, rules: { storeIds: [storeId] } }).expect(200);
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('name')
+      .eq('id', admin.id)
+      .single()
+      .throwOnError();
+    expect(await find(key)).toMatchObject({
+      enabled: true,
+      rules: { storeIds: [storeId] },
+      updatedBy: admin.id,
+      updatedByName: profile.name,
+    });
+    const keysListed = ((await list(admin)).body.flags as FeatureFlagDto[]).map((f) => f.key);
+    expect(keysListed).toEqual([...keysListed].sort());
+  });
+
+  it('stays out of the browser’s cache: it names admins', async () => {
+    expect((await list(admin).expect(200)).headers['cache-control']).toBe('no-store');
+  });
+
+  it('is not served from the flags cache: a change made elsewhere shows at once', async () => {
+    const key = await insertFlag();
+    await isEnabled(key, {});
+    await find(key);
+    await supabaseAdmin
+      .from('feature_flags')
+      .update({ enabled: true })
+      .eq('key', key)
+      .throwOnError();
+    expect((await find(key))?.enabled).toBe(true);
+  });
+
+  it('switching off a flag limited to one store keeps its limit for the next time', async () => {
+    const key = await insertFlag();
+    await flip(key, admin, { enabled: true, rules: { storeIds: [storeId] } }).expect(200);
+    await flip(key, admin, { enabled: false }).expect(200);
+    expect(await find(key)).toMatchObject({ enabled: false, rules: { storeIds: [storeId] } });
+  });
+
+  it.each([
+    ['a role that is not a list', { roles: 'ADMIN' }],
+    ['a percent over 100', { percent: 500 }],
+    ['a string', 'everyone'],
+  ])('sends null for hand-edited rules that do not parse: %s', async (_label, rules) => {
+    const key = await insertFlag();
+    const { error } = await supabaseAdmin
+      .from('feature_flags')
+      .update({ enabled: true, rules })
+      .eq('key', key);
+    expect(error).toBeNull();
+    expect(await find(key)).toMatchObject({ enabled: true, rules: null });
+  });
+
+  it('a switched-off flag leaves the public config at once', async () => {
+    const key = await insertFlag();
+    const served = async () =>
+      ((await api().get('/api/config').expect(200)).body.features as Record<string, boolean>)[key];
+    await flip(key, admin, { enabled: true, clientVisible: true }).expect(200);
+    expect(await served()).toBe(true);
+    await flip(key, admin, { enabled: false }).expect(200);
+    expect(await served()).toBe(false);
+  });
+
+  it('every shipped flag says what happens when it is off', async () => {
+    for (const key of ['modifiers', 'notifications_push', 'pickup_qr'])
+      expect((await find(key))?.description).toMatch(/When off, /);
+  });
+
+  it.each([
+    ['a customer', () => customer],
+    ['a staff member', () => staff],
+  ])('403 FORBIDDEN for %s', async (_label, who) => {
+    expectError(await list(who()), 403, 'FORBIDDEN');
+  });
+
+  testAuthMatrix('GET /api/admin/flags', (http) => http.get('/api/admin/flags'));
+});
+
 describe('PATCH /api/admin/flags/:key', () => {
   it('a flag limited to one store is on for that store only', async () => {
     const key = await insertFlag();
@@ -126,7 +214,16 @@ describe('PATCH /api/admin/flags/:key', () => {
     const key = await insertFlag();
     const res = await flip(key, admin, { enabled: true });
     expect(Object.keys(res.body.flag).sort()).toEqual(
-      ['key', 'description', 'enabled', 'clientVisible', 'rules', 'updatedAt', 'updatedBy'].sort(),
+      [
+        'key',
+        'description',
+        'enabled',
+        'clientVisible',
+        'rules',
+        'updatedAt',
+        'updatedBy',
+        'updatedByName',
+      ].sort(),
     );
   });
 

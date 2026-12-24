@@ -28,7 +28,7 @@ describe('readLastActive / markActive', () => {
   it('round-trips and ignores garbage', () => {
     markActive(12345);
     expect(readLastActive()).toBe(12345);
-    localStorage.setItem('fp_last_active', 'nope');
+    localStorage.setItem('khanha_last_active', 'nope');
     expect(readLastActive()).toBeNull();
   });
 
@@ -53,6 +53,7 @@ const me: User = {
   id: 'u1',
   name: 'Test',
   email: 't@example.test',
+  emailVerified: true,
   phone: null,
   role: 'CUSTOMER',
   createdAt: '2026-09-27T00:00:00Z',

@@ -11,7 +11,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // From config/fallbacks.json (the server's SESSION_IDLE_DAYS, parity-tested): read before any request can run.
 export const SESSION_IDLE_TTL_MS = CONFIG_FALLBACK.session.idleDays * DAY_MS;
 
-const KEY = 'fp_last_active';
+const KEY = 'khanha_last_active';
 
 // markActive runs on every sign-in, sign-out and return to the tab: report a write failure once, not every time.
 let reportedWriteFailure = false;

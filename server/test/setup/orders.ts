@@ -10,6 +10,7 @@ import {
   type TestUser,
 } from '../setup/helpers';
 import { api } from '../setup/api';
+import { placePaidOrder } from './payments';
 import { resolveTestTarget } from '../setup/target';
 
 export interface MenuItemRow {
@@ -37,7 +38,7 @@ export let items: Record<string, MenuItemRow>;
  */
 export function useOrdersFixture(): void {
   beforeAll(async () => {
-    resetDemoData();
+    await resetDemoData();
     const { data: store } = await supabaseAdmin
       .from('stores')
       .select('id')
@@ -77,8 +78,9 @@ export function useOrdersFixture(): void {
     if (resolveTestTarget() !== 'local') return;
     await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
     await Promise.all([customer1, customer2, staff].map((user) => deleteTestUser(user)));
-    resetDemoData();
-  });
+    await resetDemoData();
+    // The same reseed as beforeAll, and as slow on a loaded machine: the 10 s default timed it out (P5 PR 21).
+  }, 30_000);
 }
 
 export function auth(token: string): { Authorization: string } {
@@ -95,13 +97,15 @@ export function menuItem(name: string): MenuItemRow {
 export function orderBody(overrides: OrderBodyOverrides = {}): OrderBodyOverrides {
   return {
     storeId,
+    customerPhone: '9876543210',
     items: [{ menuItemId: menuItem('Cold Coffee').id, quantity: 1 }],
     ...overrides,
   };
 }
 
+/** Checks out this fixture's order, pays it with the fake provider and confirms it: `201 { order }` once placed. */
 export function placeOrder(user: TestUser, overrides: OrderBodyOverrides = {}) {
-  return api().post('/api/orders').set(auth(user.token)).send(orderBody(overrides));
+  return placePaidOrder(auth(user.token), orderBody(overrides));
 }
 
 /** Moves one of this fixture's orders with the board's command for `status`. */

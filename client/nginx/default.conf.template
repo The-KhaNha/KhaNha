@@ -28,14 +28,6 @@ server {
         return 200 "ok\n";
     }
 
-    # Written at start by 40-runtime-env.sh; uid 101 cannot write the html directory, so it lives in /tmp.
-    location = /runtime-env.js {
-        include /etc/nginx/conf.d/snippets/security.conf;
-        add_header Cache-Control "no-cache" always;
-        default_type application/javascript;
-        alias /tmp/runtime-env/runtime-env.js;
-    }
-
     # Content-hashed by Vite: a changed file gets a new name.
     location /assets/ {
         include /etc/nginx/conf.d/snippets/security.conf;
@@ -57,9 +49,19 @@ server {
         types { application/manifest+json webmanifest; }
     }
 
+    # The copy 40-runtime-env.sh wrote, with this environment's values in it (and its .gz). Every page is this file:
+    # location / falls back to it.
     location = /index.html {
         include /etc/nginx/conf.d/snippets/security.conf;
         add_header Cache-Control "no-cache" always;
+        root /tmp/runtime-env;
+    }
+    # public/boot.js: a visit runs the copy it has at once and fetches the new one for the next visit, so a returning
+    # phone waits for no round trip before the app starts (it is the same few lines from release to release).
+    location = /boot.js {
+        include /etc/nginx/conf.d/snippets/security.conf;
+        add_header Cache-Control "max-age=0, stale-while-revalidate=604800" always;
+        try_files $uri =404;
     }
 
     # No trailing slash on proxy_pass: with one, nginx would strip /api from the path.
@@ -73,9 +75,23 @@ server {
         proxy_read_timeout 30s;
     }
 
+    # Meta's WhatsApp webhook (P7-B.3a): a batch of messages may be up to 3 MB, and one refused here is retried by Meta
+    # for 7 days. The API checks the signature over these bytes before anything else (WHATSAPP_WEBHOOK_BODY_LIMIT_BYTES).
+    location ~ ^/api/webhooks/whatsapp/?$ {
+        include /etc/nginx/conf.d/snippets/security.conf;
+        client_max_body_size 3m;
+        proxy_pass ${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
     # Photos (P3.3), by key. Compose: the API's own folder (MEDIA_STORAGE=local) or the RustFS bucket named `media`
     # (path kept as is, so /media/<key> is that bucket's <key>). On AWS, CloudFront serves /media before nginx sees it.
-    location /media/ {
+    # stores/ only: a key under private/ is for the API alone.
+    location /media/stores/ {
         include /etc/nginx/conf.d/snippets/security.conf;
         proxy_pass ${MEDIA_UPSTREAM};
         proxy_http_version 1.1;

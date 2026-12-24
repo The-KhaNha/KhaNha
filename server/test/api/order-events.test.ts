@@ -17,6 +17,7 @@ import {
 } from '../setup/helpers';
 import { api } from '../setup/api';
 import { resolveTestTarget } from '../setup/target';
+import { paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 let staff: TestUser;
@@ -25,7 +26,7 @@ let untracked: string; // Cold Coffee: no stock count
 let tracked: string; // Blueberry Muffin: stock-counted
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   const { data: rows } = await supabaseAdmin
     .from('menu_items')
     .select('id, name, store_id')
@@ -45,17 +46,21 @@ afterAll(async () => {
   if (resolveTestTarget() !== 'local') return;
   await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
   await Promise.all([customer, staff].map((user) => deleteTestUser(user)));
-  resetDemoData();
+  await resetDemoData();
 });
 
 const auth = (user: TestUser) => ({ Authorization: `Bearer ${user.token}` });
 
 function place(requestId: string, body: object = {}) {
-  return api()
-    .post('/api/orders')
+  return paidOrderRequest()
     .set(auth(customer))
     .set('x-request-id', requestId)
-    .send({ storeId, items: [{ menuItemId: untracked, quantity: 1 }], ...body });
+    .send({
+      customerPhone: '9876543210',
+      storeId,
+      items: [{ menuItemId: untracked, quantity: 1 }],
+      ...body,
+    });
 }
 
 function move(orderId: string, status: OrderStatus, requestId = randomUUID()) {
@@ -98,6 +103,8 @@ const userActor = (user: TestUser, role: string) => ({ type: 'USER', id: user.id
 
 describe('order transitions emit their events', () => {
   it('placing an order writes order.checkout_started then one order.placed with the customer and the request id, and the worker consumes both', async () => {
+    // Other suites leave their orders' events here, and the worker below would have to get through all of them first.
+    localSql(`select pgmq.purge_queue('q_notifications')`);
     const requestId = randomUUID();
     const res = await place(requestId);
     expect(res.status).toBe(201);

@@ -9,7 +9,8 @@ export interface MenuItemInput {
   name: string;
   description: string;
   price: number;
-  category: string;
+  /** null (left blank): the server files the item under the category "Others". */
+  category: string | null;
   diet: Diet | null;
   isPopular: boolean;
   /** Extra minutes on top of the base wait (0-prepOffsetMax). */

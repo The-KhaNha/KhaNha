@@ -6,6 +6,7 @@ import type { Role } from '../types/enums';
 import { cached, invalidate, PUBLIC_READ_TTL_MS } from '../utils/cache';
 import { notFound } from '../utils/errors';
 import { logger } from '../utils/logger';
+import type { FeatureFlagRow } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
 
 type FlagRow = Tables<'feature_flags'>;
@@ -69,11 +70,23 @@ export async function isEnabled(key: string, ctx: FlagContext): Promise<boolean>
   return flag ? evaluateFlag(flag, ctx) : false;
 }
 
+const WITH_UPDATER = '*, updater:profiles (name)' as const;
+
+/** Every flag as stored, for the admin's screen: uncached, so a flip made on another API instance shows at once. */
+export async function listFlags(): Promise<FeatureFlagRow[]> {
+  const { data } = await supabaseAdmin
+    .from('feature_flags')
+    .select(WITH_UPDATER)
+    .order('key')
+    .throwOnError();
+  return data;
+}
+
 export async function setFlag(
   key: string,
   input: UpdateFlagInput,
   ctx: RequestContext,
-): Promise<FlagRow> {
+): Promise<FeatureFlagRow> {
   const { data } = await supabaseAdmin
     .from('feature_flags')
     .update({
@@ -83,7 +96,7 @@ export async function setFlag(
       updated_by: ctx.actor.id,
     })
     .eq('key', key)
-    .select()
+    .select(WITH_UPDATER)
     .maybeSingle()
     // The audit trigger reads who and which request from these (the audit_log migration's audit_row_change explains why).
     .setHeader('x-actor', JSON.stringify(ctx.actor))

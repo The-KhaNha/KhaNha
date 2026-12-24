@@ -10,15 +10,17 @@ import {
   menuPath,
   resetDemoData,
   type TestUser,
+  deleteOrders,
 } from '../setup/helpers';
 import { api } from '../setup/api';
+import { paidOrderRequest } from '../setup/payments';
 
 let customer: TestUser;
 let admin: TestUser;
 let storeId: string;
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetDemoData();
   [customer, admin] = await Promise.all([createTestUser('CUSTOMER'), createTestUser('ADMIN')]);
   const { data: store } = await supabaseAdmin
     .from('stores')
@@ -33,7 +35,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all([deleteTestUser(customer), deleteTestUser(admin)]);
-  resetDemoData();
+  await resetDemoData();
 });
 
 async function menuStockOf(name: string): Promise<number | null> {
@@ -63,10 +65,13 @@ describe('menu cache invalidation on an insufficient-stock refusal', () => {
       .eq('id', muffin.id)
       .throwOnError();
 
-    const refused = await api()
-      .post('/api/orders')
+    const refused = await paidOrderRequest()
       .set('Authorization', `Bearer ${customer.token}`)
-      .send({ storeId, items: [{ menuItemId: muffin.id, quantity: 3 }] });
+      .send({
+        customerPhone: '9876543210',
+        storeId,
+        items: [{ menuItemId: muffin.id, quantity: 3 }],
+      });
     expect(refused.status).toBe(400);
     expect(refused.body.error.code).toBe('INSUFFICIENT_STOCK');
 
@@ -140,7 +145,7 @@ describe('customer order list is capped by site_settings (default 20)', () => {
 
   afterAll(async () => {
     if (insertedIds.length > 0) {
-      await supabaseAdmin.from('orders').delete().in('id', insertedIds).throwOnError();
+      await deleteOrders('id', insertedIds);
     }
   });
 

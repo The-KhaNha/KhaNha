@@ -67,6 +67,22 @@ const PAYMENT_AND_PICKUP_KEYS = [
   'p256dh',
   'customerPhone',
   'customer_phone',
+  'waId',
+  'wa_id',
+  'whatsappId',
+  'whatsapp_id',
+  'senderPhone',
+  'sender_phone',
+  'from_user_id',
+  'senderName',
+  'sender_name',
+  'linkCode',
+  'code_hash',
+  'WHATSAPP_ACCESS_TOKEN',
+  'WHATSAPP_APP_SECRET',
+  'WHATSAPP_VERIFY_TOKEN',
+  'otp',
+  'AUTH_SMS_HOOK_SECRET',
 ];
 
 describe('logger redaction: payment and pickup keys', () => {

@@ -10,7 +10,7 @@ import { availableQuantity, lineLimit, optionsUnorderable, type CartLimits } fro
 const DEFAULT_LIMITS: CartLimits = fallbacks.storeDefaults;
 
 /** The cart's localStorage key: persist writes it, the cross-tab listener watches it. */
-const CART_KEY = 'fp_cart';
+const CART_KEY = 'khanha_cart';
 
 /** A modifier option on a cart line, as the menu showed it when added (P3.2). */
 export interface CartOption {
@@ -195,7 +195,7 @@ function staleOptions(
 
 /**
  * `set` that skips an update returning the same state. persist writes after every `set`, even `set(state => state)`,
- * so a stale tab's no-op action would write its old lines over another tab's newer `fp_cart`.
+ * so a stale tab's no-op action would write its old lines over another tab's newer `khanha_cart`.
  */
 function setIfChanged(
   set: (next: CartState | Partial<CartState>) => void,
@@ -381,7 +381,7 @@ export const useCartStore = create<CartState>()(
               return priceDelta === o.priceDelta ? o : { ...o, priceDelta };
             });
             // A required group the line chose nothing in (a line saved before the item had choices) takes the
-            // defaults place_order would apply (priceLine's rule), so the price shown is the price charged.
+            // defaults create_checkout would apply (priceLine's rule), so the price shown is the price charged.
             const filled = requiredDefaults(item, groups, kept);
             const options = [...kept, ...filled];
             const price = options.reduce((sum, o) => sum + o.priceDelta, item.price);

@@ -16,8 +16,42 @@ export function paiseToRupees(paise: number): number {
   return paise / PAISE_PER_RUPEE;
 }
 
+/**
+ * An amount in paise as the customer reads it: `₹200` for whole rupees, `₹12.50` otherwise (a partial refund need not
+ * be whole rupees). For copy, never for a field.
+ */
+export function formatPaise(paise: number): string {
+  if (!Number.isSafeInteger(paise)) throw new RangeError(`Not a whole number of paise: ${paise}`);
+  const rupees = Math.trunc(paise / PAISE_PER_RUPEE);
+  const rest = Math.abs(paise % PAISE_PER_RUPEE);
+  return rest === 0 ? `₹${rupees}` : `₹${rupees}.${String(rest).padStart(2, '0')}`;
+}
+
+/**
+ * Paise as a provider's decimal rupee amount (Cashfree's `order_amount`, `refund_amount`): 12345 → 123.45. Exact for
+ * any safe integer of paise, since a two-decimal value prints back as itself.
+ */
+export function paiseToDecimalRupees(paise: number): number {
+  if (!Number.isSafeInteger(paise)) throw new RangeError(`Not a whole number of paise: ${paise}`);
+  return Number((paise / PAISE_PER_RUPEE).toFixed(2));
+}
+
+/** A provider's decimal rupee amount as paise: 123.45 → 12345. Refuses anything finer than a paisa. */
+export function decimalRupeesToPaise(rupees: number): number {
+  const paise = Math.round(rupees * PAISE_PER_RUPEE);
+  if (!Number.isSafeInteger(paise) || Math.abs(paise - rupees * PAISE_PER_RUPEE) > 1e-6) {
+    throw new RangeError(`Not a whole number of paise: ${rupees}`);
+  }
+  return paise;
+}
+
 export function rupeesToPaise(rupees: number): number {
   const paise = rupees * PAISE_PER_RUPEE;
   if (!Number.isSafeInteger(paise)) throw new RangeError(`Not a whole number of paise: ${rupees}`);
   return paise;
+}
+
+/** `percent` of an amount in paise, to the nearest paisa (a cancellation's refund share; cancel_order rounds alike). */
+export function percentOfPaise(paise: number, percent: number): number {
+  return Math.round((paise * percent) / 100);
 }

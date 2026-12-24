@@ -70,6 +70,19 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     }
   }
 
+  # A customer's private photo, and its original with the place it was taken: deleted means gone in a day or two, not kept
+  # as an old version for 30. Where two rules fit an object, S3 applies the shorter.
+  rule {
+    id     = "private-old-versions"
+    status = "Enabled"
+    filter {
+      prefix = "private/"
+    }
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+  }
+
   depends_on = [aws_s3_bucket_versioning.this]
 }
 

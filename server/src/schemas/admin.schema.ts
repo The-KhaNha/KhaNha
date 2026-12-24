@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ROLES } from '../types/enums';
+import { requiredPhoneField, typedText } from './common';
 import { LIMITS } from './limits';
 import { createStoreSchema } from './store.schema';
 import { createInviteSchema } from './team.schema';
@@ -14,6 +15,15 @@ const integer = (name: string, min: number, max: number) =>
 const limit = (name: string, max: number) => integer(name, 1, max);
 const pollMs = (name: string) => integer(name, LIMITS.pollMs.min, LIMITS.pollMs.max);
 
+// The /policies page's details: "" clears one, and the page then leaves it out.
+const details = (name: string, max: number) =>
+  typedText(max, `${name} must be at most ${max} characters.`);
+const emailOrEmpty = (name: string) =>
+  details(name, LIMITS.legal.emailMax).refine(
+    (value) => value === '' || z.email().safeParse(value).success,
+    `${name} must be a valid email address.`,
+  );
+
 export const updateSettingsSchema = z
   .object({
     customerOrderHistoryLimit: limit('Customer order history limit', 200).optional(),
@@ -23,7 +33,33 @@ export const updateSettingsSchema = z
     staffBoardPollMs: pollMs('Staff board refresh').optional(),
     clientErrorSamplePercent: integer('Error reporting sample', 0, 100).optional(),
     maxCancellationFeePercent: integer('Maximum cancellation fee', 0, 100).optional(),
+    standardCancelMinutes: integer('Free cancellation', 1, 60).optional(),
     holdTtlSeconds: integer('Checkout hold', 120, 1800).optional(),
+    defaultCommissionBps: integer('Default commission', 0, 5000).optional(),
+    complaintWindowHours: integer('Complaint window', 1, 168).optional(),
+    complaintReviewLimit: integer('Complaint review limit', 0, 20).optional(),
+    orderWindowHorizonWeeks: integer('Pre-order weeks ahead', 1, 12).optional(),
+    whatsappMonthlyTemplateCap: integer('WhatsApp messages a month', 0, 1_000_000).optional(),
+    maxActiveAnnouncements: integer('Posted slides per store', 1, 10).optional(),
+    maxBannerSlides: integer('Slides on a banner', 1, 8).optional(),
+    newItemDays: integer('New item days', 1, 30).optional(),
+    trendingWindowMinutes: integer('Trending window', 30, 720).optional(),
+    trendingMinOrders: integer('Trending orders', 2, 100).optional(),
+    grievanceOfficerName: details('Grievance officer name', LIMITS.legal.nameMax).optional(),
+    grievanceOfficerDesignation: details(
+      'Grievance officer designation',
+      LIMITS.legal.nameMax,
+    ).optional(),
+    grievanceOfficerEmail: emailOrEmpty('Grievance officer email').optional(),
+    grievanceOfficerPhone: details('Grievance officer phone', LIMITS.legal.phoneMax)
+      .refine(
+        (value) => value === '' || requiredPhoneField.safeParse(value).success,
+        'Grievance officer phone must be a valid phone number.',
+      )
+      .optional(),
+    sellerLegalName: details('Seller legal name', LIMITS.legal.sellerNameMax).optional(),
+    sellerAddress: details('Seller address', LIMITS.legal.addressMax).optional(),
+    supportEmail: emailOrEmpty('Support email').optional(),
     minClientVersion: z
       .string('Minimum client version must be text.')
       .regex(/^\d+\.\d+\.\d+$/, 'Minimum client version must look like 1.2.3.')
@@ -57,6 +93,14 @@ export const AUDIT_ENTITY_TYPES = [
   'modifier_group',
   'modifier_option',
   'cancellation_policy',
+  'complaint',
+  'order_window',
+  'order_window_run',
+  'announcement',
+  'store_whatsapp',
+  'store_chat',
+  'recon_exception',
+  'refund',
 ] as const;
 
 const timestamp = (name: string) =>
@@ -149,3 +193,11 @@ export type CreateBrandInput = z.infer<typeof createBrandSchema>;
 
 export const createBrandInviteSchema = createInviteSchema.pick({ email: true });
 export type CreateBrandInviteInput = z.infer<typeof createBrandInviteSchema>;
+
+/** PUT /api/admin/staging/team (staging only): make an account the store's brand owner, or a member of the store. */
+export const stagingTeamAssignSchema = z.object({
+  userId: z.uuid('userId must be an account id.'),
+  storeId: z.uuid('storeId must be a store id.'),
+  role: z.enum(['OWNER', 'MANAGER', 'STAFF'], 'role must be OWNER, MANAGER or STAFF.'),
+});
+export type StagingTeamAssignInput = z.infer<typeof stagingTeamAssignSchema>;

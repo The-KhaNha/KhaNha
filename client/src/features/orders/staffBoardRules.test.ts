@@ -5,6 +5,9 @@ import {
   laneOf,
   laneOrders,
   matchesSearch,
+  REJECT_NOTE_MAX,
+  hasRefundablePayment,
+  rejectBody,
   newPlacedOrders,
   queueOrder,
   visibleActionErrors,
@@ -30,7 +33,7 @@ describe('visibleActionErrors', () => {
 describe('queueOrder', () => {
   const order = (id: string, status: Order['status'], createdAt: string) =>
     ({ id, status, createdAt }) as Order;
-  const ids = (orders: Order[]) => [...orders].sort(queueOrder).map((o) => o.id);
+  const ids = (orders: Order[]) => queueOrder(orders).map((o) => o.id);
 
   it('puts active orders first, oldest first, then finished ones, newest first', () => {
     expect(
@@ -45,7 +48,32 @@ describe('queueOrder', () => {
 
   it('treats equal times as a tie', () => {
     const t = '2026-01-01T08:00:00Z';
-    expect(queueOrder(order('a', 'PLACED', t), order('b', 'PLACED', t))).toBe(0);
+    expect(ids([order('a', 'PLACED', t), order('b', 'PLACED', t)])).toEqual(['a', 'b']);
+  });
+
+  const placed = (id: string, minute: number, position?: number) => ({
+    ...order(id, 'PLACED', `2026-01-01T10:0${minute}:00Z`),
+    prep: position === undefined ? undefined : { position, batch: null },
+  });
+
+  it("lines up placed orders by the kitchen's place, and by age when the API sends none", () => {
+    expect(ids([placed('a2', 2, 1), placed('b', 1, 2), placed('a1', 0, 0)])).toEqual([
+      'a1',
+      'a2',
+      'b',
+    ]);
+    expect(ids([placed('a2', 2), placed('b', 1), placed('a1', 0)])).toEqual(['a1', 'b', 'a2']);
+  });
+
+  // The phone's "All" list. Position for some pairs and age for others would run in a circle: a2 before b (position),
+  // b before cooking and cooking before a2 (age).
+  it('keeps a mixed list consistent: orders being prepared hold their slot, whatever order they arrive in', () => {
+    const cooking = order('cooking', 'PREPARING', '2026-01-01T10:01:30Z');
+    const list = [placed('a1', 0, 0), placed('b', 1, 2), cooking, placed('a2', 2, 1)];
+    const want = ['a1', 'a2', 'cooking', 'b'];
+    for (let turn = 0; turn < list.length; turn += 1)
+      expect(ids([...list.slice(turn), ...list.slice(0, turn)])).toEqual(want);
+    expect(ids([...list].reverse())).toEqual(want);
   });
 });
 
@@ -53,11 +81,19 @@ describe('countByFilter', () => {
   const o = (status: Order['status']) => ({ status }) as Order;
 
   it('is all zeros for no orders', () => {
-    expect(countByFilter([])).toEqual({ ALL: 0, NEW: 0, PREPARING: 0, READY: 0, COLLECTED: 0 });
+    expect(countByFilter([])).toEqual({
+      ALL: 0,
+      ACCEPT: 0,
+      NEW: 0,
+      PREPARING: 0,
+      READY: 0,
+      COLLECTED: 0,
+    });
   });
 
   it('counts each status in its chip, and collected plus cancelled together under Done', () => {
     const orders = [
+      o('AWAITING_ACCEPTANCE'),
       o('PLACED'),
       o('PLACED'),
       o('PREPARING'),
@@ -66,7 +102,8 @@ describe('countByFilter', () => {
       o('CANCELLED'),
     ];
     expect(countByFilter(orders)).toEqual({
-      ALL: 6,
+      ALL: 7,
+      ACCEPT: 1,
       NEW: 2,
       PREPARING: 1,
       READY: 1,
@@ -93,6 +130,7 @@ describe('lanes', () => {
     }) as Order;
 
   it('puts each status in its lane and leaves hidden statuses out', () => {
+    expect(laneOf('AWAITING_ACCEPTANCE')).toBe('ACCEPT');
     expect(laneOf('PLACED')).toBe('NEW');
     expect(laneOf('PREPARING')).toBe('PREPARING');
     expect(laneOf('READY')).toBe('READY');
@@ -137,5 +175,32 @@ describe('lanes', () => {
     const c = order('c', 'PREPARING', '2026-01-01T09:00:00Z');
     expect(newPlacedOrders(null, [a, b])).toEqual([]);
     expect(newPlacedOrders(new Set(['a']), [a, b, c])).toEqual([b]);
+  });
+});
+
+describe('rejectBody', () => {
+  it('needs a reason, trims the note, drops an empty one and refuses one over the bound', () => {
+    expect(rejectBody(null, 'x')).toBeNull();
+    expect(rejectBody('TOO_BUSY', '  ')).toEqual({ reason: 'TOO_BUSY' });
+    expect(rejectBody('OTHER', '  sorry ')).toEqual({ reason: 'OTHER', note: 'sorry' });
+    expect(rejectBody('OTHER', 'a'.repeat(REJECT_NOTE_MAX))).not.toBeNull();
+    expect(rejectBody('OTHER', 'a'.repeat(REJECT_NOTE_MAX + 1))).toBeNull();
+  });
+});
+
+describe('hasRefundablePayment', () => {
+  it('is true for a paid online payment, partly refunded or not', () => {
+    expect(hasRefundablePayment({ payment: null })).toBe(false);
+    expect(hasRefundablePayment({ payment: { state: 'PENDING', provider: 'cashfree' } })).toBe(
+      false,
+    );
+    expect(hasRefundablePayment({ payment: { state: 'PAID', provider: 'cashfree' } })).toBe(true);
+    // cancel_order refunds what is left of a partly refunded payment too.
+    expect(
+      hasRefundablePayment({ payment: { state: 'PARTIALLY_REFUNDED', provider: 'cashfree' } }),
+    ).toBe(true);
+    expect(hasRefundablePayment({ payment: { state: 'REFUNDED', provider: 'cashfree' } })).toBe(
+      false,
+    );
   });
 });

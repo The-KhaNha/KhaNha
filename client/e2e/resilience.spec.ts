@@ -20,6 +20,7 @@ const customer = (): User => ({
   id: 'u1',
   name: 'Anishka',
   email: 'anishka@example.com',
+  emailVerified: true,
   phone: null,
   role: 'CUSTOMER',
   createdAt: new Date().toISOString(),
@@ -57,7 +58,7 @@ test('storage full: /menu renders and sign-in works', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-// One malformed 200 was persisted (fp_cache) and crashed every later load, so Reload could never recover; a malformed
+// One malformed 200 was persisted (khanha_cache) and crashed every later load, so Reload could never recover; a malformed
 // config, read above the app boundary, left a blank page.
 test('a malformed menu once does not outlive a Reload, and a malformed config still renders', async ({
   page,
@@ -95,7 +96,7 @@ test('a failed sign-in chunk: Reload, then Pay goes through', async ({ page, bro
   let broken = true;
   await page.route(/supabaseClient/, (route) => (broken ? route.abort() : route.fallback()));
   let posted = 0;
-  await page.route('**/api/orders', (route) => {
+  await page.route('**/api/checkout', (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     posted += 1;
     return route.fulfill({ status: 503, json: { error: { code: 'X', message: 'Reached.' } } });
@@ -103,10 +104,11 @@ test('a failed sign-in chunk: Reload, then Pay goes through', async ({ page, bro
   await page.goto('/checkout');
   // The checkout's quote (P6.1) is the first signed-in call, so it meets the broken chunk before Pay can be tapped.
   await expect(page.getByText(/Reload the page to continue/)).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Place order · / })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Pay · / })).toBeDisabled();
   broken = false;
   await page.getByRole('button', { name: 'Reload' }).click();
-  await page.getByRole('button', { name: /^Place order · / }).click();
+  await page.getByLabel('Phone', { exact: true }).fill('98765 43210');
+  await page.getByRole('button', { name: /^Pay · / }).click();
   await expect(page.getByText('Reached.')).toBeVisible();
   expect(posted).toBe(1);
 });

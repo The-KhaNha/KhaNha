@@ -1,4 +1,11 @@
-import type { AdminBrand, BrandInvite, SiteSettings } from '../types/api';
+import type {
+  AdminBrand,
+  BrandInvite,
+  FeatureFlag,
+  SiteSettings,
+  StagingTeam,
+  StagingTeamAssignment,
+} from '../types/api';
 import { request } from './api';
 
 export async function fetchSiteSettings(): Promise<SiteSettings> {
@@ -12,6 +19,20 @@ export async function updateSiteSettings(changes: Partial<SiteSettings>): Promis
     body: changes,
   });
   return settings;
+}
+
+export async function fetchFeatureFlags(): Promise<FeatureFlag[]> {
+  const { flags } = await request<{ flags: FeatureFlag[] }>('/admin/flags');
+  return flags;
+}
+
+/** Sends the switch alone: who the flag is limited to stays as it is. */
+export async function setFeatureFlag(key: string, enabled: boolean): Promise<FeatureFlag> {
+  const { flag } = await request<{ flag: FeatureFlag }>(`/admin/flags/${encodeURIComponent(key)}`, {
+    method: 'PATCH',
+    body: { enabled },
+  });
+  return flag;
 }
 
 export async function fetchAdminBrands(): Promise<AdminBrand[]> {
@@ -39,3 +60,9 @@ export const revokeOwnerInvite = (brandId: string, inviteId: string) =>
     `/admin/brands/${encodeURIComponent(brandId)}/invites/${encodeURIComponent(inviteId)}`,
     { method: 'DELETE' },
   );
+
+/** Staging only: in production the API answers 404 NOT_FOUND. */
+export const fetchStagingTeam = () => request<StagingTeam>('/admin/staging/team');
+
+export const assignStagingTeam = (body: StagingTeamAssignment) =>
+  request<void>('/admin/staging/team', { method: 'PUT', body });

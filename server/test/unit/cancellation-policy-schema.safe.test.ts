@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateCancellation, templateRules } from '../../src/domain/cancellation';
+import { customRules, evaluateCancellation, templateRules } from '../../src/domain/cancellation';
 import { setCancellationPolicySchema } from '../../src/schemas/cancellationPolicy.schema';
 
 const placed = (over: Record<string, unknown> = {}) => ({
@@ -58,7 +58,7 @@ describe('setCancellationPolicySchema bounds', () => {
 
 describe('evaluateCancellation window edges', () => {
   const paidAt = new Date('2026-12-01T10:00:00Z');
-  const rules = templateRules('STANDARD', 50);
+  const rules = templateRules('STANDARD', 2);
   const run = (seconds: number) =>
     evaluateCancellation(
       { rules },
@@ -68,15 +68,19 @@ describe('evaluateCancellation window edges', () => {
       50,
     );
 
-  it('exactly at the window edge is still free; one second later is not', () => {
+  it('exactly at the window edge is still free; one second later it is refused', () => {
     expect(run(120)).toMatchObject({ allowed: true, refundPercent: 100 });
-    expect(run(121)).toMatchObject({ allowed: true, refundPercent: 50 });
+    expect(run(121)).toMatchObject({ allowed: false, reasonCode: 'POLICY_FORBIDS' });
   });
 
   it('a site maximum of 100% leaves no floor, and of 0% forces a full refund', () => {
+    const half = customRules([
+      { stage: 'PLACED', customerMayCancel: true, refundPercent: 50 },
+      { stage: 'PREPARING', customerMayCancel: false, refundPercent: 0 },
+    ]);
     const at = (max: number) =>
       evaluateCancellation(
-        { rules },
+        { rules: half },
         { status: 'PLACED', paidAt },
         { by: 'CUSTOMER' },
         new Date(paidAt.getTime() + 600_000),

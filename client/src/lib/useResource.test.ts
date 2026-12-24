@@ -103,6 +103,47 @@ describe('useResource polling', () => {
     await advance(0);
     expect(result.current.data).toEqual({ n: 2 }); // resumed at once
   });
+
+  // /break, 23 December 2026: every poll handed out a new object, so a 300-order staff board redid its lanes and
+  // cards three times every 4 s though nothing had changed (most polls are a 304).
+  it('an unchanged poll keeps the same data object; a changed one replaces it', async () => {
+    vi.useFakeTimers();
+    let n = 1;
+    const fetcher = vi.fn(async () => ({ orders: [{ id: 'a', n }] }));
+    const { result } = renderHook(() =>
+      useResource(fetcher, { key: 'board', pollInterval: () => 100 }),
+    );
+    await advance(0);
+    const first = result.current.data;
+    const firstAt = result.current.updatedAt;
+    await advance(150);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current.data).toBe(first);
+    expect(result.current.updatedAt).not.toBe(firstAt);
+    n = 2;
+    await advance(150);
+    expect(result.current.data).not.toBe(first);
+    expect(result.current.data).toEqual({ orders: [{ id: 'a', n: 2 }] });
+  });
+
+  // Review of PR 348: a caller that acts on its own reload (checkout syncing the cart after a refused price) needs a
+  // new object even when nothing changed; storage is written on every answer, a mutate() since may have left it behind.
+  it('an explicit reload hands out a new object, and every answer is stored', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn(async () => ({ orders: [{ id: 'a' }] }));
+    const { result } = renderHook(() =>
+      useResource(fetcher, { key: 'board-r', persist: true, pollInterval: () => 100 }),
+    );
+    await advance(0);
+    const first = result.current.data;
+    await act(async () => result.current.reload());
+    await advance(0);
+    expect(result.current.data).not.toBe(first);
+    expect(result.current.data).toEqual(first);
+    localStorage.clear();
+    await advance(150);
+    expect(Object.keys(localStorage).some((k) => k.includes('board-r'))).toBe(true);
+  });
 });
 
 describe('useResource mutate vs. an in-flight fetch', () => {
@@ -191,6 +232,63 @@ describe('useResource persist when storage is blocked', () => {
   });
 });
 
+describe('useResource polling backoff', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('waits twice as long after each failed poll, up to the cap, and keeps its period again after a success', async () => {
+    vi.useFakeTimers();
+    const { POLL_BACKOFF } = await import('./useResource');
+    const outcomes = ['ok', 'fail', 'fail', 'fail', 'ok', 'ok'];
+    const at: number[] = [];
+    const fetcher = vi.fn(async () => {
+      at.push(Date.now());
+      if (outcomes[at.length - 1] === 'fail') throw new ApiError(503, 'UNREACHABLE', 'down');
+      return { n: at.length };
+    });
+    renderHook(() => useResource(fetcher, { key: 'board', pollInterval: () => 4000 }));
+    await advance(0);
+    await advance(4000 + 8000 + 16000 + 32000 + 4000);
+    const gaps = at.slice(1).map((t, i) => t - at[i]!);
+    // ok → 4 s → fail → 8 s → fail → 16 s → fail → 32 s → ok → 4 s → ok
+    expect(gaps).toEqual([4000, 8000, 16000, 32000, 4000]);
+    expect(POLL_BACKOFF.maxMs).toBe(60_000);
+  });
+
+  it('never waits longer than the cap', async () => {
+    vi.useFakeTimers();
+    const at: number[] = [];
+    const fetcher = vi.fn(async () => {
+      at.push(Date.now());
+      if (at.length > 1) throw new ApiError(503, 'UNREACHABLE', 'down');
+      return { n: 1 };
+    });
+    renderHook(() => useResource(fetcher, { key: 'board', pollInterval: () => 4000 }));
+    await advance(0);
+    await advance(4000 + 8000 + 16000 + 32000 + 60000 + 60000);
+    const gaps = at.slice(1).map((t, i) => t - at[i]!);
+    expect(gaps).toEqual([4000, 8000, 16000, 32000, 60000, 60000]);
+  });
+});
+
+describe('useResource persist writes', () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('writes nothing when a poll brings back what is already stored', async () => {
+    vi.useFakeTimers();
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const fetcher = vi.fn(async () => ({ n: 1 }));
+    renderHook(() => useResource(fetcher, { key: 'menu', persist: true, pollInterval: () => 100 }));
+    await advance(0);
+    await advance(350);
+    expect(fetcher.mock.calls.length).toBeGreaterThan(2);
+    expect(setItem.mock.calls.filter(([k]) => k === CACHE)).toHaveLength(1);
+  });
+});
+
 describe('useResource after 426 CLIENT_OUTDATED', () => {
   afterEach(() => vi.useRealTimers());
 
@@ -219,20 +317,20 @@ describe('dropOldCacheVersions', () => {
   afterEach(() => localStorage.clear());
 
   it('drops entries an older prefix left behind and keeps the current ones and other keys', () => {
-    localStorage.setItem('fp_cache:v1:menu', '{}');
+    localStorage.setItem('khanha_cache:v1:menu', '{}');
     localStorage.setItem(CACHE, '{}');
-    localStorage.setItem('fp_cart', '{"lines":[]}');
+    localStorage.setItem('khanha_cart', '{"lines":[]}');
     dropOldCacheVersions();
-    expect(localStorage.getItem('fp_cache:v1:menu')).toBeNull();
+    expect(localStorage.getItem('khanha_cache:v1:menu')).toBeNull();
     expect(localStorage.getItem(CACHE)).toBe('{}');
-    expect(localStorage.getItem('fp_cart')).toBe('{"lines":[]}');
+    expect(localStorage.getItem('khanha_cart')).toBe('{"lines":[]}');
   });
 
   it('drops every old entry even when the browser reorders keys after a removal', () => {
     // A storage whose key order changes on every removal: scanning while removing would skip entries.
     const items = new Map<string, string>();
-    for (const n of [1, 2, 3, 4, 5]) items.set(`fp_cache:v1:k${String(n)}`, '{}');
-    items.set('fp_cart', '[]');
+    for (const n of [1, 2, 3, 4, 5]) items.set(`khanha_cache:v1:k${String(n)}`, '{}');
+    items.set('khanha_cart', '[]');
     let order = [...items.keys()];
     const fake = {
       get length() {
@@ -250,7 +348,7 @@ describe('dropOldCacheVersions', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    expect([...items.keys()]).toEqual(['fp_cart']);
+    expect([...items.keys()]).toEqual(['khanha_cart']);
   });
 });
 
@@ -260,11 +358,11 @@ describe('clearPersistedCache', () => {
   it('drops every persisted response and nothing else', () => {
     localStorage.setItem(CACHE, '{}');
     localStorage.setItem(`${CACHE_PREFIX}config`, '{}');
-    localStorage.setItem('fp_cart', '{"lines":[]}');
+    localStorage.setItem('khanha_cart', '{"lines":[]}');
     clearPersistedCache();
     expect(localStorage.getItem(CACHE)).toBeNull();
     expect(localStorage.getItem(`${CACHE_PREFIX}config`)).toBeNull();
-    expect(localStorage.getItem('fp_cart')).toBe('{"lines":[]}');
+    expect(localStorage.getItem('khanha_cart')).toBe('{"lines":[]}');
   });
 });
 

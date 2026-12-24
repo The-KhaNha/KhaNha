@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 import { ipKeyGenerator, rateLimit, type AugmentedRequest } from 'express-rate-limit';
 import { env } from '../utils/env';
 import { rateLimited } from '../utils/errors';
+import { memoryLimit } from '../utils/memoryLimit';
 import { verifyBearer } from './auth';
 
 /**
@@ -75,6 +76,18 @@ export const floodLimiter = createRateLimiter({
   keyBy: 'user',
 });
 
+/**
+ * Meta's WhatsApp webhook, per address (RATE_LIMIT_WHATSAPP_WEBHOOK_MAX): in place of the flood guard, with a ceiling
+ * far above what Meta's small pool of addresses sends (a 429 makes Meta back off for hours), so one address still
+ * cannot push unlimited unsigned bodies at it.
+ */
+export const whatsappWebhookLimiter = createRateLimiter({
+  name: 'whatsapp-webhook',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_WHATSAPP_WEBHOOK_MAX,
+  keyBy: 'ip',
+});
+
 /** Writes by a signed-in account: placing orders, moving them, saving settings (RATE_LIMIT_WRITE_MAX). */
 export const writeLimiter = createRateLimiter({
   name: 'write',
@@ -131,3 +144,56 @@ export const pickupVerifyLimiter = createRateLimiter({
   limit: env.RATE_LIMIT_PICKUP_VERIFY_MAX,
   keyBy: 'user',
 });
+
+/**
+ * Payment webhooks, per address (RATE_LIMIT_WEBHOOK_MAX): mounted ahead of the flood limiter, which a provider's
+ * deliveries must never share with the app's own traffic. A refused delivery is retried by the provider, and the
+ * reconciler covers one that never arrives.
+ */
+export const webhookLimiter = createRateLimiter({
+  name: 'webhook',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_WEBHOOK_MAX,
+  keyBy: 'ip',
+});
+
+/**
+ * Email codes checked, per signed-in account (RATE_LIMIT_EMAIL_CODE_MAX): the server checks them with Supabase Auth
+ * from one address, so all accounts draw on that address's budget (services/auth.service.ts checkEmailCode).
+ */
+export const emailCodeLimiter = createRateLimiter({
+  name: 'email-code',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_EMAIL_CODE_MAX,
+  keyBy: 'user',
+});
+
+/**
+ * The same checks per hour (RATE_LIMIT_EMAIL_CODE_HOURLY_MAX, security scan F5): the window above alone let two free
+ * accounts spend that shared budget every few minutes and block every account's code.
+ */
+export const emailCodeHourlyLimiter = createRateLimiter({
+  name: 'email-code-hourly',
+  windowMs: 60 * 60 * 1000,
+  limit: env.RATE_LIMIT_EMAIL_CODE_HOURLY_MAX,
+  keyBy: 'user',
+});
+
+/** Complaints written, per signed-in account (RATE_LIMIT_COMPLAINT_MAX), to a store and to the officer together. */
+export const complaintLimiter = createRateLimiter({
+  name: 'complaint',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_COMPLAINT_MAX,
+  keyBy: 'user',
+});
+
+/**
+ * Inbound WhatsApp messages, per sender (RATE_LIMIT_WHATSAPP_INBOUND_MAX). The webhook always answers Meta 200 (any
+ * other answer is retried for days), so this is not a middleware: the webhook asks it per message, after the signature
+ * checked out, and a message over the limit is dropped before it is stored. express-rate-limit's own counter, keyed by
+ * the sender's id.
+ */
+export const whatsappInboundLimiter = (limit = env.RATE_LIMIT_WHATSAPP_INBOUND_MAX) =>
+  memoryLimit('wa', limit);
+
+export const whatsappInboundAllowed = whatsappInboundLimiter();

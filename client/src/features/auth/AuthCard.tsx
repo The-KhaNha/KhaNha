@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, CircleAlert } from 'lucide-react';
+import { ButtonLink } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Wordmark } from '../../components/Wordmark';
 import { getSupabase } from '../../lib/supabase';
@@ -10,8 +11,11 @@ interface AuthCardProps {
   subtitle: string;
   error?: string | null;
   children: ReactNode;
-  /** The link to the other auth page; it keeps the query string so ?next survives the switch. */
-  footer: { prompt: string; to: '/login' | '/register'; label: string };
+  /**
+   * The way to the other auth page, a full-width secondary button under the form; it keeps the query string so ?next
+   * survives the switch. `onClick` runs before the navigation (Login saves the typed email for the sign-up form).
+   */
+  secondary?: { label: string; to: '/login' | '/register'; onClick?: () => void };
   backTo?: string;
 }
 
@@ -21,7 +25,7 @@ export function AuthCard({
   subtitle,
   error,
   children,
-  footer,
+  secondary,
   backTo = '/',
 }: AuthCardProps) {
   // Sign-in needs supabase-js, which the app does not load up front: fetch it while the form is being filled in. A
@@ -52,7 +56,7 @@ export function AuthCard({
       </div>
 
       <Card padding="xl" className="mt-8 animate-fade-up">
-        <h1 className="text-title font-extrabold leading-tight">{title}</h1>
+        <h1 className="text-title font-extrabold leading-tight wrap-anywhere">{title}</h1>
         <p className="mt-1.5 text-body text-muted">{subtitle}</p>
 
         {error && (
@@ -66,17 +70,19 @@ export function AuthCard({
         )}
 
         <div className="mt-6">{children}</div>
+        {secondary && (
+          <ButtonLink
+            to={{ pathname: secondary.to, search: location.search }}
+            onClick={secondary.onClick}
+            variant="secondary"
+            size="lg"
+            fullWidth
+            className="mt-3"
+          >
+            {secondary.label}
+          </ButtonLink>
+        )}
       </Card>
-
-      <p className="mt-6 text-center text-body text-muted">
-        {footer.prompt}{' '}
-        <Link
-          to={{ pathname: footer.to, search: location.search }}
-          className="inline-flex min-h-11 items-center font-semibold text-brand-600 underline-offset-2 hover:text-brand-700 hover:underline"
-        >
-          {footer.label}
-        </Link>
-      </p>
     </main>
   );
 }

@@ -1,6 +1,6 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AuthOnlyClient } from '../lib/supabaseClient';
 import type { ApiErrorDetails, ApiErrorEnvelope } from '../types/api';
-import { useAuthStore } from '../features/auth/authStore';
+import { currentSessionEpoch, useAuthStore } from '../features/auth/authStore';
 import { useVersionStore } from '../features/version/versionStore';
 import { APP_VERSION } from '../lib/appVersion';
 import { logger } from '../lib/logger';
@@ -42,6 +42,8 @@ interface RequestOptions {
   blob?: Blob;
   /** Longer than REQUEST_TIMEOUT_MS for a request that carries a file on a slow connection. */
   timeoutMs?: number;
+  /** Read a 2xx body as bytes, not JSON (a private photo); errors are still the JSON envelope. */
+  asBlob?: boolean;
 }
 
 function isErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
@@ -62,7 +64,7 @@ let loadFailureLogged = false;
  * the failure is kept for the page's life (lib/supabase.ts), so the ErrorState showing it offers Reload instead of a
  * retry. The cart, the checkout draft and its idempotency key are persisted, so the reload loses nothing.
  */
-export async function loadSupabase(): Promise<SupabaseClient> {
+export async function loadSupabase(): Promise<AuthOnlyClient> {
   try {
     return await getSupabase();
   } catch (error) {
@@ -100,15 +102,47 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/**
+ * The response public/boot.js started for `path` before the app ran, once: the landing page's public read, so its data
+ * is on the way while the app's code is still downloading. Only a public GET of the same path takes it, and only while
+ * fresh. `signal` (our timeout, the caller's abort) ends its download too.
+ */
+function takeEarlyResponse(path: string, signal: AbortSignal): Promise<Response> | undefined {
+  const early = typeof window === 'undefined' ? undefined : window.__KHANHA_EARLY__;
+  if (!early || early.path !== path) return undefined;
+  window.__KHANHA_EARLY__ = undefined;
+  const { controller, expires, response } = early;
+  if (Date.now() >= expires) {
+    controller.abort();
+    return undefined;
+  }
+  if (signal.aborted) controller.abort();
+  else signal.addEventListener('abort', () => controller.abort(), { once: true });
+  return response;
+}
+
+/** `work`, or the abort's reason once `signal` aborts: a response started elsewhere still ends at our deadline. */
+function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    ),
+  ]);
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, auth = true, signal, keepalive, blob, timeoutMs } = options;
+  const { method = 'GET', body, auth = true, signal, keepalive, blob, timeoutMs, asBlob } = options;
   // supabase-js hands out the current access token, refreshing it first when it has expired. Public requests
   // (auth: false) never load it.
   const token = auth ? await currentAccessToken() : undefined;
+  // The session this request belongs to: a late 401 for an account that has since signed out must not end the next one.
+  const epoch = currentSessionEpoch();
 
   // Same origin (Vite proxy, nginx), so the custom header costs no CORS preflight.
   const headers: Record<string, string> = {
-    Accept: 'application/json',
+    Accept: asBlob ? 'image/*, application/json' : 'application/json',
     'X-Client-Version': APP_VERSION,
   };
   if (blob) headers['Content-Type'] = blob.type;
@@ -125,24 +159,33 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let response: Response;
   let payload: unknown;
+  const early =
+    method === 'GET' && !auth && !asBlob ? takeEarlyResponse(path, controller.signal) : undefined;
   try {
-    response = await fetch(`${BASE_URL}${path}`, {
-      method,
-      headers,
-      body: blob ?? (body === undefined ? undefined : JSON.stringify(body)),
-      signal: controller.signal,
-      keepalive,
-    });
+    response = early
+      ? await abortable(early, controller.signal)
+      : await fetch(`${BASE_URL}${path}`, {
+          method,
+          headers,
+          body: blob ?? (body === undefined ? undefined : JSON.stringify(body)),
+          signal: controller.signal,
+          keepalive,
+        });
     // A body that dies mid-read on an error status still has its status: read it as empty so the 401/426 handlers
     // run. On a 2xx it is unreachable. Our timeout and the caller's abort are rethrown by the check below.
-    let text = '';
-    try {
-      text = await response.text();
-    } catch (readErr) {
-      if (response.ok) throw readErr;
+    if (asBlob && response.ok) {
+      payload = await response.blob();
+      if (controller.signal.aborted) throw controller.signal.reason;
+    } else {
+      let text = '';
+      try {
+        text = await abortable(response.text(), controller.signal);
+      } catch (readErr) {
+        if (response.ok) throw readErr;
+      }
+      if (controller.signal.aborted) throw controller.signal.reason;
+      payload = parseBody(text, response.ok);
     }
-    if (controller.signal.aborted) throw controller.signal.reason;
-    payload = parseBody(text, response.ok);
   } catch (err) {
     if (signal?.aborted) throw err;
     // debug only: a polling screen that goes offline would otherwise log every few seconds.
@@ -167,7 +210,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     };
     if (response.status >= 500) logger.error('API request failed', context);
     else logger.debug('API request rejected', context);
-    if (response.status === 401 && auth && token) {
+    if (response.status === 401 && auth && token && currentSessionEpoch() === epoch) {
       useAuthStore.getState().clearSession();
     }
     // This build is older than the server's minimum (426 CLIENT_OUTDATED): App shows the refresh banner.

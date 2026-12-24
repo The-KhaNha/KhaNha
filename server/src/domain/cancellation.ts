@@ -83,21 +83,24 @@ function applyMaximum(rules: PolicyRule[], maxFeePercent: number): PolicyRule[] 
   );
 }
 
-/** A template's rules, its fee lowered to the site's maximum when it is above it. */
+/**
+ * A template's rules. None keeps a fee: each refunds everything or is refused (P7-B.7). STANDARD is free for the
+ * site's `standard_cancel_minutes` after paying.
+ */
 export function templateRules(
   template: Exclude<PolicyTemplate, 'CUSTOM'>,
-  maxFeePercent: number,
+  standardMinutes: number,
 ): PolicyRule[] {
   const editable: Record<typeof template, PolicyRule[]> = {
     FLEXIBLE: [free('PLACED'), forbidden('PREPARING')],
     STANDARD: [
-      { ...free('PLACED'), withinMinutesOfPayment: 2 },
-      { stage: 'PLACED', customerMayCancel: true, refundPercent: 50 },
+      { ...free('PLACED'), withinMinutesOfPayment: standardMinutes },
+      forbidden('PLACED'),
       forbidden('PREPARING'),
     ],
     STRICT: [forbidden('PLACED'), forbidden('PREPARING')],
   };
-  return applyMaximum(withFixedStages(editable[template]), maxFeePercent);
+  return withFixedStages(editable[template]);
 }
 
 /** A store's custom rules for the two editable stages, completed with the fixed ones. */
@@ -201,6 +204,8 @@ export function summarise(rules: PolicyRule[]): string {
   const never = (stageRules: PolicyRule[]) => stageRules.every((r) => !r.customerMayCancel);
   if (never(placed) && never(preparing)) return 'No cancellation once your order is placed.';
   const first = `Before preparing starts: ${stagePhrase(placed)}.`;
+  // "then no cancellation" already says it for every later stage.
+  if (never(placed.slice(-1)) && never(preparing)) return first;
   const second = never(preparing)
     ? 'No cancellation once preparing starts.'
     : `Once preparing: ${stagePhrase(preparing)}.`;
@@ -210,19 +215,35 @@ export function summarise(rules: PolicyRule[]): string {
 /**
  * The policy a customer is shown: the store's active version, or the default as version 0, under the site's maximum
  * of the day. A maximum lowered after a version was saved raises its refunds here and in `evaluateCancellation`
- * alike, so the sentence and the refund never disagree.
+ * alike, so the sentence and the refund never disagree. Only a CUSTOM policy's saved rules are read: a template
+ * means its rules of today, so the site's free minutes reach every store on STANDARD at once.
  */
 export function effectivePolicy(
   stored: Pick<PolicySnapshot, 'version' | 'template' | 'rules'> | null,
   maxFeePercent: number,
+  standardMinutes: number,
 ): PolicySnapshot {
-  const base = stored ?? {
-    version: 0,
-    template: DEFAULT_TEMPLATE,
-    rules: templateRules(DEFAULT_TEMPLATE, maxFeePercent),
-  };
-  const rules = applyMaximum(base.rules, maxFeePercent);
-  return { version: base.version, template: base.template, rules, summary: summarise(rules) };
+  const { version, template } = stored ?? { version: 0, template: DEFAULT_TEMPLATE };
+  const rules =
+    stored?.template === 'CUSTOM'
+      ? applyMaximum(stored.rules, maxFeePercent)
+      : templateRules(template as Exclude<PolicyTemplate, 'CUSTOM'>, standardMinutes);
+  return { version, template, rules, summary: summarise(rules) };
+}
+
+/**
+ * Until when the customer may cancel under the rule in force for the order's stage: its window's end, or null when the
+ * stage has no time limit. Meaningful only while `evaluateCancellation` allows it.
+ */
+export function cancellableUntil(
+  snapshot: Pick<PolicySnapshot, 'rules'>,
+  order: { status: string; paidAt: Date },
+): Date | null {
+  const rules = snapshot.rules.filter((r) => r.stage === order.status);
+  // The last window that still lets them cancel, unless the rule after every window does too.
+  if (rules.at(-1)?.customerMayCancel) return null;
+  const minutes = rules.filter((r) => r.customerMayCancel).at(-1)?.withinMinutesOfPayment;
+  return minutes === undefined ? null : new Date(order.paidAt.getTime() + minutes * MINUTE_MS);
 }
 
 /** What `evaluateCancellation` knows of the order. */

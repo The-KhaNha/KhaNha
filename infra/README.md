@@ -18,10 +18,12 @@ terraform/
     media/            the media bucket: private, versioned, CORS for the upload form, lifecycle rules
     cdn/              CloudFront (VPC origin to the host, the bucket at /media/*), the zone (or an existing one), the certificate
     observability/    log groups, metric filters, 9 alarms, the dashboard, saved log queries
+    email/            SES for khanha.in (production's root only): DKIM, MAIL FROM and DMARC records; Supabase Auth's mailer
 host/                 what the deploy document writes to the host and runs
-  compose.prod.yml    web, api, worker from ECR, with memory limits (scripts/ci/compose-parity.test.mjs)
+  compose.prod.yml    web, api, worker, reconciler from ECR, with memory limits (scripts/ci/compose-parity.test.mjs)
   render-env.sh       parameters and the secret -> env files on tmpfs, root only
   apply-release.sh    candidate tags, else the release parameter's; back to the parameter's if not ready
+  fence-jobs.sh       clears process_heartbeats around each start, so gated database jobs wait for the new processes
   host-metrics.sh     the host's used memory and swap -> CloudWatch, every 5 minutes (khanha-host-metrics@.timer)
 ```
 
@@ -109,7 +111,7 @@ In GitHub → Settings → **Environments**, create:
 | `infra-plan`       | none (it plans pull requests; its role is read-only)                                                                         | `terraform output` → `role_arns.infra-plan` |
 | `production-infra` | required reviewer: you; deployment branches: `main` only                                                                     | `role_arns.production-infra`                |
 | `production`       | required reviewer: you; deployment branches and tags: `main`, `client-v*`, `server-v*` (used from PR 07 on)                  | `role_arns.production`                      |
-| `staging-infra`    | required reviewer: you; deployment branches: `dev` only                                                                      | `role_arns.staging-infra`                   |
+| `staging-infra`    | no reviewer (staging applies on every merge into `dev`, the user, 23 December 2026); deployment branches: `dev` only         | `role_arns.staging-infra`                   |
 | `staging`          | none (it deploys every green `dev` push that changes what staging runs, deploy-staging.yml); deployment branches: `dev` only | `role_arns.staging`                         |
 
 Then the repository variables (Settings → Secrets and variables → Actions → **Variables**), or with `gh`:
@@ -147,9 +149,10 @@ Run workflow with its tag.
    `ci.yml`'s `infra` job also checks `terraform fmt` and `validate` for every root, without AWS. Only pull requests
    from branches of this repository are planned. A fork's pull request skips the plan, because its code would run with
    the account's read access; a maintainer re-opens it from a branch here to see a plan.
-2. It merges into `dev`, and `infra.yml`'s **apply-staging** job waits for you (the `staging-infra` Environment):
-   read the staging plan in that run's summary, then approve. Staging is where a change is applied first (ADR-007 as
-   amended). When a release reaches `main` (production), `infra.yml` plans again, then its **apply** job waits for
+2. It merges into `dev`, and `infra.yml`'s **apply-staging** job applies it at once (the `staging-infra` Environment
+   limits it to `dev` and asks no one); its plan is in that run's summary. `deploy-staging.yml` waits for that apply
+   before it touches the host, so a release that needs what it makes (a log group) never starts first. Staging is where
+   a change is applied first (ADR-007 as amended). When a release reaches `main` (production), `infra.yml` plans again, then its **apply** job waits for
    you (the `production-infra` Environment). Read the production plan in the summary, then approve.
 3. A second run on an unchanged tree plans "No changes".
 
@@ -204,7 +207,7 @@ it does nothing.
 ## The edge and the domain
 
 One CloudFront distribution (`modules/cdn`): the app from the host, `/api/*` never cached, `/media/*` from the
-bucket (a CloudFront Function strips `/media`, since the keys are `stores/…`), `www.` answered with a 301 to the apex.
+bucket (`stores/*` only: `private/`, a complaint's photo, is a 404 here and refused by the bucket policy; a CloudFront Function strips `/media`, since the keys are `stores/…`), `www.` answered with a 301 to the apex.
 The domain goes live in two applies (the user, 19 November 2026):
 
 1. With `domain_live = false` (`envs/production/variables.tf`) the Route 53 zone exists and the app answers at
@@ -222,7 +225,7 @@ The certificate is not requested earlier: before the delegation it would fail va
 
 **Media.** `khanha-media-production-<account>`: private, read by CloudFront through origin access control, written
 by the host's role and by browsers through the API's presigned form (CORS for the three hosts and the CloudFront
-name). Old object versions expire after 30 days; an object tagged `stage=original` (an upload never processed or
+name). Old object versions expire after 30 days, those under `private/` (a complaint's photo) after 1; an object tagged `stage=original` (an upload never processed or
 swept) after a day; the API's presigned form adds the tag.
 
 ## Staging
@@ -257,7 +260,9 @@ The app then reaches staging with the next green push to `dev`, or Actions → d
 
 The app's one secret per environment, `khanha/production/app` (and `khanha/staging/app`), is a JSON object of keys:
 `SUPABASE_SECRET_KEY` (required), `PICKUP_CODE_SECRET` (at least 32 characters), and `VAPID_PUBLIC_KEY`,
-`VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (all three or none; without them push notifications stay off, silently).
+`VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (all three or none; without them push notifications stay off, silently), and
+`WHATSAPP_PROVIDER` (`meta`) with `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` (all four or
+none; without them WhatsApp stays off and its webhook is 404; [DEPLOYMENT.md](../docs/DEPLOYMENT.md#whatsapp)).
 `render-env.sh` copies every key into the API's environment. Set it in the console (Secrets Manager → the secret → Retrieve secret
 value → Edit), never in Terraform or the repository: Terraform creates only the container. Until it has a value, a
 deploy fails at `render-env.sh`. A changed value reaches the containers on the next deploy **of a new release**:

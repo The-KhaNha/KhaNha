@@ -61,7 +61,7 @@ function visibleFeatures(flags: Awaited<ReturnType<typeof getFlags>>, ctx: FlagC
 
 /**
  * What the client needs to run: limits, poll intervals, the session length, the error-reporting sample, the
- * client-visible flags and later payment. Derived
+ * client-visible flags and the payment provider. Derived
  * from the cached site settings, so it has no cache key or invalidation of its own: an admin's change reaches it
  * through invalidate('site_settings'), and a flag flip through invalidate('feature_flags').
  */
@@ -71,9 +71,14 @@ export async function getConfig(): Promise<ConfigDto> {
     serverVersion: APP_VERSION,
     minClientVersion: settings.min_client_version,
     features,
-    // null until P5 (payments).
-    payment: null,
-    limits: { maxLinesPerOrder: settings.max_lines_per_order },
+    // The provider a new checkout uses; null where there is none (production until a merchant account is live), which
+    // the checkout page explains before Pay. No provider has a public key yet: a client SDK arrives with an adapter.
+    payment:
+      env.PAYMENT_PROVIDER === 'none' ? null : { provider: env.PAYMENT_PROVIDER, publicKey: null },
+    limits: {
+      maxLinesPerOrder: settings.max_lines_per_order,
+      maxCancellationFeePercent: settings.max_cancellation_fee_percent,
+    },
     polling: {
       orderMs: settings.order_poll_ms,
       ordersMs: settings.orders_poll_ms,
@@ -81,6 +86,16 @@ export async function getConfig(): Promise<ConfigDto> {
     },
     session: { idleDays: env.SESSION_IDLE_DAYS },
     clientErrors: { samplePercent: settings.client_error_sample_percent },
+    legal: {
+      standardCancelMinutes: settings.standard_cancel_minutes,
+      officerName: settings.grievance_officer_name,
+      officerDesignation: settings.grievance_officer_designation,
+      officerEmail: settings.grievance_officer_email,
+      officerPhone: settings.grievance_officer_phone,
+      sellerName: settings.seller_legal_name,
+      sellerAddress: settings.seller_address,
+      supportEmail: settings.support_email,
+    },
     // All three keys or none (utils/env.ts); only the public one ever leaves the server.
     push:
       env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY ? { publicKey: env.VAPID_PUBLIC_KEY } : null,

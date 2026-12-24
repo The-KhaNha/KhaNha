@@ -1,0 +1,99 @@
+import { z } from 'zod';
+import { INBOUND_TEXT_MAX } from '../integrations/whatsapp/port';
+import { typedText, visibleLength } from './common';
+import { LIMITS } from './limits';
+
+/** How long a link code may be sent from WhatsApp (a platform constant: the plan's "Settings" list). */
+export const WHATSAPP_LINK_CODE_MINUTES = 10;
+
+export const WHATSAPP_STATUSES = ['OFF', 'PENDING', 'LIVE'] as const;
+export type WhatsAppStatus = (typeof WHATSAPP_STATUSES)[number];
+
+const phoneNumberId = z
+  .string('Enter the phone number id Meta shows.')
+  .regex(/^\d{1,32}$/, 'The phone number id is the digits Meta shows for the number.');
+// Digits with the country code, as wa.me wants it; a leading + and spaces are dropped first.
+export const waNumber = z
+  .string('Enter the WhatsApp number.')
+  .transform((value) => value.replace(/[\s()+-]/g, ''))
+  .pipe(
+    z
+      .string()
+      .regex(
+        new RegExp(`^\\d{${LIMITS.phoneDigits.min},${LIMITS.phoneDigits.max}}$`),
+        'Enter the number with its country code, digits only.',
+      ),
+  );
+
+/** PATCH /api/admin/stores/:storeId/whatsapp: the number Meta approved for the store, and its state. */
+export const storeWhatsAppSchema = z
+  .object({
+    phoneNumberId: phoneNumberId.nullable(),
+    number: waNumber.nullable(),
+    status: z.enum(WHATSAPP_STATUSES, 'Status must be OFF, PENDING or LIVE.'),
+  })
+  .strict()
+  .refine((v) => v.status !== 'LIVE' || (v.phoneNumberId !== null && v.number !== null), {
+    message: 'A live number needs its phone number id and its number.',
+    path: ['status'],
+  });
+export type StoreWhatsAppInput = z.infer<typeof storeWhatsAppSchema>;
+
+export const storeIdParamsSchema = z.object({ storeId: z.uuid('Store not found.') });
+
+/** POST /api/me/whatsapp/link-code: the café whose number the customer will write to. */
+export const whatsappLinkCodeSchema = z.object({ storeId: z.uuid('Store not found.') }).strict();
+export type WhatsAppLinkCodeInput = z.infer<typeof whatsappLinkCodeSchema>;
+
+/** PATCH /api/me/whatsapp: order updates on or off. */
+export const whatsappUpdatesSchema = z.object({ updates: z.boolean() }).strict();
+export type WhatsAppUpdatesInput = z.infer<typeof whatsappUpdatesSchema>;
+
+/**
+ * The handover the member is looking at (the chat's `handedOverAt`): a reply or hand-back meant for it is refused once
+ * the customer has handed the chat over again. Optional: a client that does not send it acts on the chat as it is.
+ */
+const handedOverAt = z.iso
+  .datetime({ offset: true, message: 'The handover time is not valid.' })
+  .optional();
+
+/** POST /api/stores/:storeId/chats/:chatId/messages: a member's reply, sent as WhatsApp text (up to 4096). */
+export const chatReplySchema = z
+  .object({
+    body: typedText(INBOUND_TEXT_MAX, `Keep it under ${INBOUND_TEXT_MAX} characters.`).refine(
+      (value) => visibleLength(value) > 0,
+      'Write a message first.',
+    ),
+    // One per draft, kept until it is sent: the same key again never sends the reply twice.
+    clientKey: z.uuid('The reply key is not valid.').optional(),
+    handedOverAt,
+  })
+  .strict();
+export type ChatReplyInput = z.infer<typeof chatReplySchema>;
+
+/** POST /api/stores/:storeId/chats/:chatId/release: "Hand back to the bot". No body is the chat as it is. */
+export const chatReleaseSchema = z.object({ handedOverAt }).strict().default({});
+export type ChatReleaseInput = z.infer<typeof chatReleaseSchema>;
+
+/** Meta retries a webhook for up to 7 days; the fake goes no further back. */
+const LATE_DELIVERY_MAX_SECONDS = 7 * 24 * 60 * 60;
+
+/** POST /api/fake-whatsapp/inbound (not in production): a message as a customer would send it to a café's number. */
+export const fakeWhatsAppInboundSchema = z
+  .object({
+    phoneNumberId,
+    from: z.string().regex(/^\d{6,20}$/),
+    fromUserId: z.string().min(1).max(160).optional(),
+    text: z.string().min(1).max(INBOUND_TEXT_MAX).optional(),
+    /** A tap on one of the bot's buttons or list rows, by its id, in place of a text. */
+    replyId: z.string().min(1).max(256).optional(),
+    name: z.string().min(1).max(100).optional(),
+    messageId: z.string().min(1).max(256).optional(),
+    /** How long ago the customer sent it (Meta's `timestamp`): a delivery Meta made late. Default: now. */
+    sentSecondsAgo: z.number().int().min(0).max(LATE_DELIVERY_MAX_SECONDS).optional(),
+  })
+  .strict()
+  .refine((v) => (v.text === undefined) !== (v.replyId === undefined), {
+    message: 'Send a text or a replyId.',
+  });
+export type FakeWhatsAppInboundInput = z.infer<typeof fakeWhatsAppInboundSchema>;

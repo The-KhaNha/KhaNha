@@ -31,10 +31,10 @@ interface Resource<T> extends ResourceState<T> {
   mutate: (updater: (previous: T) => T) => void;
 }
 
-const CACHE_ROOT = 'fp_cache:';
+const CACHE_ROOT = 'khanha_cache:';
 // Bump when a persisted response shape changes, so an old cached shape is never rendered by new code. v2: a store
-// gained slug, brand, area and address (P2). v3: a store gained cancellationPolicy (P5 PR 04). v4: a store gained etaMinutes (P6 PR 1). v5: the config gained push (P6 PR 3).
-export const CACHE_PREFIX = `${CACHE_ROOT}v5:`;
+// gained slug, brand, area and address (P2). v3: a store gained cancellationPolicy (P5 PR 04). v4: a store gained etaMinutes (P6 PR 1). v5: the config gained push (P6 PR 3). v6: a menu group gained uncategorised (P7-B PR 01). v7: it lost it again; a blank category is the category "Others" (PR 01b). v8: the config gained the policy page details (P7-B PR 06). v9: an order gained refundPaise and refundPercent, and the config limits gained maxCancellationFeePercent (P5 PR 16-17). v10: a menu gained banner and the stores list became { stores, banner } (P7-B.4). v11: a store gained whatsapp (P7-B.3a). v12: a store gained pickupWindowMinutes (P5 PR 18).
+export const CACHE_PREFIX = `${CACHE_ROOT}v12:`;
 // Keys whose storage failure was already logged: writeCache runs on every successful poll.
 const reportedKeys = new Set<string>();
 
@@ -43,6 +43,9 @@ function reportStorageFailure(key: string): void {
   reportedKeys.add(key);
   logger.debug('Resource cache unavailable', { key });
 }
+
+/** The persisted copy of `key` (what a `persist` resource renders first), or null: for a prefetch to read ahead. */
+export const readPersisted = <T>(key: string): T | null => readCache<T>(key);
 
 function readCache<T>(key: string): T | null {
   try {
@@ -56,7 +59,10 @@ function readCache<T>(key: string): T | null {
 
 function writeCache(key: string, data: unknown): void {
   try {
-    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(data));
+    // A poll that changed nothing (most staff-board ticks) writes nothing: flash storage on a cheap phone is slow.
+    const text = JSON.stringify(data);
+    if (localStorage.getItem(CACHE_PREFIX + key) !== text)
+      localStorage.setItem(CACHE_PREFIX + key, text);
   } catch {
     // Storage full or blocked (private mode): the cache is only a head start, so carry on without it.
     reportStorageFailure(key);
@@ -106,6 +112,12 @@ dropOldCacheVersions();
  * (the request timeout) is not: trying again would double the wait (the 2026-12-14 network-switch analysis).
  */
 export const QUICK_RETRY = { fastFailureMs: 2000, delayMs: 1000 };
+
+/**
+ * A poll that failed waits twice as long after each failure in a row, up to `maxMs`, and the next success brings back
+ * its own period: a flaky link is not asked every 4 seconds, and a screen that is back keeps up again.
+ */
+export const POLL_BACKOFF = { maxMs: 60 * 1000 };
 
 // Not `isUnreachable`: that also covers a proxy's 502/503 for an API that is down, which a retry a second later will not
 // bring back. Only a connection that was cut (status 0) gets it.
@@ -159,6 +171,8 @@ export function useResource<T>(
     let outdated = false;
     let failed = false;
     let retried = false;
+    // Failed polls in a row, for the backoff.
+    let failures = 0;
     // Reads overlap (two reconnects before the first settles, a poll still in flight when the tab is shown again) and
     // the mutation version cannot tell them apart: only the latest started read may write a result, an error or the
     // next poll, so an older one finishing last never replaces a newer one.
@@ -171,12 +185,16 @@ export function useResource<T>(
     const schedule = () => {
       const data = dataRef.current;
       if (data === null || !pollRef.current || document.hidden) return;
-      const delay = pollRef.current(data);
-      if (delay === null) return;
-      timer = window.setTimeout(run, delay);
+      const period = pollRef.current(data);
+      if (period === null) return;
+      const delay =
+        failures === 0
+          ? period
+          : Math.min(period * 2 ** failures, Math.max(period, POLL_BACKOFF.maxMs));
+      timer = window.setTimeout(() => void run(true), delay);
     };
 
-    const run = async () => {
+    const run = async (fromPoll = false) => {
       window.clearTimeout(timer);
       window.clearTimeout(retryTimer);
       const startedAt = version.current;
@@ -187,10 +205,26 @@ export function useResource<T>(
         if (cancelled || thisRun !== latestRun) return;
         failed = false;
         retried = false;
+        failures = 0;
         if (startedAt === version.current) {
-          dataRef.current = data;
+          // An answer equal to what is shown keeps its object: a poll that changed nothing (most of them, a 304) must
+          // not hand every memo and card new data to work through again (/break, 23 December 2026: three ~120 ms long
+          // tasks every 4 s on a 300-order staff board at 4x CPU). One JSON pass costs far less than that.
+          // ponytail: JSON equality, as both come from the same serializer; a structural diff if key order ever varies.
+          // Only a poll: an explicit reload() hands out a new object, for callers that act on the reload itself (checkout
+          // syncing the cart after a refused price, review of PR 348).
+          const unchanged =
+            fromPoll &&
+            dataRef.current !== null &&
+            JSON.stringify(dataRef.current) === JSON.stringify(data);
+          // Stored either way: a mutate() since may have left storage behind the confirmed data.
           if (persist) writeCache(key, data);
-          setState({ data, isLoading: false, error: null, updatedAt: Date.now() });
+          if (unchanged) {
+            setState((s) => ({ ...s, isLoading: false, error: null, updatedAt: Date.now() }));
+          } else {
+            dataRef.current = data;
+            setState({ data, isLoading: false, error: null, updatedAt: Date.now() });
+          }
         }
       } catch (err) {
         if (cancelled || thisRun !== latestRun) return;
@@ -203,10 +237,11 @@ export function useResource<T>(
           Date.now() - began < QUICK_RETRY.fastFailureMs
         ) {
           retried = true;
-          retryTimer = window.setTimeout(run, QUICK_RETRY.delayMs);
+          retryTimer = window.setTimeout(() => void run(), QUICK_RETRY.delayMs);
           return;
         }
         failed = true;
+        failures += 1;
         setState((s) => ({ ...s, isLoading: false, error: apiError }));
         // 426: this build is too old and every retry would be refused. Stop polling until the page reloads;
         // otherwise a screen with data (no ErrorState) would keep asking every few seconds.

@@ -62,7 +62,7 @@ What the code has today (`dev` at 592c885), and what P5 adds.
 | P5.10 reconciler    | no `reconciler.ts`; ADR-005 names the process and a lease, and no lease exists in code or SQL                                                                                                                                                                                                                                                                                                          | the process, its sweeps, the settlement match             |
 | Jobs                | the outbox (`emit_event` → pgmq), `q_notifications` (`order.*`, a handler that only logs) and `q_media`; the runner retries with backoff and dead-letters into `job_failures`; three pg_cron jobs, all nightly. `docs/JOBS.md` says the first every-minute schedule ships a cleanup of `cron.job_run_details`                                                                                          | `q_payments`, `q_reconciliation`, one per-minute schedule |
 | Flags and settings  | one flag, `modifiers`; flags take per-store rules (`rules.storeIds`). Site settings are columns of `site_settings`, store settings columns of `stores` with bounds in `STORE_SETTING_BOUNDS`                                                                                                                                                                                                           | three flags, the settings named below                     |
-| Client              | `orderStatus.ts` renders an unknown status as "Updating…" and keeps polling; the staff card has one primary action and an inline cancel; `OrderSuccess` and `Order` pages; the cart is `fp_cart` v3, the checkout draft `fp_checkout` v1                                                                                                                                                               | the payment states, acceptance, cancel, late and expired  |
+| Client              | `orderStatus.ts` renders an unknown status as "Updating…" and keeps polling; the staff card has one primary action and an inline cancel; `OrderSuccess` and `Order` pages; the cart is `khanha_cart` v3, the checkout draft `khanha_checkout` v1                                                                                                                                                       | the payment states, acceptance, cancel, late and expired  |
 
 ## Gates
 
@@ -533,16 +533,18 @@ Skills: `agent-skills:frontend-ui-engineering`; `frontend-design:frontend-design
 not-completed states. The main agent builds it: it drives the money path.
 
 - `services/checkout.ts`: `createCheckout`, `confirmPayment`, `newPaymentSession`, `abandonCheckout`.
-- `pages/Checkout.tsx`: Pay calls `createCheckout`, **keeps the cart**, records the order id in the `fp_checkout`
+- `pages/Checkout.tsx`: Pay calls `createCheckout`, **keeps the cart**, records the order id in the `khanha_checkout`
   draft, and leaves for the session's URL. The page shows the store's policy line ("Cancellation: … · View
-  policy") and sends its version; `POLICY_CHANGED` shows the new line and asks again. The "Payment is simulated"
-  line goes; with the fake provider the page says "Test payment: no money moves".
+  policy") and sends its version and its summary; `POLICY_CHANGED` shows the new line and asks again. The summary
+  matters: an admin's change of `standard_cancel_minutes` moves the terms, not the version.
+  This PR makes `policySummary` required (no client used the route before) and has a retry with the same key and another
+  summary answer `IDEMPOTENCY_KEY_REUSED`.
 - `pages/Order.tsx`, for a `PENDING_PAYMENT` order: "Confirming your payment…" on arrival, one `confirmPayment`,
   then the order's own poll; it never asks for a second payment without having asked the server first. A failed
   or unfinished payment shows "Payment not completed" with **Try again** (a new session while the hold lasts) and
   **Cancel** (abandon). `CHECKOUT_EXPIRED` goes back to the cart, which is intact.
 - the cart is cleared when the order page first sees the order paid, not when checkout starts.
-- the checkout's `idempotencyKey` outlives the tab: it leaves `fp_checkout` (sessionStorage, which keeps the typed
+- the checkout's `idempotencyKey` outlives the tab: it leaves `khanha_checkout` (sessionStorage, which keeps the typed
   name and phone to the tab on purpose) for `localStorage` beside the cart, and is still cleared when the order is
   placed and on sign-out (`authStore`, `lib/storageKeys.test.ts`). A retry from a second tab after a lost answer
   then finds the first order instead of placing, and charging, a second.
@@ -578,6 +580,11 @@ Migration `<ts>_acceptance.sql`: `orders.status_reason`, `status_note`; `accept_
 `PLACED`); `reject_order(p_order_id, p_reason, p_note, …)` (stock back, `request_refund` for the whole amount with
 `REJECTED_BY_STORE`); `expire_acceptance(p_now, p_limit)` (the same rejection with `ACCEPTANCE_TIMEOUT`), added to
 `run_order_deadlines()`.
+
+**Built (20 December 2026):** `expire_acceptance` runs as its own pg_cron job (`acceptance-deadlines`), not inside
+`run_order_deadlines()`: in one transaction a failure would undo the minute's expired holds, and two id-ordered
+batches of item locks could deadlock with a cancel (complaint escalation set the precedent). Accepting emits
+`order.accepted`, not `order.placed`.
 
 Server: `POST /api/stores/:storeId/orders/:orderId/accept` and `/reject` (`requireStore('orders.transition')`,
 `writeLimiter`; reject takes `reason` in `OUT_OF_STOCK | TOO_BUSY | CLOSING | OTHER` and a note of at most 200
@@ -622,6 +629,14 @@ Tests: the card's states; the countdown stops at zero and the next poll moves th
 
 - [ ] Merged (the user merges)
 
+**Already landed in PRs 07–13** (`20261220100500_cancel_refunds.sql`): `cancel_order(p_order_id, p_from_statuses,
+p_reason, p_actor, p_request_id)` cancels through `update_order_status` and refunds what is left of a `PAID` /
+`PARTIALLY_REFUNDED` payment through `request_refund`, in the same transaction, for the customer's cancel and the store's
+alike (always in full: fees are 0); the customer's cancel no longer refuses a paid order and counts its minutes from
+`orders.paid_at`. This PR still owns: the expected-status check, stock back only before `PREPARING`, the fee and its ledger
+posting, the store's reason/note route, and `refundPaise` / `refundPercent` in the DTO. Read the signature below as the
+target: it extends the one that landed.
+
 Migration `<ts>_cancel_order.sql`: `cancel_order(p_order_id, p_expected_status, p_actor_kind, p_refund_percent,
 p_reason, p_note, p_actor, p_request_id)`. Under the lock it requires the order to be in `p_expected_status`
 (else `INVALID_STATUS_TRANSITION`: the state moved while the customer was deciding), returns stock only before
@@ -630,15 +645,17 @@ from `total_paise` and the percentage, calls `request_refund` only when the comp
 that keeps the whole amount creates no refund row), and when a fee is kept posts it to the ledger (the store keeps
 the fee less commission, the platform the commission on it). The refund and the fee's posting happen only for an
 order with a `PAID` payment row (the cross-cutting rule); cancelling an order without one moves status and stock
-only. It replaces the `CANCELLED` branch of `update_order_status`.
+only. It replaces the `CANCELLED` branch of `update_order_status`. While `max_cancellation_fee_percent` is 0 (P7-B PR 05)
+the fee's posting is dormant: build it, and test it at a raised maximum.
 
 Server:
 
-- `POST /api/orders/:id/cancel` (the owner, `writeLimiter`, behind `cancellation_by_customer`): evaluates the
+- `POST /api/orders/:id/cancel` (built in P7-B PR 05b for orders with no online payment, with no flag; this PR lifts
+  that limit, with the refund, and counts the minutes of a paid order from `payments.paid_at`): evaluates the
   order's **snapshot**, never the store's current policy, and passes the percentage and the status it saw;
 - `POST /api/stores/:storeId/orders/:orderId/cancel` (`orders.transition`): a reason and a note; always a full
   refund; the old `PATCH …/status` with `CANCELLED` maps onto it;
-- the owner's order DTO gains `cancel: { allowed, refundPaise, refundPercent } | null`, recomputed on each read.
+- the owner's order DTO has `cancel: { until } | null` (P7-B PR 05b); it gains `refundPaise` and `refundPercent`.
 
 Tests: every template at every stage gives the documented amount; a cancel racing "start preparing" either
 refunds by the earlier stage or is refused, never both; the fee's ledger lines; a cancellation that refunds
@@ -657,8 +674,10 @@ customer made themselves (`notByRecipient` in `domain/notifications.ts`); this P
 
 An implementer builds it. `/manage/:storeSlug/policy` (a new tab, `policy.edit`): the three templates as choices
 with their generated sentence, and **Custom**: for "Placed" and "Preparing", whether the customer may cancel, a
-free window in minutes, and the refund percentage, with the live sentence the customer will read. The order page
-gains **Cancel order** with the amount that comes back before the tap ("You'll get ₹195 back"), behind the flag.
+free window in minutes, and the refund percentage, with the live sentence the customer will read. The editor hides
+the refund percentage while the site's maximum fee is 0 (P7-B PR 05). The order page
+has **Cancel order** (`CancelOrder`, P7-B PR 05b); it gains the amount that comes back before the tap ("You'll get
+₹195 back").
 
 Tests: `policyRules.test.ts` (the sentence for each template; the client's bounds equal the server's);
 `e2e/manage.spec.ts` gains the editor; the leave warning on a dirty form. Visual gate; `docs/COMPONENTS.md`,
@@ -705,6 +724,24 @@ and `ledger_integrity()` stays empty.
 
 Docs: `docs/PAYMENTS.md`, `docs/SCHEMA.md`, `docs/JOBS.md`, `docs/API.md`, `docs/CONFIGURATION.md`.
 Intent: `--server minor`.
+
+**As built (21 December 2026, `20261221160000_order_deadlines.sql`), where it differs from the above:**
+
+- No `ready_order`: `update_order_status` itself records `ready_at` and `pickup_deadline` when it moves an order to
+  `READY`, so every path to READY (the API deployed before this one too) starts the counter's clock.
+- `detect_sla_breaches` and `expire_pickup_windows` are cron jobs of their own (`sla-breaches`, `pickup-windows`),
+  not lines in `run_order_deadlines()`, as `acceptance-deadlines` is (PR 14): one failing sweep would otherwise undo
+  the minute's expired holds.
+- `post_order_settled` settles what the order still holds in `CUSTOMER_FUNDS` (the ledger's own balance), for a
+  payment in `PAID` or `PARTIALLY_REFUNDED` (as `cancel_order` tests it); it stamps `settled_at` on every order it is
+  called for, paid or not, so the reconciler (PR 20) never revisits one with nothing to settle.
+- `cancel_order` (the 8-argument one) is re-created: after a breach the customer's cancel refunds 100% in SQL as well,
+  as an `SLA_BREACH` refund.
+- There was no `queue_send` to sit beside: `queue_send_delayed` is a new security-definer wrapper like the `queue_*`
+  ones. The reminder's event id is derived from `order.ready`'s, so a repeated event makes one notification.
+- `verifyPickup` counts the expired order's day from `pickup_deadline` (no separate expiry column: the sweep expires
+  it within a minute of it), falling back to `updated_at` for an order that expired before deadlines were recorded.
+- The staff status route accepts `EXPIRED → COLLECTED` (a late collection); `collect_order` moves no money for it.
 
 ### PR 19 — Client: late and not collected (P5.9)
 
@@ -839,28 +876,29 @@ provider is real.
 
 ## Decisions
 
-| #   | Decision                                             | Answer or default                                                                                                                 | Applies to |
-| --- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| D1  | The provider (roadmap decision 1)                    | **open**, decided in P4; the fake until then                                                                                      | G1         |
-| D2  | The money model (roadmap decision 3)                 | **open until the CA answers** (the user, 17 November 2026); payouts stay an outline                                               | G2         |
-| D3  | Where sandbox webhooks are tested (P8 D12)           | **answered (the user, 17 November 2026):** an AWS staging, brought forward                                                        | 10, G1     |
-| D4  | Commission (roadmap decision 2)                      | a default: a site rate with a per-store override, snapshotted on the order; the platform bears gateway fees; the rate starts at 0 | 08, 18     |
-| D5  | Refund speed (roadmap decision 4)                    | a default: normal refunds                                                                                                         | 11         |
-| D6  | How a cancellation fee is split (roadmap decision 5) | a default: the store keeps the fee less commission                                                                                | 16         |
-| D7  | Collecting after the window (roadmap decision 6)     | a default: yes, while the order is `EXPIRED`, at the staff's judgement; no money moves                                            | 18         |
-| D8  | Surplus lots and deals (P3.6)                        | **answered (the user, 17 November 2026):** deferred past the pilot                                                                | –          |
-| D9  | Partial line refunds                                 | **answered (the user, 17 November 2026):** deferred past the pilot                                                                | –          |
-| D10 | Custom cancellation rules                            | **answered (the user, 17 November 2026):** built (PRs 04, 17)                                                                     | 04, 17     |
-| D11 | Who merges work PRs                                  | **answered (the user, 17 November 2026):** the agent merges P5's PRs into `dev`, except money PRs, which wait for the user        | all        |
-| D12 | Paying at the counter for a pickup order             | a default: no. Every pickup order is prepaid; outside production the fake gateway stands in                                       | 13         |
-| D13 | How long a hold lasts                                | a default: 10 minutes (`hold_ttl_seconds`, 2 to 30 minutes), revisited with the spike's numbers                                   | 05         |
-| D14 | Which orders need acceptance, and for how long       | a default: orders with a stock-tracked line (`LIMITED_ITEMS`), 5 minutes                                                          | 08, 14     |
-| D15 | The default cancellation policy                      | **changed 14 December 2026 (roadmap P7-B.7):** `STANDARD`, free until accepted or 2 minutes after paying, then none; no fees      | 04         |
-| D16 | The SLA buffer and the pickup window                 | defaults: 10 minutes and 30 minutes, per store                                                                                    | 08, 18     |
-| D17 | A phase branch for P5                                | **answered (the user, 17 November 2026):** none. Every PR goes straight into `dev`, so staging is always exactly `dev`            | all        |
-| D18 | What production runs before a provider is live       | a default: `PAYMENT_PROVIDER=none`; checkout answers 409 `PAYMENTS_NOT_ENABLED` until G3                                          | 01, 06     |
-| D19 | If four containers do not fit the 1 GB host          | **answered (the user, 17 November 2026):** the host goes to `t4g.small`; the reconciler is never folded into the worker (ADR-005) | 20         |
-| D20 | The spike's three sandbox adapters                   | **answered (the user, 17 November 2026):** merged into `dev`, dark, by P4; the two that lose are deleted after ADR-003            | G1         |
+| #   | Decision                                             | Answer or default                                                                                                                                | Applies to |
+| --- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| D1  | The provider (roadmap decision 1)                    | **open**, decided in P4; the fake until then                                                                                                     | G1         |
+| D2  | The money model (roadmap decision 3)                 | **open until the CA answers** (the user, 17 November 2026); payouts stay an outline                                                              | G2         |
+| D3  | Where sandbox webhooks are tested (P8 D12)           | **answered (the user, 17 November 2026):** an AWS staging, brought forward                                                                       | 10, G1     |
+| D4  | Commission (roadmap decision 2)                      | a default: a site rate with a per-store override, snapshotted on the order; the platform bears gateway fees; the rate starts at 0                | 08, 18     |
+| D5  | Refund speed (roadmap decision 4)                    | a default: normal refunds                                                                                                                        | 11         |
+| D6  | How a cancellation fee is split (roadmap decision 5) | a default: the store keeps the fee less commission                                                                                               | 16         |
+| D7  | Collecting after the window (roadmap decision 6)     | a default: yes, while the order is `EXPIRED`, at the staff's judgement; no money moves                                                           | 18         |
+| D8  | Surplus lots and deals (P3.6)                        | **answered (the user, 17 November 2026):** deferred past the pilot                                                                               | –          |
+| D9  | Partial line refunds                                 | **answered (the user, 17 November 2026):** deferred past the pilot                                                                               | –          |
+| D10 | Custom cancellation rules                            | **answered (the user, 17 November 2026):** built (PRs 04, 17)                                                                                    | 04, 17     |
+| D11 | Who merges work PRs                                  | **answered (the user, 17 November 2026):** the agent merges P5's PRs into `dev`, except money PRs, which wait for the user                       | all        |
+| D12 | Paying at the counter for a pickup order             | a default: no. Every pickup order is prepaid; outside production the fake gateway stands in                                                      | 13         |
+| D13 | How long a hold lasts                                | a default: 10 minutes (`hold_ttl_seconds`, 2 to 30 minutes), revisited with the spike's numbers                                                  | 05         |
+| D14 | Which orders need acceptance, and for how long       | a default: orders with a stock-tracked line (`LIMITED_ITEMS`), 5 minutes                                                                         | 08, 14     |
+| D15 | The default cancellation policy                      | **changed 14 December 2026 (roadmap P7-B.7):** `STANDARD`, free until accepted or `standard_cancel_minutes` (1) after paying, then none; no fees | 04         |
+| D16 | The SLA buffer and the pickup window                 | defaults: 10 minutes and 30 minutes, per store                                                                                                   | 08, 18     |
+| D17 | A phase branch for P5                                | **answered (the user, 17 November 2026):** none. Every PR goes straight into `dev`, so staging is always exactly `dev`                           | all        |
+| D18 | What production runs before a provider is live       | a default: `PAYMENT_PROVIDER=none`; checkout answers 409 `PAYMENTS_NOT_ENABLED` until G3                                                         | 01, 06     |
+| D19 | If four containers do not fit the 1 GB host          | **answered (the user, 17 November 2026):** the host goes to `t4g.small`; the reconciler is never folded into the worker (ADR-005)                | 20         |
+| D20 | The spike's three sandbox adapters                   | **answered (the user, 17 November 2026):** merged into `dev`, dark, by P4; the two that lose are deleted after ADR-003                           | G1         |
+| D21 | How PRs 07–21 ship                                   | **answered (the user, 14 December 2026):** in two PRs, A (07–13) then B (14–21), each over the size limit on the user's word                     | 07–21      |
 
 ## Closing P5
 

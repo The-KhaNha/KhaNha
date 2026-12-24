@@ -23,10 +23,10 @@ describe('auth when the supabase chunk cannot load', () => {
   // The session left in storage came back on the Reload the app asks for: a logout on a shared phone undone.
   it('signOut still signs out locally: the stored session is gone, nothing rejects', async () => {
     localStorage.setItem('sb-127-auth-token', '{}');
-    localStorage.setItem('fp_cart', '{}');
+    localStorage.setItem('khanha_cart', '{}');
     await expect(signOut()).resolves.toBeUndefined();
     expect(localStorage.getItem('sb-127-auth-token')).toBeNull();
-    expect(localStorage.getItem('fp_cart')).toBe('{}');
+    expect(localStorage.getItem('khanha_cart')).toBe('{}');
   });
 });
 
@@ -42,7 +42,13 @@ describe('authStore when the supabase chunk cannot load', () => {
     const { useAuthStore } = await import('../features/auth/authStore');
     const user = { id: 'u1', name: 'A', email: 'a@b.co', phone: null, role: 'CUSTOMER' as const };
     useAuthStore.setState({
-      user: { ...user, createdAt: '2026-01-01T00:00:00Z', memberships: [], ownedBrands: [] },
+      user: {
+        ...user,
+        emailVerified: true,
+        createdAt: '2026-01-01T00:00:00Z',
+        memberships: [],
+        ownedBrands: [],
+      },
       token: 't',
     });
     await expect(useAuthStore.getState().hydrate()).resolves.toBeUndefined();

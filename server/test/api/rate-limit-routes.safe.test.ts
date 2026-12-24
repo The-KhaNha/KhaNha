@@ -18,6 +18,8 @@ const WRITE_MAX = 2;
 const REGISTER_MAX = 2;
 const INVITE_ACCEPT_MAX = 2;
 const PICKUP_VERIFY_MAX = 2;
+const COMPLAINT_MAX = 2;
+const EMAIL_CODE_MAX = 1;
 let server: Server;
 let staff: TestUser;
 let staffTwo: TestUser;
@@ -34,6 +36,8 @@ beforeAll(async () => {
   process.env.RATE_LIMIT_REGISTER_MAX = String(REGISTER_MAX);
   process.env.RATE_LIMIT_INVITE_ACCEPT_MAX = String(INVITE_ACCEPT_MAX);
   process.env.RATE_LIMIT_PICKUP_VERIFY_MAX = String(PICKUP_VERIFY_MAX);
+  process.env.RATE_LIMIT_COMPLAINT_MAX = String(COMPLAINT_MAX);
+  process.env.RATE_LIMIT_EMAIL_CODE_MAX = String(EMAIL_CODE_MAX);
   const { createApp } = await import('../../src/app.js');
   server = createApp().listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -44,6 +48,8 @@ afterAll(async () => {
   process.env.RATE_LIMIT_REGISTER_MAX = '0';
   delete process.env.RATE_LIMIT_INVITE_ACCEPT_MAX;
   process.env.RATE_LIMIT_PICKUP_VERIFY_MAX = '0';
+  process.env.RATE_LIMIT_COMPLAINT_MAX = '0';
+  process.env.RATE_LIMIT_EMAIL_CODE_MAX = '0';
   vi.resetModules();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await Promise.all([staff, staffTwo, customer].map((u) => deleteTestUser(u)));
@@ -80,19 +86,19 @@ describe('POST /api/auth/register limiter', () => {
 });
 
 describe('write limiter is per signed-in account', () => {
-  it('POST /api/orders: the account past its limit gets 429, another account does not', async () => {
+  it('POST /api/checkout: the account past its limit gets 429, another account does not', async () => {
     for (let i = 0; i < WRITE_MAX; i += 1) {
       const res = await request(server)
-        .post('/api/orders')
+        .post('/api/checkout')
         .set('Authorization', bearer(customer))
         .send({});
       expectError(res, 400, 'VALIDATION_ERROR');
     }
     expectRateLimited(
-      await request(server).post('/api/orders').set('Authorization', bearer(customer)).send({}),
+      await request(server).post('/api/checkout').set('Authorization', bearer(customer)).send({}),
     );
     const other = await request(server)
-      .post('/api/orders')
+      .post('/api/checkout')
       .set('Authorization', bearer(staffTwo))
       .send({});
     expectError(other, 400, 'VALIDATION_ERROR');
@@ -120,6 +126,21 @@ describe('write limiter is per signed-in account', () => {
     expectRateLimited(await start(staff));
     // customer's own bucket was spent on POST /orders above, so a 403 here proves requireStore runs first
     expectError(await start(customer), 403, 'FORBIDDEN');
+  });
+
+  it('POST /api/stores/:storeId/chats/:chatId/release: staff past the write limit get 429', async () => {
+    const storeId = await oldestStoreId();
+    const member = await createTestUser('STAFF');
+    try {
+      const release = () =>
+        request(server)
+          .post(`/api/stores/${storeId}/chats/${randomUUID()}/release`)
+          .set('Authorization', bearer(member));
+      for (let i = 0; i < WRITE_MAX; i += 1) expectError(await release(), 404, 'NOT_FOUND');
+      expectRateLimited(await release());
+    } finally {
+      await deleteTestUser(member);
+    }
   });
 
   it('reads are not counted by the write limiter', async () => {
@@ -155,6 +176,31 @@ describe('restaurant onboarding writes (P7.4a)', () => {
       for (const write of writes) expectRateLimited(await write());
     } finally {
       await deleteTestUser(admin);
+    }
+  });
+});
+
+describe('complaint limiter', () => {
+  it('a complaint to the store and one to the officer count against one limit', async () => {
+    const write = (path: string) =>
+      request(server).post(path).set('Authorization', bearer(customer)).send({});
+    expectError(await write('/api/me/complaints'), 400, 'VALIDATION_ERROR');
+    expectError(await write(`/api/orders/${randomUUID()}/complaints`), 400, 'VALIDATION_ERROR');
+    expectRateLimited(await write('/api/me/complaints'));
+    expectRateLimited(await write(`/api/orders/${randomUUID()}/complaints`));
+  });
+});
+
+describe('email code limiter', () => {
+  it('counts email codes per account below the write limit: Supabase Auth sees them all from this server', async () => {
+    const user = await createTestUser('CUSTOMER');
+    try {
+      const check = () =>
+        request(server).post('/api/me/email/verified').set('Authorization', bearer(user)).send({});
+      expectError(await check(), 400, 'VALIDATION_ERROR');
+      expectRateLimited(await check());
+    } finally {
+      await deleteTestUser(user);
     }
   });
 });
@@ -196,5 +242,32 @@ describe('pickup verify limiter (P6.2)', () => {
         .set('Authorization', bearer(staff))
         .send({}),
     );
+  });
+});
+
+// Security scan F5 (23 December 2026): the per-window limit alone let two free accounts spend Supabase's shared budget
+// for code checks every few minutes. Its own app, with only the hourly bound on.
+describe('email code hourly limiter', () => {
+  it("refuses checks past the hour's bound, with a wait of more than the short window", async () => {
+    vi.resetModules();
+    process.env.RATE_LIMIT_EMAIL_CODE_MAX = '0';
+    process.env.RATE_LIMIT_EMAIL_CODE_HOURLY_MAX = '1';
+    const { createApp } = await import('../../src/app.js');
+    const hourly = createApp().listen(0, '127.0.0.1');
+    await once(hourly, 'listening');
+    const user = await createTestUser('CUSTOMER');
+    try {
+      const check = () =>
+        request(hourly).post('/api/me/email/verified').set('Authorization', bearer(user)).send({});
+      expectError(await check(), 400, 'VALIDATION_ERROR');
+      const refused = await check();
+      expectRateLimited(refused);
+      expect(Number(refused.headers['retry-after'])).toBeGreaterThan(60);
+    } finally {
+      process.env.RATE_LIMIT_EMAIL_CODE_MAX = String(EMAIL_CODE_MAX);
+      process.env.RATE_LIMIT_EMAIL_CODE_HOURLY_MAX = '0';
+      await new Promise<void>((resolve) => hourly.close(() => resolve()));
+      await deleteTestUser(user);
+    }
   });
 });

@@ -1,7 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 import budget from '../perf-budget.json' with { type: 'json' };
 import type { OrderStatus, Role, User } from '../src/types/api';
-import { mockApi, noHorizontalOverflow, seedCart, signIn, store, summary } from './fixtures';
+import {
+  config,
+  menu,
+  mockApi,
+  noHorizontalOverflow,
+  seedCart,
+  signIn,
+  store,
+  summary,
+  WEB_FONT,
+} from './fixtures';
 
 // Every route fits a 320px screen and 200% text with 44px controls, and loading or a late web font moves nothing.
 
@@ -212,8 +222,47 @@ const LAYOUT_ROUTES: {
   { path: '/cart' },
   { path: '/login' },
   { path: '/register' },
+  // Its card title is one long line at 200% text (/break, 23 December 2026).
+  { path: '/forgot-password' },
+  // With every detail an admin can type in, the long ones unbroken.
+  {
+    path: '/policies',
+    setup: (page) =>
+      page.route('**/api/config', (route) =>
+        route.fulfill({
+          json: {
+            ...config,
+            legal: {
+              ...config.legal,
+              officerName: 'Asha Raghunathan Venkataraman',
+              officerDesignation: 'Grievance officer and operations manager',
+              officerEmail: 'grievance.officer.north-gate@campus-canteen-services.example.com',
+              officerPhone: '+91 80 4567 8900',
+              sellerName: 'Campus Canteen Services Private Limited',
+              sellerAddress: '12 Library Road, North Gate, Bengaluru 560001',
+              supportEmail: 'support@campus-canteen-services.example.com',
+            },
+          },
+        }),
+      ),
+    ready: (page) => expect(page.getByText('Asha Raghunathan Venkataraman')).toBeVisible(),
+  },
+  // Static documents: the longest pages a customer reads, and the KYC reviewer's first stop.
+  { path: '/legal/terms' },
+  { path: '/legal/privacy' },
   { path: '/orders', role: 'CUSTOMER' },
-  { path: '/profile', role: 'CUSTOMER' },
+  // Verify and Change side by side, which a verified account with no phone never shows (/break, 23 December 2026).
+  {
+    path: '/profile',
+    role: 'CUSTOMER',
+    account: { emailVerified: false, phone: '+919876543210', phoneVerified: false },
+    // The controls this case is for, so a signed-out profile (same URL) cannot pass it unmeasured.
+    ready: async (page) => {
+      await expect(page.getByRole('button', { name: 'Verify email' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Verify phone number' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Change phone number' })).toBeVisible();
+    },
+  },
   // "Your stores", with a name long enough to wrap beside its Leave button.
   {
     path: '/profile',
@@ -229,7 +278,6 @@ const LAYOUT_ROUTES: {
       ],
     },
   },
-  { path: '/orders/o1/success', role: 'CUSTOMER' },
   // The order page's hero changes its whole layout with the status.
   ...(['PLACED', 'PREPARING', 'READY', 'COLLECTED', 'CANCELLED'] as const).map((status) => ({
     path: '/orders/o1',
@@ -384,7 +432,7 @@ for (const path of [
 ]) {
   test(`${path} (manager) without the web font: it fits 360px at 200% text`, async ({ page }) => {
     await signIn(page, 'CUSTOMER', undefined, manager);
-    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+    await page.route(WEB_FONT, (route) => route.abort());
     await page.goto(path);
     await expect(page.locator('main, #root > *').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -439,7 +487,7 @@ test('/orders with a finished order without the web font: it fits 360px at 200% 
   page,
 }) => {
   await signIn(page, 'CUSTOMER', 'COLLECTED');
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await page.route(WEB_FONT, (route) => route.abort());
   await page.goto('/orders');
   await expect(page.getByRole('button', { name: 'Order Again' })).toBeVisible();
   await page.waitForLoadState('networkidle');
@@ -456,9 +504,11 @@ test('a title word wider than the row breaks rather than widening the page (320p
   page,
 }) => {
   await signIn(page, 'CUSTOMER');
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await page.route(WEB_FONT, (route) => route.abort());
   await page.goto('/notifications');
   await expect(page.locator('header h1').first()).toBeVisible();
+  // Measured on this page, not a sign-in it was sent to (/break, 23 December 2026).
+  await expect(page).toHaveURL(/\/notifications$/);
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '250%';
@@ -557,7 +607,7 @@ for (const { path, role } of [
     // render as any timeout, and the font would land first.
     let releaseFont = () => {};
     const fontHeld = new Promise<void>((resolve) => (releaseFont = resolve));
-    await page.route('https://fonts.googleapis.com/**', async (route) => {
+    await page.route(WEB_FONT, async (route) => {
       await fontHeld;
       await route.continue();
     });
@@ -573,7 +623,7 @@ for (const { path, role } of [
         }
       }).observe({ type: 'layout-shift', buffered: true });
     });
-    // `load` waits for the held stylesheet; the app has rendered long before it.
+    // `load` waits for the held font; the app has rendered long before it.
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     // Before the web font lands, the text must be drawn in a metric-matched fallback: an unlayered rule (the boot
     // style) overriding --font-sans, or a stack without the fallback faces, would draw it in whatever sans is left.
@@ -626,7 +676,7 @@ for (const status of ['PLACED', 'READY', 'COLLECTED'] as const) {
   }) => {
     test.skip(browserName !== 'chromium', 'largest-contentful-paint entries are Chromium-only');
     await signIn(page, 'CUSTOMER', status);
-    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+    await page.route(WEB_FONT, (route) => route.abort());
     await page.goto('/orders/o1');
     await expect(page.locator('main section').first()).toBeVisible();
     // The header's title is the first candidate and the hero's paint is reported a few frames later (~100 ms), so
@@ -655,15 +705,36 @@ for (const status of ['PLACED', 'READY', 'COLLECTED'] as const) {
 // routes (everything jumped 16px down and back), and the staff header wrapped when "Connecting…" became "Updated just
 // now" (the board jumped 36px). The staff board's first poll is held back so its loading state paints first.
 // Held to 0.01: the web font's own swap moves a line by a pixel (about 0.001); a real jump is 0.025 and up.
-for (const { path, role, width } of [
+for (const { path, role, width, banner } of [
   { path: '/login', width: 360 },
+  // The banner draws once the menu answers, at the height its slides share: nothing under it moves (P7-B.4).
+  { path: '/s/cafe/menu', width: 360, banner: true },
   { path: '/register', width: 360 },
   // Whether the header's clock cluster fits beside the wordmark depends on the width: check the phone range.
   ...[360, 390, 412].map((width) => ({ path: '/staff/cafe', role: 'STAFF' as const, width })),
-]) {
+] as { path: string; role?: Role; width: number; banner?: boolean }[]) {
   test(`${path} at ${width}px: loading the page moves nothing`, async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'layout-shift entries are Chromium-only');
     await page.setViewportSize({ width, height: 640 });
+    if (banner)
+      await page.route('**/api/stores/cafe/menu', (route) =>
+        route.fulfill({
+          json: {
+            ...menu,
+            banner: [
+              {
+                id: 'a1',
+                kind: 'SPECIAL',
+                title: 'Paneer roll, today only',
+                body: 'Fresh at noon',
+                imageUrl: null,
+                menuItemId: null,
+                orderWindowRunId: null,
+              },
+            ],
+          },
+        }),
+      );
     if (role) {
       await signIn(page, role);
       await page.route(/\/api\/(stores\/s1\/)?orders/, async (route) => {
@@ -763,4 +834,36 @@ test("a store page's View Menu is on the first screen of a 640px phone", async (
       }),
     )
     .toBe(true);
+});
+
+// The sheet stood 894px tall in a 640px viewport at 200% text and did not scroll: its title and input were cut off.
+// An admin's sheet saves the number as is (a customer's goes on to a WhatsApp code, which needs Supabase Auth).
+test('the phone number sheet at 200% text: all of it can be reached, and it saves', async ({
+  page,
+}) => {
+  await signIn(page, 'ADMIN');
+  let saves = 0;
+  await page.route('**/api/me', (route) =>
+    ++saves === 1 ? route.abort() : route.fulfill({ json: { user: { phone: '9876543210' } } }),
+  );
+  await page.goto('/profile');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.getByRole('button', { name: 'Add a phone number' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add a phone number' });
+  // Saved empty first: the error line makes the sheet as tall as it gets.
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet.getByText('Please enter your phone number.')).toBeVisible();
+  await expect.poll(async () => (await sheet.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
+  await sheet.getByLabel('Phone', { exact: true }).fill('98765 43210');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  // The save that never reached the server: its message fits the sheet, above a Save that still works.
+  const failure = sheet.getByRole('alert');
+  await failure.scrollIntoViewIfNeeded();
+  await expect(failure).toBeInViewport({ ratio: 1 });
+  expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText('9876543210')).toBeVisible();
 });

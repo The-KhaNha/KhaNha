@@ -1,12 +1,12 @@
-// Destructive: raises site_settings.min_client_version; resetDemoData() puts it back (local only).
+// Destructive: raises site_settings.min_client_version; resetSiteSettings() puts it back (local only).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { resetDemoData, expectError } from '../setup/helpers';
+import { resetSiteSettings, expectError } from '../setup/helpers';
 import { api } from '../setup/api';
 
 beforeAll(async () => {
-  resetDemoData();
+  await resetSiteSettings();
   await supabaseAdmin
     .from('site_settings')
     .update({ min_client_version: '9.0.0' })
@@ -15,7 +15,7 @@ beforeAll(async () => {
   invalidate('site_settings');
 });
 
-afterAll(() => resetDemoData());
+afterAll(() => resetSiteSettings());
 
 describe('client version gate', () => {
   it('426 CLIENT_OUTDATED for an older client', async () => {

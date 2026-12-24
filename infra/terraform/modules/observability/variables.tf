@@ -13,7 +13,7 @@ variable "region" {
 }
 
 variable "log_group_prefix" {
-  description = "The log groups are <prefix>/api, /web and /worker; the same prefix the host role may write under."
+  description = "The log groups are <prefix>/api, /web, /worker and /reconciler; the same prefix the host role may write under."
   type        = string
 }
 

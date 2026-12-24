@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PREFETCH_FRESH_MS } from '../services/stores';
 import {
   AUTO_RELOAD_KEY,
   AUTO_RELOAD_WINDOW_MS,
@@ -133,6 +134,83 @@ describe('reloading by itself after a failed download', () => {
 
 // public/boot.js is a classic script that runs before the app, so it carries its own copy of these rules. It runs here
 // over the real document, with a window that records its listeners and a location whose reload can be counted.
+// boot.js starts the landing page's public read before the app has downloaded (services/api.ts takes it). The paths are
+// services/stores.ts's: prefetchForPath reads /stores on `/` and /stores/<ref>/menu on /s/<ref>/menu.
+describe("public/boot.js's early read", () => {
+  function runBoot(pathname: string, version: string | null = '1.2.3') {
+    document.head.innerHTML =
+      version === null ? '' : `<meta name="khanha-version" content="${version}">`;
+    const fetch = vi.fn(() => Promise.resolve(new Response('{}')));
+    const fakeWindow: {
+      addEventListener: () => void;
+      fetch: typeof fetch;
+      __KHANHA_EARLY__?: unknown;
+    } = {
+      addEventListener: () => undefined,
+      fetch,
+    };
+    new Function('window', 'location', bootScript)(fakeWindow, { pathname, reload: vi.fn() });
+    return {
+      fetch,
+      fakeWindow,
+      early: fakeWindow.__KHANHA_EARLY__ as
+        { path: string; expires: number; controller: AbortController } | undefined,
+    };
+  }
+  afterEach(() => {
+    document.head.innerHTML = '';
+    vi.useRealTimers();
+  });
+  beforeEach(() => vi.useFakeTimers());
+
+  it.each([
+    ['/', '/stores'],
+    ['/s/campus-cafe/menu', '/stores/campus-cafe/menu'],
+    ['/s/caf%C3%A9%20one/menu', '/stores/caf%C3%A9%20one/menu'],
+  ])('on %s reads %s, with the build version', (pathname, path) => {
+    const { fetch, early } = runBoot(pathname);
+    expect(early?.path).toBe(path);
+    expect(fetch).toHaveBeenCalledWith(`/api${path}`, {
+      headers: { Accept: 'application/json', 'X-Client-Version': '1.2.3' },
+      signal: early!.controller.signal,
+    });
+  });
+
+  it('ends a read nobody took once it is stale', () => {
+    const { fakeWindow, early } = runBoot('/');
+    expect(early!.expires).toBe(Date.now() + PREFETCH_FRESH_MS);
+    vi.advanceTimersByTime(PREFETCH_FRESH_MS - 1);
+    expect(early!.controller.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(early!.controller.signal.aborted).toBe(true);
+    expect(fakeWindow.__KHANHA_EARLY__).toBeUndefined();
+  });
+
+  it('leaves a taken read to the request that took it', () => {
+    const { fakeWindow, early } = runBoot('/');
+    fakeWindow.__KHANHA_EARLY__ = undefined; // services/api.ts takes it
+    vi.advanceTimersByTime(PREFETCH_FRESH_MS);
+    expect(early!.controller.signal.aborted).toBe(false);
+  });
+
+  it.each(['/s/campus-cafe', '/orders', '/s/%/menu'])('reads nothing early on %s', (pathname) => {
+    expect(runBoot(pathname).fetch).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing without the version to send (an outdated read would be refused)', () => {
+    expect(runBoot('/', null).fetch).not.toHaveBeenCalled();
+  });
+
+  // Each other origin costs a phone on a slow link its own DNS, TCP and TLS before a byte (Google Fonts took two).
+  it('index.html loads nothing from another origin', () => {
+    expect(indexHtml.match(/(?:src|href)="(?:https?:)?\/\/[^"]+"/g) ?? []).toEqual([]);
+  });
+
+  it('index.html names the version for it', () => {
+    expect(indexHtml).toContain('<meta name="khanha-version" content="%VITE_APP_VERSION%" />');
+  });
+});
+
 describe('public/boot.js when the app code fails to download', () => {
   type Listener = (event: unknown) => void;
   const moduleScript = () => Object.assign(document.createElement('script'), { type: 'module' });

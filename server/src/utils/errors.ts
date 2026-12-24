@@ -17,10 +17,12 @@ export type ErrorCode =
   | 'PRICE_CHANGED'
   | 'MODIFIER_REQUIRED'
   | 'MODIFIER_INVALID'
+  | 'MODIFIER_CHOICE_REQUIRED'
   | 'SLUG_TAKEN'
   | 'BRAND_HAS_OWNER'
   | 'MFA_REQUIRED'
   | 'MENU_FULL'
+  | 'ANNOUNCEMENT_LIMIT_REACHED'
   | 'STORE_NOT_READY'
   | 'UPLOAD_INVALID'
   | 'CLIENT_OUTDATED'
@@ -30,9 +32,25 @@ export type ErrorCode =
   | 'PAYMENT_UNAVAILABLE'
   | 'POLICY_CHANGED'
   | 'CHECKOUT_EXPIRED'
+  | 'PAYMENT_NOT_COMPLETED'
+  | 'NOT_CANCELLABLE'
+  | 'CANCEL_TERMS_CHANGED'
+  | 'COMPLAINT_WINDOW_CLOSED'
+  | 'COMPLAINT_EXISTS'
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
+  | 'WHATSAPP_NOT_AVAILABLE'
+  | 'WHATSAPP_NUMBER_TAKEN'
+  | 'CHAT_WINDOW_CLOSED'
+  | 'CHAT_NOT_IN_INBOX'
+  | 'CHAT_HANDED_OVER_AGAIN'
+  | 'REPLY_UNCONFIRMED'
+  | 'EMAIL_PROOF_INVALID'
+  | 'VERIFICATION_REQUIRED'
+  | 'PHONE_TAKEN'
+  | 'CODE_INVALID'
+  | 'ACCOUNT_IN_USE'
   | 'INTERNAL';
 
 /**
@@ -111,7 +129,15 @@ export interface PolicyChangedDetails {
   summary: string;
 }
 
+/** What a VERIFICATION_REQUIRED order still needs proved (P15 parts 06 and 08). */
+export interface VerificationDetails {
+  kind: 'verification';
+  email: boolean;
+  phone: boolean;
+}
+
 export type ErrorDetails =
+  | VerificationDetails
   | PolicyChangedDetails
   | ModifierErrorDetails
   | ItemErrorDetails
@@ -224,12 +250,72 @@ export const policyChanged = (policy: { version: number; summary: string }): App
     { kind: 'policyChanged', version: policy.version, summary: policy.summary },
   );
 
+/** The customer may not cancel (any more): the free minutes are over, or the café has started the order. */
+/** The customer confirmed a refund this cancel would no longer give: they see the new amount and decide again. */
+export const cancelTermsChanged = (): AppError =>
+  new AppError(
+    409,
+    'CANCEL_TERMS_CHANGED',
+    'The refund for cancelling this order has changed. Check the new amount and try again.',
+  );
+
+export const notCancellable = (): AppError =>
+  new AppError(
+    409,
+    'NOT_CANCELLABLE',
+    'This order can no longer be cancelled here. Please ask at the counter.',
+  );
+
+/** The café takes complaints about a collected order for complaint_window_hours; after that the officer does. */
+export const complaintWindowClosed = (): AppError =>
+  new AppError(
+    409,
+    'COMPLAINT_WINDOW_CLOSED',
+    'This order can no longer be reported to the café here. Please write to the grievance officer.',
+  );
+
+/** The order was already reported to the café, or already has an open complaint with the grievance officer. */
+export const complaintExists = (): AppError =>
+  new AppError(409, 'COMPLAINT_EXISTS', 'You have already reported a problem with this order.');
+
+/** The customer already has the most unanswered complaints the grievance officer takes from one person. */
+export const tooManyComplaints = (max: number): AppError =>
+  new AppError(
+    409,
+    'COMPLAINT_EXISTS',
+    `You already have ${max} complaints waiting for an answer. Please wait for one of them first.`,
+  );
+
+/** Someone else answered it first, or it is no longer (or not yet) the caller's to answer. */
+export const complaintAnswered = (): AppError =>
+  new AppError(
+    409,
+    'INVALID_STATUS_TRANSITION',
+    'This complaint has already been answered or handed over. Refresh to see it.',
+  );
+
+/** An admin's retry of a refund the provider has already paid (POST /api/admin/refunds/:id/retry). */
+export const refundProcessed = (): AppError =>
+  new AppError(409, 'INVALID_STATUS_TRANSITION', 'This refund was processed already.');
+
 /** The checkout is no longer waiting for payment (its hold ran out, or it was let go): start a new one. */
 export const checkoutExpired = (orderId: string, orderNumber: number): AppError =>
   new AppError(
     409,
     'CHECKOUT_EXPIRED',
     'This checkout has expired. Nothing was charged. Please check out again.',
+    { orderId, orderNumber },
+  );
+
+/**
+ * The customer came back from the payment page, but the provider has not been paid yet (still pending). The order keeps
+ * waiting while its hold lasts: asking again, or the provider's webhook, confirms it once the money lands.
+ */
+export const paymentNotCompleted = (orderId: string, orderNumber: number): AppError =>
+  new AppError(
+    409,
+    'PAYMENT_NOT_COMPLETED',
+    'Your payment has not gone through yet. If money left your account, we will confirm the order shortly.',
     { orderId, orderNumber },
   );
 
@@ -256,10 +342,32 @@ export const pickupCodesOff = (): AppError =>
     'Pickup codes are not set up here. Check the name and token to hand it over.',
   );
 
+/** Why delete_own_account refused: each is something that still needs the account. */
+export type AccountInUseReason =
+  'ADMIN' | 'BRAND_OWNER' | 'LIVE_ORDER' | 'MONEY_PENDING' | 'OPEN_COMPLAINT';
+
+const ACCOUNT_IN_USE_MESSAGES: Record<AccountInUseReason, string> = {
+  ADMIN:
+    'An admin account cannot be deleted here. Ask another admin to remove your admin role first.',
+  BRAND_OWNER:
+    'You own a restaurant here. Ask an admin to hand it to someone else before deleting your account.',
+  LIVE_ORDER:
+    'You have an order in progress. You can delete your account once it is collected or cancelled.',
+  MONEY_PENDING:
+    'A payment or refund for one of your orders is still going through. Try again once it has finished.',
+  OPEN_COMPLAINT:
+    'You have an open complaint. You can delete your account once it has been resolved.',
+};
+
+/** DELETE /api/me refused (ROADMAP P9.4): the account is still needed; the message says by what. */
+export const accountInUse = (reason: AccountInUseReason): AppError =>
+  new AppError(409, 'ACCOUNT_IN_USE', ACCOUNT_IN_USE_MESSAGES[reason]);
+
 /** `field` names the top-level request field at fault (`customerPhone`, `email`), when there is one. */
 export const validationError = (message: string, field?: string): AppError =>
   new AppError(400, 'VALIDATION_ERROR', message, field ? { field } : undefined);
 
+export const badRequest = (message: string): AppError => new AppError(400, 'BAD_REQUEST', message);
 export const unauthorized = (message = 'Please sign in to continue.'): AppError =>
   new AppError(401, 'UNAUTHORIZED', message);
 
@@ -311,7 +419,7 @@ export const clientOutdated = (): AppError =>
   new AppError(
     426,
     'CLIENT_OUTDATED',
-    'A new version of Food Pickup is available. Refresh the page to continue.',
+    'A new version of KhaNha is available. Refresh the page to continue.',
   );
 
 /** The customer asked for more than is left. Names the item so they know exactly which line to change. */
@@ -361,7 +469,24 @@ export const modifierInvalid = (menuItemId: string, name: string, group: string 
     { kind: 'modifier', menuItemId, name, group },
   );
 
-/** An item switched off, by the API's check or by place_order's when it was switched off in between. */
+/** A pre-order without options needs, for each of an item's option groups, the choice its batch is cooked with. */
+export const modifierChoiceRequired = (): AppError =>
+  new AppError(
+    400,
+    'MODIFIER_CHOICE_REQUIRED',
+    'Customers may not choose options here, so pick the choice each item is made with.',
+    { field: 'items' },
+  );
+
+/** A pre-order's run whose pickup has ended: there is nothing left to move or skip. */
+export const pickupOver = (): AppError =>
+  new AppError(
+    409,
+    'INVALID_STATUS_TRANSITION',
+    'This pickup is over and can no longer be changed.',
+  );
+
+/** An item switched off, by the API's check or by create_checkout's when it was switched off in between. */
 export const itemUnavailable = (menuItemId: string, name: string): AppError =>
   new AppError(
     400,
@@ -386,14 +511,88 @@ export const menuFull = (max: number): AppError =>
     { kind: 'menuFull', max },
   );
 
+/** The store (or the platform) already has max_active_announcements posted slides not yet ended. Nothing changes. */
+export const announcementLimitReached = (max: number): AppError =>
+  new AppError(
+    409,
+    'ANNOUNCEMENT_LIMIT_REACHED',
+    `At most ${max} posted slides can be up or scheduled at once. End or delete one first.`,
+  );
+
 /** Another store already has the slug a new branch asked for (or was given from its name). */
 export const slugTaken = (
   message = 'Another store already uses that web address. Choose another.',
 ): AppError => new AppError(409, 'SLUG_TAKEN', message, { field: 'slug' });
 
+/** A WhatsApp link asked for at a store with no live number, or with WhatsApp off (P7-B.3a). */
+export const whatsappNotAvailable = (): AppError =>
+  new AppError(409, 'WHATSAPP_NOT_AVAILABLE', 'This café is not on WhatsApp yet.');
+
+/** A WhatsApp number id another store already holds (P7-B.3a). */
+export const whatsappNumberTaken = (): AppError =>
+  new AppError(409, 'WHATSAPP_NUMBER_TAKEN', 'Another store already has that WhatsApp number.', {
+    field: 'phoneNumberId',
+  });
+
+/** A staff reply more than 24 hours after the customer last wrote: Meta takes only a paid template then (P7-B.3b). */
+export const chatWindowClosed = (): AppError =>
+  new AppError(
+    409,
+    'CHAT_WINDOW_CLOSED',
+    "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.",
+  );
+
+/** A staff reply to a chat the bot has again (released, handed back, or the inbox turned off) (P7-B.3b). */
+export const chatNotInInbox = (): AppError =>
+  new AppError(409, 'CHAT_NOT_IN_INBOX', 'This chat went back to the bot.');
+
+/** The customer handed the chat over again since the member opened it: the reply or hand-back was for the old one. */
+export const chatHandedOverAgain = (): AppError =>
+  new AppError(
+    409,
+    'CHAT_HANDED_OVER_AGAIN',
+    'The customer asked for the café again. Read their new messages first.',
+  );
+
+/** The same draft again while its first send has no answer from Meta (still running, or timed out): never sent twice. */
+export const replyUnconfirmed = (): AppError =>
+  new AppError(
+    409,
+    'REPLY_UNCONFIRMED',
+    'This reply may not have reached the customer. Check the chat before you write it again.',
+  );
+
 /** An admin route, from an admin who has not entered a second factor this sign-in (P7.4a PR 04). */
 export const mfaRequired = (): AppError =>
   new AppError(403, 'MFA_REQUIRED', 'Enter the code from your authenticator app to continue.');
+
+/**
+ * POST /api/me/email/verified with a token that does not prove this account's address now: no fresh emailed code or
+ * Google sign-in, or one for another address (P15 part 03). The client asks for a new code.
+ */
+export const emailProofInvalid = (): AppError =>
+  new AppError(400, 'EMAIL_PROOF_INVALID', 'We could not confirm your email. Ask for a new code.');
+
+/** An emailed code that is wrong, expired or already used (P15 part 03); the same words the client shows for its own. */
+export const codeInvalid = (): AppError =>
+  new AppError(400, 'CODE_INVALID', 'That code is wrong or has expired.', { field: 'code' });
+
+/** A number another customer's account has proved already: one person, one phone (P15, the user, 18 December 2026). */
+export const phoneTaken = (): AppError =>
+  new AppError(409, 'PHONE_TAKEN', 'This number is already verified on another account.', {
+    field: 'phone',
+  });
+
+/** Ordering needs what `details` names proved first (flags verify_email_to_order, verify_phone_to_order). */
+export const verificationRequired = (needs: Omit<VerificationDetails, 'kind'>): AppError =>
+  new AppError(
+    403,
+    'VERIFICATION_REQUIRED',
+    needs.email
+      ? 'Please verify your email before ordering.'
+      : 'Please verify your phone number before ordering.',
+    { kind: 'verification', ...needs },
+  );
 
 /** An owner invite for a brand that has its owner already: an invite never replaces one (P7.4a D4). */
 export const brandHasOwner = (): AppError =>
@@ -421,7 +620,7 @@ export const membershipExists = (): AppError =>
   );
 
 /**
- * The store is closed, by the API's check or by place_order's when it closed in between. `opening` is the next
+ * The store is closed, by the API's check or by create_checkout's when it closed in between. `opening` is the next
  * opening when the schedule knows it: the message names it ("Campus Cafe opens at 9:00 AM") and the details carry it.
  */
 export const storeClosed = (
@@ -455,7 +654,7 @@ export const storePaused = (
 
 /**
  * An item's price is not the one the customer saw (a cart line's `expectedUnitPrice`), or it changed between the API's
- * read (the amount charged) and place_order's, which refuses to store any other price. No `details`: the message
+ * read (the amount charged) and create_checkout's, which refuses to store any other price. No `details`: the message
  * names the item and its new price, and the cart reprices on the next menu read.
  */
 export const priceChanged = (menuItemId: string, name: string, price: number): AppError =>

@@ -2,6 +2,8 @@ import { Navigate } from 'react-router-dom';
 import { Store as StoreIcon } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
+import { PoliciesLink } from '../components/PoliciesLink';
+import { StoreBanner } from '../components/StoreBanner';
 import { StoreCard, StoreCardSkeleton } from '../components/StoreCard';
 import { HomeHero } from '../features/stores/HomeHero';
 import { groupByArea } from '../features/stores/storeRules';
@@ -12,16 +14,19 @@ import { useStores } from '../features/stores/useStores';
  * not be read). With one active store there is nothing to choose, so the visitor goes straight to its page.
  */
 export function StoreListPage() {
-  const { stores, isLoading, error, retry, updatedAt } = useStores();
+  const { stores, banner, isLoading, error, retry, updatedAt } = useStores();
 
   // Only on a fresh answer: leaving on a saved one would drop the refresh, and the saved list would never learn of a
   // second store.
-  if (stores?.length === 1 && updatedAt !== null)
+  // A platform notice keeps the one-store list on screen: the store page has no banner, so the notice would be lost.
+  if (stores?.length === 1 && updatedAt !== null && !banner?.length)
     return <Navigate to={`/s/${stores[0]!.slug}`} replace />;
 
   return (
     <div className="pb-6">
       <HomeHero />
+      {/* The platform's notices (P7-B.4): text only, nothing to open. */}
+      {banner && <StoreBanner slides={banner} />}
       <div className="mt-5">
         {isLoading ? (
           <div className="space-y-3" aria-busy aria-label="Loading stores">
@@ -77,6 +82,7 @@ export function StoreListPage() {
           )
         )}
       </div>
+      <PoliciesLink />
     </div>
   );
 }

@@ -24,9 +24,9 @@ The principle is in `CLAUDE.md` §2c; the client side is in `.claude/rules/front
 - Every write through the API that changes cached data calls `invalidate(key)` in the same service, as
   `order.service.ts` does after an order is placed or cancelled. A new cached read ships with its invalidation, and a
   test that fails without it (`server/test/api/menu-cache.test.ts`). Keys: `menu`, `store` (old single-store routes),
-  `stores:list`, `store:<id>`, `store_settings:<id>`, `store_hours:<id>`, `store_ref:<slug>`, `menu:<storeId>`, `store_display:<id>` (the counter screen's READY tokens, `PUBLIC_READ_TTL_MS`; `invalidateStoreDisplay` drops it from `updateOrderStatus` on any change, so ready, collect and cancel; a move by the worker waits for the TTL; `server/test/api/pickup.test.ts` "the counter screen"), `store_eta:<id>` (the live wait, `PUBLIC_READ_TTL_MS`; `invalidateStoreEta` drops it from `createOrder`, from `updateOrderStatus` on any change and from `updateStoreSettings`; merged into the menu payload per read, never cached with the menu); stock changes call `invalidateMenus(storeId)`, which
+  `stores:list`, `store:<id>`, `store_settings:<id>`, `store_hours:<id>`, `store_ref:<slug>`, `menu:<storeId>`, `store_display:<id>` (the counter screen's READY tokens, `PUBLIC_READ_TTL_MS`; `invalidateStoreDisplay` drops it from `updateOrderStatus` on any change, so ready, collect and cancel; a move by the worker waits for the TTL; `server/test/api/pickup.test.ts` "the counter screen"), `store_eta:<id>` (the live wait, `PUBLIC_READ_TTL_MS`; `invalidateStoreEta` drops it from `confirmPaidOrder`, from `updateOrderStatus` on any change and from `updateStoreSettings`; merged into the menu payload per read, never cached with the menu); stock changes call `invalidateMenus(storeId)`, which
   drops `menu` and `menu:<storeId>` (`server/test/api/store-cache.test.ts`).
-- Write paths never read through the cache (`createOrder` checks `is_open` with the uncached `getStore()`).
+- Write paths never read through the cache (`createCheckout` checks `is_open` with the uncached `getStore()`).
   Nothing user-specific ever goes into `cached()`.
 
 **Containers (`server/Dockerfile`, `client/Dockerfile`, `client/nginx/`):** hashed `/assets/*`
@@ -67,7 +67,7 @@ gzip on. See `docs/DEPLOYMENT.md` "Containers".
   `settings.service.updateSettings` and `flags.service.setFlag` do. Anything else is recorded as `SYSTEM`. A new audited table gets its
   `audit_row_change` trigger in the migration that creates it.
 - **Money is paise in the database** (`bigint`, `…_paise`), whole rupees in the API's existing fields; `utils/money.ts`
-  is the only converter (`money-boundary.safe.test.ts`), and `place_order` prices every line from `menu_items` itself
+  is the only converter (`money-boundary.safe.test.ts`), and `create_checkout` prices every line from `menu_items` itself
   and refuses one whose charged `unit_price_paise` is no longer the price, `PRICE_CHANGED` (ADR-004). A line's
   modifiers are priced there too (`price_order_line`); `domain/pricing.ts` only answers early with the same rules.
 - **Stock moves only in SQL:** a sale or cancellation in the order functions, a manual change through
@@ -131,7 +131,7 @@ refusals left neither. Then confirm the UI shows the result.
 | ------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `error` | 5xx or unexpected; server logs it with `err` (stack and cause chain), `route`, `status`, `code`, `userId` | unhandled route error; 503 `UPSTREAM_UNAVAILABLE` (database or Auth unreachable, an `IntegrationError`)            |
 | `warn`  | expected but worth noticing                                                                               | 401 / 403, 423 `PICKUP_LOCKED`, the first 429 per key per window (repeats and 426 `CLIENT_OUTDATED` are `debug`: each is expected); a browser's `Client error` report (never `error`: a client cannot page anyone) |
-| `info`  | lifecycle and business events                                                                             | listening/shutdown, `Order placed`, `Order status changed`, 4xx like `INSUFFICIENT_STOCK`, access lines for writes |
+| `info`  | lifecycle and business events                                                                             | listening/shutdown, `Checkout started`, `Payment confirm`, `Order status changed`, 4xx like `INSUFFICIENT_STOCK`, access lines for writes |
 | `debug` | dev tracing                                                                                               | access lines for successful reads (polled lists)                                                                   |
 
 - Access lines carry `clientVersion` (the `X-Client-Version` header, `none` when missing or malformed).
