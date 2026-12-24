@@ -40,7 +40,7 @@ the change: a transition that raises (a stock refusal, an invalid move) leaves n
 | `order.sla_breached`        | `detect_sla_breaches` flags a `PLACED` or `PREPARING` order past `sla_deadline` (actor `SCHEDULER`)                                                                     | `{ orderNumber, status }`                                                                                                                                                                                                                                                                                              |
 | `order.expired`             | a `READY` order's `pickup_deadline` passed (`expire_order`, via `update_order_status`)                                                                                  | `{ orderNumber, from, to }`                                                                                                                                                                                                                                                                                            |
 | `order.pickup_soon`         | `remind_order_window_pickups`: a pre-order's pickup is near (actor `SCHEDULER`; [Pre-orders](#pre-orders))                                                              | `{ orderNumber, status, windowRunId }`                                                                                                                                                                                                                                                                                 |
-| `order_window.closed`       | `close_order_window_runs`: a pre-order run with orders reached its cutoff (aggregate `order_window_run`, actor `SCHEDULER`)                                             | `{ windowId, name, orders, pickupFrom }`                                                                                                                                                                                                                                                                               |
+| `order_window.closed`       | `close_order_window_runs`: a pre-order run with orders reached its cutoff and no checkout is still paying (aggregate `order_window_run`, actor `SCHEDULER`)             | `{ windowId, name, orders, pickupFrom }`                                                                                                                                                                                                                                                                               |
 | `refund.requested`          | a refund is asked for (`request_refund`; aggregate `refund`)                                                                                                            | `{ orderId, reason }`                                                                                                                                                                                                                                                                                                  |
 | `refund.processed`          | the provider paid a refund (`mark_refund_processed`; aggregate `refund`)                                                                                                | `{ orderId }`                                                                                                                                                                                                                                                                                                          |
 | `refund.manual_review`      | the last attempt failed, or the provider failed a refund it had accepted, and the refund is `MANUAL_REVIEW` (`mark_refund_retry`)                                       | `{ orderId }`                                                                                                                                                                                                                                                                                                          |
@@ -222,13 +222,17 @@ P7-B PR 13. Two every-minute pg_cron jobs ([SCHEMA.md](SCHEMA.md#pre-order-batch
 
 - `order-window-close` closes each run past its cutoff once; `order_window.closed` tells the store what to make.
 - `order-window-remind` emits `order.pickup_soon` for each order of a run whose pickup starts within
-  `pickup_reminder_minutes` ([CONFIGURATION.md](CONFIGURATION.md#site-settings)), once per run.
+  `pickup_reminder_minutes` ([CONFIGURATION.md](CONFIGURATION.md#site-settings)), once per run; `confirm_payment` emits it
+  for a pre-order paid after that sweep.
+- A run moved while no order holds a place in it has both marks cleared (`order_window_runs_rearm`), so both sweeps
+  run again at its new times.
 
 "Ready" is the ordinary `order.ready` notice, one per order, also after "Batch ready".
 
 **Decision.** Context: the plan added both sweeps to `run_order_deadlines()`. Decision: jobs of their own, each waiting
 for a worker that handles its event ([below](#jobs-that-wait-for-their-processes)). Consequence: a rollback to an older
-worker loses no notice; the next tick takes the runs.
+worker closes no run and reminds nobody until a newer one is back, whose next tick takes the runs. A reminder is
+caught up only while the pickup window is still open (`pickup_until`); after that none is sent.
 
 ## Store events
 

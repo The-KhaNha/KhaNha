@@ -97,14 +97,19 @@ export function runsForItem(
 
 /** "Fri 25 Dec, 5:00 pm" in the store's clock: absolute, because the order keeps the sentence for good. */
 function formatCutoff(at: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(at);
+  return (
+    new Intl.DateTimeFormat('en-IN', {
+      timeZone,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+      .format(at)
+      // ICU versions differ on "pm" vs "PM" for en-IN; the order keeps this sentence, so it must not depend on one.
+      .replace(/\b(AM|PM)\b/, (m) => m.toLowerCase())
+  );
 }
 
 /** The pre-order rule as the customer agrees to it at checkout (P7-B.5): free until the cutoff, then nothing. */

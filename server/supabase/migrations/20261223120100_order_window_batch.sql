@@ -10,6 +10,34 @@ create index order_window_runs_to_close_idx on public.order_window_runs (cutoff_
 create index order_window_runs_to_remind_idx on public.order_window_runs (pickup_from)
   where reminded_at is null and not skipped;
 
+-- A run moved (change_order_window_run, or its window's save) while no order holds a place in it is swept again at its
+-- new times. One with orders stays swept: they keep the times they copied.
+create function public.rearm_order_window_run()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1 from public.orders
+     where window_run_id = new.id and status not in ('ABANDONED', 'CANCELLED', 'REJECTED')
+  ) then
+    new.closed_at := null;
+    new.reminded_at := null;
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.rearm_order_window_run() from public, anon, authenticated;
+
+create trigger order_window_runs_rearm
+  before update of cutoff_at, pickup_from, pickup_until on public.order_window_runs
+  for each row
+  when ((old.cutoff_at, old.pickup_from, old.pickup_until)
+        is distinct from (new.cutoff_at, new.pickup_from, new.pickup_until))
+  execute function public.rearm_order_window_run();
+
 -- Closes up to p_limit runs whose cutoff has passed at p_now, oldest first (closed_at, once). A run with orders emits
 -- order_window.closed for its store, with what it takes to make; a skipped run, or one nobody ordered from, closes
 -- quietly. Returns how many it closed. A run another transaction holds is left for the next tick.
@@ -30,6 +58,12 @@ begin
       from public.order_window_runs r
       join public.order_windows w on w.id = r.window_id
      where r.closed_at is null and r.cutoff_at <= p_now
+       -- A checkout started before the cutoff may still be paying (its hold outlives the cutoff): wait for it, so the
+       -- store's count includes it. The hold bounds the wait; once it has run out, the run closes without it.
+       and not exists (
+         select 1 from public.orders o
+          where o.window_run_id = r.id and o.status = 'PENDING_PAYMENT' and o.hold_expires_at > p_now
+       )
      order by r.cutoff_at
      limit p_limit
        for update of r skip locked
@@ -56,7 +90,8 @@ revoke execute on function public.close_order_window_runs(timestamptz, integer) 
 grant execute on function public.close_order_window_runs(timestamptz, integer) to service_role;
 
 -- Reminds the customers of up to p_limit runs whose pickup starts within pickup_reminder_minutes of p_now (and has not
--- ended), once per run (reminded_at): one order.pickup_soon per order still to be collected. Returns how many runs.
+-- ended), once per run (reminded_at): one order.pickup_soon per order still to be collected. Returns how many runs. An
+-- order paid after that is reminded by confirm_payment.
 create function public.remind_order_window_pickups(p_now timestamptz default now(), p_limit integer default 200)
 returns integer
 language plpgsql
@@ -226,11 +261,12 @@ begin
   update public.orders set status = p_next_status where id = p_order_id;
 
   -- READY starts the counter's clock: the store's pickup window from now (expire_pickup_windows ends it). Here, not in
-  -- a function of its own, so every path to READY (the API deployed before this one too) sets it.
+  -- a function of its own, so every path to READY (the API deployed before this one too) sets it. A pre-order made
+  -- ready before its pickup keeps until its window ends (greatest skips the null of an ordinary order).
   if p_next_status = 'READY' then
     update public.orders o
        set ready_at = now(),
-           pickup_deadline = now() + make_interval(mins => s.pickup_window_minutes)
+           pickup_deadline = greatest(now() + make_interval(mins => s.pickup_window_minutes), o.pickup_until)
       from public.stores s
      where o.id = p_order_id and s.id = o.store_id;
   end if;

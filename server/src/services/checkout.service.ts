@@ -122,12 +122,10 @@ export async function createCheckout(
   const gateway = paymentGateway();
   const reads = await readOrderInputs(user, input);
   const { existing, store, settings, customerName, modifiersOn } = reads;
-  // With pre-orders off the run id is ignored (cartRun), so the order stores none: compare a retry as if none was sent.
-  const asked = reads.preordersOn ? input : { ...input, windowRunId: undefined };
 
   // A replay: the order this key checked out, and a session for it again while it still waits for payment, through the
   // provider its payment was made with (the default may have been switched since, as staging does between spikes).
-  if (existing && existing.store_id === store.id && matchesRequest(existing, asked)) {
+  if (existing && existing.store_id === store.id && matchesRequest(existing, input)) {
     const own = () => (existing.payment ? gatewayOf(existing.payment.provider) : gateway);
     return { ...(await pay(existing, own, user, ctx)), replayed: true };
   }
@@ -182,7 +180,7 @@ export async function createCheckout(
   const order = await loadOrder(orderId);
   // Two requests with one key raced past the check above: create_checkout answered the second with the first's order,
   // which must be the order this request asked for.
-  if (!matchesRequest(order, asked, customerName))
+  if (!matchesRequest(order, input, customerName))
     throw idempotencyKeyReused(order.id, order.order_number);
   // Only now, and after the provider accepted: a request refused above or by the provider must not leave its number on
   // the profile.
@@ -442,7 +440,10 @@ function matchesRequest(
       ? order.customer_phone === null
       : withCountryCode(input.customerPhone) === withCountryCode(order.customer_phone)) &&
     (input.note ?? null) === order.note &&
-    // A client that named no run let the API pick it: any run matches.
-    (input.windowRunId === undefined || input.windowRunId === order.window_run_id)
+    // A client that named no run let the API pick it: any run matches. An order with no run matches any too: a run id
+    // is ignored while pre-orders are off (cartRun), and the flag may have been turned on before this retry.
+    (input.windowRunId === undefined ||
+      order.window_run_id === null ||
+      input.windowRunId === order.window_run_id)
   );
 }

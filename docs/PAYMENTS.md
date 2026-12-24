@@ -546,7 +546,8 @@ staff status route), `server/src/services/pickup.service.ts`.
 
 - **The window.** When an order becomes `READY`, `update_order_status` records `ready_at` and `pickup_deadline` = now
   plus the store's `pickup_window_minutes` (10 to 240, default 30, a [store setting](CONFIGURATION.md#store-settings)).
-  Every path to `READY` does, so there is no separate function. A reminder is queued for ten minutes before the
+  A pre-order made ready before its pickup keeps until its `pickup_until` if that is later. Every path to `READY` does,
+  so there is no separate function. A reminder is queued for ten minutes before the
   deadline ([JOBS.md](JOBS.md#order-deadlines)).
 - **Expiry.** The pg_cron job `pickup-windows` runs `expire_pickup_windows` every minute: a `READY` order past its
   `pickup_deadline` goes through `expire_order` to `EXPIRED` (`order.expired`) and is settled as if collected, because

@@ -536,6 +536,18 @@ describe('the public menu with order_windows on', () => {
         items: [{ menuItemId: item.id, quantity: 1, expectedUnitPrice: item.price + 30 }],
       });
       expect(placed.status).toBe(201);
+
+      // Checkout refuses a switched-off fixed choice, so the menu stops offering the item; with options off
+      // altogether it cooks none, and the item is offered again.
+      await supabaseAdmin
+        .from('modifier_options')
+        .update({ is_available: false })
+        .eq('id', large)
+        .throwOnError();
+      invalidate(`menu:${storeId}`);
+      expect((await menuItemOf('Cappuccino')).isAvailable).toBe(false);
+      await setModifiers(false);
+      expect((await menuItemOf('Cappuccino')).isAvailable).toBe(true);
     } finally {
       await setModifiers(false);
       await supabaseAdmin.rpc('reset_demo_orders').throwOnError();
