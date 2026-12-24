@@ -122,3 +122,7 @@ export const changeOrderWindowRunSchema = z.union([
   ),
 ]);
 export type ChangeOrderWindowRunInput = z.infer<typeof changeOrderWindowRunSchema>;
+
+/** POST …/order-window-runs/:runId/transition: "Start batch" or "Batch ready" (P7-B.5). */
+export const transitionRunSchema = z.object({ status: z.enum(['PREPARING', 'READY']) }).strict();
+export type TransitionRunInput = z.infer<typeof transitionRunSchema>;

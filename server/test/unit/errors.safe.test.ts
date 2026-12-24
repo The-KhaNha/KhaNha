@@ -17,6 +17,11 @@ import {
   pickupCodeInvalid,
   pickupCodesOff,
   accountInUse,
+  batchTooEarly,
+  modifiersNotAllowed,
+  orderWindowClosed,
+  orderWindowFull,
+  orderWindowMixed,
   pickupLocked,
   rateLimited,
   unauthorized,
@@ -199,6 +204,12 @@ describe('errorHandler mapping', () => {
     ['pickupCodesOff', 409, 'info', pickupCodesOff()],
     // ROADMAP P9.4: a refused account deletion is the customer's own state, not a fault.
     ['accountInUse', 409, 'info', accountInUse('LIVE_ORDER')],
+    // P7-B.5: a pre-order refusal or an early batch is the customer's or the board's own state, not a fault.
+    ['orderWindowClosed', 400, 'info', orderWindowClosed()],
+    ['orderWindowMixed', 400, 'info', orderWindowMixed()],
+    ['orderWindowFull', 409, 'info', orderWindowFull()],
+    ['modifiersNotAllowed', 400, 'info', modifiersNotAllowed('i1', 'Tea')],
+    ['batchTooEarly', 409, 'info', batchTooEarly()],
   ])('%s → %i, logged once at %s without err', (_name, status, level, err) => {
     const result = run(err, { id: 'u1' });
     expect(result.status).toBe(status);

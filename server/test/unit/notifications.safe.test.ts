@@ -7,6 +7,9 @@ import {
   isAllowedPushEndpoint,
   pushTopic,
   quietReason,
+  RUN_CLOSED_EVENT,
+  handledEventTypes,
+  runClosedNotice,
   templateById,
   templatesFor,
 } from '../../src/domain/notifications';
@@ -85,6 +88,7 @@ describe('templates', () => {
     // 11:05 UTC is 4:35 PM in India.
     estimatedReadyAt: '2026-12-19T11:05:00.000Z',
     timezone: 'Asia/Kolkata',
+    preorder: false,
   };
 
   // A reminder can arrive late and a counter order expires unpaid: neither push may claim time left or a payment.
@@ -118,6 +122,14 @@ describe('templates', () => {
       ['order.ready', 'order_ready', ['A-017', 'Campus Cafe']],
       ['order.cancelled', 'order_cancelled', ['A-017', 'Campus Cafe']],
     ]);
+  });
+
+  it('dates a pre-order2019s pickup in its confirmation: it is often another day (P7-B.5)', () => {
+    const confirmed = templateById('order.confirmed')?.whatsapp?.params({
+      ...order,
+      preorder: true,
+    });
+    expect(confirmed).toEqual(['A-017', 'Campus Cafe', '19 Dec, 4:35 PM']);
   });
 
   it('tells the customer and the store about a placed order; the customer is not pushed', () => {
@@ -155,6 +167,38 @@ describe('templates', () => {
       body: expect.stringContaining('refund is on its way'),
       path: '/orders/o1',
     });
+  });
+
+  // Pre-orders (P7-B.5): the customer is pushed before the pickup starts; the store is told when a run closes.
+  it('reminds a pre-order’s customer of the pickup, while there is still something to collect', () => {
+    expect(
+      templatesFor('order.pickup_soon').map((t) => [t.id, t.audience, t.push, t.while]),
+    ).toEqual([['preorder.pickup_soon', 'customer', true, ['PLACED', 'PREPARING', 'READY']]]);
+    expect(templateById('preorder.pickup_soon')?.render(order)).toEqual({
+      title: 'A-017: pickup from 4:35 PM',
+      body: 'Your pre-order at Campus Cafe is ready to collect from 4:35 PM.',
+      path: '/orders/o1',
+    });
+  });
+
+  it('tells the store a run closed, with how many to make and when', () => {
+    expect(handledEventTypes()).toContain(RUN_CLOSED_EVENT);
+    expect(
+      runClosedNotice(
+        { name: 'Ramen night', orders: 34, pickupFrom: '2026-12-25T14:00:00.000Z' },
+        { slug: 'campus-cafe', timezone: 'Asia/Kolkata' },
+      ),
+    ).toEqual({
+      title: 'Ramen night has closed',
+      body: '34 orders to make for Fri, 7:30 PM. The prep list is on the board.',
+      path: '/staff/campus-cafe',
+    });
+    expect(
+      runClosedNotice(
+        { name: 'Ramen night', orders: 1, pickupFrom: '2026-12-25T14:00:00.000Z' },
+        { slug: 'campus-cafe', timezone: 'Asia/Kolkata' },
+      ).body,
+    ).toMatch(/^1 order to make/);
   });
 
   it('has nothing for events nobody is told about', () => {
@@ -255,6 +299,7 @@ describe('the refund template (P5 PR 11)', () => {
     storeName: 'Campus Cafe',
     estimatedReadyAt: '2026-12-19T11:05:00.000Z',
     timezone: 'Asia/Kolkata',
+    preorder: false,
     storeSlug: 'campus-cafe',
   };
   const [template] = templatesFor('refund.processed');

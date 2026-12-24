@@ -39,6 +39,8 @@ the change: a transition that raises (a stock refusal, an invalid move) leaves n
 | `order.accepted`            | the store accepted an order waiting for it: `AWAITING_ACCEPTANCE` to `PLACED` (`accept_order`)                                                                          | `{ orderNumber, from, to }`                                                                                                                                                                                                                                                                                            |
 | `order.sla_breached`        | `detect_sla_breaches` flags a `PLACED` or `PREPARING` order past `sla_deadline` (actor `SCHEDULER`)                                                                     | `{ orderNumber, status }`                                                                                                                                                                                                                                                                                              |
 | `order.expired`             | a `READY` order's `pickup_deadline` passed (`expire_order`, via `update_order_status`)                                                                                  | `{ orderNumber, from, to }`                                                                                                                                                                                                                                                                                            |
+| `order.pickup_soon`         | `remind_order_window_pickups`: a pre-order's pickup is near (actor `SCHEDULER`; [Pre-orders](#pre-orders))                                                              | `{ orderNumber, status, windowRunId }`                                                                                                                                                                                                                                                                                 |
+| `order_window.closed`       | `close_order_window_runs`: a pre-order run with orders reached its cutoff (aggregate `order_window_run`, actor `SCHEDULER`)                                             | `{ windowId, name, orders, pickupFrom }`                                                                                                                                                                                                                                                                               |
 | `refund.requested`          | a refund is asked for (`request_refund`; aggregate `refund`)                                                                                                            | `{ orderId, reason }`                                                                                                                                                                                                                                                                                                  |
 | `refund.processed`          | the provider paid a refund (`mark_refund_processed`; aggregate `refund`)                                                                                                | `{ orderId }`                                                                                                                                                                                                                                                                                                          |
 | `refund.manual_review`      | the last attempt failed, or the provider failed a refund it had accepted, and the refund is `MANUAL_REVIEW` (`mark_refund_retry`)                                       | `{ orderId }`                                                                                                                                                                                                                                                                                                          |
@@ -63,8 +65,10 @@ Code: `server/src/jobs/notify.ts` → `services/notification.service.ts` (events
 tables and `create_notification` are in [SCHEMA.md](SCHEMA.md#notifications). The inbox API is
 [API.md](API.md#notifications-me). The flow is a diagram in [ARCHITECTURE.md](ARCHITECTURE.md#86-notifications).
 
-`notifyHandler` reads three kinds of message from `q_notifications`:
+`notifyHandler` reads four kinds of message from `q_notifications`:
 
+- **`order_window.closed`** (P7-B.5). `notifyRunEvent` writes one inbox row (`preorder.closed`, never a push) to each of
+  the store's people: "<name> has closed", the number of orders and the pickup time, linking to the board.
 - **An `order.*` event.** `notifyOrderEvent` looks up the templates for the event type (`templatesFor`). A type with no
   template writes nothing. For each template it reads the order, skips the template when it is **stale** (the event is
   more than `NOTIFICATION_STALE_MINUTES`, 10, old) or **overtaken** (the order's status is not in the template's
@@ -90,19 +94,20 @@ tables and `create_notification` are in [SCHEMA.md](SCHEMA.md#notifications). Th
 
 Only events that fire today have a template. Refunds come with the P5 PRs that emit them ([the P5 plan](../plans/P5_PAYMENTS.md)).
 
-| Event                                                               | Template (`type`) | Audience                                           | Pushed | Still news while      |
-| ------------------------------------------------------------------- | ----------------- | -------------------------------------------------- | ------ | --------------------- |
-| `order.placed`                                                      | `order.confirmed` | the customer                                       | no     | `PLACED`, `PREPARING` |
-| `order.placed`                                                      | `order.new`       | the store's people (members and the brand's owner) | yes    | `PLACED`              |
-| `order.awaiting_acceptance`                                         | `order.to_accept` | the store's people                                 | yes    | `AWAITING_ACCEPTANCE` |
-| `order.awaiting_acceptance`                                         | `order.waiting`   | the customer                                       | no     | `AWAITING_ACCEPTANCE` |
-| `order.accepted`                                                    | `order.accepted`  | the customer                                       | yes    | `PLACED`, `PREPARING` |
-| `order.rejected`                                                    | `order.rejected`  | the customer                                       | yes    | `REJECTED`            |
-| `order.ready`                                                       | `order.ready`     | the customer                                       | yes    | `READY`               |
-| `order.sla_breached`                                                | `order.late`      | the customer                                       | yes    | `PLACED`, `PREPARING` |
-| `pickup.reminder` (queued, see [Order deadlines](#order-deadlines)) | `pickup.reminder` | the customer                                       | yes    | `READY`               |
-| `order.expired`                                                     | `order.expired`   | the customer                                       | yes    | `EXPIRED`             |
-| `order.cancelled`                                                   | `order.cancelled` | the customer, unless they cancelled it themselves  | yes    | `CANCELLED`           |
+| Event                                                               | Template (`type`)      | Audience                                                                                                                   | Pushed | Still news while               |
+| ------------------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------ |
+| `order.placed`                                                      | `order.confirmed`      | the customer                                                                                                               | no     | `PLACED`, `PREPARING`          |
+| `order.placed`                                                      | `order.new`            | the store's people (members and the brand's owner); never for a pre-order, which `preorder.closed` announces at its cutoff | yes    | `PLACED`                       |
+| `order.awaiting_acceptance`                                         | `order.to_accept`      | the store's people                                                                                                         | yes    | `AWAITING_ACCEPTANCE`          |
+| `order.awaiting_acceptance`                                         | `order.waiting`        | the customer                                                                                                               | no     | `AWAITING_ACCEPTANCE`          |
+| `order.accepted`                                                    | `order.accepted`       | the customer                                                                                                               | yes    | `PLACED`, `PREPARING`          |
+| `order.rejected`                                                    | `order.rejected`       | the customer                                                                                                               | yes    | `REJECTED`                     |
+| `order.ready`                                                       | `order.ready`          | the customer                                                                                                               | yes    | `READY`                        |
+| `order.sla_breached`                                                | `order.late`           | the customer                                                                                                               | yes    | `PLACED`, `PREPARING`          |
+| `pickup.reminder` (queued, see [Order deadlines](#order-deadlines)) | `pickup.reminder`      | the customer                                                                                                               | yes    | `READY`                        |
+| `order.expired`                                                     | `order.expired`        | the customer                                                                                                               | yes    | `EXPIRED`                      |
+| `order.pickup_soon`                                                 | `preorder.pickup_soon` | the customer                                                                                                               | yes    | `PLACED`, `PREPARING`, `READY` |
+| `order.cancelled`                                                   | `order.cancelled`      | the customer, unless they cancelled it themselves                                                                          | yes    | `CANCELLED`                    |
 
 The customer's `order.confirmed` and `order.waiting` are in-app only: they are on the order page when the order is placed. `order.accepted` and `order.rejected` are pushed: the customer may have left the page while the store decided. A notification
 carries a title, a body and a `path` (an app path), never a phone number or a pickup code.
@@ -154,7 +159,8 @@ or `fake`, none while `WHATSAPP_PROVIDER=none`).
 
 - **Order updates out.** `create_notification` queues one `whatsapp.send` (`{ notificationId }`, never a number) on
   `q_whatsapp` beside the pushes, only for a customer template with a WhatsApp form (`order.confirmed` →
-  `order_confirmed` with the order label, the café and the pickup time; with `acceptance_flow` on, `order.accepted` →
+  `order_confirmed` with the order label, the café and the pickup time ("4:35 PM"; with its day for a pre-order, "25 Dec,
+  7:30 PM"); with `acceptance_flow` on, `order.accepted` →
   `order_confirmed` too and `order.rejected` → `order_rejected`; `order.ready` → `order_ready`;
   `order.cancelled` → `order_cancelled`), a linked and opted-in customer, `notifications_whatsapp` on and a `LIVE`
   café. The handler checks all of that again (a STOP or an unlink since then sends nothing), skips a notification
@@ -209,6 +215,20 @@ P5 PR 18. Two sweeps and a reminder keep the café to its promise and the counte
   event id is derived from `order.ready`'s (a hash), so a retried job or a repeated event makes one notification row; its
   `occurredAt` is the reminder time, so the 10-minute stale check counts from then. When it arrives, the template
   (`pickup.reminder`, pushed) is written only while the order is still `READY`.
+
+## Pre-orders
+
+P7-B PR 13. Two every-minute pg_cron jobs ([SCHEMA.md](SCHEMA.md#pre-order-batch-functions)):
+
+- `order-window-close` closes each run past its cutoff once; `order_window.closed` tells the store what to make.
+- `order-window-remind` emits `order.pickup_soon` for each order of a run whose pickup starts within
+  `pickup_reminder_minutes` ([CONFIGURATION.md](CONFIGURATION.md#site-settings)), once per run.
+
+"Ready" is the ordinary `order.ready` notice, one per order, also after "Batch ready".
+
+**Decision.** Context: the plan added both sweeps to `run_order_deadlines()`. Decision: jobs of their own, each waiting
+for a worker that handles its event ([below](#jobs-that-wait-for-their-processes)). Consequence: a rollback to an older
+worker loses no notice; the next tick takes the runs.
 
 ## Store events
 
@@ -354,7 +374,7 @@ What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
 
 | Queue              | Subscribed to                                                                                                         | Consumer                                                            | Added by                                  |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
-| `q_notifications`  | `order.*`, `complaint.*`                                                                                              | `notifyHandler` (`jobs/notify.ts`)                                  | `20261024181904_outbox.sql`               |
+| `q_notifications`  | `order.*`, `complaint.*`, `refund.processed`, `order_window.closed`                                                   | `notifyHandler` (`jobs/notify.ts`)                                  | `20261024181904_outbox.sql`               |
 | `q_payments`       | `payment.webhook_received`, `refund.requested`                                                                        | `paymentsHandler` (`jobs/payments.ts`)                              | `20261220100300_payment_events.sql`       |
 | `q_accounts`       | `account.deleted`, `sessions.sweep_due`                                                                               | `accountsHandler` (`jobs/accounts.ts`)                              | `20261221050350_account_deletion.sql`     |
 | `q_media`          | `media.uploaded`, `media.sweep` (not `media.*`: the handler's own `media.processed` / `media.failed` would come back) | `mediaHandler` (`jobs/media.ts`)                                    | `20261113170333_media_pipeline.sql`       |
@@ -406,15 +426,15 @@ would stay hidden for its whole visibility timeout with no one to handle it. A f
 message simply comes back. A message never read, or one that is not a domain event, is an `InvariantError`:
 dead-lettered, logged with `invariant: true`. Log lines: [LOGGING.md](LOGGING.md#jobs).
 
-| Handler            | Queue              | Concurrency | Visibility | Attempts | Backoff         | Does                                                                                                                                                                                                      |
-| ------------------ | ------------------ | ----------- | ---------- | -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `notifyHandler`    | `q_notifications`  | 4           | 30 s       | 5        | 5 s → 900 s     | `order.*`: logs `info` "Order event" with `orderId`, writes the notifications; `complaint.*`: the same, "Complaint event" with `complaintId`; `push.send`: one Web Push ([Notifications](#notifications)) |
-| `paymentsHandler`  | `q_payments`       | 2           | 60 s       | 8        | 300 s → 21600 s | `payment.webhook_received`: `handlePaymentEvent`; `refund.requested`: `processRefund` ([Payments](#payments))                                                                                             |
-| `accountsHandler`  | `q_accounts`       | 1           | 60 s       | 30       | 60 s → 3600 s   | `account.deleted`: `softDeleteAuthUser` ([Account events](#account-events)); a user already soft-deleted is skipped. `sessions.sweep_due`: `end_idle_sessions` with `SESSION_IDLE_DAYS`                   |
-| `mediaHandler`     | `q_media`          | 1           | 120 s      | 5        | 10 s → 900 s    | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`                                                                      |
-| `whatsappHandler`  | `q_whatsapp`       | 4           | 30 s       | 5        | 5 s → 900 s     | `whatsapp.send`: one template message ([WhatsApp](#whatsapp)); `whatsapp.received`: `LINK` or `STOP` from a customer's chat                                                                               |
-| ------------------ | ------------------ | ----------- | ---------- | -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reconcileHandler` | `q_reconciliation` | 1           | 600 s      | 3        | 60 s → 600 s    | `recon.sweep`: `runSweeps`; `recon.settlement`: `reconcileSettlement` ([The reconciler](#the-reconciler))                                                                                                 |
+| Handler            | Queue              | Concurrency | Visibility | Attempts | Backoff         | Does                                                                                                                                                                                                                                                                        |
+| ------------------ | ------------------ | ----------- | ---------- | -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notifyHandler`    | `q_notifications`  | 4           | 30 s       | 5        | 5 s → 900 s     | `order.*`: logs `info` "Order event" with `orderId`, writes the notifications; `order_window.closed`: "Pre-order run closed" with `windowRunId`; `complaint.*`: the same, "Complaint event" with `complaintId`; `push.send`: one Web Push ([Notifications](#notifications)) |
+| `paymentsHandler`  | `q_payments`       | 2           | 60 s       | 8        | 300 s → 21600 s | `payment.webhook_received`: `handlePaymentEvent`; `refund.requested`: `processRefund` ([Payments](#payments))                                                                                                                                                               |
+| `accountsHandler`  | `q_accounts`       | 1           | 60 s       | 30       | 60 s → 3600 s   | `account.deleted`: `softDeleteAuthUser` ([Account events](#account-events)); a user already soft-deleted is skipped. `sessions.sweep_due`: `end_idle_sessions` with `SESSION_IDLE_DAYS`                                                                                     |
+| `mediaHandler`     | `q_media`          | 1           | 120 s      | 5        | 10 s → 900 s    | the photo's variants ([Media events](#media-events)); `info` "Photo processed", `warn` "Photo refused" with `uploadId` and `failure`                                                                                                                                        |
+| `whatsappHandler`  | `q_whatsapp`       | 4           | 30 s       | 5        | 5 s → 900 s     | `whatsapp.send`: one template message ([WhatsApp](#whatsapp)); `whatsapp.received`: `LINK` or `STOP` from a customer's chat                                                                                                                                                 |
+| ------------------ | ------------------ | ----------- | ---------- | -------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------                                                                   |
+| `reconcileHandler` | `q_reconciliation` | 1           | 600 s      | 3        | 60 s → 600 s    | `recon.sweep`: `runSweeps`; `recon.settlement`: `reconcileSettlement` ([The reconciler](#the-reconciler))                                                                                                                                                                   |
 
 ## The worker process
 
@@ -460,6 +480,8 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `purge-whatsapp-sends`      | `37 21 * * *` (03:07 IST)  | deletes `whatsapp_sends` claimed more than 62 days ago, past the cap's month (P7-B.3a)                                                                                                                                                                                                                | `20261221140200_whatsapp_updates.sql`     |
 | `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))                                                                                                                                                                                                                     | `20261113174022_media_sweep.sql`          |
 | `fill-order-window-runs`    | `45 21 * * *` (03:15 IST)  | `public.fill_order_window_runs()`: makes each live pre-order's runs up to `order_window_horizon_weeks` ahead; a run that exists is left alone ([SCHEMA.md](SCHEMA.md#order-window-functions))                                                                                                         | `20261218142543_order_windows.sql`        |
+| `order-window-close`        | `* * * * *` (every minute) | `public.close_order_window_runs(now())`, once its worker runs ([Pre-orders](#pre-orders))                                                                                                                                                                                                             |
+| `order-window-remind`       | `* * * * *` (every minute) | `public.remind_order_window_pickups(now())`, once its worker runs ([Pre-orders](#pre-orders))                                                                                                                                                                                                         |
 | `purge-payment-events`      | `32 21 * * *` (03:02 IST)  | `public.purge_payment_events()`: keeps 30 days (P5.4)                                                                                                                                                                                                                                                 | `20261220100300_payment_events.sql`       |
 | `purge-fake-gateway-orders` | `47 21 * * *` (03:17 IST)  | `public.purge_fake_gateway_orders()` (P5.1)                                                                                                                                                                                                                                                           | `20261119151656_fake_gateway.sql`         |
 | `order-deadlines`           | `* * * * *` (every minute) | `public.run_order_deadlines()`: abandons expired holds ([PAYMENTS.md](PAYMENTS.md#holds))                                                                                                                                                                                                             | `20261201094709_checkout_holds.sql`       |
@@ -507,7 +529,8 @@ not honour a promise the job makes. Such a job waits instead, deployment-aware a
   order page offers from `sla_breached_at`; a worker that is down must not let a late order reach `READY` unflagged, so
   a push an older worker drops costs no right), `pickup-windows` on `worker:order.expired`, and `recon-sweep` and
   `recon-settlement` on `reconciler:recon.sweep` and `reconciler:recon.settlement` (a host that does not run the
-  reconciler queues nothing it would never read, and its jobs start on their own once one runs).
+  reconciler queues nothing it would never read, and its jobs start on their own once one runs). `order-window-close`
+  waits on `worker:order_window.closed` and `order-window-remind` on `worker:order.pickup_soon`.
 - `test/api/process-heartbeats.test.ts` runs each gated command as `cron.job` holds it, with and without heartbeats,
   and fails when a job waits for a capability no process advertises (it would never run). A new job that emits a new
   event type, or relies on new API behaviour, gates on it the same way.

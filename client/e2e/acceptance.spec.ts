@@ -18,6 +18,7 @@ const awaiting: Order = {
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  preorder: null,
   acceptanceDeadline: new Date(clockNow.getTime() + 5 * 60_000).toISOString(),
   promisedReadyAt: null,
   slaBreachedAt: null,
@@ -38,6 +39,7 @@ const awaiting: Order = {
       unitPrice: 120,
       quantity: 2,
       lineTotal: 240,
+      note: null,
     },
   ],
 };

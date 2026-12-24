@@ -1,7 +1,10 @@
 import { paymentGateway } from '../integrations/payments';
 import type { CheckoutSession, PaymentGateway } from '../integrations/payments/port';
+import { withCountryCode } from '../schemas/common';
 import type { CreateCheckoutInput, QuoteInput } from '../schemas/order.schema';
-import type { CheckoutQuoteDto } from '../types/api';
+import type { CancellationPolicyDto, CheckoutQuoteDto, OrderPreorderDto } from '../types/api';
+import { POLICY_STAGES } from '../domain/cancellation';
+import { preorderCancelSummary } from '../domain/preorder';
 import { paiseToRupees } from '../utils/money';
 import type { AuthUser, RequestContext } from '../types/auth';
 import { env } from '../utils/env';
@@ -22,14 +25,16 @@ import { invalidateMenus } from './menu.service';
 import { confirmPaidOrder, gatewayOf, type PaymentContext } from './payment.service';
 import {
   cartEta,
-  matchesRequest,
   placementError,
   priceOrder,
   readOrderInputs,
   requireVerifiedToOrder,
 } from './order.service';
 import { storePolicy } from './policy.service';
+import type { CartRun } from './preorder.service';
 import { getStore } from './store.service';
+
+const MINUTE_MS = 60 * 1000;
 
 /** A checkout: its order, and where its customer pays (null when the order no longer waits for payment). */
 interface Checkout {
@@ -52,12 +57,53 @@ export async function quoteCheckout(user: AuthUser, input: QuoteInput): Promise<
     customerName: input.customerName ?? '',
   });
   if (reads.store.status !== 'ACTIVE') throw notFound('Store not found.');
-  const { totalPaise } = await priceOrder(reads, input);
-  const [etaMinutes, cancellationPolicy] = await Promise.all([
-    cartEta(reads, input),
-    storePolicy(reads.store),
-  ]);
-  return { total: paiseToRupees(totalPaise), etaMinutes, cancellationPolicy };
+  const { totalPaise, run } = await priceOrder(reads, input);
+  const [etaMinutes, policy] = await Promise.all([cartEta(reads, input), storePolicy(reads.store)]);
+  if (!run)
+    return {
+      total: paiseToRupees(totalPaise),
+      etaMinutes,
+      cancellationPolicy: policy,
+      preorder: null,
+    };
+  // A pre-order's wait is until its pickup: an older client that shows only the ETA shows that.
+  const untilPickup = Math.max(
+    1,
+    Math.ceil((run.run.pickupFrom.getTime() - reads.now.getTime()) / MINUTE_MS),
+  );
+  return {
+    total: paiseToRupees(totalPaise),
+    etaMinutes: { low: untilPickup, high: untilPickup },
+    cancellationPolicy: preorderPolicy(policy, run, reads.store.timezone),
+    preorder: preorderOf(run),
+  };
+}
+
+/**
+ * The rule a pre-order is placed under (P7-B.5), as its snapshot keeps it: free to cancel until the run's cutoff, then
+ * nothing, whatever the store's policy. The store's version is kept, so POLICY_CHANGED still means the store's policy
+ * moved. Its rules refuse a customer's cancel for now: the cutoff rule is cancel_order's (P7-B PR 14b), which the
+ * order_windows flag waits for.
+ */
+function preorderPolicy(
+  policy: CancellationPolicyDto,
+  run: CartRun,
+  timeZone: string,
+): CancellationPolicyDto {
+  return {
+    ...policy,
+    summary: preorderCancelSummary(run.run.cutoffAt, timeZone),
+    rules: POLICY_STAGES.map((stage) => ({ stage, customerMayCancel: false, refundPercent: 0 })),
+  };
+}
+
+function preorderOf({ window, run }: CartRun): OrderPreorderDto {
+  return {
+    runId: run.id,
+    name: window.name,
+    pickupFrom: run.pickupFrom.toISOString(),
+    pickupUntil: run.pickupUntil.toISOString(),
+  };
 }
 
 /**
@@ -76,10 +122,12 @@ export async function createCheckout(
   const gateway = paymentGateway();
   const reads = await readOrderInputs(user, input);
   const { existing, store, settings, customerName, modifiersOn } = reads;
+  // With pre-orders off the run id is ignored (cartRun), so the order stores none: compare a retry as if none was sent.
+  const asked = reads.preordersOn ? input : { ...input, windowRunId: undefined };
 
   // A replay: the order this key checked out, and a session for it again while it still waits for payment, through the
   // provider its payment was made with (the default may have been switched since, as staging does between spikes).
-  if (existing && existing.store_id === store.id && matchesRequest(existing, input)) {
+  if (existing && existing.store_id === store.id && matchesRequest(existing, asked)) {
     const own = () => (existing.payment ? gatewayOf(existing.payment.provider) : gateway);
     return { ...(await pay(existing, own, user, ctx)), replayed: true };
   }
@@ -88,14 +136,16 @@ export async function createCheckout(
   if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
   await requireVerifiedToOrder(user, store.id, input.customerPhone);
 
-  // The policy the customer is shown now (the site's maximum fee applied): the snapshot the order keeps.
-  const policy = await storePolicy(store);
+  const { lines, run } = await priceOrder(reads, input);
+  // The policy the customer is shown now (the site's maximum fee applied, or a pre-order's rule): the snapshot the
+  // order keeps.
+  const storeRule = await storePolicy(store);
+  const policy = run ? preorderPolicy(storeRule, run, store.timezone) : storeRule;
   if (
     policy.version !== input.policyVersion ||
     (input.policySummary !== undefined && input.policySummary !== policy.summary)
   )
     throw policyChanged(policy);
-  const { lines } = await priceOrder(reads, input);
 
   let orderId: string;
   try {
@@ -114,6 +164,9 @@ export async function createCheckout(
         p_actor: ctx.actor,
         p_request_id: ctx.requestId,
         p_modifiers_enabled: modifiersOn,
+        // Typed `string` by the generator; null for an ordinary cart.
+        p_window_run_id: (run?.run.id ?? null) as string,
+        p_preorders_on: reads.preordersOn,
       })
       .throwOnError());
   } catch (err) {
@@ -129,7 +182,7 @@ export async function createCheckout(
   const order = await loadOrder(orderId);
   // Two requests with one key raced past the check above: create_checkout answered the second with the first's order,
   // which must be the order this request asked for.
-  if (!matchesRequest(order, input, customerName))
+  if (!matchesRequest(order, asked, customerName))
     throw idempotencyKeyReused(order.id, order.order_number);
   // Only now, and after the provider accepted: a request refused above or by the provider must not leave its number on
   // the profile.
@@ -353,4 +406,43 @@ async function ownOrder(user: AuthUser, id: string): Promise<OrderWithDetails> {
 async function loadOrder(id: string): Promise<OrderWithDetails> {
   const { data } = await selectOrders().eq('id', id).single().throwOnError();
   return data;
+}
+
+/**
+ * Whether a stored order is what this request asks for: the same items and quantities (after merging), and the same
+ * pickup details. `customerName` is the resolved name; without it, a request that sent none matches any name.
+ */
+function matchesRequest(
+  order: OrderWithDetails,
+  input: QuoteInput,
+  customerName = input.customerName,
+): boolean {
+  // Line by line: each requested line has its own stored line of the same item, quantity and requested options (as the
+  // request named them, sorted; the defaults create_checkout added are not part of the comparison, P3.2).
+  const unused = [...order.order_items];
+  const sameItems =
+    input.items.length === unused.length &&
+    input.items.every((asked) => {
+      const i = unused.findIndex(
+        (line) =>
+          line.menu_item_id === asked.menuItemId &&
+          line.quantity === asked.quantity &&
+          line.requested_modifier_option_ids.join(',') === asked.modifierOptionIds.join(',') &&
+          (line.note ?? null) === (asked.note ?? null),
+      );
+      if (i < 0) return false;
+      unused.splice(i, 1);
+      return true;
+    });
+  return (
+    sameItems &&
+    (customerName === undefined || customerName === order.customer_name) &&
+    // An order saved before numbers kept their country code holds 9876543210 or 447700900123: the same numbers.
+    (input.customerPhone === undefined
+      ? order.customer_phone === null
+      : withCountryCode(input.customerPhone) === withCountryCode(order.customer_phone)) &&
+    (input.note ?? null) === order.note &&
+    // A client that named no run let the API pick it: any run matches.
+    (input.windowRunId === undefined || input.windowRunId === order.window_run_id)
+  );
 }

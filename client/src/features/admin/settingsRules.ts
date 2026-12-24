@@ -130,6 +130,13 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 1,
     max: 12,
   },
+  pickupReminderMinutes: {
+    kind: 'integer',
+    label: 'Pre-order pickup reminder',
+    hint: "Minutes before a pre-order's pickup its customers are reminded (5 to 240)",
+    min: 5,
+    max: 240,
+  },
   maxActiveAnnouncements: {
     kind: 'integer',
     label: 'Banner: posted slides per store',
