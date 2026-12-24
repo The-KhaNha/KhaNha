@@ -145,8 +145,8 @@ runs with Razorpay's **test** keys on staging and a developer's machine: `produc
   Store; the three keys live in the secret `khanha/staging/app`, set **before** that apply reaches the host (the API
   will not start with `razorpay` and no keys). In Razorpay's dashboard, Test Mode: the webhook
   `https://staging.khanha.in/api/webhooks/razorpay` with the five events below and the secret typed there as
-  `RAZORPAY_WEBHOOK_SECRET`; automatic capture on. The apply reloads the host by itself
-  (`scripts/ci/infra-apply.sh`).
+  `RAZORPAY_WEBHOOK_SECRET`; automatic capture on. After the apply, infra.yml starts
+  deploy-staging's reload, which renders the new parameters on the host (`scripts/ci/deploy-reload.sh`).
 - **Switching away, or rolling back.** The nightly job carries only the day; the worker reads the provider when it
   runs. Before `PAYMENT_PROVIDER` leaves `razorpay` on staging, or a release without this adapter is put back: (1) let
   Razorpay's work finish: no `payments` row of provider `razorpay` in `CREATED` or `PENDING` and no refund of one short

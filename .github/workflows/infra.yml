@@ -104,6 +104,8 @@ jobs:
     # Required reviewer: the user, as for production. The approval is given after reading the staging plan.
     environment: staging-infra
     permissions:
+      # actions: write starts deploy-staging.yml's reload.
+      actions: write
       contents: read
       id-token: write
     defaults:
@@ -120,11 +122,14 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ap-south-1
       - run: terraform init -backend-config="bucket=$TF_STATE_BUCKET"
-      # Applies, then reloads the staging host when a parameter or the deploy document changed (infra-apply.sh).
-      - run: '"$GITHUB_WORKSPACE/scripts/ci/infra-apply.sh"'
+      - run: terraform apply -auto-approve -no-color -lock-timeout=5m
+      # A parameter, or a file in infra/host the deploy document carries, reaches the containers only when the host
+      # renders its environment again. deploy-staging.yml's reload job does that inside the deploy lock, then smokes
+      # (scripts/ci/deploy-reload.sh). After every apply, so a re-run after a failed reload reloads again.
+      - name: Reload the staging host
         env:
-          DEPLOY_ENV: staging
-          DEPLOY_DOCUMENT: khanha-staging-deploy
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-staging.yml --repo "$GITHUB_REPOSITORY" --ref dev -f reload=true
 
   apply:
     needs: plan
@@ -133,6 +138,8 @@ jobs:
     # Required reviewer: the user. The approval is given after reading the plan job's summary.
     environment: production-infra
     permissions:
+      # actions: write starts deploy-production.yml's reload.
+      actions: write
       contents: read
       id-token: write
     defaults:
@@ -149,9 +156,10 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ap-south-1
       - run: terraform init -backend-config="bucket=$TF_STATE_BUCKET"
-      # Applies, then reloads the production host on its recorded release when a parameter or the deploy document
-      # changed (infra-apply.sh); this job already waited for the user's approval.
-      - run: '"$GITHUB_WORKSPACE/scripts/ci/infra-apply.sh"'
+      - run: terraform apply -auto-approve -no-color -lock-timeout=5m
+      # As for staging: deploy-production.yml's reload job, inside its lock, waiting for the user's approval in the
+      # production Environment like any deploy.
+      - name: Reload the production host
         env:
-          DEPLOY_ENV: production
-          DEPLOY_DOCUMENT: khanha-deploy
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-production.yml --repo "$GITHUB_REPOSITORY" --ref main -f ref=main -f reload=true

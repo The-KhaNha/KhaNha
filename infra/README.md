@@ -265,7 +265,9 @@ The app's one secret per environment, `khanha/production/app` (and `khanha/stagi
 none; without them WhatsApp stays off and its webhook is 404; [DEPLOYMENT.md](../docs/DEPLOYMENT.md#whatsapp)).
 `render-env.sh` copies every key into the API's environment. Set it in the console (Secrets Manager → the secret → Retrieve secret
 value → Edit), never in Terraform or the repository: Terraform creates only the container. (A parameter or a file in
-`infra/host` is Terraform's: `infra.yml`'s apply reloads the host itself when one changes, `scripts/ci/infra-apply.sh`.) Until it has a value, a
+`infra/host` is Terraform's: after every apply `infra.yml` starts the deploy workflow's reload job, which re-applies the
+recorded release inside the deploy lock and smokes it, `scripts/ci/deploy-reload.sh`; production's waits for the
+`production` approval like any deploy.) Until it has a value, a
 deploy fails at `render-env.sh`. A changed value reaches the containers on the next deploy **of a new release**:
 `deploy-production.yml` stops when the host already runs the tags it is given, so re-running it for the same tag
 changes nothing. Without a new release, reload it yourself: Systems Manager → Run Command → `khanha-deploy`, both tags
