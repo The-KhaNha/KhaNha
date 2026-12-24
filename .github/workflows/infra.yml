@@ -8,11 +8,15 @@ on:
   pull_request:
     paths:
       - 'infra/terraform/**'
+      # The deploy document embeds every file here (modules/compute host_files): a change must be applied to reach a host.
+      - 'infra/host/**'
       - '.github/workflows/infra.yml'
   push:
     branches: [main, dev]
     paths:
       - 'infra/terraform/**'
+      # The deploy document embeds every file here (modules/compute host_files): a change must be applied to reach a host.
+      - 'infra/host/**'
       - '.github/workflows/infra.yml'
   # Weekly drift check: a plan of each root against its branch's code that finds a difference fails the run.
   schedule:
