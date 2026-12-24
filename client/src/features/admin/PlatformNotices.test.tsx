@@ -40,6 +40,42 @@ describe('PlatformNotices', () => {
     expect(svc.fetchAnnouncements).toHaveBeenCalledWith(null);
   });
 
+  it('marks each notice Live or Scheduled, live ones first', async () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    svc.fetchAnnouncements.mockResolvedValue([
+      { ...notice, id: 'n3', title: 'Later', startsAt: at(7_200_000) },
+      { ...notice, id: 'n2', title: 'Soon', startsAt: at(3_600_000) },
+      notice,
+    ]);
+    render(<PlatformNotices />);
+    await screen.findByText('Later');
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/^Exams week.*Live/),
+      expect.stringMatching(/^Soon.*Scheduled/),
+      expect.stringMatching(/^Later.*Scheduled/),
+    ]);
+  });
+
+  it('reads a notice posted just now as Live, not Scheduled', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime('2026-12-20T10:00:00Z');
+      svc.fetchAnnouncements.mockResolvedValueOnce([]);
+      render(<PlatformNotices />);
+      fireEvent.click(await screen.findByRole('button', { name: 'New notice' }));
+      // Time passes while the form is filled in; the server stamps the start when it posts.
+      vi.setSystemTime('2026-12-20T10:00:30Z');
+      svc.fetchAnnouncements.mockResolvedValue([
+        { ...notice, startsAt: '2026-12-20T10:00:30.000Z' },
+      ]);
+      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Now' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+      expect(await screen.findByText('Live')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('posts a notice with no photo and no item, and drops the saved store list', async () => {
     localStorage.setItem(`${CACHE_PREFIX}stores`, '{}');
     render(<PlatformNotices />);

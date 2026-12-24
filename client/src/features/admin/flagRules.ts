@@ -26,3 +26,17 @@ export function flagLimit(rules: FeatureFlag['rules']): string | null {
   ].filter(Boolean);
   return parts.length > 0 ? `When on, only for ${parts.join(', ')}.` : null;
 }
+
+/** "6 on · 2 off". Damaged rules keep a flag off for everyone, whatever its switch says. */
+export function flagSummary(flags: FeatureFlag[]): string {
+  const on = flags.filter((flag) => flag.enabled && flag.rules !== null).length;
+  return `${on} on · ${flags.length - on} off`;
+}
+
+/** Damaged rules first, since they need someone to act; then by the shown name. */
+export const sortFlags = (flags: FeatureFlag[]) =>
+  [...flags].sort(
+    (a, b) =>
+      Number(b.rules === null) - Number(a.rules === null) ||
+      flagName(a.key).localeCompare(flagName(b.key)),
+  );
