@@ -435,21 +435,16 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
   // from before the reclaim must not carry the squatter's deleted session through.
   it("a squatter's token from the reclaim's own second is refused once its session is gone", async () => {
     const user = await newUser();
-    // A fresh token whose "ok" is cached inside the token's own second, before the stamp below (a try that crossed
-    // into the next second is taken again).
-    let token = '';
-    let iat = 0;
-    for (let tries = 0; tries < 5; tries++) {
-      token = (await signInAgain(user)).token;
-      iat = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString())
-        .iat as number;
-      expect((await api().get('/api/auth/me').set(auth(token))).status).toBe(200);
-      if (Date.now() < iat * 1000 + 900) break;
-    }
-    // What forget_unproved_ways_in leaves: the sessions gone, the stamp late in the token's own second.
+    const { token } = await signInAgain(user);
+    const iat = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString())
+      .iat as number;
+    // Its "ok" is cached before the reclaim; how late in the second that was does not matter (review of PR 348).
+    expect((await api().get('/api/auth/me').set(auth(token))).status).toBe(200);
+    // What forget_unproved_ways_in leaves: the sessions gone, the stamp in the token's own second. At its start, so
+    // the cached check is later than the stamp: a check's time cannot show it saw the sessions gone.
     localExec(
       `delete from auth.sessions where user_id = '${user.id}';
-       update public.profiles set sessions_revoked_at = to_timestamp(${iat} + 0.999) where id = '${user.id}'`,
+       update public.profiles set sessions_revoked_at = to_timestamp(${iat}) where id = '${user.id}'`,
     );
     expectError(await api().get('/api/auth/me').set(auth(token)), 401, 'UNAUTHORIZED');
   });

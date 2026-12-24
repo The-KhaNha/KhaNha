@@ -97,13 +97,16 @@ describe('forgot password', () => {
   // code's step must not come back on the next visit.
   it('a reset that signed in leaves no code step behind', async () => {
     signIn.mockResolvedValue({ access_token: 'token' });
-    fetchMe.mockResolvedValue(customer);
+    fetchMe.mockResolvedValue({ user: customer });
+    // Signed in already, so the store's own clearing (on the signed-out to signed-in change) does not run.
+    useAuthStore.setState({ user: customer, token: 'earlier' });
     at('/forgot-password');
     await sendCodeTo('ravi@example.com');
     await proveCode();
     choosePassword();
     await waitFor(() => expect(setPassword).toHaveBeenCalled());
-    await waitFor(() => expect(JSON.stringify(sessionStorage)).not.toContain('ravi@example.com'));
+    expect(await screen.findByText(/^at \//)).toBeInTheDocument();
+    expect(JSON.stringify(sessionStorage)).not.toContain('ravi@example.com');
   });
 
   it('a reload on the code step keeps the step and the address', async () => {

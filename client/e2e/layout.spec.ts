@@ -256,6 +256,12 @@ const LAYOUT_ROUTES: {
     path: '/profile',
     role: 'CUSTOMER',
     account: { emailVerified: false, phone: '+919876543210', phoneVerified: false },
+    // The controls this case is for, so a signed-out profile (same URL) cannot pass it unmeasured.
+    ready: async (page) => {
+      await expect(page.getByRole('button', { name: 'Verify email' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Verify phone number' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Change phone number' })).toBeVisible();
+    },
   },
   // "Your stores", with a name long enough to wrap beside its Leave button.
   {
