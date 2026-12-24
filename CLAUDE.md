@@ -106,7 +106,7 @@ affects; config comes from `GET /api/config`. Details: `.claude/rules/frontend.m
 ## 9. Icons and assets
 
 Icons from `lucide-react`, food photos through `FoodPhoto` from the media store (none bundled in the client), runtime
-hosts limited to Google Fonts, the Supabase project and the media bucket's upload origin, uploads never committed. Details: `.claude/rules/frontend.md` §9.
+hosts limited to the Supabase project and the media bucket's upload origin (the web font is self-hosted), uploads never committed. Details: `.claude/rules/frontend.md` §9.
 
 ## 10. Backend engineering
 

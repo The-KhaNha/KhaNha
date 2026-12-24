@@ -35,8 +35,8 @@ Rules that follow:
 - Fonts keep `display=swap` and the preconnect in `client/index.html`.
 - Every network call has a visible loading state, an abort/timeout path, and a graceful unreachable state with retry
   (`ErrorState unreachable`). A spinner never hangs forever.
-- Polling pauses while the tab is hidden (`useResource` does this) and uses conservative intervals: people pay for
-  data.
+- Polling pauses while the tab is hidden and backs off after failures (`useResource` does both) and uses conservative
+  intervals: people pay for data.
 - Give instant feedback on taps whose result is predictable (add to cart); do not block the UI on a round-trip.
 - Check UI changes on a throttled 360px viewport before calling them done (§7).
 ## 2c. Caching on the client (STRICTLY ENFORCED)
@@ -123,9 +123,12 @@ Mandates:
 - Photos are never bundled in `client/public/`: they reach the UI through the database `image_url`, as `/media/…`
   URLs, and `FoodPhoto` with the item's `srcSet` (§2c). The seed's demo photos live in `server/scripts/seed-photos`
   and are moved to the media store by the seed and `migrate:media`.
-- Every `<img>` has `alt`, explicit dimensions or an aspect box, and `loading="lazy"` below the fold.
-- Runtime hosts allowed: Google Fonts, the Supabase project, and the media bucket the browser posts photo uploads to
-  (`MEDIA_UPLOAD_ORIGIN`, the CSP's `connect-src`; photos themselves load from `/media` on the app's origin). Nothing else.
+- Every `<img>` has `alt`, explicit dimensions or an aspect box, and `loading="lazy"` below the fold. A photo loads its
+  400w file first and sharpens in the background (`useSharperPhoto`); text, prices and buttons never wait for a photo.
+- Runtime hosts allowed: the Supabase project, and the media bucket the browser posts photo uploads to
+  (`MEDIA_UPLOAD_ORIGIN`, the CSP's `connect-src`; photos themselves load from `/media` on the app's origin). Nothing else:
+  each other origin costs a phone on a slow link its own DNS, TCP and TLS, so the web font is self-hosted
+  (`src/assets/fonts`), and `index.html` loads nothing from another origin (`lib/reloadPage.test.ts`).
   Web Push adds no host: the push service the browser talks to is the browser's own, and the worker never fetches.
 - Restaurant uploads (P3.3) go to S3 behind CloudFront (`docs/adr/006-media-s3-cloudfront.md`) and are never
   committed; `MEDIA_STORAGE=local` is a development-only fallback, refused in production.

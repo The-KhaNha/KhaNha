@@ -10,6 +10,8 @@
   // replaced before the wait ends, so a reload never drags the person back. lib/reloadPage.ts RECOVERY_DELAY_MS.
   var RECOVERY_DELAY_MS = 1500;
   var SLOW_MS = 20000;
+  // How long the early read stays usable: services/stores.ts PREFETCH_FRESH_MS (reloadPage.test.ts).
+  var EARLY_FRESH_MS = 30000;
   var failed = false;
   // Being left, when beforeunload or pagehide comes first (the wait above covers when it does not): no reload.
   var leaving = false;
@@ -91,6 +93,48 @@
     },
     true,
   );
+
+  // The landing page's data, started as soon as the page is parsed instead of after the app's code has downloaded and
+  // run (2.6 s of a Slow 4G cold load, the 22 December 2026 audit). The same public read services/stores.ts
+  // prefetchForPath makes for the same two pages; services/api.ts request() takes this response for it, once
+  // (window.__KHANHA_EARLY__). The version is the build's (index.html's khanha-version meta), as the app sends it.
+  (function startEarlyRead() {
+    var page = location.pathname;
+    var api = null;
+    if (page === '/') api = '/stores';
+    else {
+      var menu = /^\/s\/([^/]+)\/menu$/.exec(page || '');
+      if (menu) {
+        try {
+          api = '/stores/' + encodeURIComponent(decodeURIComponent(menu[1])) + '/menu';
+        } catch (e) {
+          return; // `/s/%/menu`: the router shows its own answer
+        }
+      }
+    }
+    var meta = document.querySelector('meta[name="khanha-version"]');
+    var version = meta && meta.getAttribute('content');
+    if (!api || !version || typeof window.fetch !== 'function') return;
+    var controller = new AbortController();
+    var response = window.fetch('/api' + api, {
+      headers: { Accept: 'application/json', 'X-Client-Version': version },
+      signal: controller.signal,
+    });
+    response.catch(function () {});
+    var early = {
+      path: api,
+      response: response,
+      expires: Date.now() + EARLY_FRESH_MS,
+      controller: controller,
+    };
+    window.__KHANHA_EARLY__ = early;
+    // Nobody took it in time: end it. Once taken, request()'s own signal ends it.
+    setTimeout(function () {
+      if (window.__KHANHA_EARLY__ !== early) return;
+      window.__KHANHA_EARLY__ = undefined;
+      controller.abort();
+    }, EARLY_FRESH_MS);
+  })();
 
   setTimeout(function () {
     if (!failed && bootFrame()) {

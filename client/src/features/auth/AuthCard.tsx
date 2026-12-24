@@ -56,7 +56,7 @@ export function AuthCard({
       </div>
 
       <Card padding="xl" className="mt-8 animate-fade-up">
-        <h1 className="text-title font-extrabold leading-tight">{title}</h1>
+        <h1 className="text-title font-extrabold leading-tight wrap-anywhere">{title}</h1>
         <p className="mt-1.5 text-body text-muted">{subtitle}</p>
 
         {error && (

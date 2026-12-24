@@ -25,7 +25,7 @@ import {
 import type { OrderPrepDto } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
-import { ORDER_STATUSES, type OrderStatus } from '../types/enums';
+import { ORDER_STATUSES, type OrderStatus, type Role } from '../types/enums';
 import {
   AppError,
   batchTooEarly,
@@ -502,7 +502,7 @@ export async function getOrderDetail(user: AuthUser, id: string) {
   const forOwner = order.user_id === user.id;
   const [timeline, cancel] = await Promise.all([
     loadTimeline(order, forOwner),
-    forOwner ? customerCancel(order) : null,
+    forOwner ? customerCancel(order, user.role) : null,
   ]);
   return { order, forOwner, timeline, cancel };
 }
@@ -519,7 +519,11 @@ export interface CustomerCancel {
  * Whether the order's customer may cancel it now, under the terms it was placed with, until when and for how much; null
  * when they may not. The minutes count from paying.
  */
-async function customerCancel(order: OrderWithDetails): Promise<CustomerCancel | null> {
+async function customerCancel(
+  order: OrderWithDetails,
+  /** The owner's role this request (callers hold the owner): what a flag rule by role reads. */
+  role: Role,
+): Promise<CustomerCancel | null> {
   // The order machine's customer moves, AWAITING_ACCEPTANCE among them (always free: the store has not said yes).
   if (!sourcesOf('CANCELLED', 'CUSTOMER').includes(order.status)) return null;
   // The café broke its promise (detect_sla_breaches): cancellable for a full refund whatever the terms say, as long as
@@ -527,6 +531,19 @@ async function customerCancel(order: OrderWithDetails): Promise<CustomerCancel |
   if (order.sla_breached_at) {
     return { until: null, refundPercent: 100, refundPaise: order.total_paise };
   }
+  // Cancelling by the store's policy waits for cancellation_by_customer (P5.8, per store). Taking back an order the
+  // café has not accepted yet, and the breach above, are the customer's whatever the flag (/break, 23 December 2026).
+  if (
+    order.status !== 'AWAITING_ACCEPTANCE' &&
+    // The owner too, with the role they are signed in with, so a rule by role or percentage means what it says
+    // (review of PR 348).
+    !(await isEnabled('cancellation_by_customer', {
+      storeId: order.store_id,
+      userId: order.user_id,
+      role,
+    }))
+  )
+    return null;
   const [{ data: kept }, settings] = await Promise.all([
     supabaseAdmin
       .from('orders')
@@ -576,7 +593,7 @@ export async function cancelOwnOrder(
   // Someone who works at the store can read the order, but only its customer cancels it here.
   if (order.user_id !== user.id) throw notFound('Order not found.');
   if (order.status === 'CANCELLED') return { order, repeated: true };
-  const terms = await customerCancel(order);
+  const terms = await customerCancel(order, user.role);
   if (!terms) throw notCancellable();
   // cancel_order commits exactly this judgement's percentage (or 100), so checking it here binds the refund to what
   // the customer confirmed.

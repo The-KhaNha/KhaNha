@@ -66,11 +66,23 @@ describe('runtimeEnv (the module-level value)', () => {
     vi.resetModules();
   });
 
-  it('reads window.__RUNTIME_ENV__ when there is a window', async () => {
-    vi.stubGlobal('window', { __RUNTIME_ENV__: { LOG_LEVEL: 'debug' } });
+  it("reads index.html's runtime-env block, which the web image writes at start", async () => {
+    const text = JSON.stringify({ LOG_LEVEL: 'debug' });
+    vi.stubGlobal('document', {
+      getElementById: (id: string) => (id === 'runtime-env' ? { textContent: text } : null),
+    });
     vi.resetModules();
     expect((await import('./runtimeEnv')).runtimeEnv.logLevel).toBe('debug');
   });
+
+  it.each([['{}'], ['not json'], ['null'], ['']])(
+    'takes the build values when the block holds %o',
+    async (text) => {
+      const { readRuntimeEnv } = await import('./runtimeEnv');
+      const doc = { getElementById: () => ({ textContent: text }) } as unknown as Document;
+      expect(readRuntimeEnv(doc)).toEqual({});
+    },
+  );
 
   it('loads without a window and takes the build values', async () => {
     vi.stubEnv('VITE_LOG_LEVEL', 'error');

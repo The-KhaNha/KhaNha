@@ -42,7 +42,9 @@ describe('StoreCard cover', () => {
     const img = screen.getByAltText('Campus Cafe storefront');
     expect(img.getAttribute('fetchpriority')).toBe('high');
     expect(img.getAttribute('loading')).toBe('eager');
-    expect(img.getAttribute('srcset')).toContain(`${'a'.repeat(16)}-400.webp 400w`);
+    // The 400px file first, the fastest large paint on a slow link; useSharperPhoto swaps in the 900px one later.
+    expect(img.getAttribute('src')).toContain(`${'a'.repeat(16)}-400.webp`);
+    expect(img.hasAttribute('srcset')).toBe(false);
     expect(consoleError).not.toHaveBeenCalled();
   });
 
@@ -91,7 +93,9 @@ describe('StoreCard compact', () => {
     const first = renderCompact(true).container.querySelector('img')!;
     expect(first.getAttribute('loading')).toBe('eager');
     expect(first.getAttribute('fetchpriority')).toBe('high');
-    expect(first.getAttribute('srcset')).toContain(`${'a'.repeat(16)}-400.webp 400w`);
+    // An 80px thumbnail takes the 400px file alone: a 3x screen would pick the 900px one from a srcset.
+    expect(first.getAttribute('src')).toContain(`${'a'.repeat(16)}-400.webp`);
+    expect(first.hasAttribute('srcset')).toBe(false);
   });
 });
 

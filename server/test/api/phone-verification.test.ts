@@ -22,6 +22,7 @@ import {
   LOCAL_DB_URL,
   localExec,
   localSql,
+  signInAgain,
   throwawayClient,
   type TestUser,
 } from '../setup/helpers';
@@ -402,6 +403,52 @@ describe('a number Supabase Auth confirmed (part 07)', () => {
   });
 
   // The API's own check names the code it spends: a squatter's wrong code exempts nothing (review of PR 347).
+  // /break, 23 December 2026: the squatter's access token, valid for up to an hour, kept working on the API for the
+  // minutes the idle check caches "ok": enough to link their chat again or delete the account.
+  it("the squatter's token is refused at once after the reclaim, and the owner's own works", async () => {
+    const user = await newUser();
+    await squat(user);
+    // The squatter's session was just used: its "ok" is cached on this process.
+    expect((await api().get('/api/auth/me').set(auth(user.token))).status).toBe(200);
+    // Tokens carry whole seconds: one issued in the reclaim's own second still passes, by design (the owner's is).
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const since = Date.now();
+    const owner = throwawayClient();
+    expect((await owner.auth.resetPasswordForEmail(user.email)).error).toBeNull();
+    const proved = await owner.auth.verifyOtp({
+      email: user.email,
+      token: await emailedCode(user.email, since),
+      type: 'recovery',
+    });
+    expect(proved.error).toBeNull();
+    expectError(await api().get('/api/auth/me').set(auth(user.token)), 401, 'UNAUTHORIZED');
+    expectError(
+      await api().post('/api/me/whatsapp/link-code').set(auth(user.token)).send({ storeId }),
+      401,
+      'UNAUTHORIZED',
+    );
+    const ownToken = proved.data.session?.access_token ?? '';
+    expect((await api().get('/api/auth/me').set(auth(ownToken))).status).toBe(200);
+  });
+
+  // Review of PR 348: a token from the reclaim's own second passes the iat check (the owner's must), so a cached "ok"
+  // from before the reclaim must not carry the squatter's deleted session through.
+  it("a squatter's token from the reclaim's own second is refused once its session is gone", async () => {
+    const user = await newUser();
+    const { token } = await signInAgain(user);
+    const iat = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString())
+      .iat as number;
+    // Its "ok" is cached before the reclaim; how late in the second that was does not matter (review of PR 348).
+    expect((await api().get('/api/auth/me').set(auth(token))).status).toBe(200);
+    // What forget_unproved_ways_in leaves: the sessions gone, the stamp in the token's own second. At its start, so
+    // the cached check is later than the stamp: a check's time cannot show it saw the sessions gone.
+    localExec(
+      `delete from auth.sessions where user_id = '${user.id}';
+       update public.profiles set sessions_revoked_at = to_timestamp(${iat}) where id = '${user.id}'`,
+    );
+    expectError(await api().get('/api/auth/me').set(auth(token)), 401, 'UNAUTHORIZED');
+  });
+
   it("a squatter's code check in flight does not spare the owner's reset", async () => {
     const user = await newUser();
     await squat(user);

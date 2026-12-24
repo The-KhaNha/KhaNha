@@ -1,6 +1,6 @@
 import { createContext, forwardRef, useContext, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
-import { photoSrcSet } from '../lib/photo';
+import { useSharperPhoto } from '../lib/useSharperPhoto';
 
 interface FoodPhotoProps {
   src: string | null;
@@ -12,11 +12,6 @@ interface FoodPhotoProps {
   /** Grey out unavailable items. */
   muted?: boolean;
   eager?: boolean;
-  /**
-   * Rendered width, so the browser picks the 400px or the 900px variant from `srcSet`. Defaults to a thumbnail; pass
-   * the real width for anything larger (the rail, the item sheet).
-   */
-  sizes?: string;
   /**
    * The photo's sizes (`MenuItem.imageSrcSet`, "/media/… 400w, /media/… 900w"). Without it (a cart line, an order item)
    * they are derived from the widest variant's URL (lib/photo.ts photoSrcSet).
@@ -43,20 +38,12 @@ export function FoodPhotoGate({ held, children }: { held: boolean; children: Rea
  * Storefront photos do NOT use this component.
  */
 export const FoodPhoto = forwardRef<HTMLSpanElement, FoodPhotoProps>(function FoodPhoto(
-  {
-    src,
-    alt = '',
-    className,
-    imgClassName,
-    muted = false,
-    eager = false,
-    sizes = '112px',
-    srcSet,
-    children,
-  },
+  { src, alt = '', className, imgClassName, muted = false, eager = false, srcSet, children },
   ref,
 ) {
   const held = useContext(HeldContext);
+  // The 400px file first; a sharper one swaps in later when this box needs it (lib/useSharperPhoto.ts).
+  const { src: shown, attach } = useSharperPhoto(src, srcSet);
   return (
     <span
       ref={ref}
@@ -67,13 +54,13 @@ export const FoodPhoto = forwardRef<HTMLSpanElement, FoodPhotoProps>(function Fo
         className,
       )}
     >
-      {src && !held && (
+      {shown && !held && (
         <img
-          src={src}
-          srcSet={srcSet ?? photoSrcSet(src)}
-          sizes={sizes}
+          ref={attach}
+          src={shown}
           alt={alt}
           loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
           className={cn(
             'h-full w-full object-cover saturate-[1.06]',
             muted && 'grayscale',

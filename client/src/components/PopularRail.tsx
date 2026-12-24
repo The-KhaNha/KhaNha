@@ -20,6 +20,8 @@ interface PopularRailProps {
 }
 
 const CARD_WIDTH_CLASS = 'w-[188px]';
+/** The cards a 360px screen shows before any scroll: their photos load at once, the rest when scrolled near. */
+const RAIL_EAGER = 2;
 
 /**
  * Horizontal, snap-scrolling rail of big 160px photos: the appetite cue at the top of the menu.
@@ -53,8 +55,8 @@ export function PopularRail({ items, onOpen, id }: PopularRailProps) {
           onScroll={measure}
           className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 pt-1 scroll-px-4"
         >
-          {items.map((item) => (
-            <RailCard key={item.id} item={item} onOpen={onOpen} />
+          {items.map((item, index) => (
+            <RailCard key={item.id} item={item} onOpen={onOpen} eager={index < RAIL_EAGER} />
           ))}
         </ul>
         <div
@@ -73,7 +75,15 @@ export function PopularRail({ items, onOpen, id }: PopularRailProps) {
  * Same add control and stock chip as the list card; the section heading already says Popular, so no chip on the photo.
  * Cards stretch to the tallest one in the rail so a stock chip on one never leaves the row ragged.
  */
-function RailCard({ item, onOpen }: { item: MenuItem; onOpen: (item: MenuItem) => void }) {
+function RailCard({
+  item,
+  onOpen,
+  eager,
+}: {
+  item: MenuItem;
+  onOpen: (item: MenuItem) => void;
+  eager: boolean;
+}) {
   const photoRef = useRef<HTMLSpanElement>(null);
   const inCart = useCartStore(selectQuantityOf(item.id));
   const limits = useCartStore(selectLimits);
@@ -99,8 +109,7 @@ function RailCard({ item, onOpen }: { item: MenuItem; onOpen: (item: MenuItem) =
             src={item.imageUrl}
             srcSet={item.imageSrcSet}
             muted={unavailable}
-            eager
-            sizes="188px"
+            eager={eager}
             className="h-40 w-full rounded-control"
             imgClassName="transition-transform duration-[400ms] ease-out group-hover:scale-[1.04]"
           />

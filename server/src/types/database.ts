@@ -1658,6 +1658,7 @@ export type Database = {
           phone: string | null;
           phone_verified_at: string | null;
           role: Database['public']['Enums']['user_role'];
+          sessions_revoked_at: string | null;
           whatsapp_id: string | null;
           whatsapp_opt_in_at: string | null;
         };
@@ -1672,6 +1673,7 @@ export type Database = {
           phone?: string | null;
           phone_verified_at?: string | null;
           role?: Database['public']['Enums']['user_role'];
+          sessions_revoked_at?: string | null;
           whatsapp_id?: string | null;
           whatsapp_opt_in_at?: string | null;
         };
@@ -1685,6 +1687,7 @@ export type Database = {
           phone?: string | null;
           phone_verified_at?: string | null;
           role?: Database['public']['Enums']['user_role'];
+          sessions_revoked_at?: string | null;
           whatsapp_id?: string | null;
           whatsapp_opt_in_at?: string | null;
         };

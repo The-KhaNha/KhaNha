@@ -112,13 +112,13 @@ describe('MenuPage cover', () => {
     menu.store.imageUrl = null;
   });
 
-  it('offers the 400px variant of a media cover beside the 900px one', () => {
+  it("shows a media cover's 400px file first (it sharpens in the background, useSharperPhoto)", () => {
     const base = `/media/stores/s1/variants/${'a'.repeat(16)}`;
     menu.store.imageUrl = `${base}-900.webp`;
     const { container } = renderMenu();
     const img = container.querySelector('img');
-    expect(img?.getAttribute('src')).toBe(`${base}-900.webp`);
-    expect(img?.getAttribute('srcset')).toBe(`${base}-400.webp 400w, ${base}-900.webp 900w`);
+    expect(img?.getAttribute('src')).toBe(`${base}-400.webp`);
+    expect(img?.hasAttribute('srcset')).toBe(false);
   });
 
   it('gives a cover with no variants of its own just its src', () => {

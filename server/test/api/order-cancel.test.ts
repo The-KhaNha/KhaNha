@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { invalidate } from '../../src/utils/cache';
+import type { Json } from '../../src/types/database';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import { expectError, testAuthMatrix } from '../setup/helpers';
@@ -17,6 +18,7 @@ import {
   storeId,
   useOrdersFixture,
 } from '../setup/orders';
+import { useFlag } from '../setup/flags';
 
 useOrdersFixture();
 
@@ -82,6 +84,9 @@ async function cancelledEvents(id: string) {
 }
 
 let minutesBefore: number;
+// The customer's cancel by the policy waits for this flag (off by default since /break, 23 December 2026).
+useFlag('cancellation_by_customer', true);
+
 beforeAll(async () => {
   const { data } = await supabaseAdmin
     .from('site_settings')
@@ -139,6 +144,62 @@ describe('POST /api/orders/:id/cancel', () => {
     expect(both.map((r) => r.status)).toEqual([200, 200]);
     expect(await stock()).toBe(5);
     expect(await cancelledEvents(id)).toHaveLength(1);
+  });
+
+  // /break, 23 December 2026: the flag was never read, so customers cancelled paid orders by the policy while it was
+  // off. Off: nothing offered, the cancel refused, nothing refunded.
+  it('with cancellation_by_customer off, the policy cancel is offered nowhere and refused', async () => {
+    const id = await place();
+    const flag = (enabled: boolean) =>
+      supabaseAdmin
+        .from('feature_flags')
+        .update({ enabled })
+        .eq('key', 'cancellation_by_customer')
+        .throwOnError()
+        .then(() => invalidate());
+    await flag(false);
+    try {
+      expect((await detail(id)).cancel).toBeNull();
+      expectError(await cancel(id), 409, 'NOT_CANCELLABLE');
+      expect((await detail(id)).status).toBe('PLACED');
+    } finally {
+      await flag(true);
+    }
+    expect((await cancel(id)).status).toBe(200);
+  });
+
+  it("a cancellation_by_customer rule by role reads the owner's own role", async () => {
+    // Checkout takes any account; the flag judged a fixed CUSTOMER, so a rule naming the owner's role refused them
+    // (review of PR 348).
+    const setRole = (role: 'CUSTOMER' | 'STAFF') =>
+      supabaseAdmin.from('profiles').update({ role }).eq('id', customer2.id).throwOnError();
+    const rules = (value: NonNullable<Json>) =>
+      supabaseAdmin
+        .from('feature_flags')
+        .update({ rules: value })
+        .eq('key', 'cancellation_by_customer')
+        .throwOnError()
+        .then(() => invalidate());
+    const { data: was } = await supabaseAdmin
+      .from('feature_flags')
+      .select('rules')
+      .eq('key', 'cancellation_by_customer')
+      .single()
+      .throwOnError();
+    await setRole('STAFF');
+    await rules({ roles: ['STAFF'] });
+    try {
+      const res = await placeOrder(customer2, {
+        items: [{ menuItemId: menuItem(ITEM).id, quantity: 1 }],
+      });
+      expect(res.status).toBe(201);
+      const id = res.body.order.id as string;
+      expect((await detail(id, customer2.token)).cancel).not.toBeNull();
+      expect((await cancel(id, customer2.token)).status).toBe(200);
+    } finally {
+      await rules(was.rules ?? {});
+      await setRole('CUSTOMER');
+    }
   });
 
   it('409 NOT_CANCELLABLE once the free minute is over, and the order page offers nothing', async () => {

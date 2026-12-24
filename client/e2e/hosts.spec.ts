@@ -3,7 +3,7 @@ import { mockApi, signIn } from './fixtures';
 
 // Production's three hosts (P8 PR 05b, lib/hosts.ts), played by localhost aliases whose requests the page answers
 // from the one dev server at baseURL (no browser resolves the aliases the same way, and Vite binds 127.0.0.1 on one
-// machine and ::1 on another). The settings arrive the way the web image sends them, in /runtime-env.js.
+// machine and ::1 on another). The settings arrive the way the web image sends them, in the page's runtime-env block.
 test.beforeEach(async ({ page, baseURL }) => {
   const port = new URL(baseURL ?? '').port;
   const hosts = {
@@ -12,17 +12,26 @@ test.beforeEach(async ({ page, baseURL }) => {
     ADMIN_HOST: `admin.localhost:${port}`,
   };
   await mockApi(page);
-  await page.route(/^http:\/\/(staff|admin)\.localhost:\d+\/(?!api\/)/, async (route) => {
-    const { pathname, search } = new URL(route.request().url());
-    const url = new URL(`${pathname}${search}`, baseURL).href;
-    await route.fulfill({ response: await route.fetch({ url }) });
+  // Every host's page comes from the dev server, with the settings written into its runtime-env block as
+  // nginx/runtime-env.sh writes them; the staff and admin aliases' other requests are answered from there too.
+  const block = '<script type="application/json" id="runtime-env">{}</script>';
+  await page.route(/^http:\/\/((staff|admin)\.)?localhost:\d+\/(?!api\/)/, async (route) => {
+    const request = new URL(route.request().url());
+    const alias = request.hostname !== 'localhost';
+    if (route.request().resourceType() !== 'document') {
+      if (!alias) return route.continue();
+      const url = new URL(`${request.pathname}${request.search}`, baseURL).href;
+      return route.fulfill({ response: await route.fetch({ url }) });
+    }
+    const url = new URL(`${request.pathname}${request.search}`, baseURL).href;
+    const response = await route.fetch({ url });
+    const html = await response.text();
+    if (!html.includes(block)) throw new Error('index.html has no runtime-env block');
+    await route.fulfill({
+      response,
+      body: html.replace(block, block.replace('{}', JSON.stringify(hosts))),
+    });
   });
-  await page.route('**/runtime-env.js', (route) =>
-    route.fulfill({
-      contentType: 'text/javascript',
-      body: `window.__RUNTIME_ENV__=${JSON.stringify(hosts)};`,
-    }),
-  );
 });
 
 test('each section lives on its own host, and old links land there', async ({ page, baseURL }) => {

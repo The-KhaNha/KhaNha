@@ -183,7 +183,6 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
             alt={item.name}
             eager
             muted={unavailable}
-            sizes="(min-width: 768px) 480px, 100vw"
             className="aspect-[4/3] w-full rounded-none"
             imgClassName={cn('origin-center', !reducedMotion && 'animate-photo-zoom')}
           >
