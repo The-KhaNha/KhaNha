@@ -10,7 +10,7 @@ interface QueueMetrics {
 }
 
 export interface QueueState {
-  handler: Pick<JobHandler<unknown>, 'queue' | 'visibilityTimeoutSec'>;
+  handler: Pick<JobHandler<unknown>, 'queue' | 'visibilityTimeoutSec' | 'pollSeconds'>;
   /** When its loop last made progress (runQueue's onActive), in ms. */
   lastActiveAt: number;
   /** null when the database did not answer in time. */
@@ -19,11 +19,11 @@ export interface QueueState {
 
 /**
  * How long a queue's loop may go without a read returning or a job finishing before the worker is unhealthy: three
- * polls, or the visibility timeout when that is longer (a job may run that long, and with every slot busy the loop
+ * of its polls, or the visibility timeout when that is longer (a job may run that long, and with every slot busy the loop
  * does not read).
  */
 export function staleAfterSec(handler: QueueState['handler']): number {
-  return Math.max(3 * POLL_SECONDS, handler.visibilityTimeoutSec);
+  return Math.max(3 * (handler.pollSeconds ?? POLL_SECONDS), handler.visibilityTimeoutSec);
 }
 
 /**
