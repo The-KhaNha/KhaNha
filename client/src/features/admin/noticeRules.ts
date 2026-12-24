@@ -1,6 +1,7 @@
 import type { Announcement } from '../../types/api';
 
-// Only two states: the read leaves ended notices out.
+// Only two states: the read leaves ended notices out. `now` is the device clock, as everywhere in the app (order
+// countdowns, pickup times): a skewed clock only mislabels a notice here; the server decides what customers see.
 export const noticeState = (notice: Announcement, now: number): 'live' | 'scheduled' =>
   Date.parse(notice.startsAt) <= now ? 'live' : 'scheduled';
 

@@ -102,12 +102,13 @@ export function ProfilePage() {
           </div>
         </div>
         <dl className="mt-5 space-y-3 border-t border-line/70 pt-5 text-body">
-          <div className="flex items-center gap-3">
+          {/* Details narrower than 12rem beside the icon (large text) take their own line, so nothing leaves the card. */}
+          <div className="flex flex-wrap items-center gap-3">
             <dt className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted">
               <Mail className="h-4 w-4" aria-hidden />
               <span className="sr-only">Email</span>
             </dt>
-            <dd className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+            <dd className="flex min-w-0 grow basis-48 flex-wrap items-center justify-between gap-x-3">
               {/* Wraps, never truncates: at 200% text the badge would leave the address a few letters. */}
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="min-w-0 wrap-anywhere">{user.email}</span>
@@ -138,14 +139,14 @@ export function ProfilePage() {
               </span>
             </dd>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <dt className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-2 text-muted">
               <Phone className="h-4 w-4" aria-hidden />
               <span className="sr-only">Phone</span>
             </dt>
             <dd
               className={cn(
-                'flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3',
+                'flex min-w-0 grow basis-48 flex-wrap items-center justify-between gap-x-3',
                 user.phone ? 'tabular-nums' : 'text-muted',
               )}
             >

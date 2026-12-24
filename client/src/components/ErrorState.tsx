@@ -78,7 +78,7 @@ export function ErrorState({
       {!actions && (mustReload || onRetry) && (
         <Button
           variant="secondary"
-          className="mt-6 min-w-40"
+          className="mt-6 min-w-[min(10rem,100%)]"
           onClick={mustReload ? reloadPage : onRetry}
           loading={!mustReload && retrying}
           iconLeft={<RefreshCw className="h-4 w-4" aria-hidden />}

@@ -231,16 +231,54 @@ describe('AdminPage', () => {
     handled({ id: 'b', status: 'ESCALATED' }),
   ];
 
-  it('reads the open complaints once across hub, a section and the hub again', async () => {
+  it('reads the open complaints once for the console, and again on a return to the hub', async () => {
     admin.fetchSiteSettings.mockResolvedValue(saved);
-    complaints.fetchEscalated.mockResolvedValue(waiting);
+    complaints.fetchEscalated.mockResolvedValueOnce(waiting).mockResolvedValue(waiting.slice(1));
     renderAt('/admin');
     await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
     fireEvent.click(screen.getByRole('link', { name: /Feature switches/ }));
     expect(await screen.findByText('No feature switches')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: 'back to hub' }));
-    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
+    // Another section never reads the queue.
     expect(openReads()).toBe(1);
+    fireEvent.click(screen.getByRole('link', { name: 'back to hub' }));
+    // One answered meanwhile elsewhere: the hub shows it gone.
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('1'));
+    expect(openReads()).toBe(2);
+  });
+
+  it('reads the open complaints again on arriving at Complaints from the hub', async () => {
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    complaints.fetchEscalated.mockResolvedValue(waiting);
+    renderAt('/admin');
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
+    fireEvent.click(complaintsRow());
+    await waitFor(() => expect(openReads()).toBe(2));
+  });
+
+  it('never restarts a re-read that is still out, and reads again after it fails', async () => {
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    let fail = (_: unknown) => {};
+    const held = () => new Promise((_, reject) => (fail = reject));
+    complaints.fetchEscalated
+      .mockResolvedValueOnce(waiting)
+      .mockImplementationOnce(held)
+      .mockImplementationOnce(held);
+    renderAt('/admin');
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
+    const leaveAndReturn = async () => {
+      fireEvent.click(screen.getByRole('link', { name: /Feature switches/ }));
+      expect(await screen.findByText('No feature switches')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('link', { name: 'back to hub' }));
+      await screen.findByRole('navigation', { name: 'Admin sections' });
+    };
+    await leaveAndReturn();
+    await leaveAndReturn();
+    expect(openReads()).toBe(2);
+    await act(async () => fail(new ApiError(0, 'UNREACHABLE', 'Offline.')));
+    await leaveAndReturn();
+    // A retry clears the old error: that is not the read settling.
+    await leaveAndReturn();
+    expect(openReads()).toBe(3);
   });
 
   it("reloads the hub's count after a complaint is answered", async () => {

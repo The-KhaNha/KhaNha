@@ -151,6 +151,19 @@ describe('toDraft and settingHint', () => {
   });
 });
 
+describe('the words an admin reads', () => {
+  // The admin may not be technical: a unit is spelled out, and a hint says what the number means rather than its range.
+  it('spells out every unit in a label', () => {
+    for (const key of SETTING_KEYS)
+      expect(SETTING_FIELDS[key].label, key).not.toMatch(/\((s|ms|bps|min|h)\)/);
+  });
+
+  it('never repeats in a hint the range the form already adds', () => {
+    for (const key of SETTING_KEYS)
+      expect(SETTING_FIELDS[key].hint, key).not.toMatch(/\(\d+ to \d+|\(\d+\s*[–-]\s*\d+\)/);
+  });
+});
+
 describe('changedSettings', () => {
   it('sends only the fields that differ from what is saved, typed for the API', () => {
     expect(changedSettings(saved, toDraft(saved))).toEqual({});

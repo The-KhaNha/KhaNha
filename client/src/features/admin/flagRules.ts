@@ -1,11 +1,21 @@
 import type { FeatureFlag } from '../../types/api';
 
-/** Flags whose key does not say what they are to an operator; any other reads well enough with its underscores gone. */
+/** Every flag's name on the Feature switches screen, in words an operator uses; a key missing here shows with its underscores gone. */
 const NAMES: Record<string, string> = {
   modifiers: 'Dish options',
   pickup_qr: 'Pickup code check',
   notifications_push: 'Phone notifications',
   notifications_whatsapp: 'WhatsApp order updates',
+  order_windows: 'Pre-orders',
+  real_payments: 'Real payments',
+  acceptance_flow: 'Cafés accept orders first',
+  cancellation_by_customer: 'Customers cancel their own orders',
+  announcements: 'Menu banner and notices',
+  verify_email_to_order: 'Confirmed email to order',
+  verify_phone_to_order: 'Confirmed phone to order',
+  google_sign_in: 'Sign in with Google',
+  whatsapp_chat: 'WhatsApp chat with cafés',
+  whatsapp_ordering: 'Ordering on WhatsApp',
 };
 
 export function flagName(key: string): string {
