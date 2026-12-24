@@ -1,7 +1,8 @@
 import { type ReactNode } from 'react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { handled } from '../features/complaints/fixtures';
 import type { SiteSettings } from '../types/api';
 
 const admin = vi.hoisted(() => ({
@@ -23,7 +24,10 @@ const admin = vi.hoisted(() => ({
 }));
 vi.mock('../services/announcements', () => ({ fetchAnnouncements: vi.fn().mockResolvedValue([]) }));
 vi.mock('../services/admin', () => admin);
-const complaints = vi.hoisted(() => ({ fetchEscalated: vi.fn().mockResolvedValue([]) }));
+const complaints = vi.hoisted(() => ({
+  fetchEscalated: vi.fn().mockResolvedValue([]),
+  resolveComplaint: vi.fn(),
+}));
 vi.mock('../services/complaints', () => complaints);
 const whatsapp = vi.hoisted(() => ({ fetchStoreWhatsApp: vi.fn().mockResolvedValue([]) }));
 vi.mock('../services/whatsapp', () => whatsapp);
@@ -92,6 +96,8 @@ function renderAt(path: string, wrap: (page: ReactNode) => ReactNode = (page) =>
         <Route path="/admin/*" element={wrap(<AdminPage />)} />
       </Routes>
       <Location />
+      {/* The way back that the app's top bar gives a phone. */}
+      <Link to="/admin">back to hub</Link>
     </MemoryRouter>,
   );
 }
@@ -200,6 +206,58 @@ describe('AdminPage', () => {
     fireEvent.click(screen.getByRole('link', { name: /Platform notices/ }));
     expect(await screen.findByText('No notices')).toBeInTheDocument();
     expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(1);
+  });
+
+  const openReads = () =>
+    complaints.fetchEscalated.mock.calls.filter(([view]) => view === 'open').length;
+  const complaintsRow = () => screen.getByRole('link', { name: /Complaints/ });
+  const waiting = [
+    handled({ id: 'a', status: 'ESCALATED' }),
+    handled({ id: 'b', status: 'ESCALATED' }),
+  ];
+
+  it('reads the open complaints once across hub, a section and the hub again', async () => {
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    complaints.fetchEscalated.mockResolvedValue(waiting);
+    renderAt('/admin');
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
+    fireEvent.click(screen.getByRole('link', { name: /Feature switches/ }));
+    expect(await screen.findByText('No feature switches')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'back to hub' }));
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
+    expect(openReads()).toBe(1);
+  });
+
+  it("reloads the hub's count after a complaint is answered", async () => {
+    let open = waiting;
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    complaints.fetchEscalated.mockImplementation(async () => open);
+    complaints.resolveComplaint.mockImplementation(async () => {
+      open = waiting.slice(1);
+      return handled({ id: 'a', status: 'RESOLVED', resolution: 'DECLINED' });
+    });
+    renderAt('/admin');
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
+    fireEvent.click(complaintsRow());
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Answer' }))[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /Put it right/ }));
+    fireEvent.click(screen.getByRole('option', { name: 'Decline' }));
+    fireEvent.change(screen.getByLabelText('Note for the customer'), { target: { value: 'No' } });
+    const before = openReads();
+    fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
+    // The page's own reload and the console's.
+    await waitFor(() => expect(openReads()).toBe(before + 2));
+    fireEvent.click(screen.getByRole('link', { name: 'back to hub' }));
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('1'));
+  });
+
+  it('reads the open complaints again once the second factor is in', async () => {
+    const refusal = new ApiError(403, 'MFA_REQUIRED', 'Enter the code.');
+    admin.fetchSiteSettings.mockRejectedValueOnce(refusal).mockResolvedValue(saved);
+    complaints.fetchEscalated.mockRejectedValueOnce(refusal).mockResolvedValue(waiting);
+    renderAt('/admin');
+    fireEvent.click(await screen.findByRole('button', { name: 'verify second factor' }));
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
   });
 
   it('answers an unknown section with the not-found page', async () => {

@@ -8,11 +8,24 @@ const api = vi.hoisted(() => ({ fetchEscalated: vi.fn() }));
 vi.mock('../../services/complaints', () => api);
 
 const { AdminHubPage } = await import('./AdminHub');
+const { AdminGateContext } = await import('../../features/admin/adminGate');
+const { useEscalatedComplaints } = await import('../../features/complaints/useComplaints');
+
+/** What the hub takes from the console: its open-complaints read. */
+function Console() {
+  const openComplaints = useEscalatedComplaints('open');
+  const site = { settings: null, isLoading: false, error: null, retry: vi.fn(), mutate: vi.fn() };
+  return (
+    <AdminGateContext.Provider value={{ recheck: vi.fn(), site, openComplaints }}>
+      <AdminHubPage />
+    </AdminGateContext.Provider>
+  );
+}
 
 const renderHub = () =>
   render(
     <MemoryRouter>
-      <AdminHubPage />
+      <Console />
     </MemoryRouter>,
   );
 

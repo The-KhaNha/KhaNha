@@ -3,7 +3,7 @@ import { HandledComplaints } from '../complaints/HandledComplaints';
 import { useEscalatedComplaints } from '../complaints/useComplaints';
 import { resolveComplaint, type ComplaintView } from '../../services/complaints';
 import { LIST_MAX } from '../complaints/complaintRules';
-import { useMfaRecheck } from './adminGate';
+import { useAdminOpenComplaints, useMfaRecheck } from './adminGate';
 import { cappedCount } from './complaintsSummary';
 
 /** The complaints that reached the platform: written to the grievance officer, past the review limit, a refund asked, or 48 hours unanswered. */
@@ -11,6 +11,7 @@ export function EscalatedComplaints() {
   const [view, setView] = useState<ComplaintView>('open');
   const read = useEscalatedComplaints(view);
   useMfaRecheck(read.error);
+  const hubRead = useAdminOpenComplaints();
   return (
     <>
       <p className="mb-3 text-sm text-muted">
@@ -25,12 +26,15 @@ export function EscalatedComplaints() {
         openCount={
           view === 'open' && read.data ? cappedCount(read.data.length, LIST_MAX) : undefined
         }
-        answer={(complaint, decision, note) =>
-          resolveComplaint(complaint.id, {
+        answer={async (complaint, decision, note) => {
+          const saved = await resolveComplaint(complaint.id, {
             decision: decision === 'DECLINED' ? 'DECLINED' : 'PUT_RIGHT',
             ...(note && { note }),
-          })
-        }
+          });
+          // The hub's count comes from the console's read, not from this page's.
+          hubRead?.reload();
+          return saved;
+        }}
       />
     </>
   );

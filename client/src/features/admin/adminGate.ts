@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
+import type { useEscalatedComplaints } from '../complaints/useComplaints';
 import type { useSiteSettings } from './useSiteSettings';
 
 interface AdminGate {
@@ -6,6 +7,8 @@ interface AdminGate {
   recheck: () => void;
   /** The console's one settings read (also its second-factor check), shared so no section reads it a second time. */
   site: ReturnType<typeof useSiteSettings>;
+  /** The console's one open-complaints read, held here so a return to the phone hub does not fetch it again. */
+  openComplaints: ReturnType<typeof useEscalatedComplaints>;
 }
 
 export const AdminGateContext = createContext<AdminGate | null>(null);
@@ -39,3 +42,6 @@ export function useAdminSite(): AdminGate['site'] {
   if (!gate) throw new Error('useAdminSite outside the admin console');
   return gate.site;
 }
+
+/** The console's open complaints; null when a section renders on its own. */
+export const useAdminOpenComplaints = () => useAdminGate()?.openComplaints ?? null;

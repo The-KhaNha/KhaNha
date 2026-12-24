@@ -6,6 +6,7 @@ import { AdminNav } from '../features/admin/AdminNav';
 import { ADMIN_SECTIONS, type AdminSectionPath } from '../features/admin/adminRules';
 import { SecondFactor } from '../features/admin/SecondFactor';
 import { useSiteSettings } from '../features/admin/useSiteSettings';
+import { useEscalatedComplaints } from '../features/complaints/useComplaints';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { NotFoundPage } from './NotFound';
 
@@ -43,11 +44,12 @@ const DESKTOP = '(min-width: 64rem)';
 
 /**
  * `/admin/*`, the site admin's console (the developer/operator, not a restaurant). It holds what every section shares:
- * the second-factor gate and the one site-settings read that doubles as its check, the desktop rail, and a boundary
- * per section so switching sections keeps the console (and its settings read) mounted.
+ * the second-factor gate and the one site-settings read that doubles as its check, the hub's open-complaints read, the
+ * desktop rail, and a boundary per section so switching sections keeps the console (and both reads) mounted.
  */
 export function AdminPage() {
   const site = useSiteSettings();
+  const openComplaints = useEscalatedComplaints('open');
   const { pathname } = useLocation();
   const desktop = useMediaQuery(DESKTOP);
   const { retry } = site;
@@ -58,12 +60,18 @@ export function AdminPage() {
   if (site.error?.code === 'MFA_REQUIRED')
     return (
       <div className="pt-4 animate-fade-up">
-        <SecondFactor onVerified={retry} />
+        <SecondFactor
+          onVerified={() => {
+            retry();
+            // Held here, so it does not remount with the sections: its refusal would otherwise stay.
+            openComplaints.reload();
+          }}
+        />
       </div>
     );
 
   return (
-    <AdminGateContext.Provider value={{ recheck, site }}>
+    <AdminGateContext.Provider value={{ recheck, site, openComplaints }}>
       <div className="pt-4 animate-fade-up lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6">
         {desktop && (
           <aside className="sticky top-20">
