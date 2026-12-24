@@ -4,7 +4,8 @@ How the API talks to a payment provider (P5.1), and how the platform accounts fo
 P5.6). The plan is [`plans/P5_PAYMENTS.md`](../plans/P5_PAYMENTS.md). Today
 only the fake provider exists. Every order is `POST /api/checkout` ([Checkout](#checkout)), paid at the provider, then
 confirmed ([Confirming a payment](#confirming-a-payment)); `POST /api/orders` is gone. Production runs
-`PAYMENT_PROVIDER=none` and refuses a checkout (409 `PAYMENTS_NOT_ENABLED`) until go-live.
+`PAYMENT_PROVIDER=none` and refuses a checkout (409 `PAYMENTS_NOT_ENABLED`) until go-live; it accepts `razorpay` with
+live keys, and then only stores with the `real_payments` flag take money ([Checkout](#checkout), step 1).
 
 Collecting or expiring a paid order settles it ([Settlement](#settlement-and-the-pickup-window)); a cancel refunds
 ([Refunds](#refunds)).
@@ -421,9 +422,10 @@ that calls `create_checkout` is `POST /api/checkout` ([Checkout](#checkout)); `p
 session. Code: `server/src/services/checkout.service.ts`; the table and the SQL are in
 [SCHEMA.md](SCHEMA.md#payments).
 
-1. **Provider check.** `paymentGateway()` first: `none` is 409 `PAYMENTS_NOT_ENABLED` before anything is held. A
-   store without the `real_payments` flag will answer the same once a real provider adapter exists (the flag and its
-   check arrive with that adapter; today the only provider is the fake one).
+1. **Provider check.** `paymentGateway()` first: `none` is 409 `PAYMENTS_NOT_ENABLED` before anything is held. While
+   checkouts take real money (`takesRealMoney()`: production with a provider; staging's test mode and the fake never
+   count), a store without the `real_payments` flag answers the same, also before anything is held: real money goes
+   live one pilot store at a time (P5.11). A replay of an order already let through is not asked again.
 2. **Checks and pricing.** The cart's ([API.md](API.md#the-cart-the-order-fields-of-post-checkout-and-checkoutquote); `readOrderInputs`, `priceOrder`), then the policy version: the
    one sent must be the store's active one, else 409 `POLICY_CHANGED`. The snapshot kept is the policy as shown to the
    customer, the site's maximum fee applied ([Cancellation policies](#cancellation-policies)).

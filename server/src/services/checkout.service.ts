@@ -1,4 +1,4 @@
-import { paymentGateway } from '../integrations/payments';
+import { paymentGateway, takesRealMoney } from '../integrations/payments';
 import type { CheckoutSession, PaymentGateway } from '../integrations/payments/port';
 import type { CreateCheckoutInput, QuoteInput } from '../schemas/order.schema';
 import type { CheckoutQuoteDto } from '../types/api';
@@ -12,12 +12,14 @@ import {
   notFound,
   paymentNotCompleted,
   paymentUnavailable,
+  paymentsNotEnabled,
   policyChanged,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { selectOrders, type OrderWithDetails } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { saveFirstPhone } from './auth.service';
+import { isEnabled } from './flags.service';
 import { invalidateMenus } from './menu.service';
 import { confirmPaidOrder, gatewayOf, type PaymentContext } from './payment.service';
 import {
@@ -86,6 +88,10 @@ export async function createCheckout(
   // A store that is not trading is not there to the public; the same key for another order is never a replay.
   if (store.status !== 'ACTIVE') throw notFound('Store not found.');
   if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
+  // Real money goes live one store at a time (P5.11): until its flag is on, a store's checkout is refused before
+  // any stock is held, as with no provider at all. A replay above is an order already let through.
+  if (takesRealMoney() && !(await isEnabled('real_payments', { storeId: store.id })))
+    throw paymentsNotEnabled();
   await requireVerifiedToOrder(user, store.id, input.customerPhone);
 
   // The policy the customer is shown now (the site's maximum fee applied): the snapshot the order keeps.
