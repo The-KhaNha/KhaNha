@@ -65,8 +65,17 @@ export const COMPLAINT_PHOTO_UPLOADS_PER_DAY = 3;
 /** Most stores `GET /api/stores` returns (docs/CONFIGURATION.md, platform constant); the list is not paginated. */
 export const STORE_LIST_MAX = 200;
 
-/** Opening hours (docs/CONFIGURATION.md, platform constants): most intervals a day, most upcoming exceptions a store holds. */
-export const HOURS_LIMITS = { intervalsPerDay: 6, upcomingExceptions: 50 } as const;
+/**
+ * Opening hours (docs/CONFIGURATION.md, platform constants): most intervals a day, most upcoming exceptions a store holds,
+ * and how long and how far ahead one exception may be.
+ */
+export const HOURS_LIMITS = {
+  intervalsPerDay: 6,
+  upcomingExceptions: 50,
+  // A closure or special day is a holiday or a term break, not a schedule: a year at most, booked two years ahead.
+  exceptionMaxDays: 366,
+  exceptionMaxDaysAhead: 730,
+} as const;
 
 /**
  * Pre-orders (docs/CONFIGURATION.md, platform constants; the order_windows checks hold the same numbers): a name's

@@ -481,7 +481,7 @@ database, below.
   proved phone (a confirmed number signs in by code, P15 part 07), a linked WhatsApp chat and its link codes, push
   subscriptions and an authenticator factor (which would block the owner's new password and email change at aal1).
   When the real owner first proves the inbox, `forget_unproved_ways_in` removes all of them (an admin's authenticator
-  excepted) and ends every session of the user, then `account.secured` is emitted. The first proof is either Google
+  excepted), clears the profile's contact number the squatter may have typed, and ends every session of the user, then `account.secured` is emitted. The first proof is either Google
   (`handle_google_identity`, in the linking transaction, when the account also holds an `email` identity) or an emailed
   code Supabase Auth accepts, "Forgot password?" or a sign-in by email code (`handle_inbox_code_proved`, on
   `auth.users.recovery_token` being cleared; security scan F1, F4, F23, F26, 23 December 2026). The session the proof

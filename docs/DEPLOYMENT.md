@@ -781,16 +781,20 @@ Once, by the user (production's identity serves both projects, since staging's h
    SES → Identities shows `khanha.in` as **Verified** within the hour.
 2. SES → Account dashboard → **Request production access** (a new account can send only to addresses verified one by
    one). Transactional, account emails only, a few hundred a month. AWS answers within a day.
-3. SES → SMTP settings → **Create SMTP credentials**: an IAM user whose password is shown once. It goes straight
-   into the dashboards below and nowhere else; it is never committed and is not in Terraform's state.
+3. SES → **SMTP settings** (left menu, under Configuration; not Mail Manager) → the **SMTP credentials** card →
+   **Create IAM credentials**: an IAM user whose password is shown once. It goes straight into the dashboards below
+   and nowhere else; it is never committed and is not in Terraform's state.
 4. In **each** Supabase project → Authentication → Emails → SMTP Settings: enable custom SMTP, host
    `terraform output smtp_host` (`email-smtp.ap-south-1.amazonaws.com`), port 587, the user and password from step 3,
    sender `no-reply@khanha.in`, sender name `KhaNha` (staging: `KhaNha (staging)`). A project set up before the
-   rename (22 December 2026) still sends under the old name: change its sender name here, in both projects.
+   rename (22 December 2026) still sends under the old name: change its sender name here, in both projects. Then
+   Authentication → Rate Limits → **Rate limit for sending emails**: raise it from the built-in sender's 2 an hour to
+   about 100 an hour (the field appears only once custom SMTP is on).
 5. In each project → Authentication → Emails → Templates: for Reset password, Magic link and Change email address (it now shows a 6-digit code for both addresses),
    paste the subject and the body from `config.toml` and its file; under Security notifications, turn on Password
    changed, Email address changed, Phone number changed and Identity linked with theirs. A template changed later is
-   pasted again. Under Authentication → Providers → Email, set Email OTP Expiration to 600 seconds (`[auth.email]
+   pasted again. Under Authentication → **Sign In / Providers** → Email (not the Emails page), set Email OTP
+   Expiration to 600 seconds (`[auth.email]
 otp_expiry`): code checks are limited per address, not per account, so an hour-long code can be guessed from
    enough addresses (security scan F11).
 6. Check: "Forgot password?" on the site (P15 PR 02) delivers to an inbox, not to spam, and the mail's headers say

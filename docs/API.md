@@ -1010,14 +1010,14 @@ emitted. This makes a retry after a lost answer, and two devices pressing the sa
 move is a 409. The request's `x-request-id` is recorded with the event of a change
 ([JOBS.md](JOBS.md#order-events)).
 
-| Status | Code                        | When                                                                                                                     |
-| ------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 200    |                             | `{ order: OrderDto }` with the new status, or unchanged for a repeat of a transition that already happened               |
-| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                                                                    |
-| 403    | `FORBIDDEN`                 | a visible store where the caller's access does not hold `orders.transition`                                              |
-| 404    | `NOT_FOUND`                 | `:storeId` or the order id not a UUID, no such order, or an order of another store                                       |
-| 400    | `VALIDATION_ERROR`          | a malformed `cancel` body (unknown key, unknown reason, a note over 200 characters)                                      |
-| 409    | `INVALID_STATUS_TRANSITION` | "Order #<number> cannot move from <current status> to <requested status>." The status quoted is the order's current one. |
+| Status | Code                        | When                                                                                                                                                                                                |
+| ------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    |                             | `{ order: OrderDto }` with the new status, or unchanged for a repeat of a transition that already happened                                                                                          |
+| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                                                                                                                                               |
+| 403    | `FORBIDDEN`                 | a visible store where the caller's access does not hold `orders.transition`                                                                                                                         |
+| 404    | `NOT_FOUND`                 | `:storeId` or the order id not a UUID, no such order, or an order of another store                                                                                                                  |
+| 400    | `VALIDATION_ERROR`          | a malformed `cancel` body (unknown key, unknown reason, a note over 200 characters)                                                                                                                 |
+| 409    | `INVALID_STATUS_TRANSITION` | "Order #<number> is <current status in words>, so it cannot be <the move in words>." (`refusedMoveMessage` in `domain/orderMachine.ts`), e.g. "Order #1007 is cancelled, so it cannot be rejected." |
 
 ### POST /stores/:storeId/orders/:orderId/accept, /reject
 
@@ -1263,7 +1263,8 @@ Code: as above with `validate(createExceptionSchema)` → `store.controller.crea
 `storeHours.service.createException`.
 
 Body `{ startsOn, endsOn, kind: 'CLOSED' | 'SPECIAL_HOURS', opensAt?, closesAt?, label }` (dates `YYYY-MM-DD`, label 2-60
-characters; `CLOSED` takes no times, `SPECIAL_HOURS` needs both). A store holds at most 50 upcoming exceptions (ending
+characters; `CLOSED` takes no times, `SPECIAL_HOURS` needs both; one lasts at most 366 days and ends at most 730 days
+from today in the store's zone, `HOURS_LIMITS`, else 400). A store holds at most 50 upcoming exceptions (ending
 today or later in its zone): the 51st is 400, and so is one that already ended (it would never count, security scan F6). 201 `{ exception }`. Audited by `store_schedule_exceptions_audit`
 (`schedule_exception.changed`, via the `x-actor` and `x-request-id` headers); invalidates the same keys.
 

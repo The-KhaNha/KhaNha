@@ -15,9 +15,11 @@ import { useReorder } from '../features/cart/useReorder';
 import { CancelOrder } from '../features/orders/CancelOrder';
 import { OrderHero } from '../features/orders/OrderHero';
 import {
+  HIDDEN_STATUSES,
   amountLabel,
   isTerminal,
   isWatched,
+  placedAt,
   timelineEntries,
   timelineLabel,
 } from '../features/orders/orderStatus';
@@ -93,6 +95,7 @@ export function OrderPage() {
   if (!order) return null;
 
   const when = timelineLabel(order);
+  const entries = timelineEntries(order);
 
   return (
     <div className="space-y-4 pt-4">
@@ -163,13 +166,15 @@ export function OrderPage() {
         </dl>
       </Card>
 
-      <Card padding="lg">
-        <h3 className="eyebrow text-muted">Timeline</h3>
-        {/* An order older than the 30 days events are kept has none: the moment it stores itself stands in. */}
-        <div className="mt-3">
-          <OrderTimeline entries={timelineEntries(order)} audience="customer" />
-        </div>
-      </Card>
+      {entries.length > 0 && (
+        <Card padding="lg">
+          <h3 className="eyebrow text-muted">Timeline</h3>
+          {/* An order older than the 30 days events are kept has none: the moment it stores itself stands in. */}
+          <div className="mt-3">
+            <OrderTimeline entries={entries} audience="customer" />
+          </div>
+        </Card>
+      )}
 
       <Card padding="lg">
         <h3 className="eyebrow text-muted">Receipt</h3>
@@ -206,8 +211,12 @@ export function OrderPage() {
       {order.status === 'COLLECTED' && <ReportProblem order={order} />}
 
       <p className="wrap-anywhere pb-2 text-center text-caption text-muted">
-        Placed <TimeText iso={order.createdAt} withDay /> · Picking up as{' '}
-        <bdi>{order.customerName}</bdi>
+        {HIDDEN_STATUSES.includes(order.status) ? 'Started' : 'Placed'}{' '}
+        <TimeText
+          iso={HIDDEN_STATUSES.includes(order.status) ? order.createdAt : placedAt(order)}
+          withDay
+        />{' '}
+        · Picking up as <bdi>{order.customerName}</bdi>
       </p>
       {replace && <ReplaceCartSheet {...replace} />}
     </div>
