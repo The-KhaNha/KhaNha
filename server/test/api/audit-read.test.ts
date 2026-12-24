@@ -1,7 +1,7 @@
 // Local only: writes audit rows (append-only, they stay) by changing a throwaway profile's role.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Role } from '../../src/types/enums';
-import type { AuditEntryDto, AuditPageDto } from '../../src/types/api';
+import type { AdminAuditPageDto, AuditEntryDto, AuditPageDto } from '../../src/types/api';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { AUDIT_ENTITY_TYPES } from '../../src/schemas/admin.schema';
 import {
@@ -78,6 +78,37 @@ describe('GET /api/admin/audit: role', () => {
     expect(entries.length).toBeLessThanOrEqual(50);
     const ids = entries.map((entry) => entry.id);
     expect(ids).toEqual([...ids].sort((a, b) => b - a));
+  });
+});
+
+describe('GET /api/admin/audit: actor names', () => {
+  it("names the actor of a person's change, and gives null for a system change", async () => {
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('name')
+      .eq('id', admin.id)
+      .single()
+      .throwOnError();
+    const mine = (await readAudit({ actorId: admin.id, limit: 5 })).body as AdminAuditPageDto;
+    expect(mine.entries.length).toBeGreaterThan(0);
+    expect(mine.entries.every((entry) => entry.actorName === profile.name)).toBe(true);
+
+    // No x-actor header: the trigger records SYSTEM with no actor id. Its own profile, so the subject's count holds.
+    const other = await createTestUser('CUSTOMER');
+    try {
+      await supabaseAdmin
+        .from('profiles')
+        .update({ role: 'STAFF' })
+        .eq('id', other.id)
+        .throwOnError();
+      const [system] = (
+        (await readAudit({ entityType: 'profile', entityId: other.id, limit: 1 }))
+          .body as AdminAuditPageDto
+      ).entries;
+      expect(system).toMatchObject({ actorType: 'SYSTEM', actorId: null, actorName: null });
+    } finally {
+      await deleteTestUser(other);
+    }
   });
 });
 

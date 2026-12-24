@@ -836,7 +836,7 @@ export interface PushSubscription {
   id: string;
 }
 
-/** One audit_log row (server AuditEntryDto). No screen reads it until the admin audit view (P7.4). */
+/** One audit_log row (server AuditEntryDto). */
 export interface AuditEntry {
   id: number;
   occurredAt: string;
@@ -852,9 +852,21 @@ export interface AuditEntry {
   requestId: string | null;
 }
 
-/** GET /api/admin/audit (server AuditPageDto). */
+/** GET /api/stores/:storeId/audit (server AuditPageDto). */
 export interface AuditPage {
   entries: AuditEntry[];
+  nextCursor: number | null;
+}
+
+/** One row of the admin's audit read (server AdminAuditEntryDto): the actor named. */
+export interface AdminAuditEntry extends AuditEntry {
+  /** Null for a system actor or a deleted profile. */
+  actorName: string | null;
+}
+
+/** GET /api/admin/audit (server AdminAuditPageDto). */
+export interface AdminAuditPage {
+  entries: AdminAuditEntry[];
   nextCursor: number | null;
 }
 

@@ -19,7 +19,7 @@ import type {
   ListRefundsQuery,
   ResolveReconExceptionInput,
 } from '../schemas/recon.schema';
-import type { AuditPageDto } from '../types/api';
+import type { AdminAuditPageDto, AuditPageDto } from '../types/api';
 import type { BodyHandler, QueryHandler } from '../types/http';
 import {
   toAdminRefundDto,
@@ -43,7 +43,14 @@ export const updateSettings: BodyHandler<UpdateSettingsInput> = async (req, res)
 
 export const listAudit: QueryHandler<AuditQuery> = async (req, res) => {
   const { rows, nextCursor } = await auditService.listAudit(req.query);
-  const page: AuditPageDto = { entries: rows.map(toAuditEntryDto), nextCursor };
+  const names = await auditService.actorNames(rows.map((row) => row.actor_id));
+  const page: AdminAuditPageDto = {
+    entries: rows.map((row) => ({
+      ...toAuditEntryDto(row),
+      actorName: (row.actor_id && names.get(row.actor_id)) ?? null,
+    })),
+    nextCursor,
+  };
   // Who changed what, by whom: kept out of the browser's cache so it cannot outlive the admin's sign-out. Not polled,
   // so the global no-cache + ETag would save nothing here.
   res.set('Cache-Control', 'no-store').json(page);

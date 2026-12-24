@@ -152,7 +152,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | GET    | `/admin/settings`                                           | user + ADMIN                                                  | none                                                                         | 200 `{ settings: SiteSettingsDto }`                            |
 | PATCH  | `/admin/settings`                                           | user + ADMIN                                                  | body: [`updateSettingsSchema`](#patch-adminsettings)                         | 200 `{ settings: SiteSettingsDto }`                            |
 | GET    | `/stores/:storeId/audit`                                    | user + `audit.store`                                          | query: [`auditQuerySchema`](#get-storesstoreidaudit)                         | 200 `AuditPageDto`                                             |
-| GET    | `/admin/audit`                                              | user + ADMIN                                                  | query: [`auditQuerySchema`](#get-adminaudit)                                 | 200 `AuditPageDto`                                             |
+| GET    | `/admin/audit`                                              | user + ADMIN                                                  | query: [`auditQuerySchema`](#get-adminaudit)                                 | 200 `AdminAuditPageDto`                                        |
 | GET    | `/admin/flags`                                              | user + ADMIN                                                  | none: [flags](#get-adminflags)                                               | 200 `{ flags: FeatureFlagDto[] }`                              |
 | PATCH  | `/admin/flags/:key`                                         | user + ADMIN                                                  | path: `key`; body: [`updateFlagSchema`](#patch-adminflagskey)                | 200 `{ flag: FeatureFlagDto }`                                 |
 | GET    | `/admin/recon/exceptions`                                   | user + ADMIN                                                  | query: `status`: [Reconciliation](#reconciliation)                           | 200 `{ exceptions: ReconExceptionDto[] }`                      |
@@ -361,16 +361,16 @@ profile's `email_verified_at` is set once and `account.email_verified` emitted; 
 code is not spent). If the write reports no change because the address moved meanwhile, the answer is
 `EMAIL_PROOF_INVALID`.
 
-| Status | Code                  | When                                                                                                                                                                                                                                                              |
-| ------ | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200    |                       | `{ user: UserDto }` with `emailVerified: true`                                                                                                                                                                                                                    |
-| 400    | `VALIDATION_ERROR`    | no `code`, or not 6 digits                                                                                                                                                                                                                                        |
-| 400    | `CODE_INVALID`        | the code is wrong, expired or already used ("That code is wrong or has expired."), `details.field: 'code'`                                                                                                                                                        |
+| Status | Code                  | When                                                                                                                                                                                                                                                                                                                      |
+| ------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    |                       | `{ user: UserDto }` with `emailVerified: true`                                                                                                                                                                                                                                                                            |
+| 400    | `VALIDATION_ERROR`    | no `code`, or not 6 digits                                                                                                                                                                                                                                                                                                |
+| 400    | `CODE_INVALID`        | the code is wrong, expired or already used ("That code is wrong or has expired."), `details.field: 'code'`                                                                                                                                                                                                                |
 | 429    | `RATE_LIMITED`        | more than `RATE_LIMIT_EMAIL_CODE_MAX` codes from this account in the window (`emailCodeLimiter`) or `RATE_LIMIT_EMAIL_CODE_HOURLY_MAX` in an hour (`emailCodeHourlyLimiter`), or Supabase Auth's own limit on code checks refused: the server checks every code from one address, so that limit is shared by all accounts |
-| 400    | `EMAIL_PROOF_INVALID` | the code belongs to another account, or the address moved meanwhile                                                                                                                                                                                               |
-| 409    | `PHONE_TAKEN`         | `POST /webhooks/auth-sms`: the number is already verified on another customer's account (one person, one phone); "This number is already verified on another account.", `details.field: 'phone'`. The client sees Supabase Auth's `phone_exists` or a failed send |
-| 401    | `UNAUTHORIZED`        | not signed in                                                                                                                                                                                                                                                     |
-| 429    | `RATE_LIMITED`        | the write limit                                                                                                                                                                                                                                                   |
+| 400    | `EMAIL_PROOF_INVALID` | the code belongs to another account, or the address moved meanwhile                                                                                                                                                                                                                                                       |
+| 409    | `PHONE_TAKEN`         | `POST /webhooks/auth-sms`: the number is already verified on another customer's account (one person, one phone); "This number is already verified on another account.", `details.field: 'phone'`. The client sees Supabase Auth's `phone_exists` or a failed send                                                         |
+| 401    | `UNAUTHORIZED`        | not signed in                                                                                                                                                                                                                                                                                                             |
+| 429    | `RATE_LIMITED`        | the write limit                                                                                                                                                                                                                                                                                                           |
 
 ### DELETE /me
 
@@ -1547,8 +1547,9 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 
 Code: `requireAuth` → `requireStore('audit.store')` → `validate(auditQuerySchema, 'query')` →
 `admin.controller.listStoreAudit` → `audit.service.listAudit(query, storeId)`. The same cursor query as
-[`GET /admin/audit`](#get-adminaudit) (same parameters, same `AuditPageDto`, same `Cache-Control: no-store`), narrowed
-to `audit_log.store_id = req.store.id`. The store comes from the path through `requireStore`, never from the query:
+[`GET /admin/audit`](#get-adminaudit) (same parameters, same `Cache-Control: no-store`), narrowed to
+`audit_log.store_id = req.store.id`, as `AuditPageDto`: the entries carry no `actorName`, so a store reader learns no
+name (an admin's or a customer's) it did not already see. The store comes from the path through `requireStore`, never from the query:
 a `storeId` in the query string is dropped by the schema and has no effect. The rows hold statuses, settings, hours
 and team changes, no customer data; an invite's row carries the invited email, which the same roles see in the team
 list. MANAGER, OWNER and ADMIN may read it; STAFF get 403, a store the caller cannot see is 404 as for the other store
@@ -1558,10 +1559,11 @@ routes.
 
 Code: `requireAuth` → `requireAdmin` → `validate(auditQuerySchema, 'query')` → `admin.controller.listAudit` →
 `audit.service.listAudit`. One page of the `audit_log` ([SCHEMA.md](SCHEMA.md#audit_log)), newest first, as
-`AuditPageDto`. Never read through the process cache: every request reads the table. Answered with
+`AdminAuditPageDto`: each entry is an `AuditEntryDto` plus `actorName`, the actor's profile name (null for a system
+actor or a deleted profile), from one extra `profiles` read per page (`audit.service.actorNames`; `actor_id` has no
+foreign key to join on). Never read through the process cache: every request reads the table. Answered with
 `Cache-Control: no-store` instead of the global `no-cache`, so the log never stays in the browser's cache after the
-admin signs out (it is not polled, so an ETag would save nothing). No screen calls it yet (the admin
-audit view is P7.4).
+admin signs out (it is not polled, so an ETag would save nothing). The admin console's Audit log reads it.
 
 Query (`server/src/schemas/admin.schema.ts`), every parameter optional:
 
@@ -1583,7 +1585,7 @@ Query (`server/src/schemas/admin.schema.ts`), every parameter optional:
 
 | Status | Code               | When                                                                                            |
 | ------ | ------------------ | ----------------------------------------------------------------------------------------------- |
-| 200    |                    | `AuditPageDto`                                                                                  |
+| 200    |                    | `AdminAuditPageDto`                                                                             |
 | 400    | `VALIDATION_ERROR` | a parameter out of bounds or malformed; `entityId` without `entityType`; `from` not before `to` |
 | 401    | `UNAUTHORIZED`     | see [Authentication](#authentication)                                                           |
 | 403    | `FORBIDDEN`        | caller is not `ADMIN`                                                                           |
@@ -2086,7 +2088,10 @@ required and nothing is chosen.
 | `expiresAt` | string (ISO 8601) |                      |
 | `createdAt` | string (ISO 8601) |                      |
 
-`AuditPageDto`: `{ entries: AuditEntryDto[], nextCursor: number | null }`.
+`AuditPageDto`: `{ entries: AuditEntryDto[], nextCursor: number | null }` (the store read).
+
+`AdminAuditPageDto`: `{ entries: AdminAuditEntryDto[], nextCursor: number | null }` (the admin read), where
+`AdminAuditEntryDto` is `AuditEntryDto` plus `actorName: string | null`.
 
 `AuditEntryDto`
 
