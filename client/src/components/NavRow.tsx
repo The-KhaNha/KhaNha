@@ -28,7 +28,8 @@ export function NavRow({ to, icon, label, hint, count, className }: NavRowProps)
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600">
         {icon}
       </span>
-      <span className="min-w-0 flex-1">
+      {/* A word wider than the row at large text breaks rather than spilling past the row ("Notifications" at 200%). */}
+      <span className="min-w-0 flex-1 wrap-break-word">
         <span className="block">{label}</span>
         {hint && <span className="block text-caption font-normal text-muted">{hint}</span>}
       </span>

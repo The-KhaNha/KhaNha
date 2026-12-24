@@ -252,6 +252,22 @@ const LAYOUT_ROUTES: {
   { path: '/legal/privacy' },
   { path: '/orders', role: 'CUSTOMER' },
   // Verify and Change side by side, which a verified account with no phone never shows (/break, 23 December 2026).
+  // The admin console's hub: NavRow's grouped list, with a live count and the section hints.
+  {
+    path: '/admin',
+    role: 'ADMIN',
+    setup: async (page) => {
+      await page.route('**/api/admin/settings', (route) =>
+        route.fulfill({ json: { settings: { updatedAt: '2026-09-27T00:00:00Z' } } }),
+      );
+      await page.route('**/api/admin/complaints?status=open', (route) =>
+        route.fulfill({
+          json: { complaints: [{ id: 'c1', status: 'OPEN', createdAt: '2026-09-27T00:00:00Z' }] },
+        }),
+      );
+    },
+    ready: (page) => expect(page.getByRole('link', { name: /Feature switches/ })).toBeVisible(),
+  },
   {
     path: '/profile',
     role: 'CUSTOMER',
