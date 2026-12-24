@@ -431,6 +431,23 @@ describe('POST /api/checkout — real money, one store at a time', () => {
     const res = await checkout(customer1, checkoutBody());
     expect(res.status).toBe(201);
   });
+
+  it('never gates staging on a real provider either: its keys are test-mode', async () => {
+    await setStock(5);
+    await flag(false);
+    env.APP_ENV = 'staging';
+    env.PAYMENT_PROVIDER = 'razorpay';
+    env.RAZORPAY_KEY_ID = 'rzp_test_gate_test';
+    env.RAZORPAY_KEY_SECRET = 'gate-test-secret';
+    env.RAZORPAY_WEBHOOK_SECRET = 'gate-test-webhook';
+    const create = vi
+      .spyOn(gatewayFor('razorpay'), 'createOrder')
+      .mockRejectedValueOnce(
+        new IntegrationError('razorpay', 'createOrder', true, { cause: new Error('stubbed') }),
+      );
+    expectError(await checkout(customer1, checkoutBody()), 503, 'PAYMENT_UNAVAILABLE');
+    expect(create).toHaveBeenCalledOnce();
+  });
 });
 
 describe('abandoned while the payment was being attached', () => {
