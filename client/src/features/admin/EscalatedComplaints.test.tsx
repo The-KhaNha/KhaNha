@@ -83,6 +83,16 @@ describe('EscalatedComplaints', () => {
     expect(openReads()).toBe(1);
   });
 
+  it('refreshes the console read again on each switch back to Open', async () => {
+    api.fetchEscalated.mockResolvedValue([]);
+    render(<Console page />);
+    await screen.findByText('No open complaints.');
+    api.fetchEscalated.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Answered' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(openReads()).toBe(1));
+  });
+
   it('does not restart the console read still in flight on a direct link', async () => {
     api.fetchEscalated.mockResolvedValue([]);
     render(<Console page />);

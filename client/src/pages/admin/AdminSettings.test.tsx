@@ -324,6 +324,13 @@ describe('site settings', () => {
 
   it('ignores a save answered after a newer one', async () => {
     const answer = await startSlowOrderingSave();
+    // What a read answers once both saves are in.
+    admin.fetchSiteSettings.mockResolvedValue({
+      ...saved,
+      customerOrderHistoryLimit: 25,
+      complaintWindowHours: 48,
+      updatedAt: '2026-09-29T00:00:00Z',
+    });
     admin.updateSiteSettings.mockResolvedValue({
       ...saved,
       customerOrderHistoryLimit: 25,
@@ -339,6 +346,51 @@ describe('site settings', () => {
     await answer({ ...saved, customerOrderHistoryLimit: 25, updatedAt: '2026-09-28T00:00:00Z' });
 
     expect(screen.getByLabelText('Complaint window (hours)')).toHaveValue('48');
+  });
+
+  it('reads the settings again when a save is answered with an older stamp', async () => {
+    // updated_at is the transaction's start: the later write can carry the earlier time.
+    const row = { ...saved, customerOrderHistoryLimit: 25, updatedAt: '2026-09-26T00:00:00Z' };
+    admin.fetchSiteSettings.mockResolvedValueOnce(saved).mockResolvedValue(row);
+    admin.updateSiteSettings.mockResolvedValue(row);
+    renderAt('/admin/settings/ordering');
+
+    fireEvent.change(await screen.findByLabelText('Customer order history'), {
+      target: { value: '25' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved');
+    expect(screen.getByLabelText('Customer order history')).toHaveValue('25');
+    expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the settings again when another save was answered while this one was out', async () => {
+    const answer = await startSlowOrderingSave();
+    admin.updateSiteSettings.mockResolvedValue({
+      ...saved,
+      customerOrderHistoryLimit: 25,
+      complaintWindowHours: 48,
+      updatedAt: '2026-09-28T00:00:00Z',
+    });
+    fireEvent.change(screen.getByLabelText('Complaint window (hours)'), {
+      target: { value: '48' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('status');
+    admin.fetchSiteSettings.mockResolvedValue({
+      ...saved,
+      customerOrderHistoryLimit: 25,
+      complaintWindowHours: 48,
+      updatedAt: '2026-09-28T00:00:00Z',
+    });
+
+    // Committed first, started last: a later stamp on a snapshot without the complaints change.
+    await answer({ ...saved, customerOrderHistoryLimit: 25, updatedAt: '2026-09-29T00:00:00Z' });
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Complaint window (hours)')).toHaveValue('48'),
+    );
   });
 
   it('asks before saving the commission, with old and new values', async () => {

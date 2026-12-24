@@ -128,6 +128,8 @@ export function StoreWhatsApp({ monthlyCap }: { monthlyCap?: number }) {
           store={edited}
           nextAttempt={() => ++attempts.current}
           onSaved={(saved, attempt) => {
+            // An older save can answer last: its values are stale, and the marker only moves forward.
+            if (attempt < (lastSaved.current[saved.storeId] ?? 0)) return;
             lastSaved.current[saved.storeId] = attempt;
             mutate((rows) => rows.map((r) => (r.storeId === saved.storeId ? saved : r)));
             forget(saved.storeId);

@@ -145,6 +145,31 @@ describe('StoreWhatsApp', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('keeps a failure hidden when an even older save succeeds after the newest one', async () => {
+    const first = await saveThenBackAndReopen();
+    let fail: (error: Error) => void = () => undefined;
+    svc.setStoreWhatsApp.mockReturnValueOnce(new Promise<Row>((_, reject) => (fail = reject)));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate', { state: null })));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit WhatsApp for North Cafe' }));
+    svc.setStoreWhatsApp.mockResolvedValue(row());
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => first.resolve(row()));
+    await act(async () => fail(new ApiError(500, 'INTERNAL', 'Down')));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the newest saved number when an older save answers last', async () => {
+    const first = await saveThenBackAndReopen();
+    svc.setStoreWhatsApp.mockResolvedValue(row({ number: '919000000002' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('+919000000002')).toBeVisible();
+    await act(async () => first.resolve(row({ number: '919000000001' })));
+    expect(screen.getByText('+919000000002')).toBeVisible();
+    expect(screen.queryByText('+919000000001')).toBeNull();
+  });
+
   it('puts stores waiting for Meta first', async () => {
     svc.fetchStoreWhatsApp.mockResolvedValue([
       row({ status: 'LIVE' }),

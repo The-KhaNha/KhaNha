@@ -27,7 +27,11 @@ export function EscalatedComplaints() {
       <HandledComplaints
         read={read}
         view={view}
-        onView={setView}
+        onView={(next) => {
+          // Coming back to Open does not remount, so refresh the console's read here.
+          if (next === 'open' && view !== 'open' && hubRead?.updatedAt) hubRead.reload();
+          setView(next);
+        }}
         refund={false}
         openCount={
           view === 'open' && read.data ? cappedCount(read.data.length, LIST_MAX) : undefined

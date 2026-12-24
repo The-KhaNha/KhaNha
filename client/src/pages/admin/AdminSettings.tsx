@@ -82,11 +82,16 @@ function WithSettings({
         onRetry={retry}
       />
     );
-  // Groups save independently, so answers can arrive out of order: an older snapshot never replaces a newer one.
+  // Groups save independently, so answers can arrive out of order: an older snapshot never replaces a newer one. The
+  // stamp is the transaction's start, not the write order, so if it looks older, or another answer landed while this
+  // save was out, only a fresh read knows what the row holds.
   return children(settings, (saved) =>
-    mutate((current) =>
-      Date.parse(saved.updatedAt) < Date.parse(current.updatedAt) ? current : saved,
-    ),
+    mutate((current) => {
+      const older = Date.parse(saved.updatedAt) < Date.parse(current.updatedAt);
+      // Queued: an updater must not set state itself.
+      if (older || current !== settings) queueMicrotask(retry);
+      return older ? current : saved;
+    }),
   );
 }
 

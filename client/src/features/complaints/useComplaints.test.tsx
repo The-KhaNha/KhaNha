@@ -49,6 +49,22 @@ describe('complaint lists', () => {
   });
 });
 
+describe('useEscalatedComplaints', () => {
+  it('drops the Answered list it held once the read was switched off, rather than showing it again', async () => {
+    api.fetchEscalated.mockResolvedValueOnce([handled({})]).mockReturnValue(new Promise(() => {}));
+    const { result, rerender } = renderHook(
+      ({ view, on }: { view: 'open' | 'resolved'; on: boolean }) =>
+        useEscalatedComplaints(view, on),
+      { initialProps: { view: 'resolved', on: true } },
+    );
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+    rerender({ view: 'open', on: false });
+    rerender({ view: 'resolved', on: true });
+    expect(result.current.data).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+  });
+});
+
 describe('useComplaintPhoto', () => {
   it('makes the object URL from the accepted blob, never in the fetcher, and revokes it on unmount', async () => {
     const created = vi.fn(() => 'blob:one');
