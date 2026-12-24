@@ -524,7 +524,9 @@ are written through the Issues API); nothing from the PR is checked out. Not `pu
 failed at startup here (24 December 2026), and a branch of this repository gets a writing token on `pull_request`
 anyway; a fork's PR is skipped (its token is read-only: assign it by hand). It also runs on `synchronize`, as GitHub
 runs nothing on a PR with conflicts, so one opened with them is assigned when they are resolved; an assigned PR is
-skipped. The Open PR queue project
+skipped. A `pull_request` run uses the PR branch's copy of the workflow, so a branch cut before it listened to
+`pull_request` never runs it: the `sweep` job, every 30 minutes on `schedule` (and `workflow_dispatch`) from the default
+branch, assigns each open, unassigned PR of this repository opened by a person to its author (#367, 24 December 2026). The Open PR queue project
 (https://github.com/orgs/The-KhaNha/projects/1) adds new PRs with its own Auto-add workflow (set in the project's
 settings) and moves a merged or closed one to Done.
 
