@@ -1,7 +1,7 @@
 {
   "name": "khanha-server",
   "private": true,
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "KhaNha V0 API server (Express + Supabase)",
   "main": "dist/src/server.js",
   "engines": {
