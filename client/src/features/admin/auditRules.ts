@@ -46,7 +46,7 @@ export function formatAuditValue(value: unknown): string {
   return chars.length > VALUE_MAX ? `${chars.slice(0, VALUE_MAX).join('')}…` : chars.join('');
 }
 
-/** The values are whole: the screen cuts them with formatAuditValue and keeps the rest in a title. */
+/** The values are whole: the screen cuts them with formatAuditValue until the row is expanded. */
 export function changeLines(
   changes: AdminAuditEntry['changes'],
 ): { field: string; from: string; to: string }[] {

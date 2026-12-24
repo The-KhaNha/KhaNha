@@ -1,4 +1,4 @@
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AdminAuditEntry } from '../../types/api';
@@ -28,7 +28,12 @@ function entry(id: number, over: Partial<AdminAuditEntry> = {}): AdminAuditEntry
 }
 
 function Location() {
-  return <p data-testid="location">{useLocation().search}</p>;
+  const how = useNavigationType();
+  return (
+    <p data-testid="location" data-how={how}>
+      {useLocation().search}
+    </p>
+  );
 }
 
 const renderAt = (search: string) =>
@@ -72,7 +77,7 @@ describe('AuditLog', () => {
       .mockResolvedValueOnce({ entries: [entry(9)], nextCursor: null })
       .mockReturnValue(new Promise(() => {}));
     renderAt('');
-    fireEvent.click(await screen.findByRole('button', { name: 'Only this' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Only this feature flag flag-9' }));
     await waitFor(() =>
       expect(screen.queryByText('feature_flag.updated.9')).not.toBeInTheDocument(),
     );
@@ -107,15 +112,67 @@ describe('AuditLog', () => {
     expect(screen.getByText('five')).toBeInTheDocument();
   });
 
-  it('wraps a long unbroken value and keeps the whole of it in the title', async () => {
+  it('cuts a long unbroken value, which wraps, and shows it whole on "Show full values"', async () => {
     const long = 'x'.repeat(200);
     admin.fetchAdminAudit.mockResolvedValue({
       entries: [entry(9, { changes: { note: [null, long] } })],
       nextCursor: null,
     });
     renderAt('');
-    const value = await screen.findByTitle(long);
-    expect(value).toHaveTextContent(`${'x'.repeat(120)}…`);
+    const value = await screen.findByText(`${'x'.repeat(120)}…`);
     expect(value.closest('.wrap-anywhere')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show full values' }));
+    expect(screen.getByText(long)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show full values' })).not.toBeInTheDocument();
+  });
+
+  it('offers nothing to expand on a short row', async () => {
+    admin.fetchAdminAudit.mockResolvedValue({
+      entries: [entry(9, { changes: { note: ['a', 'b'] } })],
+      nextCursor: null,
+    });
+    renderAt('');
+    await screen.findByText('note');
+    expect(screen.queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
+  });
+
+  it('sends the days as local midnights, "to" the one after, and bounds each date field', async () => {
+    admin.fetchAdminAudit.mockResolvedValue({ entries: [], nextCursor: null });
+    renderAt('?from=2026-12-01&to=2026-12-02');
+    await screen.findByText('Nothing recorded for these filters');
+    expect(admin.fetchAdminAudit).toHaveBeenCalledWith({
+      from: new Date(2026, 11, 1).toISOString(),
+      to: new Date(2026, 11, 3).toISOString(),
+    });
+    expect(screen.getByLabelText('From')).toHaveAttribute('max', '2026-12-02');
+    expect(screen.getByLabelText('To')).toHaveAttribute('min', '2026-12-01');
+  });
+
+  it('replaces the history entry for a date, so typing one stacks none', async () => {
+    admin.fetchAdminAudit.mockResolvedValue({ entries: [], nextCursor: null });
+    renderAt('');
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
+    expect(screen.getByTestId('location')).toHaveTextContent('?from=2026-12-01');
+    expect(screen.getByTestId('location')).toHaveAttribute('data-how', 'REPLACE');
+  });
+
+  it('keeps the loaded rows when "Load more" fails, and tries again', async () => {
+    admin.fetchAdminAudit
+      .mockResolvedValueOnce({ entries: [entry(9)], nextCursor: 9 })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ entries: [entry(8)], nextCursor: null });
+    renderAt('');
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.');
+    expect(screen.getByText('feature_flag.updated.9')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('feature_flag.updated.8')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('names the actor filtered by, once a row shows the name', async () => {
+    admin.fetchAdminAudit.mockResolvedValue({ entries: [entry(9)], nextCursor: null });
+    renderAt('?actorId=a1');
+    expect(await screen.findByText('Only changes by Asha')).toBeInTheDocument();
   });
 });

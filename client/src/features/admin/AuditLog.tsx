@@ -42,19 +42,15 @@ export function AuditLog() {
     if (value) filters[name] = value;
   }
 
-  const set = (changes: Filters) => {
+  const set = (changes: Filters, replace = false) => {
     const next = new URLSearchParams(params);
     for (const [name, value] of Object.entries(changes)) {
       if (value) next.set(name, value);
       else next.delete(name);
     }
-    setParams(next);
+    // A date is typed part by part, each part a change: replaced, so Back does not walk through them.
+    setParams(next, { replace });
   };
-
-  const narrowed = [
-    filters.entityId && `Only record ${filters.entityId}`,
-    filters.actorId && `Only changes by ${filters.actorId}`,
-  ].filter(Boolean);
 
   return (
     <section aria-label="Audit log" className="space-y-4">
@@ -71,20 +67,20 @@ export function AuditLog() {
           label="From"
           type="date"
           value={filters.from ?? ''}
-          onChange={(event) => set({ from: event.target.value })}
+          max={filters.to}
+          onChange={(event) => set({ from: event.target.value }, true)}
         />
         <Input
           label="To"
           type="date"
           value={filters.to ?? ''}
-          onChange={(event) => set({ to: event.target.value })}
+          min={filters.from}
+          onChange={(event) => set({ to: event.target.value }, true)}
         />
       </div>
-      {narrowed.map((text) => (
-        <p key={String(text)} className="text-sm text-muted wrap-anywhere">
-          {text}
-        </p>
-      ))}
+      {filters.entityId && (
+        <p className="text-sm text-muted wrap-anywhere">Only record {filters.entityId}</p>
+      )}
       {Object.keys(filters).length > 0 && (
         <Button variant="ghost" onClick={() => setParams({})}>
           Clear filters
@@ -111,6 +107,14 @@ function Entries({ filters, onFilter }: { filters: Filters; onFilter: (f: Filter
 
   if (error?.code === 'MFA_REQUIRED') return null;
 
+  // The URL holds the actor's id only; the rows they made carry the name.
+  const actorName = data?.entries.find((entry) => entry.actorId === filters.actorId)?.actorName;
+  const actorLine = filters.actorId && (
+    <p className="text-sm text-muted wrap-anywhere">
+      Only changes by {actorName ?? filters.actorId}
+    </p>
+  );
+
   async function loadMore(before: number) {
     setLoadingMore(true);
     setMoreError(null);
@@ -127,36 +131,34 @@ function Entries({ filters, onFilter }: { filters: Filters; onFilter: (f: Filter
     }
   }
 
-  if (isLoading)
-    return (
-      <div aria-busy aria-label="Loading the audit log" className="space-y-3">
-        <Skeleton className="h-28 w-full rounded-card" />
-        <Skeleton className="h-28 w-full rounded-card" />
-      </div>
-    );
-  if (error || !data)
-    return (
-      <ErrorState
-        compact
-        unreachable={error?.isUnreachable}
-        title="The audit log didn't load"
-        message={error?.message}
-        onRetry={reload}
-      />
-    );
-  if (data.entries.length === 0)
-    return <EmptyState icon={History} tone="neutral" title="Nothing recorded for these filters" />;
-
-  const cursor = data.nextCursor;
+  const cursor = data?.nextCursor ?? null;
   return (
     <>
-      <ul className="space-y-3">
-        {data.entries.map((entry) => (
-          <li key={entry.id}>
-            <Entry entry={entry} onFilter={onFilter} />
-          </li>
-        ))}
-      </ul>
+      {actorLine}
+      {isLoading ? (
+        <div aria-busy aria-label="Loading the audit log" className="space-y-3">
+          <Skeleton className="h-28 w-full rounded-card" />
+          <Skeleton className="h-28 w-full rounded-card" />
+        </div>
+      ) : error || !data ? (
+        <ErrorState
+          compact
+          unreachable={error?.isUnreachable}
+          title="The audit log didn't load"
+          message={error?.message}
+          onRetry={reload}
+        />
+      ) : data.entries.length === 0 ? (
+        <EmptyState icon={History} tone="neutral" title="Nothing recorded for these filters" />
+      ) : (
+        <ul className="space-y-3">
+          {data.entries.map((entry) => (
+            <li key={entry.id}>
+              <Entry entry={entry} onFilter={onFilter} />
+            </li>
+          ))}
+        </ul>
+      )}
       {moreError !== null && (
         <p role="alert" className="text-sm font-semibold text-brand-700">
           {errorText(moreError, 'Something went wrong.')}
@@ -169,7 +171,7 @@ function Entries({ filters, onFilter }: { filters: Filters; onFilter: (f: Filter
           loading={loadingMore}
           onClick={() => void loadMore(cursor)}
         >
-          Load more
+          {moreError === null ? 'Load more' : 'Try again'}
         </Button>
       )}
     </>
@@ -180,7 +182,12 @@ function Entry({ entry, onFilter }: { entry: AdminAuditEntry; onFilter: (f: Filt
   const [all, setAll] = useState(false);
   const lines = changeLines(entry.changes);
   const actor = entry.actorName ?? entry.actorType;
-  const { actorId } = entry;
+  const { actorId, entityType, entityId } = entry;
+  // A collapsed row hides lines past the third and the end of a long value; one control shows both.
+  const long = lines.some((l) => [l.from, l.to].some((v) => formatAuditValue(v) !== v));
+  const show = (value: string) => (all ? value : formatAuditValue(value));
+  // A uuid is cut to its first block; a key (a feature flag's) is its own short name.
+  const shortId = entityId.length === 36 ? entityId.slice(0, 8) : entityId;
 
   return (
     <Card className="space-y-2 wrap-anywhere">
@@ -205,23 +212,24 @@ function Entry({ entry, onFilter }: { entry: AdminAuditEntry; onFilter: (f: Filt
             <div key={line.field}>
               <dt className="font-semibold">{line.field}</dt>
               <dd className="text-muted">
-                <span title={line.from}>{formatAuditValue(line.from)}</span>
+                <span>{show(line.from)}</span>
                 {' → '}
-                <span title={line.to}>{formatAuditValue(line.to)}</span>
+                <span>{show(line.to)}</span>
               </dd>
             </div>
           ))}
         </dl>
       )}
       <div className="flex flex-wrap gap-2">
-        {!all && lines.length > LINES_SHOWN && (
+        {!all && (long || lines.length > LINES_SHOWN) && (
           <Button variant="ghost" onClick={() => setAll(true)}>
-            Show all {lines.length}
+            {lines.length > LINES_SHOWN ? `Show all ${lines.length}` : 'Show full values'}
           </Button>
         )}
         <Button
           variant="ghost"
-          onClick={() => onFilter({ entityType: entry.entityType, entityId: entry.entityId })}
+          aria-label={`Only this ${entityTypeName(entityType).toLowerCase()} ${shortId}`}
+          onClick={() => onFilter({ entityType, entityId })}
         >
           Only this
         </Button>

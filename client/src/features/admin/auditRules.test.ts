@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { auditDayIso, changeLines, formatAuditValue } from './auditRules';
 
 describe('formatAuditValue', () => {
@@ -33,9 +33,13 @@ describe('changeLines', () => {
 });
 
 describe('auditDayIso', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  // Pinned off UTC: there (as on CI) local midnight and UTC midnight are the same instant.
   it('turns a day into local midnight, or the midnight after it', () => {
-    expect(auditDayIso('2026-12-24')).toBe(new Date(2026, 11, 24).toISOString());
-    expect(auditDayIso('2026-12-31', 1)).toBe(new Date(2027, 0, 1).toISOString());
+    vi.stubEnv('TZ', 'Asia/Kolkata');
+    expect(auditDayIso('2026-12-24')).toBe('2026-12-23T18:30:00.000Z');
+    expect(auditDayIso('2026-12-31', 1)).toBe('2026-12-31T18:30:00.000Z');
   });
 
   it('passes anything else on for the server to refuse', () => {
