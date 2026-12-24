@@ -2,6 +2,7 @@ import { tr } from './lib/i18n';
 import { matchPath } from 'react-router-dom';
 import type { TopBarTone } from './components/TopBar';
 import { APP_TITLE } from './config/app';
+import { ADMIN_HOME, ADMIN_SECTIONS, adminHref } from './features/admin/adminRules';
 
 /**
  * Which chrome (top bar, bottom nav, cart) each route gets, and its title. Read by App's shell. The section (customer,
@@ -18,8 +19,11 @@ interface ShellConfig {
   cartBar: boolean;
   /** 'column' = centred phone-width column; 'full' = the page owns its layout. */
   layout: 'column' | 'full';
-  /** Desktop column width. 'wide' gives the menu's two-column food grid room so titles don't truncate. */
-  width?: 'default' | 'wide';
+  /**
+   * Desktop column width. 'wide' gives the menu's two-column food grid room so titles don't truncate; 'console' adds
+   * room at `lg` for the admin's section list beside the section.
+   */
+  width?: 'default' | 'wide' | 'console';
 }
 
 const column: Pick<ShellConfig, 'bottomNav' | 'cartButton' | 'cartBar' | 'layout'> = {
@@ -28,6 +32,16 @@ const column: Pick<ShellConfig, 'bottomNav' | 'cartButton' | 'cartBar' | 'layout
   cartBar: false,
   layout: 'column',
 };
+
+/** The operator's console: no customer tabs or cart, and the width for the section list beside a section on desktop. */
+const admin = (title: string, backTo: string): ShellConfig => ({
+  ...column,
+  title,
+  topBar: { title, backTo },
+  cartButton: false,
+  bottomNav: false,
+  width: 'console',
+});
 
 /** The page owns the whole screen: no top bar, bottom nav or cart. */
 const fullScreen: Omit<ShellConfig, 'title'> = {
@@ -115,17 +129,12 @@ const SHELL_BY_ROUTE: { pattern: string; config: ShellConfig }[] = [
     pattern: '/profile',
     config: { ...column, title: 'Profile', topBar: { title: 'Profile', backTo: '/' } },
   },
-  {
-    pattern: '/admin',
-    config: {
-      ...column,
-      title: 'Site settings',
-      topBar: { title: 'Admin', backTo: '/profile' },
-      cartButton: false,
-      // The operator's page: the customer tabs do not apply to it, and the form gets the height.
-      bottomNav: false,
-    },
-  },
+  { pattern: ADMIN_HOME, config: admin('Admin', '/profile') },
+  // Each console section: its name in the top bar, the back arrow to the hub.
+  ...ADMIN_SECTIONS.map(({ path, label }) => ({
+    pattern: adminHref(path),
+    config: admin(label, ADMIN_HOME),
+  })),
   // The management area: the owner's and managers' pages, with no customer tabs or cart.
   {
     pattern: '/staff/:storeSlug/manage/*',

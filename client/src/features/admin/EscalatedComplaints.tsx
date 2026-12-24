@@ -3,11 +3,13 @@ import { Card } from '../../components/Card';
 import { HandledComplaints } from '../complaints/HandledComplaints';
 import { useEscalatedComplaints } from '../complaints/useComplaints';
 import { resolveComplaint, type ComplaintView } from '../../services/complaints';
+import { useMfaRecheck } from './adminGate';
 
 /** The complaints that reached the platform: written to the grievance officer, past the review limit, a refund asked, or 48 hours unanswered. */
 export function EscalatedComplaints() {
   const [view, setView] = useState<ComplaintView>('open');
   const read = useEscalatedComplaints(view);
+  useMfaRecheck(read.error);
   return (
     <Card as="section" padding="lg" aria-label="Escalated complaints">
       <h2 className="text-xl font-extrabold">Escalated complaints</h2>

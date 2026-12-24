@@ -15,12 +15,14 @@ import {
 } from '../../services/announcements';
 import type { Announcement } from '../../types/api';
 import { BannerSlideForm } from '../manage/BannerSlideForm';
+import { useMfaRecheck } from './adminGate';
 
 /** `/admin`: the platform's notices, the banner over the store list (no photo, no item). */
 export function PlatformNotices() {
   const { data, isLoading, error, reload } = useResource(() => fetchAnnouncements(null), {
     key: 'admin:announcements',
   });
+  useMfaRecheck(error);
   // The notice as it was when opened: a refresh that drops it (deleted meanwhile) leaves the editor an edit.
   const [open, setOpen] = useState<{ id: string | null; notice: Announcement | null } | null>(null);
 

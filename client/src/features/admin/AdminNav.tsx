@@ -1,0 +1,77 @@
+import {
+  History,
+  Megaphone,
+  MessageCircle,
+  MessageSquareWarning,
+  SlidersHorizontal,
+  Store,
+  ToggleLeft,
+  type LucideIcon,
+} from 'lucide-react';
+import { cardClasses } from '../../components/Card';
+import { NavRow } from '../../components/NavRow';
+import { cn } from '../../lib/cn';
+import { ADMIN_GROUPS, ADMIN_SECTIONS, adminHref, type AdminSectionPath } from './adminRules';
+
+const ICONS: Record<AdminSectionPath, LucideIcon> = {
+  complaints: MessageSquareWarning,
+  restaurants: Store,
+  whatsapp: MessageCircle,
+  flags: ToggleLeft,
+  notices: Megaphone,
+  settings: SlidersHorizontal,
+  audit: History,
+};
+
+/**
+ * The console's sections by group: the hub on a phone, the rail beside the section on a desktop. One list, so the two
+ * never disagree. A group with no section yet (Health, before P7.4) is left out.
+ */
+export function AdminNav({
+  variant,
+  counts,
+  hints,
+}: {
+  variant: 'hub' | 'rail';
+  /** Something waiting, shown as a badge on the row ("3", "200+"). */
+  counts?: Partial<Record<AdminSectionPath, string>>;
+  /** Replaces the section's static hint with a live one ("Oldest waiting 31 h"). */
+  hints?: Partial<Record<AdminSectionPath, string>>;
+}) {
+  return (
+    <nav aria-label="Admin sections" className={cn('space-y-5', variant === 'rail' && 'space-y-4')}>
+      {ADMIN_GROUPS.map((group) => {
+        const sections = ADMIN_SECTIONS.filter((section) => section.group === group.id);
+        if (sections.length === 0) return null;
+        const headingId = `admin-group-${variant}-${group.id}`;
+        return (
+          <section key={group.id} aria-labelledby={headingId}>
+            <h2
+              id={headingId}
+              className="mb-2 px-1 text-caption font-bold uppercase tracking-wide text-muted"
+            >
+              {group.label}
+            </h2>
+            <ul className={cardClasses('divide-y divide-line/70 overflow-hidden')}>
+              {sections.map((section) => {
+                const Icon = ICONS[section.path];
+                return (
+                  <li key={section.path}>
+                    <NavRow
+                      to={adminHref(section.path)}
+                      icon={<Icon className="h-5 w-5" aria-hidden />}
+                      label={section.label}
+                      hint={variant === 'hub' ? (hints?.[section.path] ?? section.hint) : undefined}
+                      count={counts?.[section.path]}
+                      className="aria-[current=page]:bg-surface-2"
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </nav>
+  );
+}

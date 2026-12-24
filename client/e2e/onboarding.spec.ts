@@ -55,7 +55,7 @@ test('an admin creates a restaurant and gets its owner link', async ({ page }) =
     return route.fulfill({ status: 201, json: { token: 'tok-e2e', invite } });
   });
 
-  await page.goto('/admin');
+  await page.goto('/admin/restaurants');
   await expect(page.getByText('No restaurants yet')).toBeVisible();
   await noHorizontalOverflow(page);
   await page.getByLabel('Restaurant name').fill('Chai Point');
@@ -91,7 +91,7 @@ test('an admin turns a feature off from a phone, after being told what stops', a
     return route.fulfill({ json: { flag } });
   });
 
-  await page.goto('/admin');
+  await page.goto('/admin/flags');
   const toggle = page.getByRole('switch', { name: 'Phone notifications' });
   await toggle.click();
   const sheet = page.getByRole('dialog', { name: 'Turn off Phone notifications?' });

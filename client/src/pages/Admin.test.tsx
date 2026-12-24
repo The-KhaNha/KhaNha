@@ -1,4 +1,5 @@
-import { Profiler } from 'react';
+import { Profiler, type ReactNode } from 'react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SiteSettings } from '../types/api';
@@ -77,47 +78,101 @@ const saved: SiteSettings = {
   updatedAt: '2026-09-27T00:00:00Z',
 };
 
+function Location() {
+  const { pathname, search } = useLocation();
+  return <p data-testid="location">{pathname + search}</p>;
+}
+
+/** The console where App mounts it, at `path`. */
+function renderAt(path: string, wrap: (page: ReactNode) => ReactNode = (page) => page) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/admin/*" element={wrap(<AdminPage />)} />
+      </Routes>
+      <Location />
+    </MemoryRouter>,
+  );
+}
+
+/** jsdom has no matchMedia: answer the console's desktop query. */
+function desktop(matches: boolean) {
+  window.matchMedia = vi.fn().mockReturnValue({
+    matches,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }) as unknown as typeof window.matchMedia;
+}
+
 describe('AdminPage', () => {
   afterEach(() => {
     vi.clearAllMocks();
+    desktop(false);
   });
 
-  it('asks for the second factor when the API answers MFA_REQUIRED, then loads the page', async () => {
+  it('lists the sections by group on the hub (a phone)', async () => {
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    renderAt('/admin');
+    const nav = await screen.findByRole('navigation', { name: 'Admin sections' });
+    expect(nav).toHaveTextContent('Needs you');
+    expect(screen.getByRole('link', { name: /Complaints/ })).toHaveAttribute(
+      'href',
+      '/admin/complaints',
+    );
+    expect(screen.getByRole('link', { name: /Site settings/ })).toHaveAttribute(
+      'href',
+      '/admin/settings',
+    );
+    expect(screen.getByRole('link', { name: /Audit log/ })).toHaveAttribute('href', '/admin/audit');
+  });
+
+  it('asks for the second factor on a deep link, then opens that section with its query', async () => {
     admin.fetchSiteSettings
       .mockRejectedValueOnce(new ApiError(403, 'MFA_REQUIRED', 'Enter the code.'))
       .mockResolvedValue(saved);
-    render(<AdminPage />);
+    renderAt('/admin/audit?entityType=feature_flag');
     fireEvent.click(await screen.findByRole('button', { name: 'verify second factor' }));
-    expect(await screen.findByRole('heading', { name: 'Site settings' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Restaurants' })).toBeInTheDocument();
+    expect(await screen.findByText('Coming next.')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/admin/audit?entityType=feature_flag',
+    );
     expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(2);
   });
 
-  it('renders the escalated complaints above the rest, read as open ones', async () => {
-    admin.fetchSiteSettings.mockResolvedValue(saved);
-    render(<AdminPage />);
-    expect(
-      await screen.findByRole('heading', { name: 'Escalated complaints' }),
-    ).toBeInTheDocument();
-    expect(await screen.findByText('No open complaints.')).toBeInTheDocument();
-    expect(complaints.fetchEscalated).toHaveBeenCalledWith('open');
+  it('shows the code prompt when a section read answers MFA_REQUIRED mid-session', async () => {
+    // The console's own read passed; the second factor lapses before the section's read.
+    admin.fetchSiteSettings
+      .mockResolvedValueOnce(saved)
+      .mockRejectedValue(new ApiError(403, 'MFA_REQUIRED', 'Enter the code.'));
+    admin.fetchFeatureFlags.mockRejectedValueOnce(
+      new ApiError(403, 'MFA_REQUIRED', 'Enter the code.'),
+    );
+    renderAt('/admin/flags');
+    expect(await screen.findByRole('button', { name: 'verify second factor' })).toBeInTheDocument();
   });
 
-  it('renders the Restaurants section above Site settings', async () => {
+  it('reads site settings once across section switches (a desktop, with the rail)', async () => {
+    desktop(true);
     admin.fetchSiteSettings.mockResolvedValue(saved);
-    render(<AdminPage />);
+    renderAt('/admin');
+    // The desktop home opens the first queue beside the rail.
+    expect(await screen.findByTestId('location')).toHaveTextContent('/admin/complaints');
+    fireEvent.click(screen.getByRole('link', { name: /Feature switches/ }));
+    expect(await screen.findByText('No feature switches')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: /Platform notices/ }));
+    expect(await screen.findByText('No notices')).toBeInTheDocument();
+    expect(admin.fetchSiteSettings).toHaveBeenCalledTimes(1);
+  });
 
-    const restaurants = await screen.findByRole('heading', { name: 'Restaurants' });
-    const settings = screen.getByRole('heading', { name: 'Site settings' });
-    expect(
-      restaurants.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(await screen.findByText('No restaurants yet')).toBeInTheDocument();
+  it('answers an unknown section with the not-found page', async () => {
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    renderAt('/admin/nope');
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   });
 
   it('renders the loaded values', async () => {
     admin.fetchSiteSettings.mockResolvedValue(saved);
-    render(<AdminPage />);
+    renderAt('/admin/settings');
 
     expect(await screen.findByLabelText('Customer order history')).toHaveValue('20');
     // The staff list limit is a per-store setting now: no field for it here.
@@ -126,7 +181,7 @@ describe('AdminPage', () => {
 
   it('renders every setting in the registry, the poll intervals and the minimum version included', async () => {
     admin.fetchSiteSettings.mockResolvedValue(saved);
-    render(<AdminPage />);
+    renderAt('/admin/settings');
 
     expect(await screen.findByLabelText('Items per order')).toHaveValue('30');
     expect(screen.getByLabelText('Order page refresh (ms)')).toHaveValue('4000');
@@ -142,7 +197,7 @@ describe('AdminPage', () => {
       orderPollMs: 6000,
       minClientVersion: '0.2.0',
     });
-    render(<AdminPage />);
+    renderAt('/admin/settings');
 
     fireEvent.change(await screen.findByLabelText('Order page refresh (ms)'), {
       target: { value: '6000' },
@@ -160,7 +215,7 @@ describe('AdminPage', () => {
 
   it('rejects a malformed version before sending', async () => {
     admin.fetchSiteSettings.mockResolvedValue(saved);
-    render(<AdminPage />);
+    renderAt('/admin/settings');
 
     fireEvent.change(await screen.findByLabelText('Minimum app version'), {
       target: { value: '1.2' },
@@ -172,7 +227,7 @@ describe('AdminPage', () => {
 
   it('disables Save until a field changes', async () => {
     admin.fetchSiteSettings.mockResolvedValue(saved);
-    render(<AdminPage />);
+    renderAt('/admin/settings');
     await screen.findByLabelText('Customer order history');
 
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -180,7 +235,7 @@ describe('AdminPage', () => {
 
   it('disables Save when a changed field is invalid, even though it differs from the saved value', async () => {
     admin.fetchSiteSettings.mockResolvedValue(saved);
-    render(<AdminPage />);
+    renderAt('/admin/settings');
     const input = await screen.findByLabelText('Customer order history');
 
     fireEvent.change(input, { target: { value: '0' } });
@@ -200,7 +255,7 @@ describe('AdminPage', () => {
     // save) leaves it on <body> in between, where a key pressed meanwhile would land; on a busy machine the check
     // below could also run in that gap.
     let focusAtCommit: Element | null = null;
-    render(
+    renderAt('/admin/settings', (page) => (
       <Profiler
         id="admin"
         onRender={() => {
@@ -208,9 +263,9 @@ describe('AdminPage', () => {
             focusAtCommit = document.activeElement;
         }}
       >
-        <AdminPage />
-      </Profiler>,
-    );
+        {page}
+      </Profiler>
+    ));
     fireEvent.change(await screen.findByLabelText('Customer order history'), {
       target: { value: '25' },
     });
@@ -230,7 +285,7 @@ describe('AdminPage', () => {
   it('sends only the field that changed', async () => {
     admin.fetchSiteSettings.mockResolvedValue(saved);
     admin.updateSiteSettings.mockResolvedValue({ ...saved, customerOrderHistoryLimit: 25 });
-    render(<AdminPage />);
+    renderAt('/admin/settings');
     const input = await screen.findByLabelText('Customer order history');
 
     fireEvent.change(input, { target: { value: '25' } });
@@ -248,7 +303,7 @@ describe('AdminPage', () => {
     admin.updateSiteSettings.mockRejectedValue(
       new ApiError(409, 'CONFLICT', 'Someone else just changed these settings.'),
     );
-    render(<AdminPage />);
+    renderAt('/admin/settings');
     const input = await screen.findByLabelText('Customer order history');
 
     fireEvent.change(input, { target: { value: '150' } });

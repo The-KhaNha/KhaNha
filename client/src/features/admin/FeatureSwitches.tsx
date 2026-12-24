@@ -12,12 +12,14 @@ import { useResource } from '../../lib/useResource';
 import { fetchFeatureFlags, setFeatureFlag } from '../../services/admin';
 import type { FeatureFlag } from '../../types/api';
 import { flagLimit, flagName } from './flagRules';
+import { useMfaRecheck } from './adminGate';
 
 /** `/admin`: every feature flag with its switch. Turning one off asks first; the description says what stops. */
 export function FeatureSwitches() {
   const { data, isLoading, error, reload, mutate } = useResource(fetchFeatureFlags, {
     key: 'admin:flags',
   });
+  useMfaRecheck(error);
   const [asking, setAsking] = useState<FeatureFlag | null>(null);
   const [saving, setSaving] = useState<{ key: string; enabled: boolean } | null>(null);
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);

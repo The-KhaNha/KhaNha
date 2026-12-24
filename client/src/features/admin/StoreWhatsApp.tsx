@@ -11,6 +11,7 @@ import { errorText } from '../../lib/errorText';
 import { useResource } from '../../lib/useResource';
 import { fetchStoreWhatsApp, setStoreWhatsApp } from '../../services/whatsapp';
 import type { StoreWhatsApp as StoreWhatsAppRow } from '../../types/api';
+import { useMfaRecheck } from './adminGate';
 
 const STATUS_OPTIONS = [
   { value: 'OFF', label: 'Off' },
@@ -28,6 +29,7 @@ export function StoreWhatsApp() {
   const { data, isLoading, error, reload, mutate } = useResource(fetchStoreWhatsApp, {
     key: 'admin:store-whatsapp',
   });
+  useMfaRecheck(error);
   const [editing, setEditing] = useState<string | null>(null);
 
   if (error?.code === 'MFA_REQUIRED') return null;

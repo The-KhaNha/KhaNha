@@ -11,6 +11,7 @@ import { ApiError } from '../../services/api';
 import { assignStagingTeam, fetchStagingTeam } from '../../services/admin';
 import type { StagingTeamAssignment } from '../../types/api';
 import { currentSessionEpoch, useAuthStore } from '../auth/authStore';
+import { useMfaRecheck } from './adminGate';
 
 const ROLE_OPTIONS = [
   { value: 'OWNER', label: 'Owner (of the brand)' },
@@ -27,6 +28,7 @@ export function StagingTeam({ onOwnerChanged }: { onOwnerChanged: () => void }) 
   const { data, isLoading, error, reload } = useResource(fetchStagingTeam, {
     key: 'admin:staging-team',
   });
+  useMfaRecheck(error);
   const myId = useAuthStore((s) => s.user?.id);
   const [userId, setUserId] = useState('');
   const [storeId, setStoreId] = useState('');

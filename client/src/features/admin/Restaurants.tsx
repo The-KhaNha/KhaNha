@@ -17,6 +17,7 @@ import { absoluteHref } from '../../lib/hosts';
 import { runtimeEnv } from '../../lib/runtimeEnv';
 import { useNow } from '../../lib/useNow';
 import { useAdminBrands } from './useAdminBrands';
+import { useMfaRecheck } from './adminGate';
 
 type NewLink = { email: string; url: string };
 type Link = NewLink & { brandId: string };
@@ -30,6 +31,7 @@ const ownerLink = (token: string) =>
 /** The Restaurants section of `/admin`: make a restaurant, share its owner's invite link, see who owns what. */
 export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
   const { data, isLoading, error, reload } = useAdminBrands();
+  useMfaRecheck(error);
   // Bumped by the page when a brand's owner changed elsewhere (StagingTeam): reload, keeping any link on screen.
   useEffect(() => {
     if (reloadSignal) reload();

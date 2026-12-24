@@ -78,7 +78,11 @@ const StaffStoresPage = lazy(() =>
   import('./pages/Manage').then((m) => ({ default: m.StaffStoresPage })),
 );
 
-const WIDTH_CLASS = { default: 'max-w-md md:max-w-lg', wide: 'max-w-md md:max-w-2xl' } as const;
+const WIDTH_CLASS = {
+  default: 'max-w-md md:max-w-lg',
+  wide: 'max-w-md md:max-w-2xl',
+  console: 'max-w-md md:max-w-2xl lg:max-w-5xl',
+} as const;
 
 /**
  * With the three hosts set (lib/hosts.ts), a path of another section leaves for its host before anything renders, and
@@ -105,7 +109,7 @@ function AppShell() {
   const customer = section === 'customer';
   const cartCount = useCartStore(selectCount);
   const showCartBar = customer && config.cartBar && cartCount > 0;
-  // Admin has one page: no tabs, and no room kept for them.
+  // Admin moves between its sections through its own list: no tabs, and no room kept for them.
   const showNav = config.bottomNav && section !== 'admin';
   const widthClass = WIDTH_CLASS[config.width ?? 'default'];
   const pageRef = useRef<HTMLDivElement>(null);
@@ -137,7 +141,11 @@ function AppShell() {
         <p aria-live="polite" className="sr-only">
           {translate(lang, config.title)}
         </p>
-        <PageBoundary key={pathname}>
+        {/* The admin console keeps one boundary for all its sections (it holds their shared settings read and puts a
+            boundary around each section itself), so a switch between sections does not remount it. */}
+        <PageBoundary
+          key={pathname === '/admin' || pathname.startsWith('/admin/') ? '/admin' : pathname}
+        >
           <Routes>
             <Route path="/" element={<StoreListPage />} />
             <Route path="/s/:storeSlug" element={<HomePage />} />
@@ -222,7 +230,7 @@ function AppShell() {
               }
             />
             <Route
-              path="/admin"
+              path="/admin/*"
               element={
                 <RequireRole role="ADMIN" fallback={<NotFoundPage />}>
                   <AdminPage />
