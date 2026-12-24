@@ -134,6 +134,11 @@ cover).
 **`EdgeFades({ edges })`** (`EdgeFades.tsx`). The page-coloured fades over a sideways-scrolling row, shown only on a
 side that hides more (`useOverflowEdges`). Used by `CategoryChips` and `StaffFilters`.
 
+**`NavRow`** (`NavRow.tsx`). A 64px link row: icon disc, label and chevron (Profile's rows). Props: `to: string`,
+`icon: ReactNode`, `label: string`, `hint?: string` (muted caption under the label; the row grows to fit), `count?:
+string` (a `brand` `Pill` before the chevron), `className?`. A react-router `NavLink`, so the row for the current
+route has `aria-current="page"` (it prefix-matches: a row also counts as current on routes below its `to`).
+
 **`Wordmark`** (`Wordmark.tsx`). Bag icon + "KhaNha". Props: `size?: 'sm' | 'lg' = 'sm'`,
 `tone?: 'default' | 'inverse' = 'default'` (inverse sits on paprika), `className?`. At large text the name truncates
 and the mark stays whole, so a header never runs past the screen.
@@ -272,6 +277,10 @@ history (`OrderCard.memo.test.tsx`).
 
 **`StatusBadge`** (`StatusBadge.tsx`). Tinted status pill from `STATUS_META[status]`; the dot pings while the order
 is active. Props: `status: OrderStatus`, `size?: 'sm' | 'md' = 'sm'`, `className?`. The label goes through `t()`.
+
+**`Pill`** (`Pill.tsx`). A small tinted label with a free tone, for any status that is not an order's (that is
+`StatusBadge`) or a store's open state (`OpenPill`). Props: `tone: PillTone` (`'success' | 'warning' | 'danger' |
+'neutral' | 'brand'`, exported type), `children: ReactNode`, `className?`.
 
 **`StatusTracker`** (`StatusTracker.tsx`). Four-step progress (Placed → Preparing → Ready → Collected): done steps
 green with a check, the active step in its status colour pulsing, upcoming steps outlined. `COLLECTED` marks every
