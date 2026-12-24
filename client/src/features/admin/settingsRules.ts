@@ -80,6 +80,22 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 1,
     max: 200,
   },
+  usualsMinOrders: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Usuals: orders needed',
+    hint: 'How many separate orders a dish must be in before it shows under \u201cYour usuals\u201d for that customer',
+    min: 1,
+    max: 10,
+  },
+  usualsHalfLifeDays: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Usuals: days an order fades over',
+    hint: 'For the order of \u201cYour usuals\u201d: an order this many days old counts about a third as much as one from today',
+    min: 7,
+    max: 180,
+  },
   standardCancelMinutes: {
     group: 'cancellation',
     kind: 'integer',

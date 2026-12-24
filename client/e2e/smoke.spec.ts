@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Role } from '../src/types/api';
 import {
+  config,
   menu,
   mockApi,
   noHorizontalOverflow,
@@ -147,4 +148,24 @@ test('follows the device colour scheme', async ({ browser }) => {
     );
     await context.close();
   }
+});
+
+test('with the usuals flag on, a signed-in customer sees their usuals first on the menu', async ({
+  page,
+}) => {
+  const problems = watchConsole(page);
+  await signIn(page, 'CUSTOMER');
+  await page.route('**/api/config', (route) =>
+    route.fulfill({ json: { ...config, features: { ...config.features, usuals: true } } }),
+  );
+  await page.route('**/api/me/stores/s1/usuals', (route) =>
+    route.fulfill({ json: { items: [{ menuItemId: 'i1', orderCount: 5 }] } }),
+  );
+  await page.goto('/s/cafe/menu');
+  const rail = page.getByRole('region', { name: 'Your usuals' });
+  await expect(rail.getByText('Ordered 5 times')).toBeVisible();
+  await noHorizontalOverflow(page);
+  await rail.getByRole('button', { name: 'Add Cold Coffee to cart' }).click();
+  await expect(page.getByLabel('Cart, 1 item')).toBeVisible();
+  expect(problems).toEqual([]);
 });

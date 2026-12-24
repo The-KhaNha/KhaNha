@@ -33,6 +33,8 @@ const saved: SiteSettings = {
   newItemDays: 7,
   trendingWindowMinutes: 120,
   trendingMinOrders: 5,
+  usualsMinOrders: 2,
+  usualsHalfLifeDays: 30,
   grievanceOfficerName: '',
   grievanceOfficerDesignation: '',
   grievanceOfficerEmail: '',
@@ -186,7 +188,7 @@ describe('setting groups', () => {
 
   it('holds the fields of the design, in its order', () => {
     expect(SETTING_GROUPS.map(({ id }) => [id, groupKeys(id).length])).toEqual([
-      ['ordering', 4],
+      ['ordering', 6],
       ['cancellation', 3],
       ['complaints', 2],
       ['banner', 5],

@@ -3,7 +3,7 @@ import { LazyGroup } from '../components/LazyGroup';
 import { CARD_GROUP, chunked } from '../lib/chunked';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { Clock, UtensilsCrossed } from 'lucide-react';
+import { Clock, History, UtensilsCrossed } from 'lucide-react';
 import type { MenuItem } from '../types/api';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
@@ -16,6 +16,8 @@ import { StoreBanner } from '../components/StoreBanner';
 import { CategoryChips, type MenuSection } from '../features/menu/CategoryChips';
 import { AddToCartProvider } from '../features/cart/AddToCart';
 import { ItemDetailSheet } from '../features/menu/ItemDetailSheet';
+import { useUsuals } from '../features/menu/useUsuals';
+import { usualItems, usualHint } from '../features/menu/usualsRules';
 import { useStoreMenu } from '../features/stores/useStoreMenu';
 import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { NotFoundPage } from './NotFound';
@@ -44,6 +46,8 @@ function slugify(value: string): string {
 export function MenuPage() {
   const { storeSlug = '' } = useParams();
   const { menu, isLoading, error, retry } = useStoreMenu(storeSlug);
+  // After the menu (it needs the store's id), and never in its way.
+  const { usuals, isLoading: usualsLoading } = useUsuals(menu?.store.id);
   const { ref: coverRef, painted: coverPainted } = useImagePainted(COVER_MAX_WAIT_MS);
   // The cover shows its 400px file first, the page's fastest large paint, and sharpens in the background.
   const { src: coverSrc, attach: sharpenCover } = useSharperPhoto(menu?.store.imageUrl ?? null);
@@ -137,6 +141,7 @@ export function MenuPage() {
 
   if (!menu) return null;
   const { store } = menu;
+  const usual = usualItems(menu, usuals);
 
   // Counts card groups as they render, so only the first two (on screen at load) mount at once.
   let groupsBefore = 0;
@@ -212,6 +217,20 @@ export function MenuPage() {
               title="Nothing on the menu right now."
               description="The kitchen is updating it. Check back in a little while."
             />
+          )}
+          {usualsLoading ? (
+            <PopularRailSkeleton hint />
+          ) : (
+            usual.length > 0 && (
+              <PopularRail
+                id="usuals"
+                title="Your usuals"
+                icon={History}
+                items={usual}
+                hint={(item) => usualHint(usuals, item.id)}
+                onOpen={setSelected}
+              />
+            )
           )}
           {sections.map((section) =>
             section.isPopular ? (

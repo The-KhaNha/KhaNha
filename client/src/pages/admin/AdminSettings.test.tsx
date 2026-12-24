@@ -71,6 +71,8 @@ const saved: SiteSettings = {
   newItemDays: 7,
   trendingWindowMinutes: 120,
   trendingMinOrders: 5,
+  usualsMinOrders: 2,
+  usualsHalfLifeDays: 30,
   grievanceOfficerName: '',
   grievanceOfficerDesignation: '',
   grievanceOfficerEmail: '',

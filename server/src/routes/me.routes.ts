@@ -3,6 +3,7 @@ import * as auth from '../controllers/auth.controller';
 import * as complaint from '../controllers/complaint.controller';
 import * as notification from '../controllers/notification.controller';
 import * as team from '../controllers/team.controller';
+import * as usuals from '../controllers/usuals.controller';
 import * as whatsapp from '../controllers/whatsapp.controller';
 import { requireAuth } from '../middleware/auth';
 import {
@@ -21,7 +22,11 @@ import {
   pushSubscriptionSchema,
 } from '../schemas/notification.schema';
 import { acceptInviteSchema } from '../schemas/team.schema';
-import { whatsappLinkCodeSchema, whatsappUpdatesSchema } from '../schemas/whatsapp.schema';
+import {
+  storeIdParamsSchema,
+  whatsappLinkCodeSchema,
+  whatsappUpdatesSchema,
+} from '../schemas/whatsapp.schema';
 
 export const meRouter = Router();
 
@@ -55,6 +60,14 @@ meRouter.post(
   inviteAcceptLimiter,
   validate(acceptInviteSchema),
   team.acceptOwnerInvite,
+);
+
+// Your usuals (P7.6): one person's, so never cached.
+meRouter.get(
+  '/stores/:storeId/usuals',
+  requireAuth,
+  validate(storeIdParamsSchema, 'params'),
+  usuals.listUsuals,
 );
 
 // Complaints (P7-B.7): the caller's own, and a new one to the grievance officer.

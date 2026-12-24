@@ -28,6 +28,8 @@ const COLUMN: { [K in keyof UpdateSettingsInput]-?: keyof SettingsUpdate } = {
   newItemDays: 'new_item_days',
   trendingWindowMinutes: 'trending_window_minutes',
   trendingMinOrders: 'trending_min_orders',
+  usualsMinOrders: 'usuals_min_orders',
+  usualsHalfLifeDays: 'usuals_half_life_days',
   grievanceOfficerName: 'grievance_officer_name',
   grievanceOfficerDesignation: 'grievance_officer_designation',
   grievanceOfficerEmail: 'grievance_officer_email',
