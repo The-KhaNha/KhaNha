@@ -32,11 +32,12 @@ interface FoodPhotoProps {
 
 const HeldContext = createContext(false);
 
-/** The URL for try `tries` (0 is the first load) of a photo first shown as `shown`, from the API's `src`. */
+/** The URL for try `tries` (0 is the first load) of a photo first shown as `shown`: after that, the file the API named. */
 function retryUrl(shown: string, src: string | null, tries: number): string {
+  const full = src ?? shown;
   if (tries === 0) return shown;
-  if (tries === 1 && src && src !== shown) return src;
-  return `${shown}${shown.includes('?') ? '&' : '?'}retry=${tries}`;
+  if (tries === 1 && full !== shown) return full;
+  return `${full}${full.includes('?') ? '&' : '?'}retry=${tries}`;
 }
 
 /**
@@ -89,7 +90,8 @@ export const FoodPhoto = forwardRef<HTMLSpanElement, FoodPhotoProps>(function Fo
     >
       {shown && !held && !gaveUp && (
         <img
-          key={tries}
+          // A new photo or a new try is a new element, so a hidden failed one never carries over.
+          key={`${shown}#${tries}`}
           ref={attach}
           src={retryUrl(shown, src, tries)}
           onError={onError}

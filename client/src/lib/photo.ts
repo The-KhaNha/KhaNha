@@ -17,7 +17,7 @@ export function photoSrcSet(src: string): string | undefined {
 
 /**
  * A photo that fails to load (a dropped connection, a CDN miss, a file not there yet) is tried again after each wait:
- * first the full file the API named, then the same URL fresh. After the last one the placeholder stays; the next
+ * first the full file the API named, then that file again with a fresh query. After the last one the placeholder stays; the next
  * visit to the page tries from the start.
  */
 export const PHOTO_RETRY_DELAYS_MS = [2 * 1000, 8 * 1000] as const;

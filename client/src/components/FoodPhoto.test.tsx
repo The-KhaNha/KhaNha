@@ -72,7 +72,7 @@ describe('FoodPhoto heals a failed load', () => {
 
       fireEvent.error(img()!);
       act(() => void vi.advanceTimersByTime(PHOTO_RETRY_DELAYS_MS[1]));
-      expect(img()?.getAttribute('src')).toBe(`${base}-400.webp?retry=2`);
+      expect(img()?.getAttribute('src')).toBe(`${base}-900.webp?retry=2`);
 
       fireEvent.error(img()!);
       expect(img()).toBeNull();
@@ -88,5 +88,6 @@ describe('FoodPhoto heals a failed load', () => {
     rerender(<FoodPhoto src="/images/b.jpg" />);
     const img = container.querySelector('img');
     expect(img?.getAttribute('src')).toBe('/images/b.jpg');
+    expect(img?.style.visibility).toBe('');
   });
 });
