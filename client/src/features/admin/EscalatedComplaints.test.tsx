@@ -66,21 +66,18 @@ describe('EscalatedComplaints', () => {
     expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
   });
 
-  it('refreshes an already loaded console read once, and reads Answered itself', async () => {
+  it("shows the console's open read as it is, and reads Answered itself", async () => {
     api.fetchEscalated.mockResolvedValue([handled({ status: 'ESCALATED' })]);
     const { rerender } = render(<Console page={false} />);
     await screen.findByText('console loaded');
     api.fetchEscalated.mockClear();
-    // The refresh never settles: what shows is the console's list.
-    api.fetchEscalated.mockImplementation((view: string) =>
-      view === 'open' ? new Promise(() => {}) : Promise.resolve([]),
-    );
+    api.fetchEscalated.mockResolvedValue([]);
+    // The console refreshes on arrival (pages/Admin.tsx); the page itself never reads Open again on mount.
     rerender(<Console page />);
     expect(screen.getByRole('button', { name: 'Open (1)' })).toBeInTheDocument();
-    await waitFor(() => expect(openReads()).toBe(1));
     fireEvent.click(screen.getByRole('button', { name: 'Answered' }));
     await waitFor(() => expect(api.fetchEscalated).toHaveBeenCalledWith('resolved'));
-    expect(openReads()).toBe(1);
+    expect(openReads()).toBe(0);
   });
 
   it('refreshes the console read again on each switch back to Open', async () => {

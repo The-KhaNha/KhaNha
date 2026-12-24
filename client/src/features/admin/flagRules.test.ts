@@ -12,7 +12,8 @@ describe('flagName', () => {
       'Pickup code check',
       'Phone notifications',
     ]);
-    expect(flagName('order_windows')).toBe('Order windows');
+    expect(flagName('order_windows')).toBe('Pre-orders');
+    expect(flagName('menu_v2_enabled')).toBe('Menu v2 enabled');
   });
 });
 
@@ -37,7 +38,7 @@ describe('flagSummary', () => {
 
 describe('sortFlags', () => {
   it('puts damaged rules first, then goes by the shown name, without touching the input', () => {
-    // "modifiers" is shown as "Dish options", so it sorts before "Order windows".
+    // "modifiers" is shown as "Dish options", so it sorts before "Pre-orders".
     const flags = [flag('order_windows', true), flag('modifiers', true), flag('zeta', true, null)];
     expect(sortFlags(flags).map((f) => f.key)).toEqual(['zeta', 'modifiers', 'order_windows']);
     expect(flags[0]!.key).toBe('order_windows');

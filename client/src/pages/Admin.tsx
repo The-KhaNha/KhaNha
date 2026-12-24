@@ -1,10 +1,23 @@
-import { lazy, useCallback, useState, type ComponentType, type LazyExoticComponent } from 'react';
+import {
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type LazyExoticComponent,
+} from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorState } from '../components/ErrorState';
 import { PageBoundary } from '../components/PageBoundary';
 import { AdminGateContext } from '../features/admin/adminGate';
 import { AdminNav } from '../features/admin/AdminNav';
-import { ADMIN_SECTIONS, type AdminSectionPath } from '../features/admin/adminRules';
+import {
+  ADMIN_HOME,
+  ADMIN_SECTIONS,
+  adminHref,
+  type AdminSectionPath,
+} from '../features/admin/adminRules';
 import { SecondFactor } from '../features/admin/SecondFactor';
 import { useSiteSettings } from '../features/admin/useSiteSettings';
 import { useEscalatedComplaints } from '../features/complaints/useComplaints';
@@ -51,6 +64,7 @@ const DESKTOP = '(min-width: 64rem)';
 export function AdminPage() {
   const site = useSiteSettings();
   const openComplaints = useEscalatedComplaints('open');
+  const { reload: reloadOpen, updatedAt: openReadAt, error: openError } = openComplaints;
   const { pathname } = useLocation();
   const desktop = useMediaQuery(DESKTOP);
   const { retry } = site;
@@ -64,6 +78,27 @@ export function AdminPage() {
   // The settings pages show this read's error themselves.
   const recheckFailed =
     askedAt === pathname && !pathname.startsWith('/admin/settings') ? site.error : null;
+
+  // Arriving at the hub or Complaints from another console page reads the queue again: it may have changed meanwhile.
+  // A first load (or the desktop's redirect to Complaints) is no arrival, and a read still out is never restarted.
+  const from = useRef(pathname);
+  const rereading = useRef(false);
+  // It settles with a new time or a new error. Apart, because reload() clearing the old error settles nothing.
+  useEffect(() => {
+    rereading.current = false;
+  }, [openReadAt]);
+  useEffect(() => {
+    if (openError) rereading.current = false;
+  }, [openError]);
+  useEffect(() => {
+    const arrived = from.current !== pathname;
+    from.current = pathname;
+    const shows = pathname === ADMIN_HOME || pathname === adminHref('complaints');
+    if (arrived && shows && openReadAt && !rereading.current) {
+      rereading.current = true;
+      reloadOpen();
+    }
+  }, [pathname, openReadAt, reloadOpen]);
 
   // The settings read is the check: the API refuses every admin route until this sign-in has a TOTP code. The
   // sections unmount meanwhile, so each reads afresh once the code is in.
