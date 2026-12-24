@@ -45,6 +45,10 @@ export function checkWorkflow(text) {
 
   const jobsAt = lines.findIndex((l) => /^jobs:/.test(l));
   const problems = [];
+  // This repository's Actions never start a pull_request_target run (every pr-assign run was a startup_failure,
+  // 24 December 2026); pull_request gives a branch of the repository a writing token anyway.
+  if (triggers.includes('pull_request_target'))
+    problems.push('starts on pull_request_target, which never starts here: use pull_request');
   if (jobsAt === -1) return problems;
 
   let name = null;
@@ -152,6 +156,11 @@ test('the guard refuses pull_request_target', () => {
     '  pull_request_target:',
   );
   assert.match(checkWorkflow(text).join(), /pull_request_target/);
+});
+
+test('the guard refuses pull_request_target in any workflow, a token or not', () => {
+  const text = 'on:\n  pull_request_target:\njobs:\n  assign:\n    runs-on: ubuntu-latest\n';
+  assert.match(checkWorkflow(text).join(), /never starts here/);
 });
 
 test("the guard refuses checking out a pull request's head", () => {

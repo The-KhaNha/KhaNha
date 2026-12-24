@@ -1,10 +1,12 @@
 name: pr-assign
 
 # Every PR is assigned to whoever opened it (the user, 22 December 2026), so each person's queue on the Open PR queue
-# project and in the PR list is theirs alone. pull_request_target runs this file as it is on the base branch, with a
-# token that can write: nothing from the PR is checked out or run, and only the author's login is used.
+# project and in the PR list is theirs alone. pull_request, not pull_request_target: every run of the latter failed at
+# startup here (24 December 2026), and a branch of this repository gets a token that can write either way; a fork's PR
+# gets a read-only one and stays unassigned. Nothing from the PR is checked out or run, and only the author's login is
+# used.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened]
 
 permissions: {}
@@ -16,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      # Assignees are written through the Issues API, which a PR shares.
+      issues: write
       pull-requests: write
     steps:
       - name: Assign the PR to its author
