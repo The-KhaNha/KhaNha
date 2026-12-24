@@ -1027,3 +1027,50 @@ describe('persisted carts and other tabs (more)', () => {
     });
   });
 });
+
+// P7-B.5: the cart remembers the pre-order run it is for, across reloads and tabs, until it is emptied.
+describe('a pre-order cart', () => {
+  const run = {
+    runId: 'r1',
+    name: 'Ramen night',
+    cutoffAt: '2099-12-25T11:30:00.000Z',
+    pickupFrom: '2099-12-25T14:00:00.000Z',
+    pickupUntil: '2099-12-25T15:00:00.000Z',
+    allowNotes: true,
+  };
+  const addForRun = () => useCartStore.getState().add(menuItem(), 1, cafe, [], run);
+
+  beforeEach(() => useCartStore.getState().clear());
+
+  it('keeps its run in storage and takes it back on a rehydrate', async () => {
+    addForRun();
+    const saved = localStorage.getItem('khanha_cart') ?? '';
+    expect(JSON.parse(saved).state.run).toEqual(run);
+    useCartStore.setState({ run: null });
+    localStorage.setItem('khanha_cart', saved);
+    await useCartStore.persist.rehydrate();
+    expect(useCartStore.getState().run).toEqual(run);
+  });
+
+  it('refuses an ASAP line and another run', () => {
+    addForRun();
+    useCartStore.getState().add(menuItem({ id: 'item-2' }), 1, cafe);
+    useCartStore.getState().add(menuItem({ id: 'item-3' }), 1, cafe, [], { ...run, runId: 'r2' });
+    expect(selectLines(useCartStore.getState()).map((l) => l.menuItemId)).toEqual(['item-1']);
+  });
+
+  it('forgets the run on clear()', () => {
+    addForRun();
+    useCartStore.getState().clear();
+    expect(useCartStore.getState().run).toBeNull();
+    expect(JSON.parse(localStorage.getItem('khanha_cart') ?? '').state.run).toBeNull();
+  });
+
+  it('takes an ASAP line once its last line is removed, and is ASAP from then', () => {
+    addForRun();
+    useCartStore.getState().remove('item-1');
+    useCartStore.getState().add(menuItem({ id: 'item-2' }), 1, cafe);
+    expect(selectLines(useCartStore.getState())).toHaveLength(1);
+    expect(useCartStore.getState().run).toBeNull();
+  });
+});

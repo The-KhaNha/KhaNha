@@ -22,9 +22,12 @@ import {
   describeProblems,
   isItemErrorCode,
   lineProblem,
+  notesAllowed,
   orderItems,
   problemLabel,
+  runClosed,
 } from '../features/cart/cartRules';
+import { PickupWindow } from '../components/PickupWindow';
 import {
   selectLimits,
   selectLines,
@@ -85,6 +88,9 @@ export function CheckoutPage() {
   const syncPrices = useCartStore((s) => s.syncPrices);
   const storeId = useCartStore((s) => s.storeId);
   const storeName = useCartStore(selectStoreName);
+  // The pre-order run the cart is for (P7-B.5); null for an ordinary cart.
+  const run = useCartStore((s) => s.run);
+  const setLineNote = useCartStore((s) => s.setNote);
   const user = useAuthStore(selectUser);
   const provider = useConfig().payment?.provider ?? null;
   const refreshProfile = useAuthStore((s) => s.refreshProfile);
@@ -123,13 +129,19 @@ export function CheckoutPage() {
       setAvailability(refusal.details.menuItemId, refusal.details.available ?? 0);
   }
   // What the server would promise for this cart (P6.1), asked on arrival and on every cart change. Pay waits for it.
-  const items = useMemo(() => orderItems(lines), [lines]);
+  // Without the lines' notes: they change no price or wait, so typing one asks nothing. Keyed by content, since a note
+  // edit still gives `lines` a new identity.
+  const itemsKey = JSON.stringify(orderItems(lines));
+  const items = useMemo(() => JSON.parse(itemsKey) as ReturnType<typeof orderItems>, [itemsKey]);
   const {
     quote,
     error: quoteError,
     loading: quoting,
     retry: retryQuote,
-  } = useCheckoutQuote(items, storeId, applyCartRefusal);
+  } = useCheckoutQuote(items, storeId, applyCartRefusal, run?.runId ?? null);
+  // Notes where the café takes them, and a pre-order's run too (P7-B.5); until the menu loads, the store's say is
+  // unknown and the fields stay (the server is the judge, and a note it refuses is named).
+  const notesOn = notesAllowed(menu?.store.allowOrderNotes ?? true, run);
 
   // That load failed: the error card, already scrolled into view, says so and retries it.
   const repriceError = repricing ? menuError : null;
@@ -192,13 +204,21 @@ export function CheckoutPage() {
   const blocked = flagged.length > 0;
   // A paused store takes no orders: say why before Pay, not after. Opening hours are left to the server's answer.
   const paused = !leaving && menu?.store.openState === 'PAUSED' ? menu.store : null;
+  // A saved pre-order cart whose cutoff has passed cannot be placed: say so instead of a refused Pay.
+  const closedRun = !leaving && runClosed(run) ? run : null;
   // An API without the quote route (a new page before its server, mid-deploy) answers 404: Pay goes ahead without it,
   // and a store that is really gone gets the same answer from Pay.
   const quoteMissing = quoteError?.code === 'NOT_FOUND';
   const payDisabled =
-    leaving || blocked || repricing || paused !== null || (!quote && !quoteMissing);
+    leaving ||
+    blocked ||
+    repricing ||
+    paused !== null ||
+    closedRun !== null ||
+    (!quote && !quoteMissing);
   // A cart problem the flagged lines or the reprice already show is not shown twice.
-  const quoteFailure = quoteError && !blocked && !repricing ? quoteError : null;
+  // A closed run already says why; a retry could only be refused again.
+  const quoteFailure = quoteError && !blocked && !repricing && !closedRun ? quoteError : null;
   // An error about one specific line; anything else gets the plain retry block.
   const itemError = error && isItemErrorCode(error.code) ? error : null;
 
@@ -242,11 +262,12 @@ export function CheckoutPage() {
       const { order, payment } = await createCheckout({
         // The price on screen goes with each line (orderItems): a price moved since it was added is refused
         // (PRICE_CHANGED) instead of charged, and the cart reprices below.
-        items: orderItems(lines),
+        items: orderItems(lines, notesOn),
         ...(storeId ? { storeId } : {}),
+        ...(run ? { windowRunId: run.runId } : {}),
         customerName: name.trim(),
         customerPhone: orderPhone.trim(),
-        ...(trimmedNote ? { note: trimmedNote } : {}),
+        ...(trimmedNote && notesOn ? { note: trimmedNote } : {}),
         idempotencyKey: attempt.ensureKey(attemptCart(lines)),
         // The policy shown beside Pay; the default (version 0) only when the quote route is missing (mid-deploy).
         policyVersion: policy?.version ?? 0,
@@ -386,7 +407,7 @@ export function CheckoutPage() {
                     problem && '-mx-2.5 rounded-xl px-2.5 py-2 ring-2 ring-brand-500',
                   )}
                 >
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="line-clamp-2 wrap-anywhere">
                       <span className="font-extrabold tabular-nums">{line.quantity} ×</span>{' '}
                       {line.name}
@@ -395,6 +416,17 @@ export function CheckoutPage() {
                       <span className="block wrap-anywhere text-caption text-muted">
                         {optionsLabel(line.options)}
                       </span>
+                    )}
+                    {notesOn && (
+                      <input
+                        type="text"
+                        aria-label={`Note for ${line.name}`}
+                        placeholder="Note for this item (optional)"
+                        maxLength={NOTE_MAX_LENGTH}
+                        value={line.note ?? ''}
+                        onChange={(e) => setLineNote(line.lineKey, e.target.value)}
+                        className="mt-1 block min-h-11 w-full rounded-control border border-line bg-surface px-3 text-sm placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                      />
                     )}
                     {problem && (
                       <span className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-brand-700">
@@ -437,17 +469,26 @@ export function CheckoutPage() {
             onBlur={() => setErrors(errorOnBlur('phone', validatePhone(phone)))}
             error={errors.phone}
           />
-          <Textarea
-            label="Note for the kitchen"
-            hint={`Optional · ${note.length}/${NOTE_MAX_LENGTH}`}
-            name="note"
-            placeholder="e.g. Less spicy"
-            maxLength={NOTE_MAX_LENGTH}
-            value={note}
-            onChange={(e) => draft.setField('note', e.target.value)}
-            error={errors.note}
-          />
+          {notesOn && (
+            <Textarea
+              label="Note for the kitchen"
+              hint={`Optional · ${note.length}/${NOTE_MAX_LENGTH}`}
+              name="note"
+              placeholder="e.g. Less spicy"
+              maxLength={NOTE_MAX_LENGTH}
+              value={note}
+              onChange={(e) => draft.setField('note', e.target.value)}
+              error={errors.note}
+            />
+          )}
         </Card>
+
+        {closedRun && (
+          <p role="status" className="mt-4 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700">
+            <b>{closedRun.name} has stopped taking orders.</b> Clear your cart to order something
+            else.
+          </p>
+        )}
 
         {paused && (
           <p role="status" className="mt-4 rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700">
@@ -522,6 +563,15 @@ export function CheckoutPage() {
                   code={repriceError.code}
                   onRetry={reloadMenu}
                 />
+              ) : quote?.preorder ? (
+                // A pre-order is collected in its run's window, not in a wait from now.
+                <p className="text-body font-semibold">
+                  {quote.preorder.name}: pickup{' '}
+                  <PickupWindow
+                    from={quote.preorder.pickupFrom}
+                    until={quote.preorder.pickupUntil}
+                  />
+                </p>
               ) : quote ? (
                 <>
                   <p className="text-body font-semibold">

@@ -101,6 +101,19 @@ describe('StaffOrderCard', () => {
     expect(options).toHaveClass('font-semibold');
     expect(options).not.toHaveClass('text-muted');
   });
+
+  it('offers a waiting pre-order no step forward, only Cancel: its batch starts it (P7-B.5)', () => {
+    const placed: Order = { ...order, status: 'PLACED' };
+    render(<StaffOrderCard order={placed} pending={false} onChangeStatus={() => {}} waiting />);
+    expect(screen.queryByRole('button', { name: 'Start Preparing' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+  });
+
+  it("shows a line's note under it, so the kitchen sees 'no onions' (P7-B.5)", () => {
+    const withNote: Order = { ...order, items: [{ ...order.items[0]!, note: 'No onions' }] };
+    render(<StaffOrderCard order={withNote} pending={false} onChangeStatus={() => {}} />);
+    expect(screen.getByText('No onions').tagName).toBe('BDI');
+  });
 });
 
 describe('StaffOrderCard on a long board', () => {

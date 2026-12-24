@@ -9,6 +9,7 @@ import { FoodPhoto } from './FoodPhoto';
 import { PopularBadge } from './PopularBadge';
 import { Price } from './Price';
 import { isCustomisable } from '../features/menu/modifierRules';
+import { PreorderNote } from '../features/menu/PreorderNote';
 import { Skeleton } from './Skeleton';
 import { StockPill } from './StockPill';
 
@@ -86,7 +87,8 @@ export const FoodCard = memo(function FoodCard({
         </button>
 
         {showStock && <StockPill item={item} className="mt-1.5 self-start" />}
-        {isCustomisable(item) && !unavailable && (
+        <PreorderNote item={item} className="mt-1.5" />
+        {isCustomisable(item) && !item.preorder && !unavailable && (
           <p className="mt-1 text-caption text-muted">Customisable</p>
         )}
 

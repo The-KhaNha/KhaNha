@@ -1,0 +1,145 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { MenuResponse, PreorderRun } from '../src/types/api';
+import { STANDARD_POLICY } from '../src/test/fixtures';
+import { menu, mockApi, signIn } from './fixtures';
+
+// Pre-orders (P7-B.5) on mocked answers: an item sold for a pickup days away, and a cart that is for now or for one
+// pickup, never both. The mixed cart is stopped in the browser: nothing reaches the server.
+
+const DAY = 86_400_000;
+const run = (runId: string, name: string, days: number): PreorderRun => ({
+  runId,
+  name,
+  state: 'OPEN',
+  opensAt: new Date(Date.now() - DAY).toISOString(),
+  cutoffAt: new Date(Date.now() + days * DAY).toISOString(),
+  pickupFrom: new Date(Date.now() + days * DAY + 3 * 3_600_000).toISOString(),
+  pickupUntil: new Date(Date.now() + days * DAY + 4 * 3_600_000).toISOString(),
+  ordersLeft: null,
+  itemLeft: null,
+  allowModifiers: false,
+  allowNotes: false,
+  price: 120,
+  fixedChoices: [],
+});
+const RAMEN = run('r1', 'Ramen night', 3);
+
+/** The fixture menu with Cold Coffee sold for `coffee` and Cheese Toast for `toast` (null: for now). */
+function preorderMenu(coffee: PreorderRun | null, toast: PreorderRun | null): MenuResponse {
+  const [coffeeCategory, toastCategory] = menu.categories;
+  const coffeeItem = { ...coffeeCategory!.items[0]!, preorder: coffee && [coffee] };
+  const toastItem = { ...toastCategory!.items[0]!, preorder: toast && [{ ...toast, price: 90 }] };
+  return {
+    ...menu,
+    popular: [],
+    categories: [
+      { name: 'Coffee', items: [coffeeItem] },
+      { name: 'Snacks', items: [toastItem] },
+    ],
+  };
+}
+
+/** The checkout calls the page made: quotes and placements, with their bodies. */
+async function watchCheckout(page: Page) {
+  const sent: { path: string; body: Record<string, unknown> }[] = [];
+  await page.route('**/api/checkout**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    sent.push({ path, body });
+    if (path.endsWith('/quote'))
+      return route.fulfill({
+        json: {
+          quote: {
+            total: 120,
+            etaMinutes: { low: 12, high: 15 },
+            cancellationPolicy: {
+              ...STANDARD_POLICY,
+              summary: 'Free to cancel until the cutoff. After that, no cancellation or refund.',
+            },
+            preorder: body.windowRunId
+              ? {
+                  runId: RAMEN.runId,
+                  name: RAMEN.name,
+                  pickupFrom: RAMEN.pickupFrom,
+                  pickupUntil: RAMEN.pickupUntil,
+                }
+              : null,
+          },
+        },
+      });
+    return route.fallback();
+  });
+  return sent;
+}
+
+const cartState = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        JSON.parse(localStorage.getItem('khanha_cart') ?? '{}') as {
+          state?: { lines?: { menuItemId: string }[]; run?: { runId: string } | null };
+        }
+      ).state ?? {},
+  );
+
+test.beforeEach(async ({ page }) => {
+  await mockApi(page);
+  await signIn(page, 'CUSTOMER', 'PLACED', { phone: '9876543210' });
+});
+
+test('orders a pre-order for its pickup: the menu names it, checkout shows the window and places it for the run', async ({
+  page,
+}) => {
+  await page.route('**/api/stores/cafe/menu', (route) =>
+    route.fulfill({ json: preorderMenu(RAMEN, null) }),
+  );
+  const sent = await watchCheckout(page);
+  await page.goto('/s/cafe/menu');
+  await expect(page.getByText('Order by').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Add Cold Coffee to cart' }).click();
+
+  await page.goto('/checkout');
+  await expect(page.getByText(/Ramen night: pickup/)).toBeVisible();
+  await expect(page.getByText(/Free to cancel until the cutoff/)).toBeVisible();
+  await page.getByRole('button', { name: /^Pay · / }).click();
+  await expect(page).toHaveURL(/\/orders\/o1$/);
+  const placed = sent.find((s) => s.path === '/api/checkout');
+  expect(placed?.body).toMatchObject({ windowRunId: 'r1' });
+});
+
+test('a coffee for now and a pre-order never share a cart: it asks, and nothing reaches the server', async ({
+  page,
+}) => {
+  await page.route('**/api/stores/cafe/menu', (route) =>
+    route.fulfill({ json: preorderMenu(RAMEN, null) }),
+  );
+  const sent = await watchCheckout(page);
+  await page.goto('/s/cafe/menu');
+  await page.getByRole('button', { name: 'Add Cold Coffee to cart' }).click();
+  await page.getByRole('button', { name: 'Add Cheese Toast to cart' }).click();
+
+  await expect(page.getByRole('dialog')).toContainText('One pickup per cart');
+  await page.getByRole('button', { name: 'Go to my cart' }).click();
+  await expect(page).toHaveURL(/\/cart$/);
+  expect(await cartState(page)).toMatchObject({
+    lines: [{ menuItemId: 'i1' }],
+    run: { runId: 'r1' },
+  });
+  expect(sent).toEqual([]);
+});
+
+test('two pre-orders are two orders: the second pickup replaces the cart only when asked', async ({
+  page,
+}) => {
+  await page.route('**/api/stores/cafe/menu', (route) =>
+    route.fulfill({ json: preorderMenu(RAMEN, run('r2', 'Pizza Saturday', 4)) }),
+  );
+  await page.goto('/s/cafe/menu');
+  await page.getByRole('button', { name: 'Add Cold Coffee to cart' }).click();
+  await page.getByRole('button', { name: 'Add Cheese Toast to cart' }).click();
+  await page.getByRole('button', { name: 'Clear my cart and add this' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect
+    .poll(() => cartState(page))
+    .toMatchObject({ lines: [{ menuItemId: 'i2' }], run: { runId: 'r2' } });
+});

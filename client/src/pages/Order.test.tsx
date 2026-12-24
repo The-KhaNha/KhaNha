@@ -163,6 +163,13 @@ describe('OrderPage pickup', () => {
     render(page());
     expect(screen.getByRole('heading', { name: 'Order #1042' })).toBeInTheDocument();
   });
+
+  it("shows a line's note on the receipt, as the customer wrote it", () => {
+    const placed = order('PREPARING');
+    state.order = { ...placed, items: [{ ...placed.items[0]!, note: 'No onions' }] };
+    render(page());
+    expect(screen.getByText('No onions')).toBeInTheDocument();
+  });
 });
 
 describe('OrderPage timeline', () => {

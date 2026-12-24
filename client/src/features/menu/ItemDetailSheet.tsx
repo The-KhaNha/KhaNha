@@ -14,9 +14,12 @@ import { useFocusTrap } from '../../lib/useFocusTrap';
 import { useBackToClose } from '../../lib/useBackToClose';
 import { scrollBehavior, useReducedMotion } from '../../lib/useReducedMotion';
 import { useAddToCart } from '../cart/useAddToCart';
-import { availableQuantity, lineLimit } from '../cart/cartRules';
+import { availableQuantity, lineLimit, openRuns, toCartRun } from '../cart/cartRules';
 import { selectLimits, selectQuantityOf, useCartStore } from '../cart/cartStore';
 import { ModifierPicker } from './ModifierPicker';
+import { PreorderNote, PreorderWhen } from './PreorderNote';
+import { itemForRun, optionsOffered } from './preorderRules';
+import { useT } from '../../lib/i18n';
 import {
   chosenOptions,
   defaultSelection,
@@ -58,6 +61,9 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
   );
   // Set once the customer tries to add with a required choice still open: those groups then say so.
   const [tried, setTried] = useState(false);
+  // The pickup a pre-order item is added for, when it has several open runs (P7-B.5); null: the soonest.
+  const [runId, setRunId] = useState<string | null>(null);
+  const t = useT();
   const holdTimer = useRef<number | undefined>(undefined);
   const fallbackTimer = useRef<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -74,6 +80,7 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
     setPhase('open');
     setSelection(item ? defaultSelection(itemGroups(item, groups)) : {});
     setTried(false);
+    setRunId(null);
   }
 
   useEffect(() => {
@@ -105,15 +112,22 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
   const maxQuantity = availableQuantity(item);
   // How many more can still go in the cart: the stock (or per-order cap) minus what is already there.
   const room = Math.max(0, lineLimit(maxQuantity, limits) - inCart);
-  const canAdd = !unavailable && room > 0;
+  const canAdd = !unavailable && room > 0 && (!item.preorder || openRuns(item).length > 0);
   // The stepper's note explains the limit; while it shows, the "Only N left" chip would only repeat it.
   const showNote = canAdd ? quantity >= room : !unavailable;
   const closing = phase === 'closing';
   const added = phase === 'added';
   const titleId = `item-${item.id}-title`;
-  const choices = itemGroups(item, groups);
+  // A pre-order item is sold for one of its open runs, never for now; a run may fix its options.
+  const preorder = Boolean(item.preorder);
+  const runs = openRuns(item);
+  const run = runs.find((r) => r.runId === runId) ?? runs[0] ?? null;
+  const offered = optionsOffered(run);
+  const fixedChoices = run && !offered ? run.fixedChoices : [];
+  const choices = offered ? itemGroups(item, groups) : [];
   const options = chosenOptions(choices, selection);
-  const unitPrice = options.reduce((sum, o) => sum + o.priceDelta, item.price);
+  const priced = itemForRun(item, run);
+  const unitPrice = options.reduce((sum, o) => sum + o.priceDelta, priced.price);
   const missing = missingGroups(choices, selection);
 
   function handleAdd() {
@@ -126,7 +140,8 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
       return;
     }
     // Asked first (another store's cart): the replace sheet takes over, so this one just closes.
-    if (!addToCart(item, Math.min(quantity, room), options)) return requestClose();
+    if (!addToCart(priced, Math.min(quantity, room), options, run && toCartRun(run)))
+      return requestClose();
     setPhase('added');
     holdTimer.current = window.setTimeout(requestClose, ADDED_HOLD_MS);
   }
@@ -200,6 +215,37 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
             {item.name}
           </h2>
           <p className="mt-2 text-body leading-relaxed text-muted">{item.description}</p>
+          {runs.length > 1 ? (
+            <fieldset className="mt-4">
+              <legend className="text-sm font-extrabold text-ink">{t('Which pickup?')}</legend>
+              <div className="mt-1 space-y-1">
+                {runs.map((r) => (
+                  <label key={r.runId} className="flex min-h-11 items-start gap-3 py-1.5">
+                    <input
+                      type="radio"
+                      name={`pickup-${item.id}`}
+                      className="mt-0.5 h-5 w-5 shrink-0 accent-brand-500"
+                      checked={r.runId === run?.runId}
+                      onChange={() => setRunId(r.runId)}
+                    />
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{r.name}</span>
+                      <PreorderWhen run={r} className="text-caption text-muted" />
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : (
+            <PreorderNote item={item} className="mt-3" />
+          )}
+          {preorder && !offered && itemGroups(item, groups).length > 0 && (
+            <p className="mt-3 text-caption text-muted">
+              {fixedChoices.length > 0
+                ? t('Made with {choices} for this pre-order.', { choices: fixedChoices.join(', ') })
+                : t('Made one way for this pre-order.')}
+            </p>
+          )}
           <div className="mt-5 flex items-center justify-between gap-4">
             <div className="flex flex-col items-start">
               <Price value={unitPrice} className="text-title font-extrabold leading-none" />

@@ -80,7 +80,9 @@ sheet). An item with modifier groups (`isCustomisable`) always shows `AddButton`
 `onCustomise`: its lines differ by their options, so no one stepper could say which it steps. Otherwise renders a
 "Sold out" / "Unavailable" pill,
 or `AddButton`, or a brand `QuantityStepper` once the item is in the cart (max = `lineLimit(availableQuantity(item))`)
-with a `StepperNote` at the limit. Reads and writes `cartStore`; calls `flyToCart`.
+with a `StepperNote` at the limit. Reads and writes `cartStore`; calls `flyToCart`. A pre-order item (P7-B.5,
+`cardAdd`) adds for its one open run, opens the sheet when there is a pickup or an option to choose, and shows "Not
+taking orders" with no open run.
 
 **`QuantityStepper`** (`QuantityStepper.tsx`). Pill stepper with a rolling digit.
 
@@ -281,6 +283,10 @@ step done and stops the pulse; `CANCELLED` renders a slate "won't move forward" 
 **`TimeText`** (`TimeText.tsx`). A `<time dateTime>` with `formatTime` ("7:42 PM") or, with `withDay`,
 `formatDayTime` ("Today, 7:42 PM"). Props: `iso: string`, `withDay?: boolean = false`, `className?`.
 
+**`PickupWindow`** (`PickupWindow.tsx`, P7-B.5). A pre-order's pickup window, two `TimeText`s joined by a dash ("25 Dec, 7:30
+PM–8:30 PM"; the end is always on the start's day). Props: `from: string`, `until: string`; the start always names its day (often not the cutoff's). Used by the cart, checkout, order page, menu note and printed prep
+list: never join two `TimeText`s by hand.
+
 **`QrCode`** (`QrCode.tsx`, default export). Props: `value: string`, `label: string` (what a screen reader hears), `className?`. A QR
 code as one SVG `<path>` (the `uqr` encoder, error correction M; no canvas, no image to download), dark modules
 `--color-on-gold` on a four-module `--color-qr-quiet` quiet zone, both fixed in dark mode (scanners need dark on light).
@@ -368,22 +374,23 @@ Every icon is a named import from `lucide-react`
 
 **`cartRules.ts`**: the cart's business rules. Components call these instead of comparing numbers themselves.
 
-| Export                                                      | Returns                                                                                                                                                                          |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CartLimits`                                                | `{ maxQuantityPerItem, lowStockThreshold }`: the store's limits (`MenuResponse.rules`), passed to the rules below                                                                |
-| `availableQuantity(item)`                                   | `0` when unavailable, the stock when tracked, `null` when not tracked                                                                                                            |
-| `isLowStock(item, limits)`                                  | available, tracked, and at most `lowStockThreshold` left (type guard)                                                                                                            |
-| `unavailableLabel(item)`                                    | `"Sold out"` when stock is 0, else `"Unavailable"`                                                                                                                               |
-| `lineLimit(maxQuantity, limits)`                            | `min(cap, maxQuantity ?? cap)`, `cap` = `maxQuantityPerItem`                                                                                                                     |
-| `lineAllowance(line, limits, lines?)`                       | the line's own limit: `lineLimit` less the item's other lines in `lines` (P3.2)                                                                                                  |
-| `lineProblem(line, limits, lines?)` → `LineProblem \| null` | `{ kind: 'sold-out' }` when the limit is ≤ 0, `{ kind: 'choose-again' }` when the line's `optionsStale`, `{ kind: 'over-limit', available }` when quantity exceeds it            |
-| `optionsUnorderable(item, groups, options)` → `boolean`     | whether a line's options break `create_checkout`'s rules on the current menu: an option gone or off, a group past its most, or a required group short with no default to fill it |
-| `problemLabel(problem)`                                     | `"Sold out"` / `"Only 1 left"` / `"Choose again"`                                                                                                                                |
-| `describeProblem(name, problem)`                            | `"Cheese Toast is sold out."` / `"Only 1 Cheese Toast left."`                                                                                                                    |
-| `describeProblems(lines, limits)`                           | one sentence per flagged line, joined                                                                                                                                            |
-| `limitCaption(maxQuantity, limits)`                         | `"Only N available"` below the cap, else `"Max N per order"`                                                                                                                     |
-| `isItemErrorCode(code)`                                     | true for `INSUFFICIENT_STOCK`, `ITEM_UNAVAILABLE`, `ITEM_NOT_FOUND`                                                                                                              |
-| `orderItems(lines)`                                         | `POST /orders` items; `expectedUnitPrice` only for a positive integer price (an old cart line sends none)                                                                        |
+| Export                                                                                                                    | Returns                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CartLimits`                                                                                                              | `{ maxQuantityPerItem, lowStockThreshold }`: the store's limits (`MenuResponse.rules`), passed to the rules below                                                                |
+| `availableQuantity(item)`                                                                                                 | `0` when unavailable, the stock when tracked, `null` when not tracked                                                                                                            |
+| `isLowStock(item, limits)`                                                                                                | available, tracked, and at most `lowStockThreshold` left (type guard)                                                                                                            |
+| `unavailableLabel(item)`                                                                                                  | `"Sold out"` when stock is 0, else `"Unavailable"`                                                                                                                               |
+| `lineLimit(maxQuantity, limits)`                                                                                          | `min(cap, maxQuantity ?? cap)`, `cap` = `maxQuantityPerItem`                                                                                                                     |
+| `lineAllowance(line, limits, lines?)`                                                                                     | the line's own limit: `lineLimit` less the item's other lines in `lines` (P3.2)                                                                                                  |
+| `lineProblem(line, limits, lines?)` → `LineProblem \| null`                                                               | `{ kind: 'sold-out' }` when the limit is ≤ 0, `{ kind: 'choose-again' }` when the line's `optionsStale`, `{ kind: 'over-limit', available }` when quantity exceeds it            |
+| `optionsUnorderable(item, groups, options)` → `boolean`                                                                   | whether a line's options break `create_checkout`'s rules on the current menu: an option gone or off, a group past its most, or a required group short with no default to fill it |
+| `problemLabel(problem)`                                                                                                   | `"Sold out"` / `"Only 1 left"` / `"Choose again"`                                                                                                                                |
+| `describeProblem(name, problem)`                                                                                          | `"Cheese Toast is sold out."` / `"Only 1 Cheese Toast left."`                                                                                                                    |
+| `describeProblems(lines, limits)`                                                                                         | one sentence per flagged line, joined                                                                                                                                            |
+| `limitCaption(maxQuantity, limits)`                                                                                       | `"Only N available"` below the cap, else `"Max N per order"`                                                                                                                     |
+| `isItemErrorCode(code)`                                                                                                   | true for `INSUFFICIENT_STOCK`, `ITEM_UNAVAILABLE`, `ITEM_NOT_FOUND`                                                                                                              |
+| `sameKind(cart, run)`, `openRuns(item, now?)`, `toCartRun(run)`, `runClosed(run, now?)`, `notesAllowed(storeAllows, run)` | pre-orders (P7-B.5): a cart is ASAP or one run; the runs open now; a menu run as the cart keeps it; a saved run past its cutoff; whether notes may be sent                       |
+| `orderItems(lines, withNotes?)`                                                                                           | `POST /orders` items; `expectedUnitPrice` only for a positive integer price (an old cart line sends none)                                                                        |
 
 **`cartStore.ts`**: `useCartStore` (persisted as `khanha_cart`, version 4; a line saved before version 4 with an `/images/` photo, which nothing serves since P3 PR 12b, gets `imageUrl: null` and shows the placeholder). One cart holds one store's items: `storeId`, `storeSlug` and `storeName` come from the first line. A version-1 cart is migrated to the store whose saved menu (`CACHE_PREFIX` + `menu…`) lists its first line, and emptied when none does. `CartLine { lineKey, menuItemId, name, unitPrice, options, imageUrl,
 quantity, maxQuantity }`, where `maxQuantity` is `null` (no limit) or the units the shop can sell (0 = sold out or
@@ -391,7 +398,8 @@ off the menu). Version 3 (P3.2): a line is an item with its chosen options (`opt
 priceDelta }[]`, `unitPrice` includes the deltas), addressed by `lineKey` (`lineKeyOf(menuItemId, optionIds)`: the
 item id alone without options, so a plain item's line is still addressed by its id). `increment`, `decrement`,
 `remove` and `fix` take a line key; `setAvailability` and `selectQuantityOf` are per item, across its lines; the
-item's limit is shared by its lines. A version-2 cart keeps its store and gives each line `lineKey = menuItemId`,
+item's limit is shared by its lines. A cart also holds `run` (P7-B.5; `add`'s last argument, `setNote(lineKey, note)`
+for a line's note): an item for another pickup is refused until the cart is cleared. A version-2 cart keeps its store and gives each line `lineKey = menuItemId`,
 `options = []`. `syncPrices(items, modifierGroups?)` refreshes the deltas too, and gives a line with nothing in a required group that group's available defaults (as `create_checkout` would; the line is re-keyed and merged into a matching one), so an old cart reprices to what the server charges.
 
 | Action                             | Behaviour                                                                                                                                                                                                                                            |
@@ -420,11 +428,19 @@ Selectors: `selectLines`, `selectCount`, `selectTotal`, `selectQuantityOf(id)`, 
 
 **`Sheet({ labelledBy, describedBy?, onClose, locked?, className?, children })`** (`components/Sheet.tsx`): the shell every bottom sheet shares: a portal with a backdrop, `useFocusTrap`, Escape, the body scroll lock and `useBackToClose`; a sheet on a phone, a centred card from `md`. `locked` makes Escape and the backdrop do nothing (Back still closes). Put `data-autofocus` on the element that takes focus first. `ConfirmSheet` and `OrderDetailSheet` use it; the other sheets move to it when next touched. Mount it only while open.
 
-**`ConfirmSheet({ title, text, confirmLabel, onConfirm, onCancel, busy?, children?, confirmDisabled? })`** (`components/ConfirmSheet.tsx`): "Are you sure?" for a destructive tap (remove a member, revoke an invite, leave a store), the `ReplaceCartSheet` pattern: `useFocusTrap`, Escape and the backdrop cancel, Keep takes the first focus, 44px+ buttons. While `busy`, Keep, Escape and the backdrop do nothing (the action goes on at the server regardless); Back still closes it. `children` render between the text and the buttons (the board's reject sheet puts its reason picker there, `StaffRejectSheet`); `confirmDisabled` holds Confirm off until the picker has an answer. Mount it only while the question is open.
+**`ConfirmSheet({ title, text, confirmLabel, onConfirm, onCancel, busy?, children?, confirmDisabled?, confirmVariant?, cancelLabel? })`** (`components/ConfirmSheet.tsx`; `confirmVariant: 'primary'` and `cancelLabel` for a step forward such as moving a pre-order batch): "Are you sure?" for a destructive tap (remove a member, revoke an invite, leave a store), the `ReplaceCartSheet` pattern: `useFocusTrap`, Escape and the backdrop cancel, Keep takes the first focus, 44px+ buttons. While `busy`, Keep, Escape and the backdrop do nothing (the action goes on at the server regardless); Back still closes it. `children` render between the text and the buttons (the board's reject sheet puts its reason picker there, `StaffRejectSheet`); `confirmDisabled` holds Confirm off until the picker has an answer. Mount it only while the question is open.
 
 **`InviteLink({ email, url, onDone })`** (`components/InviteLink.tsx`): the "shown only once" panel for a freshly made invite link (Copy, Share when the browser can, Done). The token stays in the caller's state, never a store or browser storage; give it `key={url}` so a new link resets the Copied state. Used by `ManageTeam` (`/join#<token>`) and the admin `Restaurants` section (`/join/owner#<token>`).
 
 **`AddToCartProvider({ store, rules, children })`** (`features/cart/AddToCart.tsx`): the column of one store's menu; everything under it adds through `useAddToCart()` → `(item, quantity?) => boolean`, which is false while it asks (and outside a provider, where it adds nothing: every line needs its store). When the cart holds another store's items it renders **`ReplaceCartSheet({ fromName, toName, onReplace, onKeep })`** ("Start a new cart?": the `ItemDetailSheet` sheet pattern, `useFocusTrap`, Escape and the backdrop keep, Keep takes focus, 44px+ buttons). Replace clears the cart, applies the new store's limits and adds. `cartHoldsOtherStore(cart, storeId)` (`features/stores/storeRules.ts`) is the rule, also used so another store's menu never touches the cart's limits or stock.
+
+An item for another pickup than the cart's (a pre-order run, or now) asks too: `ReplaceCartSheet` takes `runs:
+{ from, to }` and `onCheckout` instead of the two store names ("Go to my cart" / "Clear my cart and add this").
+
+**`features/menu` pre-orders** (P7-B.5): `preorderRules.ts` (`cardRun`, `cardAdd`, `optionsOffered`, `itemForRun`: the
+line priced at the run's price when options are fixed) and `PreorderNote.tsx`: **`PreorderNote({ item, className? })`**
+(the chip and "Order by" line on `FoodCard` and the item sheet; nothing for an ordinary item) and
+**`PreorderWhen({ run, className? })`** (that line alone, for the sheet's pickup picker).
 
 **`useReorder.ts`**: `useReorder()` → `{ reorder(order), reorderingId, replace }`. Fetches the current menu of `order.store`, adds the order's
 items on top of the cart at current prices, capped by stock and the store's per-item cap, then navigates to `/cart` with one
@@ -432,6 +448,7 @@ notice per shortfall ("Cheese Toast: only 1 left, added 1", "Berry Smoothie is s
 load it adds nothing and says so. A line with options (P3.2) gets back each option the menu still offers and has (by
 `optionId`); a required group left empty takes its defaults, a line no default can complete is skipped ("Chai: choose
 its Size again, skipped"), and gone options are named ("Chai: Oat no longer offered, added without"). When the cart
+holds a pre-order it adds nothing and says so, and a pre-order item is skipped. When the cart
 holds another store's items, `replace` carries the `ReplaceCartSheet` props (the page renders it); Replace empties the cart, then adds. `readReorderNotice(state)` reads those notices from router state.
 
 **`CartBar.tsx`**: `CartBar({ widthClass? = 'max-w-md md:max-w-lg' })`. The floating ink "View cart" bar above the
@@ -474,6 +491,8 @@ and PREPARING.
 **`useOrder.ts`**: `useOrder(id, initialData = null)` → `{ order, isLoading, error, retry, mutate }`. Polls every
 `useConfig().polling.orderMs` (default 4 s) while `isWatched(status)` holds: until the order is terminal, except `EXPIRED`,
 which the café may still collect late (`useOrder.test.ts`); `order` is an `OrderView` (an order, with `timeline` when it came from the API). `useStoreOrder(storeId, orderId)` → `{ detail, isLoading, error, retry }` reads one store order with its timeline once (no polling) for `OrderDetailSheet`. `initialData` is used only when its `id` matches.
+
+**Pre-orders on the board** (P7-B.5): **`StaffPreorders`** (`{ storeId, runs, waiting, searching, error, offline, onRetry, onMoved, cards }`, drawn by `StaffBoard` from its `preorders` prop): before a run's cutoff a collapsed row holding its tickets, after it the batch counts, "Start batch" / "Batch ready" behind `ConfirmSheet`, and **`StaffPrepList`** (`{ storeId, run }`: totals, options and line notes; Print puts the list alone on paper through `data-print-only` in `index.css`). **`useOrderRuns(storeId, enabled)`**: the runs, polled with the board, asked only while the store's `order_windows` flag is on. `staffBoardRules.ts` `splitPreorders(orders, runs)` decides what waits in the lane.
 
 **`useOrders.ts`**: `useOrders({ status?, storeId?, audience = 'customer' })` → `{ orders, isLoading, error, retry,
 mutate, updatedAt }`. `storeId` reads that store's board (`GET /api/stores/:storeId/orders`); without it, the signed-in

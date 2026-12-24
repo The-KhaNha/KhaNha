@@ -102,3 +102,24 @@ describe('MemoOrderCard in a polled history', () => {
     expect(screen.getByText(/Campus Cafe North Gate/)).toBeInTheDocument();
   });
 });
+
+describe('OrderCard for a pre-order (P7-B.5)', () => {
+  it('names its pickup, by which the history sorts it, instead of when it was placed', () => {
+    const pre: Order = {
+      ...order('PLACED'),
+      preorder: {
+        runId: 'r1',
+        name: 'Ramen night',
+        pickupFrom: '2099-12-25T14:00:00.000Z',
+        pickupUntil: '2099-12-25T15:00:00.000Z',
+      },
+    };
+    render(
+      <MemoryRouter>
+        <MemoOrderCard order={pre} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Ramen night · Pickup/)).toBeInTheDocument();
+    expect(document.querySelector('time')).toHaveAttribute('datetime', '2099-12-25T14:00:00.000Z');
+  });
+});

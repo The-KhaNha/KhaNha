@@ -6,7 +6,8 @@ import { IconButton } from '../components/IconButton';
 import { CartItem } from '../components/CartItem';
 import { EmptyState } from '../components/EmptyState';
 import { Price } from '../components/Price';
-import { describeProblems, lineProblem } from '../features/cart/cartRules';
+import { describeProblems, lineProblem, runClosed } from '../features/cart/cartRules';
+import { PickupWindow } from '../components/PickupWindow';
 import {
   selectCount,
   selectLimits,
@@ -26,6 +27,7 @@ export function CartPage() {
   const count = useCartStore(selectCount);
   const total = useCartStore(selectTotal);
   const storeName = useCartStore(selectStoreName);
+  const run = useCartStore((s) => s.run);
   const menuHref = useCartStore(selectMenuHref);
   const clear = useCartStore((s) => s.clear);
   const location = useLocation();
@@ -62,6 +64,25 @@ export function CartPage() {
       )}
 
       {storeName && <p className="eyebrow mb-2 wrap-anywhere text-muted">From {storeName}</p>}
+      {run && (
+        // A cart for a pre-order's pickup (P7-B.5); once its cutoff passes it can no longer be placed.
+        <p
+          role="status"
+          className={cn(
+            'mb-3 rounded-2xl px-4 py-2.5 text-sm',
+            runClosed(run) ? 'bg-gold-50 text-gold-700' : 'bg-brand-50 text-ink',
+          )}
+        >
+          <b>{run.name}</b>:{' '}
+          {runClosed(run) ? (
+            'orders have closed. Clear your cart to order something else.'
+          ) : (
+            <>
+              pickup <PickupWindow from={run.pickupFrom} until={run.pickupUntil} />
+            </>
+          )}
+        </p>
+      )}
       <Card padding="none" className="px-4">
         <ul className="divide-y divide-line/70">
           {lines.map((line) => (
