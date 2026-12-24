@@ -1,5 +1,14 @@
-import { createContext, forwardRef, useContext, type ReactNode } from 'react';
+import {
+  createContext,
+  forwardRef,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { cn } from '../lib/cn';
+import { PHOTO_RETRY_DELAYS_MS } from '../lib/photo';
 import { useSharperPhoto } from '../lib/useSharperPhoto';
 
 interface FoodPhotoProps {
@@ -23,6 +32,13 @@ interface FoodPhotoProps {
 
 const HeldContext = createContext(false);
 
+/** The URL for try `tries` (0 is the first load) of a photo first shown as `shown`, from the API's `src`. */
+function retryUrl(shown: string, src: string | null, tries: number): string {
+  if (tries === 0) return shown;
+  if (tries === 1 && src && src !== shown) return src;
+  return `${shown}${shown.includes('?') ? '&' : '?'}retry=${tries}`;
+}
+
 /**
  * While `held`, every FoodPhoto inside shows its placeholder instead of downloading its photo. A page wraps its lists
  * in it until its largest image (the store cover) has loaded, so on a slow connection the cover gets the bandwidth
@@ -44,6 +60,23 @@ export const FoodPhoto = forwardRef<HTMLSpanElement, FoodPhotoProps>(function Fo
   const held = useContext(HeldContext);
   // The 400px file first; a sharper one swaps in later when this box needs it (lib/useSharperPhoto.ts).
   const { src: shown, attach } = useSharperPhoto(src, srcSet);
+  const [failed, setFailed] = useState<{ for: string | null; tries: number }>({
+    for: null,
+    tries: 0,
+  });
+  const tries = failed.for === shown ? failed.tries : 0;
+  const retry = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(retry.current), []);
+  const onError = (event: { currentTarget: HTMLImageElement }) => {
+    // Hidden, never the browser's broken-image box: the placeholder shows until a try loads.
+    event.currentTarget.style.visibility = 'hidden';
+    const next = { for: shown, tries: tries + 1 };
+    const delay = PHOTO_RETRY_DELAYS_MS[tries];
+    window.clearTimeout(retry.current);
+    if (delay === undefined) setFailed(next);
+    else retry.current = window.setTimeout(() => setFailed(next), delay);
+  };
+  const gaveUp = tries > PHOTO_RETRY_DELAYS_MS.length;
   return (
     <span
       ref={ref}
@@ -54,10 +87,12 @@ export const FoodPhoto = forwardRef<HTMLSpanElement, FoodPhotoProps>(function Fo
         className,
       )}
     >
-      {shown && !held && (
+      {shown && !held && !gaveUp && (
         <img
+          key={tries}
           ref={attach}
-          src={shown}
+          src={retryUrl(shown, src, tries)}
+          onError={onError}
           alt={alt}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
