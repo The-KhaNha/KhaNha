@@ -7,7 +7,7 @@ hard-coded in two places. Add a row here in the same change that adds a setting 
 
 | Tier              | Where                                                | Changed by                                                        | Takes effect                                                             |
 | ----------------- | ---------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Site setting      | the one `site_settings` row                          | an admin, `PATCH /api/admin/settings` (the `/admin` page)         | the next request on this API instance; others within the 10 s read cache |
+| Site setting      | the one `site_settings` row                          | an admin, `PATCH /api/admin/settings` (`/admin/settings`)         | the next request on this API instance; others within the 10 s read cache |
 | Store setting     | columns of the `stores` row                          | a store's manager or owner, `PATCH /api/stores/:storeId/settings` | the next request on this instance; others within the 10 s read cache     |
 | Deployment (env)  | `server/.env`, the host, the web image's runtime env | whoever deploys                                                   | the next process start ([DEPLOYMENT.md](DEPLOYMENT.md))                  |
 | Feature flag      | a `feature_flags` row                                | an admin, `PATCH /api/admin/flags/:key`                           | the next request on this API instance; others within the 10 s read cache |
@@ -90,7 +90,7 @@ The client reads the first two from the menu's `rules`; with no menu loaded it u
 
 ## Feature flags
 
-**How one is switched.** An admin flips it under "Feature switches" on `/admin` (or with `PATCH /api/admin/flags/:key`);
+**How one is switched.** An admin flips it under "Feature switches" (`/admin/flags`) (or with `PATCH /api/admin/flags/:key`);
 turning one off asks first. The switch changes `enabled` only: a flag limited to some stores stays limited. The flag's
 `description` is the text that screen shows, so its migration writes what people get and, starting "When off, …", what
 stops.
@@ -102,7 +102,7 @@ storeId })`: `enabled`, then the store list, then the role list, then a stable p
 unknown key is off, so code can ship before its flag's row. Read through `getFlags()` (cached as `feature_flags`,
 invalidated by the flip). A `client_visible` flag also reaches the client through `GET /api/config`'s `features`
 ([API.md](API.md#get-config)), as `false` while it has targeting rules. A flag with `rules.storeIds` (`pickup_qr`, `notifications_push`) is read per store through `GET /api/stores/:storeId/features` (P6.4), which the staff board uses ([API.md](API.md#get-storesstoreidfeatures)). The board keeps the last good answer per store on the device (`khanha_store_features`, cleared at sign-in and sign-out); with none saved it waits, and it never falls back to the site-wide `/api/config` flags. A flag the client cannot read (the table unreachable) is `false` there too, so a client-visible flag must be named so that `false` is the safe value: `menu_v2_enabled`, never `ordering_paused`. Flipped through [`PATCH /api/admin/flags/:key`](API.md#patch-adminflagskey), audited with
-the admin's name; there is no screen until P7.4.
+the admin's name. The screen flips `enabled` only; `rules` have no editor.
 
 P15 (account verification) adds three flags, all off: two in `20261221130000_email_verification.sql` and one in
 `20261222090000_phone_verification.sql`:
