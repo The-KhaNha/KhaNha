@@ -7,7 +7,7 @@ interface AdminGate {
   recheck: () => void;
   /** The console's one settings read (also its second-factor check), shared so no section reads it a second time. */
   site: ReturnType<typeof useSiteSettings>;
-  /** The console's one open-complaints read, held here so a return to the phone hub does not fetch it again. */
+  /** The console's one open-complaints read (the hub's count and the Complaints queue); the console refreshes it. */
   openComplaints: ReturnType<typeof useEscalatedComplaints>;
 }
 

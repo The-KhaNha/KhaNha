@@ -62,7 +62,7 @@ describe('StoreWhatsApp', () => {
         'Customers will see Get updates on WhatsApp, and each message counts against the monthly cap.',
       ),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Not yet' }));
     expect(screen.queryByRole('button', { name: 'Go live' })).toBeNull();
     expect(svc.setStoreWhatsApp).not.toHaveBeenCalled();
     expect(screen.getByRole('form', { name: 'North Cafe' })).toBeVisible();

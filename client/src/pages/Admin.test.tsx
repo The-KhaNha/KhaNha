@@ -231,16 +231,28 @@ describe('AdminPage', () => {
     handled({ id: 'b', status: 'ESCALATED' }),
   ];
 
-  it('reads the open complaints once across hub, a section and the hub again', async () => {
+  it('reads the open complaints once for the console, and again on a return to the hub', async () => {
     admin.fetchSiteSettings.mockResolvedValue(saved);
-    complaints.fetchEscalated.mockResolvedValue(waiting);
+    complaints.fetchEscalated.mockResolvedValueOnce(waiting).mockResolvedValue(waiting.slice(1));
     renderAt('/admin');
     await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
     fireEvent.click(screen.getByRole('link', { name: /Feature switches/ }));
     expect(await screen.findByText('No feature switches')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: 'back to hub' }));
-    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
+    // Another section never reads the queue.
     expect(openReads()).toBe(1);
+    fireEvent.click(screen.getByRole('link', { name: 'back to hub' }));
+    // One answered meanwhile elsewhere: the hub shows it gone.
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('1'));
+    expect(openReads()).toBe(2);
+  });
+
+  it('reads the open complaints again on arriving at Complaints from the hub', async () => {
+    admin.fetchSiteSettings.mockResolvedValue(saved);
+    complaints.fetchEscalated.mockResolvedValue(waiting);
+    renderAt('/admin');
+    await waitFor(() => expect(complaintsRow()).toHaveTextContent('2'));
+    fireEvent.click(complaintsRow());
+    await waitFor(() => expect(openReads()).toBe(2));
   });
 
   it("reloads the hub's count after a complaint is answered", async () => {

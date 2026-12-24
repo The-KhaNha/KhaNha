@@ -255,6 +255,8 @@ function NumberSheet({
           title="Go live?"
           text="Customers will see Get updates on WhatsApp, and each message counts against the monthly cap."
           confirmLabel="Go live"
+          tone="primary"
+          cancelLabel="Not yet"
           onConfirm={() => void save()}
           onCancel={() => setConfirming(false)}
         />

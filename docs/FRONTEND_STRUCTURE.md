@@ -165,7 +165,7 @@ page in `SECTION_PAGES`, and its hint and icon in `AdminNav.tsx`.
 | Platform    | `/admin/settings`, `/admin/settings/:group` | `AdminSettings.tsx`    | the setting groups, then one group's form          |
 | Activity    | `/admin/audit`                              | `AdminAudit.tsx`       | `AuditLog`                                         |
 
-- `/admin` is the hub (`AdminHub.tsx`): the sections by group, with the open complaints' count and oldest wait (read once by the shell, so a return to the hub fetches nothing; reloaded after an answer and after the second factor). From
+- `/admin` is the hub (`AdminHub.tsx`): the sections by group, with the open complaints' count and oldest wait (read by the shell, and again in the background on arriving at the hub or Complaints from another console page, never on a first load; reloaded after an answer and after the second factor). From
   `lg` (64rem) the same list is a sticky rail beside the section, and `/admin` redirects to `/admin/complaints`.
 - The gate is the shell's one site-settings read. While it answers `MFA_REQUIRED` the console shows `SecondFactor` in
   place, so a deep link asks for the code and then opens its section. A section whose own read answers `MFA_REQUIRED`

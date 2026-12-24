@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { HandledComplaints } from '../complaints/HandledComplaints';
 import { useEscalatedComplaints } from '../complaints/useComplaints';
 import { resolveComplaint, type ComplaintView } from '../../services/complaints';
@@ -15,9 +15,6 @@ export function EscalatedComplaints() {
   const own = useEscalatedComplaints(view, !shared);
   const read = shared ?? own;
   useMfaRecheck(read.error);
-  // Refresh a queue the console loaded earlier; a first request still in flight (a direct link) is left alone.
-  const [refresh] = useState(() => (hubRead?.updatedAt ? hubRead.reload : undefined));
-  useEffect(() => refresh?.(), [refresh]);
   return (
     <>
       <p className="mb-3 text-sm text-muted">
