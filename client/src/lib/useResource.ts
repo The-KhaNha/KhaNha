@@ -173,6 +173,8 @@ export function useResource<T>(
     let retried = false;
     // Failed polls in a row, for the backoff.
     let failures = 0;
+    // The last answer was 403/404: this account may no longer see it. Polled at the backoff's ceiling until it can.
+    let denied = false;
     // Reads overlap (two reconnects before the first settles, a poll still in flight when the tab is shown again) and
     // the mutation version cannot tell them apart: only the latest started read may write a result, an error or the
     // next poll, so an older one finishing last never replaces a newer one.
@@ -187,8 +189,9 @@ export function useResource<T>(
       if (data === null || !pollRef.current || document.hidden) return;
       const period = pollRef.current(data);
       if (period === null) return;
-      const delay =
-        failures === 0
+      const delay = denied
+        ? Math.max(period, POLL_BACKOFF.maxMs)
+        : failures === 0
           ? period
           : Math.min(period * 2 ** failures, Math.max(period, POLL_BACKOFF.maxMs));
       timer = window.setTimeout(() => void run(true), delay);
@@ -206,6 +209,7 @@ export function useResource<T>(
         failed = false;
         retried = false;
         failures = 0;
+        denied = false;
         if (startedAt === version.current) {
           // An answer equal to what is shown keeps its object: a poll that changed nothing (most of them, a 304) must
           // not hand every memo and card new data to work through again (/break, 23 December 2026: three ~120 ms long
@@ -250,9 +254,10 @@ export function useResource<T>(
           return;
         }
         // 403/404: this account may no longer see it (a staff member removed from the store, an order gone). Asking
-        // again every few seconds changes nothing (/break, 23 December 2026: the board's three polls ran on until the
-        // 401 signed the person out). Stop; showing the tab again or a reload() asks once more.
-        if (apiError.status === 403 || apiError.status === 404) return;
+        // every few seconds changes nothing (/break, 23 December 2026: the board's three polls ran on until the 401
+        // signed the person out), but stopping would leave a board that says "retrying" stuck if access comes back
+        // (review of PR 368). Ask once a backoff ceiling instead; the next success brings the normal period back.
+        if (apiError.status === 403 || apiError.status === 404) denied = true;
       }
       schedule();
     };
