@@ -23,6 +23,187 @@ export type Database = {
   };
   public: {
     Tables: {
+      analytics_dirty: {
+        Row: {
+          business_date: string;
+          store_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          business_date: string;
+          store_id: string;
+        };
+        Update: {
+          business_date?: string;
+          store_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'analytics_dirty_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      analytics_item_daily: {
+        Row: {
+          business_date: string;
+          gross_sales_paise: number;
+          menu_item_id: string;
+          qty_refunded: number;
+          qty_sold: number;
+          store_id: string;
+          template_item_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          business_date: string;
+          gross_sales_paise: number;
+          menu_item_id: string;
+          qty_refunded: number;
+          qty_sold: number;
+          store_id: string;
+          template_item_id?: string | null;
+        };
+        Update: {
+          business_date?: string;
+          gross_sales_paise?: number;
+          menu_item_id?: string;
+          qty_refunded?: number;
+          qty_sold?: number;
+          store_id?: string;
+          template_item_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'analytics_item_daily_menu_item_id_fkey';
+            columns: ['menu_item_id'];
+            isOneToOne: false;
+            referencedRelation: 'menu_items';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'analytics_item_daily_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      analytics_store_daily: {
+        Row: {
+          avg_accept_seconds: number | null;
+          avg_prep_minutes: number | null;
+          business_date: string;
+          commission_paise: number;
+          gross_sales_paise: number;
+          net_sales_paise: number;
+          new_customers: number;
+          orders_cancelled: number;
+          orders_collected: number;
+          orders_expired: number;
+          orders_paid: number;
+          orders_rejected: number;
+          p90_prep_minutes: number | null;
+          rating_count: number;
+          rating_sum: number;
+          rebuilt_at: string;
+          refunds_paise: number;
+          sla_breaches: number;
+          store_id: string;
+          unique_customers: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          avg_accept_seconds?: number | null;
+          avg_prep_minutes?: number | null;
+          business_date: string;
+          commission_paise?: number;
+          gross_sales_paise?: number;
+          net_sales_paise?: number;
+          new_customers?: number;
+          orders_cancelled?: number;
+          orders_collected?: number;
+          orders_expired?: number;
+          orders_paid?: number;
+          orders_rejected?: number;
+          p90_prep_minutes?: number | null;
+          rating_count?: number;
+          rating_sum?: number;
+          rebuilt_at?: string;
+          refunds_paise?: number;
+          sla_breaches?: number;
+          store_id: string;
+          unique_customers?: number;
+        };
+        Update: {
+          avg_accept_seconds?: number | null;
+          avg_prep_minutes?: number | null;
+          business_date?: string;
+          commission_paise?: number;
+          gross_sales_paise?: number;
+          net_sales_paise?: number;
+          new_customers?: number;
+          orders_cancelled?: number;
+          orders_collected?: number;
+          orders_expired?: number;
+          orders_paid?: number;
+          orders_rejected?: number;
+          p90_prep_minutes?: number | null;
+          rating_count?: number;
+          rating_sum?: number;
+          rebuilt_at?: string;
+          refunds_paise?: number;
+          sla_breaches?: number;
+          store_id?: string;
+          unique_customers?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'analytics_store_daily_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      analytics_store_hourly: {
+        Row: {
+          avg_prep_minutes: number | null;
+          business_date: string;
+          hour: number;
+          orders: number;
+          store_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          avg_prep_minutes?: number | null;
+          business_date: string;
+          hour: number;
+          orders: number;
+          store_id: string;
+        };
+        Update: {
+          avg_prep_minutes?: number | null;
+          business_date?: string;
+          hour?: number;
+          orders?: number;
+          store_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'analytics_store_hourly_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       announcements: {
         Row: {
           body: string | null;
@@ -1594,6 +1775,7 @@ export type Database = {
       orders: {
         Row: {
           acceptance_deadline: string | null;
+          accepted_at: string | null;
           business_date: string | null;
           cancellation_policy_id: string | null;
           commission_bps: number | null;
@@ -1634,6 +1816,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           acceptance_deadline?: string | null;
+          accepted_at?: string | null;
           business_date?: string | null;
           cancellation_policy_id?: string | null;
           commission_bps?: number | null;
@@ -1673,6 +1856,7 @@ export type Database = {
         };
         Update: {
           acceptance_deadline?: string | null;
+          accepted_at?: string | null;
           business_date?: string | null;
           cancellation_policy_id?: string | null;
           commission_bps?: number | null;
@@ -3276,6 +3460,55 @@ export type Database = {
         };
         Returns: number;
       };
+      analytics_day_orders: {
+        Args: { p_date: string; p_store_id: string };
+        Returns: {
+          acceptance_deadline: string | null;
+          accepted_at: string | null;
+          business_date: string | null;
+          cancellation_policy_id: string | null;
+          commission_bps: number | null;
+          created_at: string;
+          customer_name: string;
+          customer_phone: string | null;
+          estimated_ready_at: string;
+          hold_expires_at: string | null;
+          id: string;
+          idempotency_key: string | null;
+          note: string | null;
+          order_number: number;
+          paid_at: string | null;
+          payment_status: Database['public']['Enums']['payment_status'];
+          pickup_deadline: string | null;
+          pickup_failed_attempts: number;
+          pickup_from: string | null;
+          pickup_method: string | null;
+          pickup_token: string | null;
+          pickup_until: string | null;
+          pickup_verified_at: string | null;
+          policy_snapshot: Json | null;
+          promised_ready_at: string | null;
+          ready_at: string | null;
+          settled_at: string | null;
+          sla_breached_at: string | null;
+          sla_deadline: string | null;
+          status: Database['public']['Enums']['order_status'];
+          status_note: string | null;
+          status_reason: string | null;
+          store_id: string;
+          store_name: string;
+          total_paise: number;
+          updated_at: string;
+          user_id: string;
+          window_run_id: string | null;
+        }[];
+        SetofOptions: {
+          from: '*';
+          to: 'orders';
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
+      };
       answer_complaint: {
         Args: {
           p_actor?: Json;
@@ -3620,6 +3853,11 @@ export type Database = {
         Returns: string;
       };
       lock_store_menu: { Args: { p_store_id: string }; Returns: undefined };
+      mark_analytics_dirty: {
+        Args: { p_from: string; p_store_id: string; p_to?: string };
+        Returns: number;
+      };
+      mark_analytics_order: { Args: { p_order_id: string }; Returns: undefined };
       mark_email_verified: {
         Args: {
           p_actor: Json;
@@ -3807,6 +4045,9 @@ export type Database = {
         Args: { p_delay_seconds: number; p_message: Json; p_queue: string };
         Returns: number;
       };
+      rebuild_dirty_days: { Args: { p_limit?: number }; Returns: number };
+      rebuild_store_day: { Args: { p_date: string; p_store_id: string }; Returns: undefined };
+      rebuild_yesterday: { Args: { p_now?: string }; Returns: number };
       record_heartbeat: {
         Args: { p_capabilities: string[]; p_process: string; p_version: string };
         Returns: undefined;
