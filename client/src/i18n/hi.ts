@@ -62,6 +62,7 @@ const hi: Record<string, string> = {
   Total: 'कुल',
   'Ready since': 'तैयार हुआ',
   'Ready by about': 'लगभग इतने बजे तक तैयार',
+  Started: 'शुरू हुआ',
   'Being prepared': 'तैयार किया जा रहा है',
   'Ready for pickup': 'पिकअप के लिए तैयार',
   // Times

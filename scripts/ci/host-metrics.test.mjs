@@ -62,3 +62,13 @@ test('every file in infra/host is in the deploy document', () => {
     assert.ok(tf.includes(`"${file}"`), `${file} is not in modules/compute local.host_files`);
   }
 });
+
+// #359 changed infra/host/compose.prod.yml, and neither host got it: infra.yml ran only for infra/terraform, so the
+// deploy document that carries the file was never applied again (24 December 2026).
+test('infra.yml runs for a change in infra/host, on pull requests and on pushes', () => {
+  const workflow = readFileSync(
+    fileURLToPath(new URL('../../.github/workflows/infra.yml', import.meta.url)),
+    'utf8',
+  );
+  assert.equal(workflow.match(/^\s+- 'infra\/host\/\*\*'$/gm)?.length, 2);
+});

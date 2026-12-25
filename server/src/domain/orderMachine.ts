@@ -67,3 +67,35 @@ export const ACTIVE_STATUSES = LISTED_STATUSES.filter(
 
 /** Listed and over: a store's finished orders. */
 export const FINISHED_STATUSES = LISTED_STATUSES.filter((s) => !ACTIVE_STATUSES.includes(s));
+
+/** An order's status as staff read it in a sentence ("Order #1007 is cancelled"), never the enum's spelling. */
+export const STATUS_WORDS: Record<OrderStatus, string> = {
+  PENDING_PAYMENT: 'waiting for payment',
+  ABANDONED: 'abandoned',
+  AWAITING_ACCEPTANCE: 'waiting for the café',
+  PLACED: 'new',
+  PREPARING: 'being prepared',
+  READY: 'ready',
+  COLLECTED: 'collected',
+  CANCELLED: 'cancelled',
+  REJECTED: 'rejected',
+  EXPIRED: 'expired',
+};
+
+/** What moving an order to a status is called ("cannot be started"). */
+export const MOVE_WORDS: Record<OrderStatus, string> = {
+  PENDING_PAYMENT: 'put back to waiting for payment',
+  ABANDONED: 'abandoned',
+  AWAITING_ACCEPTANCE: 'sent to the café',
+  PLACED: 'accepted',
+  PREPARING: 'started',
+  READY: 'marked ready',
+  COLLECTED: 'marked collected',
+  CANCELLED: 'cancelled',
+  REJECTED: 'rejected',
+  EXPIRED: 'expired',
+};
+
+/** The 409 a refused move answers: "Order #1007 is cancelled, so it cannot be rejected." */
+export const refusedMoveMessage = (orderNumber: number, current: OrderStatus, next: OrderStatus) =>
+  `Order #${String(orderNumber)} is ${STATUS_WORDS[current]}, so it cannot be ${MOVE_WORDS[next]}.`;

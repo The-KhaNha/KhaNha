@@ -45,6 +45,11 @@ export function checkWorkflow(text) {
 
   const jobsAt = lines.findIndex((l) => /^jobs:/.test(l));
   const problems = [];
+  // This repository's Actions never start a pull_request_target run (every pr-assign run was a startup_failure,
+  // 24 December 2026); pull_request gives a branch of the repository a writing token anyway.
+  // Any uncommented mention, so no YAML spelling slips by (an inline comment, quotes, a list, a quoted key).
+  if (/^[^#\n]*\bpull_request_target\b/m.test(text))
+    problems.push('starts on pull_request_target, which never starts here: use pull_request');
   if (jobsAt === -1) return problems;
 
   let name = null;
@@ -152,6 +157,20 @@ test('the guard refuses pull_request_target', () => {
     '  pull_request_target:',
   );
   assert.match(checkWorkflow(text).join(), /pull_request_target/);
+});
+
+test('the guard refuses pull_request_target in any workflow, a token or not', () => {
+  const body = 'jobs:\n  assign:\n    runs-on: ubuntu-latest\n';
+  for (const on of [
+    'on:\n  pull_request_target:\n',
+    'on: pull_request_target # assign\n',
+    "on: 'pull_request_target'\n",
+    'on: [push, pull_request_target]\n',
+    'on:\n  - push\n  - pull_request_target\n',
+    'on:\n  "pull_request_target":\n',
+  ])
+    assert.match(checkWorkflow(on + body).join(), /never starts here/, on);
+  assert.deepEqual(checkWorkflow('# not pull_request_target\non: push\n' + body), []);
 });
 
 test("the guard refuses checking out a pull request's head", () => {
@@ -321,4 +340,20 @@ test("ci's Chromium install skips apt (the runner image has its libraries)", () 
   const text = readFileSync(new URL('ci.yml', dir), 'utf8');
   assert.match(text, /^ {6}- run: pnpm exec playwright install chromium$/m);
   assert.doesNotMatch(text, /playwright install --with-deps/);
+});
+
+// A branch cut before pr-assign listened to pull_request never runs it (#367, 24 December 2026): the scheduled sweep,
+// which runs from the default branch, assigns those PRs, with the same rule (a person's PR, not a fork's).
+test('pr-assign sweeps unassigned PRs on a schedule, skipping forks and bots', () => {
+  const text = readFileSync(
+    new URL('../../.github/workflows/pr-assign.yml', import.meta.url),
+    'utf8',
+  );
+  assert.match(text, /^ {2}schedule:\n {4}- cron: '[^']+'/m);
+  assert.match(text, /^ {2}sweep:/m);
+  assert.match(text, /isCrossRepository == false/);
+  assert.match(text, /author\.is_bot == false/);
+  assert.match(text, /assignees == \[\]/);
+  // A failed `gh pr list` must fail the step, not leave the loop empty and green (review of PR 368).
+  assert.match(text, /set -euo pipefail/);
 });

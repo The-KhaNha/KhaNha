@@ -2,6 +2,17 @@
 
 All notable changes to the client (`client/package.json`). Written by `npm run release` from `.changes/`.
 
+## 0.10.0 — 2026-12-24
+
+- The admin console: a hub and a page per section, site settings in groups, and an audit log; the admin audit read names each actor
+- Store page: How it works says customers pay online, not when they collect.
+- Low-priority /break findings: 44 px slide dots, polls stop on 403/404, honest order-page times, worded staff 409, bounded schedule exceptions, reclaim clears the squatter's contact number.
+- Admin console follow-ups: a calmer Go live confirm, the hub and Complaints re-read the queue on arrival, Profile's contact rows and the retry button fit their card at large text; feature flags and site settings described in plain words
+
+## 0.9.1 — 2026-12-24
+
+- Food photos that fail to load are retried and never show a broken image
+
 ## 0.9.0 — 2026-12-24
 
 - A menu item's category is optional when it is saved.

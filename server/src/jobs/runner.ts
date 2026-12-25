@@ -55,6 +55,8 @@ export interface JobHandler<T> {
   /** Deliveries before a retryable failure is dead-lettered. */
   maxAttempts: number;
   backoff: Backoff;
+  /** How long this queue waits when empty before it is read again; POLL_SECONDS when unset. */
+  pollSeconds?: number;
   handle(message: QueueMessage<T>, ctx: JobContext): Promise<void>;
 }
 
@@ -68,8 +70,16 @@ export function backoffSeconds(
   return Math.max(1, Math.round(delay * (0.8 + 0.4 * random())));
 }
 
-/** How long an empty queue waits before it is read again: the most a new job waits to start. */
-export const POLL_SECONDS = 2;
+/**
+ * How long an empty queue waits before it is read again: the most a new job waits to start. Every read is a request to
+ * hosted Supabase, which logs it and counts its reply as egress: at 2 s for six queues the idle reads alone were ~3
+ * requests a second per environment and took the Free plan past its log and egress quotas (24 December 2026). A
+ * queue nobody watches waits SLOW_POLL_SECONDS; worker-health.safe.test.ts caps the idle rate (IDLE_READS_PER_SECOND).
+ */
+export const POLL_SECONDS = 5;
+export const SLOW_POLL_SECONDS = 60;
+/** The most idle queue reads a second all of a deployment's queues together may make. */
+export const IDLE_READS_PER_SECOND = 1;
 
 // Bounds on the runner's own calls, so a connection that dies without closing cannot stall a queue, or the shutdown,
 // until Node's 5-minute HTTP default. Both return in milliseconds when the database is well.
@@ -97,7 +107,7 @@ export interface RunOptions {
 export async function runQueue<T>(handler: JobHandler<T>, options: RunOptions): Promise<void> {
   const { signal, log, onActive = () => {}, readTimeoutMs = READ_TIMEOUT_SECONDS * 1000 } = options;
   // At least 1: a loop that never waited would spin against the database.
-  const pollSeconds = Math.max(1, options.pollSeconds ?? POLL_SECONDS);
+  const pollSeconds = Math.max(1, options.pollSeconds ?? handler.pollSeconds ?? POLL_SECONDS);
   const inFlight = new Set<Promise<void>>();
   let failedReads = 0;
 

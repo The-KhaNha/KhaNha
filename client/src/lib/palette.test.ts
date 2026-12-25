@@ -21,6 +21,7 @@ const TEXT: [string, string][] = [
   ['brand-600', 'surface'],
   ['brand-600', 'bg'],
   ['brand-700', 'brand-50'],
+  ['brand-700', 'brand-100'],
   ['brand-700', 'surface'],
   ['gold-700', 'gold-50'],
   ['gold-700', 'surface'],

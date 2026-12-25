@@ -222,7 +222,7 @@ function ClosedRun({
           title={t(MOVES[asking].title)}
           text={t(MOVES[asking].text, { name: run.name })}
           confirmLabel={t(MOVES[asking].label)}
-          confirmVariant="primary"
+          tone="primary"
           cancelLabel={t('Not now')}
           busy={busy}
           onConfirm={() => void move(asking)}
