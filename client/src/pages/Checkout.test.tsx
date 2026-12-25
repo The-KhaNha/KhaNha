@@ -696,6 +696,14 @@ describe('CheckoutPage payment wording', () => {
     expect(screen.queryByText(/simulated/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Place order/ })).not.toBeInTheDocument();
   });
+
+  it('links to the full refund and cancellation rules beside Pay', async () => {
+    await renderReady();
+    expect(screen.getByRole('link', { name: 'Refunds and cancellation' })).toHaveAttribute(
+      'href',
+      '/policies',
+    );
+  });
 });
 
 const ESPRESSO_LINE = {
@@ -747,6 +755,29 @@ describe('CheckoutPage once the checkout starts', () => {
       idempotencyKey: createCheckout.mock.calls[0]?.[0].idempotencyKey,
       orderId: 'o1',
     });
+  });
+
+  it('stays on the policy page when the answer to Pay arrives after the customer opened it', async () => {
+    let answer!: (value: unknown) => void;
+    createCheckout.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<CheckoutPage />} />
+          <Route path="/policies" element={<p>policy page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText(/Ready in ~/);
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Refunds and cancellation' }));
+    expect(screen.getByText('policy page')).toBeInTheDocument();
+
+    await act(async () => answer({ order: { id: 'o1', orderNumber: 1001 }, payment: SESSION }));
+
+    // The order was recorded, so the answer was handled; only the trip to the payment page is dropped.
+    expect(useCheckoutKeyStore.getState().orderId).not.toBeNull();
+    expect(leavePage).not.toHaveBeenCalled();
   });
 
   it('opens a Cashfree session through its SDK; a failed load shows the error and Pay works again', async () => {
@@ -1139,7 +1170,8 @@ describe('CheckoutPage when ordering needs a verified email', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
 
     const sheet = await screen.findByRole('dialog', { name: 'Verify your email to order' });
-    expect(sendEmailCode).toHaveBeenCalledWith('ravi@example.com');
+    // The sheet sends the code from an effect after it opens: on a loaded runner that lands a beat after the dialog.
+    await waitFor(() => expect(sendEmailCode).toHaveBeenCalledWith('ravi@example.com'));
     // The refusal is the sheet, not an error card; the cart is kept.
     expect(screen.queryByText("Your order didn't go through.")).not.toBeInTheDocument();
     expect(useCartStore.getState().lines).toHaveLength(1);
