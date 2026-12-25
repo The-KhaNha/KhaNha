@@ -256,6 +256,10 @@ begin
 end;
 $$;
 
+-- Day-marking for one store runs one transaction at a time: every insert into analytics_dirty first takes the store's
+-- lock ('analytics_dirty:' and its id) and keeps it to commit. A run move marks days order by order, so without it two
+-- moves at one store could hold each other's next key and deadlock.
+
 -- Marks every day from p_from to p_to dirty, for one store or (null) every café: the backfill, and whatever rewrites
 -- history. p_to defaults to today or the furthest pre-order day. Returns how many days it newly marked.
 create function public.mark_analytics_dirty(p_store_id uuid, p_from date, p_to date default null)
@@ -263,6 +267,12 @@ returns integer
 language sql
 set search_path = ''
 as $$
+  -- Every store's lock in id order, so two markers of all the cafés cannot deadlock either.
+  select pg_advisory_xact_lock(hashtextextended('analytics_dirty:' || id::text, 0))
+    from public.stores
+   where not is_template and (p_store_id is null or id = p_store_id)
+   order by id;
+
   with marked as (
     insert into public.analytics_dirty (store_id, business_date)
     select s.id, d::date
@@ -287,6 +297,10 @@ returns void
 language sql
 set search_path = ''
 as $$
+  select pg_advisory_xact_lock(hashtextextended('analytics_dirty:' || store_id::text, 0))
+    from public.orders
+   where id = p_order_id;
+
   with marked as (
     select o.store_id, o.user_id, s.timezone,
            coalesce(o.business_date, public.business_date(o.created_at, s.timezone)) as business_date
@@ -308,14 +322,16 @@ as $$
 $$;
 
 -- A moved pre-order (a changed pickup time) leaves its old day, which no event names: mark both here, and the
--- customer's next paid day after the earlier of the two, whose new_customers the move may change. One key order, so
--- two moves cannot deadlock on each other's pair.
+-- customer's next paid day after the earlier of the two, whose new_customers the move may change.
 create function public.mark_analytics_moved_day()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
+  -- Once per order of a moved run; taking it again in the same transaction is free.
+  perform pg_advisory_xact_lock(hashtextextended('analytics_dirty:' || new.store_id::text, 0));
+
   insert into public.analytics_dirty (store_id, business_date)
   select old.store_id, old.business_date
   union all

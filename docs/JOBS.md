@@ -401,6 +401,7 @@ The rollups are built from the tables, not from the 30-day event log ([ANALYTICS
 - A moved pre-order marks both its days by trigger (`orders_analytics_day_moved`).
 - Both markers also mark the customer's next paid day at that café, whose `new_customers` an earlier paid order
   changes.
+- Marking takes a per-store transaction lock ([SCHEMA.md](SCHEMA.md)), so it runs one transaction at a time per café.
 
 The rollups are kept for good: a few rows per café per day.
 

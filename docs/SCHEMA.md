@@ -2407,6 +2407,9 @@ a run's `cutoff_at`, `pickup_from` or `pickup_until`, with or without orders, so
   `(store_id, business_date)` order and returns how many.
 - `rebuild_yesterday(p_now timestamptz default now()) returns integer`: yesterday, by each store's zone, for every
   store but brand templates.
+- Both markers and the `orders_analytics_day_moved` trigger first take the store's advisory lock
+  (`analytics_dirty:<store id>`, held to commit; every store's in id order when `p_store_id` is null), so day-marking
+  for one store runs one transaction at a time and two run moves cannot deadlock on the dirty keys.
 - `mark_analytics_dirty(p_store_id uuid, p_from date, p_to date default null) returns integer`: marks a range for one
   store, or every store when `p_store_id` is null; `p_to` defaults to today or the furthest `business_date`.
 - `mark_analytics_order(p_order_id uuid) returns void`: marks that order's store-day and the customer's next paid day at that store (its `new_customers` may change); nothing for a missing order.
