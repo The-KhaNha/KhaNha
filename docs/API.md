@@ -562,8 +562,8 @@ the cancellation policy version the customer was shown and agreed to). `storeId`
 (optional, up to 1000 characters) is the policy's `summary` as the customer read it.
 
 - A provider is checked first: with none configured (`PAYMENT_PROVIDER=none`), 409 `PAYMENTS_NOT_ENABLED`, before any stock is held.
-  The per-store `real_payments` flag (stored, off; a store without it also answers 409) is read when the first real
-  provider adapter arrives; today the only provider is the fake one.
+  In production with a real provider (`takesRealMoney()`), a store without the `real_payments` flag answers the same
+  409, also before any stock is held; staging (test mode) and local are never gated.
 - Then the cart's checks and pricing (lines limit, store open, friendly pricing errors), then a
   `policyVersion` that is not the store's active one, or a `policySummary` that is not today's (an admin changed
   `standardCancelMinutes`), is 409 `POLICY_CHANGED` with
@@ -1010,14 +1010,14 @@ emitted. This makes a retry after a lost answer, and two devices pressing the sa
 move is a 409. The request's `x-request-id` is recorded with the event of a change
 ([JOBS.md](JOBS.md#order-events)).
 
-| Status | Code                        | When                                                                                                                     |
-| ------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 200    |                             | `{ order: OrderDto }` with the new status, or unchanged for a repeat of a transition that already happened               |
-| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                                                                    |
-| 403    | `FORBIDDEN`                 | a visible store where the caller's access does not hold `orders.transition`                                              |
-| 404    | `NOT_FOUND`                 | `:storeId` or the order id not a UUID, no such order, or an order of another store                                       |
-| 400    | `VALIDATION_ERROR`          | a malformed `cancel` body (unknown key, unknown reason, a note over 200 characters)                                      |
-| 409    | `INVALID_STATUS_TRANSITION` | "Order #<number> cannot move from <current status> to <requested status>." The status quoted is the order's current one. |
+| Status | Code                        | When                                                                                                                                                                                                |
+| ------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    |                             | `{ order: OrderDto }` with the new status, or unchanged for a repeat of a transition that already happened                                                                                          |
+| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                                                                                                                                               |
+| 403    | `FORBIDDEN`                 | a visible store where the caller's access does not hold `orders.transition`                                                                                                                         |
+| 404    | `NOT_FOUND`                 | `:storeId` or the order id not a UUID, no such order, or an order of another store                                                                                                                  |
+| 400    | `VALIDATION_ERROR`          | a malformed `cancel` body (unknown key, unknown reason, a note over 200 characters)                                                                                                                 |
+| 409    | `INVALID_STATUS_TRANSITION` | "Order #<number> is <current status in words>, so it cannot be <the move in words>." (`refusedMoveMessage` in `domain/orderMachine.ts`), e.g. "Order #1007 is cancelled, so it cannot be rejected." |
 
 ### POST /stores/:storeId/orders/:orderId/accept, /reject
 
@@ -1263,7 +1263,8 @@ Code: as above with `validate(createExceptionSchema)` → `store.controller.crea
 `storeHours.service.createException`.
 
 Body `{ startsOn, endsOn, kind: 'CLOSED' | 'SPECIAL_HOURS', opensAt?, closesAt?, label }` (dates `YYYY-MM-DD`, label 2-60
-characters; `CLOSED` takes no times, `SPECIAL_HOURS` needs both). A store holds at most 50 upcoming exceptions (ending
+characters; `CLOSED` takes no times, `SPECIAL_HOURS` needs both; one lasts at most 366 days and ends at most 730 days
+from today in the store's zone, `HOURS_LIMITS`, else 400). A store holds at most 50 upcoming exceptions (ending
 today or later in its zone): the 51st is 400, and so is one that already ended (it would never count, security scan F6). 201 `{ exception }`. Audited by `store_schedule_exceptions_audit`
 (`schedule_exception.changed`, via the `x-actor` and `x-request-id` headers); invalidates the same keys.
 
@@ -2283,7 +2284,7 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `CHAT_HANDED_OVER_AGAIN`    | `POST /stores/:storeId/chats/:chatId/messages` or `…/release` with a `handedOverAt` older than the chat's: "The customer asked for the café again. Read their new messages first.", no `details`; nothing is sent or released                                                                                                                                                                                                      |
 | 409    | `REPLY_UNCONFIRMED`         | `POST /stores/:storeId/chats/:chatId/messages` with the `clientKey` of a reply still pending (its send running, or timed out with no answer from Meta): "This reply may not have reached the customer. Check the chat before you write it again.", no `details`; nothing is sent                                                                                                                                                   |
 | 409    | `CHAT_WINDOW_CLOSED`        | `POST /stores/:storeId/chats/:chatId/messages` 24 hours or more after the customer last wrote: "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.", no `details`; nothing is sent                                                                                                                                                                                                         |
-| 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
+| 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also for a store without `real_payments` while checkouts take real money (production with a provider) ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
 | 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |
 | 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel, or it was placed before orders kept their terms. "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                                          |
