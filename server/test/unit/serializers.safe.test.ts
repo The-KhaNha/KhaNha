@@ -65,6 +65,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     whatsapp_phone_number_id: null,
     whatsapp_number: null,
     whatsapp_status: 'OFF',
+    allow_order_notes: true,
     support_whatsapp_number: null,
     whatsapp_inbox_enabled: true,
     accepting_orders: true,
@@ -152,6 +153,7 @@ function orderWithDetails(overrides: Partial<OrderWithDetails> = {}): OrderWithD
         base_unit_price_paise: null,
         order_item_modifiers: [],
         requested_modifier_option_ids: [],
+        note: null,
       },
     ],
     ...overrides,
@@ -249,6 +251,7 @@ describe('toStoreDto', () => {
       pickupWindowMinutes: 30,
       cancellationPolicy: policy,
       whatsapp: null,
+      allowOrderNotes: true,
     });
   });
 
@@ -305,6 +308,7 @@ describe('toMenuItemDto', () => {
       isPopular: true,
       sortOrder: 1,
       stockQuantity: 0,
+      preorder: null,
     });
   });
 
@@ -449,6 +453,7 @@ describe('toOrderDto', () => {
       slaBreachedAt: null,
       readyAt: null,
       pickupDeadline: null,
+      preorder: null,
       payment: null,
       refunds: [],
       pickup: null,
@@ -463,6 +468,7 @@ describe('toOrderDto', () => {
           imageUrl: '/images/cold-coffee.jpg',
           baseUnitPrice: null,
           modifiers: [],
+          note: null,
         },
       ],
     });
@@ -493,6 +499,7 @@ describe('toOrderDto', () => {
             base_unit_price_paise: null,
             order_item_modifiers: [],
             requested_modifier_option_ids: [],
+            note: null,
           },
           {
             id: 'oi-1',
@@ -507,6 +514,7 @@ describe('toOrderDto', () => {
             base_unit_price_paise: null,
             order_item_modifiers: [],
             requested_modifier_option_ids: [],
+            note: null,
           },
         ] as OrderWithDetails['order_items'],
       }),

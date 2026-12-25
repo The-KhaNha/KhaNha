@@ -106,6 +106,69 @@ export interface StoreDto {
   cancellationPolicy: CancellationPolicyDto;
   /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); null otherwise. */
   whatsapp: { number: string } | null;
+  /** Whether the café takes a note with an order (P7-B.5); a pre-order also needs its window to allow one. */
+  allowOrderNotes: boolean;
+}
+
+/** One pre-order run an item can be ordered for (P7-B.5), as the menu shows it. */
+export interface PreorderRunDto {
+  runId: string;
+  /** The pre-order's name ("Ramen night"). */
+  name: string;
+  /** OPEN: taking orders now; UPCOMING: orders open at `opensAt`. */
+  state: 'OPEN' | 'UPCOMING';
+  opensAt: string;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  /** Orders the run can still take; null: no limit. */
+  ordersLeft: number | null;
+  /** Units of this item the run can still take; null: no limit. */
+  itemLeft: number | null;
+  /** false: the item is made one fixed way; options are refused. */
+  allowModifiers: boolean;
+  /** false: no note on the order or its lines. */
+  allowNotes: boolean;
+  /** Whole rupees: the item's price on this run, the choices it is made with (`fixedChoices`) included. */
+  price: number;
+  /** The choices the run makes the item with when options are off ("Large"); empty otherwise. */
+  fixedChoices: string[];
+}
+
+/** A pre-order's pickup, as an order or a quote carries it (P7-B.5). */
+export interface OrderPreorderDto {
+  runId: string;
+  name: string;
+  pickupFrom: string;
+  pickupUntil: string;
+}
+
+/** A run on the board's Pre-orders lane (GET /api/stores/:storeId/order-window-runs, P7-B.5). */
+export interface StoreRunDto {
+  id: string;
+  windowId: string;
+  name: string;
+  pickupOn: string;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  /** Its cutoff has passed: no more orders, and the batch can start. */
+  closed: boolean;
+  /** Its paid orders (not cancelled or rejected), and how many are at each step of the kitchen. */
+  orders: { total: number; placed: number; preparing: number; ready: number };
+}
+
+/** What the kitchen cooks for a run (GET …/order-window-runs/:runId/prep-list): totals over its paid orders. */
+export interface PrepListDto {
+  runId: string;
+  orders: number;
+  items: {
+    menuItemId: string;
+    name: string;
+    quantity: number;
+    options: { group: string; name: string; quantity: number }[];
+    notes: string[];
+  }[];
 }
 
 /** A cancellation policy as the customer reads it: the generated sentence and the rules it came from. */
@@ -213,6 +276,12 @@ export interface MenuItemDto {
   sortOrder: number;
   /** Units left when the item tracks stock; null = not tracked (only the per-order cap applies). */
   stockQuantity: number | null;
+  /**
+   * While `order_windows` is on, the runs this item can be pre-ordered for, soonest pickup first: the open ones, or
+   * the next one when none is open. null: not a pre-order item (or the flag is off). An item in a pre-order with no
+   * open run is `isAvailable: false`, so a client that ignores this field never offers it.
+   */
+  preorder: PreorderRunDto[] | null;
 }
 
 export type Diet = 'VEG' | 'NON_VEG' | 'EGG';
@@ -354,6 +423,8 @@ export interface StoreSettingsDto {
   slaBufferMinutes: number;
   /** Minutes a READY order waits at the counter before it expires (P5.9). */
   pickupWindowMinutes: number;
+  /** Whether customers may add a note to an order and its lines (P7-B.5). */
+  allowOrderNotes: boolean;
 }
 
 /** One hand-made stock change (GET /api/stores/:storeId/stock-movements). Sales are not movements. */
@@ -445,6 +516,8 @@ export interface SiteSettingsDto {
   reviewWindowDays: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** Minutes before a pre-order's pickup its customers are reminded (5–240). */
+  pickupReminderMinutes: number;
   /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
   whatsappMonthlyTemplateCap: number;
   /** The banner (P7-B.4): posted slides not yet ended per store (1–10), and slides on one banner (1–8). */
@@ -492,6 +565,8 @@ export interface OrderItemDto {
     optionName: string;
     priceDelta: number;
   }[];
+  /** The customer's note on this line (P7-B.5); null for none. */
+  note: string | null;
 }
 
 export interface RefundDto {
@@ -551,6 +626,8 @@ export interface OrderDto {
   readyAt: string | null;
   /** Until when a READY order waits at the counter; then it expires and the café is paid. Null before READY. */
   pickupDeadline: string | null;
+  /** A pre-order's run and pickup window (P7-B.5): shown instead of the ETA. null for an ordinary order. */
+  preorder: OrderPreorderDto | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
   /**
@@ -628,6 +705,8 @@ export interface CheckoutQuoteDto {
   etaMinutes: { low: number; high: number };
   /** The policy the customer would agree to (its version is what POST /api/checkout sends back). */
   cancellationPolicy: CancellationPolicyDto;
+  /** For a pre-order cart, the run it would be placed for: its pickup window replaces the ETA. null otherwise. */
+  preorder: OrderPreorderDto | null;
 }
 
 /**

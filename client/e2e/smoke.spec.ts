@@ -159,7 +159,7 @@ test('with the usuals flag on, a signed-in customer sees their usuals first on t
     route.fulfill({ json: { ...config, features: { ...config.features, usuals: true } } }),
   );
   await page.route('**/api/me/stores/s1/usuals', (route) =>
-    route.fulfill({ json: { items: [{ menuItemId: 'i1', orderCount: 5 }] } }),
+    route.fulfill({ json: { userId: 'u1', items: [{ menuItemId: 'i1', orderCount: 5 }] } }),
   );
   await page.goto('/s/cafe/menu');
   const rail = page.getByRole('region', { name: 'Your usuals' });

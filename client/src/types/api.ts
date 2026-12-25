@@ -116,6 +116,68 @@ export interface Store {
   cancellationPolicy: CancellationPolicy;
   /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); v9 `CACHE_PREFIX`. */
   whatsapp: { number: string } | null;
+  /** Whether the café takes a note with an order (P7-B.5); a pre-order also needs its window to allow one. v13 `CACHE_PREFIX`. */
+  allowOrderNotes: boolean;
+}
+
+/** One pre-order run an item can be ordered for (P7-B.5). */
+export interface PreorderRun {
+  runId: string;
+  /** The pre-order's name ("Ramen night"). */
+  name: string;
+  /** OPEN: taking orders now; UPCOMING: orders open at `opensAt`. */
+  state: 'OPEN' | 'UPCOMING';
+  opensAt: string;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  /** Orders the run can still take; null: no limit. */
+  ordersLeft: number | null;
+  /** Units of this item it can still take; null: no limit. */
+  itemLeft: number | null;
+  /** false: made one fixed way; options are refused. */
+  allowModifiers: boolean;
+  /** false: no note on the order or its lines. */
+  allowNotes: boolean;
+  /** Whole rupees: the item's price on this run, the choices it is made with (`fixedChoices`) included. */
+  price: number;
+  /** The choices the run makes the item with when options are off ("Large"); empty otherwise. */
+  fixedChoices: string[];
+}
+
+/** A pre-order's pickup, as an order or a quote carries it (P7-B.5). */
+export interface OrderPreorder {
+  runId: string;
+  name: string;
+  pickupFrom: string;
+  pickupUntil: string;
+}
+
+/** A run on the board's Pre-orders lane (GET /api/stores/:storeId/order-window-runs). */
+export interface StoreRun {
+  id: string;
+  windowId: string;
+  name: string;
+  pickupOn: string;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  /** Its cutoff has passed: no more orders, and the batch can start. */
+  closed: boolean;
+  orders: { total: number; placed: number; preparing: number; ready: number };
+}
+
+/** What the kitchen cooks for a run: totals over its paid orders, most cooked first. */
+export interface PrepList {
+  runId: string;
+  orders: number;
+  items: {
+    menuItemId: string;
+    name: string;
+    quantity: number;
+    options: { group: string; name: string; quantity: number }[];
+    notes: string[];
+  }[];
 }
 
 export type PolicyStage = 'AWAITING_ACCEPTANCE' | 'PLACED' | 'PREPARING' | 'READY';
@@ -246,6 +308,8 @@ export interface MenuItem {
   sortOrder: number;
   /** Units left when the item tracks stock; null = not tracked (only the per-order cap applies). */
   stockQuantity: number | null;
+  /** The runs this item can be pre-ordered for, soonest pickup first; null: not a pre-order item (P7-B.5; v13 `CACHE_PREFIX`). */
+  preorder: PreorderRun[] | null;
 }
 
 export type Diet = 'VEG' | 'NON_VEG' | 'EGG';
@@ -367,6 +431,8 @@ export interface OrderItem {
     optionName: string;
     priceDelta: number;
   }[];
+  /** The customer's note on this line (P7-B.5); v13 `CACHE_PREFIX`. */
+  note: string | null;
 }
 
 /** One refund of an order (P5.7). `reference` is the provider's, for the customer's bank, once processed. */
@@ -429,6 +495,8 @@ export interface Order {
   readyAt: string | null;
   /** Until when a READY order waits at the counter; then it expires and the café is paid. Null before READY. */
   pickupDeadline: string | null;
+  /** A pre-order's run and pickup window (P7-B.5), shown instead of the ETA; null for an ordinary order. v13 `CACHE_PREFIX`. */
+  preorder: OrderPreorder | null;
   /** The order's refunds, oldest first (P5.7); empty for an order never refunded. */
   refunds: Refund[];
   /**
@@ -648,6 +716,8 @@ export interface StoreSettings {
   slaBufferMinutes: number;
   /** Minutes a READY order waits at the counter before it expires and the café is paid: 10 to 240. */
   pickupWindowMinutes: number;
+  /** Whether customers may add a note to an order and its lines (P7-B.5). */
+  allowOrderNotes: boolean;
 }
 
 export type AcceptanceMode = 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
@@ -702,6 +772,8 @@ export interface SiteSettings {
   reviewWindowDays: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** Minutes before a pre-order's pickup its customers are reminded (5–240). */
+  pickupReminderMinutes: number;
   /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
   whatsappMonthlyTemplateCap: number;
   /** The banner (P7-B.4): posted slides per store (1–10), slides on one banner (1–8), "new" for this many days (1–30), and
@@ -738,6 +810,8 @@ export interface CheckoutInput {
     expectedUnitPrice?: number;
     /** The options chosen for the line (P3.2). */
     modifierOptionIds?: string[];
+    /** The line's own note (P7-B.5), where the store and the run take notes. */
+    note?: string;
   }[];
   customerName: string;
   customerPhone: string;
@@ -746,6 +820,8 @@ export interface CheckoutInput {
   idempotencyKey: string;
   /** The version of the store's cancellation policy shown with Pay; another version now is 409 POLICY_CHANGED. */
   policyVersion: number;
+  /** The pre-order run the cart is for (P7-B.5); left out for an ordinary order. */
+  windowRunId?: string;
 }
 
 /** POST /api/checkout/quote (P6.1): what placing this cart now would cost and promise; nothing is held. */
@@ -755,6 +831,8 @@ export interface CheckoutQuote {
   /** `high` is the time the order would be promised. */
   etaMinutes: { low: number; high: number };
   cancellationPolicy: CancellationPolicy;
+  /** For a pre-order cart, the run it would be placed for (P7-B.5); null otherwise. */
+  preorder: OrderPreorder | null;
 }
 
 /** GET /api/config (server ConfigDto). Until it loads, config/fallbacks.json stands in (features/config/useConfig). */

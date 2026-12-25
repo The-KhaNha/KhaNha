@@ -87,10 +87,10 @@ To pay locally: with `PAYMENT_PROVIDER` unset (so `fake`) and the API running, o
 
 ## Cashfree (the sandbox spike)
 
-P4 step 5's first provider ([P4_PAYMENT_SELECTION.md](../plans/P4_PAYMENT_SELECTION.md#step-5--the-sandbox-spike)):
-`integrations/payments/cashfree.ts`, merged dark. It runs with Cashfree's **test** keys on staging and a developer's
+P4's first sandbox adapter (#323): `integrations/payments/cashfree.ts`, merged dark. Cashfree is the planned
+provider once Razorpay's interim go-live is over ([ADR-003](adr/003-payment-aggregator-chosen-in-p4.md)). It runs with Cashfree's **test** keys on staging and a developer's
 machine, and nowhere money is real: `productionProblems` refuses `PAYMENT_PROVIDER=cashfree`, and `CASHFREE_ENV`
-stays `sandbox` until ADR-003 names the provider (G1). Facts are from cashfree.com/docs, API version `2026-01-01`.
+stays `sandbox` until the switch to Cashfree. Facts are from cashfree.com/docs, API version `2026-01-01`.
 
 - **Keys.** `CASHFREE_APP_ID` and `CASHFREE_SECRET_KEY`, the test environment's App ID and Secret Key (merchant
   dashboard, Test mode, Developers → API Keys; Cashfree generates test keys before the account is activated). The env
@@ -138,17 +138,16 @@ runs the parts a test can drive against the real sandbox (creating, reading, ref
 
 ## Razorpay (the test-mode spike)
 
-P4 step 5's Razorpay adapter ([P4_PAYMENT_SELECTION.md](../plans/P4_PAYMENT_SELECTION.md#step-5--the-sandbox-spike),
-PR 04): `integrations/payments/razorpay.ts`, merged dark beside Cashfree's, which stays for a later switch back. It
-runs with Razorpay's **test** keys on staging and a developer's machine: `productionProblems` refuses
-`PAYMENT_PROVIDER=razorpay` until the adapter is completed for live keys (G3). Facts are from razorpay.com/docs/api
+P4's Razorpay adapter (#327), the interim live provider since #370: `integrations/payments/razorpay.ts`, beside
+Cashfree's, which stays for the later switch. Staging and developers' machines run it with **test** keys; production
+accepts it with live keys, and takes real money only at stores with the `real_payments` flag. Facts are from razorpay.com/docs/api
 (orders, refunds, webhooks), read 21 December 2026.
 
 - **Keys.** `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (dashboard, Test Mode, Account & Settings → API Keys), sent as
   Basic auth, and `RAZORPAY_WEBHOOK_SECRET`, the secret typed beside the webhook URL in the dashboard. The env schema
   refuses `PAYMENT_PROVIDER=razorpay` without all three. **Staging is always test mode, production always live** (the
   user, 22 December 2026): the key id must be `rzp_test_…` wherever `APP_ENV` is local or staging and `rzp_live_…` in
-  production, which still refuses the provider until G3. Test or live is the key itself: one base URL,
+  production. Test or live is the key itself: one base URL,
   `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
 - **On staging.** `envs/staging` sets `PAYMENT_PROVIDER=razorpay` and Razorpay's `PAYMENT_SDK_ORIGINS` in Parameter
   Store; the three keys live in the secret `khanha/staging/app`, set **before** that apply reaches the host (the API
@@ -497,6 +496,25 @@ gets its pickup token. `payment.confirmed`, then `order.placed`, are emitted. Wi
 again, all lines or none. When it cannot, the order is `REJECTED` and the whole total is refunded (`LATE_PAYMENT`) with
 no pickup token: the customer is never charged for an order the kitchen cannot make.
 
+## Pre-orders
+
+P7-B.5 (PR 11). A pre-order is an ordinary order with a run: the same hold, payment, statuses and ledger. The rules of the
+run are in [API.md](API.md#pre-orders), the SQL in [SCHEMA.md](SCHEMA.md#create_checkout).
+
+- **Price.** When the window bars options, a line is charged the run's price: the item's price plus its fixed choices'
+  deltas, computed again by `create_checkout` with `price_order_line`.
+- **Policy.** The store's cancellation policy does not apply. The quote and the order's `policy_snapshot` carry "Free to
+  cancel until <cutoff>. After that, no cancellation or refund." with the store's policy version. Its stage rules refuse a
+  customer's cancel for now: the cutoff rule arrives in `cancel_order` with P7-B PR 14b, and `order_windows` stays off
+  until then.
+- **Confirm.** `confirm_payment` places it without acceptance, promises `pickup_from`, sets `sla_deadline` to
+  `pickup_until` and draws the token for the pickup day. A late payment whose place in the run is gone is rejected and
+  refunded in full ([SCHEMA.md](SCHEMA.md#confirm_payment)).
+
+**Decision.** Context: pre-orders needed their own timing without a second order system. Decision: the run and its pickup
+window are copied onto the order, and the two checkout functions branch on them. Consequence: every queue (the ETA, the
+prep order, the board) leaves a pre-order out until its run has closed.
+
 ## Acceptance
 
 Acceptance (P5.5, P5 PR 14) lets a store look at a paid order before it commits to it. It is off until the
@@ -543,7 +561,8 @@ staff status route), `server/src/services/pickup.service.ts`.
 
 - **The window.** When an order becomes `READY`, `update_order_status` records `ready_at` and `pickup_deadline` = now
   plus the store's `pickup_window_minutes` (10 to 240, default 30, a [store setting](CONFIGURATION.md#store-settings)).
-  Every path to `READY` does, so there is no separate function. A reminder is queued for ten minutes before the
+  A pre-order made ready before its pickup keeps until its `pickup_until` if that is later. Every path to `READY` does,
+  so there is no separate function. A reminder is queued for ten minutes before the
   deadline ([JOBS.md](JOBS.md#order-deadlines)).
 - **Expiry.** The pg_cron job `pickup-windows` runs `expire_pickup_windows` every minute: a `READY` order past its
   `pickup_deadline` goes through `expire_order` to `EXPIRED` (`order.expired`) and is settled as if collected, because
@@ -558,7 +577,7 @@ staff status route), `server/src/services/pickup.service.ts`.
   no payment in `PAID` or `PARTIALLY_REFUNDED` moves no money but is stamped all the same, so the reconciler never
   revisits it. A status other than `COLLECTED` or `EXPIRED` is refused (`INVALID_STATUS_TRANSITION`).
 - **Late collection.** Staff may collect an `EXPIRED` order (`EXPIRED` → `COLLECTED`, [API.md](API.md#post-storesstoreidordersorderidstart-ready-cancel)).
-  It was settled when it expired, so no money moves again. [`verifyPickup`](API.md#post-storesstoreidpickupverify) finds an expired order for 24 hours
+  It was settled when it expired, so no money moves again. [`verifyPickup`](API.md#post-storesstoreidordersverify-pickup) finds an expired order for 24 hours
   counted from its `pickup_deadline` (from `updated_at` for one that expired before deadlines were recorded).
 
 **Decision.** Context: the plan put the two sweeps inside `run_order_deadlines()` and added a `ready_order` function.
@@ -626,8 +645,8 @@ provider, so its `listSettlements` refuses and the night's run fails loudly) is 
 - a matched payment's fee posts `GATEWAY_FEE` (key `GATEWAY_FEE:<order>`): `GATEWAY_FEES` debited the fee and the GST
   on it (`GATEWAY_FEE_GST_BPS`, 18%), `GATEWAY_CLEARING` credited both;
 - `ledger_integrity()` runs, and each violation is an exception too;
-- every mismatch and violation is a `recon_exceptions` row and an `error` line "Reconciliation exception" (P8.7 alarms
-  on it). The run is unique per provider and day (`recon_runs`), so a repeated night changes nothing. An exception still
+- every mismatch and violation is a `recon_exceptions` row and an `error` line "Reconciliation exception" (no alarm
+  yet: one is on P5's go-live list). The run is unique per provider and day (`recon_runs`), so a repeated night changes nothing. An exception still
   open is not recorded twice.
 
 **Runbook.** Admins list open exceptions with `GET /api/admin/recon/exceptions` and close one with a note

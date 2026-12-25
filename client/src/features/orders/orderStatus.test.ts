@@ -201,6 +201,21 @@ describe('paysAtCounter', () => {
 });
 
 describe('timelineLabel', () => {
+  it('a pre-order still to be made -> "Pickup" with its window, not a wait from now (P7-B.5)', () => {
+    const preorder = {
+      runId: 'r1',
+      name: 'Ramen night',
+      pickupFrom: '2026-12-25T14:00:00.000Z',
+      pickupUntil: '2026-12-25T15:00:00.000Z',
+    };
+    expect(timelineLabel(order({ status: 'PLACED', preorder }))).toEqual({
+      label: 'Pickup',
+      iso: preorder.pickupFrom,
+      until: preorder.pickupUntil,
+    });
+    expect(timelineLabel(order({ status: 'COLLECTED', preorder })).label).toBe('Collected');
+  });
+
   it('READY -> "Ready since" at readyAt, not a later updatedAt (a wrong pickup code moves that)', () => {
     expect(timelineLabel(order({ status: 'READY', readyAt: '2026-09-26T10:02:00.000Z' }))).toEqual({
       label: 'Ready since',

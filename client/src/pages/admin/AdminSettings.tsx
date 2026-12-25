@@ -26,6 +26,7 @@ import {
   SETTING_GROUPS,
   changedSettings,
   groupKeys,
+  sentKeys,
   groupSummary,
   settingHint,
   toDraft,
@@ -143,7 +144,7 @@ export function AdminSettingGroupPage() {
             // Not updatedAt: another group's save must keep this draft. A change to this group's own values still
             // remounts, so an untouched field is never stale enough to be sent back over someone's change.
             key={JSON.stringify([found.id, savedAt, keys.map((key) => settings[key])])}
-            keys={keys}
+            keys={sentKeys(settings, keys)}
             settings={settings}
             justSaved={savedAt === settings.updatedAt}
             onSaved={(saved) => {

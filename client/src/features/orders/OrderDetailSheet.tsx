@@ -168,6 +168,11 @@ export function OrderDetailSheet({
               {orderLineOptions(item) && (
                 <span className="block font-semibold">{orderLineOptions(item)}</span>
               )}
+              {item.note && (
+                <span className="block text-gold-700">
+                  <bdi>{item.note}</bdi>
+                </span>
+              )}
             </span>
             <Price value={item.lineTotal} className="shrink-0 text-muted" />
           </li>

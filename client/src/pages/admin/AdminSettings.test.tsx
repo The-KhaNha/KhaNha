@@ -66,6 +66,7 @@ const saved: SiteSettings = {
   reviewWindowDays: 7,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
+  pickupReminderMinutes: 30,
   whatsappMonthlyTemplateCap: 0,
   maxActiveAnnouncements: 3,
   maxBannerSlides: 5,
@@ -312,6 +313,20 @@ describe('site settings', () => {
     expect(screen.getByLabelText('Customer order history')).toHaveValue('25');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(screen.queryByLabelText('Complaint window (hours)')).toBeNull();
+  });
+
+  it('leaves out a setting an older API does not send, and saves the others without it', async () => {
+    const { usualsMinOrders: _min, usualsHalfLifeDays: _days, ...older } = saved;
+    admin.fetchSiteSettings.mockResolvedValue(older as SiteSettings);
+    admin.updateSiteSettings.mockResolvedValue({ ...older, maxLinesPerOrder: 40 } as SiteSettings);
+    renderAt('/admin/settings/ordering');
+
+    fireEvent.change(await screen.findByLabelText('Items per order'), { target: { value: '40' } });
+    expect(screen.queryByLabelText(SETTING_FIELDS.usualsMinOrders.label)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved');
+    expect(admin.updateSiteSettings).toHaveBeenCalledWith({ maxLinesPerOrder: 40 });
   });
 
   it("keeps this group's draft when another group's save completes", async () => {

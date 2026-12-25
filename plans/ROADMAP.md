@@ -5,7 +5,7 @@ platform dashboards, background jobs and production hosting on AWS. This file is
 product roadmap (`Roadmap.pdf`, 33 items), plus two added on 2026-11-01, one on 2026-11-18 and seven on 2026-12-14. It covers the target design (HLD), the detailed design of each feature
 (LLD) and the build order as small, verifiable steps.
 
-> **Status: partly built** (14 December 2026). [Where each phase stands](#where-each-phase-stands) says which phases
+> **Status: partly built** (25 December 2026; production runs client 0.10.0 and server 0.11.0, released that day, #373). [Where each phase stands](#where-each-phase-stands) says which phases
 > are done; anything described as _target_ in a phase that is not done does not exist yet. [`docs/`](../docs/)
 > describes the app as it is today, and when the two disagree the code wins (CLAUDE.md). When a phase ships, its
 > owning docs (CLAUDE.md §6) become the source of truth for it, its plan file is deleted, and this file keeps the
@@ -54,7 +54,7 @@ deliver it.
 - **Order.** Phases run in dependency order (see [Phases and milestones](#phases-and-milestones)). Two phases are
   parallel tracks:
   - **P4** (payment aggregator research) starts **now**, in parallel with P0: its sales, CA and lawyer questions,
-    the KYC policy pages and the SMS DLT registration have no code dependency and are the longest lead items in the
+    the KYC policy pages have no code dependency and are the longest lead items in the
     plan. Only the sandbox spike (P4.6) waits for the P5.1 port shape. P4 must finish before P5.
   - **P8** (infrastructure) builds production only, before the pilot. P5's webhook work tests against a tunnel to a
     local stack or an AWS staging brought forward; the P5 plan chooses (D12 in the P8 plan). Amended on 17 November
@@ -236,24 +236,40 @@ flowchart LR
 
 ### Where each phase stands
 
-As of 14 December 2026, checked against `dev`. A phase that is done has no plan file any more: its section below
-carries the done mark and what it left for a later phase.
+As of 25 December 2026, checked against `dev`. A phase whose plan file is deleted keeps its done mark, and what it left
+for a later phase, in its section below.
 
-| Phase | State                                                                                                        | Plan                                                           |
-| ----- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| P0    | **Done**                                                                                                     | deleted                                                        |
-| P1    | **Done** (P1.8 included)                                                                                     | deleted                                                        |
-| P2    | **Done**                                                                                                     | deleted                                                        |
-| P3    | **Done**                                                                                                     | deleted                                                        |
-| P4    | Open: no step is ticked; ADR-003 is Proposed                                                                 | [P4_PAYMENT_SELECTION.md](P4_PAYMENT_SELECTION.md)             |
-| P5    | PRs 01–06 merged, then paused (2 December 2026); PRs 07–21 and the gated parts are open                      | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
-| P6    | Every PR merged, built on the simulated payment; what it hands to P5 is noted in the P5 plan                 | [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md)               |
-| P7    | The onboarding slice of P7.4 and admin MFA are built (#184); the rest is planned and starts after P5's PR 21 | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
-| P7-B  | PRs 01–08 merged; the rest grouped into six PRs (G1–G6) on 18 December 2026; G5–G6 wait for P5               | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
-| P8    | Every PR merged; five closing checks are open (the way back, an alarm, the proxy hops, the CSP, the bill)    | [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md)                   |
-| P14   | The staff section is in Hindi (#260, ADR-012); the customer app is not started                               | none yet                                                       |
-| P15   | Planned 18 December 2026, not started; before P9, its phone PRs after P7-B PR 19                             | [P15_ACCOUNT_VERIFICATION.md](P15_ACCOUNT_VERIFICATION.md)     |
-| P9–13 | Not started                                                                                                  | none yet                                                       |
+| Phase  | State                                                                                                                                                                                                                                                                           | Plan                                                           |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| P0     | **Done**                                                                                                                                                                                                                                                                        | deleted                                                        |
+| P1     | **Done** (P1.8 included)                                                                                                                                                                                                                                                        | deleted                                                        |
+| P2     | **Done**                                                                                                                                                                                                                                                                        | deleted                                                        |
+| P3     | **Done** (P3.6, surplus and deals, deferred past the pilot)                                                                                                                                                                                                                     | deleted                                                        |
+| P4     | ADR-003 accepted for the provider (#374): Razorpay interim, Cashfree target. Legal pages (#315) and both sandbox adapters (#323, #327) merged; Paytm not built. Open: the money model and the written answers                                                                   | deleted                                                        |
+| P5     | PRs 01–21 merged and released, and production accepts Razorpay (#370). Open: go-live (G3, live keys and the production change) and payouts (G2, waits on the CA)                                                                                                                | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
+| P6     | **Done** (#231–#236); its closing `/break` was the pre-release run of 23 December (#348, #368); the M6 phone check and the user's setup steps are open                                                                                                                          | deleted                                                        |
+| P7     | Onboarding and admin MFA (#184) and the admin console's first slice (PR 18: #364, #369) built; PRs 19–24 not. In PRs: usuals (#371), reviews (#376, draft), CSV import (#372, draft); the rest not started                                                                      | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
+| P7-B   | Groups G1–G4 merged; pre-orders for customers (#353, #354) and G6 (#365, #367) are open PRs; PR 03b (`phone` not null) not built                                                                                                                                                | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
+| P8     | Every PR merged; one closing check is open (the first month's bill)                                                                                                                                                                                                             | deleted                                                        |
+| P9     | Not started as a phase; account deletion (#318) and the legal and policy pages (#304, #315) are in                                                                                                                                                                              | none yet                                                       |
+| P10–12 | Not started                                                                                                                                                                                                                                                                     | none yet                                                       |
+| P13    | Pass 1 is due (P8's PRs are all merged) and not started                                                                                                                                                                                                                         | none yet                                                       |
+| P14    | The staff board and `/manage` are in Hindi (#260, #271, ADR-012); the customer app and `/admin` are English                                                                                                                                                                     | none yet                                                       |
+| P15    | Every part merged (#310, #320, #335) and released. Rollout: SES done (the user, 25 December 2026) and Google sign-in working; WhatsApp phone codes not set up ([DEPLOYMENT.md "WhatsApp"](../docs/DEPLOYMENT.md#whatsapp), steps 1, 4 and 6); both verification flags still off | deleted                                                        |
+
+Small loose ends (follow-ups, checks not yet run, user steps still owed) are queued in [TODO.md](TODO.md), oldest
+first.
+
+**Next:**
+
+1. Merge the open PRs: #371, #376 and #372 (P7), then #353, #354, #365 and #367 (P7-B).
+2. Go-live (P5 G3): the user puts the live keys into `khanha/production/app`, then a production Terraform PR
+   (`PAYMENT_PROVIDER=razorpay` and the SDK origins), then `real_payments` on for a pilot store. Every staging
+   test-mode run passed on 24 December 2026 except the no-show, which is the user's and still pending.
+3. The CA's answer on the money model, which unblocks payouts (P5 G2).
+4. The user's open setup steps and checks: P6's ([P6](#p6--order-experience)), P15's WhatsApp rollout
+   ([P15](#p15--account-verification-recovery-and-google-sign-in)), the first AWS bill, and in early February 2027 the
+   decision whether staging stays before the credits expire on 18 February ([ADR-011](../docs/adr/011-free-tiers.md)).
 
 ## Design principles
 
@@ -746,8 +762,9 @@ with the rest; ADR-002 and ADR-007 are accepted before P0.6 commits to pgmq and 
 > [ADR-011](../docs/adr/011-free-tiers.md), not P0.2's list.
 >
 > **Left for later:** the checkout copy is still a constant until [P5.3](#p53-checkout-v2)
-> ([A1](#a1-hardcoded-values-inventory)); the Content-Security-Policy is Report-Only until P8's closing check; and
-> ADR-003 stays Proposed until [P4.7](#p47-decision-and-adr-003).
+> ([A1](#a1-hardcoded-values-inventory)); and ADR-003 stays Proposed until
+> [P4.7](#p47-decision-and-adr-003). (Since done: the Content-Security-Policy enforces, P8; ADR-003 is accepted for
+> the provider, #374.)
 
 ### P0.1 Toolchain pinning
 
@@ -1163,8 +1180,8 @@ accepted before P0.6 commits to compose.
       from [Architecture decisions](#architecture-decisions) with status `Proposed`.
 - [x] Add a CLAUDE.md §6 row: "a decision worth recording → `docs/adr/NNN-title.md`" (with
       `agent-skills:documentation-and-adrs`).
-- [ ] The user reviews them: each ADR moves to `Accepted`, or is amended. (Open for ADR-003 only, which waits for
-      P4.)
+- [x] The user reviews them: each ADR moves to `Accepted`, or is amended. (ADR-003 last, for the provider only, on
+      24 December 2026, #374; its money model is still open.)
 
 **Done when** all ten ADRs are accepted or amended, and every later phase links to the ADRs it depends on.
 
@@ -2335,8 +2352,18 @@ The product owner set three constraints:
 starts now, in parallel with P0; only the sandbox spike waits for the P5.1 port shape. It runs alongside P0–P3,
 because sales, KYC and legal review take weeks. **Blocks:** P5. **Size:** M.
 
-> **How it is built:** [P4_PAYMENT_SELECTION.md](P4_PAYMENT_SELECTION.md): who does each step, what each one gates
-> in P5, and the five pull requests the repository needs. Decided on 17 November 2026 (the user): the spike covers
+> **Where it stands** (25 December 2026): [ADR-003](../docs/adr/003-payment-aggregator-chosen-in-p4.md) is accepted
+> for the provider (#374): Razorpay for go-live, as an interim, Cashfree the target; this replaces the "Razorpay is
+> not viable" constraint above for the interim. The legal pages (#315) and the Cashfree (#323) and Razorpay (#327)
+> adapters are merged; Paytm was not built (dropped), and neither adapter was deleted (Cashfree stays for the switch).
+> Open: the money model (the CA's answer) and the written answers below. No spike measurements are on file (tap to
+> the UPI app on a low-end phone, checkout.js weight, popup against redirect, failure and abandon behaviour, webhook
+> delay and order): take them for Razorpay with the pilot's first real order and for Cashfree before the switch, and
+> record them in [PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md). The P4.6 and P4.7 boxes below stay open where only part
+> is done.
+>
+> **How it was built:** the P4 plan (done and deleted 25 December 2026; in git history): who did each step, what
+> each one gated in P5, and its pull requests. Its open items moved to [P5_PAYMENTS.md](P5_PAYMENTS.md) "Gates". Decided on 17 November 2026 (the user): the spike covers
 > Cashfree, Paytm and Razorpay, each adapter merged into `dev` and refused in production; sandbox webhooks are
 > tested on an AWS staging, brought forward; the DLT registration is dropped, because the pilot sends no SMS.
 > Nothing in P4 had been answered on that date. Where the
@@ -2349,7 +2376,6 @@ because sales, KYC and legal review take weeks. **Blocks:** P5. **Size:** M.
 - the merchant application submitted;
 - a sandbox spike merged behind the gateway port;
 - the CA's and lawyer's view on file;
-- DLT registration for SMS started (P6.3).
 
 **The research lives in [PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md)**, gathered on 28 September 2026. It holds the
 requirements, regulatory facts, provider rankings, fee models, the model A vs B requirements and trade-offs, the
@@ -2507,8 +2533,7 @@ The full ladder with its trade-offs is in
 - [ ] **Applications:**
   - the platform's merchant KYC, with the website policy pages first (Terms, Privacy, Refund and Cancellation,
     Contact), because every PA asks for them;
-  - split activation (model A);
-  - DLT registration for SMS (P6.3).
+  - split activation (model A).
 
 ### P4.7 Decision and ADR-003
 
@@ -2540,6 +2565,11 @@ The full ladder with its trade-offs is in
 P3, and P8's staging environment (a public webhook URL). **Size:** XL. **Flags:** `real_payments` (per store),
 `acceptance_flow`, `cancellation_by_customer`.
 
+> **Where it stands** (25 December 2026): PRs 01–21 are merged (01–06 first, the last in #224, then #313, #314, #316, #319 and
+> #326) and released. Production accepts Razorpay, and real money moves only at stores with the `real_payments` flag
+> (#370). Razorpay is interim; the Cashfree adapter is kept. Open: G3 go-live (the user's live keys, a production
+> Terraform PR, then a pilot store), G2 payouts (the CA's answer on the money model), and the user's staging no-show run.
+>
 > **How it is built:** [P5_PAYMENTS.md](P5_PAYMENTS.md), PR by PR straight into `dev`, with no phase branch, so
 > staging always runs what `dev` holds (the user, 17 November 2026). Its PRs 01–21 are the
 > same for every provider and both money models and are built against a fake gateway; the provider's adapter,
@@ -3137,7 +3167,8 @@ flowchart TD
 
 ### P5.11 Go-live from test mode to live
 
-- [ ] **Merchant KYC pages:** Terms, Privacy, Refund and Cancellation, and Contact, as static `/legal/*` routes.
+- [x] **Merchant KYC pages:** Terms, Privacy, Refund and Cancellation, and Contact, as static `/legal/*` routes (#315;
+      refunds and contact lead to the policies page, #304).
 - [ ] **Provider dashboard:**
   - live keys **(user)**;
   - a webhook URL and secret per environment, and the events subscribed;
@@ -3205,12 +3236,50 @@ is planned rather than improvised.
 matter, and a staff board built for a rush. **Items:** R11.1, R13, R15, R25, R28.1. **Depends on:** P5 (the v2
 lifecycle). **Size:** L. **Flags:** `pickup_qr`, `notifications_push`.
 
-> **How it is built:** [P6_ORDER_EXPERIENCE.md](P6_ORDER_EXPERIENCE.md), PR by PR on the `feat/P6` branch. It needs
+> **Done** (25 December 2026): built in five PRs straight into `dev` (#231–#235, follow-up #236), not on a `feat/P6`
+> branch, against the simulated payment, and released. Its closing `/break` was the whole-app pre-release run of
+> 23 December (#348, #368).
+>
+> **Still open (the user's):** a VAPID key pair and `PICKUP_CODE_SECRET` in `khanha/staging/app` and
+> `khanha/production/app` if not already there ([DEPLOYMENT.md](../docs/DEPLOYMENT.md)); `notifications_push` on per
+> store (`pickup_qr` was switched off again by #252 and stays off until a store wants codes); push tried on a real
+> Android phone and on an iPhone with the app on the home screen; a screen at a pilot counter on `/display/<store>` if
+> wanted; `min_client_version` raised to at least 0.6.0 (owed for the retired status route, [API.md](../docs/API.md)).
+> And the **M6 check** on staging from a low-end Android phone and a tablet: the wait on the store card grows as
+> orders queue; a paid order gets a token and, when ready, a code (with `pickup_qr` on); the tablet scans it (a second
+> device types it) and the order is collected; a wrong code is refused; the phone gets a push when the order is ready
+> and ten minutes before the window closes; the counter screen shows the token and drops it at collection; the tablet
+> rings when an order needs accepting; Call reveals the number once and the audit shows who asked.
+>
+> **How it was built:** the P6 plan (done and deleted 25 December 2026; in git history), PR by PR straight into `dev`. It needs
 > P5's lifecycle and none of P5's gates. Decided on 17 November 2026 (the user): notifications are in-app and Web
 > Push only (no SMS, no email); the counter screen is built. The rush factor and the history correction wait for
-> P7.1's tables. The full list is the plan's
-> [Where P6 builds less than the roadmap](P6_ORDER_EXPERIENCE.md#where-p6-builds-less-than-the-roadmap). Where the
-> plan and this section disagree, the plan is newer.
+> P7.1's tables. Where P6 built less than this section says (the table below is the record; it wins over the
+> subsections):
+
+| Roadmap says                                                                              | P6 does                                                                                                                                                                  | Picked up by                                                 |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| P6.1 a rush factor from demand against the normal for this hour of the week               | not built: the "normal" is `analytics_store_hourly`, which does not exist yet                                                                                            | P7.1                                                         |
+| P6.1 a history correction from `eta_stats`                                                | not built, for the same reason; `promised_ready_at` and `ready_at` are recorded, so the data is there when it is                                                         | P7.1                                                         |
+| P6.1 manual rush windows                                                                  | not built; staff already have Pause, and a manager can raise the base                                                                                                    | with the rush factor                                         |
+| P6.1 `estimated_ready_at` recomputed live by a debounced `eta.refresh_store` job          | not built: the promise is shown and does not move. A job that rewrites every active order on each change costs writes and polls for a number nobody was promised         | when P7.4's accuracy figures show the promise drifting       |
+| P6.1 `eta_breakdown jsonb` on the order                                                   | not stored                                                                                                                                                               | P7.1, if tuning needs the terms                              |
+| P6.1 the range from the p90–p50 spread                                                    | the range is the estimate and the estimate plus the buffer                                                                                                               | P7.1                                                         |
+| P6.2 `business_day_start` as a setting                                                    | a platform constant, 04:00 store-local (roadmap decision 15's default)                                                                                                   | a store that trades through 4 am                             |
+| P6.2 a QR decoder loaded lazily where `BarcodeDetector` is missing                        | no decoder library: where the browser cannot scan, staff type the 6 digits                                                                                               | a pilot store whose device cannot scan                       |
+| P6.2 "raises screen brightness where it can"                                              | the web cannot set brightness; the pickup card is black on white and holds a screen wake lock while open                                                                 | –                                                            |
+| P6.3 SMS, email, WhatsApp                                                                 | in-app and Web Push only (the user); no SMS provider, no SES, no DLT                                                                                                     | after the pilot, through the same port                       |
+| P6.3 `notification_preferences` per channel and event group                               | one switch per device: push on or off (a subscription exists or it does not)                                                                                             | the second channel                                           |
+| P6.3 `notification_deliveries` with status and retries per channel                        | not built: the queue retries and dead-letters, and each send is one log line (P8.7 counts them); progress is per subscription because each push is its own queue message | the second channel                                           |
+| P6.3 a push 30 minutes after collection asking for a rating; the surplus prompt for staff | neither: ratings are P7.5, and surplus is deferred                                                                                                                       | P7.5; after the pilot                                        |
+| P6.4 `GET …/orders?since=<cursor>` and `pollAfterMs`                                      | not built: the board already costs a 304 when nothing changed, renders only changed cards, and its interval is a site setting                                            | when `perf-auditor` measures a busy board's poll over budget |
+| P6.4 "mark a line unavailable" in the detail sheet                                        | not built: partial line refunds are deferred (P5 D9)                                                                                                                     | after the pilot                                              |
+| P6.4 search                                                                               | a filter over the orders the board already holds; no search route                                                                                                        | –                                                            |
+| P6.4 masked calling through a telephony provider                                          | a `tel:` link after an audited reveal                                                                                                                                    | the roadmap's "possible later improvement"                   |
+| P6.2 the token `A-017`, counted per store and day (`token_prefix`)                        | a random three-digit number, unique per store and business day (#252)                                                                                                    | –                                                            |
+| P6.5 the live ETA and its range on the order page                                         | the promise as one time after payment; the range is shown before payment (store card, menu, checkout), where the server computes both ends                               | P7.1, with the history's spread                              |
+| P6.5 deal savings on the receipt; the rating prompt                                       | neither: no deals, no ratings yet                                                                                                                                        | with deals; P7.5                                             |
+| P5.3 `POST /api/checkout/quote` (deferred from P5)                                        | built here, in PR 02                                                                                                                                                     | –                                                            |
 
 ### P6.1 ETA engine
 
@@ -3459,6 +3528,12 @@ JOBS (notification and ETA jobs), PERMISSIONS (phone reveal), DEPLOYMENT (VAPID 
 **Depends on:** P5 for money figures. P7.5 and P7.6 can start right after P2, and P7-B now. **Size:** L. **Flags:**
 `reviews`, `usuals`, `recommendations`, and P7-B's own.
 
+> **Where it stands** (25 December 2026): built are restaurant onboarding and admin MFA (#184) and the insights
+> plan's PR 18 as an admin console (#364, #369: the shell, flags, settings, audit, notices and the restaurants list).
+> Its PRs 19–24 (stores, users, overview, payments and reconciliation, jobs, usage) are not built. Open PRs: "Your
+> usuals" (#371), reviews (#376, draft) and the CSV menu import (#372, draft). Analytics, the recommender, costs
+> and the restaurant dashboard are not started. P7-B is tracked below.
+>
 > **How it is built:** [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md), PR by PR straight into
 > `dev`. Decided on 14 December 2026 (the user): P7 starts once P5's PRs 07–21 are in `dev`, so its money figures
 > are real; the customer features come first (usuals, ratings), then analytics, the recommender, costs, the
@@ -3594,7 +3669,8 @@ R14: onboard restaurants, view app analytics and usage load, and change site set
 today's `/admin` settings page into a console, lazy per section.
 
 The first slice, "an admin creates a restaurant and invites its owner" plus admin MFA, is built (#184, 23 November
-2026). The rest is planned in [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md), which says where it
+2026), and so is the console's first slice: a hub, a page per section, grouped settings and an audit log (#364, #369).
+The other sections are not built. The rest is planned in [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md), which says where it
 builds something different from the table below.
 
 | Section        | Does                                                                                                                                                                                                                                                                                                                          |
@@ -3652,7 +3728,7 @@ create table public.rating_aggregates (
 );
 ```
 
-- **As built (P7 PR 02, `20261225080000_reviews.sql`).** `item_ratings` has `menu_item_id` and no `catalog_item_id`
+- **As built (P7 PR 02, `20261225100000_reviews.sql`).** `item_ratings` has `menu_item_id` and no `catalog_item_id`
   (a brand view groups copies through `template_item_id`), and a `review_id`; `rating_aggregates.entity_type` is
   `store` or `menu_item` and holds `rating_count` and `rating_sum` only, recounted in the review's own transaction, the
   shown value computed at read time; the word list is the table `review_blocked_words`.
@@ -3746,8 +3822,12 @@ R22 (similarity, popularity, other users' orders) and R28.7 (recommendation upda
 Nine changes the user asked for on 14 December 2026, checked against the code that day; P7-B.3–P7-B.5 were widened
 and P7-B.6–P7-B.8 added the same day with the user's clarifications. Eight are not built and are planned here as
 **R37**–**R44**. The ninth, payment integration, is **R2** and stays in
-[P5](#p5--payments-escrow-and-refunds): PRs 01–06 are merged (the gateway port, the fake gateway, lifecycle v2, the
-ledger), no real provider is wired yet, and the phase is paused. Resuming P5 delivers it, so it is not repeated here.
+[P5](#p5--payments-escrow-and-refunds) (its PRs 01–21 are merged; go-live is left), so it is not repeated here.
+
+> **Where it stands** (25 December 2026): merged and released are P7-B.1, .2, .4, .6, .7 and .8, WhatsApp (.3: #322,
+> #325, #340) and the café's side of pre-orders (#311). Open PRs: the customer's side of pre-orders (#353, #354),
+> cancelling a pre-order (#365) and the WhatsApp cart handoff (#367). PR 03b (`profiles.phone` not null) is not
+> built. The "Today" column below is as of 14 December 2026.
 
 **Depends on:** shipped work only (P2.4 hours, P3 menu management, P6.1 ETA, P6.3 notifications), so P7-B can run
 before P7.1–P7.7 and does not wait for P5. P7-B.3 also needs P7-B.2 and a WhatsApp provider (decision 7). **Size:** L.
@@ -4325,14 +4405,42 @@ soon as P8's PRs 02, 04, 05 and 07 are applied and deploys `dev` on every merge,
 there with no tunnel. **Items:** R16,
 R17, R18, R21, R3 (secrets), R6 (observability), R14 (usage load). **Depends on:** P0.6. **Size:** L.
 
-> **How it is built:** [P8_INFRASTRUCTURE.md](P8_INFRASTRUCTURE.md), PR by PR straight into `dev`. Decided on
+> **Where it stands** (25 December 2026): every PR is merged, production and the AWS staging are deployed from the
+> pipeline, and the one closing check left is the first month's bill.
+>
+> **How it was built:** the P8 plan (done and deleted 25 December 2026; in git history), PR by PR straight into `dev`. Decided on
 > 11 November 2026 (ADR-007 and ADR-011 as amended): production only to start, on one small host with no load
 > balancer, inside a budget of about $35 a month; a staging on AWS follows one to two months after the first
 > release (amended on 17 November 2026: brought forward, see the goal above). The credits expire on 18 February 2027
 > (the user, 15 November 2026). Each subsection below opens with
-> what was decided where it differs; the full list, with what picks each item up, is the plan's
-> [Where P8 builds less than the roadmap](P8_INFRASTRUCTURE.md#where-p8-builds-less-than-the-roadmap). Where the
-> plan and this section disagree, the plan is newer.
+> what was decided where it differs. The budget and the scale-up path are in [infra/README.md](../infra/README.md#what-it-costs).
+> Where P8 built less than this section says (the table below wins over the subsections):
+
+| Roadmap says                                                                                | P8 does                                                                                                                                                                                            | Picked up by                                                       |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| P8 "reproducible staging and production"; `dev` deploys staging on every merge              | **first decided (11 November 2026):** production only, staging left for after the release. **Brought forward on 17 November 2026:** staging on AWS is built once PRs 02, 04, 05 and 07 are applied | built: the AWS staging (#222, #227)                                |
+| P8 staging ready before P5.4, because webhooks need a public HTTPS address                  | not available from P8. P5's plan chooses: a tunnel to a local stack for the provider's sandbox, or the AWS staging brought forward                                                                 | the P5 plan                                                        |
+| P8.1 separate AWS accounts for staging and production under an Organization                 | **decided:** one account, where the credits are                                                                                                                                                    | funding; a second account when staging and real payments share AWS |
+| P8.1 CI runs `tflint` and `checkov`                                                         | `terraform fmt`, `validate`, and the `trivy config` scan `ci.yml` already runs, extended to `infra/`                                                                                               | a class of mistake those two would have caught                     |
+| P8.1 remote state "with locking" (implies a lock table)                                     | S3's own lock file                                                                                                                                                                                 | –                                                                  |
+| P8.1 private subnets reserved for later                                                     | not created (nothing uses them)                                                                                                                                                                    | the load balancer, when it returns                                 |
+| P8.2 staging images `dev-<sha7>` built on every merge to `dev`                              | **decided:** not built; `ci.yml` builds and smoke-tests arm64 images on pull requests, pushing nothing                                                                                             | the AWS staging                                                    |
+| P8.2 keep the last 30 images; every push scanned by Inspector                               | **decided:** keep the newest 10; ECR's basic scan on push, plus `security.yml`'s weekly `trivy image`                                                                                              | P9.3 (security review)                                             |
+| P8.3 a release-assets bucket serving `/assets/*`, old chunks kept 30 days                   | `/assets/*` comes from the web container through CloudFront (immutable, cached a year at the edge); a tab left open across a deploy reloads once (`PageBoundary`, the reload P1 PR 21 added)       | client error reports showing chunk failures after deploys          |
+| P8.3 the WAF web ACL                                                                        | not attached (about $5 a month and up)                                                                                                                                                             | P9.3, with its price put to the user                               |
+| P8.4 an Auto Scaling group of 1 to 2 hosts behind a load balancer; rolling deploys          | **decided:** one EC2 host, CloudFront straight to it, a deploy with a few seconds of errors (ADR-007 as amended)                                                                                   | funding, or P9.1 showing one host is not enough                    |
+| P8.4 `t4g.small` (2 GB)                                                                     | **decided:** `t4g.micro` (1 GB), standard credits, memory limits per container, a swap file                                                                                                        | the memory alarm (PR 08); `t4g.small` still fits                   |
+| P8.4 services `web`, `api`, `worker` **and `reconciler`**, with a `leases` table            | three services; no reconciler and no lease                                                                                                                                                         | P5.10                                                              |
+| P8.4 backups: Supabase daily backups and PITR                                               | not in P8: the free tier has neither (ADR-011)                                                                                                                                                     | P9.5 (a scheduled dump), roadmap decision 14                       |
+| P8.5 smoke: a Playwright golden path and a k6 run after each staging deploy                 | HTTP checks after each production deploy (PR 07); production gets no test orders                                                                                                                   | the AWS staging (browser smoke), P9.1 (k6)                         |
+| P8.5 hotfix flow                                                                            | unchanged from P0.3; it deploys through the same production workflow                                                                                                                               | –                                                                  |
+| P8.6 secrets for payments, pickup codes, push, SMS and email; their guards                  | one secret holding one key today (`SUPABASE_SECRET_KEY`); each later secret is one more key in it, added by its phase                                                                              | P5, P6                                                             |
+| P8.6 rotation runbooks                                                                      | the "how to change a secret" paragraph in `infra/README.md`                                                                                                                                        | P9.5                                                               |
+| P8.7 metrics as Embedded Metric Format lines; business and pipeline metrics                 | metric filters on existing log lines for HTTP and queues, kept to about ten metrics; business metrics arrive with the features that produce them                                                   | P5, P6                                                             |
+| P8.7 tracing through OpenTelemetry                                                          | not built (the roadmap marks it optional)                                                                                                                                                          | P10.4                                                              |
+| P8.7 real-user performance (`web-vitals`, `POST /api/client-metrics`, `rum_sample_percent`) | not built: there are no real users to measure before the pilot                                                                                                                                     | P9, with the launch checklist                                      |
+| P8.7 alarms on payments, webhooks, reconciliation and failed cron runs                      | the alarms whose signals exist: errors, latency, dead letters, queue age, the host down, memory, CPU credits, the certificate                                                                      | P5 (money), P9.5 (cron)                                            |
+| P8.7 the SLOs                                                                               | written into `docs/DEPLOYMENT.md` as targets; measured from the pilot                                                                                                                              | P9                                                                 |
 
 ### P8.1 AWS foundation with Terraform
 
@@ -4553,6 +4661,9 @@ R6 in production, and R14's "usage load".
 > number because phase numbers are stable ids: branches, plan files, PRs and ADRs cite them. Its plan file is
 > written when the phase starts.
 
+> **Where it stands** (25 December 2026): the staff board and `/manage` are in Hindi (#260, #271,
+> [ADR-012](../docs/adr/012-staff-section-in-hindi.md)). The customer app is not started.
+
 **Goal:** someone who picks Hindi uses the app in Hindi: every label, button, message, error and date that the
 client writes. English stays the default and the fallback, and a third language afterwards is a new message file,
 not a new design. **Scope: the client only** (the user, 18 November 2026): no migration, no endpoint and no change
@@ -4697,6 +4808,10 @@ a translated `/admin`, and translating what a person typed (order notes, names, 
 **Goal:** prove that the system holds 1000 concurrent users and recovers from failures, then launch a pilot with
 one or two stores. **Items:** R9 (load in CI), R19, R32, R33 (edge). **Depends on:** P5, P6, P7, P8 and P14.
 **Size:** L.
+
+> **Where it stands** (25 December 2026): the phase has not started. Already in: account deletion (#318), the Terms
+> and Privacy pages (#315), and the policies page with the grievance officer (#304). Pre-release security and
+> `/break` fixes went in with #347 and #348.
 
 ### P9.1 Load testing from 100 to 1000 concurrent
 
@@ -4845,6 +4960,8 @@ This is a checklist to take to professionals, not legal advice.
 - [ ] The `audit_log` retention purge (13 months, [JOBS.md](../docs/JOBS.md)) ships with an index on `audit_log (occurred_at)`; the table has none today.
 - [ ] Support: an on-call rota for the pilot hours, a contact channel, and a status message banner (a site setting).
 - [ ] Pilot scope: 1–2 stores behind `real_payments`, invite-only by campus group, for 2–4 weeks.
+- [ ] The repository variable `PRODUCTION_DARK` is set to `false` for good, which ends rehearsal deploys
+      ([DEPLOYMENT.md](../docs/DEPLOYMENT.md)).
 - [ ] Success metrics:
   - payment success 97% or better;
   - SLA breaches under 10% of orders;
@@ -5331,6 +5448,8 @@ first pass, the last phase for the second. **Size:** set once the first inventor
 
 **It runs twice:**
 
+_Pass 1 has been due since the last P8 PR merged, and is not started (25 December 2026)._
+
 - **Pass 1, when the last P8 PR merges:** everything in `dev` at that point.
 - **Pass 2, after the last phase to ship** (P12 in this file's order; a phase added later moves this pass behind
   it): everything added since pass 1.
@@ -5351,14 +5470,26 @@ written down.
 ## P15 — Account verification, recovery and Google sign-in
 
 > **Added on 18 December 2026.** It runs before P9 (the pilot needs real people to recover their accounts); its
-> phone PRs wait for P7-B's WhatsApp port. Plan: [P15_ACCOUNT_VERIFICATION.md](P15_ACCOUNT_VERIFICATION.md).
+> phone PRs wait for P7-B's WhatsApp port. **Built** (25 December 2026): #310, #320 and #335, released; the flags
+> `verify_email_to_order` and `verify_phone_to_order` ship off. **Rollout, the user's** (state on 25 December
+> 2026): SES is done ([DEPLOYMENT.md "Email"](../docs/DEPLOYMENT.md#email)); Google sign-in works
+> ([DEPLOYMENT.md "Google sign-in"](../docs/DEPLOYMENT.md#google-sign-in)); **WhatsApp is not set up**: the platform's
+> Meta app and secrets, its own number, the `phone_code` template, Supabase's Phone provider and Send SMS hook, then
+> `verify_phone_to_order` on once a code arrives on a real phone ([DEPLOYMENT.md "WhatsApp"](../docs/DEPLOYMENT.md#whatsapp),
+> steps 1, 4 and 6). `verify_email_to_order` can go on now that email sends. The plan is done and deleted
+> (25 December 2026; in git history).
 
 **Goal:** a person proves their email and phone, recovers a forgotten password, changes their email or phone from the
 profile with a fresh proof, and may sign in with Google. Email goes out through Amazon SES as Supabase Auth's
 mailer; the phone code goes out on WhatsApp. An unverified email or phone may browse and sign in, not order (two
 flags). **Size:** L.
 
-**Done when** each P15 PR's "Done when" holds on staging, and both flags are on there.
+Not built, each a small PR when asked: changing the password while signed in (forgot password covers it), a sign-in
+screen for a phone or email code, other OAuth providers (Apple).
+
+**Done when**, on staging: a password-reset mail arrives through SES; a Google sign-in works with a test account; a
+phone number is changed and verified through Meta; both verify flags are on, and an unverified account is stopped at
+checkout, verifies and orders without losing the cart, on a throttled 360px phone.
 
 ## Testing strategy
 

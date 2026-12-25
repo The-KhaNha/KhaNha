@@ -7,5 +7,6 @@ import { toUsualDto } from '../utils/serializers';
 export const listUsuals: RequestHandler<{ storeId: string }> = async (req, res) => {
   const { id, role } = currentUser(req);
   const rows = await usualsService.listUsuals(id, role, req.params.storeId);
-  res.set('Cache-Control', 'private, no-store').json({ items: rows.map(toUsualDto) });
+  // userId: whose usuals these are, so the browser shows them only while that account is the one signed in.
+  res.set('Cache-Control', 'private, no-store').json({ userId: id, items: rows.map(toUsualDto) });
 };

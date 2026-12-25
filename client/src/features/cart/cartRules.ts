@@ -1,5 +1,11 @@
-import type { CheckoutInput, MenuItem, MenuResponse, ModifierGroup } from '../../types/api';
-import type { CartLine, CartOption } from './cartStore';
+import type {
+  CheckoutInput,
+  MenuItem,
+  MenuResponse,
+  ModifierGroup,
+  PreorderRun,
+} from '../../types/api';
+import type { CartLine, CartOption, CartRun } from './cartStore';
 
 /** The store's limits as the menu serves them (`MenuResponse.rules`): the per-line cap and the "Only N left" point. */
 export type CartLimits = NonNullable<MenuResponse['rules']>;
@@ -151,8 +157,8 @@ export function isItemErrorCode(code: string): boolean {
  * PRICE_CHANGED) instead of charged. A line whose price the server could never accept (0 or fractional, kept in an
  * old persisted cart) sends none, so it is charged the database price as before, rather than a 400 on every retry.
  */
-export function orderItems(lines: CartLine[]): CheckoutInput['items'] {
-  return lines.map(({ menuItemId, quantity, unitPrice, options }) => ({
+export function orderItems(lines: CartLine[], withNotes = false): CheckoutInput['items'] {
+  return lines.map(({ menuItemId, quantity, unitPrice, options, note }) => ({
     menuItemId,
     quantity,
     // ₹0 only with options (Small −₹30 on a ₹30 item): an item alone is never free, so a plain ₹0 is an old cart's.
@@ -161,5 +167,50 @@ export function orderItems(lines: CartLine[]): CheckoutInput['items'] {
       : {}),
     // Only with options: a server or menu without modifiers never sees the field.
     ...(options.length ? { modifierOptionIds: options.map((o) => o.id) } : {}),
+    // A note kept from a cart where notes were taken is dropped where they are not: the server would refuse it.
+    ...(withNotes && note?.trim() ? { note: note.trim() } : {}),
   }));
+}
+
+// Pre-orders (P7-B.5): a cart is ASAP or one run, never both and never two runs; the server refuses a mixed cart
+// (ORDER_WINDOW_MIXED), so the cart stops it first.
+
+/** Whether a line for `run` (null: ASAP) may join this cart: an empty cart takes either kind. */
+export function sameKind(
+  cart: { lines: unknown[]; run: CartRun | null },
+  run: CartRun | null,
+): boolean {
+  return cart.lines.length === 0 || (cart.run?.runId ?? null) === (run?.runId ?? null);
+}
+
+/** The runs an item can be added for now: open, and before their cutoff on this device's clock. */
+export function openRuns(
+  item: Pick<MenuItem, 'preorder'>,
+  now: number = Date.now(),
+): PreorderRun[] {
+  return (item.preorder ?? []).filter(
+    (run) => run.state === 'OPEN' && new Date(run.cutoffAt).getTime() > now,
+  );
+}
+
+/** A menu run as the cart keeps it. */
+export function toCartRun(run: PreorderRun): CartRun {
+  return {
+    runId: run.runId,
+    name: run.name,
+    cutoffAt: run.cutoffAt,
+    pickupFrom: run.pickupFrom,
+    pickupUntil: run.pickupUntil,
+    allowNotes: run.allowNotes,
+  };
+}
+
+/** A saved pre-order cart whose run has stopped taking orders: it cannot be placed, and says so. */
+export function runClosed(run: CartRun | null, now: number = Date.now()): boolean {
+  return run !== null && new Date(run.cutoffAt).getTime() <= now;
+}
+
+/** Whether this cart may carry notes: the store takes them, and a pre-order's run does too. */
+export function notesAllowed(storeAllows: boolean, run: CartRun | null): boolean {
+  return storeAllows && (run === null || run.allowNotes);
 }

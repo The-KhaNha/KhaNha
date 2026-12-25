@@ -39,6 +39,7 @@ export const store: Store = {
   pickupWindowMinutes: 30,
   cancellationPolicy: STANDARD_POLICY,
   whatsapp: null,
+  allowOrderNotes: true,
 };
 
 const item = (overrides: Partial<MenuItem>): MenuItem => ({
@@ -53,6 +54,7 @@ const item = (overrides: Partial<MenuItem>): MenuItem => ({
   isPopular: true,
   sortOrder: 1,
   stockQuantity: null,
+  preorder: null,
   ...overrides,
 });
 
@@ -347,6 +349,7 @@ export async function signIn(
     note: 'Less sugar, please',
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    preorder: null,
     acceptanceDeadline: null,
     promisedReadyAt: null,
     slaBreachedAt: null,
@@ -367,6 +370,7 @@ export async function signIn(
         unitPrice: 120,
         quantity: 2,
         lineTotal: 240,
+        note: null,
       },
     ],
   };

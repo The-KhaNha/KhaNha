@@ -12,6 +12,8 @@ const TABLE_OWNERS = {
     'src/services/eta.service.ts',
     'src/services/pickup.service.ts',
     'src/services/notification.service.ts',
+    // Pre-orders (P7-B.5): the places a run has left, its lane, its prep list.
+    'src/services/preorder.service.ts',
     'src/utils/serializers.ts',
   ],
   order_items: ['src/services/order.service.ts'],

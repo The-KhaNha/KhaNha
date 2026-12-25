@@ -40,6 +40,7 @@ export const updateSettingsSchema = z
     reviewWindowDays: integer('Rating window', 1, 30).optional(),
     complaintReviewLimit: integer('Complaint review limit', 0, 20).optional(),
     orderWindowHorizonWeeks: integer('Pre-order weeks ahead', 1, 12).optional(),
+    pickupReminderMinutes: integer('Pre-order pickup reminder', 5, 240).optional(),
     whatsappMonthlyTemplateCap: integer('WhatsApp messages a month', 0, 1_000_000).optional(),
     maxActiveAnnouncements: integer('Posted slides per store', 1, 10).optional(),
     maxBannerSlides: integer('Slides on a banner', 1, 8).optional(),

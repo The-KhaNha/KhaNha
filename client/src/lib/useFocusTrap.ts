@@ -15,6 +15,8 @@ function focusablesIn(container: HTMLElement): HTMLElement[] {
 let lastRank = 0;
 const openTraps = new Set<number>();
 const isTop = (rank: number) => Math.max(...openTraps) === rank;
+// Where each open trap hands focus back on close, by rank: a trap that closes after another took focus passes its own on.
+const openers = new Map<number, HTMLElement | null>();
 
 /**
  * Modal focus management for a dialog that is mounted while `active` is true:
@@ -39,6 +41,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     const frame = window.requestAnimationFrame(() => initial.focus({ preventScroll: true }));
 
     openTraps.add(rank);
+    openers.set(rank, opener);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || !isTop(rank)) return;
       const items = focusablesIn(container);
@@ -67,7 +70,21 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       window.cancelAnimationFrame(frame);
       document.removeEventListener('keydown', onKeyDown);
       openTraps.delete(rank);
-      opener?.focus({ preventScroll: true });
+      const backTo = openers.get(rank) ?? null;
+      openers.delete(rank);
+      const current = document.activeElement;
+      if (
+        current instanceof HTMLElement &&
+        current !== document.body &&
+        !container.contains(current)
+      ) {
+        // Another dialog took focus before this one closed (an add in the item sheet opened the replace sheet): leave
+        // it there, and let that dialog return focus where this one would have, not to a button that is going away.
+        for (const [other, its] of openers)
+          if (its && container.contains(its)) openers.set(other, backTo);
+        return;
+      }
+      backTo?.focus({ preventScroll: true });
     };
   }, [ref, active, rank]);
 }

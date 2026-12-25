@@ -23,6 +23,7 @@ const COLUMN: { [K in keyof UpdateSettingsInput]-?: keyof SettingsUpdate } = {
   reviewWindowDays: 'review_window_days',
   complaintReviewLimit: 'complaint_review_limit',
   orderWindowHorizonWeeks: 'order_window_horizon_weeks',
+  pickupReminderMinutes: 'pickup_reminder_minutes',
   whatsappMonthlyTemplateCap: 'whatsapp_monthly_template_cap',
   maxActiveAnnouncements: 'max_active_announcements',
   maxBannerSlides: 'max_banner_slides',

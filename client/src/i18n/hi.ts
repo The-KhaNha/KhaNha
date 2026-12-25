@@ -699,6 +699,24 @@ const hi: Record<string, string> = {
   '4. Orders open and close': '4. ऑर्डर कब खुलें और बंद हों',
   'Open for orders straight away': 'ऑर्डर के लिए तुरंत खोलें',
   'Orders open': 'ऑर्डर खुलते हैं',
+  // Pre-orders on the menu and in the cart (P7-B.5).
+  'Not taking orders': 'ऑर्डर नहीं ले रहे',
+  '{name}, pickup {when}': '{name}, पिकअप {when}',
+  now: 'अभी',
+  'One pickup per cart': 'एक कार्ट, एक पिकअप',
+  'Your cart is for {from}. This item is for {to}. Place your cart first, or clear it to add this.':
+    'आपका कार्ट {from} के लिए है। यह आइटम {to} के लिए है। पहले अपना कार्ट ऑर्डर करें, या इसे जोड़ने के लिए कार्ट खाली करें।',
+  'Go to my cart': 'मेरे कार्ट पर जाएँ',
+  'Clear my cart and add this': 'कार्ट खाली करके इसे जोड़ें',
+  'Which pickup?': 'कौन-सा पिकअप?',
+  'That pickup is no longer taking orders. Choose another one.':
+    'यह पिकअप अब ऑर्डर नहीं ले रहा। कोई दूसरा पिकअप चुनें।',
+  'That pickup is no longer taking orders.': 'यह पिकअप अब ऑर्डर नहीं ले रहा।',
+  'Made with {choices} for this pre-order.': 'इस प्री-ऑर्डर के लिए {choices} के साथ बनता है।',
+  'Made one way for this pre-order.': 'इस प्री-ऑर्डर के लिए एक ही तरह बनता है।',
+  'Pre-order': 'प्री-ऑर्डर',
+  'Order by': 'ऑर्डर करें इससे पहले:',
+  pickup: 'पिकअप',
   'Orders open at': 'ऑर्डर खुलने का समय',
   'Orders close': 'ऑर्डर बंद होते हैं',
   'Orders close at': 'ऑर्डर बंद होने का समय',
@@ -793,6 +811,9 @@ const hi: Record<string, string> = {
     'जो ग्राहक इसे स्कैन करते हैं या लिंक दबाते हैं, वे आपके कैफ़े के व्हाट्सऐप बॉट तक पहुँचते हैं। इसे काउंटर के लिए प्रिंट करें।',
   'QR code for your café’s WhatsApp': 'आपके कैफ़े के व्हाट्सऐप का QR कोड',
   'WhatsApp inbox': 'व्हाट्सऐप इनबॉक्स',
+  'Order notes': 'ऑर्डर नोट',
+  'On: customers can add a note to an order or a line (“less spicy”). A pre-order also needs its own switch on.':
+    'चालू: ग्राहक ऑर्डर या किसी आइटम के साथ नोट लिख सकते हैं (“कम तीखा”)। प्री-ऑर्डर में उसका अपना स्विच भी चालू होना चाहिए।',
   'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.':
     'चालू: व्हाट्सऐप पर “कैफ़े को मैसेज करें” दबाने वाले ग्राहक बोर्ड के व्हाट्सऐप टैब में लिखते हैं।',
   "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.":
@@ -842,6 +863,25 @@ const hi: Record<string, string> = {
   'Worked out from your hours, pre-orders and orders. Switch off any you do not want.':
     'आपके समय, प्री-ऑर्डर और ऑर्डर से बनती हैं। जो नहीं चाहिए उसे बंद करें।',
   'Preview on a phone': 'फ़ोन पर झलक',
+  // The board's Pre-orders lane and prep list
+  'Unable to load the prep list.': 'तैयारी की सूची लोड नहीं हो सकी।',
+  'Loading the prep list': 'तैयारी की सूची लोड हो रही है',
+  'Nothing to cook for this run.': 'इस बैच के लिए कुछ नहीं बनाना है।',
+  'Print prep list': 'तैयारी की सूची छापें',
+  'Unable to load pre-orders.': 'प्री-ऑर्डर लोड नहीं हो सके।',
+  '{name} · {time} · 1 order so far': '{name} · {time} · अब तक 1 ऑर्डर',
+  '{name} · {time} · {n} orders so far': '{name} · {time} · अब तक {n} ऑर्डर',
+  'Start batch': 'बैच बनाना शुरू करें',
+  'Start the whole batch?': 'पूरा बैच बनाना शुरू करें?',
+  'Every new order of {name} moves to Preparing.': '{name} का हर नया ऑर्डर "बन रहा है" में जाएगा।',
+  'Batch ready': 'बैच तैयार',
+  'Is the whole batch ready?': 'क्या पूरा बैच तैयार है?',
+  'Every order of {name} being prepared moves to Ready, and its customer is told.':
+    '{name} का हर बन रहा ऑर्डर "तैयार" में जाएगा और ग्राहक को बताया जाएगा।',
+  '{total} in the batch: {placed} new, {preparing} preparing, {ready} ready':
+    'बैच में {total}: {placed} नए, {preparing} बन रहे, {ready} तैयार',
+  'Hide prep list': 'तैयारी की सूची छिपाएँ',
+  'Show prep list': 'तैयारी की सूची दिखाएँ',
 };
 
 export default hi;
