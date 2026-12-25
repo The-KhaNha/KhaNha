@@ -87,10 +87,10 @@ To pay locally: with `PAYMENT_PROVIDER` unset (so `fake`) and the API running, o
 
 ## Cashfree (the sandbox spike)
 
-P4 step 5's first provider ([P4_PAYMENT_SELECTION.md](../plans/P4_PAYMENT_SELECTION.md#step-5--the-sandbox-spike)):
-`integrations/payments/cashfree.ts`, merged dark. It runs with Cashfree's **test** keys on staging and a developer's
+P4's first sandbox adapter (#323): `integrations/payments/cashfree.ts`, merged dark. Cashfree is the planned
+provider once Razorpay's interim go-live is over ([ADR-003](adr/003-payment-aggregator-chosen-in-p4.md)). It runs with Cashfree's **test** keys on staging and a developer's
 machine, and nowhere money is real: `productionProblems` refuses `PAYMENT_PROVIDER=cashfree`, and `CASHFREE_ENV`
-stays `sandbox` until ADR-003 names the provider (G1). Facts are from cashfree.com/docs, API version `2026-01-01`.
+stays `sandbox` until the switch to Cashfree. Facts are from cashfree.com/docs, API version `2026-01-01`.
 
 - **Keys.** `CASHFREE_APP_ID` and `CASHFREE_SECRET_KEY`, the test environment's App ID and Secret Key (merchant
   dashboard, Test mode, Developers → API Keys; Cashfree generates test keys before the account is activated). The env
@@ -138,17 +138,16 @@ runs the parts a test can drive against the real sandbox (creating, reading, ref
 
 ## Razorpay (the test-mode spike)
 
-P4 step 5's Razorpay adapter ([P4_PAYMENT_SELECTION.md](../plans/P4_PAYMENT_SELECTION.md#step-5--the-sandbox-spike),
-PR 04): `integrations/payments/razorpay.ts`, merged dark beside Cashfree's, which stays for a later switch back. It
-runs with Razorpay's **test** keys on staging and a developer's machine: `productionProblems` refuses
-`PAYMENT_PROVIDER=razorpay` until the adapter is completed for live keys (G3). Facts are from razorpay.com/docs/api
+P4's Razorpay adapter (#327), the interim live provider since #370: `integrations/payments/razorpay.ts`, beside
+Cashfree's, which stays for the later switch. Staging and developers' machines run it with **test** keys; production
+accepts it with live keys, and takes real money only at stores with the `real_payments` flag. Facts are from razorpay.com/docs/api
 (orders, refunds, webhooks), read 21 December 2026.
 
 - **Keys.** `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (dashboard, Test Mode, Account & Settings → API Keys), sent as
   Basic auth, and `RAZORPAY_WEBHOOK_SECRET`, the secret typed beside the webhook URL in the dashboard. The env schema
   refuses `PAYMENT_PROVIDER=razorpay` without all three. **Staging is always test mode, production always live** (the
   user, 22 December 2026): the key id must be `rzp_test_…` wherever `APP_ENV` is local or staging and `rzp_live_…` in
-  production, which still refuses the provider until G3. Test or live is the key itself: one base URL,
+  production. Test or live is the key itself: one base URL,
   `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
 - **On staging.** `envs/staging` sets `PAYMENT_PROVIDER=razorpay` and Razorpay's `PAYMENT_SDK_ORIGINS` in Parameter
   Store; the three keys live in the secret `khanha/staging/app`, set **before** that apply reaches the host (the API
