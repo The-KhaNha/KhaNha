@@ -3728,7 +3728,7 @@ create table public.rating_aggregates (
 );
 ```
 
-- **As built (P7 PR 02, `20261225100000_reviews.sql`).** `item_ratings` has `menu_item_id` and no `catalog_item_id`
+- **As built (P7 PR 02, `20261225110000_reviews.sql`).** `item_ratings` has `menu_item_id` and no `catalog_item_id`
   (a brand view groups copies through `template_item_id`), and a `review_id`; `rating_aggregates.entity_type` is
   `store` or `menu_item` and holds `rating_count` and `rating_sum` only, recounted in the review's own transaction, the
   shown value computed at read time; the word list is the table `review_blocked_words`.
