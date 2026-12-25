@@ -109,7 +109,7 @@ it has (so a visible store answers 403), else none. An ADMIN who is also a STAFF
 
 `hours.edit` guards `PUT /stores/:storeId/hours` and the schedule-exception POST and DELETE ([API.md](API.md#put-storesstoreidhours)); STAFF get 403.
 
-`preorders.manage` guards the six `/stores/:storeId/order-windows` routes, a store's pre-orders and their runs ([API.md](API.md#pre-orders), P7-B PR 09); STAFF and ADMIN get 403. The board's run list and prep list use `orders.view` and the batch move `orders.transition` (STAFF included).
+`preorders.manage` guards the six `/stores/:storeId/order-windows` routes, a store's pre-orders and their runs ([API.md](API.md#pre-orders), P7-B PR 09); STAFF and ADMIN get 403. Skipping or moving a run acts on paid orders (cancel and refund, or new pickup times; [PAYMENTS.md](PAYMENTS.md#pre-orders)), so it rests on `preorders.manage`, not `orders.transition`. The board's run list and prep list use `orders.view` and the batch move `orders.transition` (STAFF included).
 
 `announcements.manage` guards the four `/stores/:storeId/announcements` routes, a store's posted banner slides ([API.md](API.md#store-banner), P7-B.4); STAFF and ADMIN get 403. The platform's notices (`/admin/announcements`) are ADMIN only.
 

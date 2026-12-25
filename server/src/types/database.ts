@@ -1299,6 +1299,7 @@ export type Database = {
       };
       order_window_runs: {
         Row: {
+          cancel_until: string | null;
           changed_at: string | null;
           closed_at: string | null;
           cutoff_at: string;
@@ -1315,6 +1316,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          cancel_until?: string | null;
           changed_at?: string | null;
           closed_at?: string | null;
           cutoff_at: string;
@@ -1330,6 +1332,7 @@ export type Database = {
           window_id: string;
         };
         Update: {
+          cancel_until?: string | null;
           changed_at?: string | null;
           closed_at?: string | null;
           cutoff_at?: string;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { CircleAlert, ShoppingBag, Wallet } from 'lucide-react';
 import { Button, ButtonLink } from '../components/Button';
 import { Card } from '../components/Card';
@@ -559,6 +559,12 @@ export function CheckoutPage() {
               <span className="font-semibold text-ink">Cancellation:</span> {policy.summary}
             </p>
           )}
+          <Link
+            to="/policies"
+            className="inline-flex min-h-11 items-center rounded-control text-caption font-semibold text-muted underline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            Refunds and cancellation
+          </Link>
           {!leaving && (
             <div className="mt-4" aria-live="polite">
               {repriceError && !error ? (

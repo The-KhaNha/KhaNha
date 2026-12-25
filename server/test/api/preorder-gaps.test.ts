@@ -23,7 +23,7 @@ afterEach(async () => {
   await resetPreorders();
   await setFlag(true);
 });
-afterAll(() => setFlag(false));
+afterAll(() => setFlag(true));
 
 const body = (windowRunId: string) => ({
   storeId,

@@ -7,6 +7,16 @@ import { ORDER_STATUSES } from '../types/enums';
  */
 
 /**
+ * Until when a pre-order's customer may cancel it, free: its run's cutoff, or the pickup a move gave it (cancel_until),
+ * whichever is later (P7-B PR 14b). cancel_order applies the same rule on the database clock.
+ */
+export function preorderCancelUntil(run: { cutoff_at: string; cancel_until: string | null }): Date {
+  return new Date(
+    Math.max(Date.parse(run.cutoff_at), Date.parse(run.cancel_until ?? run.cutoff_at)),
+  );
+}
+
+/**
  * The most runs the board's Pre-orders lane lists: run_status_counts answers a row per run and status, and the Data
  * API cuts silently at max_rows (1000, supabase/config.toml).
  */

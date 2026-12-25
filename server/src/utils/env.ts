@@ -465,7 +465,7 @@ export function productionProblems(
     );
   if (e.PAYMENT_PROVIDER === 'cashfree')
     problems.push(
-      'PAYMENT_PROVIDER=cashfree is the sandbox spike (P4 step 5): production waits for ADR-003 and the completed adapter.',
+      'PAYMENT_PROVIDER=cashfree is refused in production: ADR-003 makes Razorpay the interim provider, and Cashfree waits for its completed adapter.',
     );
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(

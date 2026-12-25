@@ -652,6 +652,10 @@ stage's terms. The items go back in stock only before `PREPARING`.
 - 409 `CANCEL_TERMS_CHANGED` when `refundPercent` was sent and the terms judged now refund less (the café started it, a
   cheaper window began): nothing is cancelled or refunded, and the client reloads the order to show the new amount.
   `cancel_order` commits exactly the percentage judged here (or 100), so the refund is never below what was confirmed.
+- A pre-order (P7-B PR 14b) ignores the store's policy and the flag below: allowed at 100% until its run's cutoff, or the
+  pickup a move gave it, and 409 `NOT_CANCELLABLE` after, unless the promise was broken
+  ([PAYMENTS.md](PAYMENTS.md#pre-orders)). Its `cancel` field has that instant as `until` and `refundPercent` 100, and is
+  null after it.
 - 400 `VALIDATION_ERROR` for a `refundPercent` that is not a whole number 0–100, or any other field.
 - A repeat is 200 with the order as it is, moves no stock and emits no event.
 
@@ -722,8 +726,8 @@ Code: `requireAuth` → `requireStore('preorders.manage')` (MANAGER and OWNER; S
 `orderWindow.service` → the `save_order_window`, `change_order_window_run` and `delete_order_window` RPCs (P7-B PR 09,
 [SCHEMA.md](SCHEMA.md#order-window-functions)). A pre-order (an "order window") is a store's rule for selling chosen items
 until a cutoff and handing them over at a set time; each dated occurrence is a run. A customer orders one through
-[`POST /checkout`](#post-checkout) with its `windowRunId` (P7-B PR 11); the `order_windows` flag stays off until a
-customer can cancel a pre-order (P7-B PR 14b). A pre-order of another store, a deleted one or an
+[`POST /checkout`](#post-checkout) with its `windowRunId` (P7-B PR 11); the `order_windows` flag is on since
+P7-B PR 14b. A pre-order of another store, a deleted one or an
 unknown or malformed id is 404 `NOT_FOUND` "Pre-order not found.".
 
 - **`GET /stores/:storeId/order-windows`** lists the store's live pre-orders, oldest first, at most 50
@@ -768,6 +772,13 @@ unknown or malformed id is 404 `NOT_FOUND` "Pre-order not found.".
   stored (an opens-now one-off's, to the second, even further out than 13 days); the rest are required. The run is then `changed`, and a later edit of the pre-order
   leaves it as it is. A change that alters nothing is 200 with no event; a newly skipped run emits `order_window.run_skipped`,
   any other change `order_window.run_changed`.
+  - Skipping a run with orders cancels its `PLACED` and `PREPARING` ones with a full refund. Moving a run's cutoff or
+    pickup moves its orders' pickup times (and, on another day, their pickup tokens), notifies each paid customer and
+    reopens free cancelling until the new pickup (not for a `READY` order, which no cancel takes: its notice only gives
+    the new time) ([PAYMENTS.md](PAYMENTS.md#pre-orders),
+    [SCHEMA.md](SCHEMA.md#order-window-functions)).
+  - 400 `VALIDATION_ERROR` "Some orders for this pickup are ready. Hand them over before skipping it.": skipping a run with
+    a `READY` order (no cancel path takes a ready order); nothing changes.
   - 400 `VALIDATION_ERROR`: times out of order, or the new pickup already over; `details.field` `pickupOn` when another run of
     this pre-order is already on that day.
   - 409 `INVALID_STATUS_TRANSITION` "This pickup is over and can no longer be changed.": the run's pickup has ended.
@@ -2427,7 +2438,7 @@ SQLSTATE `P0001` and that message. `order.service.ts` and `team.service.ts` map 
 | `answer_complaint`                                                   | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`                                                                                                                   | none                                 | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`                                                                                      |
 | `attach_complaint_photo`                                             | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`, `PHOTO_EXISTS`, `UPLOAD_INVALID`                                                                                 | none                                 | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`; 400 `UPLOAD_INVALID` for the last two                                               |
 | `save_order_window`                                                  | `NOT_FOUND`, `ORDER_WINDOW_LIMIT`, `ITEM_NOT_FOUND`, `MODIFIER_NOT_FOUND`, `MODIFIER_CHOICE_REQUIRED`                                                      | none                                 | 404 `NOT_FOUND`; 400 `VALIDATION_ERROR` for the limit and the two not-found items; 400 `MODIFIER_CHOICE_REQUIRED`                     |
-| `change_order_window_run`                                            | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`, `VALIDATION_ERROR`, `ORDER_WINDOW_RUN_EXISTS`                                                                    | none                                 | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`; 400 `VALIDATION_ERROR` for the last two                                             |
+| `change_order_window_run`                                            | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`, `VALIDATION_ERROR`, `ORDER_WINDOW_RUN_EXISTS`, `ORDER_WINDOW_RUN_READY`                                          | none                                 | 404 `NOT_FOUND`; 409 `INVALID_STATUS_TRANSITION`; 400 `VALIDATION_ERROR` for the last two                                             |
 | `delete_order_window`                                                | `NOT_FOUND`                                                                                                                                                | none                                 | 404 `NOT_FOUND`                                                                                                                       |
 | `create_checkout`                                                    | `ORDER_WINDOW_CLOSED`, `ORDER_WINDOW_MIXED`, `ORDER_WINDOW_FULL`, `MODIFIERS_NOT_ALLOWED`, `NOTE_NOT_ALLOWED` (the API's 400 `VALIDATION_ERROR` on `note`) | the run, the item                    |
 | `transition_run_orders`                                              | `NOT_FOUND`, `INVALID_STATUS_TRANSITION`                                                                                                                   | none                                 |

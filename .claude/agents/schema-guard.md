@@ -16,10 +16,10 @@ pickup; staff move orders through PLACED → PREPARING → READY → COLLECTED (
 Roles: CUSTOMER, STAFF (the restaurant's order board, `/staff`), ADMIN (site-wide developer/operator, `/admin` site
 settings; no staff powers). Site-wide limits live in the one-row `site_settings` table, edited by admins.
 - Client `client/`: React 18 + Vite + Tailwind v4 (tokens in the `@theme` block of `client/src/index.css`) + zustand + react-router 7, icons `lucide-react` only.
-- API `server/`: Express 5 + zod + Supabase (Postgres RPCs `place_order` / `update_order_status`, JWKS-verified auth; `supabaseAdmin` bypasses RLS, so every query scopes by user explicitly).
+- API `server/`: Express 5 + zod + Supabase (Postgres RPCs `create_checkout` / `confirm_payment` / `update_order_status`, JWKS-verified auth; `supabaseAdmin` bypasses RLS, so every query scopes by user explicitly).
 - pnpm in both packages (and the repository root). Gate per package: `pnpm run typecheck && pnpm run lint && pnpm test`.
 - **Primary target: low- to mid-range Android phones (360–412px wide, ~4× slower CPU) on slow or flaky networks.** Desktop and staff screens are secondary.
-- Real users and real concurrency: stock races are settled inside the `place_order` transaction. Security and accessibility matter.
+- Real users and real concurrency: stock races are settled in the database (`create_checkout`'s hold; `confirm_payment` for a late payment). Security and accessibility matter.
 - **Never touch production**: never run `pnpm run db:push:production` or `pnpm run seed --production`; tests run against local Supabase only (see `docs/TESTING.md`).
 - Migrations in `server/supabase/migrations/` are append-only once pushed. API changes stay backward-compatible with the deployed client.
 - Orient with `graphify query "<question>"` (the graph is in `graphify-out/`) before grepping or reading raw files.
@@ -66,9 +66,9 @@ order's status", "add a PAYMENT_FAILED state".
 1. `graphify query "<the need in plain words>"` and `graphify explain "<closest table or RPC>"`.
 2. Read `docs/SCHEMA.md` and `docs/PERMISSIONS.md` if they exist (they are being written; if missing, say so and go
    to the source).
-3. Read every file in `server/supabase/migrations/` (`ls` it; today there is one: `20260925120000_init.sql`). Note each
+3. Read every file in `server/supabase/migrations/` (`ls` it). Note each
    table, column, check constraint, index, enum (`user_role`, `order_status`, `payment_status`), trigger and function
-   (`place_order`, `update_order_status`, `reset_demo_orders`, the auth-sync triggers). Later migrations can alter
+   (`create_checkout`, `confirm_payment`, `update_order_status`, `reset_demo_orders`, the auth-sync triggers). Later migrations can alter
    earlier objects: read them in timestamp order.
 4. Cross-check `server/src/types/database.ts` (`Tables`, `Enums`, `Functions`) and `server/src/types/enums.ts`. If
    they disagree with the migrations, `db:types` was not rerun: report it.
@@ -84,7 +84,7 @@ order's status", "add a PAYMENT_FAILED state".
   `client/src/features/orders/orderStatus.ts` and both `types/api.ts` files; list them. The deployed client must cope
   with the new value. Postgres cannot use a new enum value in the same transaction that adds it: put the
   `add value` in its own migration if a later statement uses it.
-- **A new write that must be atomic with stock or order state** → EXTEND `place_order` / `update_order_status` (new
+- **A new write that must be atomic with stock or order state** → EXTEND `create_checkout` / `confirm_payment` / `update_order_status` (new
   `p_`-prefixed param with a default, so existing callers keep working), not a second RPC called alongside.
 - **Snapshots** (name, price at order time) already live on `order_items`; do not add a price-history table for that.
 - **NEW TABLE** only for a genuinely new entity with its own lifecycle. Name it after the entity, plural, snake_case.
