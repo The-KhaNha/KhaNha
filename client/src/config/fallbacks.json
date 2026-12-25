@@ -9,6 +9,7 @@
     "order_windows": true,
     "google_sign_in": false,
     "pickup_qr": false,
+    "reviews": false,
     "usuals": false,
     "whatsapp_chat": true,
     "whatsapp_ordering": false

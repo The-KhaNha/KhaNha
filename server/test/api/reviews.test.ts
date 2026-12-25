@@ -44,14 +44,15 @@ interface Line {
   id: string;
   menuItemId: string;
 }
-/** A collected order of `user` with two lines: Cold Coffee and Cheese Toast. */
+/** A collected order of `user` with two lines: Cold Coffee and Veg Sandwich (neither has a stock count to run out). */
 async function collected(user = customer1): Promise<{ id: string; lines: Line[] }> {
   const res = await placeOrder(user, {
     items: [
       { menuItemId: menuItem('Cold Coffee').id, quantity: 1 },
-      { menuItemId: menuItem('Cheese Toast').id, quantity: 1 },
+      { menuItemId: menuItem('Veg Sandwich').id, quantity: 1 },
     ],
   });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
   const order = res.body.order as { id: string; items: Line[] };
   for (const status of ['PREPARING', 'READY', 'COLLECTED'] as const)
     expect((await moveStatus(order.id, status)).status).toBe(200);
