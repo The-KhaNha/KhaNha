@@ -11,6 +11,7 @@ const {
   priceMax,
   stockMax,
   prepOffsetMax,
+  importMax,
 } = LIMITS.menuItem;
 
 export const DIETS = ['VEG', 'NON_VEG', 'EGG'] as const;
@@ -77,6 +78,14 @@ export const createMenuItemSchema = z.strictObject({
   imageUploadId,
 });
 
+/** A CSV import's batch: the create fields less the photo, which a file does not carry. */
+export const importMenuItemsSchema = z.strictObject({
+  items: z
+    .array(createMenuItemSchema.omit({ imageUploadId: true }), 'items must be a list of items.')
+    .min(1, 'Send at least one item.')
+    .max(importMax, `Send at most ${importMax} items.`),
+});
+
 export const updateMenuItemSchema = z
   .strictObject({
     name: fields.name.optional(),
@@ -99,6 +108,7 @@ export const updateMenuItemSchema = z
   });
 
 export type CreateMenuItemInput = z.infer<typeof createMenuItemSchema>;
+export type ImportMenuItemsInput = z.infer<typeof importMenuItemsSchema>;
 export type UpdateMenuItemInput = z.infer<typeof updateMenuItemSchema>;
 
 const itemIds = z

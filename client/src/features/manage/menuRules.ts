@@ -1,5 +1,13 @@
 import type { ManagedMenuItem } from '../../types/api';
 
+/** Whole rupees only, as the API wants; null for anything else so the form says so before the round-trip. */
+export const parsePrice = (text: string): number | null =>
+  /^\d+$/.test(text.trim()) ? Number(text) : null;
+
+/** A whole number from 0 to `max` (stock, extra minutes), or null. */
+export const parseWhole = (text: string, max: number): number | null =>
+  /^\d+$/.test(text.trim()) && Number(text) <= max ? Number(text) : null;
+
 /** The editor lists live items only: an archived one is read-only and has no controls. */
 export const liveItems = (items: ManagedMenuItem[]) => items.filter((i) => !i.archivedAt);
 

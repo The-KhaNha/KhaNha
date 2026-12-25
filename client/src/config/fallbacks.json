@@ -75,7 +75,8 @@
       "priceMin": 1,
       "priceMax": 100000,
       "stockMax": 100000,
-      "prepOffsetMax": 60
+      "prepOffsetMax": 60,
+      "importMax": 100
     },
     "store": {
       "nameMin": 2,

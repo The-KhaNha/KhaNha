@@ -26,6 +26,7 @@ import { saveModifierGroupSchema, setItemModifierGroupsSchema } from '../schemas
 import {
   bulkAvailabilitySchema,
   createMenuItemSchema,
+  importMenuItemsSchema,
   reorderMenuSchema,
   updateMenuItemSchema,
 } from '../schemas/menuItem.schema';
@@ -401,6 +402,14 @@ storesRouter.post(
   writeLimiter,
   validate(createMenuItemSchema),
   menu.createMenuItem,
+);
+storesRouter.post(
+  '/:storeId/menu-items/import',
+  requireAuth,
+  requireStore('menu.edit'),
+  writeLimiter,
+  validate(importMenuItemsSchema, 'body', 'items'),
+  menu.importMenuItems,
 );
 storesRouter.post(
   '/:storeId/menu-items/bulk',
