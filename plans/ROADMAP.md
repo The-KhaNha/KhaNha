@@ -257,6 +257,9 @@ for a later phase, in its section below.
 | P14    | The staff board and `/manage` are in Hindi (#260, #271, ADR-012); the customer app and `/admin` are English                                                                                                                                                                     | none yet                                                       |
 | P15    | Every part merged (#310, #320, #335) and released. Rollout: SES done (the user, 25 December 2026) and Google sign-in working; WhatsApp phone codes not set up ([DEPLOYMENT.md "WhatsApp"](../docs/DEPLOYMENT.md#whatsapp), steps 1, 4 and 6); both verification flags still off | deleted                                                        |
 
+Small loose ends (follow-ups, checks not yet run, user steps still owed) are queued in [TODO.md](TODO.md), oldest
+first.
+
 **Next:**
 
 1. Merge the open PRs: #371, #376 and #372 (P7), then #353, #354, #365 and #367 (P7-B).
