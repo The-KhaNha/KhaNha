@@ -197,7 +197,8 @@ export function CheckoutPage() {
   // it placed, or refuses, which drops the key and flags the line as usual.
   // Only for the cart that Pay sent: an item added since is flagged as usual. A line whose options changed is refused
   // under any key, so it is never excused.
-  const unanswered = attempt.idempotencyKey !== null && attempt.keyCart === attemptCart(lines);
+  const unanswered =
+    attempt.idempotencyKey !== null && attempt.keyCart === attemptCart(lines, run?.runId ?? null);
   const problemOf = (line: CartLine) => {
     if (leaving) return null;
     const problem = lineProblem(line, limits, lines);
@@ -275,7 +276,7 @@ export function CheckoutPage() {
         customerName: name.trim(),
         customerPhone: orderPhone.trim(),
         ...(trimmedNote && notesOn ? { note: trimmedNote } : {}),
-        idempotencyKey: attempt.ensureKey(attemptCart(lines)),
+        idempotencyKey: attempt.ensureKey(attemptCart(lines, run?.runId ?? null)),
         // The policy shown beside Pay; the default (version 0) only when the quote route is missing (mid-deploy).
         policyVersion: policy?.version ?? 0,
       });

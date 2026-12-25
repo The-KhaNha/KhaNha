@@ -1300,11 +1300,23 @@ describe('CheckoutPage for a pre-order', () => {
     expect(screen.getByRole('button', { name: /^Pay/ })).toBeDisabled();
   });
 
+  it('keeps Pay off after the cutoff when the unanswered Pay was for another run with the same lines', async () => {
+    useCartStore.setState({ run: { ...ramen, cutoffAt: '2020-01-01T00:00:00.000Z' } });
+    // Sent for an earlier pickup; the cart was replaced by the same items for this one, keeping the key.
+    useCheckoutKeyStore
+      .getState()
+      .ensureKey(attemptCart(useCartStore.getState().lines, 'other-run'));
+    renderCheckout();
+    await screen.findByText(/Ramen night: pickup/);
+    expect(screen.getByText('Ramen night has stopped taking orders.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Pay/ })).toBeDisabled();
+  });
+
   it('lets an unanswered Pay be sent again under its key after the run has closed', async () => {
     useCartStore.setState({ run: { ...ramen, cutoffAt: '2020-01-01T00:00:00.000Z' } });
     const key = useCheckoutKeyStore
       .getState()
-      .ensureKey(attemptCart(useCartStore.getState().lines));
+      .ensureKey(attemptCart(useCartStore.getState().lines, ramen.runId));
     quoteCheckout.mockRejectedValue(
       new ApiError(400, 'ORDER_WINDOW_CLOSED', 'Orders for this pickup have closed.'),
     );
