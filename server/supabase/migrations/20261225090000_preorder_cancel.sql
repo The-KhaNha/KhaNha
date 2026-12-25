@@ -572,6 +572,8 @@ begin
 end;
 $$;
 
+revoke execute on function public.rearm_order_window_run() from public, anon, authenticated;
+
 -- Created again here: it is the trigger that calls the function above, so this migration stands on its own.
 drop trigger if exists order_window_runs_rearm on public.order_window_runs;
 create trigger order_window_runs_rearm
