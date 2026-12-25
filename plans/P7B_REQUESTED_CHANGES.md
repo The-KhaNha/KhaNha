@@ -8,12 +8,12 @@ files, tests, docs and checks, and where P7-B builds something different from th
 reason and what picks it up). When a PR merges, tick its box here and collapse its section to a sentence and links
 ([docs/README.md](../docs/README.md)).
 
-> **Status: mostly built** (25 December 2026). Merged: parts 01–08 except 03b (#290–#308), the café's side of
+> **Status: built except 03b** (25 December 2026). Merged: parts 01–08 except 03b (#290–#308), the café's side of
 > pre-orders (09, 10: #311), the banner and announcements (15–18: #321, #330) and WhatsApp (19–25: #322, #325,
-> follow-ups #340); all released by 25 December 2026. Left: pre-orders for customers (11–14: open PRs #353 and
-> #354), cancelling a pre-order and `order_windows` going on (14b: open PR #365), the WhatsApp cart handoff and
-> `whatsapp_ordering` going on (26: open PR #367), `profiles.phone` `not null` (03b, not started), the
-> [outline that waited for P5](#waits-for-p5-as-an-outline), and [closing](#closing-p7-b).
+> follow-ups #340); all released by 25 December 2026. Merged on 25 December 2026 and not yet released: pre-orders
+> for customers (11–14: #353, #354), cancelling a pre-order and `order_windows` going on (14b: #365), and the
+> WhatsApp cart handoff with `whatsapp_ordering` going on (26: #367). Left: `profiles.phone` `not null` (03b, not
+> started), the [outline that waited for P5](#waits-for-p5-as-an-outline), and [closing](#closing-p7-b).
 >
 > The shape the user decided on 15 December 2026 ([Decisions](#decisions)):
 >
@@ -121,7 +121,7 @@ Read from `dev` on 15 December 2026 (`ab2aff9`), and from the P5 plan for what i
 > 03b rides with the first group that opens after staging counts no profile without a phone (its own precondition).
 > G1–G4 need nothing from P5 and went first: all four are merged (#311, #321 with #330, #322, #325 with #340). The
 > P5 PRs that G5 and G6 waited for are merged too. G5 ships as two PRs, G5a #353 (server) and G5b #354 (client), and
-> G6 as G6a #365 and G6b #367, stacked in that order; all four are open and the user merges them.
+> G6 as G6a #365 and G6b #367, stacked in that order; all four were merged on 25 December 2026.
 
 "Built by" and "Merge" follow [How the team works P7-B](#how-the-team-works-p7-b). Sizes are files / lines, tests
 included.
@@ -443,9 +443,7 @@ The Pre-orders tab in Manage, in Hindi and English. See `docs/COMPONENTS.md` and
 
 ### PR 11 — Placing a pre-order; notes by the café's choice (P7-B.5)
 
-- [ ] Merged (the user merges)
-
-Built in the open PRs #353 (server) and #354 (client), not merged.
+- [x] Merged ([#353](https://github.com/The-KhaNha/KhaNha/pull/353) and [#354](https://github.com/The-KhaNha/KhaNha/pull/354), 25 December 2026)
 
 `/before-write`: schema-guard, expected EXTEND (`orders`, `order_items`, `stores`) and two functions re-created.
 It changes checkout, so it is a money PR, with the P5 plan's three proofs (a race, a repeat, the ledger's
@@ -498,9 +496,7 @@ its `domain_events` rows, and the same walk for an ordinary order is unchanged.
 
 ### PR 12 — Client: pre-orders on the menu, in the cart and at checkout (P7-B.5)
 
-- [ ] Merged
-
-Built in the open PR #354, not merged.
+- [x] Merged ([#354](https://github.com/The-KhaNha/KhaNha/pull/354), 25 December 2026)
 
 The main agent builds it (it drives checkout), after P5's PR 12 has rewritten `Checkout.tsx`.
 
@@ -527,9 +523,7 @@ the order page, and cannot put a coffee for now in the same cart.
 
 ### PR 13 — The cutoff, the prep list, the batch (P7-B.5)
 
-- [ ] Merged
-
-Built in the open PR #353, not merged.
+- [x] Merged ([#353](https://github.com/The-KhaNha/KhaNha/pull/353), 25 December 2026)
 
 `/before-write`: schema-guard, expected EXTEND (functions and one setting).
 
@@ -555,9 +549,7 @@ ready" leaves one `order.ready` event and one notification per order.
 
 ### PR 14 — Client: the Pre-orders lane and the prep list (P7-B.5)
 
-- [ ] Merged
-
-Built in the open PR #354, not merged.
+- [x] Merged ([#354](https://github.com/The-KhaNha/KhaNha/pull/354), 25 December 2026)
 
 An implementer builds it. On the board: a collapsed "Pre-orders" lane before the cutoff ("Ramen night · Fri
 19:30 · 23 orders so far"), kept out of the live lanes; after it, the run's prep list (printable through the
@@ -574,9 +566,7 @@ cancellations, and the flag, are PR 14b.
 
 ### PR 14b — Cancelling a pre-order; `order_windows` goes on (P7-B.5)
 
-- [ ] Merged (the user merges)
-
-Built in the open PR #365, not merged.
+- [x] Merged ([#365](https://github.com/The-KhaNha/KhaNha/pull/365), 25 December 2026)
 
 `/before-write`: schema-guard, expected EXTEND (`cancel_order`, a column on runs). It decides a refund, so it is
 a money PR: the P5 plan's three proofs and a `claude-security` scan. It starts when P5's PR 16 (`cancel_order`
@@ -693,9 +683,9 @@ PR 26's cart handoff.
 
 ### PR 26 — WhatsApp: the cart handoff, end to end (P7-B.3c)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#367](https://github.com/The-KhaNha/KhaNha/pull/367), 25 December 2026)
 
-Built in the open PR #367, not merged; the claim is a `POST`, as the read spends the token.
+The claim is a `POST`, as the read spends the token.
 
 `/before-write`: schema-guard, expected NEW TABLE (`cart_handoffs`). It links an identity at checkout, so the
 user merges it; a `claude-security` scan of its diff.
@@ -858,7 +848,6 @@ changed by [Where P7-B differs](#where-p7-b-differs-from-the-roadmap), less the 
   the platform's Meta business account with the café's display name, which Meta approves. Then type its id into
   the admin page (PR 19) and set it live. This is the longest wait in the phase, and it repeats per café.
 - **Now:** send the roadmap's six [questions for a lawyer](ROADMAP.md#questions-for-a-lawyer) (decision 28).
-- Review and merge the open PRs #353, #354, #365 and #367 (parts 11–14b and 26).
 - Before PR 03b: run its count on staging and say when it is zero.
 - After PR 07b merges: approve its `infra.yml` apply for staging, then production (the CloudFront policy).
 - Right after the release that carries PR 06 is deployed (the fields do not exist before it): type the grievance officer and the seller's legal name and address into
