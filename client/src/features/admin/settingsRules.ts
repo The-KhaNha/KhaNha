@@ -307,7 +307,15 @@ export const groupSummary = (group: SettingGroup, settings: SiteSettings): strin
 
 export type SettingsDraft = Record<SettingKey, string>;
 
-/** Blank for a field an older API does not send, so it cannot block saving the others. */
+/**
+ * The fields of `keys` the API sent. An older API (a tab left open across a rollback) leaves out the newest settings:
+ * shown, they would be blank and required, and would block saving the others; sent, it would drop them and the save
+ * would look as if it had kept them.
+ */
+export const sentKeys = (settings: SiteSettings, keys: SettingKey[]): SettingKey[] =>
+  keys.filter((key) => settings[key] !== undefined);
+
+/** Blank for a field an older API does not send; `sentKeys` keeps such a field out of the form. */
 export function toDraft(settings: SiteSettings): SettingsDraft {
   return Object.fromEntries(
     SETTING_KEYS.map((key) => [key, String(settings[key] ?? '')]),

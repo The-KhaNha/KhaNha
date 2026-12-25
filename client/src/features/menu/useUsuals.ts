@@ -8,8 +8,10 @@ const NONE: Usual[] = [];
 
 /**
  * The signed-in customer's usuals at a store, only while the `usuals` flag is on. Never persisted: it is one
- * person's, and the key carries who, so another account never sees it. A failed load leaves the rail out: the menu
- * below is complete without it.
+ * person's. The key carries who, and an answer is shown only while the account it names is the one signed in: a
+ * session that changes under a mounted menu (the token first, the profile after) never shows one account's items to
+ * another, not even for the render before the key moves on. A failed load leaves the rail out: the menu below is
+ * complete without it.
  */
 export function useUsuals(storeId: string | undefined) {
   const userId = useAuthStore((s) => s.user?.id);
@@ -21,7 +23,7 @@ export function useUsuals(storeId: string | undefined) {
   });
   // `active`: the menu gives this customer the usuals slot (their usuals, else Popular, in one place).
   return {
-    usuals: (enabled && data?.items) || NONE,
+    usuals: (enabled && userId && data?.userId === userId && data.items) || NONE,
     isLoading: enabled && isLoading,
     active: enabled,
   };

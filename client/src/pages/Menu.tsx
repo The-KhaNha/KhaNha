@@ -37,7 +37,9 @@ interface Section extends MenuSection {
 /** Everything pinned above the menu: TopBar (56px) + category bar (69px) + a gap. */
 const STICKY_HEIGHT = 125;
 const SCROLL_OFFSET = STICKY_HEIGHT + 14;
-const POPULAR_ID = 'popular';
+// The rails' ids carry a ":", which slugify never yields, so a category named "Popular" or "Usuals" keeps its own.
+const POPULAR_ID = 'rail:popular';
+const USUALS_ID = 'rail:usuals';
 
 function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -222,11 +224,13 @@ export function MenuPage() {
             />
           )}
           {usualsSlot &&
+            // The skeleton holds the slot only where Popular can fill it: at a café with no Popular items, a customer
+            // with no usuals (or a failed load) would see it vanish and the menu jump up (the user, 25 Dec).
             (usualsLoading ? (
-              <PopularRailSkeleton hint />
+              menu.popular.length > 0 && <PopularRailSkeleton hint />
             ) : usual.length > 0 ? (
               <PopularRail
-                id="usuals"
+                id={USUALS_ID}
                 title="Your usuals"
                 icon={History}
                 items={usual}

@@ -49,9 +49,10 @@ vi.mock('../features/stores/useStoreMenu', () => ({
 const usuals = vi.hoisted(() => ({
   list: [] as { menuItemId: string; orderCount: number }[],
   active: false,
+  loading: false,
 }));
 vi.mock('../features/menu/useUsuals', () => ({
-  useUsuals: () => ({ usuals: usuals.list, isLoading: false, active: usuals.active }),
+  useUsuals: () => ({ usuals: usuals.list, isLoading: usuals.loading, active: usuals.active }),
 }));
 const { MenuPage } = await import('./Menu');
 
@@ -218,6 +219,7 @@ describe('MenuPage usuals', () => {
   afterEach(() => {
     usuals.list = [];
     usuals.active = false;
+    usuals.loading = false;
     menu.popular = [];
     menu.categories = [];
   });
@@ -229,6 +231,25 @@ describe('MenuPage usuals', () => {
     renderMenu();
     expect(screen.getAllByRole('region', { name: 'Popular' })).toHaveLength(1);
     expect(screen.queryByText('Your usuals')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['holds the slot with a skeleton while Popular can fill it', true],
+    ['holds nothing where there is no Popular, so an empty answer moves nothing', false],
+  ])('%s', (_label, popular) => {
+    usuals.loading = true;
+    usuals.list = [];
+    menu.popular = popular ? [{ ...chai, isPopular: true }] : [];
+    const skeletons = () => document.querySelectorAll('[aria-hidden="true"].bg-surface-2').length;
+    const { rerender } = renderMenu();
+    expect(skeletons() > 0).toBe(popular);
+    usuals.loading = false;
+    rerender(
+      <MemoryRouter>
+        <MenuPage />
+      </MemoryRouter>,
+    );
+    expect(skeletons()).toBe(0);
   });
 
   it('draws the usuals in place of Popular, never both', () => {
@@ -244,6 +265,24 @@ describe('MenuPage usuals', () => {
     expect(rail).toHaveTextContent('Ordered 5 times');
     fireEvent.click(within(rail).getByRole('button', { name: /add/i }));
     expect(useCartStore.getState().lines).toMatchObject([{ menuItemId: chai.id, quantity: 1 }]);
+  });
+
+  it.each([
+    ['Usuals', true],
+    ['Popular', false],
+  ])('keeps a category named %s apart from the rail of that name', (name, slot) => {
+    usuals.active = slot;
+    menu.popular = [{ ...chai, isPopular: true }];
+    menu.categories = [{ name, items: [chai] }];
+    const { container } = renderMenu();
+    const ids = [...container.querySelectorAll('[id]')].map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // The category's chip is the last of that name; its target is the category's list, not the rail.
+    const chip = within(screen.getByRole('group', { name: 'Menu categories' }))
+      .getAllByRole('button', { name })
+      .at(-1);
+    const target = document.getElementById(`section-${chip?.dataset.chip}`);
+    expect(target).toBe(screen.getAllByRole('region', { name }).at(-1));
   });
 
   it.each([

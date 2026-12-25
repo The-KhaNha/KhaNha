@@ -19,7 +19,7 @@ describe('useUsuals', () => {
   beforeEach(() => {
     state.userId = 'u1';
     state.on = true;
-    fetchUsuals.mockReset().mockResolvedValue({ items });
+    fetchUsuals.mockReset().mockResolvedValue({ userId: 'u1', items });
   });
 
   it('loads the signed-in customer\u2019s usuals', async () => {
@@ -43,6 +43,23 @@ describe('useUsuals', () => {
     await waitFor(() => expect(result.current.usuals).toEqual(items));
     state.userId = null;
     rerender();
+    expect(result.current.usuals).toEqual([]);
+  });
+
+  it('drops the answer the moment another account is signed in, before any new request', async () => {
+    const { result, rerender } = renderHook(() => useUsuals('s1'));
+    await waitFor(() => expect(result.current.usuals).toEqual(items));
+    fetchUsuals.mockReturnValue(new Promise(() => {}));
+    state.userId = 'u2';
+    rerender();
+    expect(result.current.usuals).toEqual([]);
+  });
+
+  it('never shows an answer computed for another account', async () => {
+    fetchUsuals.mockResolvedValue({ userId: 'u2', items });
+    const { result } = renderHook(() => useUsuals('s1'));
+    await waitFor(() => expect(fetchUsuals).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.usuals).toEqual([]);
   });
 });

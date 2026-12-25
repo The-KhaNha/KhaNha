@@ -190,6 +190,21 @@ describe('user_top_items', () => {
     await deleteOrders('store_id', [store.a, store.b]);
   });
 
+  it('gives none at a store taken back to DRAFT, and all again once it is live', async () => {
+    const item = await addItem(store.a);
+    await orderTimes(2, customer, store.a, item);
+    const setStatus = (status: 'DRAFT' | 'ACTIVE') =>
+      supabaseAdmin.from('stores').update({ status }).eq('id', store.a).throwOnError();
+    await setStatus('DRAFT');
+    try {
+      expect(await top(customer, store.a)).toEqual([]);
+    } finally {
+      await setStatus('ACTIVE');
+    }
+    expect(await top(customer, store.a)).toHaveLength(1);
+    await deleteOrders('store_id', [store.a]);
+  });
+
   it('forgets orders older than 90 days at p_now', async () => {
     const item = await addItem(store.a);
     await orderTimes(2, customer, store.a, item);
@@ -206,8 +221,8 @@ describe('GET /api/me/stores/:storeId/usuals', () => {
     const res = await get(customer, store.a);
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('private, no-store');
-    expect(res.body).toEqual({ items: [{ menuItemId: item, orderCount: 2 }] });
-    expect((await get(other, store.a)).body).toEqual({ items: [] });
+    expect(res.body).toEqual({ userId: customer.id, items: [{ menuItemId: item, orderCount: 2 }] });
+    expect((await get(other, store.a)).body).toEqual({ userId: other.id, items: [] });
   });
 
   it('needs a signed-in caller and a store id', async () => {
@@ -223,6 +238,6 @@ describe('GET /api/me/stores/:storeId/usuals', () => {
       .throwOnError();
     invalidate('feature_flags');
     const res = await get(customer, store.a);
-    expect([res.status, res.body]).toEqual([200, { items: [] }]);
+    expect([res.status, res.body]).toEqual([200, { userId: customer.id, items: [] }]);
   });
 });

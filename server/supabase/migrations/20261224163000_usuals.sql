@@ -26,6 +26,8 @@ as $$
   select r.menu_item_id, count(*)::integer
     from ordered r
     join public.menu_items mi on mi.id = r.menu_item_id
+    -- Only at a store customers can order from now: a store taken back to DRAFT (or suspended) shows nobody its items.
+    join public.stores st on st.id = mi.store_id and st.status = 'ACTIVE'
    cross join public.site_settings s
    where mi.store_id = p_store_id
      and mi.archived_at is null
