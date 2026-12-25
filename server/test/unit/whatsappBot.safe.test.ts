@@ -450,14 +450,15 @@ describe('ordering in the chat (whatsapp_ordering)', () => {
     expect(shown(turn)).not.toContain('₹');
   });
 
-  it('"Review and pay" with a handoff link empties the chat cart into it; without one the cart stays', () => {
+  it('"Review and pay" sends a handoff link and keeps the chat cart until the website opens it', () => {
     const full = chat({ cart: [{ itemId: tea.id, quantity: 2 }] });
     expect(botNeeds(full, tap('REVIEW')).handoff).toBe(true);
     expect(botNeeds(chat(), tap('REVIEW')).handoff).toBe(false);
     const url = 'https://app.test/cart#handoff=abc';
     const handed = botTurn(full, tap('REVIEW'), { ...on(), handoffUrl: url });
     expect(ui(handed.replies[0])?.action.parameters?.url).toBe(url);
-    expect(handed.chat.cart).toEqual([]);
+    // The claim empties it (claim_cart_handoff): a reply that never arrives loses nothing.
+    expect(handed.chat.cart).toEqual(full.cart);
     expect(handed.effects).toEqual([{ type: 'handoff' }]);
     const kept = botTurn(full, tap('REVIEW'), on());
     expect(ui(kept.replies[0])?.action.parameters?.url).toBe(MENU_URL);

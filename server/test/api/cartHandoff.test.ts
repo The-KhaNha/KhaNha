@@ -65,13 +65,15 @@ const linkFromOrder = (user: TestUser, orderId: string) =>
   request(server).post(`/api/orders/${orderId}/whatsapp-link`).set(as(user));
 
 describe('the cart handoff', () => {
-  it('"Review and pay" empties the chat cart into a link the website reads once, without a price', async () => {
+  it('"Review and pay" sends a link the website reads once, without a price, and only then empties the chat cart', async () => {
     const from = sender();
     const token = await reviewAndPay(from);
-    expect((await chatOf('a', from)).cart).toEqual([]);
+    // Kept until the link is opened: a reply the chat never got, or a rollback that drops the claim, loses nothing.
+    expect((await chatOf('a', from)).cart).toEqual([{ itemId: item.a, quantity: 2 }]);
 
     const first = await claim(token);
     expect(first.status).toBe(200);
+    expect((await chatOf('a', from)).cart).toEqual([]);
     expect(first.headers['cache-control']).toBe('no-store');
     expect(first.body.handoff).toEqual({
       id: expect.any(String),
@@ -100,6 +102,20 @@ describe('the cart handoff', () => {
       .eq('store_id', store.a)
       .throwOnError();
     expectError(await claim(token), 404, 'NOT_FOUND');
+  });
+
+  it('a new link, or a change to the chat cart, retires the unopened one', async () => {
+    const from = sender();
+    const first = await reviewAndPay(from);
+    const second = words(await tap('a', from, 'REVIEW'));
+    const token = /\/cart#handoff=([A-Za-z0-9_-]{32})/.exec(second)?.[1] as string;
+    expectError(await claim(first), 404, 'NOT_FOUND');
+
+    // The item's quantity set to 1: the link no longer shows the chat's cart.
+    await tap('a', from, `I:${item.a}`);
+    await send('a', from, '1');
+    expectError(await claim(token), 404, 'NOT_FOUND');
+    expect((await chatOf('a', from)).cart).toEqual([{ itemId: item.a, quantity: 1 }]);
   });
 
   it('an empty cart makes no link', async () => {

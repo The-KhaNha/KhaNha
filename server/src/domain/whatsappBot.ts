@@ -282,9 +282,10 @@ export function botTurn(chat: BotChat, inbound: BotInbound, facts: BotFacts): Bo
         : home();
     case 'REVIEW':
       if (!store.ordering) return home();
-      // The cart leaves the chat only with a link that carries it.
+      // The cart stays in the chat until the website opens the link (claim_cart_handoff empties it): a reply that
+      // never arrives, or a link that is never opened, loses nothing.
       return facts.handoffUrl && chat.cart.length > 0
-        ? turn(review(chat, facts), { state: {}, cart: [] }, [{ type: 'handoff' }])
+        ? turn(review(chat, facts), { state: {} }, [{ type: 'handoff' }])
         : turn(review(chat, facts), { state: {} });
     default:
       break;

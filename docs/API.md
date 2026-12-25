@@ -1981,7 +1981,8 @@ line, CDN or web access log holds a live token; the client still reads `?handoff
 `no-store`. 200 `{ handoff: CartHandoffDto }`: `{ id, store: { id, slug, name }, items: [{ itemId, quantity }] }`,
 never a price. The read spends the token, so it is a `POST`, and the token stays out of request paths and logs. An
 unknown, used or expired token and a store no longer `ACTIVE` are the same 404 `NOT_FOUND`; a token of the wrong shape
-is 400 `VALIDATION_ERROR`.
+is 400 `VALIDATION_ERROR`. The chat keeps its cart until this claim, which empties it; a newer link or any change to the
+chat's cart retires an unopened link, so it is the same 404 and "Review and pay" in the chat sends a fresh one.
 
 **`handoffId` on `POST /checkout`.** After a new checkout's payment session starts, the server records the order on the
 handoff: a claimed handoff of the order's store with no order yet; anything else is ignored. A failure is logged and

@@ -2204,13 +2204,17 @@ IST). P0001 messages: none.
   `STALE` (another write changed the chat) or `INBOX_OFF` (a handover to an inbox the café switched off). Locks the
   message, the store (shared) and the chat, in that order; a failure rolls all of it back for the job's retry. With
   `p_handoff` (`{ tokenHash, senderPhone, ttlSeconds }`, PR 26) and a non-empty cart it inserts a
-  [`cart_handoffs`](#cart_handoffs) row holding the cart as locked, so a `STALE` turn leaves none.
+  [`cart_handoffs`](#cart_handoffs) row holding the cart as locked, so a `STALE` turn leaves none. It leaves the chat's
+  cart as it is (the claim empties it), and a new handoff or a turn that changes the cart sets `expires_at` to now on
+  the chat's unread handoffs.
 - `confirm_chat_reply(p_message_id, p_at default now())` records a sent staff reply: `pending` off and the chat's
   `last_staff_reply_at`, in one transaction. Idempotent.
 - Trigger `stores_inbox_off` (`release_chats_on_inbox_off()`): `whatsapp_inbox_enabled` switched off hands the store's
   `STAFF` chats back to the bot in the same transaction.
 - `claim_cart_handoff(p_token_hash, p_now default now())` (PR 26) marks an unread, unexpired handoff read and returns
-  `(id, store_id, store_slug, store_name, items)` in one statement; unknown, used and expired give no row.
+  `(id, store_id, store_slug, store_name, items)` in one statement; unknown, used and expired give no row. In the same
+  transaction it empties the chat's cart when it still holds the handoff's items. It locks the chat before the
+  handoff, the order `apply_chat_turn` takes them in.
 - `link_whatsapp_from_order(p_user_id, p_order_id, p_now default now(), p_request_id)` (PR 26) returns `LINKED` (also
   when already linked and getting updates; linked but stopped by STOP, it turns updates back on), `NO_MATCH` (not the caller's order, no handoff or sender number, or the profile's phone is not
   verified or is another number) or `TAKEN` (another profile holds the chat). It locks the sender then the profile as

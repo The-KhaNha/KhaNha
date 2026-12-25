@@ -1098,7 +1098,7 @@ flowchart LR
   X -->|inbox| I[chat STAFF: the board WhatsApp tab answers]
   X -->|own number| N[wa.me link to the café own number]
   B -->|Order in WhatsApp| C[chat cart: items and quantities, no price]
-  C -->|Review and pay| H[cart_handoffs: one-time link, cart emptied]
+  C -->|Review and pay| H[cart_handoffs: one-time link, cart kept until opened]
   H -->|/cart#handoff=| Web[the website claims it, prices and takes the order]
   Web -->|Get updates on WhatsApp| K[link_whatsapp_from_order or a link code]
 ```
@@ -1110,8 +1110,11 @@ required option, options, a note, and every pre-order. Code: `domain/whatsappBot
 the jobs side is [JOBS.md](JOBS.md#whatsapp), the routes [API.md](API.md#whatsapp).
 
 **The cart handoff (P7-B PR 26).** "Review and pay" with ordering on and a non-empty cart saves the cart to
-`cart_handoffs` in the turn's own transaction, empties the chat cart and sends the link. The website claims it once,
-adds the items to this device's cart as Order again does, and sends `handoffId` with checkout.
+`cart_handoffs` in the turn's own transaction and sends the link; the chat keeps its cart. The website claims it once,
+which empties the chat cart in the same transaction, adds the items to this device's cart as Order again does, and
+sends `handoffId` with checkout. A newer link, or any change to the chat's cart, retires an unopened one. So a link
+reply that never arrives, a link never opened, or a rollback of the code that removes the claim route, leaves the
+cart in the chat.
 
 **Decision: the link is claimed by a `POST`, once.** Context: the link carries a chat's cart to a browser that may not be
 signed in. Decision: `POST /api/cart-handoffs/claim` spends the token, rather than a `GET` with the token in its path.

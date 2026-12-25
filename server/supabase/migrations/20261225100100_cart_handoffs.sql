@@ -1,5 +1,5 @@
 -- P7-B.3c, PR 26: the cart handoff. "Review and pay" in the WhatsApp chat turns the chat's cart into a one-time link to
--- the website's cart (/cart?handoff=<token>); the chat's cart is emptied in the same turn. The website reads it once,
+-- the website's cart (/cart#handoff=<token>); the chat keeps its cart until the website opens the link. The website reads it once,
 -- prices it from the menu at checkout (a handoff holds no price), and records the order it became. From that order the
 -- customer may link the chat in one tap, only when the account's phone is already proved (a code sent to it) and is
 -- the number the chat wrote from; a handoff never proves a phone (security scan F12).
@@ -35,7 +35,8 @@ grant select, insert, update, delete on table public.cart_handoffs to service_ro
 
 -- apply_chat_turn as in 20261221150100_whatsapp_ordering.sql, with `p_handoff`: { "tokenHash", "senderPhone",
 -- "ttlSeconds" }. The handoff holds the cart the turn read (locked, at the version checked), so a STALE turn leaves no
--- handoff behind and the link always carries what the chat showed.
+-- handoff behind and the link always carries what the chat showed. A new link, or any change to the cart, retires the
+-- chat's unopened links, so no link opens a cart the chat no longer shows.
 drop function public.apply_chat_turn(uuid, uuid, integer, jsonb, text[]);
 create function public.apply_chat_turn(
   p_event_id uuid,
@@ -67,6 +68,11 @@ begin
   end if;
   if p_changes ->> 'mode' = 'STAFF' and v_chat.mode <> 'STAFF' and not v_inbox then
     return 'INBOX_OFF';
+  end if;
+  if p_handoff is not null or p_changes ? 'cart' then
+    update public.cart_handoffs
+       set expires_at = now()
+     where chat_id = p_chat_id and read_at is null and expires_at > now();
   end if;
   if p_handoff is not null and jsonb_array_length(v_chat.cart) > 0 then
     insert into public.cart_handoffs (token_hash, store_id, chat_id, sender_phone, items, expires_at)
@@ -100,23 +106,45 @@ revoke execute on function public.apply_chat_turn(uuid, uuid, integer, jsonb, te
   from public, anon, authenticated;
 grant execute on function public.apply_chat_turn(uuid, uuid, integer, jsonb, text[], jsonb) to service_role;
 
--- The website's one read of a handoff: marked read in the same statement, so two tabs opening the link get it once.
--- Unknown, spent, expired and a store no longer trading are alike: no row. The store is read in the same statement, so
--- nothing after the claim can fail with the token already spent.
+-- The website's one read of a handoff: marked read in the same statement, so two tabs opening the link get it once,
+-- and the chat's cart emptied in the same transaction (it moved to the website). Unknown, spent, expired and a store
+-- no longer trading are alike: no row. The store is read in the same statement, so nothing after the claim can fail
+-- with the token already spent.
 create function public.claim_cart_handoff(p_token_hash text, p_now timestamptz default now())
 returns table (id uuid, store_id uuid, store_slug text, store_name text, items jsonb)
-language sql
+language plpgsql
 set search_path = ''
 as $$
-  update public.cart_handoffs h
-     set read_at = p_now
-    from public.stores s
-   where h.token_hash = p_token_hash
-     and h.read_at is null
-     and h.expires_at > p_now
-     and s.id = h.store_id
-     and s.status = 'ACTIVE'
-  returning h.id, h.store_id, s.slug, s.name, h.items;
+#variable_conflict use_column
+declare
+  v_chat uuid;
+begin
+  -- The chat first, as apply_chat_turn takes them (the chat, then its links): the other order deadlocks with a turn.
+  select h.chat_id into v_chat from public.cart_handoffs h where h.token_hash = p_token_hash;
+  if v_chat is null then
+    return;
+  end if;
+  perform 1 from public.whatsapp_chats c where c.id = v_chat for update;
+  return query
+    with claimed as (
+      update public.cart_handoffs h
+         set read_at = p_now
+        from public.stores s
+       where h.token_hash = p_token_hash
+         and h.read_at is null
+         and h.expires_at > p_now
+         and s.id = h.store_id
+         and s.status = 'ACTIVE'
+      returning h.id, h.store_id, s.slug, s.name, h.items, h.chat_id
+    ), emptied as (
+      -- A changed cart retired the link (apply_chat_turn), so an open link's cart is the chat's: checked anyway.
+      update public.whatsapp_chats c
+         set cart = '[]'::jsonb
+        from claimed
+       where c.id = claimed.chat_id and c.cart = claimed.items
+    )
+    select claimed.id, claimed.store_id, claimed.slug, claimed.name, claimed.items from claimed;
+end;
 $$;
 
 -- Links the chat a handoff came from to the account whose order it became, on the customer's tap. 'LINKED' (also when
