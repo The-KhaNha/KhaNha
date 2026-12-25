@@ -101,7 +101,7 @@ export function WhatsAppAsk({ storeId, number, orderId, className }: WhatsAppAsk
           </p>
         )}
       </div>
-      <Button onClick={() => void open()} loading={busy}>
+      <Button wrap onClick={() => void open()} loading={busy}>
         Open WhatsApp
       </Button>
     </section>

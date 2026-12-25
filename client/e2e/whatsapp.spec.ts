@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiError, mockApi, signIn, watchConsole } from './fixtures';
+import { apiError, mockApi, seedCart, signIn, watchConsole } from './fixtures';
 
 // The cart handoff (P7-B PR 26) on mocked answers: the WhatsApp chat's "Review and pay" link opens the cart ready to
 // pay for a guest, the token leaves the address, and Pay after signing in carries the handoff.
@@ -56,4 +56,34 @@ test('a used link says so and offers the chat again', async ({ page }) => {
   await expect(page.getByText(/used or has expired/)).toBeVisible();
   await expect(page).toHaveURL(/\/cart$/);
   await expect(page.getByRole('button', { name: /Try again|Retry/ })).toHaveCount(0);
+});
+
+test('at 200% text, the sheet asking to replace another store’s cart keeps its title on screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await mockApi(page);
+  await seedCart(page);
+  await page.route('**/api/cart-handoffs/claim', (route) =>
+    route.fulfill({
+      json: {
+        handoff: {
+          id: 'h2',
+          store: { id: 's2', slug: 'other', name: 'Other Cafe' },
+          items: [{ itemId: 'i9', quantity: 1 }],
+        },
+      },
+    }),
+  );
+  await page.goto(`/cart?handoff=${TOKEN}`);
+  const sheet = page.getByRole('dialog', { name: 'Start a new cart?' });
+  await expect(sheet).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '200%';
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+  });
+  // It once grew past a 640px screen with no scroll: the title sat above the top edge, out of reach.
+  await expect(sheet.getByRole('heading', { name: 'Start a new cart?' })).toBeInViewport();
+  const box = await sheet.boundingBox();
+  expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
 });

@@ -196,6 +196,8 @@ const LAYOUT_ROUTES: {
   role?: Role;
   status?: OrderStatus;
   account?: Partial<User>;
+  /** Told apart in the test title when one path is checked in more than one state. */
+  label?: string;
   /** Answers this route needs beyond mockApi's. */
   setup?: (page: Page) => Promise<unknown>;
   /** What must be on screen before the layout is measured, so a page still loading or in its error state cannot pass. */
@@ -318,6 +320,56 @@ const LAYOUT_ROUTES: {
       await expect(page.getByText(teamAnswer.invites[0]!.email)).toBeVisible();
     },
   },
+  // The order page asking for WhatsApp updates: its "Open WhatsApp" ran past the card at 200% text (P7-B, 25 Dec).
+  {
+    path: '/orders/o1',
+    role: 'CUSTOMER',
+    label: 'WhatsApp ask',
+    setup: (page) =>
+      page.route('**/api/stores/s1', (route) =>
+        route.fulfill({ json: { store: { ...store, whatsapp: { number: '919876543210' } } } }),
+      ),
+    ready: (page) => expect(page.getByRole('button', { name: 'Open WhatsApp' })).toBeVisible(),
+  },
+  // A menu with two banner slides: its dots were 32px wide (P7-B, 25 Dec).
+  {
+    path: '/s/cafe/menu',
+    label: 'two banner slides',
+    setup: (page) =>
+      page.route('**/api/stores/cafe/menu', (route) =>
+        route.fulfill({
+          json: {
+            ...menu,
+            banner: ['a1', 'a2'].map((id) => ({
+              id,
+              kind: 'SPECIAL',
+              title: 'Paneer roll, today only',
+              body: 'Fresh at noon',
+              imageUrl: null,
+              menuItemId: null,
+              orderWindowRunId: null,
+            })),
+          },
+        }),
+      ),
+    ready: async (page) => {
+      await expect(page.getByRole('button', { name: 'Slide 2 of 2' })).toBeVisible();
+      // The 44px check below measures height only: a dot must be wide enough to hit, too.
+      for (const dot of await page.getByRole('button', { name: /^Slide \d of 2$/ }).all())
+        expect((await dot.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
+    },
+  },
+  // A manager's new pre-order form: its two pickup times sat on one row past 360px at 200% text (P7-B, 25 Dec).
+  {
+    path: '/staff/cafe/manage/pre-orders',
+    role: 'CUSTOMER',
+    account: manager,
+    setup: (page) =>
+      page.route('**/api/stores/s1/order-windows', (route) =>
+        route.fulfill({ json: { orderWindows: [] } }),
+      ),
+    ready: (page) => page.getByRole('button', { name: 'New pre-order' }).click(),
+  },
 ];
 
 /**
@@ -390,8 +442,8 @@ async function fitsScreen(page: Page, when: string): Promise<void> {
   ).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 }
 
-for (const { path, role, status, account, setup, ready } of LAYOUT_ROUTES) {
-  test(`${path}${role ? ` (${role}${status ? `, ${status}` : ''})` : ''}: every control is at least 44px, and it reflows at 320px and at 200% text`, async ({
+for (const { path, role, status, account, label, setup, ready } of LAYOUT_ROUTES) {
+  test(`${path}${role ? ` (${role}${status ? `, ${status}` : ''})` : ''}${label ? ` (${label})` : ''}: every control is at least 44px, and it reflows at 320px and at 200% text`, async ({
     page,
   }) => {
     if (role) await signIn(page, role, status, account);

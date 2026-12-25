@@ -2455,6 +2455,9 @@ label is ignored, so a staging build is never older than its own release.
 - **Raises owed:** the client version that stops calling `POST /orders` (P5 PR 13, [removed](#routes)): raise
   `min_client_version` to it on staging before the API deploys there. `0.6.0`, for the retired status route and `customerPhone` (P6 PR 5,
   [above](#patch-storesstoreidordersorderidstatus-removed-in-p6-pr-5)), when that release reaches an environment.
+  The client of the release that ships pre-orders and the WhatsApp cart handoff (P7-B G5 and G6): an older open tab
+  would check out a pre-order item as an ordinary one and drop the handoff it came from, so raise `min_client_version`
+  to that release's client version on staging, then on production, before its API deploys there.
 
 ## Headers and limits
 

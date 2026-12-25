@@ -136,7 +136,7 @@ function RunEditor({
         value={v.pickupOn}
         onChange={(e) => set({ pickupOn: e.target.value })}
       />
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3">
         <TimeSelect
           label={t('Pickup from')}
           value={v.pickupFrom}

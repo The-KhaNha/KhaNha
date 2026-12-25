@@ -274,6 +274,34 @@ describe('a late payment', () => {
   }, 40_000);
 });
 
+describe('a checkout for a run', () => {
+  it('waiting on the run past its cutoff, is refused on the clock it finally reads', async () => {
+    const { runId } = await preorder({ items: [{ name: 'Cold Coffee' }] });
+    await setRun(runId, { cutoff_at: new Date(Date.now() + 2000).toISOString() });
+    // The close sweep (or another checkout) holds the run past its cutoff; this checkout, begun before it, queues.
+    const holding = run('pnpm', [
+      'exec',
+      'supabase',
+      'db',
+      'query',
+      `do $$ begin
+         perform 1 from public.order_window_runs where id = '${runId}' for update;
+         perform pg_advisory_xact_lock(7783);
+         perform pg_sleep(4);
+       end $$`,
+    ]);
+    try {
+      waitForLock(7783, 'the run lock');
+      const { data, error } = await checkoutRpc([line('Cold Coffee')], { runId });
+      await holding;
+      expect(data).toBeNull();
+      expect(error?.message).toBe('ORDER_WINDOW_CLOSED');
+    } finally {
+      await settle(holding);
+    }
+  }, 40_000);
+});
+
 describe('skipping a run', () => {
   it('cancels each of its orders as the store, in full, once; a repeat refunds nothing', async () => {
     const { windowId, runId } = await preorder({ items: [{ name: 'Cold Coffee' }] });

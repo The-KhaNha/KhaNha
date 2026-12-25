@@ -106,7 +106,7 @@ export function StoreBanner({ slides, onOpenItem, preview = false }: StoreBanner
               aria-label={`Slide ${i + 1} of ${shown.length}`}
               aria-current={i === current ? 'true' : undefined}
               onClick={() => go(i)}
-              className="group grid h-11 w-8 place-items-center focus-visible:outline-none"
+              className="group grid h-11 min-w-11 place-items-center focus-visible:outline-none"
             >
               <span
                 aria-hidden
