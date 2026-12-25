@@ -14,6 +14,7 @@ vi.stubGlobal('ResizeObserver', NoopObserver);
 vi.stubGlobal('IntersectionObserver', NoopObserver);
 
 const store: Store = {
+  allowOrderNotes: true,
   id: 's1',
   slug: 'cafe',
   brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },

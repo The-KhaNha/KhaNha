@@ -23,6 +23,7 @@ const readyOrder: Order = {
   note: null,
   estimatedReadyAt: now,
   holdExpiresAt: null,
+  preorder: null,
   acceptanceDeadline: null,
   promisedReadyAt: null,
   slaBreachedAt: null,
@@ -43,6 +44,7 @@ const readyOrder: Order = {
       unitPrice: 120,
       quantity: 2,
       lineTotal: 240,
+      note: null,
     },
   ],
 };

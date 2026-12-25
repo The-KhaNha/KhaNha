@@ -7,6 +7,7 @@ import { STATUS_META } from './orderStatus';
 const RLO = '‮';
 const now = new Date().toISOString();
 const order: Order = {
+  preorder: null,
   id: 'o1',
   orderNumber: 7,
   status: 'PLACED',
@@ -31,6 +32,7 @@ const order: Order = {
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
   items: [
     {
+      note: null,
       id: 'l1',
       menuItemId: 'i1',
       name: 'Cold Coffee',

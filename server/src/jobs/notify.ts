@@ -1,8 +1,10 @@
 import {
   notifyComplaintEvent,
+  notifyRunEvent,
   notifyOrderEvent,
   schedulePickupReminder,
 } from '../services/notification.service';
+import { RUN_CLOSED_EVENT } from '../domain/notifications';
 import { sendPush } from '../services/push.service';
 import type { DomainEvent, JobHandler } from './runner';
 
@@ -24,6 +26,11 @@ export const notifyHandler: JobHandler<unknown> = {
     if (event.type === 'push.send') {
       const { payload, occurredAt } = event as DomainEvent<PushSend>;
       await sendPush(payload, occurredAt, log);
+      return;
+    }
+    if (event.type === RUN_CLOSED_EVENT) {
+      log.info({ windowRunId: event.aggregateId }, 'Pre-order run closed');
+      await notifyRunEvent(event);
       return;
     }
     if (event.type.startsWith('complaint.')) {

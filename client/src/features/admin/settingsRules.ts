@@ -72,6 +72,14 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 1,
     max: 12,
   },
+  pickupReminderMinutes: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Pre-order pickup reminder',
+    hint: "How many minutes before a pre-order's pickup its customers get a reminder: 5 to 240",
+    min: 5,
+    max: 240,
+  },
   customerOrderHistoryLimit: {
     group: 'ordering',
     kind: 'integer',

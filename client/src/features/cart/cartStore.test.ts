@@ -30,6 +30,7 @@ function menuItem(overrides: Partial<MenuItem> = {}): MenuItem {
     isPopular: true,
     sortOrder: 1,
     stockQuantity: null,
+    preorder: null,
     ...overrides,
   };
 }

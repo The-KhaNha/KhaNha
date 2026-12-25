@@ -154,6 +154,7 @@ test('the kitchen ticket names the options at full size', async ({ page }) => {
     note: null,
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    preorder: null,
     acceptanceDeadline: null,
     promisedReadyAt: null,
     slaBreachedAt: null,
@@ -174,6 +175,7 @@ test('the kitchen ticket names the options at full size', async ({ page }) => {
         unitPrice: toast.price + 20,
         quantity: 1,
         lineTotal: toast.price + 20,
+        note: null,
         modifiers: [
           { optionId: 'o1', groupName: 'Add-ons', optionName: 'Extra cheese', priceDelta: 20 },
         ],

@@ -66,6 +66,7 @@ const saved: SiteSettings = {
   complaintWindowHours: 24,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
+  pickupReminderMinutes: 30,
   whatsappMonthlyTemplateCap: 0,
   maxActiveAnnouncements: 3,
   maxBannerSlides: 5,

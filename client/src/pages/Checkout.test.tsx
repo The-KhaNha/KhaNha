@@ -49,6 +49,7 @@ vi.mock('../services/auth', async (importOriginal) => ({
   confirmPhoneChange,
 }));
 const QUOTE: CheckoutQuote = {
+  preorder: null,
   total: 180,
   etaMinutes: { low: 12, high: 15 },
   cancellationPolicy: STANDARD_POLICY,
@@ -211,6 +212,7 @@ describe('CheckoutPage when the server rejects one field', () => {
 describe('CheckoutPage when a price changed before the order was placed', () => {
   const menuAt = (price: number): MenuResponse => {
     const espresso: MenuItem = {
+      preorder: null,
       id: 'i1',
       category: 'Coffee',
       name: 'Espresso',
@@ -225,6 +227,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     };
     return {
       store: {
+        allowOrderNotes: true,
         id: 's1',
         slug: 'cafe',
         brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },
