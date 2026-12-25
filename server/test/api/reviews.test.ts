@@ -109,7 +109,8 @@ const eventsOf = async (reviewId: string) =>
       .select('type, actor, request_id')
       .eq('aggregate_type', 'review')
       .eq('aggregate_id', reviewId)
-      .order('id')
+      // id is a random uuid: only the time orders them.
+      .order('occurred_at')
       .throwOnError()
   ).data;
 
