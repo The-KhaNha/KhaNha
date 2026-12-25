@@ -1,7 +1,13 @@
 import { LIMITS } from '../schemas/limits';
 import type { SubmitReviewInput } from '../schemas/review.schema';
 import type { AuthUser, RequestContext } from '../types/auth';
-import { notFound, reviewExists, reviewNotAllowed, validationError } from '../utils/errors';
+import {
+  notFound,
+  reviewExists,
+  reviewNotAllowed,
+  unauthorized,
+  validationError,
+} from '../utils/errors';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { isEnabled } from './flags.service';
 import { getOrder } from './order.service';
@@ -73,6 +79,8 @@ export async function submitReview(
       editableUntil: await editableUntil(review),
     };
   } catch (err) {
+    // The account was deleted while this request was on its way.
+    if (raisedByDatabase(err, 'UNAUTHORIZED')) throw unauthorized();
     if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Order not found.');
     if (raisedByDatabase(err, 'REVIEW_NOT_ALLOWED')) throw reviewNotAllowed();
     if (raisedByDatabase(err, 'REVIEW_EXISTS')) throw reviewExists();

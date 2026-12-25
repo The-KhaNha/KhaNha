@@ -137,6 +137,14 @@ begin
   perform set_config('app.actor', coalesce(p_actor::text, ''), true);
   perform set_config('app.request_id', coalesce(p_request_id, ''), true);
 
+  -- A deleted account writes nothing: a submit already past requireAuth when delete_own_account committed would put
+  -- back the comment and tags it cleared. KEY SHARE waits for that function's FOR UPDATE and re-reads the committed
+  -- row; the profile first, then the order, the same order delete_own_account takes them in.
+  perform 1 from public.profiles where id = p_user_id and deleted_at is null for key share;
+  if not found then
+    raise exception using message = 'UNAUTHORIZED';
+  end if;
+
   -- The order's lock: two submits of one order run one after the other, so the second edits what the first wrote.
   select * into v_order
     from public.orders

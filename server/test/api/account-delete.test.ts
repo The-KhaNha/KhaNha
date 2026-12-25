@@ -342,6 +342,20 @@ describe('DELETE /api/me', () => {
     expect((await insert(live)).error?.message).toMatch(/null value/);
   });
 
+  it('refuses a review written for a deleted account (a submit already past requireAuth)', async () => {
+    const [gone, live] = await Promise.all([fresh(), fresh()]);
+    expect((await deleteMe(gone)).status).toBe(204);
+    // The profile is checked before the order: the deleted account is refused first, a live one reaches the order.
+    const submit = (user: TestUser) =>
+      supabaseAdmin.rpc('submit_review', {
+        p_order_id: randomUUID(),
+        p_user_id: user.id,
+        p_rating: 5,
+      });
+    expect((await submit(gone)).error?.message).toBe('UNAUTHORIZED');
+    expect((await submit(live)).error?.message).toBe('NOT_FOUND');
+  });
+
   it('is scoped to the caller: another account is untouched', async () => {
     const [user, other] = await Promise.all([fresh(), fresh()]);
     expect((await deleteMe(user)).status).toBe(204);
