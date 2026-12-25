@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Flame } from 'lucide-react';
+import { Flame, type LucideIcon } from 'lucide-react';
 import type { MenuItem } from '../types/api';
 import { availableQuantity, lineLimit, toCartRun } from '../features/cart/cartRules';
 import { useRunClosed } from '../features/cart/useRunClosed';
@@ -19,6 +19,11 @@ interface PopularRailProps {
   onOpen: (item: MenuItem) => void;
   /** Section id used by the chips + scroll spy. */
   id: string;
+  /** The heading and its icon; "Popular" by default. */
+  title?: string;
+  icon?: LucideIcon;
+  /** A line under an item's name. */
+  hint?: (item: MenuItem) => string | undefined;
 }
 
 const CARD_WIDTH_CLASS = 'w-[188px]';
@@ -29,7 +34,14 @@ const RAIL_EAGER = 2;
  * Horizontal, snap-scrolling rail of big 160px photos: the appetite cue at the top of the menu.
  * On desktop the right edge fades into the page until the last card is in view, so it reads as scrollable.
  */
-export function PopularRail({ items, onOpen, id }: PopularRailProps) {
+export function PopularRail({
+  items,
+  onOpen,
+  id,
+  title = 'Popular',
+  icon: Icon = Flame,
+  hint,
+}: PopularRailProps) {
   const scroller = useRef<HTMLUListElement>(null);
   const [atEnd, setAtEnd] = useState(false);
 
@@ -48,8 +60,13 @@ export function PopularRail({ items, onOpen, id }: PopularRailProps) {
   return (
     <section id={`section-${id}`} aria-labelledby={`heading-${id}`} className="pt-5">
       <h2 id={`heading-${id}`} className="eyebrow mb-3 flex items-center gap-1.5 text-muted">
-        <Flame className="h-3.5 w-3.5 text-gold-500" fill="currentColor" aria-hidden />
-        Popular
+        {/* Only the flame is a solid shape: filling an outline icon blots it. */}
+        <Icon
+          className="h-3.5 w-3.5 text-gold-500"
+          fill={Icon === Flame ? 'currentColor' : 'none'}
+          aria-hidden
+        />
+        {title}
       </h2>
       <div className="relative -mx-4">
         <ul
@@ -58,7 +75,13 @@ export function PopularRail({ items, onOpen, id }: PopularRailProps) {
           className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 pt-1 scroll-px-4"
         >
           {items.map((item, index) => (
-            <RailCard key={item.id} item={item} onOpen={onOpen} eager={index < RAIL_EAGER} />
+            <RailCard
+              key={item.id}
+              item={item}
+              onOpen={onOpen}
+              eager={index < RAIL_EAGER}
+              hint={hint?.(item)}
+            />
           ))}
         </ul>
         <div
@@ -81,10 +104,12 @@ function RailCard({
   item,
   onOpen,
   eager,
+  hint,
 }: {
   item: MenuItem;
   onOpen: (item: MenuItem) => void;
   eager: boolean;
+  hint?: string;
 }) {
   const photoRef = useRef<HTMLSpanElement>(null);
   const inCart = useCartStore(selectQuantityOf(item.id));
@@ -127,6 +152,7 @@ function RailCard({
         >
           {item.name}
         </h3>
+        {hint && <p className="mt-1 truncate px-1 text-caption text-muted">{hint}</p>}
         {showStock && <StockPill item={item} className="ml-1 mt-1.5 self-start" />}
         {isCustomisable(item) && !unavailable && (
           <p className="ml-1 mt-1 text-caption text-muted">Customisable</p>
@@ -146,7 +172,8 @@ function RailCard({
   );
 }
 
-export function PopularRailSkeleton() {
+/** `hint` matches a rail whose cards carry a hint line, so nothing shifts when it arrives. */
+export function PopularRailSkeleton({ hint = false }: { hint?: boolean }) {
   return (
     <div className="pt-5">
       <Skeleton className="h-3 w-20" />
@@ -155,6 +182,7 @@ export function PopularRailSkeleton() {
           <div key={i} className={cardClasses(cn(CARD_WIDTH_CLASS, 'shrink-0 p-2'), 'tile')}>
             <Skeleton className="h-40 w-full rounded-control" />
             <Skeleton className="mt-3 h-4 w-3/4" />
+            {hint && <Skeleton className="mt-2 h-3 w-1/2" />}
             <div className="mt-2 flex items-center justify-between">
               <Skeleton className="h-5 w-12" />
               <Skeleton className="h-11 w-[5.25rem]" round />

@@ -7,10 +7,16 @@ which pull requests, with which files, tests, docs and checks, and where P7 buil
 roadmap's text (each with its reason and what picks it up). When a PR merges, tick its box here and collapse its
 section to a sentence and links ([docs/README.md](../docs/README.md)).
 
-> **Status: planned, not started** (14 December 2026). One slice is already built: an admin creates a restaurant and
-> invites its owner, behind admin MFA ([Already built](#already-built-the-onboarding-slice-p74a); this file was
-> `P7_4A_ONBOARDING.md` until then, and two migrations and one code comment still cite that name). The user decided
-> the plan's shape the same day ([Decisions](#decisions)):
+> **Status, 25 December 2026: started; most of it is not built.**
+>
+> - **Merged:** the onboarding slice (#177–#180, into `dev` as #184;
+>   [Already built](#already-built-the-onboarding-slice-p74a). This file was `P7_4A_ONBOARDING.md` until then, and two
+>   migrations and one code comment still cite that name) and PR 18, the [admin console](#pr-18--admin-console-the-shell-flags-and-audit-p74)
+>   (#364, #369), released to production on 25 December 2026 (client 0.10.0, server 0.11.0, #373).
+> - **Open:** PR 01 (#371), PR 02 (#376, draft, stacked on #371), PR 15 (#372, draft).
+> - **Not built:** PRs 03–14, 16, 17 and 19–24.
+>
+> The user decided the plan's shape on 14 December 2026 ([Decisions](#decisions)):
 >
 > - **P7 starts after P5.** Nothing here begins until [P5's PRs 07–21](P5_PAYMENTS.md#build-order) are in `dev`, so
 >   refunds, commission, the SLA and settlement are real rows when analytics first reads them.
@@ -102,8 +108,9 @@ Why this order. The customer features come first (the user): usuals (01) is the 
 history; ratings (02–05) need nothing else either, and PR 02's review events are in place before the rollups count
 them. Analytics (06, 07) is the base of everything after it: the wait (08) and the recommender (09–12) read its
 tables, costs (13, 14) write into them, and the dashboard (16, 17) and the admin overview (21) draw them. The admin
-console (18–24) is last because each section is a screen over something built earlier, here or in P5. PRs 15, 18,
-19, 20 and 23 depend on nothing in the tracks before them and can fill a gap while a review is waiting.
+console (18–24) is last because each section is a screen over something built earlier, here or in P5; its shell
+(PR 18) is built. PRs 15, 19, 20 and 23 depend on nothing in the tracks before them and can fill a gap while a review
+is waiting.
 
 Four tracks can run side by side once PR 06 is in: the wait (08), the recommender (09–12), costs and the dashboard
 (13, 14, 16, 17), and the admin console (18–24). At most one of them has a migration open at a time.
@@ -197,7 +204,8 @@ verdict is named where the plan already knows it.
 
 ### PR 01 — Your usuals (P7.6)
 
-- [ ] Merged
+- [ ] Merged: open as #371. Built differently (the user, 25 December 2026): for a signed-in customer the menu holds
+      one slot from the first paint, showing their usuals or else Popular, so nothing below moves when they answer.
 
 `/before-write`: reuse-scout, expected EXTEND (`PopularRail` gains a `title` and a per-item hint; no new rail
 component); schema-guard, expected REUSE (no table; one function).
@@ -227,7 +235,7 @@ throttled 360px phone, with no layout shift, and a different account does not.
 
 ### PR 02 — Reviews: the rows and the write (P7.5)
 
-- [ ] Merged
+- [ ] Merged: open as draft #376, stacked on #371 (retarget to `dev` once #371 merges).
 
 `/before-write`: schema-guard, expected NEW TABLE (`store_reviews`, `item_ratings`, `rating_aggregates`).
 
@@ -306,8 +314,8 @@ new count after a reload.
 - [ ] Merged
 
 A Reviews tab in Manage (`reviews.manage`): the store's reviews with their comments and tags, a filter by rating,
-Report with a reason. A flagged-reviews list on `/admin` with Publish and Hide (it moves into the console's Reviews
-section in PR 18). Every Manage text in both languages.
+Report with a reason. A flagged-reviews list with Publish and Hide, as a new Reviews section of the admin console
+(one `ADMIN_SECTIONS` entry and one lazy page). Every Manage text in both languages.
 
 Tests: `ManageReviews.test.tsx`, the tab is absent for STAFF, `i18n/coverage.test.ts` green, the admin list's
 actions.
@@ -373,7 +381,7 @@ summary equals the sum of its branches.
 
 - [ ] Merged (the user merges: it changes the promise an SLA refund is measured against)
 
-What the [P6 plan](P6_ORDER_EXPERIENCE.md#where-p6-builds-less-than-the-roadmap) left for P7.1.
+What P6 left for P7.1 ([ROADMAP.md, P6](ROADMAP.md#p6--order-experience), the table of what P6 built less).
 
 - Migration `<ts>_eta_stats.sql`:
   `eta_stats (store_id, hour_of_week, p50_error_minutes, p90_error_minutes, samples, rebuilt_at)`, rebuilt nightly
@@ -525,7 +533,9 @@ Docs: `docs/FRONTEND_STRUCTURE.md`, `docs/COMPONENTS.md`. Intent: `--client mino
 
 ### PR 15 — Client: import a menu from CSV (P7.4)
 
-- [ ] Merged
+- [ ] Merged: open as draft #372. It adds `POST /api/stores/:storeId/menu-items/import` (the bulk route below only
+      switches availability), so it is a server change too (`--server minor --client minor`). Its visual gate and
+      200-row browser run are still to do.
 
 An "Import CSV" button on the Menu tab (`menu.edit`): the file is parsed in the browser (no library: the format is
 the bulk route's fields, quoted values, one header row), previewed with each bad row and its reason, and sent to
@@ -579,26 +589,17 @@ items, the rush hours and the margin from a phone.
 
 ### PR 18 — Admin console: the shell, Flags and Audit (P7.4)
 
-- [ ] Merged
+- [x] Merged (#364, #369)
 
-Built by [P7_ADMIN_CONSOLE_DESIGN.md](P7_ADMIN_CONSOLE_DESIGN.md) (branch `feat/admin-console`). The typed-word
-`ConfirmSheet` variant moves to PR 19, its first user.
+`/admin` is a hub and one lazy page per section (Complaints, Restaurants, WhatsApp numbers, Feature switches, Platform
+notices, Site settings in groups, Audit log) behind one second-factor gate. Owned by
+[FRONTEND_STRUCTURE.md](../docs/FRONTEND_STRUCTURE.md#the-admin-console),
+[COMPONENTS.md](../docs/COMPONENTS.md), [API.md](../docs/API.md) and [PERMISSIONS.md](../docs/PERMISSIONS.md).
 
-`/admin` becomes a console: a section list (Overview, Restaurants, Stores, Users, Reviews, Payments, Jobs, Usage,
-Flags, Settings, Audit), one lazy chunk per section, `/admin/<section>` routes inside the existing `RequireAuth`
-and second-factor gate. Restaurants, Site settings and the flagged reviews move in unchanged. **Flags**:
-`GET /api/admin/flags` (new) and the existing `PATCH`, with each flag's rules. **Audit**: a viewer over the existing
-`GET /api/admin/audit` with its filters and cursor. (The `ConfirmSheet` variant that asks for a typed word moved to PR 19,
-its first user.)
-
-Tests: each section is its own chunk; a non-admin and an admin without `aal2` reach none of them; flipping a flag
-writes the audit row the viewer then shows; the typed confirmation.
-
-Docs: `docs/FRONTEND_STRUCTURE.md`, `docs/COMPONENTS.md`, `docs/API.md`, `docs/PERMISSIONS.md` (the route matrix).
-Intent: `--server minor --client minor`.
-
-**Done when** every section that exists so far opens from the list on the admin host, and the customer app's
-initial JavaScript is unchanged.
+It covers this PR only: none of PRs 19–24 (Stores, Users, Overview, Payments and reconciliation, Jobs, Usage) has a
+screen or its new routes. Each adds one `ADMIN_SECTIONS` entry (`features/admin/adminRules.ts`) and one lazy page in
+`pages/admin/`. Not built either: editing a flag's rules (cafés, roles, a percentage) in the console; the Flags screen
+shows the limit and flips `enabled`, and `PATCH /admin/flags/:key` already takes `rules`.
 
 ### PR 19 — Admin: stores (P7.4)
 
@@ -613,7 +614,8 @@ initial JavaScript is unchanged.
   `GET /api/admin/stores/:storeId/view` returns the store's board and menu **read-only**, with no phone number and
   no way to move an order, and writes an audit row naming the admin on every open (the user, D8). It is a route of
   its own, not a capability: `MATRIX` gives ADMIN nothing new.
-- Client: the Stores section, with the typed confirmation for suspend and archive, and the view.
+- Client: the Stores section, with the typed confirmation for suspend and archive (a new `ConfirmSheet` variant that
+  asks for a typed word; PRs 20 and 22 reuse it), and the view.
 
 Tests: a suspended store is in no public list, menu or checkout, and its open orders still move to `COLLECTED`;
 restore brings it back; the three public caches are invalidated; the view never contains `customerPhone` and every
@@ -653,7 +655,8 @@ logged). Intent: `--server minor --client minor`.
 `GET /api/admin/analytics/overview?from&to` (GMV, orders, active and new customers, checkout conversion from
 `order.checkout_started` to paid, refund rate, SLA breach rate, ETA mean absolute error, recommendation taps and
 adds per impression) and `…/stores?sort=`, summed from the store-days at read time. The Overview section with the
-charts from PR 16 and a per-store table.
+charts from PR 16 and a per-store table. It also gives the hub its counts in one read; until then only Complaints
+carries a live count, taken from the complaints list.
 
 Tests: the overview for one store equals that store's summary; a date range with no data; bounds.
 
@@ -665,7 +668,8 @@ Docs: `docs/API.md`, `docs/ANALYTICS.md` (the platform's figures). Intent: `--se
 
 - [ ] Merged (the user merges: a money PR)
 
-Over the routes [P5 PR 21](P5_PAYMENTS.md#build-order) built, plus:
+Over the routes [P5 PR 21](P5_PAYMENTS.md#build-order) built (`/api/admin/recon/exceptions` and `/api/admin/refunds`;
+they still have no screen), plus:
 
 - `POST /api/admin/orders/:orderId/refund`: a manual refund through `request_refund` with the reason
   `ADMIN_ADJUSTMENT` (the value P5 left out), capped by the function at what the payment has left, with a required
@@ -746,7 +750,7 @@ changes the PRs named.
 | D7  | Usage and load                                        | **answered:** read CloudWatch, after P8's work on it is done (PR 08 is merged; the closing checks are open)                | 24         |
 | D8  | An admin's view of a store's board                    | **answered:** built, read-only, every open audited, no phone numbers                                                       | 19         |
 | D9  | Approval of a manual refund                           | **answered:** one admin with a reason, a typed confirmation, the cap and the audit row; two admins when a second exists    | 22         |
-| D10 | Where the CSV menu import lives                       | **answered:** an owner's tool in Manage, over the existing bulk route                                                      | 15         |
+| D10 | Where the CSV menu import lives                       | **answered:** an owner's tool in Manage (#372 adds its own import route)                                                   | 15         |
 | D11 | Orders in progress when a store is suspended          | **answered:** they finish; the store takes no new ones                                                                     | 19         |
 | D12 | Who sees costs and margins                            | a default: MANAGER and OWNER, as the roadmap says                                                                          | 13, 14     |
 | D13 | The name on a public review                           | a default: first name and initial                                                                                          | 03         |
@@ -787,7 +791,6 @@ an owner, retries a refund and replays a dead letter, and each action is in the 
 
 ## User steps (cannot be done from the repository)
 
-- Say when P5's PR 21 is merged, which starts P7.
 - Review and merge PRs 08, 19, 20, 22 and 24; apply PR 24's Terraform change.
 - Turn `usuals`, `reviews` and `recommendations` on, per store first.
 - Have the Hindi of the new Manage tabs read before those flags go on in production (D17).

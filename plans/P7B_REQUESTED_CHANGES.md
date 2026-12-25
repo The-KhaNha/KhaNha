@@ -8,8 +8,14 @@ files, tests, docs and checks, and where P7-B builds something different from th
 reason and what picks it up). When a PR merges, tick its box here and collapse its section to a sentence and links
 ([docs/README.md](../docs/README.md)).
 
-> **Status: planned, not started** (15 December 2026). The user decided the plan's shape the same day
-> ([Decisions](#decisions)):
+> **Status: mostly built** (25 December 2026). Merged: parts 01–08 except 03b (#290–#308), the café's side of
+> pre-orders (09, 10: #311), the banner and announcements (15–18: #321, #330) and WhatsApp (19–25: #322, #325,
+> follow-ups #340); all released by 25 December 2026. Left: pre-orders for customers (11–14: open PRs #353 and
+> #354), cancelling a pre-order and `order_windows` going on (14b: open PR #365), the WhatsApp cart handoff and
+> `whatsapp_ordering` going on (26: open PR #367), `profiles.phone` `not null` (03b, not started), the
+> [outline that waited for P5](#waits-for-p5-as-an-outline), and [closing](#closing-p7-b).
+>
+> The shape the user decided on 15 December 2026 ([Decisions](#decisions)):
 >
 > - **P7-B is built before the rest of P7.** So nothing here may lean on
 >   [P7's plan](P7_INSIGHTS_AND_ENGAGEMENT.md): there are no analytics rollups, no reviews and no admin console
@@ -17,7 +23,8 @@ reason and what picks it up). When a PR merges, tick its box here and collapse i
 > - **It runs beside P5, not after it.** P5 resumed on 14 December 2026 (its PRs 07–13, the paid path, are in
 >   progress and none is merged). Of the 30 PRs here, four name a P5 PR they wait for (11, 12, 14b and 26; 13 and
 >   14 follow 11) and the other 24 need nothing from P5 ([Build order](#build-order)). Four pieces need a P5 PR
->   that is further away and are written as an outline ([Waits for P5](#waits-for-p5-as-an-outline)).
+>   that is further away and are written as an outline ([Waits for P5](#waits-for-p5-as-an-outline)). Those P5 PRs
+>   are all merged now.
 > - **The phone number is not optional, anywhere.** No production account exists yet, so the column itself becomes
 >   `not null` (PR 03b). It is checked for shape now; a one-time code by SMS is
 >   [planned for later](#later-a-one-time-code-by-sms-as-an-outline).
@@ -112,7 +119,9 @@ Read from `dev` on 15 December 2026 (`ab2aff9`), and from the P5 plan for what i
 > | G6  | Cancelling a pre-order, and the cart handoff: 14b, 26 | G4, G5, P5 PRs 12 and 16                 | user  | ~1600        |
 >
 > 03b rides with the first group that opens after staging counts no profile without a phone (its own precondition).
-> G1–G4 need nothing from P5 and go first; G5 and G6 wait for P5's paid path, which is paused.
+> G1–G4 need nothing from P5 and went first: all four are merged (#311, #321 with #330, #322, #325 with #340). The
+> P5 PRs that G5 and G6 waited for are merged too. G5 ships as two PRs, G5a #353 (server) and G5b #354 (client), and
+> G6 as G6a #365 and G6b #367, stacked in that order; all four are open and the user merges them.
 
 "Built by" and "Merge" follow [How the team works P7-B](#how-the-team-works-p7-b). Sizes are files / lines, tests
 included.
@@ -420,53 +429,23 @@ admin decides the escalations on the admin page. See `docs/COMPONENTS.md` and `d
 
 ### PR 09 — Order windows: the rows, the runs, the Manage API (P7-B.5)
 
-- [ ] Merged
+- [x] Merged ([#311](https://github.com/The-KhaNha/KhaNha/pull/311), 19 December 2026)
 
-`/before-write`: schema-guard, expected NEW TABLE (`order_windows`, `order_window_items`, `order_window_runs`).
-
-- Migration `<ts>_order_windows.sql`: the three tables as the roadmap draws them, plus `reminded_at` on a run;
-  RLS on with no policy; the audit trigger. `save_order_window(…)` writes a window and its items and rewrites its
-  future runs that have no orders; `fill_order_window_runs(p_now)` keeps `order_window_horizon_weeks` of runs,
-  daily from pg_cron, working each run's four times out in the store's timezone; `change_order_window_run(…)`
-  moves or skips one run. **An item may be in several live windows at once** (the user, 18 December 2026: ramen on
-  Friday and on Saturday as two pre-orders), so nothing makes it unique; "which run is this item's" then has more
-  than one answer, and the customer picks the pickup when adding it (PR 12, group G5). The `order_windows` flag; the
-  setting.
-- Server: `GET/POST/PATCH/DELETE /api/stores/:storeId/order-windows[/:id]` and
-  `PATCH …/order-windows/:id/runs/:runId` (`preorders.manage`); zod with the table's bounds; an item whose option
-  group is required needs its fixed choice when options are off (`MODIFIER_CHOICE_REQUIRED`, 400).
-- Events `order_window.saved`, `order_window.run_changed`, `order_window.run_skipped`.
-
-Tests: `order-windows.test.ts`: the runs of a weekly window across a month boundary and a timezone's day edge; an
-edit rewrites only runs without orders; a skip; the horizon job run twice adds nothing; the bounds; store
-isolation; a STAFF member is refused.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PERMISSIONS.md`, `docs/JOBS.md`, `docs/CONFIGURATION.md`.
-Intent: `--server minor`.
-
-**Done when** a manager's "every Friday, order Tuesday 09:00 to Friday 17:00, collect 19:30–20:30" yields four
-runs with the right instants in the store's timezone, and skipping one changes only that one.
+A café's pre-orders (`order_windows`, their items and dated runs), the daily job that fills the runs, the six Manage
+routes behind `preorders.manage`, and the `order_windows` flag, still off. An item may be in several live pre-orders.
+See `docs/SCHEMA.md`, `docs/API.md` and `docs/JOBS.md`.
 
 ### PR 10 — Client: Pre-orders in Manage (P7-B.5)
 
-- [ ] Merged
+- [x] Merged ([#311](https://github.com/The-KhaNha/KhaNha/pull/311), 19 December 2026)
 
-An implementer builds it. A Pre-orders tab (`/staff/:storeSlug/manage/pre-orders`): the list with each
-pre-order's next run, and the roadmap's one form in six steps, with native date and time inputs (`TimeSelect`
-where Hours already uses it), the items picked from the menu with a search, the live sentence a customer will
-read, and the next four runs with "Change this one" and "Skip". `preOrderRules.ts` holds the sentence and the
-bounds, equal to the server's. Until `order_windows` is on (PR 14b), the tab says customers cannot order these yet.
-
-Tests: `preOrderRules.test.ts` (the sentence for once, weekly, a limit, options off; the bounds' parity); the
-form's units; `manage.spec.ts` sets one up at 360px; the leave warning on a dirty form; Hindi coverage.
-
-Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client minor`.
-
-**Done when** the ramen example is set up on a 360px phone without typing a time by hand.
+The Pre-orders tab in Manage, in Hindi and English. See `docs/COMPONENTS.md` and `docs/FRONTEND_STRUCTURE.md`.
 
 ### PR 11 — Placing a pre-order; notes by the café's choice (P7-B.5)
 
 - [ ] Merged (the user merges)
+
+Built in the open PRs #353 (server) and #354 (client), not merged.
 
 `/before-write`: schema-guard, expected EXTEND (`orders`, `order_items`, `stores`) and two functions re-created.
 It changes checkout, so it is a money PR, with the P5 plan's three proofs (a race, a repeat, the ledger's
@@ -521,6 +500,8 @@ its `domain_events` rows, and the same walk for an ordinary order is unchanged.
 
 - [ ] Merged
 
+Built in the open PR #354, not merged.
+
 The main agent builds it (it drives checkout), after P5's PR 12 has rewritten `Checkout.tsx`.
 
 - Menu: a pre-order item's chip ("Pre-order · Fri 19:30") and line ("Order by Fri 17:00 · pickup 19:30–20:30",
@@ -548,6 +529,8 @@ the order page, and cannot put a coffee for now in the same cart.
 
 - [ ] Merged
 
+Built in the open PR #353, not merged.
+
 `/before-write`: schema-guard, expected EXTEND (functions and one setting).
 
 - Migration `<ts>_order_window_batch.sql`: `close_order_window_runs(p_now, p_limit)` (sets `closed_at`, emits
@@ -574,6 +557,8 @@ ready" leaves one `order.ready` event and one notification per order.
 
 - [ ] Merged
 
+Built in the open PR #354, not merged.
+
 An implementer builds it. On the board: a collapsed "Pre-orders" lane before the cutoff ("Ramen night · Fri
 19:30 · 23 orders so far"), kept out of the live lanes; after it, the run's prep list (printable through the
 browser's print and a print stylesheet), "Start batch" and "Batch ready" behind a `ConfirmSheet`, and each order
@@ -590,6 +575,8 @@ cancellations, and the flag, are PR 14b.
 ### PR 14b — Cancelling a pre-order; `order_windows` goes on (P7-B.5)
 
 - [ ] Merged (the user merges)
+
+Built in the open PR #365, not merged.
 
 `/before-write`: schema-guard, expected EXTEND (`cancel_order`, a column on runs). It decides a refund, so it is
 a money PR: the P5 plan's three proofs and a `claude-security` scan. It starts when P5's PR 16 (`cancel_order`
@@ -627,309 +614,88 @@ flipped by hand.
 
 ### PR 15 — Announcements and the banner's posted slides (P7-B.4)
 
-- [ ] Merged
+- [x] Merged ([#321](https://github.com/The-KhaNha/KhaNha/pull/321), 21 December 2026)
 
-`/before-write`: schema-guard, expected NEW TABLE (`announcements`); reuse-scout, expected EXTEND (`cached()`, the
-media pipeline's upload for the photo).
-
-- Migration `<ts>_announcements.sql`: the table as the roadmap draws it; RLS on with no policy; the audit
-  trigger; the `announcements` flag; the two limits.
-- `utils/cache.ts`: `cached()` accepts a TTL computed from the loaded value, capped by the caller.
-- Server: `GET/POST/PATCH/DELETE /api/stores/:storeId/announcements[/:id]` (`announcements.manage`) and
-  `/api/admin/announcements[/:id]` (platform-wide, `store_id` null). One more live than
-  `max_active_announcements` is 409 `ANNOUNCEMENT_LIMIT_REACHED`. A slide's item must be the store's own; there is
-  no URL field. `domain/banner.ts` builds the slides (pure: what is live at `now`, in the café's order, at most
-  `max_banner_slides`); the menu response gains an additive `banner`, and the store list the platform's. Both
-  reads are invalidated by every announcement write, and their TTL ends at the next `starts_at` or `ends_at`.
-
-Tests: `announcements.test.ts`: the CRUD matrix, the limit, another store's item refused, a STAFF member and an
-admin on a store route refused, store isolation; a scheduled slide appears at its start and goes at its end **from
-the cache** (the test fails without the computed TTL); the invalidation test; `banner` absent while the flag is
-off.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PERMISSIONS.md`, `docs/CONFIGURATION.md`,
-`docs/BACKEND_STRUCTURE.md` (the cache). Intent: `--server minor`.
-
-**Done when** a manager schedules today's special through the API and the public menu carries it from its start
-time to its end time and not a second longer.
+Posted slides (`announcements`), at most `max_active_announcements` live, for a store (`announcements.manage`) and
+platform-wide (admin), built into an additive `banner` on the menu and store list. See `docs/API.md` and
+`docs/SCHEMA.md`.
 
 ### PR 16 — The banner's automatic slides (P7-B.4)
 
-- [ ] Merged
+- [x] Merged ([#321](https://github.com/The-KhaNha/KhaNha/pull/321), 21 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (`menu_items.created_at`, `stores.banner_auto_off`).
-
-- Migration `<ts>_banner_auto.sql`: `menu_items.created_at` (default `now()`, null for existing rows);
-  `stores.banner_auto_off text[]` checked against the slide names; `trending_items(p_store_id, p_since,
-p_min_orders, p_limit)` over `order_items` of placed orders (item totals only, nothing about a customer); the
-  three settings.
-- `domain/banner.ts` gains the five automatic slides and the roadmap's order (urgent, posted, then trending and
-  new): closes soon (the `CLOSING_SOON` open state), open late today (a SPECIAL_HOURS exception that closes later
-  than the usual hours), pre-orders open (an open run), new on the menu, trending. The store's switches are a
-  field of `PATCH …/settings`. The TTL is capped at 60 seconds while a trending slide could change.
-
-Tests: `banner.test.ts` (unit, on a fixed `now`): each slide's condition at its edges, the order, the cap, a
-switched-off slide; `trending_items` below and at its threshold and for another store's orders; an old item is
-never "new".
-
-Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/CONFIGURATION.md`. Intent: `--server minor`.
-
-**Done when** "Open till 23:00 today" appears on a day the hours say so, trending appears only past its
-threshold, and a café that switched trending off never gets it.
+Closing soon, open late, pre-orders open, new on the menu and trending, each switchable per store; the slides are
+built on every read from the cached menu. See `docs/API.md` and `docs/CONFIGURATION.md`.
 
 ### PR 17 — Client: the store banner (P7-B.4)
 
-- [ ] Merged
+- [x] Merged ([#321](https://github.com/The-KhaNha/KhaNha/pull/321), 21 December 2026)
 
-An implementer builds it; `frontend-design:frontend-design` for the direction, inside the `@theme` tokens.
-`StoreBanner` above the categories on the menu page and the platform's on the store list: CSS scroll-snap and
-dots (no carousel library, no auto-advance), the height reserved by its skeleton, photo slides through
-`FoodPhoto` with only the first one eager, text slides on a theme colour with a `lucide-react` icon, each slide's
-action (open the item's sheet, start the pre-order, or none). A dismissed posted slide stays hidden on the device
-(one storage key, registered in `lib/storageKeys.test.ts`).
-
-Tests: units (each kind, swipe by keyboard, dismiss, no slides renders nothing and reserves nothing);
-`layout.spec.ts` gains "the banner moves nothing" at 360px; `perf-auditor` on the menu route against the budget.
-Visual gate.
-
-Docs: `docs/COMPONENTS.md`, `docs/PERF_BASELINE.md` (by `perf-auditor`). Intent: `--client minor`.
-
-**Done when** the menu's LCP and CLS on a throttled 360px phone stay inside `client/perf-budget.json` with a photo
-slide first.
+`StoreBanner` on the menu and the store list. See `docs/COMPONENTS.md`. The `perf-auditor` measurement of the
+menu's LCP and CLS with a photo slide first was not made with that PR.
 
 ### PR 18 — Client: the banner editor, and platform notices (P7-B.4)
 
-- [ ] Merged
+- [x] Merged ([#321](https://github.com/The-KhaNha/KhaNha/pull/321), [#330](https://github.com/The-KhaNha/KhaNha/pull/330), 21 December 2026)
 
-An implementer builds it. A Banner tab (`/staff/:storeSlug/manage/banner`): the posted slides with kind, title,
-text, photo (`PhotoField`), item and start and end (native inputs), reordered the way the menu already is, the
-automatic slides' switches, and a preview at phone width that renders `StoreBanner` itself. A "Platform notices"
-section in `Admin.tsx` for the platform-wide ones. The PR's one-line migration turns `announcements` on.
-
-Tests: units for the form and its bounds' parity; `manage.spec.ts` posts a special; Hindi coverage. Visual gate.
-
-Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client minor`.
-
-**Done when** the checkpoint after this PR passes.
+The Banner tab in Manage (#321) and "Platform notices" in `/admin` (#330); `announcements` turned on. See
+`docs/COMPONENTS.md`.
 
 ### PR 19 — WhatsApp: the port, the fake, Meta's adapter, the signed hook, a café's number (P7-B.3a)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#322](https://github.com/The-KhaNha/KhaNha/pull/322), 21 December 2026)
 
-`/before-write`: reuse-scout, expected NO MATCH for the adapter and REUSE for its shape (`integrations/push/`);
-schema-guard, expected NEW TABLE (`whatsapp_events`) and EXTEND (`stores`). Skills:
-`agent-skills:source-driven-development` (Meta's current Cloud API documentation is read first and cited in the
-PR), `agent-skills:security-and-hardening`. It carries a provider's secrets and an unauthenticated route, so the
-user merges it.
-
-- `server/src/integrations/whatsapp/`: `port.ts` (send a text, an interactive message, a template, each **from a
-  given number**; verify a signature; parse an inbound payload), `fake.ts`, `meta.ts`, `index.ts` picking by
-  `WHATSAPP_PROVIDER`. The env variables in `utils/env.ts`; production refuses `fake`.
-- **A number per café** (the user, 15 December 2026). Every café's number sits in the platform's Meta business
-  account, so one token, one webhook and one set of templates serve them all, and each number has its own display
-  name. Migration `<ts>_whatsapp_numbers.sql`: `stores.whatsapp_phone_number_id` (unique),
-  `stores.whatsapp_number`, `stores.whatsapp_status` (`OFF`, `PENDING`, `LIVE`), audited; the inbox table
-  `whatsapp_events`, the queue `q_whatsapp`, the purge schedule.
-- `PATCH /api/admin/stores/:storeId/whatsapp` (`aal2`, audited): an admin records the number Meta approved and
-  sets it `LIVE`; a field group on the Restaurants section of `Admin.tsx`. The public store DTO gains an additive
-  `whatsapp: { number } | null`, non-null only while `LIVE`; the store read's cache is invalidated by the write.
-- `GET` and `POST /api/webhooks/whatsapp`, mounted ahead of `express.json()` and the client-version gate with the
-  raw body (the way P5's PR 10 mounts the payment webhook; whichever merges second reuses the first's mount). The
-  `GET` answers Meta's verification challenge. The `POST` checks `X-Hub-Signature-256` against the raw body in
-  constant time, stores each message id once, queues it and answers 200 before any work. The number a message was
-  sent **to** names its store; a number no store holds is recorded and nothing else happens.
-- A worker handler that reads the queue and, for now, records the message as seen. `whatsappInboundLimiter`, per
-  sender.
-- A dev-only `POST /api/fake-whatsapp/inbound`, beside the fake gateway's routes, signs and delivers a message
-  the way Meta would, so the suite and a local run need no account.
-- ADR-013: WhatsApp on Meta's Cloud API, a number per café held by the platform's business account.
-
-Tests: an unsigned and a wrongly signed call are refused and store nothing; a repeated message id is handled
-once; the route answers before the handler runs; a message to store A's number never reaches store B; an unknown
-number; the admin route (not an admin, no `aal2`, a number another store holds); the limiter; the payload and the
-sender never appear in a log line; `docker-env.test.mjs` and `runtime-env.test.mjs` know the new variables.
-
-Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/JOBS.md`, `docs/DEPLOYMENT.md` (the secrets, and how a café's number
-is registered), `.env.example`, `docs/ARCHITECTURE.md`, `docs/BACKEND_STRUCTURE.md`, `docs/PERMISSIONS.md`, the
-ADR. Intent: `--server minor --client patch`.
-
-**Done when** a signed message to a store's number through the fake lands once in `whatsapp_events` against that
-store, and an unsigned one lands nowhere.
+The WhatsApp port with a fake and Meta's Cloud API adapter, the signed webhook, a café's number set by an admin, and
+[ADR-013](../docs/adr/013-whatsapp-cloud-api.md). The secrets, Meta's approval and each café's number are the
+[user's steps](#user-steps-cannot-be-done-from-the-repository). See `docs/DEPLOYMENT.md` "WhatsApp".
 
 ### PR 20 — WhatsApp: linking a chat, and consent (P7-B.3a)
 
-- [ ] Merged (the user merges)
+- [x] Merged ([#322](https://github.com/The-KhaNha/KhaNha/pull/322), 21 December 2026)
 
-`/before-write`: schema-guard, expected EXTEND (`profiles`) and NEW TABLE (`whatsapp_link_codes`). It decides
-which chat may act as which account, so the user merges it.
-
-- Migration `<ts>_whatsapp_link.sql`: `profiles.whatsapp_id` (unique), `phone_verified_at`,
-  `whatsapp_opt_in_at`; the codes table (a hash, the user, an expiry, `used_at`); `link_whatsapp(p_code_hash,
-p_wa_id, …)`, which under the code's lock links the chat, records the opt-in, marks the phone verified when the
-  chat's number is the profile's, and emits `whatsapp.linked`. A customer's WhatsApp id is the same whichever
-  café they write to, so one link covers every café's number.
-- Server: `POST /api/me/whatsapp/link-code` with `{ storeId }` (a `wa.me/<that store's number>?text=LINK <code>`
-  link, valid 10 minutes, rate limited; a store with no live number is 409 `WHATSAPP_NOT_AVAILABLE`),
-  `PATCH /api/me/whatsapp` (updates on or off), `DELETE /api/me/whatsapp` (unlink). The worker handles
-  `LINK <code>` and `STOP`.
-- Client: "Get updates on WhatsApp" on the order page and on a store's page, shown only where that store's
-  number is live; Profile shows the state, the switch for updates and "Disconnect".
-
-Tests: a code links once and expires; a wrong code says the same as an expired one; a chat already linked to
-another account is refused; `STOP` clears the opt-in and nothing else; a number that merely equals a profile's
-links nothing; a link made through café A's number is honoured in café B's chat; the code is stored hashed and
-never logged.
-
-Docs: `docs/SCHEMA.md`, `docs/API.md`, `docs/PERMISSIONS.md` (what a linked chat may do),
-`docs/COMPONENTS.md`. Intent: `--server minor --client minor`.
-
-**Done when** a customer links a chat from an order page through the fake, and a second chat sending the same
-code gets nothing.
+A chat is linked with a single-use `LINK` code, with an opt-in that `STOP` clears. Since #347 a `LINK` no longer
+marks the phone verified. See `docs/API.md` and `docs/PERMISSIONS.md`.
 
 ### PR 21 — WhatsApp: order updates (P7-B.3a)
 
-- [ ] Merged
+- [x] Merged ([#322](https://github.com/The-KhaNha/KhaNha/pull/322), 21 December 2026)
 
-`/before-write`: reuse-scout, expected EXTEND (`create_notification`, the notify handler, the templates). Meta's
-opt-in rule for several numbers under one business is read first: if consent must be per number, the opt-in moves
-from the profile to (profile, store) in this PR.
-
-- `create_notification` queues one `whatsapp.send` beside its `push.send`s when the recipient is linked, opted
-  in, `notifications_whatsapp` is on and the order's store has a live number, so "one message per (order, event)"
-  is the notification's own idempotency. The message goes out **from the order's café's number**.
-- `domain/notifications.ts`: each customer template gains its WhatsApp template name and parameters
-  (`order.placed` with the pickup time, `order.ready`, `order.rejected`, `order.cancelled`, the pre-order
-  reminder), in English (the user), and the buttons ("View order", which opens the website, and "Call the café").
-  The handler sends through the port, retries with backoff, then dead letters; it counts the month's templates
-  against `whatsapp_monthly_template_cap` and sends nothing past it.
-- The migration turns `notifications_whatsapp` on; nothing is sent until a café's number is live and the cap is
-  above 0.
-
-Tests: READY sends one message and a repeated READY none; an opted-out or unlinked customer gets none; an order
-at a café with no live number sends none; the message leaves from the right café's number; the cap; a provider
-failure retries and then lands in the dead letters; flag off sends nothing; no phone number in a job's payload or
-a log.
-
-Docs: `docs/JOBS.md`, `docs/CONFIGURATION.md`, `docs/LOGGING.md`,
-[ADR-010](../docs/adr/010-polling-plus-web-push.md) (a third channel). Intent: `--server minor`.
-
-**Done when** an opted-in customer's order going READY produces exactly one message on the fake within a minute,
-from that café's number.
+`order_confirmed`, `order_ready` and `order_cancelled` templates from the café's number, `notifications_whatsapp`
+on, `whatsapp_monthly_template_cap` 0 until an admin raises it. No "Call the café" button on a template.
 
 ### PR 22 — WhatsApp: the bot, and the café's own number (P7-B.3b)
 
-- [ ] Merged
+- [x] Merged ([#325](https://github.com/The-KhaNha/KhaNha/pull/325), [#340](https://github.com/The-KhaNha/KhaNha/pull/340), 23 December 2026)
 
-`/before-write`: schema-guard, expected NEW TABLE (`whatsapp_chats`) and EXTEND (`stores`).
-
-- Migration `<ts>_whatsapp_chats.sql`: a chat is one customer at one café, `(store_id, wa_id)`: its mode (`BOT`
-  or `STAFF`), its last inbound time; `stores.support_whatsapp_number` (optional: a number the café itself
-  answers on a phone); the `whatsapp_chat` flag.
-- `domain/whatsappBot.ts`: a pure function from (the chat, the inbound message, what the store and the linked
-  profile's orders look like) to the replies and the chat's next state. **The website comes first and keeps
-  coming back** (the user, 15 December 2026):
-  1. the greeting's first message is the café's name, its open state and one link button, **Order on the
-     website**, to that store's page;
-  2. the second has three reply buttons: **Message the café**, **Call** (a contact card with `contact_phone`) and
-     **My orders**;
-  3. a list under them holds **Order in WhatsApp** (once PR 25 is on) and **Help**;
-  4. every reply about ordering, a closed café's next opening included, ends with the website link.
-- "My orders" and "Where is my order" answer a linked chat only, through `order.service.ts` as that profile and
-  for this café's orders; an unlinked chat is offered the link. "menu" or "hi" at any time starts again.
-- **Message the café**, first of its two ways: when the café has a `support_whatsapp_number`, the bot answers
-  with a link to chat with the café on that number. Its field sits beside the contact phone on Manage → Profile
-  (`store.profile`). Without one, and until PR 23, the button is not offered.
-- The worker's handler loads the state, calls the function, sends the replies from the café's number, saves the
-  state.
-
-Tests: `whatsappBot.test.ts` as a table of conversations (first contact, a closed store, each button, a café
-with and without its own number, a linked and an unlinked "My orders", someone else's order id is "not found",
-another café's order is not listed); the website link is in every ordering reply (a property over the table); the
-handler's idempotency on a redelivered message.
-
-Docs: `docs/JOBS.md`, `docs/SCHEMA.md`, `docs/API.md`, `docs/ARCHITECTURE.md` (the flow),
-`docs/COMPONENTS.md`. Intent: `--server minor --client minor`.
-
-**Done when** a first message to a café's number gets that café's greeting on the fake with the website button
-first, and "My orders" in an unlinked chat lists nothing.
+The bot on each café's number (greeting, order status for a linked chat, the café's own number). See
+`docs/API.md`.
 
 ### PR 23 — WhatsApp: the inbox for "Message the café" (P7-B.3b)
 
-- [ ] Merged
+- [x] Merged ([#325](https://github.com/The-KhaNha/KhaNha/pull/325), [#340](https://github.com/The-KhaNha/KhaNha/pull/340), 23 December 2026)
 
-`/before-write`: schema-guard, expected NEW TABLE (`whatsapp_messages`) and EXTEND (`stores`).
-
-- Migration `<ts>_whatsapp_messages.sql`: messages scoped to a store, kept 90 days by a purge schedule;
-  `stores.whatsapp_inbox_enabled` (default true); `hand_back_chats(p_now)` in the sweep (24 hours without a staff
-  reply).
-- **Message the café**, its second way, and both together (the user, 15 December 2026): with the inbox on, the
-  button sets the chat to `STAFF` and the bot stops answering it. A café with the inbox on **and** its own number
-  gets one question first, "Message here" or "Chat with the café directly". A café may switch the inbox off
-  (`settings.edit`) and keep only its own number; with neither, the button is not offered.
-- "Report a problem" on an order opens a complaint (PR 07) and hands over with the order attached, when the inbox
-  is on; "Back to the menu" hands back.
-- Server: `GET /api/stores/:storeId/chats`, `GET …/chats/:id/messages`, `POST …/chats/:id/messages`
-  (`chat.reply`; 409 `CHAT_WINDOW_CLOSED` once 24 hours have passed since the customer last wrote),
-  `POST …/chats/:id/release`. A customer's number is never in a list (the name WhatsApp gives, and the order's
-  token when there is one).
-
-Tests: the handover each way; each of the four combinations of inbox and own number; a reply inside and outside
-the 24 hours; store isolation on every route; a STAFF member of another store sees nothing; the purge; message
-text never logged.
-
-Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/PERMISSIONS.md`, `docs/JOBS.md`, `docs/CONFIGURATION.md`.
-Intent: `--server minor`.
-
-**Done when** a message sent after "Message here" is readable through the store's route and a staff reply
-reaches the fake from the café's number.
+The staff inbox (`chat.reply`), Meta's 24-hour window, hand-back after 24 hours, messages kept 90 days, a complaint
+from the chat. #340 fixed the review's deferred findings. See `docs/API.md`, `docs/SCHEMA.md` and `docs/JOBS.md`.
 
 ### PR 24 — Client: the WhatsApp inbox, and a store's link and QR code (P7-B.3b)
 
-- [ ] Merged
+- [x] Merged ([#325](https://github.com/The-KhaNha/KhaNha/pull/325), [#340](https://github.com/The-KhaNha/KhaNha/pull/340), 23 December 2026)
 
-An implementer builds it. A WhatsApp tab beside the board on `/staff/:storeSlug` (a lazy chunk, absent when the
-inbox is off): the chats waiting, a thread, a reply box that says when the 24 hours have closed, "Hand back to
-the bot"; polled through `useResource`, paused when hidden. Manage → Profile shows the café's `wa.me/<its
-number>` link and its QR code (`QrCode`) to print, and Manage → Settings the inbox switch. The PR's one-line
-migration turns `whatsapp_chat` on.
-
-Tests: units (the list, a thread, the closed window, the empty and error states, the tab hidden with the inbox
-off); Hindi coverage; visual gate.
-
-Docs: `docs/COMPONENTS.md`, `docs/FRONTEND_STRUCTURE.md`. Intent: `--client minor`.
-
-**Done when** the roadmap's line holds on staging: "Message the café" reaches the staff inbox and their reply
-reaches the customer.
+The board's WhatsApp tab, the café's own number with its `wa.me` link and QR code, and the inbox switch;
+`whatsapp_chat` on. See `docs/COMPONENTS.md`.
 
 ### PR 25 — WhatsApp: an order in the chat, with list messages (P7-B.3c)
 
-- [ ] Merged
+- [x] Merged ([#325](https://github.com/The-KhaNha/KhaNha/pull/325), 22 December 2026)
 
-`/before-write`: reuse-scout, expected EXTEND (`domain/whatsappBot.ts`, `whatsapp_chats`). No Meta catalogue and
-no sync job (the user, 15 December 2026): the bot reads the same menu the website serves.
-
-- `whatsapp_chats.cart` (the items and quantities, bounded by `max_lines_per_order`); the `whatsapp_ordering`
-  flag.
-- The bot's "Order in WhatsApp": the categories as a list, then a category's items with their prices, nine to a
-  message and a "More" row; a tap on an item asks how many (1, 2, 3, or a typed number up to the store's
-  `max_quantity_per_item`); then "Add more" or "Review and pay". An unavailable item is not listed.
-- **What the chat does not do is sent to the website**, with the item's own link: an item with a required option
-  group, any choice of options, a note, and every pre-order. Each list message says "Photos, options and
-  pre-orders are on the website" above that link.
-- The chat's cart holds no price: "Review and pay" (PR 26) is where the website prices it.
-
-Tests: `whatsappBot.test.ts` gains the ordering conversations (browse, add, change a quantity, an item that needs
-an option, a pre-order, an item sold out between the list and the tap, the line limit); every ordering message
-carries the website link; flag off leaves "Order in WhatsApp" out of the list.
-
-Docs: `docs/ARCHITECTURE.md`, `docs/SCHEMA.md`. Intent: `--server minor`.
-
-**Done when** two plain items are added through the fake and "Review and pay" is offered, and an item that needs
-a size is answered with its website link instead.
+Categories and items as list messages, a cart of item ids and quantities. `whatsapp_ordering` stays off until
+PR 26's cart handoff.
 
 ### PR 26 — WhatsApp: the cart handoff, end to end (P7-B.3c)
 
 - [ ] Merged (the user merges)
+
+Built in the open PR #367, not merged; the claim is a `POST`, as the read spends the token.
 
 `/before-write`: schema-guard, expected NEW TABLE (`cart_handoffs`). It links an identity at checkout, so the
 user merges it; a `claude-security` scan of its diff.
@@ -959,7 +725,8 @@ Intent: `--server minor --client minor`.
 
 ## Waits for P5, as an outline
 
-Not pull requests yet; each is written out when the P5 PR it names is in `dev`.
+Not pull requests yet. As of 25 December 2026 none is built; the P5 PRs they named (11, 12, 16, 18) are merged, so
+each can be written out, the pre-order ones once PR 14b is merged.
 
 1. **The café's failures on a pre-order** (P5 PR 18; a money PR). An order not `READY` by `pickup_until` refunds
    100% automatically (the SLA breach, measured from the pickup time); an uncollected pre-order expires at
@@ -977,7 +744,7 @@ Not pull requests yet; each is written out when the P5 PR it names is in `dev`.
 
 ## Later: a one-time code by SMS, as an outline
 
-> **Superseded on 18 December 2026** by [P15](P15_ACCOUNT_VERIFICATION.md): the user chose a code sent on WhatsApp,
+> **Superseded on 18 December 2026** by P15 (built: #310, #320, #335; see [ROADMAP.md](ROADMAP.md)): the user chose a code sent on WhatsApp,
 > not SMS (P15 PR 07). Both plans share `profiles.phone_verified_at`; whichever PR merges first adds it.
 
 The user wants this planned, not built now (15 December 2026). Until then a number is checked for shape, and
@@ -1008,8 +775,8 @@ P7 starts later, so its plan is corrected for these when its first PR is prepare
 - **The recommender (P7 PRs 09, 10).** A pre-order item is recommended only while its run is open. Trending keeps
   its own small query until the rollups can feed it.
 - **The admin console (P7 PRs 18–20).** The feature switches, escalated complaints, platform notices and a
-  store's WhatsApp number move from `Admin.tsx` into it; `GET /api/admin/flags` already exists, so P7's PR 18 adds
-  only the editing of a flag's rules (chosen cafés, roles, a percentage); blocking an account also unlinks its WhatsApp chat.
+  store's WhatsApp number move from `Admin.tsx` into it; `GET /api/admin/flags` already exists, and P7's PR 18 is built (#364,
+  #369) without the editing of a flag's rules (chosen cafés, roles, a percentage), which is still to do; blocking an account also unlinks its WhatsApp chat.
 - **Reviews (P7 PRs 02–05).** A complaint and a review of the same order are separate; the review prompt is not
   sent for an order with an open complaint. A review's photo, if one is ever wanted, has PR 07b's private path.
 
@@ -1091,7 +858,7 @@ changed by [Where P7-B differs](#where-p7-b-differs-from-the-roadmap), less the 
   the platform's Meta business account with the café's display name, which Meta approves. Then type its id into
   the admin page (PR 19) and set it live. This is the longest wait in the phase, and it repeats per café.
 - **Now:** send the roadmap's six [questions for a lawyer](ROADMAP.md#questions-for-a-lawyer) (decision 28).
-- Review and merge PRs 03, 05, 07b, 11, 14b, 19, 20 and 26.
+- Review and merge the open PRs #353, #354, #365 and #367 (parts 11–14b and 26).
 - Before PR 03b: run its count on staging and say when it is zero.
 - After PR 07b merges: approve its `infra.yml` apply for staging, then production (the CloudFront policy).
 - Right after the release that carries PR 06 is deployed (the fields do not exist before it): type the grievance officer and the seller's legal name and address into

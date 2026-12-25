@@ -111,7 +111,7 @@ inside free allowances; `t4g.small` would be $8.20. The domain (about $10 a year
   from pilot revenue. AWS Activate is the route to look at for more credits.
 - **Spend the credits on the hard part.** The host is created as soon as the network and roles are applied, not a
   month before launch: the drills and the dark period then run on credits that would otherwise expire unused
-  ([P8 plan, D11](../../plans/P8_INFRASTRUCTURE.md#decisions)).
+  (P8 plan, D11; the plan is closed and in git history, P8 in [ROADMAP.md](../../plans/ROADMAP.md#p8--infrastructure-and-delivery)).
 - **The $35 ceiling and its alert stay** as the guard.
 
 #### Revised 2026-11-17
@@ -159,6 +159,6 @@ fixed public address before the first release.
 [adr-002]: 002-outbox-pgmq-pg-cron.md
 [adr-005]: 005-modular-monolith-three-processes.md
 [adr-007]: 007-pilot-on-ec2-compose.md
-[p8-plan]: ../../plans/P8_INFRASTRUCTURE.md
+[p8-plan]: ../../plans/ROADMAP.md#p8--infrastructure-and-delivery
 [p0]: ../../plans/ROADMAP.md#p0--foundations-and-guardrails
 [p1-15]: ../PERMISSIONS.md#session-lifetime

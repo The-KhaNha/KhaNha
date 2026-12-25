@@ -781,6 +781,9 @@ export interface SiteSettings {
   newItemDays: number;
   trendingWindowMinutes: number;
   trendingMinOrders: number;
+  /** Orders an item needs to be one of a customer's usuals (1–10), and the days over which an old order fades (7–180). */
+  usualsMinOrders: number;
+  usualsHalfLifeDays: number;
   /** The oldest client version the API serves; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
@@ -1039,4 +1042,11 @@ export interface OrderWindow {
   allowNotes: boolean;
   items: OrderWindowItem[];
   runs: OrderWindowRun[];
+}
+
+/** One of the caller's usual items at a store (GET /api/me/stores/:storeId/usuals), best first. */
+export interface Usual {
+  menuItemId: string;
+  /** Collected orders of theirs that held it, in the last 90 days. */
+  orderCount: number;
 }

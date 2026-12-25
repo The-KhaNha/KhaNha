@@ -16,6 +16,7 @@ const NAMES: Record<string, string> = {
   google_sign_in: 'Sign in with Google',
   whatsapp_chat: 'WhatsApp chat with cafés',
   whatsapp_ordering: 'Ordering on WhatsApp',
+  usuals: 'Your usuals',
 };
 
 export function flagName(key: string): string {
