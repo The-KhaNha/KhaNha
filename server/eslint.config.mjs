@@ -21,7 +21,7 @@ const TABLE_OWNERS = {
   complaints: ['src/services/complaint.service.ts'],
   store_reviews: ['src/services/review.service.ts'],
   item_ratings: ['src/services/review.service.ts'],
-  rating_aggregates: [],
+  rating_aggregates: ['src/services/review.service.ts'],
   media_uploads: ['src/services/media.service.ts'],
   menu_items: [
     'src/services/menu.service.ts',

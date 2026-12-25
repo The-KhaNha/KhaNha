@@ -4,6 +4,7 @@ import type {
   ManageStoreResponseDto,
   ManagedStoreDto,
   PublishMissing,
+  StoreRatingDto,
   StoreSummaryDto,
 } from '../types/api';
 import type { RequestContext } from '../types/auth';
@@ -18,6 +19,7 @@ import { toManagedStoreDto, toStoreSummaryDto, type StoreWithBrand } from '../ut
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { photoRow } from './media.service';
 import { invalidateMenus } from './menu.service';
+import { storeRatings } from './review.service';
 
 // Named: brands.template_store_id is a second foreign key between the two tables (P3 PR 01). The policies are
 // narrowed to the active one by each query (ACTIVE_POLICY); the serializer still picks it, so a miss costs bytes only.
@@ -55,26 +57,32 @@ export async function resolveStoreRef(ref: string): Promise<string> {
   });
 }
 
+/** A cached store with its shown stars (P7.5), which a review write drops with the entry (invalidateRatings). */
+export type CachedStore = StoreWithBrand & { rating: StoreRatingDto | null };
+
 /**
  * One store whatever its status, cached under `store:<id>`; an unknown id is 404. `requireStore` decides who may see
  * a store that is not ACTIVE, so the cache holds every status and each reader filters.
  */
-export function getStoreById(id: string): Promise<StoreWithBrand> {
+export function getStoreById(id: string): Promise<CachedStore> {
   return cached(`store:${id}`, PUBLIC_READ_TTL_MS, async () => {
-    const { data } = await supabaseAdmin
-      .from('stores')
-      .select(STORE_SELECT)
-      .eq(...ACTIVE_POLICY)
-      .eq('id', id)
-      .maybeSingle()
-      .throwOnError();
+    const [{ data }, ratings] = await Promise.all([
+      supabaseAdmin
+        .from('stores')
+        .select(STORE_SELECT)
+        .eq(...ACTIVE_POLICY)
+        .eq('id', id)
+        .maybeSingle()
+        .throwOnError(),
+      storeRatings([id]),
+    ]);
     if (!data) throw notFound('Store not found.');
-    return data;
+    return { ...data, rating: ratings.get(id) ?? null };
   });
 }
 
 /** One ACTIVE store for the public routes; any other status is 404 like an unknown id. */
-export async function getActiveStore(id: string): Promise<StoreWithBrand> {
+export async function getActiveStore(id: string): Promise<CachedStore> {
   const store = await getStoreById(id);
   if (store.status !== 'ACTIVE') throw notFound('Store not found.');
   return store;
@@ -96,13 +104,15 @@ export async function listStores(area?: string): Promise<StoreSummaryDto[]> {
     if (data.length === STORE_LIST_MAX)
       logger.warn({ shown: STORE_LIST_MAX }, 'Store list truncated');
     // Computed here, so a listed state is at most PUBLIC_READ_TTL_MS old (the entry is rebuilt after that).
-    const schedules = await getSchedules(data.map((store) => store.id));
+    const ids = data.map((store) => store.id);
+    const [schedules, ratings] = await Promise.all([getSchedules(ids), storeRatings(ids)]);
     return data.map((store) =>
       toStoreSummaryDto(
         store,
         toOpenFields(
           computeOpenState(store, schedules.get(store.id) ?? { hours: [], exceptions: [] }),
         ),
+        ratings.get(store.id) ?? null,
       ),
     );
   });

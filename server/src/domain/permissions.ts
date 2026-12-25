@@ -23,6 +23,8 @@ const MATRIX = {
   'policy.edit': ['MANAGER', 'OWNER'],
   // A customer's complaint about a collected order (P7-B.7). An admin answers the escalated ones through /api/admin.
   'complaints.decide': ['MANAGER', 'OWNER'],
+  // Reading every review of the store and reporting one to the platform (P7.5); an admin decides it through /api/admin.
+  'reviews.manage': ['MANAGER', 'OWNER'],
   // Answering "Message the café" in the store's WhatsApp inbox (P7-B.3b): whoever is at the counter.
   'chat.reply': ['STAFF', 'MANAGER', 'OWNER'],
   'menu.edit': ['MANAGER', 'OWNER'],

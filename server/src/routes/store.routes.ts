@@ -8,6 +8,7 @@ import * as media from '../controllers/media.controller';
 import * as menu from '../controllers/menu.controller';
 import * as modifiers from '../controllers/modifier.controller';
 import * as orders from '../controllers/order.controller';
+import * as reviews from '../controllers/review.controller';
 import * as store from '../controllers/store.controller';
 import * as stock from '../controllers/stock.controller';
 import * as team from '../controllers/team.controller';
@@ -51,6 +52,11 @@ import {
 } from '../schemas/orderWindow.schema';
 import { adjustStockSchema, stockMovementsQuerySchema } from '../schemas/stock.schema';
 import { createInviteSchema } from '../schemas/team.schema';
+import {
+  listManagedReviewsSchema,
+  listPublicReviewsSchema,
+  reportReviewSchema,
+} from '../schemas/review.schema';
 import { pauseStoreSchema } from '../schemas/storePause.schema';
 
 /** The local-mode upload route (its path is matched in app.ts to lift the JSON body limit). */
@@ -62,6 +68,13 @@ storesRouter.get('/', validate(storeListQuerySchema, 'query'), store.listStores)
 storesRouter.get('/:storeRef', validate(storeRefParamsSchema, 'params'), store.getStoreByRef);
 storesRouter.get('/:storeRef/hours', validate(storeRefParamsSchema, 'params'), store.getStoreHours);
 storesRouter.get('/:storeRef/menu', validate(storeRefParamsSchema, 'params'), store.getStoreMenu);
+// Published reviews (P7.5), newest first; the first page is cached.
+storesRouter.get(
+  '/:storeRef/reviews',
+  validate(storeRefParamsSchema, 'params'),
+  validate(listPublicReviewsSchema, 'query'),
+  reviews.listPublicReviews,
+);
 // The counter screen (P6.2): public, tokens only.
 storesRouter.get(
   '/:storeRef/display',
@@ -187,6 +200,22 @@ storesRouter.post(
   writeLimiter,
   validate(decideComplaintSchema),
   complaint.decideComplaint,
+);
+// Reviews of the store (P7.5): every status for its managers and owner, who may report one to the platform.
+storesRouter.get(
+  '/:storeId/reviews/manage',
+  requireAuth,
+  requireStore('reviews.manage'),
+  validate(listManagedReviewsSchema, 'query'),
+  reviews.listStoreReviews,
+);
+storesRouter.post(
+  '/:storeId/reviews/:reviewId/report',
+  requireAuth,
+  requireStore('reviews.manage'),
+  writeLimiter,
+  validate(reportReviewSchema),
+  reviews.reportReview,
 );
 // The WhatsApp inbox (P7-B.3b): chats a customer handed to the café with "Message the café".
 storesRouter.get('/:storeId/chats', requireAuth, requireStore('chat.reply'), chat.listChats);
