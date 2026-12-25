@@ -9,10 +9,12 @@ import { validate } from '../middleware/validate';
 import { env } from '../utils/env';
 import { notFound } from '../utils/errors';
 import {
+  adminStoreListQuerySchema,
   auditQuerySchema,
   createBrandInviteSchema,
   createBrandSchema,
   stagingTeamAssignSchema,
+  storeStatusReasonSchema,
   updateFlagSchema,
   updateSettingsSchema,
 } from '../schemas/admin.schema';
@@ -57,6 +59,26 @@ adminRouter.patch(
   validate(storeIdParamsSchema, 'params'),
   validate(storeWhatsAppSchema),
   whatsapp.setStoreWhatsApp,
+);
+// Stores (P7.4): suspend, restore and archive with a reason, and the read-only support view (D8). The view is a
+// route of its own, not a capability: MATRIX gives ADMIN nothing at a store, so its order routes stay closed to them.
+adminRouter.get('/stores', validate(adminStoreListQuerySchema, 'query'), admin.listAdminStores);
+for (const [move, handler] of [
+  ['suspend', admin.suspendStore],
+  ['restore', admin.restoreStore],
+  ['archive', admin.archiveStore],
+] as const)
+  adminRouter.post(
+    `/stores/:storeId/${move}`,
+    writeLimiter,
+    validate(storeIdParamsSchema, 'params'),
+    validate(storeStatusReasonSchema),
+    handler,
+  );
+adminRouter.get(
+  '/stores/:storeId/view',
+  validate(storeIdParamsSchema, 'params'),
+  admin.getStoreView,
 );
 // The platform's notices on the store list (P7-B.4): announcements with no store.
 adminRouter.get('/announcements', announcements.listAnnouncements);

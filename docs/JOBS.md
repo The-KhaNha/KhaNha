@@ -244,15 +244,19 @@ caught up only while the pickup window is still open (`pickup_until`); after tha
 Emitted by `pause_store` and `resume_store`, `create_store_from_template`, `set_cancellation_policy` and the `stores_changed` trigger ([SCHEMA.md](SCHEMA.md#stores)) in the same transaction as the change.
 `aggregateId` and `storeId` are the store id. Nothing subscribes to them yet.
 
-| Type             | Emitted when                                                                                                                                             | Payload                                                                  |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `store.paused`   | a store is paused, or its pause changes                                                                                                                  | `{ pausedUntil }`                                                        |
-| `store.resumed`  | a paused store is resumed                                                                                                                                | `{}`                                                                     |
-| `store.created`  | a branch is opened from the template                                                                                                                     | `{ brandId, templateStoreId }`                                           |
-| `policy.changed` | a store saves a new cancellation policy version, or a branch is given its template's (`set_cancellation_policy`)                                         | `{ version }`                                                            |
-| `store.changed`  | a store's name, tagline, description, area, address, contact phone or status really changes (a profile edit, a publish, an unpublish, an operator's SQL) | `{ fields, status }`: the changed column names, sorted; never the values |
+| Type              | Emitted when                                                                                                                                                                                     | Payload                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `store.paused`    | a store is paused, or its pause changes                                                                                                                                                          | `{ pausedUntil }`                                                        |
+| `store.resumed`   | a paused store is resumed                                                                                                                                                                        | `{}`                                                                     |
+| `store.created`   | a branch is opened from the template                                                                                                                                                             | `{ brandId, templateStoreId }`                                           |
+| `policy.changed`  | a store saves a new cancellation policy version, or a branch is given its template's (`set_cancellation_policy`)                                                                                 | `{ version }`                                                            |
+| `store.changed`   | a store's name, tagline, description, area, address, contact phone or status really changes (a profile edit, a publish, an unpublish, an admin's suspend, restore or archive, an operator's SQL) | `{ fields, status }`: the changed column names, sorted; never the values |
+| `store.suspended` | an admin suspends a live store (`set_store_status` with a reason, P7.4): it leaves the public reads and takes no new checkout                                                                    | `{ from, to }`: never the reason                                         |
+| `store.restored`  | an admin restores a suspended store                                                                                                                                                              | `{ from, to }`                                                           |
+| `store.archived`  | an admin archives a store (final)                                                                                                                                                                | `{ from, to }`                                                           |
 
-A repeated pause or resume emits nothing, and neither does a resume of a pause that already ran out. A pause that ends
+A repeated pause or resume emits nothing, and neither does a resume of a pause that already ran out. A repeated
+suspend, restore or archive emits nothing either, and each real one also emits `store.changed`. A pause that ends
 by itself emits nothing either: it is derived, and a sweep comes with the first consumer.
 
 ## Brand events

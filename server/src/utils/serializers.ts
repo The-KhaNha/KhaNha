@@ -15,6 +15,8 @@ import type {
   FeatureFlagDto,
   HandledComplaintDto,
   AdminBrandDto,
+  AdminStoreDto,
+  AdminViewOrderDto,
   StagingTeamDto,
   BrandInviteDto,
   InviteDto,
@@ -29,6 +31,8 @@ import type {
   OrderDto,
   OrderItemDto,
   OrderPreorderDto,
+  OrderPrepDto,
+  PublishMissing,
   OrderTimelineEntryDto,
   SiteSettingsDto,
   StoreDto,
@@ -244,6 +248,34 @@ export function toAdminBrandDto(
     owner: brand.owner,
     invite: invite ? toBrandInviteDto(invite) : null,
   };
+}
+
+/** A store row with its brand embedded (adminStore.service's select), and what it lacks before it could be published. */
+export function toAdminStoreDto(
+  store: Pick<
+    Tables<'stores'>,
+    'id' | 'name' | 'slug' | 'status' | 'status_reason' | 'status_changed_at'
+  > & { brand: { id: string; name: string } },
+  missing: PublishMissing[],
+): AdminStoreDto {
+  return {
+    id: store.id,
+    name: store.name,
+    slug: store.slug,
+    brand: { id: store.brand.id, name: store.brand.name },
+    status: store.status,
+    statusReason: store.status_reason,
+    statusChangedAt: store.status_changed_at && toIso(store.status_changed_at),
+    missing,
+  };
+}
+
+/** A board order on an admin's support view (D8): as staff see it, without `hasPhone`. */
+export function toAdminViewOrderDto(
+  order: OrderWithDetails & { prep: OrderPrepDto | null },
+): AdminViewOrderDto {
+  const { hasPhone: _hasPhone, ...dto } = toOrderDto(order);
+  return { ...dto, prep: order.prep };
 }
 
 /** A store row with its brand's name embedded (stagingTeam.service's select). */

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminBrand } from '../../types/api';
-import { brandStatus, sortBrands, sortStores, whatsAppTone } from './adminStatus';
+import {
+  brandStatus,
+  readinessText,
+  sortBrands,
+  sortStores,
+  storeMoves,
+  storeStatus,
+  whatsAppTone,
+} from './adminStatus';
 
 const now = Date.parse('2026-12-01T12:00:00Z');
 const invite = (expiresAt: string) => ({ id: 'i', email: 'o@x.test', expiresAt, createdAt: '' });
@@ -67,4 +75,19 @@ it('tones each WhatsApp state and puts pending stores first, the rest as served'
   ]);
   const rows = [{ status: 'LIVE' }, { status: 'OFF' }, { status: 'PENDING' }] as const;
   expect(sortStores(rows).map((r) => r.status)).toEqual(['PENDING', 'LIVE', 'OFF']);
+});
+
+describe('store status (P7.4)', () => {
+  it('offers only the moves set_store_status allows: archived is final, a draft only archives', () => {
+    expect(storeMoves('ACTIVE')).toEqual(['suspend', 'archive']);
+    expect(storeMoves('SUSPENDED')).toEqual(['restore', 'archive']);
+    expect(storeMoves('DRAFT')).toEqual(['archive']);
+    expect(storeMoves('ARCHIVED')).toEqual([]);
+  });
+
+  it('labels a suspended store as danger and says what a store lacks', () => {
+    expect(storeStatus('SUSPENDED')).toEqual({ label: 'Suspended', tone: 'danger' });
+    expect(readinessText([])).toBe('Ready to publish');
+    expect(readinessText(['hours', 'menu'])).toBe('Missing hours, menu');
+  });
 });

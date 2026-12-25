@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from './Button';
+import { Input, Textarea } from './Input';
 import { useT } from '../lib/i18n';
 import { Sheet } from './Sheet';
 
@@ -7,7 +8,8 @@ interface ConfirmSheetProps {
   title: string;
   text: string;
   confirmLabel: string;
-  onConfirm: () => void;
+  /** Receives the reason, trimmed, when `reasonMax` asks for one. */
+  onConfirm: (reason?: string) => void;
   /** Also Escape and the backdrop. */
   onCancel: () => void;
   busy?: boolean;
@@ -19,6 +21,13 @@ interface ConfirmSheetProps {
   tone?: 'danger' | 'primary';
   /** What cancelling means here, when "Keep" does not say it ("Not yet"). */
   cancelLabel?: string;
+  /**
+   * The typed confirmation (an admin suspending a store, P7.4): confirming waits until this exact word (the store's
+   * slug) is typed, so a weighty step on the wrong row cannot be one stray tap.
+   */
+  confirmWord?: string;
+  /** Asks why, in at most this many characters: confirming waits for one, and `onConfirm` receives it trimmed. */
+  reasonMax?: number;
 }
 
 /** "Are you sure?" for a destructive or weighty tap: the ReplaceCartSheet pattern. Mount it only while the question is open. */
@@ -33,8 +42,16 @@ export function ConfirmSheet({
   confirmDisabled,
   tone = 'danger',
   cancelLabel,
+  confirmWord,
+  reasonMax,
 }: ConfirmSheetProps) {
   const t = useT();
+  const [typed, setTyped] = useState('');
+  const [reason, setReason] = useState('');
+  const trimmed = reason.trim();
+  const waiting =
+    (confirmWord !== undefined && typed.trim() !== confirmWord) ||
+    (reasonMax !== undefined && (trimmed.length === 0 || trimmed.length > reasonMax));
   // While the action is out, Keep would only look like it stopped it: the server carries it out regardless.
   const cancel = busy ? undefined : onCancel;
 
@@ -53,6 +70,31 @@ export function ConfirmSheet({
         {text}
       </p>
       {children}
+      {reasonMax !== undefined && (
+        <Textarea
+          className="mt-4"
+          label={t('Reason')}
+          hint={`${trimmed.length}/${reasonMax}`}
+          rows={3}
+          maxLength={reasonMax}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          disabled={busy}
+        />
+      )}
+      {confirmWord !== undefined && (
+        <Input
+          className="mt-4"
+          label={t('Type {word} to confirm', { word: confirmWord })}
+          autoCapitalize="none"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          disabled={busy}
+        />
+      )}
       <div className="mt-5 space-y-2 pb-2">
         <Button
           size="lg"
@@ -69,8 +111,8 @@ export function ConfirmSheet({
           fullWidth
           variant={tone}
           loading={busy}
-          disabled={confirmDisabled}
-          onClick={onConfirm}
+          disabled={confirmDisabled || waiting}
+          onClick={() => onConfirm(reasonMax === undefined ? undefined : trimmed)}
         >
           {confirmLabel}
         </Button>

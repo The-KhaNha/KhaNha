@@ -134,3 +134,63 @@ describe('ConfirmSheet children', () => {
     expect(screen.getByRole('button', { name: 'Go' })).toBeDisabled();
   });
 });
+
+describe('ConfirmSheet typed confirmation (confirmWord, reasonMax)', () => {
+  function renderTyped() {
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmSheet
+        title="Suspend this store?"
+        text="It leaves the store list."
+        confirmLabel="Suspend"
+        confirmWord="north-cafe"
+        reasonMax={10}
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />,
+    );
+    return {
+      onConfirm,
+      confirm: screen.getByRole('button', { name: 'Suspend' }),
+      word: screen.getByLabelText('Type north-cafe to confirm'),
+      reason: screen.getByLabelText(/Reason/),
+    };
+  }
+
+  it('waits for the exact word and a reason, then hands over the reason trimmed', () => {
+    const { onConfirm, confirm, word, reason } = renderTyped();
+    expect(confirm).toBeDisabled();
+    fireEvent.change(reason, { target: { value: '  Health  ' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(word, { target: { value: 'North-Cafe' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(word, { target: { value: 'north-cafe' } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledWith('Health');
+  });
+
+  it('holds Confirm off for a blank reason, and caps the reason at reasonMax', () => {
+    const { confirm, word, reason } = renderTyped();
+    fireEvent.change(word, { target: { value: 'north-cafe' } });
+    fireEvent.change(reason, { target: { value: '   ' } });
+    expect(confirm).toBeDisabled();
+    expect(reason).toHaveAttribute('maxLength', '10');
+  });
+
+  it('asks for neither without the props, and confirms with no reason', () => {
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmSheet
+        title="Leave?"
+        text="Sure?"
+        confirmLabel="Leave"
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(onConfirm).toHaveBeenCalledWith(undefined);
+  });
+});

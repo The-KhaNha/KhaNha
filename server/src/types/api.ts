@@ -492,6 +492,42 @@ export interface AdminBrandDto {
   invite: BrandInviteDto | null;
 }
 
+/** One store on the admin's Stores list (P7.4): its brand, status, the reason an admin gave, and its go-live checklist. */
+export interface AdminStoreDto {
+  id: string;
+  name: string;
+  slug: string;
+  brand: { id: string; name: string };
+  status: StoreStatus;
+  /** The reason given with the last suspend, restore or archive; null until an admin moved it. */
+  statusReason: string | null;
+  statusChangedAt: string | null;
+  /** What it still lacks before it could be published (store_publish_missing); empty: ready. */
+  missing: PublishMissing[];
+}
+
+/** GET /api/admin/stores: one page, by name; `nextCursor` asks for the next (null: the last page). */
+export interface AdminStorePageDto {
+  stores: AdminStoreDto[];
+  nextCursor: number | null;
+}
+
+/**
+ * An order on an admin's support view of a store (D8): the board's order without `hasPhone`, so the view says nothing
+ * about the customer's number. Its type is built from OrderDto, and serializers.safe.test.ts checks its keys.
+ */
+export type AdminViewOrderDto = Omit<OrderDto, 'hasPhone'>;
+
+/** GET /api/admin/stores/:storeId/view: the store, its menu and its board, read-only; each open is audited. */
+export interface AdminStoreViewDto {
+  store: ManagedStoreDto;
+  brand: { id: string; name: string; slug: string };
+  /** The menu's items, archived ones left out. */
+  menu: ManagedMenuItemDto[];
+  /** The board as its staff see it: open orders, then the store's latest finished ones. */
+  board: AdminViewOrderDto[];
+}
+
 /** GET /api/admin/staging/team (staging only): who can be put on a team, and where. */
 export interface StagingTeamDto {
   people: { id: string; name: string; email: string; role: Role }[];

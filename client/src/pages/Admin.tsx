@@ -28,6 +28,10 @@ const AdminHubPage = lazy(() =>
   import('./admin/AdminHub').then((m) => ({ default: m.AdminHubPage })),
 );
 
+const AdminStoreViewPage = lazy(() =>
+  import('./admin/AdminStoreView').then((m) => ({ default: m.AdminStoreViewPage })),
+);
+
 const AdminSettingGroupPage = lazy(() =>
   import('./admin/AdminSettings').then((m) => ({ default: m.AdminSettingGroupPage })),
 );
@@ -40,6 +44,7 @@ const SECTION_PAGES: Record<AdminSectionPath, LazyExoticComponent<ComponentType>
   restaurants: lazy(() =>
     import('./admin/AdminRestaurants').then((m) => ({ default: m.AdminRestaurantsPage })),
   ),
+  stores: lazy(() => import('./admin/AdminStores').then((m) => ({ default: m.AdminStoresPage }))),
   whatsapp: lazy(() =>
     import('./admin/AdminWhatsApp').then((m) => ({ default: m.AdminWhatsAppPage })),
   ),
@@ -152,6 +157,7 @@ export function AdminPage() {
                 return <Route key={path} path={path} element={<Page />} />;
               })}
               <Route path="settings/:group" element={<AdminSettingGroupPage />} />
+              <Route path="stores/:storeId" element={<AdminStoreViewPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </PageBoundary>

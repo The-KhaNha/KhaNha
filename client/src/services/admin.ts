@@ -1,11 +1,15 @@
 import type {
   AdminAuditPage,
   AdminBrand,
+  AdminStore,
+  AdminStorePage,
+  AdminStoreView,
   BrandInvite,
   FeatureFlag,
   SiteSettings,
   StagingTeam,
   StagingTeamAssignment,
+  StoreStatus,
 } from '../types/api';
 import { request } from './api';
 
@@ -85,3 +89,30 @@ export function fetchAdminAudit(query: AuditQuery): Promise<AdminAuditPage> {
   const search = params.toString();
   return request<AdminAuditPage>(`/admin/audit${search ? `?${search}` : ''}`);
 }
+
+export function fetchAdminStores(status?: StoreStatus, cursor?: number): Promise<AdminStorePage> {
+  const params = new URLSearchParams();
+  if (status) params.set('status', status);
+  if (cursor !== undefined) params.set('cursor', String(cursor));
+  const search = params.toString();
+  return request<AdminStorePage>(`/admin/stores${search ? `?${search}` : ''}`);
+}
+
+export type StoreMove = 'suspend' | 'restore' | 'archive';
+
+/** A repeat answers the store unchanged. */
+export async function moveStore(
+  storeId: string,
+  move: StoreMove,
+  reason: string,
+): Promise<AdminStore> {
+  const { store } = await request<{ store: AdminStore }>(
+    `/admin/stores/${encodeURIComponent(storeId)}/${move}`,
+    { method: 'POST', body: { reason } },
+  );
+  return store;
+}
+
+/** Each call leaves an audit row naming the admin: call it once per open, never on a poll. */
+export const fetchStoreView = (storeId: string) =>
+  request<AdminStoreView>(`/admin/stores/${encodeURIComponent(storeId)}/view`);
