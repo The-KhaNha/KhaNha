@@ -97,6 +97,7 @@ declare
   v_run_skipped boolean;
   v_opens_at timestamptz;
   v_cutoff_at timestamptz;
+  v_run_closed_at timestamptz;
   v_pickup_from timestamptz;
   v_pickup_until timestamptz;
   v_max_orders integer;
@@ -135,15 +136,16 @@ begin
   if p_window_run_id is not null then
     -- Locked after the store, as every writer of a run that also locks the store takes them (save_order_window): two
     -- checkouts for one run queue here, so the counts below are never read by both before either has placed.
-    select r.id, r.window_id, r.skipped, r.opens_at, r.cutoff_at, r.pickup_from, r.pickup_until,
+    select r.id, r.window_id, r.skipped, r.opens_at, r.cutoff_at, r.pickup_from, r.pickup_until, r.closed_at,
            w.deleted_at, w.max_orders, w.allow_modifiers, w.allow_notes
       into v_run_id, v_window_id, v_run_skipped, v_opens_at, v_cutoff_at, v_pickup_from, v_pickup_until,
-           v_window_deleted, v_max_orders, v_allow_modifiers, v_allow_notes
+           v_run_closed_at, v_window_deleted, v_max_orders, v_allow_modifiers, v_allow_notes
       from public.order_window_runs r
       join public.order_windows w on w.id = r.window_id
      where r.id = p_window_run_id and r.store_id = p_store_id
        for update of r;
-    if v_run_id is null or v_window_deleted is not null or v_run_skipped
+    -- Closed by the close sweep (its count and prep list are taken): refused even on a clock that disagrees.
+    if v_run_id is null or v_window_deleted is not null or v_run_skipped or v_run_closed_at is not null
        or p_now < v_opens_at or p_now >= v_cutoff_at then
       raise exception using
         message = 'ORDER_WINDOW_CLOSED',
@@ -262,6 +264,15 @@ begin
     raise exception using
       message = 'POLICY_CHANGED',
       detail = jsonb_build_object('storeId', p_store_id, 'version', coalesce(v_policy.version, 0))::text;
+  end if;
+  -- A pre-order's terms name its run's cutoff and pickup, as the API read them: moved since (by staff, under this lock),
+  -- the summary the customer accepted is not the run it would hold. Same answer as a store policy saved meanwhile.
+  if v_run_id is not null and p_policy_snapshot ? 'runCutoffAt' and (
+       (p_policy_snapshot ->> 'runCutoffAt')::timestamptz is distinct from v_cutoff_at
+       or (p_policy_snapshot ->> 'runPickupFrom')::timestamptz is distinct from v_pickup_from) then
+    raise exception using
+      message = 'POLICY_CHANGED',
+      detail = jsonb_build_object('storeId', p_store_id, 'runId', v_run_id)::text;
   end if;
 
   for v_line in
@@ -476,6 +487,8 @@ declare
   v_promise timestamptz;
   v_business_date date;
   v_token text;
+  -- The pre-order's run has had its reminder sweep.
+  v_reminded boolean := false;
 begin
   perform set_config('app.actor', coalesce(p_actor::text, ''), true);
   perform set_config('app.request_id', coalesce(p_request_id, ''), true);
@@ -643,6 +656,10 @@ begin
   -- Last, after the stock locks: the counter row is the one lock every order at this store shares. A pre-order's token
   -- is the pickup day's, so it is called out with that day's orders, not the day it was paid.
   if v_order.window_run_id is not null then
+    -- `for share` waits for a reminder sweep under way (it locks the run for update), or makes the sweep skip the run
+    -- until this order is visible to it: one of the two reminds it. Before the counter row, so nobody waits holding it.
+    select reminded_at is not null and not skipped into v_reminded
+      from public.order_window_runs where id = v_order.window_run_id for share;
     v_business_date := public.business_date(v_order.pickup_from, v_store.timezone);
     v_token := public.next_pickup_token(v_order.store_id, v_business_date);
     update public.orders set business_date = v_business_date, pickup_token = v_token where id = p_order_id;
@@ -655,6 +672,13 @@ begin
     jsonb_build_object('orderNumber', v_order.order_number, 'pickupToken', v_token),
     p_actor, p_request_id
   );
+  if v_reminded and v_order.pickup_until > now() then
+    perform public.emit_event(
+      'order.pickup_soon', 'order', p_order_id, v_order.store_id,
+      jsonb_build_object('orderNumber', v_order.order_number, 'status', v_next, 'windowRunId', v_order.window_run_id),
+      p_actor, p_request_id
+    );
+  end if;
   return v_next;
 end;
 $$;

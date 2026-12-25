@@ -1,7 +1,9 @@
 // Pre-orders on the menu (P7-B.5): what a card's Add does, the card's chip and line, and the item sheet's pickup picker
 // and fixed choice.
-import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FoodCard } from '../../components/FoodCard';
+import { PopularRail } from '../../components/PopularRail';
 import type { MenuItem, ModifierGroup, PreorderRun } from '../../types/api';
 import { useCartStore } from '../cart/cartStore';
 import { AddToCartContext } from '../cart/useAddToCart';
@@ -151,5 +153,29 @@ describe('a run at its cutoff on a menu loaded earlier', () => {
     const cutoff = new Date(run().cutoffAt).getTime();
     expect(cardRun(ramen([run(), next]), cutoff)?.runId).toBe('r2');
     expect(cardAdd(ramen([run(), next]), cutoff)).toEqual({ kind: 'ADD', run: next });
+  });
+});
+
+describe('a card left open past its run cutoff', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('moves its price to the next run without anything else re-rendering it', () => {
+    const next = run({ runId: 'r2', cutoffAt: '2099-12-26T11:30:00.000Z', price: 250 });
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse(run().cutoffAt) - 1000);
+    render(<FoodCard item={ramen([run(), next])} onOpen={() => {}} />);
+    expect(screen.getByText('₹230')).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText('₹250')).toBeInTheDocument();
+  });
+
+  it('moves a Popular rail card price the same way', () => {
+    const next = run({ runId: 'r2', cutoffAt: '2099-12-26T11:30:00.000Z', price: 250 });
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse(run().cutoffAt) - 1000);
+    render(<PopularRail id="popular" items={[ramen([run(), next])]} onOpen={() => {}} />);
+    expect(screen.getByText('₹230')).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText('₹250')).toBeInTheDocument();
   });
 });

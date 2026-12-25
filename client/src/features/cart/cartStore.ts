@@ -2,7 +2,6 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { safeJSONStorage } from '../../lib/safeStorage';
 import type { MenuItem, MenuResponse, ModifierGroup } from '../../types/api';
-import { CACHE_PREFIX } from '../../lib/useResource';
 import fallbacks from '../../config/fallbacks.json';
 import {
   availableQuantity,
@@ -138,6 +137,8 @@ interface CartState {
   ) => void;
   /** A line's note; empty removes it. */
   setNote: (lineKey: string, note: string) => void;
+  /** Drops every line's typed note; the lines stay. For a session boundary (features/auth/authStore.ts). */
+  clearNotes: () => void;
   /** No-op once the item is at its limit across its lines (the stepper shakes instead). */
   increment: (lineKey: string) => void;
   /** Never goes below 1: at quantity 1 the line is removed instead. */
@@ -169,6 +170,12 @@ interface PersistedCart {
   run?: CartRun | null;
 }
 
+/**
+ * A saved menu's key, of any cache version: a store's id, slug and name do not change shape. Matched here rather than
+ * importing CACHE_PREFIX, which would close an import cycle (useResource, api, authStore, this file).
+ */
+const SAVED_MENU_KEY = /^khanha_cache:v\d+:menu/;
+
 /** The store of the saved (persisted) menu that lists this item, if any menu on this device does. */
 function storeOfSavedMenuItem(menuItemId: string): CartStoreRef | null {
   const keys: string[] = [];
@@ -177,7 +184,7 @@ function storeOfSavedMenuItem(menuItemId: string): CartStoreRef | null {
   } catch {
     return null; // storage blocked
   }
-  for (const key of keys.filter((k) => k.startsWith(`${CACHE_PREFIX}menu`))) {
+  for (const key of keys.filter((k) => SAVED_MENU_KEY.test(k))) {
     // Per entry: a damaged or odd-shaped copy (a throw here) must not hide a good one further on.
     try {
       const menu = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<MenuResponse> | null;
@@ -217,14 +224,22 @@ function withLines(state: CartState, lines: CartLine[]): CartState | Pick<CartSt
 
 /**
  * A line's `optionsStale` by this menu. A menu without choices (an older API, persisted before P3.2) says nothing
- * about them, so the line keeps what it had.
+ * about them, so the line keeps what it had; so does a pre-order line whose run the menu no longer lists. A run with
+ * fixed choices takes none from the customer (the server adds its own), so only a line carrying some is stale.
  */
 function staleOptions(
   line: CartLine,
   item: MenuItem | undefined,
   groups: Record<string, ModifierGroup> | undefined,
+  run: CartRun | null,
 ): boolean | undefined {
-  return item && groups ? optionsUnorderable(item, groups, line.options) : line.optionsStale;
+  if (!item || !groups) return line.optionsStale;
+  if (run) {
+    const listed = item.preorder?.find((r) => r.runId === run.runId);
+    if (!listed) return line.optionsStale;
+    if (!listed.allowModifiers) return line.options.length > 0;
+  }
+  return optionsUnorderable(item, groups, line.options);
 }
 
 /**
@@ -353,6 +368,14 @@ export const useCartStore = create<CartState>()(
         );
       },
 
+      clearNotes() {
+        setIfChanged(set, get, (state) =>
+          state.lines.some((l) => l.note !== undefined)
+            ? { lines: state.lines.map(({ note: _note, ...line }) => line) }
+            : state,
+        );
+      },
+
       fix(lineKey) {
         setIfChanged(set, get, (state) =>
           withLines(
@@ -388,7 +411,7 @@ export const useCartStore = create<CartState>()(
           const item = byId.get(line.menuItemId);
           // An item that vanished from the menu can't be ordered either.
           const maxQuantity = item ? availableQuantity(item) : 0;
-          const optionsStale = staleOptions(line, item, groups);
+          const optionsStale = staleOptions(line, item, groups, state.run);
           if (maxQuantity === line.maxQuantity && !!optionsStale === !!line.optionsStale)
             return line;
           changed = true;
@@ -403,7 +426,7 @@ export const useCartStore = create<CartState>()(
         const byId = new Map(items.map((item) => [item.id, item]));
         let changed = false;
         const lines = state.lines.map((line) => {
-          const optionsStale = staleOptions(line, byId.get(line.menuItemId), groups);
+          const optionsStale = staleOptions(line, byId.get(line.menuItemId), groups, state.run);
           if (!!optionsStale === !!line.optionsStale) return line;
           changed = true;
           return { ...line, optionsStale };

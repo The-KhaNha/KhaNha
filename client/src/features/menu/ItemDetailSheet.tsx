@@ -50,7 +50,8 @@ const CLOSE_FALLBACK_MS = 400;
  */
 export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps) {
   const addToCart = useAddToCart();
-  const inCart = useCartStore(selectQuantityOf(item?.id ?? ''));
+  const cartQuantity = useCartStore(selectQuantityOf(item?.id ?? ''));
+  const cartRun = useCartStore((s) => s.run);
   const limits = useCartStore(selectLimits);
   const reducedMotion = useReducedMotion();
   const [quantity, setQuantity] = useState(1);
@@ -61,8 +62,11 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
   );
   // Set once the customer tries to add with a required choice still open: those groups then say so.
   const [tried, setTried] = useState(false);
-  // The pickup a pre-order item is added for, when it has several open runs (P7-B.5); null: the soonest.
+  // The pickup a pre-order item is added for (P7-B.5): the soonest open one until another is tapped. Once shown it
+  // stays chosen: a run that closes is said so, never swapped for a later pickup.
   const [runId, setRunId] = useState<string | null>(null);
+  // Bumped when a tap finds the run closed since the last render, to redraw it as closed.
+  const [, setRefusedTaps] = useState(0);
   const t = useT();
   const holdTimer = useRef<number | undefined>(undefined);
   const fallbackTimer = useRef<number | undefined>(undefined);
@@ -108,20 +112,24 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
 
   if (!item) return null;
 
-  const unavailable = !item.isAvailable;
-  const maxQuantity = availableQuantity(item);
-  // How many more can still go in the cart: the stock (or per-order cap) minus what is already there.
-  const room = Math.max(0, lineLimit(maxQuantity, limits) - inCart);
-  const canAdd = !unavailable && room > 0 && (!item.preorder || openRuns(item).length > 0);
-  // The stepper's note explains the limit; while it shows, the "Only N left" chip would only repeat it.
-  const showNote = canAdd ? quantity >= room : !unavailable;
-  const closing = phase === 'closing';
-  const added = phase === 'added';
-  const titleId = `item-${item.id}-title`;
   // A pre-order item is sold for one of its open runs, never for now; a run may fix its options.
   const preorder = Boolean(item.preorder);
   const runs = openRuns(item);
-  const run = runs.find((r) => r.runId === runId) ?? runs[0] ?? null;
+  if (runId === null && runs[0]) setRunId(runs[0].runId);
+  const run = runs.find((r) => r.runId === runId) ?? null;
+  const runClosedSince = runId !== null && run === null;
+  const unavailable = !item.isAvailable;
+  const maxQuantity = availableQuantity(item);
+  // How many more can still go in the cart: the stock (or per-order cap) minus what is already there. A cart for
+  // another pickup is replaced, not added to (AddToCartProvider asks), so it takes nothing off.
+  const inCart = (cartRun?.runId ?? null) === (run?.runId ?? null) ? cartQuantity : 0;
+  const room = Math.max(0, lineLimit(maxQuantity, limits) - inCart);
+  const canAdd = !unavailable && room > 0 && (!preorder || run !== null);
+  // The stepper's note explains the limit; while it shows, the "Only N left" chip would only repeat it.
+  const showNote = !unavailable && quantity >= room;
+  const closing = phase === 'closing';
+  const added = phase === 'added';
+  const titleId = `item-${item.id}-title`;
   const offered = optionsOffered(run);
   const fixedChoices = run && !offered ? run.fixedChoices : [];
   const choices = offered ? itemGroups(item, groups) : [];
@@ -132,6 +140,9 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
 
   function handleAdd() {
     if (!item || phase !== 'open' || !canAdd) return;
+    // The cutoff may have passed since this was drawn.
+    if (run && !openRuns(item).some((r) => r.runId === run.runId))
+      return setRefusedTaps((n) => n + 1);
     if (missing.length > 0) {
       setTried(true);
       dialogRef.current
@@ -215,7 +226,14 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
             {item.name}
           </h2>
           <p className="mt-2 text-body leading-relaxed text-muted">{item.description}</p>
-          {runs.length > 1 ? (
+          {runClosedSince && (
+            <p role="status" className="mt-3 text-caption font-semibold text-gold-700">
+              {runs.length > 0
+                ? t('That pickup is no longer taking orders. Choose another one.')
+                : t('That pickup is no longer taking orders.')}
+            </p>
+          )}
+          {runs.length > 1 || (runClosedSince && runs.length > 0) ? (
             <fieldset className="mt-4">
               <legend className="text-sm font-extrabold text-ink">{t('Which pickup?')}</legend>
               <div className="mt-1 space-y-1">

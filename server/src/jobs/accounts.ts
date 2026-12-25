@@ -1,7 +1,7 @@
 import { softDeleteAuthUser } from '../services/auth.service';
 import { env } from '../utils/env';
 import { supabaseAdmin } from '../utils/supabase';
-import type { JobHandler } from './runner';
+import { SLOW_POLL_SECONDS, type JobHandler } from './runner';
 
 /**
  * `q_accounts` (docs/JOBS.md "Account events"): `account.deleted` (aggregate: the profile) soft-deletes the auth user,
@@ -15,6 +15,8 @@ export const ACCOUNT_SCHEDULED_EVENTS = ['sessions.sweep_due'] as const;
 export const accountsHandler: JobHandler<unknown> = {
   queue: 'q_accounts',
   concurrency: 1,
+  // Nobody waits on it: a minute's delay costs nothing.
+  pollSeconds: SLOW_POLL_SECONDS,
   visibilityTimeoutSec: 60,
   maxAttempts: 30,
   backoff: { baseSec: 60, maxSec: 3600 },

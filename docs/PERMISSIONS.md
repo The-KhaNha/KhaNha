@@ -15,7 +15,7 @@ are drawn in [ARCHITECTURE.md](ARCHITECTURE.md#3-authentication). Status codes a
 
 `ADMIN` is a **site-wide developer/operator role**, not a restaurant role: a separate track from `STAFF` with no
 staff powers (an admin without a store standing gets 403 on a store's order routes like a customer) and no special powers over orders — an admin's own orders and profile
-work exactly like a customer's. Its only privileges are the admin dashboard (`/admin`: the `site_settings` row, and brands with their owner invites); see
+work exactly like a customer's. Its only privileges are the admin console (`/admin`: the `site_settings` row, brands with their owner invites and the rest of its [sections](FRONTEND_STRUCTURE.md#the-admin-console)); see
 [SCHEMA.md](SCHEMA.md#site_settings).
 
 - The role is `profiles.role` (enum `user_role`) and nothing else. It is never read from the token or from
@@ -257,7 +257,7 @@ public.stores s on s.id = m.store_id where s.brand_id = '…';`) and delete the 
 | `GET /api/fake-gateway/:gatewayOrderId`, `POST /api/fake-gateway/:gatewayOrderId/:outcome`   | yes, only while `PAYMENT_PROVIDER=fake`                                    | yes, same                                                          | yes, same                                                   | yes, same                                                    | – (public: the unguessable gateway order id is the capability, as at a real provider; 404 when the provider is not `fake`, so never in production; before the client version gate) |
 | `/staff` (client route, the selector)                                                        | → `/login`                                                                 | the switcher (an account with no store sees how to join one)       | the switcher                                                | the switcher                                                 | `RequireMembership` (signed in only)                                                                                                                                               |
 | `/staff/:storeSlug` (client route, the board)                                                | → `/login`                                                                 | → `/` unless a member there or the brand's owner                   | the board of the store                                      | → `/` unless a member                                        | `RequireMembership` (client only; the API checks `orders.view` per store)                                                                                                          |
-| `/admin` (client route)                                                                      | → `/login`                                                                 | not-found page, no redirect                                        | not-found page, no redirect                                 | renders `AdminPage`                                          | `RequireRole role="ADMIN"` (client only)                                                                                                                                           |
+| `/admin`, `/admin/*` (client routes)                                                         | → `/login`                                                                 | not-found page, no redirect                                        | not-found page, no redirect                                 | renders the console after the second factor (`aal2`)         | `RequireRole role="ADMIN"`, then the console's `MFA_REQUIRED` gate (client; the API checks every `/api/admin/*` call)                                                              |
 
 The STAFF column of the two store routes means a store standing (a membership or the brand's owner, whatever the
 profile role); a CUSTOMER or ADMIN profile with that standing gets the same. `testStoreIsolation`
@@ -483,7 +483,7 @@ database, below.
   proved phone (a confirmed number signs in by code, P15 part 07), a linked WhatsApp chat and its link codes, push
   subscriptions and an authenticator factor (which would block the owner's new password and email change at aal1).
   When the real owner first proves the inbox, `forget_unproved_ways_in` removes all of them (an admin's authenticator
-  excepted) and ends every session of the user, then `account.secured` is emitted. The first proof is either Google
+  excepted), clears the profile's contact number the squatter may have typed, and ends every session of the user, then `account.secured` is emitted. The first proof is either Google
   (`handle_google_identity`, in the linking transaction, when the account also holds an `email` identity) or an emailed
   code Supabase Auth accepts, "Forgot password?" or a sign-in by email code (`handle_inbox_code_proved`, on
   `auth.users.recovery_token` being cleared; security scan F1, F4, F23, F26, 23 December 2026). The session the proof

@@ -60,6 +60,19 @@ export function gatewayFor(provider: PaymentProvider): PaymentGateway {
  * (production until a merchant account is live) it throws 409 PAYMENTS_NOT_ENABLED, and nothing else in the API
  * needs a provider, so production still starts and serves menus.
  */
+/**
+ * Whether a checkout takes real money: a provider in production. Staging's provider runs in test mode and the fake
+ * moves nothing, so neither counts. While it does, only a store with the `real_payments` flag may check out (P5.11:
+ * one pilot store first).
+ */
+export function takesRealMoney(): boolean {
+  return (
+    env.APP_ENV === 'production' &&
+    env.PAYMENT_PROVIDER !== 'none' &&
+    env.PAYMENT_PROVIDER !== 'fake'
+  );
+}
+
 export function paymentGateway(): PaymentGateway {
   if (env.PAYMENT_PROVIDER === 'none') throw paymentsNotEnabled();
   return gatewayFor(env.PAYMENT_PROVIDER);

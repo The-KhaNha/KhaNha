@@ -4,7 +4,8 @@ How the API talks to a payment provider (P5.1), and how the platform accounts fo
 P5.6). The plan is [`plans/P5_PAYMENTS.md`](../plans/P5_PAYMENTS.md). Today
 only the fake provider exists. Every order is `POST /api/checkout` ([Checkout](#checkout)), paid at the provider, then
 confirmed ([Confirming a payment](#confirming-a-payment)); `POST /api/orders` is gone. Production runs
-`PAYMENT_PROVIDER=none` and refuses a checkout (409 `PAYMENTS_NOT_ENABLED`) until go-live.
+`PAYMENT_PROVIDER=none` and refuses a checkout (409 `PAYMENTS_NOT_ENABLED`) until go-live; it accepts `razorpay` with
+live keys, and then only stores with the `real_payments` flag take money ([Checkout](#checkout), step 1).
 
 Collecting or expiring a paid order settles it ([Settlement](#settlement-and-the-pickup-window)); a cancel refunds
 ([Refunds](#refunds)).
@@ -43,8 +44,16 @@ Rules for every adapter:
 
 `PAYMENT_PROVIDER` is `none`, `fake`, `cashfree` or `razorpay`; unset, it is `none` in production and `fake` elsewhere
 ([CONFIGURATION.md](CONFIGURATION.md#deployment-settings), [DEPLOYMENT.md](DEPLOYMENT.md#server-environment-variables)).
-`productionProblems` in `utils/env.ts` refuses `fake`, `cashfree` and `razorpay` when `APP_ENV=production`: the API and worker
-exit. Nothing else in the API needs a provider, so production starts and serves menus with `none`.
+`productionProblems` in `utils/env.ts` refuses `fake` and `cashfree` when `APP_ENV=production`, and `razorpay` with test
+keys: the API and worker exit. Nothing else in the API needs a provider, so production starts and serves menus with `none`.
+
+**Razorpay now, Cashfree later** (the user, 24 December 2026). Razorpay is the provider for go-live and is temporary;
+Cashfree is the planned one, so its adapter stays in the code and keeps passing the contract suite. Nothing about a
+payment depends on the default: each payment keeps its own `provider`, so refunds and status checks of Razorpay payments
+still go to Razorpay after a switch (`gatewayFor`). Switching needs, before `PAYMENT_PROVIDER=cashfree` in production:
+Cashfree accepted by `productionProblems` (its `CASHFREE_ENV=production` rule already holds), Cashfree's `listSettlements`
+for the nightly match (not built: the night's run fails loudly under `cashfree`), its checkout origins in
+`PAYMENT_SDK_ORIGINS`, live keys and the webhook URL, and a test-mode run on staging first.
 
 ## The fake provider
 
@@ -141,6 +150,12 @@ runs with Razorpay's **test** keys on staging and a developer's machine: `produc
   user, 22 December 2026): the key id must be `rzp_test_…` wherever `APP_ENV` is local or staging and `rzp_live_…` in
   production, which still refuses the provider until G3. Test or live is the key itself: one base URL,
   `https://api.razorpay.com/v1`. The key id is public (Checkout.js is given it); the two secrets are never logged.
+- **On staging.** `envs/staging` sets `PAYMENT_PROVIDER=razorpay` and Razorpay's `PAYMENT_SDK_ORIGINS` in Parameter
+  Store; the three keys live in the secret `khanha/staging/app`, set **before** that apply reaches the host (the API
+  will not start with `razorpay` and no keys). In Razorpay's dashboard, Test Mode: the webhook
+  `https://staging.khanha.in/api/webhooks/razorpay` with the five events below and the secret typed there as
+  `RAZORPAY_WEBHOOK_SECRET`; automatic capture on. After the apply, infra.yml starts
+  deploy-staging's reload, which renders the new parameters on the host (`scripts/ci/deploy-reload.sh`).
 - **Switching away, or rolling back.** The nightly job carries only the day; the worker reads the provider when it
   runs. Before `PAYMENT_PROVIDER` leaves `razorpay` on staging, or a release without this adapter is put back: (1) let
   Razorpay's work finish: no `payments` row of provider `razorpay` in `CREATED` or `PENDING` and no refund of one short
@@ -416,9 +431,10 @@ that calls `create_checkout` is `POST /api/checkout` ([Checkout](#checkout)); `p
 session. Code: `server/src/services/checkout.service.ts`; the table and the SQL are in
 [SCHEMA.md](SCHEMA.md#payments).
 
-1. **Provider check.** `paymentGateway()` first: `none` is 409 `PAYMENTS_NOT_ENABLED` before anything is held. A
-   store without the `real_payments` flag will answer the same once a real provider adapter exists (the flag and its
-   check arrive with that adapter; today the only provider is the fake one).
+1. **Provider check.** `paymentGateway()` first: `none` is 409 `PAYMENTS_NOT_ENABLED` before anything is held. While
+   checkouts take real money (`takesRealMoney()`: production with a provider; staging's test mode and the fake never
+   count), a store without the `real_payments` flag answers the same, also before anything is held: real money goes
+   live one pilot store at a time (P5.11). A replay of an order already let through is not asked again.
 2. **Checks and pricing.** The cart's ([API.md](API.md#the-cart-the-order-fields-of-post-checkout-and-checkoutquote); `readOrderInputs`, `priceOrder`), then the policy version: the
    one sent must be the store's active one, else 409 `POLICY_CHANGED`. The snapshot kept is the policy as shown to the
    customer, the site's maximum fee applied ([Cancellation policies](#cancellation-policies)).
@@ -562,7 +578,8 @@ staff status route), `server/src/services/pickup.service.ts`.
 
 - **The window.** When an order becomes `READY`, `update_order_status` records `ready_at` and `pickup_deadline` = now
   plus the store's `pickup_window_minutes` (10 to 240, default 30, a [store setting](CONFIGURATION.md#store-settings)).
-  Every path to `READY` does, so there is no separate function. A reminder is queued for ten minutes before the
+  A pre-order made ready before its pickup keeps until its `pickup_until` if that is later. Every path to `READY` does,
+  so there is no separate function. A reminder is queued for ten minutes before the
   deadline ([JOBS.md](JOBS.md#order-deadlines)).
 - **Expiry.** The pg_cron job `pickup-windows` runs `expire_pickup_windows` every minute: a `READY` order past its
   `pickup_deadline` goes through `expire_order` to `EXPIRED` (`order.expired`) and is settled as if collected, because

@@ -71,4 +71,12 @@ describe('HomePage with a saved shop', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(state.retry).toHaveBeenCalledOnce();
   });
+
+  // Customers pay online at checkout (P5): a page that says "pay when you collect" sends them to the counter with
+  // money staff will not take, the same wording trap CheckoutPage's payment-wording test guards.
+  it('says the food is paid online, never at collection or the counter', () => {
+    renderHome();
+    expect(screen.getByText(/pay online/i)).toBeInTheDocument();
+    expect(screen.queryByText(/when you collect|at the counter/i)).not.toBeInTheDocument();
+  });
 });

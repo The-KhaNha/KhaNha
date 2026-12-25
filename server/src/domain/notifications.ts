@@ -228,7 +228,7 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
     push: true,
     render: (order) => ({
       title: `${orderLabel(order)}: pickup from ${pickupTime(order)}`,
-      body: `Your pre-order at ${order.storeName} is ready to collect from ${pickupTime(order)}.`,
+      body: `Pickup for your pre-order at ${order.storeName} is from ${pickupTime(order)}.`,
       path: orderPath(order),
     }),
   },

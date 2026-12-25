@@ -176,7 +176,7 @@ describe('templates', () => {
     ).toEqual([['preorder.pickup_soon', 'customer', true, ['PLACED', 'PREPARING', 'READY']]]);
     expect(templateById('preorder.pickup_soon')?.render(order)).toEqual({
       title: 'A-017: pickup from 4:35 PM',
-      body: 'Your pre-order at Campus Cafe is ready to collect from 4:35 PM.',
+      body: 'Pickup for your pre-order at Campus Cafe is from 4:35 PM.',
       path: '/orders/o1',
     });
   });

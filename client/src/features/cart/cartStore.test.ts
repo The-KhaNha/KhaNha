@@ -1066,6 +1066,67 @@ describe('a pre-order cart', () => {
     expect(JSON.parse(localStorage.getItem('khanha_cart') ?? '').state.run).toBeNull();
   });
 
+  const sizes = {
+    size: {
+      id: 'size',
+      name: 'Size',
+      minSelect: 1,
+      maxSelect: 1,
+      options: [{ id: 'l', name: 'Large', priceDelta: 30, isAvailable: true, isDefault: false }],
+    },
+  };
+  // The menu as it comes while this cart's run is open: the item needs a Size, which has no default.
+  const onRun = (allowModifiers: boolean) =>
+    menuItem({
+      modifierGroupIds: ['size'],
+      preorder: [
+        {
+          ...run,
+          state: 'OPEN',
+          opensAt: '2099-12-24T00:00:00.000Z',
+          ordersLeft: null,
+          itemLeft: null,
+          allowModifiers,
+          price: 150,
+          fixedChoices: allowModifiers ? [] : ['Large'],
+        },
+      ],
+    });
+  const stale = () => selectLines(useCartStore.getState())[0]?.optionsStale;
+
+  it.each(['syncAvailability', 'syncOptions'] as const)(
+    '%s: a line of a run with fixed choices needs none of its own',
+    (sync) => {
+      addForRun();
+      useCartStore.getState()[sync]([onRun(false)], sizes);
+      expect(stale()).toBeFalsy();
+    },
+  );
+
+  it('flags a line with choices once its run stops taking them, and a short one on a run that does', () => {
+    useCartStore
+      .getState()
+      .add(
+        menuItem(),
+        1,
+        cafe,
+        [{ id: 'l', groupName: 'Size', name: 'Large', priceDelta: 30 }],
+        run,
+      );
+    useCartStore.getState().syncOptions([onRun(false)], sizes);
+    expect(stale()).toBe(true);
+    useCartStore.getState().clear();
+    addForRun();
+    useCartStore.getState().syncOptions([onRun(true)], sizes);
+    expect(stale()).toBe(true);
+  });
+
+  it('keeps what it knew when the menu no longer lists the run', () => {
+    addForRun();
+    useCartStore.getState().syncOptions([{ ...onRun(false), preorder: [] }], sizes);
+    expect(stale()).toBeFalsy();
+  });
+
   it('takes an ASAP line once its last line is removed, and is ASAP from then', () => {
     addForRun();
     useCartStore.getState().remove('item-1');

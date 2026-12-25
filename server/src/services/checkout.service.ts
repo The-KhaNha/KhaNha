@@ -1,4 +1,4 @@
-import { paymentGateway } from '../integrations/payments';
+import { paymentGateway, takesRealMoney } from '../integrations/payments';
 import type { CheckoutSession, PaymentGateway } from '../integrations/payments/port';
 import { withCountryCode } from '../schemas/common';
 import type { CreateCheckoutInput, QuoteInput } from '../schemas/order.schema';
@@ -15,12 +15,14 @@ import {
   notFound,
   paymentNotCompleted,
   paymentUnavailable,
+  paymentsNotEnabled,
   policyChanged,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { selectOrders, type OrderWithDetails } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { saveFirstPhone } from './auth.service';
+import { isEnabled } from './flags.service';
 import { invalidateMenus } from './menu.service';
 import { confirmPaidOrder, gatewayOf, type PaymentContext } from './payment.service';
 import {
@@ -97,6 +99,26 @@ function preorderPolicy(
   };
 }
 
+/** The run as it stands now: moved by staff since the cart was priced, its terms name the new cutoff. */
+async function runNow(cart: CartRun): Promise<CartRun> {
+  const { data } = await supabaseAdmin
+    .from('order_window_runs')
+    .select('cutoff_at, pickup_from, pickup_until')
+    .eq('id', cart.run.id)
+    .maybeSingle()
+    .throwOnError();
+  if (!data) return cart;
+  return {
+    ...cart,
+    run: {
+      ...cart.run,
+      cutoffAt: new Date(data.cutoff_at),
+      pickupFrom: new Date(data.pickup_from),
+      pickupUntil: new Date(data.pickup_until),
+    },
+  };
+}
+
 function preorderOf({ window, run }: CartRun): OrderPreorderDto {
   return {
     runId: run.id,
@@ -122,18 +144,20 @@ export async function createCheckout(
   const gateway = paymentGateway();
   const reads = await readOrderInputs(user, input);
   const { existing, store, settings, customerName, modifiersOn } = reads;
-  // With pre-orders off the run id is ignored (cartRun), so the order stores none: compare a retry as if none was sent.
-  const asked = reads.preordersOn ? input : { ...input, windowRunId: undefined };
 
   // A replay: the order this key checked out, and a session for it again while it still waits for payment, through the
   // provider its payment was made with (the default may have been switched since, as staging does between spikes).
-  if (existing && existing.store_id === store.id && matchesRequest(existing, asked)) {
+  if (existing && existing.store_id === store.id && matchesRequest(existing, input)) {
     const own = () => (existing.payment ? gatewayOf(existing.payment.provider) : gateway);
     return { ...(await pay(existing, own, user, ctx)), replayed: true };
   }
   // A store that is not trading is not there to the public; the same key for another order is never a replay.
   if (store.status !== 'ACTIVE') throw notFound('Store not found.');
   if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
+  // Real money goes live one store at a time (P5.11): until its flag is on, a store's checkout is refused before
+  // any stock is held, as with no provider at all. A replay above is an order already let through.
+  if (takesRealMoney() && !(await isEnabled('real_payments', { storeId: store.id })))
+    throw paymentsNotEnabled();
   await requireVerifiedToOrder(user, store.id, input.customerPhone);
 
   const { lines, run } = await priceOrder(reads, input);
@@ -159,7 +183,14 @@ export async function createCheckout(
         p_lines: lines,
         p_hold_seconds: settings.hold_ttl_seconds,
         p_policy_version: policy.version,
-        p_policy_snapshot: { ...policy },
+        // A pre-order's terms carry the run times they were read for: create_checkout refuses them if the run moved.
+        p_policy_snapshot: run
+          ? {
+              ...policy,
+              runCutoffAt: run.run.cutoffAt.toISOString(),
+              runPickupFrom: run.run.pickupFrom.toISOString(),
+            }
+          : { ...policy },
         p_idempotency_key: input.idempotencyKey,
         p_actor: ctx.actor,
         p_request_id: ctx.requestId,
@@ -170,9 +201,13 @@ export async function createCheckout(
       })
       .throwOnError());
   } catch (err) {
-    // Saved between the check above and the checkout's lock on the store: the customer sees the new policy.
-    if (raisedByDatabase(err, 'POLICY_CHANGED'))
-      throw policyChanged(await storePolicy(await getStore(store.id)));
+    // Saved between the check above and the checkout's lock on the store: the customer sees the new policy, as a
+    // pre-order's rule when the cart is one (the same conversion as the check above).
+    if (raisedByDatabase(err, 'POLICY_CHANGED')) {
+      const saved = await getStore(store.id);
+      const fresh = await storePolicy(saved);
+      throw policyChanged(run ? preorderPolicy(fresh, await runNow(run), saved.timezone) : fresh);
+    }
     throw placementError(err, store);
   } finally {
     // Held or refused for stock, the cached menu's stock counts are out of date either way.
@@ -182,7 +217,7 @@ export async function createCheckout(
   const order = await loadOrder(orderId);
   // Two requests with one key raced past the check above: create_checkout answered the second with the first's order,
   // which must be the order this request asked for.
-  if (!matchesRequest(order, asked, customerName))
+  if (!matchesRequest(order, input, customerName))
     throw idempotencyKeyReused(order.id, order.order_number);
   // Only now, and after the provider accepted: a request refused above or by the provider must not leave its number on
   // the profile.
@@ -442,7 +477,10 @@ function matchesRequest(
       ? order.customer_phone === null
       : withCountryCode(input.customerPhone) === withCountryCode(order.customer_phone)) &&
     (input.note ?? null) === order.note &&
-    // A client that named no run let the API pick it: any run matches.
-    (input.windowRunId === undefined || input.windowRunId === order.window_run_id)
+    // A client that named no run let the API pick it: any run matches. An order with no run matches any too: a run id
+    // is ignored while pre-orders are off (cartRun), and the flag may have been turned on before this retry.
+    (input.windowRunId === undefined ||
+      order.window_run_id === null ||
+      input.windowRunId === order.window_run_id)
   );
 }

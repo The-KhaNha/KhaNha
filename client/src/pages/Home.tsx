@@ -9,7 +9,7 @@ import { HomeHero } from '../features/stores/HomeHero';
 import { useStoreByRef } from '../features/stores/useStores';
 
 const steps: { icon: LucideIcon; title: string; copy: string }[] = [
-  { icon: ShoppingBag, title: 'Order ahead', copy: 'Pick your food, pay when you collect.' },
+  { icon: ShoppingBag, title: 'Order ahead', copy: 'Pick your food and pay online.' },
   { icon: ChefHat, title: 'We prepare it', copy: 'Made fresh while you walk over.' },
   { icon: PackageCheck, title: 'Pick it up', copy: 'Say your order number. Done.' },
 ];

@@ -1,5 +1,6 @@
-import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { PHOTO_RETRY_DELAYS_MS } from '../lib/photo';
 import { FoodPhoto, FoodPhotoGate } from './FoodPhoto';
 
 describe('FoodPhotoGate', () => {
@@ -50,5 +51,43 @@ describe('FoodPhoto first file', () => {
     const img = container.querySelector('img');
     expect(img?.getAttribute('src')).toBe('/images/espresso.jpg');
     expect(img?.getAttribute('decoding')).toBe('async');
+  });
+});
+
+describe('FoodPhoto heals a failed load', () => {
+  const base = '/media/stores/s/variants/0123456789abcdef';
+
+  it('hides the broken image, tries the full file, then the same URL fresh, then keeps the placeholder', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<FoodPhoto src={`${base}-900.webp`} />);
+      const img = () => container.querySelector('img');
+      expect(img()?.getAttribute('src')).toBe(`${base}-400.webp`);
+
+      fireEvent.error(img()!);
+      expect(img()?.style.visibility).toBe('hidden');
+      act(() => void vi.advanceTimersByTime(PHOTO_RETRY_DELAYS_MS[0]));
+      expect(img()?.getAttribute('src')).toBe(`${base}-900.webp`);
+      expect(img()?.style.visibility).toBe('');
+
+      fireEvent.error(img()!);
+      act(() => void vi.advanceTimersByTime(PHOTO_RETRY_DELAYS_MS[1]));
+      expect(img()?.getAttribute('src')).toBe(`${base}-900.webp?retry=2`);
+
+      fireEvent.error(img()!);
+      expect(img()).toBeNull();
+      expect(container.querySelector('[data-food-photo]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts over for a new photo', () => {
+    const { container, rerender } = render(<FoodPhoto src="/images/a.jpg" />);
+    fireEvent.error(container.querySelector('img')!);
+    rerender(<FoodPhoto src="/images/b.jpg" />);
+    const img = container.querySelector('img');
+    expect(img?.getAttribute('src')).toBe('/images/b.jpg');
+    expect(img?.style.visibility).toBe('');
   });
 });

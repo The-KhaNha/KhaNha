@@ -65,7 +65,9 @@ export function Sheet({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && Math.max(...openSheets) === rank) dismiss?.();
+      // A control inside that used Escape itself (an open Select list) prevented the default.
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (Math.max(...openSheets) === rank) dismiss?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

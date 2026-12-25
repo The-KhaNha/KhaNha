@@ -40,7 +40,7 @@ const STORAGE_KEYS: Record<
   },
   khanha_cart: {
     scope: 'device',
-    why: "item ids and quantities, no personal data; a shared phone's cart by design",
+    why: "items and quantities, a shared phone's cart by design; its typed line notes are cleared on sign-in and sign-out",
   },
   khanha_checkout: {
     scope: 'user-typed',
@@ -119,43 +119,84 @@ describe('browser storage keys', () => {
       vi.resetModules();
     });
 
-    it.each(['logout', 'clearSession'] as const)('after %s()', async (end) => {
-      const userTyped = Object.keys(STORAGE_KEYS).filter(
-        (k) => STORAGE_KEYS[k]?.scope === 'user-typed',
+    const keysOf = (scope: 'user-typed' | 'user-data') =>
+      Object.keys(STORAGE_KEYS).filter((k) => STORAGE_KEYS[k]?.scope === scope);
+
+    const person = (id: string) => ({
+      user: {
+        id,
+        email: `${id}@example.com`,
+        emailVerified: true,
+        name: 'Alice',
+        phone: null,
+        role: 'CUSTOMER' as const,
+        createdAt: '2026-09-28T00:00:00.000Z',
+        memberships: [],
+        ownedBrands: [],
+      },
+      token: 't',
+    });
+
+    /** A cart already on the device, then only the always-loaded auth store: no page, no checkout chunk. */
+    async function load(note?: string) {
+      const line = { lineKey: 'i1', menuItemId: 'i1', quantity: 1, options: [], note };
+      localStorage.setItem(
+        'khanha_cart',
+        JSON.stringify({ state: { storeId: 's1', lines: [line] }, version: 4 }),
       );
-      for (const key of userTyped) {
+      const { useAuthStore } = await import('../features/auth/authStore');
+      const { useCartStore } = await import('../features/cart/cartStore');
+      return { useAuthStore, useCartStore };
+    }
+
+    /** What a signed-in person leaves behind. Written after sign-in, which clears all of it itself. */
+    function type(useCartStore: Awaited<ReturnType<typeof load>>['useCartStore']) {
+      for (const key of keysOf('user-typed')) {
         sessionStorage.setItem(
           key,
           JSON.stringify({ state: { name: 'Alice Private' }, version: 1 }),
         );
       }
-      const userData = Object.keys(STORAGE_KEYS).filter(
-        (k) => STORAGE_KEYS[k]?.scope === 'user-data',
-      );
-      for (const key of userData)
+      for (const key of keysOf('user-data'))
         localStorage.setItem(key, JSON.stringify({ s1: { pickup_qr: true } }));
-      // Only the always-loaded auth store: no page, no checkout chunk.
-      const { useAuthStore } = await import('../features/auth/authStore');
-      useAuthStore.setState({
-        user: {
-          id: 'u1',
-          email: 'a@example.com',
-          emailVerified: true,
-          name: 'Alice',
-          phone: null,
-          role: 'CUSTOMER',
-          createdAt: '2026-09-28T00:00:00.000Z',
-          memberships: [],
-          ownedBrands: [],
-        },
-        token: 't',
-      });
-      useAuthStore.getState()[end]();
+      useCartStore.getState().setNote('i1', 'Alice Private');
+      expect(useCartStore.getState().lines[0]?.note).toBe('Alice Private');
+      expect(localStorage.getItem('khanha_cart')).toContain('Alice Private');
+    }
 
-      for (const key of userTyped) {
+    function expectGone(useCartStore: Awaited<ReturnType<typeof load>>['useCartStore']) {
+      for (const key of keysOf('user-typed')) {
         expect(sessionStorage.getItem(key) ?? '', key).not.toContain('Alice Private');
       }
-      for (const key of userData) expect(localStorage.getItem(key), key).toBeNull();
+      for (const key of keysOf('user-data')) expect(localStorage.getItem(key), key).toBeNull();
+      // The cart itself stays; what was typed on it does not.
+      expect(useCartStore.getState().lines[0]?.note).toBeUndefined();
+      expect(localStorage.getItem('khanha_cart')).toContain('"menuItemId":"i1"');
+      expect(localStorage.getItem('khanha_cart')).not.toContain('Alice Private');
+    }
+
+    it.each(['logout', 'clearSession'] as const)('after %s()', async (end) => {
+      const { useAuthStore, useCartStore } = await load();
+      useAuthStore.setState(person('u1'));
+      type(useCartStore);
+      useAuthStore.getState()[end]();
+      expectGone(useCartStore);
+    });
+
+    it('a note left on the cart is gone once someone signs in', async () => {
+      const { useAuthStore, useCartStore } = await load('Alice Private');
+      expect(useCartStore.getState().lines[0]?.note).toBe('Alice Private');
+      useAuthStore.setState(person('u1'));
+      expect(useCartStore.getState().lines[0]?.note).toBeUndefined();
+      expect(localStorage.getItem('khanha_cart')).not.toContain('Alice Private');
+    });
+
+    it('when one signed-in person replaces another', async () => {
+      const { useAuthStore, useCartStore } = await load();
+      useAuthStore.setState(person('u1'));
+      type(useCartStore);
+      useAuthStore.setState(person('u2'));
+      expectGone(useCartStore);
     });
   });
 });

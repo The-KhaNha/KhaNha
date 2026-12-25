@@ -25,7 +25,6 @@ import {
   notesAllowed,
   orderItems,
   problemLabel,
-  runClosed,
 } from '../features/cart/cartRules';
 import { PickupWindow } from '../components/PickupWindow';
 import {
@@ -37,6 +36,7 @@ import {
   useCartStore,
   type CartLine,
 } from '../features/cart/cartStore';
+import { useRunClosed } from '../features/cart/useRunClosed';
 import { useCheckoutDraftStore } from '../features/checkout/checkoutDraftStore';
 import { attemptCart, useCheckoutKeyStore } from '../features/checkout/checkoutKeyStore';
 import { useConfig } from '../features/config/useConfig';
@@ -46,6 +46,7 @@ import { PhoneField } from '../features/auth/PhoneField';
 import { PhoneSheet } from '../features/auth/PhoneSheet';
 import { VerifyEmailSheet } from '../features/auth/VerifyEmailSheet';
 import { useMenu } from '../features/menu/useMenu';
+import { pricedForRun } from '../features/menu/preorderRules';
 import { ApiError } from '../services/api';
 import { getSupabase } from '../lib/supabase';
 import { createCheckout } from '../services/checkout';
@@ -107,10 +108,12 @@ export function CheckoutPage() {
     repriceOnLoad.current = false;
     setRepricing(false);
     syncPrices(
-      menu.categories.flatMap((category) => category.items),
+      menu.categories.flatMap((category) =>
+        category.items.map((item) => pricedForRun(item, run?.runId ?? null)),
+      ),
       menu.modifierGroups,
     );
-  }, [menu, syncPrices]);
+  }, [menu, run, syncPrices]);
   /** A refusal about the cart, from the quote or from Pay: reprice, flag the line, or reload the menu. */
   function applyCartRefusal(refusal: ApiError) {
     // Closed or paused since the menu was read: the cart stays; the refreshed menu shows the state.
@@ -194,7 +197,8 @@ export function CheckoutPage() {
   // it placed, or refuses, which drops the key and flags the line as usual.
   // Only for the cart that Pay sent: an item added since is flagged as usual. A line whose options changed is refused
   // under any key, so it is never excused.
-  const unanswered = attempt.idempotencyKey !== null && attempt.keyCart === attemptCart(lines);
+  const unanswered =
+    attempt.idempotencyKey !== null && attempt.keyCart === attemptCart(lines, run?.runId ?? null);
   const problemOf = (line: CartLine) => {
     if (leaving) return null;
     const problem = lineProblem(line, limits, lines);
@@ -203,9 +207,12 @@ export function CheckoutPage() {
   const flagged = lines.filter((line) => problemOf(line) !== null);
   const blocked = flagged.length > 0;
   // A paused store takes no orders: say why before Pay, not after. Opening hours are left to the server's answer.
-  const paused = !leaving && menu?.store.openState === 'PAUSED' ? menu.store : null;
-  // A saved pre-order cart whose cutoff has passed cannot be placed: say so instead of a refused Pay.
-  const closedRun = !leaving && runClosed(run) ? run : null;
+  // A pre-order skips the pause (its window is the rule).
+  const paused = !leaving && !run && menu?.store.openState === 'PAUSED' ? menu.store : null;
+  // A saved pre-order cart whose cutoff has passed cannot be placed: say so instead of a refused Pay. An unanswered Pay
+  // is not stopped: the server replays its checkout before it looks at the cutoff.
+  const cutoff = useRunClosed(run);
+  const closedRun = !leaving && !unanswered && cutoff.closed ? run : null;
   // An API without the quote route (a new page before its server, mid-deploy) answers 404: Pay goes ahead without it,
   // and a store that is really gone gets the same answer from Pay.
   const quoteMissing = quoteError?.code === 'NOT_FOUND';
@@ -215,10 +222,11 @@ export function CheckoutPage() {
     repricing ||
     paused !== null ||
     closedRun !== null ||
-    (!quote && !quoteMissing);
+    // A closed run gets no quote, so that replay (the page reloaded) does not wait for one.
+    (!quote && !quoteMissing && !(unanswered && cutoff.closed));
   // A cart problem the flagged lines or the reprice already show is not shown twice.
   // A closed run already says why; a retry could only be refused again.
-  const quoteFailure = quoteError && !blocked && !repricing && !closedRun ? quoteError : null;
+  const quoteFailure = quoteError && !blocked && !repricing && !cutoff.closed ? quoteError : null;
   // An error about one specific line; anything else gets the plain retry block.
   const itemError = error && isItemErrorCode(error.code) ? error : null;
 
@@ -268,7 +276,7 @@ export function CheckoutPage() {
         customerName: name.trim(),
         customerPhone: orderPhone.trim(),
         ...(trimmedNote && notesOn ? { note: trimmedNote } : {}),
-        idempotencyKey: attempt.ensureKey(attemptCart(lines)),
+        idempotencyKey: attempt.ensureKey(attemptCart(lines, run?.runId ?? null)),
         // The policy shown beside Pay; the default (version 0) only when the quote route is missing (mid-deploy).
         policyVersion: policy?.version ?? 0,
       });
@@ -351,7 +359,7 @@ export function CheckoutPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (submitting || payDisabled) return;
+    if (submitting || payDisabled || (cutoff.recheck() && !unanswered)) return;
     void placeOrder();
   }
 

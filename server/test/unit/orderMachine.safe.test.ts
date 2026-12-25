@@ -9,6 +9,7 @@ import {
   ORDER_MACHINE,
   TERMINAL_STATUSES,
   exitsOf,
+  refusedMoveMessage,
   sourcesOf,
   type OrderActor,
 } from '../../src/domain/orderMachine';
@@ -100,5 +101,23 @@ describe("the client's copy", () => {
     const literal = /export const HIDDEN_STATUSES[^=]*=\s*\[([^\]]*)\]/.exec(source)?.[1] ?? '';
     const client = [...literal.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]);
     expect(client.sort()).toEqual([...HIDDEN_STATUSES].sort());
+  });
+});
+
+// /break (23 Dec): the staff 409 read "cannot move from CANCELLED to REJECTED", the enum's spelling.
+describe('refusedMoveMessage', () => {
+  it('says the move in words staff read', () => {
+    expect(refusedMoveMessage(1007, 'CANCELLED', 'REJECTED')).toBe(
+      'Order #1007 is cancelled, so it cannot be rejected.',
+    );
+    expect(refusedMoveMessage(1001, 'READY', 'PREPARING')).toBe(
+      'Order #1001 is ready, so it cannot be started.',
+    );
+  });
+
+  it('never shows an enum spelling for any pair', () => {
+    for (const from of ORDER_STATUSES)
+      for (const to of ORDER_STATUSES)
+        expect(refusedMoveMessage(1, from, to)).not.toMatch(/[A-Z]{2,}|_/);
   });
 });

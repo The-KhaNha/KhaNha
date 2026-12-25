@@ -7,10 +7,11 @@ import { ErrorState } from '../../components/ErrorState';
 import { Select } from '../../components/Select';
 import { Skeleton } from '../../components/Skeleton';
 import { useResource } from '../../lib/useResource';
-import { ApiError } from '../../services/api';
+import { errorText } from '../../lib/errorText';
 import { assignStagingTeam, fetchStagingTeam } from '../../services/admin';
 import type { StagingTeamAssignment } from '../../types/api';
 import { currentSessionEpoch, useAuthStore } from '../auth/authStore';
+import { useMfaRecheck } from './adminGate';
 
 const ROLE_OPTIONS = [
   { value: 'OWNER', label: 'Owner (of the brand)' },
@@ -19,7 +20,7 @@ const ROLE_OPTIONS = [
 ];
 
 /**
- * Staging test tooling on `/admin`: put any account (admins listed first) on any store's team at once, no invite. The
+ * Staging test tooling on `/admin/restaurants`: put any account (admins listed first) on any store's team at once, no invite. The
  * API has no such route in production and answers 404 there, so this section renders nothing.
  */
 export function StagingTeam({ onOwnerChanged }: { onOwnerChanged: () => void }) {
@@ -27,6 +28,7 @@ export function StagingTeam({ onOwnerChanged }: { onOwnerChanged: () => void }) 
   const { data, isLoading, error, reload } = useResource(fetchStagingTeam, {
     key: 'admin:staging-team',
   });
+  useMfaRecheck(error);
   const myId = useAuthStore((s) => s.user?.id);
   const [userId, setUserId] = useState('');
   const [storeId, setStoreId] = useState('');
@@ -52,10 +54,7 @@ export function StagingTeam({ onOwnerChanged }: { onOwnerChanged: () => void }) 
       // the staff shell offers exactly the stores the server allows.
       if (userId === myId || role === 'OWNER') void useAuthStore.getState().refreshProfile(epoch);
     } catch (err) {
-      setResult({
-        ok: false,
-        text: err instanceof ApiError ? err.message : 'Something went wrong.',
-      });
+      setResult({ ok: false, text: errorText(err, 'Something went wrong.') });
     } finally {
       setBusy(false);
     }

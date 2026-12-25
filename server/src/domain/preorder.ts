@@ -1,3 +1,5 @@
+import { ORDER_STATUSES } from '../types/enums';
+
 /**
  * Pre-orders as checkout and the menu read them (P7-B.5; docs/PAYMENTS.md "Pre-orders"). Pure: the service loads a
  * store's live windows with their coming runs, and these rules pick the run a cart is for and the runs an item shows.
@@ -13,6 +15,12 @@ export function preorderCancelUntil(run: { cutoff_at: string; cancel_until: stri
     Math.max(Date.parse(run.cutoff_at), Date.parse(run.cancel_until ?? run.cutoff_at)),
   );
 }
+
+/**
+ * The most runs the board's Pre-orders lane lists: run_status_counts answers a row per run and status, and the Data
+ * API cuts silently at max_rows (1000, supabase/config.toml).
+ */
+export const RUNS_LISTED = Math.floor(1000 / ORDER_STATUSES.length);
 
 /** One dated run of a window, not skipped, its cutoff still ahead. */
 export interface PreorderRun {
@@ -107,14 +115,19 @@ export function runsForItem(
 
 /** "Fri 25 Dec, 5:00 pm" in the store's clock: absolute, because the order keeps the sentence for good. */
 function formatCutoff(at: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(at);
+  return (
+    new Intl.DateTimeFormat('en-IN', {
+      timeZone,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+      .format(at)
+      // ICU versions differ on "pm" vs "PM" for en-IN; the order keeps this sentence, so it must not depend on one.
+      .replace(/\b(AM|PM)\b/, (m) => m.toLowerCase())
+  );
 }
 
 /** The pre-order rule as the customer agrees to it at checkout (P7-B.5): free until the cutoff, then nothing. */

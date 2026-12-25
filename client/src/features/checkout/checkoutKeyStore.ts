@@ -3,9 +3,16 @@ import { persist } from 'zustand/middleware';
 import { safeJSONStorage } from '../../lib/safeStorage';
 import { randomUuid } from '../../lib/uuid';
 
-/** A cart as an attempt sent it: each line (item and options) and its quantity, in order. */
-export function attemptCart(lines: readonly { lineKey: string; quantity: number }[]): string {
-  return lines.map((line) => `${line.lineKey}×${line.quantity}`).join(',');
+/**
+ * A cart as an attempt sent it: each line (item and options) and its quantity, in order, and the pre-order run it was
+ * for. The same lines for another run are another attempt: its key would be refused as reused, never replayed.
+ */
+export function attemptCart(
+  lines: readonly { lineKey: string; quantity: number }[],
+  runId: string | null = null,
+): string {
+  const cart = lines.map((line) => `${line.lineKey}×${line.quantity}`).join(',');
+  return runId ? `${runId}|${cart}` : cart;
 }
 
 interface CheckoutKey {

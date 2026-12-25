@@ -98,6 +98,46 @@ describe('close_order_window_runs', () => {
     expect(closed[0]?.payload).toMatchObject({ orders: 2 });
   });
 
+  it('waits to close while a checkout started before the cutoff is still paying, and counts it', async () => {
+    const { runId, cutoffAt } = await preorder({
+      items: [{ name: 'Cold Coffee' }],
+      cutoffAt: at(2 * MINUTE),
+    });
+    await paidPreorder(runId);
+    const { data: paying, error } = await checkoutRpc([line('Cold Coffee')], { runId });
+    expect(error).toBeNull();
+
+    // Its hold (ten minutes) outlives the cutoff: the café's count must not be sent without it.
+    await sweep('close_order_window_runs', new Date(cutoffAt.getTime() + 1000));
+    expect((await runRow(runId)).closed_at).toBeNull();
+
+    expect(await payAtRpc(paying as string)).toBe('PLACED');
+    await sweep('close_order_window_runs', new Date(cutoffAt.getTime() + 2000));
+    expect((await runRow(runId)).closed_at).not.toBeNull();
+    const closed = await events('order_window.closed', [runId]);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]?.payload).toMatchObject({ orders: 2 });
+  });
+
+  it('closes once a payment still open at the cutoff has been abandoned', async () => {
+    const { runId } = await preorder({
+      items: [{ name: 'Cold Coffee' }],
+      cutoffAt: at(2 * MINUTE),
+    });
+    const { error } = await checkoutRpc([line('Cold Coffee')], { runId });
+    expect(error).toBeNull();
+
+    // Past its hold but not yet abandoned, it could still be paid as it stands: the count must wait.
+    await sweep('close_order_window_runs', at(11 * MINUTE));
+    expect((await runRow(runId)).closed_at).toBeNull();
+
+    await supabaseAdmin
+      .rpc('expire_holds', { p_now: at(11 * MINUTE).toISOString(), p_limit: 1000 })
+      .throwOnError();
+    await sweep('close_order_window_runs', at(11 * MINUTE));
+    expect((await runRow(runId)).closed_at).not.toBeNull();
+  });
+
   it('closes a skipped run, and one nobody ordered from, with no notice', async () => {
     const skipped = await preorder({ items: [{ name: 'Cold Coffee' }] });
     await paidPreorder(skipped.runId);
@@ -140,6 +180,42 @@ describe('remind_order_window_pickups', () => {
     await sweep('remind_order_window_pickups', due);
     const reminded = await events('order.pickup_soon', [...kept, cancelled]);
     expect(reminded.map((e) => e.aggregate_id).sort()).toEqual([...kept].sort());
+  });
+});
+
+describe('a run the sweeps have passed', () => {
+  // A moved run is swept again even while it holds orders: its customers hear the new time again (preorder_cancel).
+  it('is swept again when moved, whether or not it holds orders', async () => {
+    const times = { cutoffAt: at(10 * MINUTE), pickupFrom: at(20 * MINUTE) };
+    const empty = await preorder({ items: [{ name: 'Espresso' }], ...times });
+    const held = await preorder({ items: [{ name: 'Cold Coffee' }], ...times });
+    await paidPreorder(held.runId);
+    const swept = at(15 * MINUTE);
+    await sweep('close_order_window_runs', swept);
+    await sweep('remind_order_window_pickups', swept);
+
+    await supabaseAdmin
+      .from('order_window_runs')
+      .update({
+        cutoff_at: at(60 * MINUTE).toISOString(),
+        pickup_from: at(120 * MINUTE).toISOString(),
+        pickup_until: at(180 * MINUTE).toISOString(),
+      })
+      .in('id', [empty.runId, held.runId])
+      .throwOnError();
+    expect(await runRow(empty.runId)).toEqual({ closed_at: null, reminded_at: null });
+    expect(await runRow(held.runId)).toEqual({ closed_at: null, reminded_at: null });
+  });
+
+  it('reminds a pre-order paid after the reminder sweep of its run', async () => {
+    const { runId } = await preorder({
+      items: [{ name: 'Cold Coffee' }],
+      cutoffAt: at(10 * MINUTE),
+      pickupFrom: at(20 * MINUTE),
+    });
+    await sweep('remind_order_window_pickups', new Date());
+    const orderId = await paidPreorder(runId);
+    expect(await events('order.pickup_soon', [orderId])).toHaveLength(1);
   });
 });
 
@@ -295,6 +371,23 @@ describe('the batch move', () => {
       .send({ status: 'READY' });
     expect(ready.body).toEqual({ moved: 3 });
     expect(await events('order.ready', orderIds)).toHaveLength(3);
+  });
+
+  it('keeps a pre-order made ready early collectable until its pickup window ends', async () => {
+    // Ready an hour before the pickup starts: the counter's usual window from now would expire it unseen.
+    const { orderIds } = await closedRun(1);
+    const orderId = orderIds[0] ?? '';
+    expect((await moveStatus(orderId, 'PREPARING')).status).toBe(200);
+    expect((await moveStatus(orderId, 'READY')).status).toBe(200);
+    const { data } = await supabaseAdmin
+      .from('orders')
+      .select('pickup_deadline, pickup_until')
+      .eq('id', orderId)
+      .single()
+      .throwOnError();
+    expect(Date.parse(data.pickup_deadline ?? '')).toBeGreaterThanOrEqual(
+      Date.parse(data.pickup_until ?? ''),
+    );
   });
 
   it('answers 404 for another store’s run and a malformed id, and 400 for any other status', async () => {

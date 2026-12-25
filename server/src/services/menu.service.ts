@@ -72,7 +72,7 @@ export async function getStoreMenu(store: StoreWithBrand): Promise<MenuResponse>
   ]);
   const options = offered ? menu : withoutModifiers(menu);
   const shown = await withOpenFields(
-    preordersOn ? withPreorders(options, preorders, new Date()) : options,
+    preordersOn ? withPreorders(options, preorders, new Date(), offered) : options,
     store,
   );
   return banner === undefined ? shown : { ...shown, banner };
@@ -100,6 +100,7 @@ function withPreorders(
   menu: MenuResponse,
   { windows, taken }: CachedMenu['preorders'],
   now: Date,
+  modifiersOn: boolean,
 ): MenuResponse {
   if (windows.length === 0) return menu;
   // The choices a run makes the item with, from the menu's own groups: empty while modifiers is off, when
@@ -133,7 +134,13 @@ function withPreorders(
         fixedChoices: fixed.map((o) => o.name),
       };
     });
-    return { ...item, preorder, isAvailable: item.isAvailable && runs.some((r) => r.open) };
+    // create_checkout refuses a fixed choice that is switched off, so such a run cannot be ordered.
+    const orderable = (w: PreorderWindow): boolean =>
+      !modifiersOn ||
+      w.allowModifiers ||
+      (w.items.get(item.id)?.fixedOptionIds ?? []).every((id) => options.get(id)?.isAvailable);
+    const isAvailable = item.isAvailable && runs.some((r) => r.open && orderable(r.window));
+    return { ...item, preorder, isAvailable };
   };
   return {
     ...menu,

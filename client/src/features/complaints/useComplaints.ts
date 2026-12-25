@@ -33,11 +33,21 @@ export const useStoreComplaints = (storeId: string, view: ComplaintView) =>
     pollInterval: usePhotoPoll(),
   });
 
-export const useEscalatedComplaints = (view: ComplaintView) =>
-  useResource(() => fetchEscalated(view), {
-    key: `complaints:escalated:${view}`,
+export const useEscalatedComplaints = (view: ComplaintView, enabled = true) => {
+  // useResource notes a key only while enabled, so Answered, off, Answered again would look unchanged and show the old
+  // list. Counting each time the read is switched off makes it a new key.
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  const [offs, setOffs] = useState(0);
+  if (enabled !== wasEnabled) {
+    setWasEnabled(enabled);
+    if (!enabled) setOffs(offs + 1);
+  }
+  return useResource(() => fetchEscalated(view), {
+    key: `complaints:escalated:${view}:${offs}`,
+    enabled,
     pollInterval: usePhotoPoll(),
   });
+};
 
 /**
  * A complaint's private photo as a local object URL, fetched with the session's token. The read returns the Blob; the

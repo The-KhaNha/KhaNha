@@ -66,6 +66,11 @@ module "secrets" {
     MEDIA_BUCKET        = local.media_bucket
     AWS_REGION          = var.region
     MEDIA_UPLOAD_ORIGIN = "https://${module.media.regional_domain_name}"
+    # Razorpay in test mode (staging is always test, production always live; docs/PAYMENTS.md "Razorpay"). The API
+    # refuses to start with it and no keys: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET go in the
+    # secret khanha/staging/app first. The origins open the web's CSP to Razorpay's checkout popup.
+    PAYMENT_PROVIDER    = "razorpay"
+    PAYMENT_SDK_ORIGINS = "https://checkout.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com"
   }
 }
 
