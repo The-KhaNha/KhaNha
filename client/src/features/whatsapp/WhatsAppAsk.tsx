@@ -65,8 +65,11 @@ export function WhatsAppAsk({ storeId, number, orderId, className }: WhatsAppAsk
       const epoch = currentSessionEpoch();
       const answer = orderId ? await linkWhatsAppFromOrder(orderId) : null;
       if (answer?.linked) {
-        // Updates are on: the fresh profile hides this ask.
-        await refreshProfile(epoch);
+        // Updates are on: the fresh profile hides this ask. A failed read (same session) says so; another session's
+        // answer is not this one's to show.
+        const fresh = await refreshProfile(epoch);
+        if (!fresh && epoch === currentSessionEpoch())
+          setError("Updates are on, but this page didn't catch up. Tap again to refresh it.");
         setBusy(false);
         return;
       }

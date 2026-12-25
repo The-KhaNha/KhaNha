@@ -25,7 +25,7 @@ test('a guest opens the chat link to a ready cart, signs in, and Pay carries the
     });
   });
 
-  await page.goto(`/cart?handoff=${TOKEN}`);
+  await page.goto(`/cart#handoff=${TOKEN}`);
   await expect(page.getByText('Cold Coffee')).toBeVisible();
   await expect(page).toHaveURL(/\/cart$/);
   await expect(page.getByRole('link', { name: /Proceed to Checkout/ })).toBeVisible();
@@ -52,10 +52,10 @@ test('a used link says so and offers the chat again', async ({ page }) => {
   await page.route('**/api/cart-handoffs/claim', (route) =>
     route.fulfill({ status: 404, json: apiError('NOT_FOUND', 'Gone') }),
   );
-  await page.goto(`/cart?handoff=${TOKEN}`);
+  await page.goto(`/cart#handoff=${TOKEN}`);
   await expect(page.getByText(/used or has expired/)).toBeVisible();
   await expect(page).toHaveURL(/\/cart$/);
-  await expect(page.getByRole('button', { name: /Try again|Retry/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Try again|Retry/i })).toHaveCount(0);
 });
 
 test('at 200% text, the sheet asking to replace another store’s cart keeps its title on screen', async ({
@@ -75,7 +75,7 @@ test('at 200% text, the sheet asking to replace another store’s cart keeps its
       },
     }),
   );
-  await page.goto(`/cart?handoff=${TOKEN}`);
+  await page.goto(`/cart#handoff=${TOKEN}`);
   const sheet = page.getByRole('dialog', { name: 'Start a new cart?' });
   await expect(sheet).toBeVisible();
   await page.evaluate(async () => {

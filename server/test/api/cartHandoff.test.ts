@@ -16,6 +16,7 @@ import {
   send,
   server,
   setFlag,
+  staffA,
   store,
   tap,
   useChatApp,
@@ -31,7 +32,8 @@ async function reviewAndPay(from: string) {
   await tap('a', from, `I:${item.a}`);
   await send('a', from, '2');
   const sent = words(await tap('a', from, 'REVIEW'));
-  const token = /\/cart\?handoff=([A-Za-z0-9_-]{32})/.exec(sent)?.[1];
+  // After `#`, never `?`: a query string reaches the web server's access log.
+  const token = /\/cart#handoff=([A-Za-z0-9_-]{32})/.exec(sent)?.[1];
   expect(token).toBeDefined();
   return token as string;
 }
@@ -205,10 +207,44 @@ describe('the cart handoff', () => {
     expect((await linkFromOrder(customer, order.id)).body.linked).toBe(false);
   });
 
-  it("someone else's order is 404", async () => {
+  it("someone else's order is 404, for the store's staff too", async () => {
     const token = await reviewAndPay(sender());
     const { handoff } = (await claim(token)).body as { handoff: { id: string } };
     const order = await orderFrom(customer, handoff.id);
     expectError(await linkFromOrder(other, order.id), 404, 'NOT_FOUND');
+    // Staff may view the order, but the offer is the customer's: no link code for them.
+    expectError(await linkFromOrder(staffA, order.id), 404, 'NOT_FOUND');
+  });
+
+  it('turns updates back on for a chat linked before and stopped', async () => {
+    const from = sender();
+    const token = await reviewAndPay(from);
+    const { handoff } = (await claim(token)).body as { handoff: { id: string } };
+    await provePhone(customer, from);
+    const order = await orderFrom(customer, handoff.id);
+    expect((await linkFromOrder(customer, order.id)).body).toEqual({ linked: true });
+    // STOP keeps the chat and drops the updates.
+    await supabaseAdmin
+      .from('profiles')
+      .update({ whatsapp_opt_in_at: null })
+      .eq('id', customer.id)
+      .throwOnError();
+
+    expect((await linkFromOrder(customer, order.id)).body).toEqual({ linked: true });
+    const { data } = await supabaseAdmin
+      .from('profiles')
+      .select('whatsapp_id, whatsapp_opt_in_at')
+      .eq('id', customer.id)
+      .single()
+      .throwOnError();
+    expect(data.whatsapp_id).toBe(from);
+    expect(data.whatsapp_opt_in_at).not.toBeNull();
+    await supabaseAdmin.from('profiles').update({ whatsapp_id: null }).eq('id', customer.id);
+  });
+
+  it('two claims of one link at once: one cart, one 404', async () => {
+    const token = await reviewAndPay(sender());
+    const answers = (await Promise.all([claim(token), claim(token)])).map((res) => res.status);
+    expect(answers.sort()).toEqual([200, 404]);
   });
 });

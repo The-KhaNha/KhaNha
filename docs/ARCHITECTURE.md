@@ -1099,7 +1099,7 @@ flowchart LR
   X -->|own number| N[wa.me link to the café own number]
   B -->|Order in WhatsApp| C[chat cart: items and quantities, no price]
   C -->|Review and pay| H[cart_handoffs: one-time link, cart emptied]
-  H -->|/cart?handoff=| Web[the website claims it, prices and takes the order]
+  H -->|/cart#handoff=| Web[the website claims it, prices and takes the order]
   Web -->|Get updates on WhatsApp| K[link_whatsapp_from_order or a link code]
 ```
 

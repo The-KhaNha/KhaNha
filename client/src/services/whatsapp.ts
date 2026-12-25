@@ -22,6 +22,8 @@ export async function claimCartHandoff(token: string): Promise<CartHandoff> {
   const { handoff } = await request<{ handoff: CartHandoff }>('/cart-handoffs/claim', {
     method: 'POST',
     body: { token },
+    // Public: a guest's claim must not wait on (or fail with) loading the sign-in client.
+    auth: false,
   });
   return handoff;
 }

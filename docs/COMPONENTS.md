@@ -464,9 +464,11 @@ holds another store's items, `replace` carries the `ReplaceCartSheet` props (the
 `addItemsToCart(store, items, menuItems, rules, groups?)` is the shared adding step (`WantedItem { menuItemId, quantity,
 name?, modifiers? }`), returning the notices; `REORDER_NOTICE_STATE` is the router-state key they travel under.
 
-**`useCartHandoff.ts`** (P7-B PR 26): `useCartHandoff()` → `{ busy, error: { message, retry } | null, replace }`, used by
-the cart page. For `/cart?handoff=<token>` it claims the token once, removes it from the address, and adds the items
-as Order again does (shortfalls listed). Another store's cart is replaced only through `ReplaceCartSheet` (`replace`
+**`useCartHandoff.ts`** (P7-B PR 26): `useCartHandoff()` → `{ busy, error: { message, unreachable, retry } | null, replace }`,
+used by the cart page. For `/cart#handoff=<token>` (or an older link's `?handoff=`) it claims the token once, removes it
+from the address, and adds the items as Order again does (shortfalls listed); the handoff is recorded with the cart only
+when items went in. A claimed cart waits in `sessionStorage` (`khanha_cart_handoff`) until it is in the cart or the
+customer keeps their own, so a failed menu read or a reload does not lose it (the link is already spent). Another store's cart is replaced only through `ReplaceCartSheet` (`replace`
 carries its props). A network failure offers Retry; a used or expired link says so, with no Retry. `HANDOFF_PARAM` is
 `'handoff'`.
 

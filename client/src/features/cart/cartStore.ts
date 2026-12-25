@@ -226,8 +226,13 @@ function updateLine(
 }
 
 /** Returns the untouched state when the lines did not change, so zustand notifies nobody. */
-function withLines(state: CartState, lines: CartLine[]): CartState | Pick<CartState, 'lines'> {
-  return lines === state.lines ? state : { lines };
+function withLines(
+  state: CartState,
+  lines: CartLine[],
+): CartState | Pick<CartState, 'lines' | 'handoffId'> | Pick<CartState, 'lines'> {
+  if (lines === state.lines) return state;
+  // An emptied cart is no longer the WhatsApp chat's: the next one must not record its order against that handoff.
+  return lines.length === 0 ? { lines, handoffId: null } : { lines };
 }
 
 /**
@@ -356,15 +361,23 @@ export const useCartStore = create<CartState>()(
       },
 
       decrement(lineKey) {
-        set((state) => ({
-          lines: updateLine(state.lines, lineKey, (l) =>
-            l.quantity <= 1 ? null : { ...l, quantity: l.quantity - 1 },
+        set((state) =>
+          withLines(
+            state,
+            updateLine(state.lines, lineKey, (l) =>
+              l.quantity <= 1 ? null : { ...l, quantity: l.quantity - 1 },
+            ),
           ),
-        }));
+        );
       },
 
       remove(lineKey) {
-        set((state) => ({ lines: state.lines.filter((l) => l.lineKey !== lineKey) }));
+        set((state) =>
+          withLines(
+            state,
+            state.lines.filter((l) => l.lineKey !== lineKey),
+          ),
+        );
       },
 
       clear() {

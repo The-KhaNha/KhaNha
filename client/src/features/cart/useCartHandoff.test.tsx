@@ -1,4 +1,4 @@
-// The cart handoff (P7-B PR 26): /cart?handoff=<token> claims the WhatsApp chat's cart once and fills this store's cart.
+// The cart handoff (P7-B PR 26): /cart#handoff=<token> claims the WhatsApp chat's cart once and fills this store's cart.
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -34,7 +34,7 @@ const handoff: CartHandoff = {
   ],
 };
 
-function setup(path = `/cart?handoff=${TOKEN}`) {
+function setup(path = `/cart#handoff=${TOKEN}`) {
   const where = { current: '' as string, state: null as unknown };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>
@@ -42,7 +42,7 @@ function setup(path = `/cart?handoff=${TOKEN}`) {
   return renderHook(
     () => {
       const location = useLocation();
-      where.current = location.pathname + location.search;
+      where.current = location.pathname + location.search + location.hash;
       where.state = location.state;
       return { ...useCartHandoff(), where };
     },
@@ -56,6 +56,7 @@ beforeEach(() => {
   fetchStoreMenu.mockResolvedValue(menu);
   claimCartHandoff.mockResolvedValue(handoff);
   useCartStore.getState().clear();
+  sessionStorage.clear();
 });
 
 describe('useCartHandoff', () => {
@@ -117,16 +118,110 @@ describe('useCartHandoff', () => {
     expect(useCartStore.getState().handoffId).toBe('h1');
   });
 
-  it('does nothing without a link', () => {
-    const { result } = setup('/cart');
-    expect(result.current.busy).toBe(false);
+  it('does nothing without a link, or with an empty one', () => {
+    for (const path of ['/cart', '/cart#handoff=', '/cart?handoff=']) {
+      const { result, unmount } = setup(path);
+      expect(result.current.busy).toBe(false);
+      unmount();
+    }
     expect(claimCartHandoff).not.toHaveBeenCalled();
+  });
+
+  it('still reads a link sent before the token moved after #', async () => {
+    const { result } = setup(`/cart?handoff=${TOKEN}`);
+    await waitFor(() => expect(useCartStore.getState().handoffId).toBe('h1'));
+    expect(claimCartHandoff).toHaveBeenCalledWith(TOKEN);
+    expect(result.current.where.current).toBe('/cart');
+  });
+
+  it('keeps a claimed cart through a failed menu read and a reload, and adds it once', async () => {
+    fetchStoreMenu.mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'offline'));
+    const first = setup();
+    await waitFor(() => expect(first.result.current.error?.unreachable).toBe(true));
+    first.unmount();
+    // The link is spent; the next visit to the cart finds the claimed cart and adds it without claiming again.
+    const { result } = setup('/cart');
+    await waitFor(() => expect(useCartStore.getState().handoffId).toBe('h1'));
+    expect(claimCartHandoff).toHaveBeenCalledTimes(1);
+    expect(useCartStore.getState().lines).toHaveLength(1);
+    expect(result.current.error).toBeNull();
+    expect(sessionStorage.getItem('khanha_cart_handoff')).toBeNull();
+  });
+
+  it('keeping their own cart lets the chat cart go', async () => {
+    useCartStore.setState({
+      storeId: 's1',
+      storeSlug: 'cafe',
+      storeName: 'Cafe',
+      lines: [
+        {
+          lineKey: 'c1',
+          menuItemId: 'c1',
+          options: [],
+          name: 'Tea',
+          unitPrice: 20,
+          imageUrl: null,
+          quantity: 1,
+          maxQuantity: null,
+        },
+      ],
+    });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.replace).toBeTruthy());
+    act(() => result.current.replace?.onKeep());
+    expect(sessionStorage.getItem('khanha_cart_handoff')).toBeNull();
+    expect(useCartStore.getState().storeId).toBe('s1');
+  });
+
+  it('records no handoff when the chat added nothing to a cart already at its limit', async () => {
+    useCartStore.setState({
+      storeId: 's2',
+      storeSlug: 'bakery',
+      storeName: 'Bakery',
+      lines: [
+        {
+          lineKey: 'b1',
+          menuItemId: 'b1',
+          options: [],
+          name: 'Bun',
+          unitPrice: 30,
+          imageUrl: null,
+          quantity: 1,
+          maxQuantity: 1,
+        },
+      ],
+    });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.where.current).toBe('/cart'));
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(fetchStoreMenu).toHaveBeenCalled();
+    expect(useCartStore.getState().lines[0]?.quantity).toBe(1);
+    expect(useCartStore.getState().handoffId).toBeNull();
+  });
+
+  it('a menu read that ends after the page left changes nothing', async () => {
+    let answer: (value: MenuResponse) => void = () => {};
+    fetchStoreMenu.mockReturnValueOnce(new Promise<MenuResponse>((resolve) => (answer = resolve)));
+    const { unmount } = setup();
+    await waitFor(() => expect(fetchStoreMenu).toHaveBeenCalled());
+    unmount();
+    await act(async () => answer(menu));
+    expect(useCartStore.getState().lines).toEqual([]);
+    expect(useCartStore.getState().handoffId).toBeNull();
   });
 
   it('a cleared cart forgets its handoff', async () => {
     setup();
     await waitFor(() => expect(useCartStore.getState().handoffId).toBe('h1'));
     act(() => useCartStore.getState().clear());
+    expect(useCartStore.getState().handoffId).toBeNull();
+  });
+
+  it('a cart emptied line by line forgets its handoff too', async () => {
+    setup();
+    await waitFor(() => expect(useCartStore.getState().handoffId).toBe('h1'));
+    act(() => useCartStore.getState().decrement(useCartStore.getState().lines[0]!.lineKey));
+    expect(useCartStore.getState().lines).toEqual([]);
     expect(useCartStore.getState().handoffId).toBeNull();
   });
 });

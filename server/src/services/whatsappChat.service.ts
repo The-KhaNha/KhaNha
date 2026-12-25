@@ -287,7 +287,8 @@ async function answer(
   if (settings) facts.menu = botMenu(await getStoreMenu(store), settings.max_lines_per_order);
   // A fresh token on every attempt: a STALE attempt saved no handoff, so its link would open nothing.
   const handoffToken = needs.handoff && ordering ? newHandoffToken() : undefined;
-  if (handoffToken) facts.handoffUrl = `${origin()}/cart?handoff=${handoffToken}`;
+  // After `#`: the browser never sends a fragment, so the live token is in no request line or access log.
+  if (handoffToken) facts.handoffUrl = `${origin()}/cart#handoff=${handoffToken}`;
   return { turn: botTurn(chat, inbound, facts), handoffToken };
 }
 

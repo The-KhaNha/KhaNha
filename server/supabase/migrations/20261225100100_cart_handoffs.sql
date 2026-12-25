@@ -157,7 +157,8 @@ begin
      or regexp_replace(coalesce(v_profile.phone, ''), '\D', '', 'g') <> v_phone then
     return 'NO_MATCH';
   end if;
-  if v_profile.whatsapp_id in (v_wa_id, v_phone) then
+  -- Linked and getting updates: nothing to do. Linked but stopped (STOP keeps the chat): turned back on below.
+  if v_profile.whatsapp_id in (v_wa_id, v_phone) and v_profile.whatsapp_opt_in_at is not null then
     return 'LINKED';
   end if;
   if exists (select 1 from public.profiles

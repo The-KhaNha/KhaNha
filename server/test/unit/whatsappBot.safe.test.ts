@@ -454,7 +454,7 @@ describe('ordering in the chat (whatsapp_ordering)', () => {
     const full = chat({ cart: [{ itemId: tea.id, quantity: 2 }] });
     expect(botNeeds(full, tap('REVIEW')).handoff).toBe(true);
     expect(botNeeds(chat(), tap('REVIEW')).handoff).toBe(false);
-    const url = 'https://app.test/cart?handoff=abc';
+    const url = 'https://app.test/cart#handoff=abc';
     const handed = botTurn(full, tap('REVIEW'), { ...on(), handoffUrl: url });
     expect(ui(handed.replies[0])?.action.parameters?.url).toBe(url);
     expect(handed.chat.cart).toEqual([]);

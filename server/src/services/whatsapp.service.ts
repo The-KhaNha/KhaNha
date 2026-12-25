@@ -271,6 +271,8 @@ export async function linkWhatsAppFromOrder(
   ctx: RequestContext,
 ): Promise<OrderWhatsAppLinkDto> {
   const order = await getOrder(user, orderId);
+  // getOrder also opens a store's orders to its staff; this offer is the customer's own (PERMISSIONS.md).
+  if (order.user_id !== user.id) throw notFound('Order not found.');
   await liveNumber(order.store_id, user.id);
   const { data } = await supabaseAdmin
     .rpc('link_whatsapp_from_order', {

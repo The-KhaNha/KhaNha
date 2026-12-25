@@ -32,6 +32,9 @@ export async function claimCartHandoff(token: string): Promise<CartHandoffDto> {
   };
 }
 
+/** Under the browser's request timeout: payment must not wait on this optional write (saveFirstPhone's reason). */
+const RECORD_TIMEOUT_MS = 5000;
+
 /**
  * Records the order a claimed handoff became, so its order page can offer the chat's link. Only a claimed handoff of
  * the order's store, and only once; anything else is ignored. After the order is placed: a failure here costs only
@@ -49,6 +52,7 @@ export async function recordHandoffOrder(
     .eq('id', handoffId)
     .eq('store_id', storeId)
     .is('order_id', null)
-    .not('read_at', 'is', null);
+    .not('read_at', 'is', null)
+    .abortSignal(AbortSignal.timeout(RECORD_TIMEOUT_MS));
   if (error) log.warn({ err: error, handoffId, orderId }, 'cart handoff not recorded');
 }

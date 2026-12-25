@@ -53,6 +53,7 @@ export function CartPage() {
           title="Your WhatsApp cart didn't open"
           message={handoff.error.message}
           onRetry={handoff.error.retry ?? undefined}
+          unreachable={handoff.error.unreachable}
           className="mb-4"
         />
       )}

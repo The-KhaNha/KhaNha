@@ -42,6 +42,10 @@ const STORAGE_KEYS: Record<
     scope: 'device',
     why: "items and quantities, a shared phone's cart by design; its typed line notes are cleared on sign-in and sign-out",
   },
+  khanha_cart_handoff: {
+    scope: 'device',
+    why: 'sessionStorage: a WhatsApp chat cart claimed but not yet in the cart (store and item ids, quantities), as the cart itself; removed once added or declined',
+  },
   khanha_checkout: {
     scope: 'user-typed',
     why: 'sessionStorage: checkout name, phone and note; cleared on sign-in and sign-out',

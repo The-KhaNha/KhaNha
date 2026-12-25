@@ -75,6 +75,16 @@ describe('WhatsAppAsk', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
+  it('says so when it linked but the profile did not refresh, and a tap tries again', async () => {
+    services.linkWhatsAppFromOrder.mockResolvedValue({ linked: true });
+    const refreshProfile = vi.fn(async () => false);
+    useAuthStore.setState({ refreshProfile });
+    render(<WhatsAppAsk storeId="s1" number="919876543210" orderId="o1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open WhatsApp' }));
+    expect(await screen.findByText(/didn't catch up/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open WhatsApp' })).toBeEnabled();
+  });
+
   it('on an order that cannot link at once, opens the chat with the code the server gave', async () => {
     services.linkWhatsAppFromOrder.mockResolvedValue({
       linked: false,

@@ -1972,9 +1972,10 @@ named by `customerName` (WhatsApp's profile name) and the order's pickup token.
 
 ### The cart handoff
 
-P7-B PR 26. "Review and pay" in a WhatsApp chat sends a one-time link, `<client>/cart?handoff=<token>`, that opens the
+P7-B PR 26. "Review and pay" in a WhatsApp chat sends a one-time link, `<client>/cart#handoff=<token>`, that opens the
 chat's cart on the website ([ARCHITECTURE.md](ARCHITECTURE.md#whatsapp-chat)). The token is 32 URL-safe characters,
-only its SHA-256 is stored, and it lasts 30 minutes.
+only its SHA-256 is stored, and it lasts 30 minutes. It rides after `#`, which a browser never sends, so no request
+line, CDN or web access log holds a live token; the client still reads `?handoff=` from a link sent before that.
 
 **`POST /cart-handoffs/claim`** `{ token }`: public (the link opens before sign-in), behind the flood limit only,
 `no-store`. 200 `{ handoff: CartHandoffDto }`: `{ id, store: { id, slug, name }, items: [{ itemId, quantity }] }`,
@@ -2474,9 +2475,11 @@ label is ignored, so a staging build is never older than its own release.
 - **Raises owed:** the client version that stops calling `POST /orders` (P5 PR 13, [removed](#routes)): raise
   `min_client_version` to it on staging before the API deploys there. `0.6.0`, for the retired status route and `customerPhone` (P6 PR 5,
   [above](#patch-storesstoreidordersorderidstatus-removed-in-p6-pr-5)), when that release reaches an environment.
-  The client of the release that ships pre-orders and the WhatsApp cart handoff (P7-B G5 and G6): an older open tab
-  would check out a pre-order item as an ordinary one and drop the handoff it came from, so raise `min_client_version`
-  to that release's client version on staging, then on production, before its API deploys there.
+  The client of the release that ships pre-orders and the WhatsApp cart handoff (P7-B G5 and G6): the API takes an
+  older open tab's checkout of a pre-order item as a pre-order (it finds the run from the items), but that tab never
+  shows the pickup day, the cutoff or the cancel terms the customer is agreeing to, and knows nothing of handoffs. So
+  raise `min_client_version` to that release's client version on staging, then on production, before its API deploys
+  there.
 
 ## Headers and limits
 
