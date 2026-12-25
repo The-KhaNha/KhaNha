@@ -770,8 +770,8 @@ P7 starts later, so its plan is corrected for these when its first PR is prepare
 - **The recommender (P7 PRs 09, 10).** A pre-order item is recommended only while its run is open. Trending keeps
   its own small query until the rollups can feed it.
 - **The admin console (P7 PRs 18–20).** The feature switches, escalated complaints, platform notices and a
-  store's WhatsApp number move from `Admin.tsx` into it; `GET /api/admin/flags` already exists, so P7's PR 18 adds
-  only the editing of a flag's rules (chosen cafés, roles, a percentage); blocking an account also unlinks its WhatsApp chat.
+  store's WhatsApp number move from `Admin.tsx` into it; `GET /api/admin/flags` already exists, and P7's PR 18 is built (#364,
+  #369) without the editing of a flag's rules (chosen cafés, roles, a percentage), which is still to do; blocking an account also unlinks its WhatsApp chat.
 - **Reviews (P7 PRs 02–05).** A complaint and a review of the same order are separate; the review prompt is not
   sent for an order with an open complaint. A review's photo, if one is ever wanted, has PR 07b's private path.
 

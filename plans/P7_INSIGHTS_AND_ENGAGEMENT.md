@@ -598,7 +598,8 @@ notices, Site settings in groups, Audit log) behind one second-factor gate. Owne
 
 It covers this PR only: none of PRs 19–24 (Stores, Users, Overview, Payments and reconciliation, Jobs, Usage) has a
 screen or its new routes. Each adds one `ADMIN_SECTIONS` entry (`features/admin/adminRules.ts`) and one lazy page in
-`pages/admin/`.
+`pages/admin/`. Not built either: editing a flag's rules (cafés, roles, a percentage) in the console; the Flags screen
+shows the limit and flips `enabled`, and `PATCH /admin/flags/:key` already takes `rules`.
 
 ### PR 19 — Admin: stores (P7.4)
 
@@ -654,7 +655,8 @@ logged). Intent: `--server minor --client minor`.
 `GET /api/admin/analytics/overview?from&to` (GMV, orders, active and new customers, checkout conversion from
 `order.checkout_started` to paid, refund rate, SLA breach rate, ETA mean absolute error, recommendation taps and
 adds per impression) and `…/stores?sort=`, summed from the store-days at read time. The Overview section with the
-charts from PR 16 and a per-store table.
+charts from PR 16 and a per-store table. It also gives the hub its counts in one read; until then only Complaints
+carries a live count, taken from the complaints list.
 
 Tests: the overview for one store equals that store's summary; a date range with no data; bounds.
 

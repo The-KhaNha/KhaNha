@@ -76,7 +76,9 @@ P4 held three things P5 could not guess. Where they stand on 25 December 2026:
   under s.9(5) against being the seller, 194-O on split flows, GST cascading under model B, invoicing, the FSSAI
   licence), the lawyer's (whether a merchant-of-record structure holds, whether model C is direct aggregation, and a
   review of the legal pages' text), and the written UPI rates and terms
-  ([PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md#open-questions)). ADR-003 gains the model when it is answered.
+  ([PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md#open-questions)). ADR-003 gains the model when it is answered. Each answer
+  is recorded there under an "Answers" heading (provider, date, who, the term); the repository is public, so no
+  contract, quote or correspondence is committed.
 - **G3, open:** the user puts live keys into `khanha/production/app` and the webhook URL into Razorpay's dashboard;
   then a production Terraform PR (`PAYMENT_PROVIDER=razorpay` and Razorpay's SDK origins), its apply, and
   `real_payments` on for a pilot store.
@@ -273,7 +275,7 @@ Approved with the plan. Each row is written into the roadmap's P5 section by the
 | P5.9 an expired order creates surplus lots; late pickup "until the surplus is used"           | no surplus (deferred, the user); a late pickup stays possible while the order is `EXPIRED`, at the staff's judgement                                                                                                                        | after the pilot                                    |
 | P5.9 the reminder ten minutes before the pickup deadline                                      | the deadline is stored; the reminder is a notification                                                                                                                                                                                      | P6.3                                               |
 | P5.10 the reconciler holds a `reconciler` lease                                               | it consumes its own queue, `q_reconciliation`; a message is visible to one consumer at a time, which is the lease (ADR-005 as amended by the user, 17 November 2026)                                                                        | a second host, if the queue ever is not enough     |
-| P5.10 exceptions "into the admin console queue"                                               | admin API routes and an alarm; no screen                                                                                                                                                                                                    | P7.4                                               |
+| P5.10 exceptions "into the admin console queue"                                               | admin API routes; no screen and, so far, no alarm (one is on the go-live list below)                                                                                                                                                        | P7.4                                               |
 | P5.11 the `/legal/*` pages                                                                    | built in P4, for the merchant application                                                                                                                                                                                                   | –                                                  |
 | P3.6 surplus and deals, "behind P5.9"                                                         | deferred past the pilot (the user)                                                                                                                                                                                                          | its own plan                                       |
 | A5 events for every state                                                                     | emitted as built; `order.*` already reaches `q_notifications`, whose handler only logs until P6.3                                                                                                                                           | P6.3                                               |
@@ -863,6 +865,9 @@ The roadmap's P5.11, as a checklist the user runs: the provider dashboard's live
 environment; the test-mode plan on staging (success, failure, pending-then-success, abandoned; duplicate and
 out-of-order webhooks; full and partial refunds; a share settled on collection and on a no-show; a dry-run
 reconciliation of the test days); `real_payments` on for one store; one small real order from a low-end phone;
+the checkout's link to `/policies` ("Refunds and cancellation"), which P4 left for after the checkout work and is
+still missing from `Checkout.tsx`; a CloudWatch metric filter and alarm on the reconciler's "Reconciliation
+exception" line (P8.7 left the money alarms to P5 and none exists yet: 9 of the 10 free alarms are in use);
 a person reading the daily reconciliation for the first two weeks; the CA's sign-off on invoicing. P5.12
 (switching providers after the promotion) stays the roadmap's checklist: nothing is built for it until a second
 provider is real.
@@ -888,29 +893,29 @@ provider is real.
 
 ## Decisions
 
-| #   | Decision                                             | Answer or default                                                                                                                                | Applies to |
-| --- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
-| D1  | The provider (roadmap decision 1)                    | **answered (the user, 24 December 2026):** Razorpay for go-live, interim; Cashfree the target (ADR-003)                                          | G1         |
-| D2  | The money model (roadmap decision 3)                 | **open until the CA answers** (the user, 17 November 2026); payouts stay an outline                                                              | G2         |
-| D3  | Where sandbox webhooks are tested (P8 D12)           | **answered (the user, 17 November 2026):** an AWS staging, brought forward                                                                       | 10, G1     |
-| D4  | Commission (roadmap decision 2)                      | a default: a site rate with a per-store override, snapshotted on the order; the platform bears gateway fees; the rate starts at 0                | 08, 18     |
-| D5  | Refund speed (roadmap decision 4)                    | a default: normal refunds                                                                                                                        | 11         |
-| D6  | How a cancellation fee is split (roadmap decision 5) | a default: the store keeps the fee less commission                                                                                               | 16         |
-| D7  | Collecting after the window (roadmap decision 6)     | a default: yes, while the order is `EXPIRED`, at the staff's judgement; no money moves                                                           | 18         |
-| D8  | Surplus lots and deals (P3.6)                        | **answered (the user, 17 November 2026):** deferred past the pilot                                                                               | –          |
-| D9  | Partial line refunds                                 | **answered (the user, 17 November 2026):** deferred past the pilot                                                                               | –          |
-| D10 | Custom cancellation rules                            | **answered (the user, 17 November 2026):** built (PRs 04, 17)                                                                                    | 04, 17     |
-| D11 | Who merges work PRs                                  | **answered (the user, 17 November 2026):** the agent merges P5's PRs into `dev`, except money PRs, which wait for the user                       | all        |
-| D12 | Paying at the counter for a pickup order             | a default: no. Every pickup order is prepaid; outside production the fake gateway stands in                                                      | 13         |
-| D13 | How long a hold lasts                                | a default: 10 minutes (`hold_ttl_seconds`, 2 to 30 minutes), revisited with the spike's numbers                                                  | 05         |
-| D14 | Which orders need acceptance, and for how long       | a default: orders with a stock-tracked line (`LIMITED_ITEMS`), 5 minutes                                                                         | 08, 14     |
-| D15 | The default cancellation policy                      | **changed 14 December 2026 (roadmap P7-B.7):** `STANDARD`, free until accepted or `standard_cancel_minutes` (1) after paying, then none; no fees | 04         |
-| D16 | The SLA buffer and the pickup window                 | defaults: 10 minutes and 30 minutes, per store                                                                                                   | 08, 18     |
-| D17 | A phase branch for P5                                | **answered (the user, 17 November 2026):** none. Every PR goes straight into `dev`, so staging is always exactly `dev`                           | all        |
-| D18 | What production runs before a provider is live       | a default: `PAYMENT_PROVIDER=none`; checkout answers 409 `PAYMENTS_NOT_ENABLED` until G3                                                         | 01, 06     |
-| D19 | If four containers do not fit the 1 GB host          | **answered (the user, 17 November 2026):** the host goes to `t4g.small`; the reconciler is never folded into the worker (ADR-005)                | 20         |
-| D20 | The spike's three sandbox adapters                   | **answered (the user, 17 November 2026):** merged into `dev`, dark, by P4; the two that lose are deleted after ADR-003                           | G1         |
-| D21 | How PRs 07–21 ship                                   | **answered (the user, 14 December 2026):** in two PRs, A (07–13) then B (14–21), each over the size limit on the user's word                     | 07–21      |
+| #   | Decision                                             | Answer or default                                                                                                                                          | Applies to |
+| --- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| D1  | The provider (roadmap decision 1)                    | **answered (the user, 24 December 2026):** Razorpay for go-live, interim; Cashfree the target (ADR-003)                                                    | G1         |
+| D2  | The money model (roadmap decision 3)                 | **open until the CA answers** (the user, 17 November 2026); payouts stay an outline                                                                        | G2         |
+| D3  | Where sandbox webhooks are tested (P8 D12)           | **answered (the user, 17 November 2026):** an AWS staging, brought forward                                                                                 | 10, G1     |
+| D4  | Commission (roadmap decision 2)                      | a default: a site rate with a per-store override, snapshotted on the order; the platform bears gateway fees; the rate starts at 0                          | 08, 18     |
+| D5  | Refund speed (roadmap decision 4)                    | a default: normal refunds                                                                                                                                  | 11         |
+| D6  | How a cancellation fee is split (roadmap decision 5) | a default: the store keeps the fee less commission                                                                                                         | 16         |
+| D7  | Collecting after the window (roadmap decision 6)     | a default: yes, while the order is `EXPIRED`, at the staff's judgement; no money moves                                                                     | 18         |
+| D8  | Surplus lots and deals (P3.6)                        | **answered (the user, 17 November 2026):** deferred past the pilot                                                                                         | –          |
+| D9  | Partial line refunds                                 | **answered (the user, 17 November 2026):** deferred past the pilot                                                                                         | –          |
+| D10 | Custom cancellation rules                            | **answered (the user, 17 November 2026):** built (PRs 04, 17)                                                                                              | 04, 17     |
+| D11 | Who merges work PRs                                  | **answered (the user, 17 November 2026):** the agent merges P5's PRs into `dev`, except money PRs, which wait for the user                                 | all        |
+| D12 | Paying at the counter for a pickup order             | a default: no. Every pickup order is prepaid; outside production the fake gateway stands in                                                                | 13         |
+| D13 | How long a hold lasts                                | a default: 10 minutes (`hold_ttl_seconds`, 2 to 30 minutes), revisited with the spike's numbers                                                            | 05         |
+| D14 | Which orders need acceptance, and for how long       | a default: orders with a stock-tracked line (`LIMITED_ITEMS`), 5 minutes                                                                                   | 08, 14     |
+| D15 | The default cancellation policy                      | **changed 14 December 2026 (roadmap P7-B.7):** `STANDARD`, free until accepted or `standard_cancel_minutes` (1) after paying, then none; no fees           | 04         |
+| D16 | The SLA buffer and the pickup window                 | defaults: 10 minutes and 30 minutes, per store                                                                                                             | 08, 18     |
+| D17 | A phase branch for P5                                | **answered (the user, 17 November 2026):** none. Every PR goes straight into `dev`, so staging is always exactly `dev`                                     | all        |
+| D18 | What production runs before a provider is live       | a default: `PAYMENT_PROVIDER=none`; checkout answers 409 `PAYMENTS_NOT_ENABLED` until G3                                                                   | 01, 06     |
+| D19 | If four containers do not fit the 1 GB host          | **answered (the user, 17 November 2026):** the host goes to `t4g.small`; the reconciler is never folded into the worker (ADR-005)                          | 20         |
+| D20 | The spike's three sandbox adapters                   | **answered (the user, 17 November 2026):** merged into `dev`, dark, by P4; none deleted: Razorpay is live, Cashfree kept for the switch, Paytm never built | G1         |
+| D21 | How PRs 07–21 ship                                   | **answered (the user, 14 December 2026):** in two PRs, A (07–13) then B (14–21), each over the size limit on the user's word                               | 07–21      |
 
 ## Closing P5
 
@@ -936,7 +941,8 @@ reconciles with nothing unexplained. With the fake first, and again with the pro
 - Turn `acceptance_flow` and `cancellation_by_customer` on per store when each is ready to try
   (`PATCH /api/admin/flags/<key>`).
 - Set the commission (site default; a store's override by SQL until P7.4's console).
-- P4's steps, which lift the gates.
+- The CA's and lawyer's questions and the written rates (G2); the live keys and the webhook (G3); Cashfree's account
+  and live keys before the switch.
 
 ## Risks and gotchas
 

@@ -557,7 +557,7 @@ staff status route), `server/src/services/pickup.service.ts`.
   no payment in `PAID` or `PARTIALLY_REFUNDED` moves no money but is stamped all the same, so the reconciler never
   revisits it. A status other than `COLLECTED` or `EXPIRED` is refused (`INVALID_STATUS_TRANSITION`).
 - **Late collection.** Staff may collect an `EXPIRED` order (`EXPIRED` → `COLLECTED`, [API.md](API.md#post-storesstoreidordersorderidstart-ready-cancel)).
-  It was settled when it expired, so no money moves again. [`verifyPickup`](API.md#post-storesstoreidpickupverify) finds an expired order for 24 hours
+  It was settled when it expired, so no money moves again. [`verifyPickup`](API.md#post-storesstoreidordersverify-pickup) finds an expired order for 24 hours
   counted from its `pickup_deadline` (from `updated_at` for one that expired before deadlines were recorded).
 
 **Decision.** Context: the plan put the two sweeps inside `run_order_deadlines()` and added a `ready_order` function.
@@ -625,8 +625,8 @@ provider, so its `listSettlements` refuses and the night's run fails loudly) is 
 - a matched payment's fee posts `GATEWAY_FEE` (key `GATEWAY_FEE:<order>`): `GATEWAY_FEES` debited the fee and the GST
   on it (`GATEWAY_FEE_GST_BPS`, 18%), `GATEWAY_CLEARING` credited both;
 - `ledger_integrity()` runs, and each violation is an exception too;
-- every mismatch and violation is a `recon_exceptions` row and an `error` line "Reconciliation exception" (P8.7 alarms
-  on it). The run is unique per provider and day (`recon_runs`), so a repeated night changes nothing. An exception still
+- every mismatch and violation is a `recon_exceptions` row and an `error` line "Reconciliation exception" (no alarm
+  yet: one is on P5's go-live list). The run is unique per provider and day (`recon_runs`), so a repeated night changes nothing. An exception still
   open is not recorded twice.
 
 **Runbook.** Admins list open exceptions with `GET /api/admin/recon/exceptions` and close one with a note

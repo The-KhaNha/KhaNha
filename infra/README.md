@@ -233,7 +233,9 @@ it does nothing.
 
 - **A shell on it:** Systems Manager → Session Manager → Start session (no SSH, no key).
 - **Replacing it** (a newer AMI or boot script, which plans ignore on a running host): from a local checkout with
-  credentials, `terraform apply -replace=module.compute.aws_instance.this`, with the user's explicit approval.
+  credentials, `terraform apply -replace=module.compute.aws_instance.this`, with the user's explicit approval. The
+  VPC origin is bound to the instance: CloudFront reaches a new one only after that apply completes (up to 15
+  minutes). The distribution stays pay-as-you-go, because CloudFront's flat-rate Free plan does not take VPC origins.
 - **Its settings** are Parameter Store's `/khanha/production/*`, one variable each, written by `modules/secrets` from
   `envs/production/main.tf`. A changed setting reaches the containers on the next deploy of a new release, or on a
   reload (the secret's paragraph below). Production's
@@ -299,7 +301,11 @@ The app's one secret per environment, `khanha/production/app` (and `khanha/stagi
 `SUPABASE_SECRET_KEY` (required), `PICKUP_CODE_SECRET` (at least 32 characters), and `VAPID_PUBLIC_KEY`,
 `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (all three or none; without them push notifications stay off, silently), and
 `WHATSAPP_PROVIDER` (`meta`) with `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` (all four or
-none; without them WhatsApp stays off and its webhook is 404; [DEPLOYMENT.md](../docs/DEPLOYMENT.md#whatsapp)).
+none; without them WhatsApp stays off and its webhook is 404; [DEPLOYMENT.md](../docs/DEPLOYMENT.md#whatsapp)), with
+`WHATSAPP_PLATFORM_PHONE_NUMBER_ID` and `AUTH_SMS_HOOK_SECRET` for phone codes (P15; DEPLOYMENT.md "WhatsApp" step 6),
+and the payment provider's keys: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` (test keys in
+staging's secret, live keys in production's; `PAYMENT_PROVIDER` itself is a parameter), or `CASHFREE_APP_ID` and
+`CASHFREE_SECRET_KEY` after the switch ([PAYMENTS.md](../docs/PAYMENTS.md)).
 `render-env.sh` copies every key into the API's environment. Set it in the console (Secrets Manager → the secret → Retrieve secret
 value → Edit), never in Terraform or the repository: Terraform creates only the container. (A parameter or a file in
 `infra/host` is Terraform's: after every apply `infra.yml` starts the deploy workflow's reload job, which re-applies the

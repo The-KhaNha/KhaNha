@@ -54,7 +54,7 @@ deliver it.
 - **Order.** Phases run in dependency order (see [Phases and milestones](#phases-and-milestones)). Two phases are
   parallel tracks:
   - **P4** (payment aggregator research) starts **now**, in parallel with P0: its sales, CA and lawyer questions,
-    the KYC policy pages and the SMS DLT registration have no code dependency and are the longest lead items in the
+    the KYC policy pages have no code dependency and are the longest lead items in the
     plan. Only the sandbox spike (P4.6) waits for the P5.1 port shape. P4 must finish before P5.
   - **P8** (infrastructure) builds production only, before the pilot. P5's webhook work tests against a tunnel to a
     local stack or an AWS staging brought forward; the P5 plan chooses (D12 in the P8 plan). Amended on 17 November
@@ -239,23 +239,23 @@ flowchart LR
 As of 25 December 2026, checked against `dev`. A phase whose plan file is deleted keeps its done mark, and what it left
 for a later phase, in its section below.
 
-| Phase  | State                                                                                                                                                                                                         | Plan                                                           |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| P0     | **Done**                                                                                                                                                                                                      | deleted                                                        |
-| P1     | **Done** (P1.8 included)                                                                                                                                                                                      | deleted                                                        |
-| P2     | **Done**                                                                                                                                                                                                      | deleted                                                        |
-| P3     | **Done** (P3.6, surplus and deals, deferred past the pilot)                                                                                                                                                   | deleted                                                        |
-| P4     | ADR-003 accepted for the provider (#374): Razorpay interim, Cashfree target. Legal pages (#315) and both sandbox adapters (#323, #327) merged; Paytm not built. Open: the money model and the written answers | deleted                                                        |
-| P5     | PRs 01–21 merged and released, and production accepts Razorpay (#370). Open: go-live (G3, live keys and the production change) and payouts (G2, waits on the CA)                                              | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
-| P6     | **Done** (#231–#236); no record that its closing `/break` or the M6 phone check ran                                                                                                                           | deleted                                                        |
-| P7     | Onboarding and admin MFA (#184) and the admin console's first slice (PR 18: #364, #369) built; PRs 19–24 not. In PRs: usuals (#371), reviews (#376, draft), CSV import (#372, draft); the rest not started    | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
-| P7-B   | Groups G1–G4 merged; pre-orders for customers (#353, #354) and G6 (#365, #367) are open PRs; PR 03b (`phone` not null) not built                                                                              | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
-| P8     | Every PR merged; one closing check is open (the first month's bill)                                                                                                                                           | deleted                                                        |
-| P9     | Not started as a phase; account deletion (#318) and the legal and policy pages (#304, #315) are in                                                                                                            | none yet                                                       |
-| P10–12 | Not started                                                                                                                                                                                                   | none yet                                                       |
-| P13    | Pass 1 is due (P8's PRs are all merged) and not started                                                                                                                                                       | none yet                                                       |
-| P14    | The staff board and `/manage` are in Hindi (#260, #271, ADR-012); the customer app and `/admin` are English                                                                                                   | none yet                                                       |
-| P15    | Every part merged (#310, #320, #335) and released; turning on the flags and setting up SES, Google and WhatsApp are the user's rollout                                                                        | deleted                                                        |
+| Phase  | State                                                                                                                                                                                                                                                                           | Plan                                                           |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| P0     | **Done**                                                                                                                                                                                                                                                                        | deleted                                                        |
+| P1     | **Done** (P1.8 included)                                                                                                                                                                                                                                                        | deleted                                                        |
+| P2     | **Done**                                                                                                                                                                                                                                                                        | deleted                                                        |
+| P3     | **Done** (P3.6, surplus and deals, deferred past the pilot)                                                                                                                                                                                                                     | deleted                                                        |
+| P4     | ADR-003 accepted for the provider (#374): Razorpay interim, Cashfree target. Legal pages (#315) and both sandbox adapters (#323, #327) merged; Paytm not built. Open: the money model and the written answers                                                                   | deleted                                                        |
+| P5     | PRs 01–21 merged and released, and production accepts Razorpay (#370). Open: go-live (G3, live keys and the production change) and payouts (G2, waits on the CA)                                                                                                                | [P5_PAYMENTS.md](P5_PAYMENTS.md)                               |
+| P6     | **Done** (#231–#236); its closing `/break` was the pre-release run of 23 December (#348, #368); the M6 phone check and the user's setup steps are open                                                                                                                          | deleted                                                        |
+| P7     | Onboarding and admin MFA (#184) and the admin console's first slice (PR 18: #364, #369) built; PRs 19–24 not. In PRs: usuals (#371), reviews (#376, draft), CSV import (#372, draft); the rest not started                                                                      | [P7_INSIGHTS_AND_ENGAGEMENT.md](P7_INSIGHTS_AND_ENGAGEMENT.md) |
+| P7-B   | Groups G1–G4 merged; pre-orders for customers (#353, #354) and G6 (#365, #367) are open PRs; PR 03b (`phone` not null) not built                                                                                                                                                | [P7B_REQUESTED_CHANGES.md](P7B_REQUESTED_CHANGES.md)           |
+| P8     | Every PR merged; one closing check is open (the first month's bill)                                                                                                                                                                                                             | deleted                                                        |
+| P9     | Not started as a phase; account deletion (#318) and the legal and policy pages (#304, #315) are in                                                                                                                                                                              | none yet                                                       |
+| P10–12 | Not started                                                                                                                                                                                                                                                                     | none yet                                                       |
+| P13    | Pass 1 is due (P8's PRs are all merged) and not started                                                                                                                                                                                                                         | none yet                                                       |
+| P14    | The staff board and `/manage` are in Hindi (#260, #271, ADR-012); the customer app and `/admin` are English                                                                                                                                                                     | none yet                                                       |
+| P15    | Every part merged (#310, #320, #335) and released. Rollout: SES done (the user, 25 December 2026) and Google sign-in working; WhatsApp phone codes not set up ([DEPLOYMENT.md "WhatsApp"](../docs/DEPLOYMENT.md#whatsapp), steps 1, 4 and 6); both verification flags still off | deleted                                                        |
 
 **Next:**
 
@@ -264,6 +264,9 @@ for a later phase, in its section below.
    (`PAYMENT_PROVIDER=razorpay` and the SDK origins), then `real_payments` on for a pilot store. Every staging
    test-mode run passed on 24 December 2026 except the no-show, which is the user's and still pending.
 3. The CA's answer on the money model, which unblocks payouts (P5 G2).
+4. The user's open setup steps and checks: P6's ([P6](#p6--order-experience)), P15's WhatsApp rollout
+   ([P15](#p15--account-verification-recovery-and-google-sign-in)), the first AWS bill, and in early February 2027 the
+   decision whether staging stays before the credits expire on 18 February ([ADR-011](../docs/adr/011-free-tiers.md)).
 
 ## Design principles
 
@@ -756,8 +759,9 @@ with the rest; ADR-002 and ADR-007 are accepted before P0.6 commits to pgmq and 
 > [ADR-011](../docs/adr/011-free-tiers.md), not P0.2's list.
 >
 > **Left for later:** the checkout copy is still a constant until [P5.3](#p53-checkout-v2)
-> ([A1](#a1-hardcoded-values-inventory)); the Content-Security-Policy is Report-Only until P8's closing check; and
-> ADR-003 stays Proposed until [P4.7](#p47-decision-and-adr-003).
+> ([A1](#a1-hardcoded-values-inventory)); and ADR-003 stays Proposed until
+> [P4.7](#p47-decision-and-adr-003). (Since done: the Content-Security-Policy enforces, P8; ADR-003 is accepted for
+> the provider, #374.)
 
 ### P0.1 Toolchain pinning
 
@@ -2348,7 +2352,12 @@ because sales, KYC and legal review take weeks. **Blocks:** P5. **Size:** M.
 > **Where it stands** (25 December 2026): [ADR-003](../docs/adr/003-payment-aggregator-chosen-in-p4.md) is accepted
 > for the provider (#374): Razorpay for go-live, as an interim, Cashfree the target; this replaces the "Razorpay is
 > not viable" constraint above for the interim. The legal pages (#315) and the Cashfree (#323) and Razorpay (#327)
-> adapters are merged; Paytm was not built. Open: the money model (the CA's answer) and the written answers below.
+> adapters are merged; Paytm was not built (dropped), and neither adapter was deleted (Cashfree stays for the switch).
+> Open: the money model (the CA's answer) and the written answers below. No spike measurements are on file (tap to
+> the UPI app on a low-end phone, checkout.js weight, popup against redirect, failure and abandon behaviour, webhook
+> delay and order): take them for Razorpay with the pilot's first real order and for Cashfree before the switch, and
+> record them in [PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md). The P4.6 and P4.7 boxes below stay open where only part
+> is done.
 >
 > **How it was built:** the P4 plan (done and deleted 25 December 2026; in git history): who did each step, what
 > each one gated in P5, and its pull requests. Its open items moved to [P5_PAYMENTS.md](P5_PAYMENTS.md) "Gates". Decided on 17 November 2026 (the user): the spike covers
@@ -2364,7 +2373,6 @@ because sales, KYC and legal review take weeks. **Blocks:** P5. **Size:** M.
 - the merchant application submitted;
 - a sandbox spike merged behind the gateway port;
 - the CA's and lawyer's view on file;
-- DLT registration for SMS started (P6.3).
 
 **The research lives in [PAYMENT_OPTIONS.md](PAYMENT_OPTIONS.md)**, gathered on 28 September 2026. It holds the
 requirements, regulatory facts, provider rankings, fee models, the model A vs B requirements and trade-offs, the
@@ -2522,8 +2530,7 @@ The full ladder with its trade-offs is in
 - [ ] **Applications:**
   - the platform's merchant KYC, with the website policy pages first (Terms, Privacy, Refund and Cancellation,
     Contact), because every PA asks for them;
-  - split activation (model A);
-  - DLT registration for SMS (P6.3).
+  - split activation (model A).
 
 ### P4.7 Decision and ADR-003
 
@@ -3227,7 +3234,19 @@ matter, and a staff board built for a rush. **Items:** R11.1, R13, R15, R25, R28
 lifecycle). **Size:** L. **Flags:** `pickup_qr`, `notifications_push`.
 
 > **Done** (25 December 2026): built in five PRs straight into `dev` (#231–#235, follow-up #236), not on a `feat/P6`
-> branch, against the simulated payment, and released.
+> branch, against the simulated payment, and released. Its closing `/break` was the whole-app pre-release run of
+> 23 December (#348, #368).
+>
+> **Still open (the user's):** a VAPID key pair and `PICKUP_CODE_SECRET` in `khanha/staging/app` and
+> `khanha/production/app` if not already there ([DEPLOYMENT.md](../docs/DEPLOYMENT.md)); `notifications_push` on per
+> store (`pickup_qr` was switched off again by #252 and stays off until a store wants codes); push tried on a real
+> Android phone and on an iPhone with the app on the home screen; a screen at a pilot counter on `/display/<store>` if
+> wanted; `min_client_version` raised to at least 0.6.0 (owed for the retired status route, [API.md](../docs/API.md)).
+> And the **M6 check** on staging from a low-end Android phone and a tablet: the wait on the store card grows as
+> orders queue; a paid order gets a token and, when ready, a code (with `pickup_qr` on); the tablet scans it (a second
+> device types it) and the order is collected; a wrong code is refused; the phone gets a push when the order is ready
+> and ten minutes before the window closes; the counter screen shows the token and drops it at collection; the tablet
+> rings when an order needs accepting; Call reveals the number once and the audit shows who asked.
 >
 > **How it was built:** the P6 plan (done and deleted 25 December 2026; in git history), PR by PR straight into `dev`. It needs
 > P5's lifecycle and none of P5's gates. Decided on 17 November 2026 (the user): notifications are in-app and Web
@@ -3254,6 +3273,7 @@ lifecycle). **Size:** L. **Flags:** `pickup_qr`, `notifications_push`.
 | P6.4 "mark a line unavailable" in the detail sheet                                        | not built: partial line refunds are deferred (P5 D9)                                                                                                                     | after the pilot                                              |
 | P6.4 search                                                                               | a filter over the orders the board already holds; no search route                                                                                                        | –                                                            |
 | P6.4 masked calling through a telephony provider                                          | a `tel:` link after an audited reveal                                                                                                                                    | the roadmap's "possible later improvement"                   |
+| P6.2 the token `A-017`, counted per store and day (`token_prefix`)                        | a random three-digit number, unique per store and business day (#252)                                                                                                    | –                                                            |
 | P6.5 the live ETA and its range on the order page                                         | the promise as one time after payment; the range is shown before payment (store card, menu, checkout), where the server computes both ends                               | P7.1, with the history's spread                              |
 | P6.5 deal savings on the receipt; the rating prompt                                       | neither: no deals, no ratings yet                                                                                                                                        | with deals; P7.5                                             |
 | P5.3 `POST /api/checkout/quote` (deferred from P5)                                        | built here, in PR 02                                                                                                                                                     | –                                                            |
@@ -4391,7 +4411,7 @@ R17, R18, R21, R3 (secrets), R6 (observability), R14 (usage load). **Depends on:
 
 | Roadmap says                                                                                | P8 does                                                                                                                                                                                            | Picked up by                                                       |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| P8 "reproducible staging and production"; `dev` deploys staging on every merge              | **first decided (11 November 2026):** production only, staging left for after the release. **Brought forward on 17 November 2026:** staging on AWS is built once PRs 02, 04, 05 and 07 are applied | the three PRs in the AWS staging (#222, #227)                      |
+| P8 "reproducible staging and production"; `dev` deploys staging on every merge              | **first decided (11 November 2026):** production only, staging left for after the release. **Brought forward on 17 November 2026:** staging on AWS is built once PRs 02, 04, 05 and 07 are applied | built: the AWS staging (#222, #227)                                |
 | P8 staging ready before P5.4, because webhooks need a public HTTPS address                  | not available from P8. P5's plan chooses: a tunnel to a local stack for the provider's sandbox, or the AWS staging brought forward                                                                 | the P5 plan                                                        |
 | P8.1 separate AWS accounts for staging and production under an Organization                 | **decided:** one account, where the credits are                                                                                                                                                    | funding; a second account when staging and real payments share AWS |
 | P8.1 CI runs `tflint` and `checkov`                                                         | `terraform fmt`, `validate`, and the `trivy config` scan `ci.yml` already runs, extended to `infra/`                                                                                               | a class of mistake those two would have caught                     |
@@ -4933,6 +4953,8 @@ This is a checklist to take to professionals, not legal advice.
 - [ ] The `audit_log` retention purge (13 months, [JOBS.md](../docs/JOBS.md)) ships with an index on `audit_log (occurred_at)`; the table has none today.
 - [ ] Support: an on-call rota for the pilot hours, a contact channel, and a status message banner (a site setting).
 - [ ] Pilot scope: 1–2 stores behind `real_payments`, invite-only by campus group, for 2–4 weeks.
+- [ ] The repository variable `PRODUCTION_DARK` is set to `false` for good, which ends rehearsal deploys
+      ([DEPLOYMENT.md](../docs/DEPLOYMENT.md)).
 - [ ] Success metrics:
   - payment success 97% or better;
   - SLA breaches under 10% of orders;
@@ -5442,15 +5464,25 @@ written down.
 
 > **Added on 18 December 2026.** It runs before P9 (the pilot needs real people to recover their accounts); its
 > phone PRs wait for P7-B's WhatsApp port. **Built** (25 December 2026): #310, #320 and #335, released; the flags
-> `verify_email_to_order` and `verify_phone_to_order` ship off, and SES, Google and Meta are set up per environment
-> by the user. The plan is done and deleted (25 December 2026; in git history).
+> `verify_email_to_order` and `verify_phone_to_order` ship off. **Rollout, the user's** (state on 25 December
+> 2026): SES is done ([DEPLOYMENT.md "Email"](../docs/DEPLOYMENT.md#email)); Google sign-in works
+> ([DEPLOYMENT.md "Google sign-in"](../docs/DEPLOYMENT.md#google-sign-in)); **WhatsApp is not set up**: the platform's
+> Meta app and secrets, its own number, the `phone_code` template, Supabase's Phone provider and Send SMS hook, then
+> `verify_phone_to_order` on once a code arrives on a real phone ([DEPLOYMENT.md "WhatsApp"](../docs/DEPLOYMENT.md#whatsapp),
+> steps 1, 4 and 6). `verify_email_to_order` can go on now that email sends. The plan is done and deleted
+> (25 December 2026; in git history).
 
 **Goal:** a person proves their email and phone, recovers a forgotten password, changes their email or phone from the
 profile with a fresh proof, and may sign in with Google. Email goes out through Amazon SES as Supabase Auth's
 mailer; the phone code goes out on WhatsApp. An unverified email or phone may browse and sign in, not order (two
 flags). **Size:** L.
 
-**Done when** each P15 PR's "Done when" holds on staging, and both flags are on there.
+Not built, each a small PR when asked: changing the password while signed in (forgot password covers it), a sign-in
+screen for a phone or email code, other OAuth providers (Apple).
+
+**Done when**, on staging: a password-reset mail arrives through SES; a Google sign-in works with a test account; a
+phone number is changed and verified through Meta; both verify flags are on, and an unverified account is stopped at
+checkout, verifies and orders without losing the cart, on a throttled 360px phone.
 
 ## Testing strategy
 

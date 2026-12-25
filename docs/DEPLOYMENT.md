@@ -143,8 +143,8 @@ number; the app talks to Meta's Cloud API.
    platform's business portfolio. A system user with `whatsapp_business_messaging` and
    `whatsapp_business_management` gives the permanent `WHATSAPP_ACCESS_TOKEN`; App settings → Basic gives
    `WHATSAPP_APP_SECRET`; make `WHATSAPP_VERIFY_TOKEN` with `openssl rand -hex 16`. Put all three and
-   `WHATSAPP_PROVIDER=meta` in the environment's secret ([infra/README.md](../infra/README.md#changing-a-secret)), or
-   in `server/.env` for staging. The API and the worker both read them.
+   `WHATSAPP_PROVIDER=meta` in the environment's secret, `khanha/staging/app` or `khanha/production/app`
+   ([infra/README.md](../infra/README.md#changing-a-secret)). The API and the worker both read them.
 2. **The webhook.** WhatsApp → Configuration: callback URL `https://<api host>/api/webhooks/whatsapp`, the verify
    token from step 1, then subscribe to the `messages` field. Meta calls `GET` once to verify; every message then
    arrives as a signed `POST`. nginx lets this one path carry 3 MB (`client/nginx/default.conf.template`). A passing
@@ -862,7 +862,8 @@ audit). `lib/runtimeEnv.ts` reads each value as runtime first, then the build's 
 Production serves one build on three hosts (P8 PR 05b): `khanha.in` for customers, `staff.khanha.in` for the order
 board, Manage (both under `/staff`) and `/join`, and `admin.khanha.in` for `/admin`. Each host is its own browser origin, so **each
 keeps its own sign-in**: a member who also orders signs in on both, and the admin session is never readable from the
-other two. `lib/hosts.ts` picks the section from `location.host`:
+other two. Signing out on one host leaves the other two signed in (accepted: a shared cookie on `.khanha.in` would
+expose the admin session to a script bug on any host). `lib/hosts.ts` picks the section from `location.host`:
 
 - a path of another section moves to its host with its query and fragment (old links, bookmarks and invite links
   still land); `/` on `staff.` opens `/staff`, on `admin.` `/admin`; `/login`, `/register` and `/profile` work on
