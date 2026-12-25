@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { LogOut, UserRound, Volume2, VolumeOff } from 'lucide-react';
 import { Button, ButtonLink } from '../../components/Button';
 import { LangSwitch } from '../../components/LangSwitch';
 import { Switch } from '../../components/Switch';
 import { Wordmark } from '../../components/Wordmark';
+import { APP_TITLE } from '../../config/app';
 import { formatAgo, formatTime } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { useNow } from '../../lib/useNow';
@@ -42,7 +44,14 @@ export function StaffHeader({
     <header className="z-40 border-b border-line/60 bg-bg/90 backdrop-blur-md md:sticky md:top-0">
       {/* min-h + wrap: at large text the clock and Log out move to a second line instead of off the screen. */}
       <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
-        <Wordmark />
+        {/* Back to the store list (and its Manage links) from any board, as the customer header's mark goes home. */}
+        <Link
+          to="/staff"
+          className="inline-flex min-h-11 max-w-full items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          aria-label={t('{app} home', { app: APP_TITLE })}
+        >
+          <Wordmark />
+        </Link>
         <span className="hidden text-line sm:inline">|</span>
         <h1 className="hidden min-w-0 truncate text-body font-bold sm:block">
           {storeName ? (

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useParams } from 'react-router-dom';
-import { Hourglass } from 'lucide-react';
+import { ExternalLink, Hourglass } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { Skeleton } from '../components/Skeleton';
@@ -22,8 +22,10 @@ import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { useManagedStore, useMyBrands } from '../features/manage/useManage';
 import { useStoreByRef, useStores } from '../features/stores/useStores';
 import { cn } from '../lib/cn';
+import { absoluteHref } from '../lib/hosts';
 import { useT } from '../lib/i18n';
 import { dropPersisted } from '../lib/useResource';
+import { runtimeEnv } from '../lib/runtimeEnv';
 import { ManagePolicyTab } from './ManagePolicy';
 import { ManageSettingsTab } from './ManageSettings';
 import { ManageTeamTab } from './ManageTeam';
@@ -162,6 +164,18 @@ export function ManageStorePage() {
       <h1 className="text-xl font-extrabold">
         {view.isTemplate ? t('{brand}: brand template', { brand: view.brand.name }) : view.name}
       </h1>
+      {!view.isTemplate && view.status === 'ACTIVE' && (
+        // What customers see, on the customer host and in a new tab, so Manage stays open beside it.
+        <a
+          href={absoluteHref(`/s/${view.slug}`, window.location, runtimeEnv.hosts)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-control text-caption font-semibold text-brand-600 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {t('View store page')}
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+        </a>
+      )}
       {view.isTemplate && (
         <p className="text-caption text-muted">
           {t('New branches start as a copy of this menu, profile and settings.')}

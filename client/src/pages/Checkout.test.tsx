@@ -1142,7 +1142,8 @@ describe('CheckoutPage when ordering needs a verified email', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
 
     const sheet = await screen.findByRole('dialog', { name: 'Verify your email to order' });
-    expect(sendEmailCode).toHaveBeenCalledWith('ravi@example.com');
+    // The sheet sends the code from an effect after it opens: on a loaded runner that lands a beat after the dialog.
+    await waitFor(() => expect(sendEmailCode).toHaveBeenCalledWith('ravi@example.com'));
     // The refusal is the sheet, not an error card; the cart is kept.
     expect(screen.queryByText("Your order didn't go through.")).not.toBeInTheDocument();
     expect(useCartStore.getState().lines).toHaveLength(1);

@@ -101,6 +101,7 @@ const hi: Record<string, string> = {
   Stock: 'स्टॉक',
   View: 'दृश्य',
   'Your stores': 'आपके स्टोर',
+  'View store page': 'स्टोर पेज देखें',
   'Browse stores': 'स्टोर देखें',
   'Open a branch': 'ब्रांच खोलें',
   // The board
