@@ -99,6 +99,20 @@
       "noteMax": 500,
       "listMax": 200
     },
+    "review": {
+      "commentMax": 500,
+      "editHours": 24,
+      "tags": [
+        "great_taste",
+        "good_value",
+        "quick",
+        "friendly",
+        "late",
+        "cold",
+        "wrong_item",
+        "small_portion"
+      ]
+    },
     "announcement": {
       "titleMax": 60,
       "bodyMax": 200

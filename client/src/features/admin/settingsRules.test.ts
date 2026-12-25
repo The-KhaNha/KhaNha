@@ -25,6 +25,7 @@ const saved: SiteSettings = {
   holdTtlSeconds: 600,
   defaultCommissionBps: 0,
   complaintWindowHours: 24,
+  reviewWindowDays: 7,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
   whatsappMonthlyTemplateCap: 0,
@@ -188,7 +189,7 @@ describe('setting groups', () => {
 
   it('holds the fields of the design, in its order', () => {
     expect(SETTING_GROUPS.map(({ id }) => [id, groupKeys(id).length])).toEqual([
-      ['ordering', 6],
+      ['ordering', 7],
       ['cancellation', 3],
       ['complaints', 2],
       ['banner', 5],

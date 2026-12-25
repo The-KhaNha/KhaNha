@@ -20,6 +20,7 @@ const COLUMN: { [K in keyof UpdateSettingsInput]-?: keyof SettingsUpdate } = {
   holdTtlSeconds: 'hold_ttl_seconds',
   defaultCommissionBps: 'default_commission_bps',
   complaintWindowHours: 'complaint_window_hours',
+  reviewWindowDays: 'review_window_days',
   complaintReviewLimit: 'complaint_review_limit',
   orderWindowHorizonWeeks: 'order_window_horizon_weeks',
   whatsappMonthlyTemplateCap: 'whatsapp_monthly_template_cap',

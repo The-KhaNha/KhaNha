@@ -120,6 +120,14 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 0,
     max: 5000,
   },
+  reviewWindowDays: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Ratings: days to rate an order',
+    hint: 'How many days after picking up an order a customer can still rate it',
+    min: 1,
+    max: 30,
+  },
   complaintWindowHours: {
     group: 'complaints',
     kind: 'integer',

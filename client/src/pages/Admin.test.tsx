@@ -64,6 +64,7 @@ const saved: SiteSettings = {
   holdTtlSeconds: 600,
   defaultCommissionBps: 0,
   complaintWindowHours: 24,
+  reviewWindowDays: 7,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
   whatsappMonthlyTemplateCap: 0,
