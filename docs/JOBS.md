@@ -284,6 +284,13 @@ an insert, or an update of anything but `stock_quantity` and `template_item_id`.
 so a copy or a bulk edit is one event, and a stock move by an order is none; a stock change by hand (`adjust_stock`) emits its own one. The actor and request id come from
 `app.actor` or the Data API's `x-actor` and `x-request-id` headers. Nothing subscribes to it yet (P7.7).
 
+## Review events
+
+`review.submitted` (a customer's first rating of an order) and `review.edited` (a change within its 24 hours) are emitted
+by `submit_review` ([SCHEMA.md](SCHEMA.md#submit_review-and-recount_rating)): `aggregateType` `review`, `aggregateId` the
+review, `storeId` its café, payload `{ orderId, rating, status }`, never the comment. An exact repeat emits nothing.
+Nothing subscribes to them yet: the review prompt (PR 03) and the analytics rebuild (PR 07) will.
+
 ## Media events
 
 `media.uploaded` (`aggregateId`: the upload; payload `{ key, contentType, byteSize }`) is emitted by
@@ -492,7 +499,7 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `purge-whatsapp-messages`   | `42 21 * * *` (03:12 IST)  | `public.purge_whatsapp_messages()`: keeps 90 days of the inbox (P7-B.3b)                                                                                                                                                                                                                              |
 | `hand-back-chats`           | `*/10 * * * *`             | `public.hand_back_chats()`: a chat the staff left 24 hours goes back to the bot (P7-B.3b)                                                                                                                                                                                                             |
 | `purge-whatsapp-sends`      | `37 21 * * *` (03:07 IST)  | deletes `whatsapp_sends` claimed more than 62 days ago, past the cap's month (P7-B.3a)                                                                                                                                                                                                                | `20261221140200_whatsapp_updates.sql`     |
-| `purge-cart-handoffs`       | `52 21 * * *` (03:22 IST)  | `public.purge_cart_handoffs()`: deletes handoffs a day past expiry (P7-B PR 26)                                                                                                                                                                                                                       | `20261225100100_cart_handoffs.sql`        |
+| `purge-cart-handoffs`       | `52 21 * * *` (03:22 IST)  | `public.purge_cart_handoffs()`: deletes handoffs a day past expiry (P7-B PR 26)                                                                                                                                                                                                                       | `20261225120000_cart_handoffs.sql`        |
 | `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))                                                                                                                                                                                                                     | `20261113174022_media_sweep.sql`          |
 | `fill-order-window-runs`    | `45 21 * * *` (03:15 IST)  | `public.fill_order_window_runs()`: makes each live pre-order's runs up to `order_window_horizon_weeks` ahead; a run that exists is left alone ([SCHEMA.md](SCHEMA.md#order-window-functions))                                                                                                         | `20261218142543_order_windows.sql`        |
 | `order-window-close`        | `* * * * *` (every minute) | `public.close_order_window_runs(now())`, once its worker runs ([Pre-orders](#pre-orders))                                                                                                                                                                                                             |

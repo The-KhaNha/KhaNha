@@ -19,6 +19,7 @@ export const AUDIT_ENTITY_TYPES = [
   'modifier_option',
   'cancellation_policy',
   'complaint',
+  'review',
   'order_window',
   'order_window_run',
   'announcement',

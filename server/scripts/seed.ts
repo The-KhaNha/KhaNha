@@ -217,6 +217,7 @@ export async function resetSiteSettings(): Promise<void> {
       standard_cancel_minutes: 1,
       complaint_window_hours: 24,
       complaint_review_limit: 2,
+      review_window_days: 7,
       hold_ttl_seconds: 600,
       default_commission_bps: 0,
       grievance_officer_name: '',

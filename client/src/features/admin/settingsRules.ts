@@ -116,7 +116,7 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     group: 'cancellation',
     kind: 'integer',
     label: 'Maximum cancellation fee (%)',
-    hint: 'The most a café may keep when a customer cancels. Keep it at 0, so every cancellation is a full refund: the law (E-Commerce Rules 2020) allows a fee only if the café pays the same when it cancels, and the Policies page promises customers no fee. Ask a lawyer before raising it',
+    hint: 'The most a café may keep when a customer cancels. Keep it at 0, so every cancellation is a full refund: the law (E-Commerce Rules 2020) allows a fee only if the café pays the same when it cancels, and above 0 the Policies page tells customers a café may keep up to this share. Ask a lawyer before raising it',
     min: 0,
     max: 100,
   },
@@ -127,6 +127,14 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     hint: "The platform's share of each order. A café that has its own rate keeps that rate instead. 100 is 1%, so 250 means 2.5%. An order already paid keeps the share it was paid at",
     min: 0,
     max: 5000,
+  },
+  reviewWindowDays: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Ratings: days to rate an order',
+    hint: 'How many days after picking up an order a customer can still rate it',
+    min: 1,
+    max: 30,
   },
   complaintWindowHours: {
     group: 'complaints',

@@ -321,6 +321,22 @@ describe('/staff/:storeSlug/manage shell', () => {
     expect(screen.getByRole('link', { name: 'Hours' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it.each([
+    ['a live store links to its customer page in a new tab', {}, true],
+    ['a draft store does not: its page is not public yet', { status: 'DRAFT' as const }, false],
+  ])('%s', (_label, over, shown) => {
+    state.user = user({
+      memberships: [{ storeId: 'a', storeSlug: 'a', storeName: 'A', role: 'MANAGER' }],
+    });
+    manage('a', over);
+    renderAt('/staff/a/manage');
+    const link = screen.queryByRole('link', { name: /View store page/ });
+    if (!shown) return expect(link).toBeNull();
+    expect(link).toHaveAttribute('href', expect.stringMatching(/\/s\/a$/));
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
   it('keeps the saved store on a failed refresh and says so', () => {
     state.user = owner();
     state.brands = [{ ...brand, template: null, stores: [managedStore('a')] }];

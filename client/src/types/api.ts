@@ -778,6 +778,8 @@ export interface SiteSettings {
   complaintWindowHours: number;
   /** Upheld complaints in 30 days (0–20) above which a customer's next ones go to an admin. */
   complaintReviewLimit: number;
+  /** How many days after collection a customer may rate an order (1–30). */
+  reviewWindowDays: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
   /** Minutes before a pre-order's pickup its customers are reminded (5–240). */
@@ -1061,4 +1063,26 @@ export interface Usual {
   menuItemId: string;
   /** Collected orders of theirs that held it, in the last 90 days. */
   orderCount: number;
+}
+
+/** The caller's review of one order (POST /api/orders/:id/review). */
+export interface Review {
+  id: string;
+  orderId: string;
+  /** Stars for the café, 1–5. */
+  rating: number;
+  comment: string | null;
+  /** From VALIDATION.review.tags. */
+  tags: string[];
+  /** A thumb for each rated order line. */
+  items: { orderItemId: string; liked: boolean }[];
+  /** FLAGGED: waiting for an admin, counted nowhere yet; HIDDEN: taken down by an admin. */
+  status: 'PUBLISHED' | 'FLAGGED' | 'HIDDEN';
+  createdAt: string;
+  updatedAt: string;
+  /**
+   * Until when the customer may still change it: the earlier of createdAt + LIMITS.review.editHours and the order's
+   * collection + reviewWindowDays.
+   */
+  editableUntil: string;
 }

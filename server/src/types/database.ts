@@ -650,6 +650,76 @@ export type Database = {
           },
         ];
       };
+      item_ratings: {
+        Row: {
+          created_at: string;
+          id: string;
+          menu_item_id: string;
+          order_item_id: string;
+          rating: number;
+          review_id: string;
+          store_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          menu_item_id: string;
+          order_item_id: string;
+          rating: number;
+          review_id: string;
+          store_id: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          menu_item_id?: string;
+          order_item_id?: string;
+          rating?: number;
+          review_id?: string;
+          store_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'item_ratings_menu_item_id_fkey';
+            columns: ['menu_item_id'];
+            isOneToOne: false;
+            referencedRelation: 'menu_items';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'item_ratings_order_item_id_fkey';
+            columns: ['order_item_id'];
+            isOneToOne: true;
+            referencedRelation: 'order_items';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'item_ratings_review_id_fkey';
+            columns: ['review_id'];
+            isOneToOne: false;
+            referencedRelation: 'store_reviews';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'item_ratings_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'item_ratings_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       job_failures: {
         Row: {
           attempts: number;
@@ -1796,6 +1866,31 @@ export type Database = {
           },
         ];
       };
+      rating_aggregates: {
+        Row: {
+          entity_id: string;
+          entity_type: string;
+          rating_count: number;
+          rating_sum: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          entity_id: string;
+          entity_type: string;
+          rating_count: number;
+          rating_sum: number;
+          updated_at?: string;
+        };
+        Update: {
+          entity_id?: string;
+          entity_type?: string;
+          rating_count?: number;
+          rating_sum?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       recon_exceptions: {
         Row: {
           created_at: string;
@@ -2000,6 +2095,19 @@ export type Database = {
           },
         ];
       };
+      review_blocked_words: {
+        Row: {
+          word: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          word: string;
+        };
+        Update: {
+          word?: string;
+        };
+        Relationships: [];
+      };
       session_activity: {
         Row: {
           last_seen_at: string;
@@ -2050,6 +2158,7 @@ export type Database = {
           order_window_horizon_weeks: number;
           orders_poll_ms: number;
           pickup_reminder_minutes: number;
+          review_window_days: number;
           seller_address: string;
           seller_legal_name: string;
           staff_board_poll_ms: number;
@@ -2086,6 +2195,7 @@ export type Database = {
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
           pickup_reminder_minutes?: number;
+          review_window_days?: number;
           seller_address?: string;
           seller_legal_name?: string;
           staff_board_poll_ms?: number;
@@ -2121,6 +2231,7 @@ export type Database = {
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
           pickup_reminder_minutes?: number;
+          review_window_days?: number;
           seller_address?: string;
           seller_legal_name?: string;
           staff_board_poll_ms?: number;
@@ -2344,6 +2455,68 @@ export type Database = {
           },
           {
             foreignKeyName: 'store_memberships_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      store_reviews: {
+        Row: {
+          comment: string | null;
+          created_at: string;
+          id: string;
+          order_id: string;
+          rating: number;
+          status: string;
+          store_id: string;
+          tags: string[];
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          comment?: string | null;
+          created_at?: string;
+          id?: string;
+          order_id: string;
+          rating: number;
+          status?: string;
+          store_id: string;
+          tags?: string[];
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          comment?: string | null;
+          created_at?: string;
+          id?: string;
+          order_id?: string;
+          rating?: number;
+          status?: string;
+          store_id?: string;
+          tags?: string[];
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'store_reviews_order_id_fkey';
+            columns: ['order_id'];
+            isOneToOne: true;
+            referencedRelation: 'orders';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'store_reviews_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'store_reviews_user_id_fkey';
             columns: ['user_id'];
             isOneToOne: false;
             referencedRelation: 'profiles';
@@ -3486,6 +3659,7 @@ export type Database = {
         };
         Returns: string;
       };
+      recount_rating: { Args: { p_entity_id: string; p_entity_type: string }; Returns: undefined };
       reject_order: {
         Args: {
           p_actor?: Json;
@@ -3643,6 +3817,23 @@ export type Database = {
         Returns: number;
       };
       store_publish_missing: { Args: { p_store_id: string }; Returns: string[] };
+      submit_review: {
+        Args: {
+          p_actor?: Json;
+          p_comment?: string;
+          p_items?: Json;
+          p_now?: string;
+          p_order_id: string;
+          p_rating: number;
+          p_request_id?: string;
+          p_tags?: string[];
+          p_user_id: string;
+        };
+        Returns: {
+          outcome: string;
+          review_id: string;
+        }[];
+      };
       touch_session: {
         Args: { p_idle: string; p_now?: string; p_session_id: string; p_user_id: string };
         Returns: boolean;

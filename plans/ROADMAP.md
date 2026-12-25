@@ -3728,6 +3728,10 @@ create table public.rating_aggregates (
 );
 ```
 
+- **As built (P7 PR 02, `20261225110000_reviews.sql`).** `item_ratings` has `menu_item_id` and no `catalog_item_id`
+  (a brand view groups copies through `template_item_id`), and a `review_id`; `rating_aggregates.entity_type` is
+  `store` or `menu_item` and holds `rating_count` and `rating_sum` only, recounted in the review's own transaction, the
+  shown value computed at read time; the word list is the table `review_blocked_words`.
 - **Eligibility.** A review needs a `COLLECTED` order by the same user, within `review_window_days` (7). There is one
   review per order, editable for 24 h. Only verified purchases count, which is the main defence against fake reviews.
 - **Flow.** After collection, the order page shows the rating card, and a push goes out 30 minutes later if the user

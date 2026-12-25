@@ -41,6 +41,8 @@ export type ErrorCode =
   | 'CANCEL_TERMS_CHANGED'
   | 'COMPLAINT_WINDOW_CLOSED'
   | 'COMPLAINT_EXISTS'
+  | 'REVIEW_NOT_ALLOWED'
+  | 'REVIEW_EXISTS'
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
@@ -291,6 +293,14 @@ export const complaintWindowClosed = (): AppError =>
 /** The order was already reported to the café, or already has an open complaint with the grievance officer. */
 export const complaintExists = (): AppError =>
   new AppError(409, 'COMPLAINT_EXISTS', 'You have already reported a problem with this order.');
+
+/** Not a collected order of theirs inside review_window_days, or reviews are off for its café. */
+export const reviewNotAllowed = (): AppError =>
+  new AppError(409, 'REVIEW_NOT_ALLOWED', 'This order can no longer be rated.');
+
+/** The order's review was written more than LIMITS.review.editHours ago, so it can no longer be changed. */
+export const reviewExists = (): AppError =>
+  new AppError(409, 'REVIEW_EXISTS', 'You have already rated this order.');
 
 /** The customer already has the most unanswered complaints the grievance officer takes from one person. */
 export const tooManyComplaints = (max: number): AppError =>
