@@ -101,4 +101,43 @@ describe('MemoOrderCard in a polled history', () => {
     rerender(view({ ...order(), store: { ...order().store, name: 'Campus Cafe North Gate' } }));
     expect(screen.getByText(/Campus Cafe North Gate/)).toBeInTheDocument();
   });
+
+  // The pickup window's name is on another row too.
+  it("redraws when a pre-order's pickup window is renamed", () => {
+    const preorder = {
+      runId: 'r1',
+      name: 'Ramen night',
+      pickupFrom: '2099-12-25T14:00:00.000Z',
+      pickupUntil: '2099-12-25T15:00:00.000Z',
+    };
+    const view = (name: string) => (
+      <MemoryRouter>
+        <MemoOrderCard order={{ ...order('PLACED'), preorder: { ...preorder, name } }} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view('Ramen night'));
+    rerender(view('Noodle night'));
+    expect(screen.getByText(/Noodle night/)).toBeInTheDocument();
+  });
+});
+
+describe('OrderCard for a pre-order (P7-B.5)', () => {
+  it('names its pickup, by which the history sorts it, instead of when it was placed', () => {
+    const pre: Order = {
+      ...order('PLACED'),
+      preorder: {
+        runId: 'r1',
+        name: 'Ramen night',
+        pickupFrom: '2099-12-25T14:00:00.000Z',
+        pickupUntil: '2099-12-25T15:00:00.000Z',
+      },
+    };
+    render(
+      <MemoryRouter>
+        <MemoOrderCard order={pre} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Ramen night · Pickup/)).toBeInTheDocument();
+    expect(document.querySelector('time')).toHaveAttribute('datetime', '2099-12-25T14:00:00.000Z');
+  });
 });

@@ -1,10 +1,17 @@
 import type { RefObject } from 'react';
 import type { MenuItem } from '../types/api';
-import { availableQuantity, lineLimit, unavailableLabel } from '../features/cart/cartRules';
+import {
+  availableQuantity,
+  lineLimit,
+  sameKind,
+  toCartRun,
+  unavailableLabel,
+} from '../features/cart/cartRules';
 import { useAddToCart } from '../features/cart/useAddToCart';
 import { selectLimits, selectQuantityOf, useCartStore } from '../features/cart/cartStore';
 import { flyToCart } from '../lib/flyToCart';
-import { isCustomisable } from '../features/menu/modifierRules';
+import { cardAdd, itemForRun } from '../features/menu/preorderRules';
+import { useT } from '../lib/i18n';
 import { AddButton } from './AddButton';
 import { QuantityStepper, StepperNote } from './QuantityStepper';
 
@@ -27,28 +34,36 @@ export function AddControl({ item, photoRef, onCustomise }: AddControlProps) {
   const addToCart = useAddToCart();
   const increment = useCartStore((s) => s.increment);
   const decrement = useCartStore((s) => s.decrement);
+  const t = useT();
+  const add = cardAdd(item);
+  // A pre-order item goes in for its one open run (P7-B.5); an ordinary one for now.
+  const run = add.kind === 'ADD' ? add.run : null;
+  // A saved line for another pickup is not this card's to step: Add asks to replace the cart.
+  const inThisRun = useCartStore((s) => sameKind(s, run));
 
   function handleAdd() {
-    if (!addToCart(item)) return;
+    if (!addToCart(itemForRun(item, run), 1, [], run && toCartRun(run))) return;
     if (photoRef.current) flyToCart(photoRef.current, item.imageUrl);
   }
 
-  if (!item.isAvailable) {
+  // A pre-order item with no open run (not open yet, or its cutoff passed on this device's clock) takes no orders.
+  if (!item.isAvailable || add.kind === 'NONE') {
     return (
       <span className="self-center rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold text-muted">
-        {unavailableLabel(item)}
+        {item.preorder ? t('Not taking orders') : unavailableLabel(item)}
       </span>
     );
   }
 
-  // Its lines differ by their options, so one stepper here could not say which line it steps: the sheet adds.
-  if (isCustomisable(item))
+  // Its lines differ by their options (or by the pickup it is for), so one stepper here could not say which line it
+  // steps: the sheet adds.
+  if (add.kind === 'SHEET')
     return <AddButton onAdd={onCustomise} label={`Choose options for ${item.name}`} />;
 
   const maxQuantity = availableQuantity(item);
   const limit = lineLimit(maxQuantity, limits);
 
-  if (quantity > 0) {
+  if (quantity > 0 && inThisRun) {
     return (
       <div className="flex flex-col items-end">
         <span className="inline-flex origin-right animate-stepper-in">

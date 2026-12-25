@@ -16,10 +16,13 @@ import {
   LANES,
   LANES_MEDIA,
   laneOrders,
+  matchesSearch,
   type CancelChoice,
   type RejectChoice,
 } from './staffBoardRules';
 import { StaffOrderCard, StaffOrderCardSkeleton } from './StaffOrderCard';
+import { StaffPreorders } from './StaffPreorders';
+import type { StoreRun } from '../../types/api';
 
 interface StaffBoardProps {
   /** null until the first fetch succeeds. */
@@ -52,6 +55,16 @@ interface StaffBoardProps {
   /** Shown with any connection problem, beside the warning and under "Unable to load orders" (the dashboard offers "Pause
    * online orders" there). */
   connectionAction?: ReactNode;
+  /** Pre-orders (P7-B.5): the store's runs, and the orders waiting for a cutoff (kept out of `orders`). */
+  preorders?: {
+    storeId: string;
+    runs: StoreRun[] | null;
+    waiting: Order[];
+    error: ApiError | null;
+    onRetry: () => void;
+    /** A batch moved, or was refused: load the orders and the runs again. */
+    onMoved: () => void;
+  };
 }
 
 /** Tailwind needs whole class names: the lanes shown, 3 to 5, one column each. */
@@ -84,6 +97,7 @@ export function StaffBoard({
   onSearchChange,
   now,
   connectionAction,
+  preorders,
 }: StaffBoardProps) {
   const t = useT();
   const wide = useMediaQuery(LANES_MEDIA);
@@ -139,36 +153,10 @@ export function StaffBoard({
     </div>
   );
 
-  if (visible.length === 0 && !lanesView) {
-    const showingAll = filter.statuses === null;
-    const searching = search.trim() !== '';
-    return (
-      <>
-        {layout === 'lanes' && <BoardSearch value={search} onChange={onSearchChange} />}
-        {connectionWarning}
-        <div className="mx-auto max-w-md">
-          <EmptyState
-            icon={Inbox}
-            tone="neutral"
-            title={searching ? t('No order matches.') : t('No orders right now.')}
-            description={emptyDescription(search.trim(), filter, t)}
-            action={
-              showingAll ? undefined : (
-                <Button variant="secondary" onClick={onShowAll}>
-                  {t('Show all orders')}
-                </Button>
-              )
-            }
-          />
-        </div>
-      </>
-    );
-  }
-
   // One parent per list, keyed by order, so a card keeps its state (an open "Cancel order" confirmation, focus) when
   // orders before it leave. Each mounts only as it nears the screen: a board of hundreds of orders mounted every
   // card at load (perf-auditor, P3 close). The first rows are on screen.
-  const cards = (list: Order[]) =>
+  const cards = (list: Order[], waiting = false) =>
     list.map((order, at) => (
       <LazyGroup
         key={order.id}
@@ -190,11 +178,50 @@ export function StaffBoard({
             onVerify={onVerify}
             onOpen={onOpen}
             offline={offline}
+            waiting={waiting}
             now={now}
           />
         )}
       </LazyGroup>
     ));
+
+  const preorderLane = () =>
+    preorders && (
+      <StaffPreorders
+        {...preorders}
+        waiting={preorders.waiting.filter((order) => matchesSearch(order, search))}
+        searching={search.trim() !== ''}
+        offline={offline}
+        cards={cards}
+      />
+    );
+
+  if (visible.length === 0 && !lanesView) {
+    const showingAll = filter.statuses === null;
+    const searching = search.trim() !== '';
+    return (
+      <>
+        {layout === 'lanes' && <BoardSearch value={search} onChange={onSearchChange} />}
+        {connectionWarning}
+        {preorderLane()}
+        <div className="mx-auto max-w-md">
+          <EmptyState
+            icon={Inbox}
+            tone="neutral"
+            title={searching ? t('No order matches.') : t('No orders right now.')}
+            description={emptyDescription(search.trim(), filter, t)}
+            action={
+              showingAll ? undefined : (
+                <Button variant="secondary" onClick={onShowAll}>
+                  {t('Show all orders')}
+                </Button>
+              )
+            }
+          />
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -214,6 +241,7 @@ export function StaffBoard({
         />
       )}
       {connectionWarning}
+      {preorderLane()}
       {lanesView ? (
         <div className={cn('grid gap-4', LANE_COLUMNS[shownLanes.length])}>
           {shownLanes.map((lane) => {

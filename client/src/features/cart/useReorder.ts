@@ -117,6 +117,9 @@ function addOrderToCart(
 ): string[] {
   const store: CartStoreRef = order.store;
   const cart = useCartStore.getState();
+  // Order again fills a cart for now: a cart held for a pre-order's pickup takes nothing else (P7-B.5).
+  if (cart.lines.length > 0 && cart.run)
+    return [`Your cart is a pre-order for ${cart.run.name}. Place it first, nothing was added`];
   cart.setLimits(rules);
   cart.syncAvailability(menuItems);
   const { limits } = useCartStore.getState();
@@ -127,6 +130,11 @@ function addOrderToCart(
     const item = byId.get(wanted.menuItemId);
     if (!item) {
       notice.push(`${wanted.name} is no longer on the menu, skipped`);
+      continue;
+    }
+    // Sold only for a pickup its customer picks on the menu, never for now.
+    if (item.preorder) {
+      notice.push(`${item.name} is a pre-order: add it from the menu, skipped`);
       continue;
     }
     const available = availableQuantity(item);

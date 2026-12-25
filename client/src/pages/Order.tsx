@@ -9,6 +9,8 @@ import { ErrorState } from '../components/ErrorState';
 import { Price } from '../components/Price';
 import { Skeleton } from '../components/Skeleton';
 import { StatusTracker } from '../components/StatusTracker';
+import { cn } from '../lib/cn';
+import { PickupWindow } from '../components/PickupWindow';
 import { TimeText } from '../components/TimeText';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
@@ -157,10 +159,15 @@ export function OrderPage() {
               <Price value={order.total} className="text-xl font-extrabold leading-none" />
             </dd>
           </div>
-          <div>
+          {/* A pickup window is two times: its own row, so neither breaks in half on a phone. */}
+          <div className={cn(when.until && 'col-span-2')}>
             <dt className="eyebrow text-muted">{when.label}</dt>
             <dd className="mt-1.5 text-xl font-extrabold leading-none">
-              <TimeText iso={when.iso} />
+              {when.until ? (
+                <PickupWindow from={when.iso} until={when.until} />
+              ) : (
+                <TimeText iso={when.iso} />
+              )}
             </dd>
           </div>
         </dl>
@@ -188,6 +195,11 @@ export function OrderPage() {
                 <span className="font-bold tabular-nums">{item.quantity} ×</span> {item.name}
                 {orderLineOptions(item) && (
                   <span className="block text-caption text-muted">{orderLineOptions(item)}</span>
+                )}
+                {item.note && (
+                  <span className="block text-caption text-muted">
+                    <bdi>{item.note}</bdi>
+                  </span>
                 )}
               </span>
               <Price value={item.lineTotal} className="shrink-0 font-semibold" />
