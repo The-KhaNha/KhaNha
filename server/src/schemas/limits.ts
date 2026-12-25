@@ -70,6 +70,18 @@ export const LIMITS = {
   recon: { noteMax: 500 },
 } as const;
 
+/**
+ * Costs and expenses (P7.2; docs/CONFIGURATION.md, platform constants; the checks on menu_item_costs,
+ * modifier_option_costs and store_expenses hold the same numbers): the most one unit may cost and one expense may be,
+ * in paise, a note's length, and the most expenses one read returns.
+ */
+export const COST_LIMITS = {
+  unitCostMaxPaise: 10_000_000,
+  amountMaxPaise: 1_000_000_000,
+  noteMax: 200,
+  expenseListMax: 500,
+} as const;
+
 /** Most rows an admin reconciliation list returns (docs/CONFIGURATION.md, platform constant), newest first. */
 export const ADMIN_RECON_LIST_MAX = 100;
 

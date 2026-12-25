@@ -1114,6 +1114,59 @@ export type Database = {
           },
         ];
       };
+      menu_item_costs: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          effective_from: string;
+          id: string;
+          menu_item_id: string;
+          store_id: string;
+          unit_cost_paise: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          effective_from: string;
+          id?: string;
+          menu_item_id: string;
+          store_id: string;
+          unit_cost_paise: number;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          effective_from?: string;
+          id?: string;
+          menu_item_id?: string;
+          store_id?: string;
+          unit_cost_paise?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'menu_item_costs_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'menu_item_costs_menu_item_id_fkey';
+            columns: ['menu_item_id'];
+            isOneToOne: false;
+            referencedRelation: 'menu_items';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'menu_item_costs_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       menu_item_modifier_groups: {
         Row: {
           group_id: string;
@@ -1272,6 +1325,59 @@ export type Database = {
             columns: ['template_group_id'];
             isOneToOne: false;
             referencedRelation: 'modifier_groups';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      modifier_option_costs: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          effective_from: string;
+          id: string;
+          modifier_option_id: string;
+          store_id: string;
+          unit_cost_paise: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          effective_from: string;
+          id?: string;
+          modifier_option_id: string;
+          store_id: string;
+          unit_cost_paise: number;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          effective_from?: string;
+          id?: string;
+          modifier_option_id?: string;
+          store_id?: string;
+          unit_cost_paise?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'modifier_option_costs_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'modifier_option_costs_modifier_option_id_fkey';
+            columns: ['modifier_option_id'];
+            isOneToOne: false;
+            referencedRelation: 'modifier_options';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'modifier_option_costs_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
             referencedColumns: ['id'];
           },
         ];
@@ -2495,6 +2601,61 @@ export type Database = {
           },
         ];
       };
+      store_expenses: {
+        Row: {
+          amount_paise: number;
+          category: Database['public']['Enums']['expense_category'];
+          created_at: string;
+          created_by: string | null;
+          deleted_at: string | null;
+          id: string;
+          incurred_on: string;
+          note: string | null;
+          recurrence: string;
+          store_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_paise: number;
+          category: Database['public']['Enums']['expense_category'];
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          id?: string;
+          incurred_on: string;
+          note?: string | null;
+          recurrence?: string;
+          store_id: string;
+        };
+        Update: {
+          amount_paise?: number;
+          category?: Database['public']['Enums']['expense_category'];
+          created_at?: string;
+          created_by?: string | null;
+          deleted_at?: string | null;
+          id?: string;
+          incurred_on?: string;
+          note?: string | null;
+          recurrence?: string;
+          store_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'store_expenses_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'store_expenses_store_id_fkey';
+            columns: ['store_id'];
+            isOneToOne: false;
+            referencedRelation: 'stores';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       store_hours: {
         Row: {
           closes_at: string;
@@ -3272,6 +3433,20 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      add_expense: {
+        Args: {
+          p_actor?: Json;
+          p_amount_paise: number;
+          p_category: Database['public']['Enums']['expense_category'];
+          p_id: string;
+          p_incurred_on: string;
+          p_note?: string;
+          p_recurrence: string;
+          p_request_id?: string;
+          p_store_id: string;
+        };
+        Returns: boolean;
+      };
       adjust_stock: {
         Args: {
           p_actor?: Json;
@@ -3577,6 +3752,10 @@ export type Database = {
         };
         Returns: string;
       };
+      delete_expense: {
+        Args: { p_actor?: Json; p_expense_id: string; p_request_id?: string; p_store_id: string };
+        Returns: boolean;
+      };
       delete_order_window: {
         Args: {
           p_actor?: Json;
@@ -3643,6 +3822,14 @@ export type Database = {
         Returns: string;
       };
       hook_before_user_created: { Args: { event: Json }; Returns: Json };
+      item_cost_on: {
+        Args: { p_date: string; p_menu_item_id: string };
+        Returns: {
+          effective_from: string;
+          from_template: boolean;
+          unit_cost_paise: number;
+        }[];
+      };
       ledger_integrity: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -3738,6 +3925,15 @@ export type Database = {
         };
         Returns: string;
       };
+      option_cost_on: {
+        Args: { p_date: string; p_option_id: string };
+        Returns: {
+          effective_from: string;
+          from_template: boolean;
+          unit_cost_paise: number;
+        }[];
+      };
+      order_line_cost: { Args: { p_date: string; p_order_item_id: string }; Returns: number };
       order_window_instant: {
         Args: { p_at: string; p_day: string; p_days_before: number; p_tz: string };
         Returns: string;
@@ -4019,6 +4215,17 @@ export type Database = {
         };
         Returns: number;
       };
+      set_item_cost: {
+        Args: {
+          p_actor?: Json;
+          p_effective_from: string;
+          p_menu_item_id: string;
+          p_request_id?: string;
+          p_store_id: string;
+          p_unit_cost_paise: number;
+        };
+        Returns: boolean;
+      };
       set_item_modifier_groups: {
         Args: {
           p_actor?: Json;
@@ -4040,6 +4247,17 @@ export type Database = {
         };
         Returns: number;
       };
+      set_option_cost: {
+        Args: {
+          p_actor?: Json;
+          p_effective_from: string;
+          p_option_id: string;
+          p_request_id?: string;
+          p_store_id: string;
+          p_unit_cost_paise: number;
+        };
+        Returns: boolean;
+      };
       set_store_hours: {
         Args: { p_actor?: Json; p_hours: Json; p_request_id?: string; p_store_id: string };
         Returns: boolean;
@@ -4056,6 +4274,24 @@ export type Database = {
       settle_unsettled_orders: {
         Args: { p_actor?: Json; p_after: string; p_limit: number; p_now: string };
         Returns: number;
+      };
+      store_item_costs: {
+        Args: { p_date: string; p_store_id: string };
+        Returns: {
+          effective_from: string;
+          from_template: boolean;
+          menu_item_id: string;
+          unit_cost_paise: number;
+        }[];
+      };
+      store_option_costs: {
+        Args: { p_date: string; p_store_id: string };
+        Returns: {
+          effective_from: string;
+          from_template: boolean;
+          modifier_option_id: string;
+          unit_cost_paise: number;
+        }[];
       };
       store_publish_missing: { Args: { p_store_id: string }; Returns: string[] };
       submit_review: {
@@ -4118,6 +4354,15 @@ export type Database = {
       acceptance_mode: 'AUTO' | 'LIMITED_ITEMS' | 'ALL';
       actor_type: 'USER' | 'WORKER' | 'RECONCILER' | 'WEBHOOK' | 'SCHEDULER' | 'SYSTEM';
       diet_marker: 'VEG' | 'NON_VEG' | 'EGG';
+      expense_category:
+        | 'RENT'
+        | 'SALARIES'
+        | 'UTILITIES'
+        | 'INGREDIENTS'
+        | 'PACKAGING'
+        | 'MAINTENANCE'
+        | 'MARKETING'
+        | 'OTHER';
       ledger_account_type:
         | 'GATEWAY_CLEARING'
         | 'CUSTOMER_FUNDS'
@@ -4272,6 +4517,16 @@ export const Constants = {
       acceptance_mode: ['AUTO', 'LIMITED_ITEMS', 'ALL'],
       actor_type: ['USER', 'WORKER', 'RECONCILER', 'WEBHOOK', 'SCHEDULER', 'SYSTEM'],
       diet_marker: ['VEG', 'NON_VEG', 'EGG'],
+      expense_category: [
+        'RENT',
+        'SALARIES',
+        'UTILITIES',
+        'INGREDIENTS',
+        'PACKAGING',
+        'MAINTENANCE',
+        'MARKETING',
+        'OTHER',
+      ],
       ledger_account_type: [
         'GATEWAY_CLEARING',
         'CUSTOMER_FUNDS',
