@@ -54,8 +54,13 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
   if (isTerminal(order.status)) return null;
   if (!order.cancel && !asking && !error)
     // A pre-order is free to cancel only until its cutoff (P7-B PR 14b): after it, say why the button is gone.
-    // Paid and not over: before payment there is nothing to cancel yet.
-    return order.preorder && ['PLACED', 'PREPARING', 'READY'].includes(order.status) ? (
+    // Paid and not over: before payment there is nothing to cancel yet. A ready one is never cancelled, even with a
+    // moved pickup's later deadline, so its reason is that it is made, not a cutoff.
+    return order.preorder && order.status === 'READY' ? (
+      <p className="text-center text-caption text-muted">
+        This pre-order is ready and can no longer be cancelled. Collect it at its pickup time.
+      </p>
+    ) : order.preorder && ['PLACED', 'PREPARING'].includes(order.status) ? (
       <p className="text-center text-caption text-muted">
         This pre-order can no longer be cancelled: free cancelling ended at its cutoff, and the café
         is making it for your pickup.

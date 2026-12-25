@@ -2222,9 +2222,10 @@ writers set `app.actor` and `app.request_id` and emit their event in the same tr
   no event; otherwise emits `order_window.saved` (store as scope).
 - `change_order_window_run(p_store_id, p_window_id, p_run_id, p_change, p_actor, p_request_id, p_now) returns boolean`.
   `p_change` is `{ "skipped": bool }` or the run's day and times (`pickupOn`, `opensDaysBefore`, `opensAt`,
-  `cutoffDaysBefore`, `cutoffAt`, `pickupFrom`, `pickupUntil`, store-local). Locks the run, sets `changed_at`.
-  Since `20261225090000_preorder_cancel.sql` it also handles the run's orders, in the same transaction. A new skip
-  raises `ORDER_WINDOW_RUN_READY` when an order is `READY`; else it cancels each `PLACED` or `PREPARING` one through
+  `cutoffDaysBefore`, `cutoffAt`, `pickupFrom`, `pickupUntil`, store-local). Locks the run (for no key update, so an order's foreign-key check never waits on it), sets
+  `changed_at`. Since `20261225090000_preorder_cancel.sql` it also handles the run's orders, in the same transaction. A
+  new skip first locks its live orders and then their reserved stock, each in id order, and raises
+  `ORDER_WINDOW_RUN_READY` when an order is `READY`; else it cancels each `PLACED` or `PREPARING` one through
   [`cancel_order`](#cancel_order) as the store (100%, `OTHER` with a note, one `order.cancelled` each). A change of
   `cutoff_at`, `pickup_from` or `pickup_until` sets `cancel_until` to the new `pickup_from` when the run has `PLACED`,
   `PREPARING` or `READY` orders; moves `pickup_from` and `pickup_until` of every order not `COLLECTED`, `CANCELLED`,

@@ -184,12 +184,17 @@ describe('templates', () => {
   it('tells a pre-order’s customer the café moved the pickup, and that cancelling is free until then', () => {
     expect(
       templatesFor('order.pickup_moved').map((t) => [t.id, t.audience, t.push, t.while]),
-    ).toEqual([['preorder.pickup_moved', 'customer', true, ['PLACED', 'PREPARING', 'READY']]]);
+    ).toEqual([
+      ['preorder.pickup_moved', 'customer', true, ['PLACED', 'PREPARING']],
+      ['preorder.pickup_moved_ready', 'customer', true, ['READY']],
+    ]);
     expect(templateById('preorder.pickup_moved')?.render(order)).toEqual({
       title: 'A-017: pickup moved to 4:35 PM',
       body: "Campus Cafe moved your pre-order's pickup. You can cancel it for a full refund until then.",
       path: '/orders/o1',
     });
+    // A ready order is never cancelled: it hears the new time without an offer it could not use.
+    expect(templateById('preorder.pickup_moved_ready')?.render(order).body).not.toMatch(/cancel/i);
   });
 
   it('tells the store a run closed, with how many to make and when', () => {

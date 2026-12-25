@@ -530,7 +530,8 @@ prep order, the board) leaves a pre-order out until its run has closed.
 **Decision** (the user, 24 December 2026). Context: a café can skip or move a run that people have paid for, or has
 started making. Decision: a skip cancels and refunds the orders but is refused once one is ready; a move gives free
 cancelling until the new pickup starts, even after the cutoff, because the customer never agreed to the new time.
-Consequence: a café hands over or cancels ready orders one by one before it can skip.
+Consequence: a café hands over its ready orders before it can skip (no cancel path takes a ready order), and a moved
+run's ready order is told the new time without a cancel offer.
 
 ## Acceptance
 

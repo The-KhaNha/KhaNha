@@ -427,11 +427,14 @@ begin
   perform set_config('app.actor', coalesce(p_actor::text, ''), true);
   perform set_config('app.request_id', coalesce(p_request_id, ''), true);
 
+  -- No key update, not update: it still waits for (and stops) the sweeps, a payment and a cancel, which lock the run
+  -- for update or share, but not an order's foreign-key check (for key share). Staff marking one of its orders ready
+  -- hold that order and then take that check; for update here, while this waits for their order, deadlocked.
   select r.* into v_run
     from public.order_window_runs r
     join public.order_windows w on w.id = r.window_id and w.deleted_at is null
    where r.id = p_run_id and r.window_id = p_window_id and r.store_id = p_store_id
-     for update of r;
+     for no key update of r;
   if not found then
     raise exception using message = 'NOT_FOUND';
   end if;
@@ -472,11 +475,26 @@ begin
   end if;
 
   -- Skipping a run that has orders cancels each as the store, 100% (P7-B PR 14b). Not once one is ready: the café
-  -- made it, and hands it over or cancels it on its own (the user, 24 December 2026).
-  if v_new.skipped and not v_run.skipped and exists (
-    select 1 from public.orders where window_run_id = p_run_id and status = 'READY'
-  ) then
-    raise exception using message = 'ORDER_WINDOW_RUN_READY';
+  -- made it, and hands it over (the user, 24 December 2026).
+  if v_new.skipped and not v_run.skipped then
+    -- Its live orders first, then the stock they hold, each in id order: the run's lock does not stop staff marking one
+    -- ready meanwhile (this waits for it, and the check below sees it), and the cancels below then take no stock lock
+    -- out of order against another transaction's (return_order_stock locks the same rows, already held here).
+    perform 1 from public.orders
+     where window_run_id = p_run_id and status in ('PLACED', 'PREPARING', 'READY')
+     order by id
+       for update;
+    perform 1 from public.menu_items
+     where id in (select i.menu_item_id
+                    from public.order_items i
+                    join public.orders o on o.id = i.order_id
+                   where o.window_run_id = p_run_id and o.status in ('PLACED', 'PREPARING') and i.reserved_quantity > 0)
+       and stock_quantity is not null
+     order by id
+       for no key update;
+    if exists (select 1 from public.orders where window_run_id = p_run_id and status = 'READY') then
+      raise exception using message = 'ORDER_WINDOW_RUN_READY';
+    end if;
   end if;
 
   -- Moving a run that has paid orders: each customer may cancel free until the new pickup starts, even after the

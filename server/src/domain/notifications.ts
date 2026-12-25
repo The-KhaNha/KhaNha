@@ -238,11 +238,24 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
     event: 'order.pickup_moved',
     id: 'preorder.pickup_moved',
     audience: 'customer',
-    while: ['PLACED', 'PREPARING', 'READY'],
+    while: ['PLACED', 'PREPARING'],
     push: true,
     render: (order) => ({
       title: `${orderLabel(order)}: pickup moved to ${pickupTime(order)}`,
       body: `${order.storeName} moved your pre-order's pickup. You can cancel it for a full refund until then.`,
+      path: orderPath(order),
+    }),
+  },
+  // A ready one only hears the new time: no cancel path takes a ready order, so offering one would be a false promise.
+  {
+    event: 'order.pickup_moved',
+    id: 'preorder.pickup_moved_ready',
+    audience: 'customer',
+    while: ['READY'],
+    push: true,
+    render: (order) => ({
+      title: `${orderLabel(order)}: pickup moved to ${pickupTime(order)}`,
+      body: `${order.storeName} moved your pre-order's pickup. It is ready: collect it from then.`,
       path: orderPath(order),
     }),
   },
