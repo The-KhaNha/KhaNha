@@ -14,11 +14,28 @@ const sourceFiles = (dir: string): string[] =>
         ? [`${dir}/${entry.name}`]
         : [],
   );
+const root = `${process.cwd()}/../server/src`;
+const read = (file: string) => readFileSync(`${root}/${file}`, 'utf8');
+
+// The menu item refusals carry a limit (`at least ${nameMin} characters`): read them with the server's numbers filled in.
+const numbers = new Map(
+  [
+    ...(/menuItem: \{[^}]*\}/.exec(read('schemas/limits.ts'))?.[0] ?? '').matchAll(/(\w+): (\d+)/g),
+  ].map(([, name, value]) => [name, value]),
+);
+numbers.set('max', /MENU_ITEMS_MAX = (\d+)/.exec(read('services/menu.service.ts'))?.[1]);
+const filled = ['schemas/menuItem.schema.ts', 'utils/errors.ts'].map((file) =>
+  read(file).replace(/\$\{(\w+)\}/g, (whole, name: string) => numbers.get(name) ?? whole),
+);
+
 // Whole literals of the server's own (non-test) source: a message must be one of them, not a part of a longer one.
 const server = new Set(
-  sourceFiles(`${process.cwd()}/../server/src`)
-    .filter((file) => !/\.test\.ts$/.test(file))
-    .flatMap((file) => [...stringLiterals(readFileSync(file, 'utf8'))]),
+  [
+    ...sourceFiles(root)
+      .filter((file) => !/\.test\.ts$/.test(file))
+      .map((file) => readFileSync(file, 'utf8')),
+    ...filled,
+  ].flatMap((source) => [...stringLiterals(source)]),
 );
 
 describe('the server messages the staff section translates', () => {

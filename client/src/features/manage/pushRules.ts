@@ -1,7 +1,7 @@
 import { formatPrice } from '../../lib/format';
 import { interpolate, tr, type Translate } from '../../lib/i18n';
 import type { PushField } from '../../services/manageStores';
-import type { ManagedMenuItem } from '../../types/api';
+import type { Diet, ManagedMenuItem } from '../../types/api';
 
 export const PUSH_FIELDS: { key: PushField; label: string }[] = [
   { key: 'price', label: tr('Price') },
@@ -12,7 +12,11 @@ export const PUSH_FIELDS: { key: PushField; label: string }[] = [
   { key: 'photo', label: tr('Photo') },
 ];
 
-const DIET: Record<string, string> = { VEG: tr('Veg'), NON_VEG: tr('Non-veg'), EGG: tr('Egg') };
+export const DIET: Record<Diet, string> = {
+  VEG: tr('Veg'),
+  NON_VEG: tr('Non-veg'),
+  EGG: tr('Egg'),
+};
 const shown = (field: Exclude<PushField, 'photo'>, item: ManagedMenuItem, t: Translate): string => {
   switch (field) {
     case 'price':

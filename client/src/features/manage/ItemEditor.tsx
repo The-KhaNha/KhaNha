@@ -13,6 +13,7 @@ import { useBackToClose } from '../../lib/useBackToClose';
 import { ApiError } from '../../services/api';
 import type { MenuItemInput } from '../../services/manageMenu';
 import type { Diet, ManagedMenuItem, ModifierGroup } from '../../types/api';
+import { parsePrice, parseWhole } from './menuRules';
 import { PhotoField } from './PhotoField';
 import { usePhotoField } from './usePhotoField';
 import { useLeaveWarning } from '../../lib/useLeaveWarning';
@@ -41,14 +42,6 @@ const DIETS: { value: Diet | null; label: string }[] = [
   { value: 'EGG', label: tr('Egg') },
   { value: 'NON_VEG', label: tr('Non-veg') },
 ];
-
-/** Whole rupees only, as the API wants; null for anything else so the form says so before the round-trip. */
-const parsePrice = (text: string): number | null =>
-  /^\d+$/.test(text.trim()) ? Number(text) : null;
-
-/** The extra minutes: a whole number 0-prepOffsetMax, or null so the form says so before the round-trip. */
-const parseOffset = (text: string): number | null =>
-  /^\d+$/.test(text.trim()) && Number(text) <= prepOffsetMax ? Number(text) : null;
 
 /**
  * The item form: a bottom sheet on phones, a side panel from `md` (the ItemDetailSheet pattern). Field errors come
@@ -133,7 +126,7 @@ export function ItemEditor({
     event.preventDefault();
     const price = parsePrice(form.price);
     if (price === null) return setFieldErrors({ price: tr('Enter the price in whole rupees.') });
-    const prepOffsetMinutes = parseOffset(form.prepOffset);
+    const prepOffsetMinutes = parseWhole(form.prepOffset, prepOffsetMax);
     if (prepOffsetMinutes === null)
       return setFieldErrors({
         prepOffset: tr('Enter a whole number from 0 to {max}.'),
