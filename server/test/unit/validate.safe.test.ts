@@ -87,7 +87,8 @@ describe('validate middleware', () => {
           field: 'items',
           rows: [
             { index: 1, message: 'Name must be at least 2 characters.' },
-            { index: 3, message: 'Price is required.' },
+            // The price field's own message, as a single create gives it.
+            { index: 3, message: 'Price must be a number.' },
           ],
         },
       }),
