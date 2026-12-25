@@ -69,6 +69,12 @@ begin
      limit p_limit
        for update of r skip locked
   loop
+    -- Again, now the run is locked: the scan's snapshot predates the lock, and a checkout that committed meanwhile is
+    -- still paying. The next sweep closes the run once it is settled.
+    continue when exists (
+      select 1 from public.orders o
+       where o.window_run_id = v_run.id and o.status = 'PENDING_PAYMENT'
+    );
     update public.order_window_runs set closed_at = p_now where id = v_run.id;
     select count(*) into v_orders
       from public.orders

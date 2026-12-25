@@ -265,6 +265,15 @@ begin
       message = 'POLICY_CHANGED',
       detail = jsonb_build_object('storeId', p_store_id, 'version', coalesce(v_policy.version, 0))::text;
   end if;
+  -- A pre-order's terms name its run's cutoff and pickup, as the API read them: moved since (by staff, under this lock),
+  -- the summary the customer accepted is not the run it would hold. Same answer as a store policy saved meanwhile.
+  if v_run_id is not null and p_policy_snapshot ? 'runCutoffAt' and (
+       (p_policy_snapshot ->> 'runCutoffAt')::timestamptz is distinct from v_cutoff_at
+       or (p_policy_snapshot ->> 'runPickupFrom')::timestamptz is distinct from v_pickup_from) then
+    raise exception using
+      message = 'POLICY_CHANGED',
+      detail = jsonb_build_object('storeId', p_store_id, 'runId', v_run_id)::text;
+  end if;
 
   for v_line in
     select *

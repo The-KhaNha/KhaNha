@@ -3,6 +3,8 @@
 // (PLACED with the pickup day's token, a late payment after the cutoff refunded), then POST /api/checkout, the quote and
 // the public menu with the order_windows flag on and off. Destructive (local only): it moves money and stock.
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PostgrestError } from '@supabase/supabase-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RUNS_LISTED } from '../../src/domain/preorder';
@@ -645,5 +647,56 @@ describe('round 3 review: a closed run, the conflict answer, the board lane', ()
       cutoffAt: at((RUNS_LISTED + 4) * day - 60 * MINUTE),
     });
     expect((await listStoreRuns(storeId)).map((run) => run.id)).toContain(live.runId);
+  });
+  it('a run moved while checkout waited for it refuses the terms read before, and answers with the new ones', async () => {
+    await setFlag(true);
+    const { runId } = await preorder({ items: [{ name: 'Cold Coffee' }] });
+    const before = await api()
+      .post('/api/checkout/quote')
+      .set(auth(customer1.token))
+      .send({ storeId, items: [{ menuItemId: menuItem('Cold Coffee').id, quantity: 1 }] });
+    const real = supabaseAdmin.rpc.bind(supabaseAdmin);
+    // Staff move the run (an earlier cutoff) after the API priced the cart, before create_checkout locks the run.
+    const spy = vi.spyOn(supabaseAdmin, 'rpc').mockImplementation(((fn: string, args: object) => {
+      if (fn !== 'create_checkout') return real(fn as 'create_checkout', args as never);
+      const moved = supabaseAdmin
+        .from('order_window_runs')
+        .update({ cutoff_at: at(30 * MINUTE).toISOString() })
+        .eq('id', runId)
+        .throwOnError();
+      return {
+        throwOnError: async () => (
+          await moved,
+          real('create_checkout', args as never).throwOnError()
+        ),
+      };
+    }) as unknown as typeof supabaseAdmin.rpc);
+    try {
+      const res = await placePaidOrder(auth(customer1.token), {
+        storeId,
+        items: [{ menuItemId: menuItem('Cold Coffee').id, quantity: 1 }],
+      });
+      expectError(res, 409, 'POLICY_CHANGED');
+      expect(res.body.error.details.summary).toMatch(/^Free to cancel until /);
+      expect(res.body.error.details.summary).not.toBe(before.body.quote.cancellationPolicy.summary);
+    } finally {
+      spy.mockRestore();
+    }
+    const { data: held } = await supabaseAdmin
+      .from('orders')
+      .select('id')
+      .eq('window_run_id', runId)
+      .throwOnError();
+    expect(held).toEqual([]);
+  });
+
+  it('the close sweep looks again for a checkout still paying once it holds the run', async () => {
+    // A checkout that commits between the sweep's scan and its lock on the run is invisible to the scan's snapshot;
+    // only a read after the lock sees it. The race lives inside one statement, so the definition is what is checked.
+    const sql = readFileSync(
+      join(__dirname, '../../supabase/migrations/20261225080100_order_window_batch.sql'),
+      'utf8',
+    );
+    expect(sql).toMatch(/ {2}loop\n(?: {4}--[^\n]*\n)* {4}continue when exists \(/);
   });
 });

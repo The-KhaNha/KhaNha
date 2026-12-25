@@ -99,6 +99,26 @@ function preorderPolicy(
   };
 }
 
+/** The run as it stands now: moved by staff since the cart was priced, its terms name the new cutoff. */
+async function runNow(cart: CartRun): Promise<CartRun> {
+  const { data } = await supabaseAdmin
+    .from('order_window_runs')
+    .select('cutoff_at, pickup_from, pickup_until')
+    .eq('id', cart.run.id)
+    .maybeSingle()
+    .throwOnError();
+  if (!data) return cart;
+  return {
+    ...cart,
+    run: {
+      ...cart.run,
+      cutoffAt: new Date(data.cutoff_at),
+      pickupFrom: new Date(data.pickup_from),
+      pickupUntil: new Date(data.pickup_until),
+    },
+  };
+}
+
 function preorderOf({ window, run }: CartRun): OrderPreorderDto {
   return {
     runId: run.id,
@@ -163,7 +183,14 @@ export async function createCheckout(
         p_lines: lines,
         p_hold_seconds: settings.hold_ttl_seconds,
         p_policy_version: policy.version,
-        p_policy_snapshot: { ...policy },
+        // A pre-order's terms carry the run times they were read for: create_checkout refuses them if the run moved.
+        p_policy_snapshot: run
+          ? {
+              ...policy,
+              runCutoffAt: run.run.cutoffAt.toISOString(),
+              runPickupFrom: run.run.pickupFrom.toISOString(),
+            }
+          : { ...policy },
         p_idempotency_key: input.idempotencyKey,
         p_actor: ctx.actor,
         p_request_id: ctx.requestId,
@@ -179,7 +206,7 @@ export async function createCheckout(
     if (raisedByDatabase(err, 'POLICY_CHANGED')) {
       const saved = await getStore(store.id);
       const fresh = await storePolicy(saved);
-      throw policyChanged(run ? preorderPolicy(fresh, run, saved.timezone) : fresh);
+      throw policyChanged(run ? preorderPolicy(fresh, await runNow(run), saved.timezone) : fresh);
     }
     throw placementError(err, store);
   } finally {
