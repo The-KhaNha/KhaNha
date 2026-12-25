@@ -78,7 +78,8 @@ describe('importRows', () => {
         isPopular: false,
       },
     }));
-  const run = (list: CsvRow[], send: (input: { name: string }) => Promise<unknown>) => {
+  type Send = (inputs: { name: string }[]) => Promise<unknown>;
+  const run = (list: CsvRow[], send: Send) => {
     const progress = vi.fn();
     const controller = new AbortController();
     const done = importRows(list, send, {
@@ -88,28 +89,53 @@ describe('importRows', () => {
     });
     return { done, progress, controller };
   };
+  const max = VALIDATION.menuItem.importMax;
 
-  it('sends two at a time and names a refused row with the server message', async () => {
+  it('sends batches one after another, and names the rows a refused batch was refused for', async () => {
     let out = 0;
     let most = 0;
-    const { done, progress } = run(rows(200), async ({ name }) => {
+    const sizes: number[] = [];
+    const { done, progress } = run(rows(2 * max + 1), async (inputs) => {
       most = Math.max(most, ++out);
       await Promise.resolve();
       out--;
-      if (name === 'Item 3') throw new ApiError(400, 'VALIDATION', 'Name is taken.');
+      sizes.push(inputs.length);
+      if (sizes.length === 2)
+        throw new ApiError(400, 'VALIDATION_ERROR', 'Name is taken.', {
+          kind: 'rows',
+          rows: [{ index: 3, message: 'Name is taken.' }],
+        });
     });
-    await expect(done).resolves.toEqual({
-      added: 199,
-      failed: [{ line: 5, name: 'Item 3', message: 'Name is taken.' }],
+    const result = await done;
+    expect(sizes).toEqual([max, max, 1]);
+    expect(most).toBe(1);
+    expect(result.added).toBe(max + 1);
+    expect(result.failed).toHaveLength(max);
+    expect(result.failed[3]).toEqual({
+      line: max + 5,
+      name: `Item ${max + 3}`,
+      message: 'Name is taken.',
     });
-    expect(most).toBe(2);
-    expect(progress).toHaveBeenLastCalledWith(200);
+    expect(result.failed[0]!.message).toBe('Not added: another row sent with it was refused.');
+    expect(progress).toHaveBeenLastCalledWith(2 * max + 1);
   });
 
-  it('waits out a 429 as long as the API says, then sends the same row again', async () => {
+  it('keeps each request under the body limit, however long the text', async () => {
+    const long = rows(max).map((row) => ({
+      ...row,
+      input: { ...row.input, description: 'ा'.repeat(VALIDATION.menuItem.descriptionMax) },
+    }));
+    const send = vi.fn<Send>().mockResolvedValue({});
+    await expect(run(long, send).done).resolves.toEqual({ added: max, failed: [] });
+    expect(send.mock.calls.length).toBeGreaterThan(1);
+    for (const [items] of send.mock.calls)
+      expect(new TextEncoder().encode(JSON.stringify({ items })).length).toBeLessThan(100 * 1024);
+  });
+
+  it('waits out a 429 as long as the API says, then sends the same batch again', async () => {
     vi.useFakeTimers();
     const send = vi
-      .fn()
+      .fn<Send>()
       .mockRejectedValueOnce(
         new ApiError(429, 'RATE_LIMITED', 'Slow down', {
           kind: 'rateLimit',
@@ -117,34 +143,33 @@ describe('importRows', () => {
         }),
       )
       .mockResolvedValue({});
-    const { done } = run(rows(1), send);
+    const { done } = run(rows(2), send);
     await vi.advanceTimersByTimeAsync(6999);
     expect(send).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
-    await expect(done).resolves.toEqual({ added: 1, failed: [] });
+    await expect(done).resolves.toEqual({ added: 2, failed: [] });
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
   });
 
   it('stops at an unreachable server and lists what was not sent', async () => {
-    const send = vi.fn().mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'offline'));
-    const { done } = run(rows(5), send);
+    const send = vi.fn<Send>().mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'offline'));
+    const { done } = run(rows(max + 1), send);
     const result = await done;
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(result.failed.map((f) => f.message)).toEqual([
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.failed).toHaveLength(max + 1);
+    expect(result.failed[0]!.message).toBe(
       'No answer from the server: check the menu before adding it again.',
-      'No answer from the server: check the menu before adding it again.',
-      'Not sent.',
-      'Not sent.',
-      'Not sent.',
-    ]);
+    );
+    expect(result.failed[max]!.message).toBe('Not sent.');
   });
 
   it('stops during a wait without sending again', async () => {
-    const send = vi.fn().mockRejectedValue(new ApiError(429, 'RATE_LIMITED', 'Slow down'));
+    const send = vi.fn<Send>().mockRejectedValue(new ApiError(429, 'RATE_LIMITED', 'Slow down'));
     const { done, controller } = run(rows(3), send);
     await Promise.resolve();
     controller.abort();
     const result = await done;
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ added: 0 });
     expect(result.failed).toHaveLength(3);
   });

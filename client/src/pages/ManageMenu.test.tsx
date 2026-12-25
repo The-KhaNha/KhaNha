@@ -5,6 +5,7 @@ import type { ManagedMenuItem, User } from '../types/api';
 const api = vi.hoisted(() => ({
   fetchManagedMenu: vi.fn(),
   createMenuItem: vi.fn(),
+  importMenuItems: vi.fn(),
   updateMenuItem: vi.fn(),
   archiveMenuItem: vi.fn(),
   setAvailability: vi.fn(),
@@ -291,10 +292,11 @@ describe('ManageMenuTab with choices (P3.2)', () => {
 
 describe('ManageMenuTab: import from CSV', () => {
   it('previews the bad rows, adds the good ones, names a refused one and reloads the menu', async () => {
-    api.createMenuItem.mockImplementation((_store: string, input: { name: string }) =>
-      input.name === 'Lassi'
-        ? Promise.reject(new ApiError(400, 'VALIDATION', 'No more drinks.'))
-        : Promise.resolve(item('n', input.name, 'Others')),
+    api.importMenuItems.mockRejectedValue(
+      new ApiError(400, 'VALIDATION_ERROR', 'No more drinks.', {
+        kind: 'rows',
+        rows: [{ index: 1, message: 'No more drinks.' }],
+      }),
     );
     render(<ManageMenuTab store={store} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
@@ -304,9 +306,13 @@ describe('ManageMenuTab: import from CSV', () => {
     fireEvent.change(await screen.findByTestId('csv-file'), { target: { files: [file] } });
     expect(await screen.findByText('Ready to add: 2')).toBeInTheDocument();
     expect(screen.getByText('Line 3 · Idli')).toBeInTheDocument();
-    expect(api.createMenuItem).not.toHaveBeenCalled();
+    expect(api.importMenuItems).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Add these items' }));
-    expect(await screen.findByText('Items added: 1')).toBeInTheDocument();
+    expect(await screen.findByText('Items added: 0')).toBeInTheDocument();
+    expect(api.importMenuItems).toHaveBeenCalledWith(store.id, [
+      expect.objectContaining({ name: 'Vada', price: 25 }),
+      expect.objectContaining({ name: 'Lassi', price: 40 }),
+    ]);
     expect(screen.getByText('Line 4 · Lassi')).toBeInTheDocument();
     expect(screen.getByText('No more drinks.')).toBeInTheDocument();
     await waitFor(() => expect(api.fetchManagedMenu).toHaveBeenCalledTimes(2));

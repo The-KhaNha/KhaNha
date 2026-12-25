@@ -28,6 +28,15 @@ export const fetchManagedMenu = async (storeId: string) =>
 export const createMenuItem = async (storeId: string, input: MenuItemImport) =>
   (await request<{ item: ManagedMenuItem }>(base(storeId), { method: 'POST', body: input })).item;
 
+/** Up to `VALIDATION.menuItem.importMax` new items in one write: all of them, or none. */
+export const importMenuItems = async (storeId: string, items: MenuItemImport[]) =>
+  (
+    await request<{ items: ManagedMenuItem[] }>(base(storeId, '/import'), {
+      method: 'POST',
+      body: { items },
+    })
+  ).items;
+
 export const updateMenuItem = async (
   storeId: string,
   itemId: string,

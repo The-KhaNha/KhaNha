@@ -68,6 +68,13 @@ export interface FieldErrorDetails {
   field: string;
 }
 
+/** Which entries of a list body were refused (POST …/menu-items/import): each one's index and why. */
+export interface RowsErrorDetails {
+  kind: 'rows';
+  field: string;
+  rows: { index: number; message: string }[];
+}
+
 /** Which order an idempotency key already placed, so the client can send the customer to it. */
 export interface ReplayedOrderDetails {
   orderId: string;
@@ -143,6 +150,7 @@ export type ErrorDetails =
   | ItemErrorDetails
   | ReplayedOrderDetails
   | FieldErrorDetails
+  | RowsErrorDetails
   | RateLimitDetails
   | StoreClosedDetails
   | StorePausedDetails
@@ -366,6 +374,13 @@ export const accountInUse = (reason: AccountInUseReason): AppError =>
 /** `field` names the top-level request field at fault (`customerPhone`, `email`), when there is one. */
 export const validationError = (message: string, field?: string): AppError =>
   new AppError(400, 'VALIDATION_ERROR', message, field ? { field } : undefined);
+
+export const rowsInvalid = (field: string, rows: RowsErrorDetails['rows']): AppError =>
+  new AppError(400, 'VALIDATION_ERROR', rows[0]?.message ?? 'The request is invalid.', {
+    kind: 'rows',
+    field,
+    rows,
+  });
 
 export const badRequest = (message: string): AppError => new AppError(400, 'BAD_REQUEST', message);
 export const unauthorized = (message = 'Please sign in to continue.'): AppError =>

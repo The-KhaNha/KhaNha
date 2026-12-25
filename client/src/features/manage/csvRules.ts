@@ -15,6 +15,7 @@ const {
   priceMax,
   stockMax,
   prepOffsetMax,
+  importMax,
 } = VALIDATION.menuItem;
 
 /** The header's column names: the create route's fields, less the photo. */
@@ -207,8 +208,8 @@ export function readMenuCsv(text: string): CsvResult {
   return { rows, bad };
 }
 
-/** Rows sent at once: enough to hide a slow connection's round-trip without spending the write limit in a burst. */
-const CONCURRENCY = 2;
+/** A request's rows stay under this many bytes: the API refuses a body over 100 kB (docs/CONFIGURATION.md). */
+const BATCH_BYTES = 90 * 1024;
 /** The API's rate-limit window (docs/CONFIGURATION.md RATE_LIMIT_WINDOW_MS), when a 429 does not say how long. */
 const WINDOW_SECONDS = 60;
 
@@ -229,14 +230,34 @@ export interface ImportResult {
   failed: RowProblem[];
 }
 
+/** The rows in file order, cut at the API's most items per request and at its body size. */
+function batches(rows: CsvRow[]): CsvRow[][] {
+  const encoder = new TextEncoder();
+  const all: CsvRow[][] = [];
+  let bytes = 0;
+  for (const row of rows) {
+    const size = encoder.encode(JSON.stringify(row.input)).length + 1;
+    const last = all.at(-1);
+    if (last && last.length < importMax && bytes + size <= BATCH_BYTES) {
+      last.push(row);
+      bytes += size;
+    } else {
+      all.push([row]);
+      bytes = size;
+    }
+  }
+  return all;
+}
+
 /**
- * Sends the rows through `send`. A 429 waits as long as the API says and sends the same row again: it is never a
- * failure. An unreachable server, or `signal`, ends the run: what was not sent is listed. A row whose request got no
- * answer is not sent again by itself, as it may have been added.
+ * Sends the rows through `send`, a batch at a time; the API adds a batch whole or not at all. A 429 waits as long as
+ * the API says and sends the same batch again: it is never a failure. An unreachable server, or `signal`, ends the
+ * run: what was not sent is listed. A batch whose request got no answer is not sent again by itself, as it may have
+ * been added.
  */
 export async function importRows(
   rows: CsvRow[],
-  send: (input: MenuItemImport) => Promise<unknown>,
+  send: (inputs: MenuItemImport[]) => Promise<unknown>,
   {
     signal,
     onProgress,
@@ -247,19 +268,17 @@ export async function importRows(
     onWait: (waiting: boolean) => void;
   },
 ): Promise<ImportResult> {
-  let next = 0;
   let added = 0;
   let done = 0;
   let unreachable = false;
   const failed: RowProblem[] = [];
-  const stopped = () => signal.aborted || unreachable;
   const fail = ({ line, name }: CsvRow, message: string) => failed.push({ line, name, message });
 
-  const sendRow = async (row: CsvRow) => {
-    while (!stopped()) {
+  const sendBatch = async (batch: CsvRow[]) => {
+    while (!signal.aborted && !unreachable) {
       try {
-        await send(row.input);
-        added++;
+        await send(batch.map((row) => row.input));
+        added += batch.length;
         onWait(false);
         return;
       } catch (err) {
@@ -270,21 +289,27 @@ export async function importRows(
         }
         if (err instanceof ApiError && err.isUnreachable) {
           unreachable = true;
-          fail(row, tr('No answer from the server: check the menu before adding it again.'));
-        } else fail(row, errorText(err));
+          const message = tr('No answer from the server: check the menu before adding it again.');
+          batch.forEach((row) => fail(row, message));
+          return;
+        }
+        // The rows the server named, by their place in the batch; the others were held back with them.
+        const named = new Map(
+          (err instanceof ApiError && err.details?.rows?.map((r) => [r.index, r.message])) || [],
+        );
+        const other = named.size
+          ? tr('Not added: another row sent with it was refused.')
+          : errorText(err);
+        batch.forEach((row, i) => fail(row, named.get(i) ?? other));
         return;
       }
     }
-    fail(row, tr('Not sent.'));
+    batch.forEach((row) => fail(row, tr('Not sent.')));
   };
 
-  await Promise.all(
-    Array.from({ length: CONCURRENCY }, async () => {
-      while (next < rows.length) {
-        await sendRow(rows[next++]!);
-        onProgress(++done);
-      }
-    }),
-  );
-  return { added, failed: failed.sort((a, b) => a.line - b.line) };
+  for (const batch of batches(rows)) {
+    await sendBatch(batch);
+    onProgress((done += batch.length));
+  }
+  return { added, failed };
 }

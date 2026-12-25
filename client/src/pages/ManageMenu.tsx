@@ -291,7 +291,7 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
         <PageBoundary scope="sheet" onDismiss={() => setImporting(false)}>
           <Suspense fallback={null}>
             <MenuImportSheet
-              onCreate={menu.importItem}
+              onImport={menu.importItems}
               onImported={menu.refresh}
               onClose={() => setImporting(false)}
             />

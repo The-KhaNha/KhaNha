@@ -4,6 +4,7 @@ import { dropPersisted, useResource } from '../../lib/useResource';
 import {
   archiveMenuItem,
   createMenuItem,
+  importMenuItems,
   fetchManagedMenu,
   reorderMenu,
   setAvailability,
@@ -147,8 +148,8 @@ export function useManageMenu(
       refresh();
       return saved;
     },
-    /** One row of a CSV import: no reload of its own, `refresh` runs once when the run ends. */
-    importItem: (input: MenuItemImport) => createMenuItem(store.id, input),
+    /** One batch of a CSV import: no reload of its own, `refresh` runs once when the run ends. */
+    importItems: (inputs: MenuItemImport[]) => importMenuItems(store.id, inputs),
     refresh,
     archive: (item: ManagedMenuItem) => attempt(() => archiveMenuItem(store.id, item.id)),
   };

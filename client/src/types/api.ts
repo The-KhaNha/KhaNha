@@ -527,6 +527,8 @@ export interface ApiErrorDetails {
   available?: number;
   /** VALIDATION_ERROR, EMAIL_TAKEN: the request field at fault, for a form to show the message on it. */
   field?: string;
+  /** VALIDATION_ERROR on a list body (menu import): each refused entry's index and why. */
+  rows?: { index: number; message: string }[];
   /** IDEMPOTENCY_KEY_REUSED: the order the earlier attempt already placed. */
   orderId?: string;
   orderNumber?: number;
@@ -538,6 +540,7 @@ export interface ApiErrorDetails {
     | 'storeNotReady'
     | 'uploadInvalid'
     | 'menuFull'
+    | 'rows'
     | 'verification'
     | 'policyChanged';
   /** POLICY_CHANGED: the store's policy now, which the next Pay agrees to. */

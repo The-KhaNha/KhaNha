@@ -2,6 +2,7 @@ import { photoRow } from './media.service';
 import type {
   BulkAvailabilityInput,
   CreateMenuItemInput,
+  ImportMenuItemsInput,
   ReorderMenuInput,
   UpdateMenuItemInput,
 } from '../schemas/menuItem.schema';
@@ -215,6 +216,29 @@ async function lastPlaceIn(storeId: string, category: string): Promise<number> {
   return ((await last(true)) ?? (await last(false)) ?? 0) + 1;
 }
 
+function newItemRow(
+  storeId: string,
+  input: ImportMenuItemsInput['items'][number],
+  sortOrder: number,
+) {
+  return {
+    ...toRow(input),
+    name: input.name,
+    description: input.description,
+    price_paise: rupeesToPaise(input.price),
+    category: input.category,
+    stock_quantity: input.stockQuantity,
+    store_id: storeId,
+    sort_order: sortOrder,
+  };
+}
+
+/** The cap trigger's refusal (menu_items_enforce_cap) as the API's error. */
+function refuseFullMenu(err: unknown): never {
+  if (raisedByDatabase(err, 'MENU_FULL')) throw menuFull(MENU_ITEMS_MAX);
+  throw err;
+}
+
 /** A new item, last in its category (a new category goes last on the menu). It has no photo until one is uploaded. */
 export async function createMenuItem(
   storeId: string,
@@ -224,15 +248,8 @@ export async function createMenuItem(
   const { data } = await supabaseAdmin
     .from('menu_items')
     .insert({
-      ...toRow(input),
-      name: input.name,
-      description: input.description,
-      price_paise: rupeesToPaise(input.price),
-      category: input.category,
-      stock_quantity: input.stockQuantity,
+      ...newItemRow(storeId, input, await lastPlaceIn(storeId, input.category)),
       ...(await photoRow(storeId, input.imageUploadId)),
-      store_id: storeId,
-      sort_order: await lastPlaceIn(storeId, input.category),
     })
     .select('*')
     .single()
@@ -240,13 +257,49 @@ export async function createMenuItem(
     .setHeader('x-actor', JSON.stringify(ctx.actor))
     .setHeader('x-request-id', ctx.requestId)
     .throwOnError()
-    .then(
-      (res) => res,
-      (err: unknown) => {
-        if (raisedByDatabase(err, 'MENU_FULL')) throw menuFull(MENU_ITEMS_MAX);
-        throw err;
-      },
-    );
+    .then((res) => res, refuseFullMenu);
+  invalidateMenus(storeId);
+  return data;
+}
+
+/**
+ * Many new items in one statement, so all or none (the cap included), each placed as if created one after another.
+ * None has a photo.
+ */
+export async function importMenuItems(
+  storeId: string,
+  inputs: ImportMenuItemsInput['items'],
+  ctx: RequestContext,
+): Promise<Tables<'menu_items'>[]> {
+  const { data: live } = await supabaseAdmin
+    .from('menu_items')
+    .select('category, sort_order')
+    .eq('store_id', storeId)
+    .is('archived_at', null)
+    .limit(MANAGED_ITEMS_MAX)
+    .throwOnError();
+  // lastPlaceIn's rule, kept in memory: one read instead of one or two per row.
+  let last = 0;
+  const lastIn = new Map<string, number>();
+  for (const { category, sort_order } of live) {
+    last = Math.max(last, sort_order);
+    lastIn.set(category, Math.max(lastIn.get(category) ?? sort_order, sort_order));
+  }
+  const rows = inputs.map((input) => {
+    const place = (lastIn.get(input.category) ?? last) + 1;
+    lastIn.set(input.category, place);
+    last = Math.max(last, place);
+    return newItemRow(storeId, input, place);
+  });
+  const { data } = await supabaseAdmin
+    .from('menu_items')
+    // A column one row leaves out takes its default, not null.
+    .insert(rows, { defaultToNull: false })
+    .select('*')
+    .setHeader('x-actor', JSON.stringify(ctx.actor))
+    .setHeader('x-request-id', ctx.requestId)
+    .throwOnError()
+    .then((res) => res, refuseFullMenu);
   invalidateMenus(storeId);
   return data;
 }

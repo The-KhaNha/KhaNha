@@ -880,6 +880,8 @@ const hi: Record<string, string> = {
   'No answer from the server: check the menu before adding it again.':
     'सर्वर से जवाब नहीं आया: दोबारा जोड़ने से पहले मेन्यू देख लें।',
   'Not sent.': 'नहीं भेजा गया।',
+  'Not added: another row sent with it was refused.':
+    'नहीं जुड़ी: साथ भेजी गई किसी और पंक्ति को अस्वीकार किया गया।',
 };
 
 export default hi;

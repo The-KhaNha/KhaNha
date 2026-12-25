@@ -17,8 +17,8 @@ import {
 } from './csvRules';
 
 interface MenuImportSheetProps {
-  /** Creates one item; throws an ApiError on refusal. */
-  onCreate: (input: MenuItemImport) => Promise<unknown>;
+  /** Creates a batch of items, all or none; throws an ApiError on refusal. */
+  onImport: (inputs: MenuItemImport[]) => Promise<unknown>;
   /** After a run, however it ended: the menu is reloaded. */
   onImported: () => void;
   onClose: () => void;
@@ -51,7 +51,7 @@ function Problems({ rows }: { rows: RowProblem[] }) {
 }
 
 /** "Import CSV" on the Menu tab: choose a file, check the preview, add the good rows, see what was left out. */
-export function MenuImportSheet({ onCreate, onImported, onClose }: MenuImportSheetProps) {
+export function MenuImportSheet({ onImport, onImported, onClose }: MenuImportSheetProps) {
   const t = useT();
   const titleId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -79,7 +79,7 @@ export function MenuImportSheet({ onCreate, onImported, onClose }: MenuImportShe
     abort.current = controller;
     setProgress({ done: 0, total: file.rows.length });
     const total = file.rows.length;
-    const outcome = await importRows(file.rows, onCreate, {
+    const outcome = await importRows(file.rows, onImport, {
       signal: controller.signal,
       onProgress: (done) => setProgress({ done, total }),
       onWait: setWaiting,
