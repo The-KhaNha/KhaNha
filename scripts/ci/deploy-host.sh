@@ -29,7 +29,7 @@ fi
 # Delivery is bounded (--timeout-seconds) and so is execution (the document's 900 s), so after both the command can
 # no longer change the host: only then may a caller start the undo.
 delivery_s=600
-command=$(aws ssm send-command --document-name "$document" --instance-ids "$host" "${params[@]}" \
+command=$(aws ssm send-command --document-name "$document" --instance-ids "$host" ${params[@]+"${params[@]}"} \
   --timeout-seconds "$delivery_s" --comment "$comment" --query Command.CommandId --output text)
 echo "deploy-host: command $command on $host"
 
