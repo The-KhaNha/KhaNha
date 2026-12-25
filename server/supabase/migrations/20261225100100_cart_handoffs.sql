@@ -132,7 +132,9 @@ begin
         from public.stores s
        where h.token_hash = p_token_hash
          and h.read_at is null
-         and h.expires_at > p_now
+         -- The clock after the chat lock, not the transaction's start: a turn that retired the link while this claim
+         -- waited set expires_at to its own start, later than p_now's.
+         and h.expires_at > greatest(p_now, clock_timestamp())
          and s.id = h.store_id
          and s.status = 'ACTIVE'
       returning h.id, h.store_id, s.slug, s.name, h.items, h.chat_id

@@ -12,8 +12,11 @@ import { addItemsToCart, REORDER_NOTICE_STATE } from './useReorder';
 /** The parameter a WhatsApp chat's "Review and pay" link carries (P7-B PR 26), after `#` (and, from older links, `?`). */
 export const HANDOFF_PARAM = 'handoff';
 
-/** A claimed chat cart not yet in this tab's cart: a reload or a failed menu read must not lose it (its link is spent). */
+/** Claimed chat carts not yet in this tab's cart, by id: a reload or a failed menu read must not lose one (its link is spent). */
 const PENDING_KEY = 'khanha_cart_handoff';
+
+/** Fired when a claim finishes after its page left: the cart page open now offers it. */
+const PENDING_EVENT = 'khanha:cart-handoff-pending';
 
 /** What Retry does: claim the token again, or (the handoff already spent) load the menu again for it. */
 type Again = 'claim' | { handoff: CartHandoff; replace: boolean } | null;
@@ -27,23 +30,27 @@ function linkToken(hash: string, params: URLSearchParams): string | null {
   return fromHash || params.get(HANDOFF_PARAM) || null;
 }
 
-function readPending(): CartHandoff | null {
+function readPending(): CartHandoff[] {
   try {
-    const saved = sessionStorage.getItem(PENDING_KEY);
-    return saved ? (JSON.parse(saved) as CartHandoff) : null;
+    const saved: unknown = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? '[]');
+    return Array.isArray(saved) ? (saved as CartHandoff[]) : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-function writePending(handoff: CartHandoff | null): void {
+function writePending(list: CartHandoff[]): void {
   try {
-    if (handoff) sessionStorage.setItem(PENDING_KEY, JSON.stringify(handoff));
+    if (list.length > 0) sessionStorage.setItem(PENDING_KEY, JSON.stringify(list));
     else sessionStorage.removeItem(PENDING_KEY);
   } catch {
-    // Storage blocked: the claimed cart lives only as long as this page.
+    // Storage blocked: a claimed cart lives only as long as this page.
   }
 }
+
+const keepPending = (handoff: CartHandoff) =>
+  writePending([...readPending().filter((h) => h.id !== handoff.id), handoff]);
+const dropPending = (id: string) => writePending(readPending().filter((h) => h.id !== id));
 
 const quantityIn = (lines: readonly { quantity: number }[]) =>
   lines.reduce((sum, line) => sum + line.quantity, 0);
@@ -67,13 +74,15 @@ export function useCartHandoff() {
   const generation = useRef(0);
   const fromLink = linkToken(hash, params);
   // Busy from the first render when the address carries a link, or a claimed cart waits: both start in an effect.
-  const [busy, setBusy] = useState(() => fromLink !== null || readPending() !== null);
+  const [busy, setBusy] = useState(() => fromLink !== null || readPending().length > 0);
   const [error, setError] = useState<{
     message: string;
     unreachable: boolean;
     again: Again;
   } | null>(null);
   const [asking, setAsking] = useState<CartHandoff | null>(null);
+  // land and claimed offer the next waiting cart through it (they are defined in that order).
+  const offerNext = useRef<() => void>(() => {});
 
   useEffect(() => {
     mounted.current = true;
@@ -93,15 +102,13 @@ export function useCartHandoff() {
       try {
         const menu = await fetchStoreMenu(handoff.store.slug);
         if (!current()) return;
-        let replace = agreed;
-        if (replace && useCartStore.getState().lines !== agreedTo) {
-          // Not the cart they agreed to replace: ask again while it is another store's, else nothing to replace.
-          if (cartHoldsOtherStore(useCartStore.getState(), handoff.store.id)) {
-            setBusy(false);
-            setAsking(handoff);
-            return;
-          }
-          replace = false;
+        // Replaced only if it is still the cart they agreed to; another store's cart that came meanwhile (another
+        // tab) would refuse the items, so they are asked (again) and the claimed cart stays waiting.
+        const replace = agreed && useCartStore.getState().lines === agreedTo;
+        if (!replace && cartHoldsOtherStore(useCartStore.getState(), handoff.store.id)) {
+          setBusy(false);
+          setAsking(handoff);
+          return;
         }
         if (replace) useCartStore.getState().clear();
         const before = quantityIn(useCartStore.getState().lines);
@@ -117,12 +124,13 @@ export function useCartHandoff() {
         const cart = useCartStore.getState();
         if (cart.storeId === handoff.store.id && quantityIn(cart.lines) > before)
           cart.setHandoff(handoff.id);
-        writePending(null);
+        dropPending(handoff.id);
         setBusy(false);
         navigate('/cart', {
           replace: true,
           state: notice.length > 0 ? { [REORDER_NOTICE_STATE]: notice } : null,
         });
+        offerNext.current();
       } catch (err) {
         if (!current()) return;
         setBusy(false);
@@ -140,7 +148,9 @@ export function useCartHandoff() {
   const claimed = useCallback(
     (handoff: CartHandoff) => {
       token.current = null;
-      writePending(handoff);
+      keepPending(handoff);
+      // The page left while the claim ran: the cart page open now (if any) offers it.
+      if (!mounted.current) return void window.dispatchEvent(new Event(PENDING_EVENT));
       setBusy(false);
       if (cartHoldsOtherStore(useCartStore.getState(), handoff.store.id)) setAsking(handoff);
       else void land(handoff, false);
@@ -160,11 +170,24 @@ export function useCartHandoff() {
   }, []);
 
   useEffect(() => {
+    offerNext.current = () => {
+      const [next] = readPending();
+      if (next) claimed(next);
+    };
+  }, [claimed]);
+
+  useEffect(() => {
+    const late = () => offerNext.current();
+    window.addEventListener(PENDING_EVENT, late);
+    return () => window.removeEventListener(PENDING_EVENT, late);
+  }, []);
+
+  useEffect(() => {
     if (fromLink === null) {
-      // A cart claimed before a reload (or a failed menu read) and not yet in the cart: offer it again, once.
-      const pending = claimedFor.current === null ? readPending() : null;
+      // Carts claimed before a reload (or a failed menu read) and not yet in the cart: offered again, once.
+      const first = claimedFor.current === null;
       claimedFor.current = '';
-      if (pending) claimed(pending);
+      if (first) offerNext.current();
       return;
     }
     if (claimedFor.current === fromLink) return;
@@ -187,9 +210,10 @@ export function useCartHandoff() {
     fromName: useCartStore.getState().storeName ?? 'another store',
     toName: asking.store.name,
     onKeep: () => {
-      // Their own cart stays and the chat's is let go: nothing to offer again on the next visit.
-      writePending(null);
+      // Their own cart stays and this chat cart is let go; any other waiting one is offered next.
+      dropPending(asking.id);
       setAsking(null);
+      offerNext.current();
     },
     onReplace: () => {
       setAsking(null);

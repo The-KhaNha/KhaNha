@@ -12,6 +12,7 @@ import {
 import type { OrderWhatsAppLinkDto, StoreWhatsAppDto, WhatsAppLinkDto } from '../types/api';
 import type { AuthUser, RequestContext } from '../types/auth';
 import { env } from '../utils/env';
+import { logger } from '../utils/logger';
 import {
   IntegrationError,
   notFound,
@@ -274,14 +275,14 @@ export async function linkWhatsAppFromOrder(
   // getOrder also opens a store's orders to its staff; this offer is the customer's own (PERMISSIONS.md).
   if (order.user_id !== user.id) throw notFound('Order not found.');
   await liveNumber(order.store_id, user.id);
-  const { data } = await supabaseAdmin
-    .rpc('link_whatsapp_from_order', {
-      p_user_id: user.id,
-      p_order_id: order.id,
-      p_request_id: ctx.requestId,
-    })
-    .throwOnError();
+  const { data, error } = await supabaseAdmin.rpc('link_whatsapp_from_order', {
+    p_user_id: user.id,
+    p_order_id: order.id,
+    p_request_id: ctx.requestId,
+  });
   if (data === 'LINKED') return { linked: true };
+  // The one tap is an extra: when it fails, the ordinary link code still opens the chat, as it did before this offer.
+  if (error) logger.warn({ err: error, requestId: ctx.requestId }, 'One-tap WhatsApp link failed');
   return { linked: false, link: await createLinkCode(user.id, order.store_id) };
 }
 

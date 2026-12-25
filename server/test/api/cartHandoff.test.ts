@@ -2,7 +2,8 @@
 // claims it once; checkout records the order it became; the order page links the chat in one tap only for the account
 // whose proved phone is the number the chat wrote from. A forwarded link links nobody, and nothing proves a phone.
 import request from 'supertest';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { hashHandoffToken } from '../../src/services/cartHandoff.service';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { paidOrderRequest } from '../setup/payments';
 import { expectError, type TestUser } from '../setup/helpers';
@@ -118,6 +119,21 @@ describe('the cart handoff', () => {
     expect((await chatOf('a', from)).cart).toEqual([{ itemId: item.a, quantity: 1 }]);
   });
 
+  it('a link retired while the claim waited for the chat is refused', async () => {
+    const token = await reviewAndPay(sender());
+    // Retired by a turn that began after the claim's transaction: expires_at is later than the claim's start.
+    const started = new Date(Date.now() - 60_000).toISOString();
+    await supabaseAdmin
+      .from('cart_handoffs')
+      .update({ expires_at: new Date().toISOString() })
+      .eq('token_hash', hashHandoffToken(token))
+      .throwOnError();
+    const { data } = await supabaseAdmin
+      .rpc('claim_cart_handoff', { p_token_hash: hashHandoffToken(token), p_now: started })
+      .throwOnError();
+    expect(data).toEqual([]);
+  });
+
   it('an empty cart makes no link', async () => {
     const from = sender();
     await setFlag('whatsapp_ordering', true);
@@ -185,6 +201,35 @@ describe('the cart handoff', () => {
     // A repeat is the same answer.
     expect((await linkFromOrder(customer, order.id)).body).toEqual({ linked: true });
     await supabaseAdmin.from('profiles').update({ whatsapp_id: null }).eq('id', customer.id);
+  });
+
+  it('a one-tap lookup that fails still gives the link code', async () => {
+    const token = await reviewAndPay(sender());
+    const { handoff } = (await claim(token)).body as { handoff: { id: string } };
+    const order = await orderFrom(customer, handoff.id);
+    // The app's own client: the harness loads the app after vi.resetModules, so it is not this file's import.
+    const { supabaseAdmin: appAdmin } = await import('../../src/utils/supabase.js');
+    const real = appAdmin.rpc.bind(appAdmin);
+    const spy = vi
+      .spyOn(appAdmin, 'rpc')
+      .mockImplementation(((fn: string, args: object) =>
+        fn === 'link_whatsapp_from_order'
+          ? Promise.resolve({ data: null, error: { message: 'connection reset' } })
+          : real(
+              fn as 'link_whatsapp_from_order',
+              args as never,
+            )) as unknown as typeof appAdmin.rpc);
+    try {
+      const res = await linkFromOrder(customer, order.id);
+      expect(spy).toHaveBeenCalledWith('link_whatsapp_from_order', expect.anything());
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        linked: false,
+        link: { url: expect.stringContaining('https://wa.me/'), expiresAt: expect.any(String) },
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('a forwarded link links nobody: another account gets a link code instead', async () => {

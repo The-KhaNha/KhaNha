@@ -1991,7 +1991,7 @@ does not fail the checkout.
 **`POST /orders/:id/whatsapp-link`** (no body): `requireAuth`, `writeLimiter`, `no-store`. The order page's "Get updates
 on WhatsApp". 200 `{ linked: true }` when the order came from a handoff, the profile's phone is verified and is the
 number that chat wrote from (`link_whatsapp_from_order`): the chat is linked and updates are on. Otherwise, including
-when another account holds the chat, 200 `{ linked: false, link: { url, expiresAt } }`, a new link code as
+when another account holds the chat or the one-tap lookup fails (logged), 200 `{ linked: false, link: { url, expiresAt } }`, a new link code as
 [`POST /me/whatsapp/link-code`](#whatsapp) makes. It never verifies a phone. Someone else's order is 404; a store with
 no live number is 409 `WHATSAPP_NOT_AVAILABLE`.
 

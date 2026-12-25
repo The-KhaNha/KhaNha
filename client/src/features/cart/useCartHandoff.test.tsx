@@ -34,6 +34,31 @@ const handoff: CartHandoff = {
   ],
 };
 
+/** Another store's cart, as another tab would leave it. */
+const cafeCart = () =>
+  useCartStore.setState({
+    storeId: 's1',
+    storeSlug: 'cafe',
+    storeName: 'Cafe',
+    lines: [
+      {
+        lineKey: 'c1',
+        menuItemId: 'c1',
+        options: [],
+        name: 'Tea',
+        unitPrice: 20,
+        imageUrl: null,
+        quantity: 1,
+        maxQuantity: null,
+      },
+    ],
+  });
+
+const waiting = () =>
+  (JSON.parse(sessionStorage.getItem('khanha_cart_handoff') ?? '[]') as CartHandoff[]).map(
+    (h) => h.id,
+  );
+
 function setup(path = `/cart#handoff=${TOKEN}`) {
   const where = { current: '' as string, state: null as unknown };
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -197,6 +222,45 @@ describe('useCartHandoff', () => {
     expect(fetchStoreMenu).toHaveBeenCalled();
     expect(useCartStore.getState().lines[0]?.quantity).toBe(1);
     expect(useCartStore.getState().handoffId).toBeNull();
+  });
+
+  it("asks when another store's cart arrives during the menu read, and keeps the claimed cart waiting", async () => {
+    let answer: (value: MenuResponse) => void = () => {};
+    fetchStoreMenu.mockReturnValueOnce(new Promise<MenuResponse>((resolve) => (answer = resolve)));
+    const { result } = setup();
+    await waitFor(() => expect(fetchStoreMenu).toHaveBeenCalled());
+    cafeCart();
+    await act(async () => answer(menu));
+    await waitFor(() => expect(result.current.replace?.toName).toBe('Bakery'));
+    expect(useCartStore.getState().storeId).toBe('s1');
+    expect(waiting()).toEqual(['h1']);
+  });
+
+  it('keeping their own cart lets only that chat cart go; another claimed one is offered next', async () => {
+    fetchStoreMenu.mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'offline'));
+    const first = setup();
+    await waitFor(() => expect(first.result.current.error).not.toBeNull());
+    first.unmount();
+    cafeCart();
+    claimCartHandoff.mockResolvedValueOnce({ ...handoff, id: 'h2' });
+    const { result } = setup(`/cart#handoff=${'U'.repeat(32)}`);
+    await waitFor(() => expect(waiting()).toEqual(['h1', 'h2']));
+    await waitFor(() => expect(result.current.replace).toBeTruthy());
+    act(() => result.current.replace?.onKeep());
+    expect(waiting()).toEqual(['h1']);
+    await waitFor(() => expect(result.current.replace?.toName).toBe('Bakery'));
+  });
+
+  it('a claim that ends after its page left is offered by the cart page open now', async () => {
+    let answer: (value: CartHandoff) => void = () => {};
+    claimCartHandoff.mockReturnValueOnce(new Promise<CartHandoff>((resolve) => (answer = resolve)));
+    const first = setup();
+    await waitFor(() => expect(claimCartHandoff).toHaveBeenCalled());
+    first.unmount();
+    setup('/cart');
+    await act(async () => answer(handoff));
+    await waitFor(() => expect(useCartStore.getState().handoffId).toBe('h1'));
+    expect(waiting()).toEqual([]);
   });
 
   it('a menu read that ends after the page left changes nothing', async () => {
