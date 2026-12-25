@@ -91,8 +91,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
   // A test here may leave a hold already run out: released now, or pg_cron's sweep returns its unit to the stock a
   // later test has just set.
-  await supabaseAdmin.rpc('expire_holds').throwOnError();
-  await setStock(null);
+  try {
+    await supabaseAdmin.rpc('expire_holds').throwOnError();
+  } finally {
+    await setStock(null);
+  }
 });
 
 testAuthMatrix('POST /api/checkout', (http) => http.post('/api/checkout').send(checkoutBody()));

@@ -1,5 +1,5 @@
 import { STANDARD_POLICY } from '../test/fixtures';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutQuote, CheckoutInput, MenuItem, MenuResponse, User } from '../types/api';
@@ -750,6 +750,29 @@ describe('CheckoutPage once the checkout starts', () => {
       idempotencyKey: createCheckout.mock.calls[0]?.[0].idempotencyKey,
       orderId: 'o1',
     });
+  });
+
+  it('stays on the policy page when the answer to Pay arrives after the customer opened it', async () => {
+    let answer!: (value: unknown) => void;
+    createCheckout.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<CheckoutPage />} />
+          <Route path="/policies" element={<p>policy page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText(/Ready in ~/);
+    fireEvent.click(screen.getByRole('button', { name: /^Pay/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Refunds and cancellation' }));
+    expect(screen.getByText('policy page')).toBeInTheDocument();
+
+    await act(async () => answer({ order: { id: 'o1', orderNumber: 1001 }, payment: SESSION }));
+
+    // The order was recorded, so the answer was handled; only the trip to the payment page is dropped.
+    expect(useCheckoutKeyStore.getState().orderId).not.toBeNull();
+    expect(leavePage).not.toHaveBeenCalled();
   });
 
   it('opens a Cashfree session through its SDK; a failed load shows the error and Pay works again', async () => {
