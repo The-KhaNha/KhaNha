@@ -386,6 +386,25 @@ What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
   provider is read when the job runs, so switching it away from one that took payments needs that provider's days
   run first ([PAYMENTS.md](PAYMENTS.md#razorpay-the-test-mode-spike), "Switching away, or rolling back").
 
+## Analytics
+
+`q_analytics` subscribes to `order.*`, `refund.*` and `review.*`. `jobs/analytics.ts` calls
+`mark_analytics_order` for the event's order (`aggregateId` for an order's event, `payload.orderId` for the others) and
+does nothing else, so a repeated message changes nothing. The queue is read every 60 seconds; 30 attempts, backoff 1
+minute to 1 hour.
+
+The rollups are built from the tables, not from the 30-day event log ([ANALYTICS.md](ANALYTICS.md)):
+
+- `analytics-rebuild` (every minute) rebuilds up to 200 dirty days; with none it returns at once. It is plain SQL, so
+  it waits for no process.
+- `analytics-nightly` (04:17 IST) rebuilds yesterday for every café, whatever the events said.
+- A moved pre-order marks both its days by trigger (`orders_analytics_day_moved`).
+- Both markers also mark the customer's next paid day at that café, whose `new_customers` an earlier paid order
+  changes.
+- Marking takes a per-store transaction lock ([SCHEMA.md](SCHEMA.md)), so it runs one transaction at a time per café.
+
+The rollups are kept for good: a few rows per café per day.
+
 ## Queues and subscriptions
 
 | Queue              | Subscribed to                                                                                                         | Consumer                                                            | Added by                                  |
@@ -397,6 +416,7 @@ What it heals and why: [PAYMENTS.md](PAYMENTS.md#reconciliation).
 | `q_whatsapp`       | `whatsapp.received`; `create_notification` sends `whatsapp.send` to it directly                                       | `whatsappHandler` (`jobs/whatsapp.ts`)                              | `20261221140000_whatsapp_numbers.sql`     |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
 | `q_reconciliation` | `recon.*`                                                                                                             | `reconcileHandler` (`jobs/reconcile.ts`), in the reconciler process | `20261222091000_reconciliation_queue.sql` |
+| `q_analytics`      | `order.*`, `refund.*`, `review.*`                                                                                     | `analyticsHandler` (`jobs/analytics.ts`)                            | `20261225120200_analytics_rollups.sql`    |
 
 A queue is created with its first consumer, never ahead of it, in one migration: `select pgmq.create('q_<name>')`,
 then its `event_subscriptions` rows. A subscription naming a queue that does not exist makes `emit_event` raise, and
@@ -500,6 +520,8 @@ schedule that purges by age calls a SQL function that takes `p_now timestamptz d
 | `hand-back-chats`           | `*/10 * * * *`             | `public.hand_back_chats()`: a chat the staff left 24 hours goes back to the bot (P7-B.3b)                                                                                                                                                                                                             |
 | `purge-whatsapp-sends`      | `37 21 * * *` (03:07 IST)  | deletes `whatsapp_sends` claimed more than 62 days ago, past the cap's month (P7-B.3a)                                                                                                                                                                                                                | `20261221140200_whatsapp_updates.sql`     |
 | `purge-cart-handoffs`       | `52 21 * * *` (03:22 IST)  | `public.purge_cart_handoffs()`: deletes handoffs a day past expiry (P7-B PR 26)                                                                                                                                                                                                                       | `20261225120000_cart_handoffs.sql`        |
+| `analytics-rebuild`         | `* * * * *` (every minute) | `public.rebuild_dirty_days()` ([Analytics](#analytics))                                                                                                                                                                                                                                               | `20261225120200_analytics_rollups.sql`    |
+| `analytics-nightly`         | `47 22 * * *` (04:17 IST)  | `public.rebuild_yesterday()` ([Analytics](#analytics))                                                                                                                                                                                                                                                | `20261225120200_analytics_rollups.sql`    |
 | `media-sweep`               | `37 21 * * *` (03:07 IST)  | `emit_event('media.sweep', …)`: the worker sweeps ([Media events](#media-events))                                                                                                                                                                                                                     | `20261113174022_media_sweep.sql`          |
 | `fill-order-window-runs`    | `45 21 * * *` (03:15 IST)  | `public.fill_order_window_runs()`: makes each live pre-order's runs up to `order_window_horizon_weeks` ahead; a run that exists is left alone ([SCHEMA.md](SCHEMA.md#order-window-functions))                                                                                                         | `20261218142543_order_windows.sql`        |
 | `order-window-close`        | `* * * * *` (every minute) | `public.close_order_window_runs(now())`, once its worker runs ([Pre-orders](#pre-orders))                                                                                                                                                                                                             |
@@ -569,6 +591,7 @@ not honour a promise the job makes. Such a job waits instead, deployment-aware a
 | `whatsapp_chats`                                | with its store; each message saves what it changed of its state and cart                                                     |
 | `whatsapp_link_codes`                           | one row per account, replaced by the next code; gone with the account                                                        |
 | `cart_handoffs`                                 | a day past its 30-minute expiry (`purge_cart_handoffs`, nightly, job `purge-cart-handoffs`)                                  |
+| `analytics_*` rollups                           | for good: derived, a few rows per café per day                                                                               |
 | a handled queue message                         | deleted when handled, never archived                                                                                         |
 | `job_failures`                                  | until an operator replays or closes it                                                                                       |
 | `audit_log`                                     | 13 months; no purge job yet (P9.5)                                                                                           |
