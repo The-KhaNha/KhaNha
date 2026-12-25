@@ -31,7 +31,7 @@ import {
   priceOrder,
   readOrderInputs,
   requireVerifiedToOrder,
-} from './order.service';
+} from './orderPlacement.service';
 import { storePolicy } from './policy.service';
 import type { CartRun } from './preorder.service';
 import { getStore } from './store.service';

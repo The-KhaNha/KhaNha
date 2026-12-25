@@ -519,3 +519,21 @@ export function testStoreIsolation(
 export async function menuPath(): Promise<string> {
   return `/api/stores/${await oldestStoreId()}/menu`;
 }
+
+/**
+ * Waits until a background `do` block holds advisory lock `key`. The block takes it only after its real lock, so a
+ * granted advisory lock proves the real one is held (a running statement alone may not have got that far).
+ */
+export function waitForLock(key: number, what: string): void {
+  const deadline = performance.now() + 20_000;
+  while (
+    localSql<{ n: number }>(
+      `select count(*)::int as n from pg_locks where locktype = 'advisory' and objid = ${key} and granted`,
+    )[0]!.n === 0
+  ) {
+    if (performance.now() > deadline) throw new Error(`${what} never took its lock`);
+  }
+}
+
+/** Awaits a background `do` block even when an assertion failed first, so it cannot leak into the next test. */
+export const settle = (p: Promise<unknown>) => p.then(undefined, () => undefined);

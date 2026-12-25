@@ -264,6 +264,8 @@ describe('order events become notifications', () => {
         cutoff_at: '2020-01-01T11:30:00Z',
         pickup_from: '2020-01-01T14:00:00Z',
         pickup_until: '2020-01-01T15:00:00Z',
+        // Its close sweep ran: a close notice is only sent for a run that is still closed.
+        closed_at: '2020-01-01T11:30:01Z',
       })
       .select('id')
       .single()

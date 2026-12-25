@@ -345,9 +345,10 @@ the stock back, refunds and posts any fee, in one transaction. The customer call
 [`POST /api/stores/:storeId/orders/:orderId/cancel`](API.md#post-storesstoreidordersorderidstart-ready-cancel).
 
 - **Who, from where.** The customer from `AWAITING_ACCEPTANCE`, `PLACED` or `PREPARING`, as their
-  [terms](#cancellation-policies) allow; the store from `PLACED` or `PREPARING`. The customer's call names the status they
+  [terms](#cancellation-policies) allow (a
+  [pre-order](#pre-orders) has its own rule); the store from `PLACED` or `PREPARING`. The customer's call names the status they
   saw: if the café moved the order since, it is refused (409 `NOT_CANCELLABLE`) rather than refunded by the wrong stage's terms.
-- **The flag.** The customer's cancel by the policy, from `PLACED` or `PREPARING`, waits for `cancellation_by_customer`
+- **The flag.** A [pre-order](#pre-orders) does not wait for it. The customer's cancel by the policy, from `PLACED` or `PREPARING`, waits for `cancellation_by_customer`
   on the order's store (off by default; turned on per store, P5.8), judged for the owner with their own role, so a
   rule by store, role or percentage applies to them. Taking back an order the café has not accepted, and
   the cancel after a breach, are the customer's whatever the flag.
@@ -505,15 +506,32 @@ run are in [API.md](API.md#pre-orders), the SQL in [SCHEMA.md](SCHEMA.md#create_
   deltas, computed again by `create_checkout` with `price_order_line`.
 - **Policy.** The store's cancellation policy does not apply. The quote and the order's `policy_snapshot` carry "Free to
   cancel until <cutoff>. After that, no cancellation or refund." with the store's policy version. Its stage rules refuse a
-  customer's cancel for now: the cutoff rule arrives in `cancel_order` with P7-B PR 14b, and `order_windows` stays off
-  until then.
+  customer's cancel; the rule below replaces them.
+- **Customer cancel.** Free (100%) until the run's `cutoff_at`, or until the run's `cancel_until` if that is later, from
+  `PLACED` or `PREPARING`; from that instant it is refused (409 `NOT_CANCELLABLE`), unless the café broke its promise
+  ([the breach](#the-promise-and-its-breach)). The store's policy and the `cancellation_by_customer` flag play no part.
+  [`cancel_order`](SCHEMA.md#cancel_order) decides again on the database clock under the run's lock, so a cancel that
+  waited past the cutoff is refused. The refund's reason is `CUSTOMER_CANCELLED`.
+- **Skipped run.** Its `PLACED` and `PREPARING` orders are cancelled as the store and refunded in full
+  (`STORE_CANCELLED`, note "The café cancelled this pre-order pickup."). It is refused while any of its orders is
+  `READY`. A payment that lands for a skipped run is refunded (`LATE_PAYMENT`).
+- **Moved run.** While it has `PENDING_PAYMENT`, `PLACED`, `PREPARING` or `READY` orders (only paying ones too), a new
+  cutoff or pickup time sets
+  `cancel_until` to the new `pickup_from`, even after the cutoff
+  ([SCHEMA.md](SCHEMA.md#order-window-functions)).
 - **Confirm.** `confirm_payment` places it without acceptance, promises `pickup_from`, sets `sla_deadline` to
-  `pickup_until` and draws the token for the pickup day. A late payment whose place in the run is gone is rejected and
+  `pickup_until` and draws the token for the pickup day. A late payment whose place in the run is gone, or any payment for a skipped run, is rejected and
   refunded in full ([SCHEMA.md](SCHEMA.md#confirm_payment)).
 
 **Decision.** Context: pre-orders needed their own timing without a second order system. Decision: the run and its pickup
 window are copied onto the order, and the two checkout functions branch on them. Consequence: every queue (the ETA, the
 prep order, the board) leaves a pre-order out until its run has closed.
+
+**Decision** (the user, 24 December 2026). Context: a café can skip or move a run that people have paid for, or has
+started making. Decision: a skip cancels and refunds the orders but is refused once one is ready; a move gives free
+cancelling until the new pickup starts, even after the cutoff, because the customer never agreed to the new time.
+Consequence: a café hands over its ready orders before it can skip (no cancel path takes a ready order), and a moved
+run's ready order is told the new time without a cancel offer.
 
 ## Acceptance
 

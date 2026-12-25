@@ -26,7 +26,7 @@ afterEach(async () => {
   await resetPreorders();
   await setFlag(true);
 });
-afterAll(() => setFlag(false));
+afterAll(() => setFlag(true));
 
 const runsPath = () => `/api/stores/${storeId}/order-window-runs`;
 const runPath = (runId: string, rest: string) =>
@@ -96,6 +96,8 @@ describe('close_order_window_runs', () => {
     const closed = await events('order_window.closed', [runId]);
     expect(closed).toHaveLength(1);
     expect(closed[0]?.payload).toMatchObject({ orders: 2 });
+    // The close it reports, so the worker can drop it once the run has closed again (preorder_cancel).
+    expect(Date.parse((closed[0]?.payload as { closedAt: string }).closedAt)).toBe(after.getTime());
   });
 
   it('waits to close while a checkout started before the cutoff is still paying, and counts it', async () => {
@@ -184,7 +186,8 @@ describe('remind_order_window_pickups', () => {
 });
 
 describe('a run the sweeps have passed', () => {
-  it('is swept again when moved while empty, not while it holds orders', async () => {
+  // A moved run is swept again even while it holds orders: its customers hear the new time again (preorder_cancel).
+  it('is swept again when moved, whether or not it holds orders', async () => {
     const times = { cutoffAt: at(10 * MINUTE), pickupFrom: at(20 * MINUTE) };
     const empty = await preorder({ items: [{ name: 'Espresso' }], ...times });
     const held = await preorder({ items: [{ name: 'Cold Coffee' }], ...times });
@@ -203,9 +206,7 @@ describe('a run the sweeps have passed', () => {
       .in('id', [empty.runId, held.runId])
       .throwOnError();
     expect(await runRow(empty.runId)).toEqual({ closed_at: null, reminded_at: null });
-    const kept = await runRow(held.runId);
-    expect(kept.closed_at).not.toBeNull();
-    expect(kept.reminded_at).not.toBeNull();
+    expect(await runRow(held.runId)).toEqual({ closed_at: null, reminded_at: null });
   });
 
   it('reminds a pre-order paid after the reminder sweep of its run', async () => {

@@ -14,7 +14,7 @@ import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { isEnabled } from './flags.service';
 import { invalidateStoreEta } from './eta.service';
 import { invalidateMenus } from './menu.service';
-import { paidOrderEtaMinutes } from './order.service';
+import { paidOrderEtaMinutes } from './orderPlacement.service';
 import { invalidateStoreDisplay } from './pickup.service';
 
 /** Who confirms a payment: the customer back from the payment page, or the worker (a webhook, the reconciler). */

@@ -116,6 +116,7 @@ a new file (see [DEPLOYMENT.md](DEPLOYMENT.md#schema-changes)).
 | `20261224111156_audit_log_occurred_at_index.sql`       | `audit_log_occurred_at_idx` on `audit_log (occurred_at)`: the admin console's Audit log filters by date alone (`GET /api/admin/audit` `from`/`to`), which scanned the whole table; the 13-month retention purge (P9.5) deletes by the same column                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `20261224160000_flag_descriptions_plain.sql`           | rewrites all fourteen flags' descriptions in plain words for the admin's Feature switches (what people get, what stops when off, when it is safe to turn on); `updated_at` is left as it was                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `20261224161500_reclaim_forgets_contact_phone.sql`     | /break advisory: `forget_unproved_ways_in` (re-created, same signature and grants) also sets `profiles.phone` to null, the unproved contact number a squatter may have typed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `20261225100000_preorder_cancel.sql`                   | P7-B PR 14b: adds `order_window_runs.cancel_until`; re-creates `close_order_window_runs` (`closedAt` in its notice), `cancel_order` (the pre-order rule), `confirm_payment` (the run's lock first; a skipped run's payment refunded), `change_order_window_run` (skipping cancels the orders, moving moves them) and `rearm_order_window_run` (every move); subscribes `order.pickup_moved`; turns `order_windows` on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `20261222120000_rename_signup_message.sql`             | The rename to KhaNha: `hook_before_user_created()` re-created so its 403 sign-up message names the KhaNha website ([hook_before_user_created](#hook_before_user_created))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `20261222090000_phone_verification.sql`                | P15 parts 07 and 08: `profile_phone()` now gives a bare 10-digit number `+91`; the stored `profiles.phone` values get the same; `handle_phone_confirmed()` and its trigger `on_auth_user_phone_confirmed`; `forget_unproved_auth_phone()` and its trigger `profiles_forget_unproved_auth_phone`; `handle_google_identity()` redefined to clear a squatter's number too; the flag `verify_phone_to_order` (off, server-only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `20261222091000_reconciliation_queue.sql`              | P5 PR 20: `q_reconciliation`, `emit_recon_sweep()`, `requeue_refund`, the `recon-sweep` cron (gated on a reconciler's heartbeat); `process_heartbeats` accepts `reconciler`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -741,7 +742,7 @@ The outbox's event log, written only by `emit_event` and kept 30 days (`purge_do
 Which queues get which events: `event_type` is an exact type (`order.ready`) or a family (`order.*`). Primary key
 `(event_type, queue_name)`. Rows are added by the migration that creates their queue. Payments adds `refund.processed` →
 `q_notifications`, and `payment.webhook_received` and `refund.requested` → `q_payments` ([JOBS.md](JOBS.md)).
-Pre-orders add `order_window.closed` → `q_notifications`.
+Pre-orders add `order_window.closed` and `order.pickup_moved` → `q_notifications`.
 
 ### job_failures
 
@@ -784,7 +785,7 @@ audited with `*`, so it never holds a secret: every column it gains is copied he
 ### feature_flags
 
 Added by `20261102110856_feature_flags.sql`. One row per flag, evaluated by the API (`flags.service.isEnabled`) and
-read through the server read cache. Each flag ships in the migration of the phase that uses it (`real_payments` (not `client_visible`), `acceptance_flow` and `cancellation_by_customer` (`client_visible`), all off: `20261220100200_confirm_payment.sql`; `pickup_qr`: `20261202150451_pickup.sql`, off, `client_visible`; `notifications_push`: `20261203044412_notifications.sql`, off, `client_visible`; `order_windows`: `20261218142543_order_windows.sql`, off, `client_visible`; `announcements`: `20261221120000_announcements.sql`, off, not `client_visible`, turned on by `20261221120200_announcements_on.sql`). Flipped
+read through the server read cache. Each flag ships in the migration of the phase that uses it (`real_payments` (not `client_visible`), `acceptance_flow` and `cancellation_by_customer` (`client_visible`), all off: `20261220100200_confirm_payment.sql`; `pickup_qr`: `20261202150451_pickup.sql`, off, `client_visible`; `notifications_push`: `20261203044412_notifications.sql`, off, `client_visible`; `order_windows`: `20261218142543_order_windows.sql`, off, `client_visible`, turned on by `20261225100000_preorder_cancel.sql`; `announcements`: `20261221120000_announcements.sql`, off, not `client_visible`, turned on by `20261221120200_announcements_on.sql`). Flipped
 by an admin through [`PATCH /api/admin/flags/:key`](API.md#patch-adminflagskey); every change is audited with `*`.
 
 | Column           | Type        | Null | Default | Constraints                                                                                                                                             |
@@ -1120,7 +1121,7 @@ one batch and hands them over at a set time. `order_windows` is the manager's ru
 occurrences, so one Friday can be moved or skipped alone. RLS on, all three revoked from `public`, `anon` and `authenticated`
 and `select`, `insert`, `update` and `delete` for `service_role`; the functions [below](#order-window-functions) are their
 only writers in the app. An order is placed against a run by [create_checkout](#create_checkout) (P7-B PR 11); the
-`order_windows` flag stays off until a customer can cancel a pre-order (P7-B PR 14b). Times are store-local (`stores.timezone`), like [`store_hours`](#store_hours).
+`order_windows` flag is on since `20261225100000_preorder_cancel.sql` (P7-B PR 14b). Times are store-local (`stores.timezone`), like [`store_hours`](#store_hours).
 
 `order_windows`:
 
@@ -1170,8 +1171,9 @@ orders open before they close (when `opens_at` is set), and close by the time pi
 | `pickup_until`  | timestamptz | no   |                     |                                                                                                                               |
 | `skipped`       | boolean     | no   | `false`             | a skipped run takes no orders                                                                                                 |
 | `changed_at`    | timestamptz | yes  |                     | set when a manager moved or skipped this run alone: editing the window leaves it as they made it                              |
-| `closed_at`     | timestamptz | yes  |                     | set by `close_order_window_runs` when the cutoff has passed; cleared if the run moves while empty (P7-B PR 13)                |
-| `reminded_at`   | timestamptz | yes  |                     | set by `remind_order_window_pickups`; cleared if the run moves while empty                                                    |
+| `closed_at`     | timestamptz | yes  |                     | set by `close_order_window_runs` when the cutoff has passed; cleared whenever the run moves (P7-B PR 13, 14b)                 |
+| `reminded_at`   | timestamptz | yes  |                     | set by `remind_order_window_pickups`; cleared whenever the run moves                                                          |
+| `cancel_until`  | timestamptz | yes  |                     | the new `pickup_from`, set when a run with paid or paying orders is moved: they may cancel free until it (P7-B PR 14b)        |
 
 Audit: `order_windows_audit` (insert and update) writes `order_window.changed`; `order_window_runs_audit` (update only: the
 daily job inserts runs, a manager's own change is an update) writes `order_window_run.changed`. A save that changes the
@@ -1992,10 +1994,12 @@ gateway order id), then:
    token is given last (`give_pickup_token`), then `order.placed` or `order.awaiting_acceptance` is emitted with
    `{ orderNumber, pickupToken }`.
 
-**A pre-order** (`window_run_id` set, P7-B.5). It is `PLACED`, never `AWAITING_ACCEPTANCE`; `promised_ready_at` and
+**A pre-order** (`window_run_id` set, P7-B.5). The run is locked (`for update`) before the order, as `cancel_order`
+does. A `PENDING_PAYMENT` one paid after its run was skipped is `REJECTED` and refunded in full (`LATE_PAYMENT`, reason
+`ORDER_WINDOW_CLOSED_AFTER_PAYMENT`) and its stock returned. Otherwise it is `PLACED`, never `AWAITING_ACCEPTANCE`; `promised_ready_at` and
 `estimated_ready_at` are `pickup_from`, `sla_deadline` is `pickup_until`, and `business_date` and `pickup_token` are the
 pickup day's. Paid after it was `ABANDONED`, it is `REJECTED` and refunded in full (`LATE_PAYMENT`, event reason
-`ORDER_WINDOW_CLOSED_AFTER_PAYMENT`) when the run has since been skipped, its window deleted, its cutoff passed, its
+`ORDER_WINDOW_CLOSED_AFTER_PAYMENT`) when the run has since been skipped, its window deleted, its cutoff passed (on `clock_timestamp()`), its
 `max_orders` filled, or one of its items no longer fits that item's `max_qty`. Placed after its run's reminder sweep
 (and before `pickup_until`), it also emits `order.pickup_soon`.
 
@@ -2059,6 +2063,10 @@ p_note text default null, p_actor jsonb default null, p_request_id text default 
     order with `sla_breached_at` set (`20261221160000_order_deadlines.sql`; the refund's reason is then `SLA_BREACH`).
   - Stock goes back only from `AWAITING_ACCEPTANCE` or `PLACED`, through `return_order_stock` (which also zeroes
     `order_items.reserved_quantity`). A cancelled `PREPARING` order keeps its reservation: the food was used.
+  - A pre-order (`20261225100000_preorder_cancel.sql`): its run is locked `for share` before the order. A customer's
+    cancel from `greatest(cutoff_at, cancel_until)` on (`clock_timestamp()`, not the transaction's time) raises
+    `NOT_CANCELLABLE` (detail `{ orderNumber, status }`), unless `sla_breached_at` is set. Its percentage is forced to
+    100 ([PAYMENTS.md](PAYMENTS.md#pre-orders)).
   - It sets `orders.status_reason` (the store's reason, or `CUSTOMER_CANCELLED`) and `status_note` (the store's note,
     trimmed, null when empty).
   - With a `PAID` or `PARTIALLY_REFUNDED` payment, the refund is `least(left of the payment, round(total × percent / 100))`
@@ -2218,7 +2226,16 @@ writers set `app.actor` and `app.request_id` and emit their event in the same tr
   no event; otherwise emits `order_window.saved` (store as scope).
 - `change_order_window_run(p_store_id, p_window_id, p_run_id, p_change, p_actor, p_request_id, p_now) returns boolean`.
   `p_change` is `{ "skipped": bool }` or the run's day and times (`pickupOn`, `opensDaysBefore`, `opensAt`,
-  `cutoffDaysBefore`, `cutoffAt`, `pickupFrom`, `pickupUntil`, store-local). Locks the run, sets `changed_at`. False when it
+  `cutoffDaysBefore`, `cutoffAt`, `pickupFrom`, `pickupUntil`, store-local). Locks the run (for no key update, so an order's foreign-key check never waits on it), sets
+  `changed_at`. Since `20261225100000_preorder_cancel.sql` it also handles the run's orders, in the same transaction. A
+  new skip first locks its live orders and then their reserved stock, each in id order, and raises
+  `ORDER_WINDOW_RUN_READY` when an order is `READY`; else it cancels each `PLACED` or `PREPARING` one through
+  [`cancel_order`](#cancel_order) as the store (100%, `OTHER` with a note, one `order.cancelled` each). A change of
+  `cutoff_at`, `pickup_from` or `pickup_until` sets `cancel_until` to the new `pickup_from` when the run has
+  `PENDING_PAYMENT`, `PLACED`, `PREPARING` or `READY` orders (a checkout still paying pays for a time it never saw); moves `pickup_from` and `pickup_until` of every order not `COLLECTED`, `CANCELLED`,
+  `REJECTED` or `EXPIRED`; and for those three statuses moves `estimated_ready_at`, `promised_ready_at`,
+  `sla_deadline` and a `READY` one's `pickup_deadline`, draws a new `business_date` and `pickup_token` when the pickup
+  day changes, and emits `order.pickup_moved` (`{ orderNumber, pickupFrom, cancelUntil }`). False when it
   changes nothing (no event). Raises `NOT_FOUND`, `INVALID_STATUS_TRANSITION` (the run's pickup is over),
   `VALIDATION_ERROR` (times out of order, or the new pickup already over) and `ORDER_WINDOW_RUN_EXISTS` (another run of
   this pre-order is on that day). Emits `order_window.run_skipped` (a run newly skipped) or `order_window.run_changed`,
@@ -2237,6 +2254,10 @@ writers set `app.actor` and `app.request_id` and emit their event in the same tr
 
 ### Pre-order batch functions
 
+`rearm_order_window_run()`, the trigger `order_window_runs_rearm`, clears `closed_at` and `reminded_at` on every change of
+a run's `cutoff_at`, `pickup_from` or `pickup_until`, with or without orders, so it is swept again at its new times
+(`20261225100000_preorder_cancel.sql`).
+
 `20261225080100_order_window_batch.sql` (P7-B PR 13). All `EXECUTE` for `service_role` only.
 
 - `close_order_window_runs(p_now default now(), p_limit default 200) returns integer`: sets `closed_at` on runs past their
@@ -2244,13 +2265,15 @@ writers set `app.actor` and `app.request_id` and emit their event in the same tr
   still be paying), so the count includes it; one past its hold waits until `expire_holds` abandons it, since
   `confirm_payment` refuses a late payment after the cutoff only for an `ABANDONED` order. A run that is not skipped and has `PLACED`, `PREPARING` or `READY`
   orders emits `order_window.closed` (aggregate `order_window_run`, actor `SCHEDULER`,
-  `{ windowId, name, orders, pickupFrom }`). Returns how many it closed.
+  `{ windowId, name, orders, pickupFrom, closedAt }`; `closedAt` since `20261225100000_preorder_cancel.sql`, so the
+  worker drops the notice of a close the run has since replaced). Returns how many it closed.
 - `remind_order_window_pickups(p_now default now(), p_limit default 200) returns integer`: for runs not skipped, not yet
   reminded, whose pickup starts within `site_settings.pickup_reminder_minutes` and has not ended, sets `reminded_at` and
   emits one `order.pickup_soon` (`{ orderNumber, status, windowRunId }`) per `PLACED`, `PREPARING` or `READY` order.
   Returns how many runs.
 - `rearm_order_window_run()`, the trigger `order_window_runs_rearm`: a change of `cutoff_at`, `pickup_from` or
-  `pickup_until` while no order holds a place in the run clears `closed_at` and `reminded_at`.
+  `pickup_until` clears `closed_at` and `reminded_at`, whether or not orders hold places in the run (since
+  `20261225100000_preorder_cancel.sql`; before it, only while none did).
 - `transition_run_orders(p_store_id, p_run_id, p_next_status, p_actor, p_request_id) returns integer`: moves every order of
   the run to `PREPARING` (from `PLACED`) or `READY` (from `PREPARING`) through
   [update_order_status](#update_order_status), locked in id order, in one transaction: one event per order moved, none for

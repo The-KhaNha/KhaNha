@@ -51,7 +51,21 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
   }
 
   // Over (this cancel landed though its answer was lost, or the café cancelled first): nothing left to ask or explain.
-  if (isTerminal(order.status) || (!order.cancel && !asking && !error)) return null;
+  if (isTerminal(order.status)) return null;
+  if (!order.cancel && !asking && !error)
+    // A pre-order is free to cancel only until its cutoff (P7-B PR 14b): after it, say why the button is gone.
+    // Paid and not over: before payment there is nothing to cancel yet. A ready one is never cancelled, even with a
+    // moved pickup's later deadline, so its reason is that it is made, not a cutoff.
+    return order.preorder && order.status === 'READY' ? (
+      <p className="text-center text-caption text-muted">
+        This pre-order is ready and can no longer be cancelled. Collect it at its pickup time.
+      </p>
+    ) : order.preorder && ['PLACED', 'PREPARING'].includes(order.status) ? (
+      <p className="text-center text-caption text-muted">
+        This pre-order can no longer be cancelled: free cancelling ended at its cutoff, and the café
+        is making it for your pickup.
+      </p>
+    ) : null;
   // Only a café's custom policy still allows it once started.
   const started = order.status === 'PREPARING';
   // Before the tap, so the sheet below is not the first they hear of a fee. Whole refund or part, the server's number.
@@ -95,7 +109,8 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
             {order.cancel.until ? (
               <>
                 {free ? 'Free until' : 'Until'} <TimeText iso={order.cancel.until} />
-                {started ? '.' : ', unless the café starts it first.'}
+                {/* A pre-order is not started before its cutoff, which is this time. */}
+                {started || order.preorder ? '.' : ', unless the café starts it first.'}
               </>
             ) : started ? (
               free ? (

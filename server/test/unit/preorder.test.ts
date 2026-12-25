@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   chooseRun,
   preorderCancelSummary,
+  preorderCancelUntil,
   RUNS_LISTED,
   runsForItem,
   type PreorderRun,
@@ -111,6 +112,22 @@ describe('preorderCancelSummary', () => {
     expect(preorderCancelSummary(new Date('2026-12-25T11:30:00Z'), 'Asia/Kolkata')).toBe(
       'Free to cancel until Fri, 25 Dec, 5:00 pm. After that, no cancellation or refund.',
     );
+  });
+});
+
+describe('preorderCancelUntil', () => {
+  const cutoff_at = '2026-12-25T11:30:00Z';
+  it('is the cutoff, or the pickup a move gave it when that is later', () => {
+    expect(preorderCancelUntil({ cutoff_at, cancel_until: null }).toISOString()).toBe(
+      '2026-12-25T11:30:00.000Z',
+    );
+    expect(
+      preorderCancelUntil({ cutoff_at, cancel_until: '2026-12-26T14:00:00Z' }).toISOString(),
+    ).toBe('2026-12-26T14:00:00.000Z');
+    // A move to an earlier pickup never shortens what the customer was promised at checkout's cutoff.
+    expect(
+      preorderCancelUntil({ cutoff_at, cancel_until: '2026-12-25T09:00:00Z' }).toISOString(),
+    ).toBe('2026-12-25T11:30:00.000Z');
   });
 });
 
