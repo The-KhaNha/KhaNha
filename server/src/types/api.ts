@@ -118,6 +118,17 @@ export interface StoreDto {
   whatsapp: { number: string } | null;
   /** Whether the café takes a note with an order (P7-B.5); a pre-order also needs its window to allow one. */
   allowOrderNotes: boolean;
+  /** The café's stars from published reviews (P7.5); null while it has fewer than ratingMinCount. */
+  rating: StoreRatingDto | null;
+}
+
+/**
+ * A café's shown stars (P7.5): (C × m + Σ) / (C + n) to one decimal, C = ratingPriorWeight, m = ratingPriorMean,
+ * over `count` published ratings (domain/ratings.ts).
+ */
+export interface StoreRatingDto {
+  value: number;
+  count: number;
 }
 
 /** One pre-order run an item can be ordered for (P7-B.5), as the menu shows it. */
@@ -198,6 +209,7 @@ export type StoreSummaryDto = Pick<
   | 'openState'
   | 'nextChangeAt'
   | 'openLabel'
+  | 'rating'
 >;
 
 export type StoreStatus = 'DRAFT' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
@@ -292,6 +304,8 @@ export interface MenuItemDto {
    * open run is `isAvailable: false`, so a client that ignores this field never offers it.
    */
   preorder: PreorderRunDto[] | null;
+  /** The share of published thumbs that are up, 0–100 (P7.5); null under ratingMinCount (and outside the public menu). */
+  likedPercent: number | null;
 }
 
 export type Diet = 'VEG' | 'NON_VEG' | 'EGG';
@@ -524,6 +538,11 @@ export interface SiteSettingsDto {
   complaintReviewLimit: number;
   /** How many days after collection a customer may rate an order (1–30). */
   reviewWindowDays: number;
+  /** Published ratings a café or a dish needs before its score is shown (1–100). */
+  ratingMinCount: number;
+  /** A café's stars lean towards this value (1–5) as if it had ratingPriorWeight (0–1000) more ratings of it. */
+  ratingPriorMean: number;
+  ratingPriorWeight: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
   /** Minutes before a pre-order's pickup its customers are reminded (5–240). */
@@ -653,7 +672,16 @@ export interface OrderDto {
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;
   /** Only in a store's board list: the order's place in the kitchen (P7-B.8); null once it is not PLACED. */
   prep?: OrderPrepDto | null;
+  /** Only for the order's owner (P7.5): their review, or until when they may write one; null when they may not. */
+  review?: OrderReviewDto | null;
 }
+
+/**
+ * The owner's review of an order: `editableUntil` as on ReviewDto; or, with `id: null`, none yet and they may write one
+ * until `until` (collection + reviewWindowDays, while reviews are on).
+ */
+export type OrderReviewDto =
+  { id: string; rating: number; editableUntil: string } | { id: null; until: string };
 
 /**
  * One moment in an order's life (P6.4), from its domain events, oldest first. `by` is a store member's first name,
@@ -1022,4 +1050,38 @@ export interface ReviewDto {
    * collection + reviewWindowDays.
    */
   editableUntil: string;
+}
+
+/** One review as anyone may read it (GET /api/stores/:storeRef/reviews): published only, never who wrote it in full. */
+export interface PublicReviewDto {
+  id: string;
+  rating: number;
+  comment: string | null;
+  tags: string[];
+  /** The order lines it rated, with the dish's name as ordered. */
+  items: { menuItemId: string; name: string; liked: boolean }[];
+  createdAt: string;
+  /** The writer's first name and last initial ("Asha K."), one name alone, or "A customer" for a deleted account. */
+  author: string;
+}
+
+/** GET /api/stores/:storeRef/reviews: newest first. Pass nextCursor back as `cursor`; null on the last page. */
+export interface PublicReviewsPageDto {
+  reviews: PublicReviewDto[];
+  nextCursor: string | null;
+}
+
+/** A review as its café's managers and an admin read it: every status, with the report and the decision on it. */
+export interface ManagedReviewDto extends PublicReviewDto {
+  storeId: string;
+  orderId: string;
+  status: ReviewDto['status'];
+  reported: { reason: string; at: string } | null;
+  moderated: { reason: string; at: string } | null;
+}
+
+/** GET /api/stores/:storeId/reviews/manage and GET /api/admin/reviews: newest first, cursor as for the public list. */
+export interface ManagedReviewsPageDto {
+  reviews: ManagedReviewDto[];
+  nextCursor: string | null;
 }

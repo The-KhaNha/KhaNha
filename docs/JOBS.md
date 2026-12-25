@@ -108,6 +108,7 @@ Only events that fire today have a template. Refunds come with the P5 PRs that e
 | `order.sla_breached`                                                | `order.late`                  | the customer                                                                                                               | yes    | `PLACED`, `PREPARING`          |
 | `pickup.reminder` (queued, see [Order deadlines](#order-deadlines)) | `pickup.reminder`             | the customer                                                                                                               | yes    | `READY`                        |
 | `order.expired`                                                     | `order.expired`               | the customer                                                                                                               | yes    | `EXPIRED`                      |
+| `review.prompt` (queued, see [Order deadlines](#order-deadlines))   | `review.prompt`               | the customer, only while the order has no review and `reviews` is on for them                                              | yes    | `COLLECTED`                    |
 | `order.pickup_soon`                                                 | `preorder.pickup_soon`        | the customer                                                                                                               | yes    | `PLACED`, `PREPARING`, `READY` |
 | `order.pickup_moved`                                                | `preorder.pickup_moved`       | the customer                                                                                                               | yes    | `PLACED`, `PREPARING`          |
 | `order.pickup_moved`                                                | `preorder.pickup_moved_ready` | the customer                                                                                                               | yes    | `READY`                        |
@@ -219,6 +220,12 @@ P5 PR 18. Two sweeps and a reminder keep the café to its promise and the counte
   event id is derived from `order.ready`'s (a hash), so a retried job or a repeated event makes one notification row; its
   `occurredAt` is the reminder time, so the 10-minute stale check counts from then. When it arrives, the template
   (`pickup.reminder`, pushed) is written only while the order is still `READY`.
+- **The rating prompt** (P7.5). After `order.collected`, `notifyHandler` calls `scheduleReviewPrompt`, which queues a
+  `review.prompt` the same way, `REVIEW_PROMPT_MINUTES` (30, `server/src/domain/notifications.ts`, a platform constant)
+  later, with an event id derived from `order.collected`'s. When it arrives, the template (`review.prompt`, "How was your
+  order?", pushed, opening the order page) is written only while the order is still `COLLECTED`, has no review
+  (`review.service.orderHasReview`, whatever its status) and the `reviews` flag is on for the customer at that store
+  (the template's `onlyUnreviewed`, checked in `notifyOrderEvent`); otherwise nothing is written.
 
 ## Pre-orders
 
@@ -289,7 +296,10 @@ so a copy or a bulk edit is one event, and a stock move by an order is none; a s
 `review.submitted` (a customer's first rating of an order) and `review.edited` (a change within its 24 hours) are emitted
 by `submit_review` ([SCHEMA.md](SCHEMA.md#submit_review-and-recount_rating)): `aggregateType` `review`, `aggregateId` the
 review, `storeId` its café, payload `{ orderId, rating, status }`, never the comment. An exact repeat emits nothing.
-Nothing subscribes to them yet: the review prompt (PR 03) and the analytics rebuild (PR 07) will.
+`review.reported` (a café's manager or owner flagged a published review, `report_review`) and `review.moderated` (an
+admin published or hid one, `moderate_review`) carry `{ from, to }`, the statuses, never the reason (P7 PR 03). Nothing
+subscribes to any of them yet: the analytics rebuild (PR 07) will. The rating prompt hangs off `order.collected`
+instead ([Order deadlines](#order-deadlines)).
 
 ## Media events
 

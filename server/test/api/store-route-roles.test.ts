@@ -35,6 +35,8 @@ const EXPECTED: Record<string, Capability> = {
   'PUT /:storeId/cancellation-policy': 'policy.edit',
   'GET /:storeId/complaints': 'complaints.decide',
   'POST /:storeId/complaints/:complaintId/decide': 'complaints.decide',
+  'GET /:storeId/reviews/manage': 'reviews.manage',
+  'POST /:storeId/reviews/:reviewId/report': 'reviews.manage',
   'GET /:storeId/chats': 'chat.reply',
   'GET /:storeId/chats/:chatId/messages': 'chat.reply',
   'POST /:storeId/chats/:chatId/messages': 'chat.reply',

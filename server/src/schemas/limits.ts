@@ -49,10 +49,11 @@ export const LIMITS = {
   // A complaint's text and the answer to it (P7-B.7), as the CHECK constraints on public.complaints.
   complaint: { bodyMax: 1000, noteMax: 500, listMax: 200 },
   // A review of a collected order (P7.5), as the CHECK constraints on public.store_reviews: its comment, the hours its
-  // writer may change it (submit_review's 24 hours), and the tags it may carry.
+  // writer may change it (submit_review's 24 hours), the tags it may carry, and a café's report or an admin's decision.
   review: {
     commentMax: 500,
     editHours: 24,
+    reasonMax: 200,
     tags: [
       'great_taste',
       'good_value',

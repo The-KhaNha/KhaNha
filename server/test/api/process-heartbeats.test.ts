@@ -125,12 +125,15 @@ describe('queue_send_delayed', () => {
   it.each([
     ['another queue', 'q_payments', 'pickup.reminder'],
     ['another message type', 'q_notifications', 'order.ready'],
-  ])('refuses %s: only pickup reminders go round emit_event', async (_label, queue, type) => {
-    const { error } = await supabaseAdmin.rpc('queue_send_delayed', {
-      p_queue: queue,
-      p_message: { type, eventId: 'x' },
-      p_delay_seconds: 60,
-    });
-    expect(error?.message).toBe('VALIDATION_ERROR');
-  });
+  ])(
+    'refuses %s: only pickup reminders and rating prompts go round emit_event',
+    async (_label, queue, type) => {
+      const { error } = await supabaseAdmin.rpc('queue_send_delayed', {
+        p_queue: queue,
+        p_message: { type, eventId: 'x' },
+        p_delay_seconds: 60,
+      });
+      expect(error?.message).toBe('VALIDATION_ERROR');
+    },
+  );
 });

@@ -18,6 +18,12 @@ export const MAX_PUSH_DEVICES = 10;
  */
 export const PICKUP_REMINDER_MINUTES = 10;
 
+/**
+ * How long after collection a customer is asked to rate the order (P7.5). Queued on order.collected
+ * (notification.service scheduleReviewPrompt); sent then only if the order has no review and reviews are on for them.
+ */
+export const REVIEW_PROMPT_MINUTES = 30;
+
 type Audience = 'customer' | 'store';
 
 /** The order as a template needs it. */
@@ -67,6 +73,8 @@ export interface OrderTemplate {
   notByRecipient?: boolean;
   /** Not sent for a pre-order: it is news for the kitchen at its cutoff (the run-closed notice), not when it is paid. */
   notForPreorder?: boolean;
+  /** Sent only while the customer may still rate the order: no review yet and `reviews` on (notifyOrderEvent checks). */
+  onlyUnreviewed?: boolean;
   render(order: OrderFacts): NotificationContent;
   /** Also sent on WhatsApp (customer templates only), when the customer's chat is linked and opted in. */
   whatsapp?: WhatsAppTemplate;
@@ -270,6 +278,20 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       title: `${orderLabel(order)} is still waiting for you`,
       // No fixed interval: a late queue read can deliver it after its moment, and the push must not promise time left.
       body: `Collect it from ${order.storeName} soon: its pickup time is nearly over.`,
+      path: orderPath(order),
+    }),
+  },
+  // Queued by scheduleReviewPrompt, not emitted: it arrives REVIEW_PROMPT_MINUTES after collection.
+  {
+    event: 'review.prompt',
+    id: 'review.prompt',
+    audience: 'customer',
+    while: ['COLLECTED'],
+    push: true,
+    onlyUnreviewed: true,
+    render: (order) => ({
+      title: 'How was your order?',
+      body: `Rate ${order.storeName}: a tap on the stars helps other students choose.`,
       path: orderPath(order),
     }),
   },

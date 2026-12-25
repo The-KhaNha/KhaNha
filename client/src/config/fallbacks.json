@@ -104,6 +104,7 @@
     "review": {
       "commentMax": 500,
       "editHours": 24,
+      "reasonMax": 200,
       "tags": [
         "great_taste",
         "good_value",

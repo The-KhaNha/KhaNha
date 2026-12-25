@@ -26,7 +26,8 @@ interface Setting {
 }
 
 interface IntegerSetting extends Setting {
-  kind: 'integer';
+  /** decimal: up to two places (a numeric(3,2) column). */
+  kind: 'integer' | 'decimal';
   min: number;
   max: number;
 }
@@ -135,6 +136,30 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     hint: 'How many days after picking up an order a customer can still rate it',
     min: 1,
     max: 30,
+  },
+  ratingMinCount: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Ratings: how many before a score shows',
+    hint: 'A café’s stars, and a dish’s share of thumbs up, stay hidden until this many customers have rated it, so one early review does not decide them',
+    min: 1,
+    max: 100,
+  },
+  ratingPriorMean: {
+    group: 'ordering',
+    kind: 'decimal',
+    label: 'Ratings: starting score',
+    hint: 'A new café’s stars start near this score and move towards its real ratings as more come in. Up to two decimals, such as 4.25',
+    min: 1,
+    max: 5,
+  },
+  ratingPriorWeight: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Ratings: weight of the starting score',
+    hint: 'How many ratings the starting score counts as. Higher keeps a café’s stars steady for longer; 0 shows its own average straight away',
+    min: 0,
+    max: 1000,
   },
   complaintWindowHours: {
     group: 'complaints',
@@ -342,7 +367,7 @@ export function toDraft(settings: SiteSettings): SettingsDraft {
 export function settingHint(key: SettingKey): string {
   const field = SETTING_FIELDS[key];
   // Word joiners keep the range in one piece: a 360px line must not break it at the dash.
-  return field.kind === 'integer'
+  return field.kind === 'integer' || field.kind === 'decimal'
     ? `${field.hint} (${field.min}\u2060–\u2060${field.max})`
     : field.hint;
 }
@@ -354,13 +379,15 @@ export function validateSetting(key: SettingKey, raw: string): string | null {
   if (field.kind === 'semver') {
     return /^\d+\.\d+\.\d+$/.test(value) ? null : 'Enter a version like 1.2.3.';
   }
-  if (field.kind !== 'integer') {
+  if (field.kind !== 'integer' && field.kind !== 'decimal') {
     if (value.length > field.max) return `Use at most ${field.max} characters.`;
     if (value === '' || field.kind === 'text') return null;
     return (field.kind === 'email' ? validateEmail(value) : validatePhone(value)) ?? null;
   }
   // A sign is a whole number too: -5 is out of range, and the message should say so.
-  if (!/^-?\d+$/.test(value)) return 'Enter a whole number.';
+  if (field.kind === 'decimal') {
+    if (!/^-?\d+(\.\d{1,2})?$/.test(value)) return 'Enter a number with at most two decimals.';
+  } else if (!/^-?\d+$/.test(value)) return 'Enter a whole number.';
   const n = Number(value);
   if (n < field.min || n > field.max) return `Must be between ${field.min} and ${field.max}.`;
   return null;
@@ -374,7 +401,8 @@ export function changedSettings(
 ): Partial<Pick<SiteSettings, SettingKey>> {
   const changes: Partial<Record<SettingKey, number | string>> = {};
   for (const key of keys) {
-    const value = SETTING_FIELDS[key].kind === 'integer' ? Number(draft[key]) : draft[key].trim();
+    const { kind } = SETTING_FIELDS[key];
+    const value = kind === 'integer' || kind === 'decimal' ? Number(draft[key]) : draft[key].trim();
     if (value !== (saved[key] ?? '')) changes[key] = value;
   }
   return changes as Partial<Pick<SiteSettings, SettingKey>>;

@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { optionalField, typedText } from './common';
+import { optionalField, typedText, visibleLength } from './common';
 import { LIMITS } from './limits';
+import { listNotificationsSchema } from './notification.schema';
 import { MAX_ITEM_LINES_HARD } from './order.schema';
 
 const { commentMax, tags } = LIMITS.review;
@@ -34,3 +35,39 @@ export const submitReviewSchema = z.strictObject({
     .default([]),
 });
 export type SubmitReviewInput = z.infer<typeof submitReviewSchema>;
+
+export const REVIEW_STATUSES = ['PUBLISHED', 'FLAGGED', 'HIDDEN'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+
+/** The keyset cursor of every review list: the previous page's nextCursor, `<created_at>|<id>`, as the inbox's. */
+const cursor = listNotificationsSchema.shape.cursor;
+
+/** GET /api/stores/:storeRef/reviews. */
+export const listPublicReviewsSchema = z.object({ cursor });
+export type ListPublicReviewsQuery = z.infer<typeof listPublicReviewsSchema>;
+
+/** GET /api/stores/:storeId/reviews/manage (every status when none is sent) and GET /api/admin/reviews (FLAGGED). */
+export const listManagedReviewsSchema = z.object({
+  status: z
+    .enum(REVIEW_STATUSES, `status must be one of: ${REVIEW_STATUSES.join(', ')}.`)
+    .optional(),
+  cursor,
+});
+export type ListManagedReviewsQuery = z.infer<typeof listManagedReviewsSchema>;
+
+const { reasonMax } = LIMITS.review;
+const reason = typedText(reasonMax, `Please keep the reason under ${reasonMax} characters.`).refine(
+  (value) => visibleLength(value) > 0,
+  'Please give a reason.',
+);
+
+/** POST /api/stores/:storeId/reviews/:reviewId/report: why the café thinks an admin should look at it. */
+export const reportReviewSchema = z.strictObject({ reason });
+export type ReportReviewInput = z.infer<typeof reportReviewSchema>;
+
+/** PATCH /api/admin/reviews/:id: publish it (it counts again) or hide it, and why. */
+export const moderateReviewSchema = z.strictObject({
+  status: z.enum(['PUBLISHED', 'HIDDEN'], 'status must be PUBLISHED or HIDDEN.'),
+  reason,
+});
+export type ModerateReviewInput = z.infer<typeof moderateReviewSchema>;

@@ -65,6 +65,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | GET    | `/stores`                                                   | none                                                          | query `area?`                                                                | 200 `{ stores: StoreSummaryDto[] }`                            |
 | GET    | `/stores/:storeRef`                                         | none                                                          | none                                                                         | 200 `{ store: StoreDto }`                                      |
 | GET    | `/stores/:storeRef/menu`                                    | none                                                          | none                                                                         | 200 `MenuResponse`                                             |
+| GET    | `/stores/:storeRef/reviews`                                 | none                                                          | query: [`listPublicReviewsSchema`](#reviews)                                 | 200 `PublicReviewsPageDto`                                     |
 | GET    | `/stores/:storeRef/display`                                 | none                                                          | none                                                                         | 200 `{ display: StoreDisplayDto }`                             |
 | POST   | `/orders`                                                   | user                                                          | body: [`createOrderSchema`](#post-orders)                                    | 201 `{ order: OrderDto }`                                      |
 | POST   | `/checkout`                                                 | user                                                          | body: [`createCheckoutSchema`](#post-checkout)                               | 201 `CheckoutDto`                                              |
@@ -112,6 +113,8 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | PUT    | `/stores/:storeId/cancellation-policy`                      | user + `policy.edit`                                          | body: [`setCancellationPolicySchema`](#put-storesstoreidcancellation-policy) | 200 `{ cancellationPolicy }`                                   |
 | GET    | `/stores/:storeId/complaints`                               | user + `complaints.decide`                                    | query: [`listComplaintsQuerySchema`](#complaints)                            | 200 `{ complaints: HandledComplaintDto[] }`                    |
 | POST   | `/stores/:storeId/complaints/:complaintId/decide`           | user + `complaints.decide`                                    | body: [`decideComplaintSchema`](#complaints)                                 | 200 `{ complaint: HandledComplaintDto }`                       |
+| GET    | `/stores/:storeId/reviews/manage`                           | user + `reviews.manage`                                       | query: [`listManagedReviewsSchema`](#reviews)                                | 200 `ManagedReviewsPageDto`                                    |
+| POST   | `/stores/:storeId/reviews/:reviewId/report`                 | user + `reviews.manage`                                       | body: [`reportReviewSchema`](#reviews)                                       | 200 `{ review: ManagedReviewDto }`                             |
 | GET    | `/stores/:storeId/order-windows`                            | user + `preorders.manage`                                     | none                                                                         | 200 `{ orderWindows: OrderWindowDto[] }`                       |
 | GET    | `/stores/:storeId/order-windows/:windowId`                  | user + `preorders.manage`                                     | path: `windowId`                                                             | 200 `{ orderWindow: OrderWindowDto }`                          |
 | POST   | `/stores/:storeId/order-windows`                            | user + `preorders.manage`                                     | body: [`saveOrderWindowSchema`](#pre-orders)                                 | 201 `{ orderWindow: OrderWindowDto }`                          |
@@ -173,6 +176,8 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | PATCH  | `/admin/announcements/:announcementId`                      | user + ADMIN                                                  | body: `updatePlatformAnnouncementSchema`                                     | 200 `{ announcement: AnnouncementDto }`                        |
 | DELETE | `/admin/announcements/:announcementId`                      | user + ADMIN                                                  | path: `announcementId`                                                       | 204                                                            |
 | GET    | `/admin/complaints`                                         | user + ADMIN                                                  | query: [`listComplaintsQuerySchema`](#complaints)                            | 200 `{ complaints: HandledComplaintDto[] }`                    |
+| GET    | `/admin/reviews`                                            | user + ADMIN                                                  | query: [`listManagedReviewsSchema`](#reviews)                                | 200 `ManagedReviewsPageDto`                                    |
+| PATCH  | `/admin/reviews/:id`                                        | user + ADMIN                                                  | body: [`moderateReviewSchema`](#reviews)                                     | 200 `{ review: ManagedReviewDto }`                             |
 | POST   | `/admin/complaints/:complaintId/resolve`                    | user + ADMIN                                                  | body: [`resolveComplaintSchema`](#complaints)                                | 200 `{ complaint: HandledComplaintDto }`                       |
 | GET    | `/admin/brands`                                             | user + ADMIN                                                  | none                                                                         | 200 `{ brands: AdminBrandDto[] }`                              |
 | POST   | `/admin/brands`                                             | user + ADMIN                                                  | body: [`createBrandSchema`](#post-adminbrands)                               | 201 `{ brand: AdminBrandDto }`                                 |
@@ -419,12 +424,17 @@ Public, cached (see Caching) and ETag'd. Code: `store.controller` → `store.ser
   `modifierGroupIds` is `[]`, whatever is configured; the flag is read on every request, after the cached menu. While
   the `order_windows` flag is on, a pre-order item carries `preorder` (`PreorderRunDto[]`: its open runs, soonest pickup
   first, or else the next to open) and is `isAvailable: false` when none is open; otherwise `preorder` is null
-  ([Pre-orders](#pre-orders)). An item's `isAvailable` is `is_available AND (stock_quantity IS NULL OR
+  ([Pre-orders](#pre-orders)). An item's `likedPercent` is the share of its published thumbs that are up (0–100), null
+  under `ratingMinCount` thumbs (P7.5). An item's `isAvailable` is `is_available AND (stock_quantity IS NULL OR
 stock_quantity > 0)` (`isPurchasable` in `server/src/utils/serializers.ts`); `stockQuantity` is `null` when the
   item does not track stock.
 - `/stores/:storeRef/hours` returns `{ timezone, hours: [{ dayOfWeek, opensAt, closesAt }], exceptions: [{ id, startsOn,
 endsOn, kind, opensAt, closesAt, label }] }`: `HH:MM` wall times in the store's zone, ISO weekdays (1 = Monday), and
   only the exceptions that have not ended (store-local today). Cached under `store_hours:<id>`.
+- **Rating.** `StoreDto` and `StoreSummaryDto` carry `rating` (P7.5): `{ value, count }` from the store's published
+  reviews, `value` = (C × m + Σ) / (C + n) to one decimal (C = `ratingPriorWeight`, m = `ratingPriorMean`, Σ and n the
+  stars' sum and count; `server/src/domain/ratings.ts`), or null under `ratingMinCount` ratings. Read with the cached
+  store, list and menu, which every review write drops ([Reviews](#reviews)).
 - **Open state.** `StoreDto` and `StoreSummaryDto` carry `openState` (`OPEN`, `CLOSING_SOON`, `CLOSED`, `PAUSED`,
   `UNAVAILABLE`), `nextChangeAt` (ISO 8601: the last-order time while open (the closing time when the store has no cutoff), the next opening while closed; null when
   unknown) and `openLabel` ("Last orders at 8:30 PM", "Closes at 9:00 PM", "Opens tomorrow at 8:00 AM", "Closed for Diwali", "Paused, back at 3:40 PM", "Paused"). `isOpen` keeps its
@@ -556,11 +566,17 @@ the order moving on ends them; `refundPercent` is the share of the total that co
 `refundPaise` that amount (the total's share to the nearest paisa, the same rounding as `cancel_order`). It is null when they may not, and always for a member of the store. The client shows its button from this field
 alone, never from the phone's clock.
 
-- `id` that is not a UUID: 404 `NOT_FOUND` "Order not found."
-- The customer who placed it sees it, and so does a caller whose access at the order's store holds `orders.view`
+For the owner, `review` (P7.5, also on each order of [GET /orders](#get-orders)) is their review as `{ id, rating,
+editableUntil }`, or `{ id: null, until }` while they may still write one (the order is `COLLECTED`, `until` = collection
+
+- `reviewWindowDays` is still ahead, and the `reviews` flag is on for them), else null. A store member's view never
+  carries the field.
+
+* `id` that is not a UUID: 404 `NOT_FOUND` "Order not found."
+* The customer who placed it sees it, and so does a caller whose access at the order's store holds `orders.view`
   (its staff and managers, the brand's owner; [PERMISSIONS.md](PERMISSIONS.md#store-roles)). Anyone else gets the same
   404 as a missing order.
-- A path segment with bad percent-encoding (for example `/api/orders/%E0`) is 400 `BAD_REQUEST`.
+* A path segment with bad percent-encoding (for example `/api/orders/%E0`) is 400 `BAD_REQUEST`.
 
 ### POST /checkout
 
@@ -683,6 +699,35 @@ no-store`: it is the caller's own. The tables are in [SCHEMA.md](SCHEMA.md#store
     flag is off for the caller at its store.
   - 409 `REVIEW_EXISTS` after the 24 hours.
   - 400 `VALIDATION_ERROR` with `details: { field: 'items' }` for a line of another order.
+
+The reads and moderation (P7 PR 03): `review.controller` → `review.service` → `report_review` and `moderate_review`.
+Every review write (a submit or change, a report, a decision) that changed something calls `invalidateRatings(storeId)`,
+which drops `store_reviews:<storeId>`, `store:<storeId>`, `stores:list` and `menu:<storeId>`, so the list and the stars
+change at once ([Caching](#caching)). Every list is newest first (`created_at`, then `id`), 20 a page; pass the answer's
+`nextCursor` (`<created_at>|<id>`, null on the last page) back as `cursor`, and a cursor that is not one is 400.
+
+- **`GET /stores/:storeRef/reviews`** (public): the store's `PUBLISHED` reviews as `{ reviews: PublicReviewDto[],
+nextCursor }`; a `FLAGGED` or `HIDDEN` one is in no public read, nor in any score. The first page is cached under
+  `store_reviews:<storeId>`. `:storeRef` resolves as for `GET /stores/:storeRef`: an unknown store or one that is not
+  `ACTIVE` is 404. `PublicReviewDto`: `id`, `rating`, `comment`, `tags`, `items` (`[{ menuItemId, name, liked }]`, the
+  name as ordered), `createdAt` and `author`: the writer's first name and the initial of their last name ("Asha S."), a
+  one-word name as it is, and "A customer" for a deleted account; never the surname, the user id or the order.
+- **`GET /stores/:storeId/reviews/manage?status=&cursor=`** (`reviews.manage`: the owner and managers): every review of
+  the store, or those of one `status` (`PUBLISHED`, `FLAGGED`, `HIDDEN`), as `{ reviews: ManagedReviewDto[], nextCursor }`.
+  `ManagedReviewDto` is the public one plus `storeId`, `orderId`, `status`, `reported` (`{ reason, at }` or null) and
+  `moderated` (`{ reason, at }` or null). Never cached.
+- **`POST /stores/:storeId/reviews/:reviewId/report`** (`reviews.manage`, `writeLimiter`): body `{ reason }` (1–200
+  characters, `LIMITS.review.reasonMax`). A `PUBLISHED` review becomes `FLAGGED`: it leaves every public read and score
+  until an admin decides, and `review.reported` is emitted (`{ from, to }`, never the reason). 200 `{ review }` also for
+  a review already `FLAGGED` or `HIDDEN` (a repeat): nothing is written and no event is emitted. Another store's review,
+  or an id that is not a UUID, is 404 `NOT_FOUND` "Review not found."
+- **`GET /admin/reviews?status=&cursor=`** (admin): every store's reviews of one `status`, `FLAGGED` when none is sent
+  (the blocked-word holds and the stores' reports), as `ManagedReviewsPageDto`.
+- **`PATCH /admin/reviews/:id`** (admin, `writeLimiter`): body `{ status: 'PUBLISHED' | 'HIDDEN', reason }` (1–200
+  characters). Published, the review counts again; hidden, it counts nowhere. Emits `review.moderated` (`{ from, to }`)
+  and an `audit_log` row (`review.changed`, the status only) naming the admin. A review already at that status: 200,
+  nothing written. An unknown review is 404. An admin without the second factor is 403 `MFA_REQUIRED`, as on every
+  admin route.
 
 ### Complaints
 
@@ -1627,6 +1672,9 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | `newItemDays`                                         | number | whole number, 1–30 ("New item days must be …")                                                                           |
 | `trendingWindowMinutes`                               | number | whole number, 30–720 ("Trending window must be …")                                                                       |
 | `trendingMinOrders`                                   | number | whole number, 2–100 ("Trending orders must be …")                                                                        |
+| `ratingMinCount`                                      | number | whole number, 1–100 ("Ratings before a score shows must be …")                                                           |
+| `ratingPriorMean`                                     | number | 1–5, kept to two decimals ("Starting score must be …")                                                                   |
+| `ratingPriorWeight`                                   | number | whole number, 0–1000 ("Starting score weight must be …")                                                                 |
 | `minClientVersion`                                    | string | `^\d+\.\d+\.\d+$` ("Minimum client version must look like 1.2.3.")                                                       |
 
 - An out-of-range or non-integer value is 400 `VALIDATION_ERROR` ("Customer order history limit must be at least
@@ -2089,28 +2137,29 @@ fields of `StoreDto` a store picker needs (client: `StoreSummary`).
 
 `StoreDto`
 
-| Field                 | Type                                                                                                                                                                                         |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                  | string (uuid)                                                                                                                                                                                |
-| `slug`                | string                                                                                                                                                                                       |
-| `name`                | string                                                                                                                                                                                       |
-| `brand`               | `{ id: string, name: string, slug: string }`                                                                                                                                                 |
-| `area`                | string \| null                                                                                                                                                                               |
-| `address`             | string \| null                                                                                                                                                                               |
-| `tagline`             | string                                                                                                                                                                                       |
-| `description`         | string                                                                                                                                                                                       |
-| `imageUrl`            | string \| null                                                                                                                                                                               |
-| `isOpen`              | boolean                                                                                                                                                                                      |
-| `openState`           | `'OPEN' \| 'CLOSING_SOON' \| 'CLOSED' \| 'PAUSED' \| 'UNAVAILABLE'`                                                                                                                          |
-| `nextChangeAt`        | string (ISO 8601) \| null                                                                                                                                                                    |
-| `openLabel`           | string \| null                                                                                                                                                                               |
-| `prepTimeMinMinutes`  | number (the same as `etaMinutes.low`, kept for older clients)                                                                                                                                |
-| `prepTimeMaxMinutes`  | number (the same as `etaMinutes.high`, kept for older clients)                                                                                                                               |
-| `etaMinutes`          | `{ low: number, high: number }`: the wait now for one typical item, queue included (P6 PR 1, [CONFIGURATION.md](CONFIGURATION.md#store-settings)); `high` is what an order would be promised |
-| `whatsapp`            | `{ number: string } \| null`: the café's WhatsApp number while it is `LIVE`, else `null` (P7-B.3a)                                                                                           |
-| `cancellationPolicy`  | `CancellationPolicyDto`                                                                                                                                                                      |
-| `pickupWindowMinutes` | number: minutes a `READY` order waits at the counter before it expires (P5.9); the checkout's "collect within"                                                                               |
-| `allowOrderNotes`     | boolean: whether the café takes a note with an order; a pre-order also needs its window to allow one                                                                                         |
+| Field                 | Type                                                                                                                                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                  | string (uuid)                                                                                                                                                                                        |
+| `slug`                | string                                                                                                                                                                                               |
+| `name`                | string                                                                                                                                                                                               |
+| `brand`               | `{ id: string, name: string, slug: string }`                                                                                                                                                         |
+| `area`                | string \| null                                                                                                                                                                                       |
+| `address`             | string \| null                                                                                                                                                                                       |
+| `tagline`             | string                                                                                                                                                                                               |
+| `description`         | string                                                                                                                                                                                               |
+| `imageUrl`            | string \| null                                                                                                                                                                                       |
+| `isOpen`              | boolean                                                                                                                                                                                              |
+| `openState`           | `'OPEN' \| 'CLOSING_SOON' \| 'CLOSED' \| 'PAUSED' \| 'UNAVAILABLE'`                                                                                                                                  |
+| `nextChangeAt`        | string (ISO 8601) \| null                                                                                                                                                                            |
+| `openLabel`           | string \| null                                                                                                                                                                                       |
+| `prepTimeMinMinutes`  | number (the same as `etaMinutes.low`, kept for older clients)                                                                                                                                        |
+| `prepTimeMaxMinutes`  | number (the same as `etaMinutes.high`, kept for older clients)                                                                                                                                       |
+| `etaMinutes`          | `{ low: number, high: number }`: the wait now for one typical item, queue included (P6 PR 1, [CONFIGURATION.md](CONFIGURATION.md#store-settings)); `high` is what an order would be promised         |
+| `whatsapp`            | `{ number: string } \| null`: the café's WhatsApp number while it is `LIVE`, else `null` (P7-B.3a)                                                                                                   |
+| `cancellationPolicy`  | `CancellationPolicyDto`                                                                                                                                                                              |
+| `pickupWindowMinutes` | number: minutes a `READY` order waits at the counter before it expires (P5.9); the checkout's "collect within"                                                                                       |
+| `allowOrderNotes`     | boolean: whether the café takes a note with an order; a pre-order also needs its window to allow one                                                                                                 |
+| `rating`              | `{ value: number, count: number }` \| null: the café's stars from published reviews (P7.5, [Rating](#get-stores-storesstoreref-storesstorerefmenu-storesstorerefhours)); null under `ratingMinCount` |
 
 `CancellationPolicyDto` (P5 PR 04): `{ version, template, summary, rules }`. `version` 0 is the default (`STANDARD`)
 of a store that never saved one; `summary` is the generated sentence; `rules` are every stage's, the two fixed ones
@@ -2134,6 +2183,7 @@ included. Both are under the site's maximum fee of the moment ([PAYMENTS.md](PAY
 | `sortOrder`        | number                                    |                                                                                                                                                  |
 | `stockQuantity`    | number \| null                            | units left; `null` = not tracked (only the 10-per-order cap)                                                                                     |
 | `preorder`         | `PreorderRunDto[]` \| null                | the runs a pre-order item can be ordered for, in the public menu while `order_windows` is on; else null ([DTO](#pre-order-dtos))                 |
+| `likedPercent`     | `number` \| null                          | the share of published thumbs up, 0–100, in the public menu (P7.5); null under `ratingMinCount` and elsewhere                                    |
 
 `ManagedMenuItemDto` (the editor's list): `MenuItemDto` plus `isEnabled` (boolean, the switch alone; `isAvailable` also
 counts stock), `prepOffsetMinutes` (0–60, P6 PR 1; never in the public menu), `archivedAt` (ISO 8601 \| null) and `templateItemId` (the brand template item it was copied from, its
@@ -2181,6 +2231,7 @@ required and nothing is chosen.
 | `refunds`            | `RefundDto[]`                                                                                                            | the order's refunds, oldest first (P5.7): `{ amountPaise, state: RefundState, reason: RefundReason, reference: string                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | null, requestedAt, processedAt: string | null }`. `[]`for an order never refunded;`reference`is the provider's refund id, for the customer's bank, once`PROCESSED`. Paise, as new money fields are |
 | `pickup`             | `{ token: string, code: string \| null, qrPayload: string \| null }` \| null                                             | from the moment the order is placed (null before, or for an order placed before tokens). `token` (`482`) is a random number, three digits (100-999) for a store's first 900 orders of a business day, then four digits (1000-9999) up to 9,900 orders, then five; older orders keep the `A-017` form, so do not validate a fixed format. The token is public: the customer says it at the counter and the counter screen shows it. `code` (six digits) and `qrPayload` (`fp1:<orderId>:<code>`) are the owner's proof: only the order's owner gets them, only while it is `READY` or `EXPIRED`, only where `PICKUP_CODE_SECRET` is set, and only at a store where the `pickup_qr` flag is on (off by default: staff collect with one tap); a staff payload never carries them |
 | `prep`               | `{ position: number, batch: { kind: "ITEM" \| "CATEGORY", label: string, quantity: number } \| null }` \| null, optional | only in [a store's board list](#get-storesstoreidorders): the order's place in the kitchen's line                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `review`             | `{ id: string, rating: number, editableUntil: string }` \| `{ id: null, until: string }` \| null, optional               | only for the order's owner ([GET /orders/:id](#get-ordersid)): their review, or until when they may write one; never in a store's view                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `preorder`           | `OrderPreorderDto` \| null                                                                                               | a pre-order's run and pickup window, shown instead of the ETA; null for an ordinary order                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 `StoreDisplayDto`: `{ storeName: string, ready: string[] }`, the tokens of the store's `READY` orders.
@@ -2586,6 +2637,7 @@ share one database round-trip instead of repeating it:
 | `GET /api/stores/:storeRef`, `/menu` (the store)                          | `'store:<id>'`         | `store.service.getActiveStore`; the ref → id step is `'store_ref:<slug>'` (`resolveStoreRef`)                                                                                  | settings, pause, resume, hours, profile, publish and unpublish (`invalidate('store:<id>')`)                                                                               |
 | `GET /api/stores/:storeRef/hours`, and the open state of every store read | `'store_hours:<id>'`   | `schedule.service.getSchedule` (the week and the exceptions; the list reads them in two paged queries; the menu's open fields are computed per read, outside `menu:<storeId>`) | the hours and exception writes (`storeHours.service`), with `store:<id>`, `stores:list` and the menu                                                                      |
 | `GET /api/stores/:storeRef/menu`                                          | `'menu:<id>'`          | `menu.service.getStoreMenu` → `loadMenu` (the menu and its banner's source; TTL at most 60 s while the trending slide is on)                                                   | `menu.service.invalidateMenus(storeId)` from `order.service.createOrder` (in a `finally`), a cancel, the hours editor, every banner slide write and every pre-order write |
+| `GET /api/stores/:storeRef/reviews` (the first page)                      | `'store_reviews:<id>'` | `review.service.listPublicReviews` (`PUBLISHED` only; later pages are read fresh)                                                                                              | `review.service.invalidateRatings(storeId)` on every review write that changed something (submit, report, moderate), with `store:<id>`, `stores:list` and `menu:<id>`     |
 | `GET /api/stores` (`banner`)                                              | `'banner:platform'`    | `banner.service.platformBanner` (the platform's posted notices; dropped by every admin notice write)                                                                           |
 | `GET /api/stores/:storeRef/display`                                       | `'store_display:<id>'` | `pickup.service.storeDisplayTokens`                                                                                                                                            | `pickup.service.invalidateStoreDisplay` from `order.service.updateOrderStatus` on any change (ready, collect, cancel)                                                     |
 | `GET /api/orders`, `GET /api/admin/settings`, `GET /api/config`           | `'site_settings'`      | `settings.service.getSettings`                                                                                                                                                 | `settings.service.updateSettings` (`PATCH /api/admin/settings`), at once                                                                                                  |

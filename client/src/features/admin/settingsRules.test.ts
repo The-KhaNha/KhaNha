@@ -26,6 +26,9 @@ const saved: SiteSettings = {
   defaultCommissionBps: 0,
   complaintWindowHours: 24,
   reviewWindowDays: 7,
+  ratingMinCount: 5,
+  ratingPriorMean: 4,
+  ratingPriorWeight: 10,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
   pickupReminderMinutes: 30,
@@ -107,6 +110,21 @@ describe('validateSetting', () => {
     }
     // A negative number is a whole number out of range: say the range.
     expect(validateSetting('maxLinesPerOrder', '-3')).toBe('Must be between 1 and 100.');
+  });
+
+  it('takes up to two decimals for the starting score, within 1 to 5', () => {
+    for (const raw of ['4', '4.2', '4.25', '1', '5']) {
+      expect(validateSetting('ratingPriorMean', raw)).toBeNull();
+    }
+    for (const raw of ['4.255', 'abc', '', '4.']) {
+      expect(validateSetting('ratingPriorMean', raw)).toBe(
+        'Enter a number with at most two decimals.',
+      );
+    }
+    expect(validateSetting('ratingPriorMean', '5.5')).toBe('Must be between 1 and 5.');
+    expect(changedSettings(saved, { ...toDraft(saved), ratingPriorMean: '4.25' })).toEqual({
+      ratingPriorMean: 4.25,
+    });
   });
 
   it('accepts only a plain x.y.z version for the minimum app version', () => {
@@ -191,7 +209,7 @@ describe('setting groups', () => {
 
   it('holds the fields of the design, in its order', () => {
     expect(SETTING_GROUPS.map(({ id }) => [id, groupKeys(id).length])).toEqual([
-      ['ordering', 8],
+      ['ordering', 11],
       ['cancellation', 3],
       ['complaints', 2],
       ['banner', 5],

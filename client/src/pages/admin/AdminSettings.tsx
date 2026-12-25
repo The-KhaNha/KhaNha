@@ -160,6 +160,7 @@ export function AdminSettingGroupPage() {
 
 const INPUT_MODE = {
   integer: 'numeric',
+  decimal: 'decimal',
   semver: 'decimal',
   text: 'text',
   email: 'email',

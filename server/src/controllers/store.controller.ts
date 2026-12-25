@@ -2,7 +2,8 @@ import type { RequestHandler } from 'express';
 import * as menuService from '../services/menu.service';
 import * as storeService from '../services/store.service';
 import { platformBanner } from '../services/banner.service';
-import type { StoreListResponseDto } from '../types/api';
+import type { StoreListResponseDto, StoreRatingDto } from '../types/api';
+import { storeRatings } from '../services/review.service';
 import type { StoreListQuery, UpdateStoreProfileInput } from '../schemas/store.schema';
 import { currentStore, requestContext } from '../middleware/auth';
 import type { UpdateStoreSettingsInput } from '../schemas/storeSettings.schema';
@@ -27,7 +28,7 @@ export const listStores: RequestHandler = async (req, res) => {
 };
 
 // Independent reads, one round trip on a cache miss.
-const storeDto = async (store: StoreWithBrand) =>
+const storeDto = async (store: StoreWithBrand, rating: StoreRatingDto | null) =>
   toStoreDto(
     store,
     ...(await Promise.all([
@@ -35,13 +36,15 @@ const storeDto = async (store: StoreWithBrand) =>
       policyService.storePolicy(store),
       etaService.storeEta(store),
     ])),
+    rating,
   );
 
 const activeStore = async (ref: string | string[] | undefined) =>
   storeService.getActiveStore(await storeService.resolveStoreRef(String(ref)));
 
 export const getStoreByRef: RequestHandler = async (req, res) => {
-  res.json({ store: await storeDto(await activeStore(req.params.storeRef)) });
+  const store = await activeStore(req.params.storeRef);
+  res.json({ store: await storeDto(store, store.rating) });
 };
 
 export const getStoreMenu: RequestHandler = async (req, res) => {
@@ -120,7 +123,10 @@ export const deleteScheduleException: RequestHandler = async (req, res) => {
 };
 
 // A pause or a resume answers with the store as customers now see it, read uncached.
-const freshStore = async (id: string) => storeDto(await storeService.getStore(id));
+const freshStore = async (id: string) => {
+  const [store, ratings] = await Promise.all([storeService.getStore(id), storeRatings([id])]);
+  return storeDto(store, ratings.get(id) ?? null);
+};
 
 /** POST /api/stores/:storeId/pause, after requireStore('store.pause'). */
 export const pauseStore: BodyHandler<PauseStoreInput> = async (req, res) => {
