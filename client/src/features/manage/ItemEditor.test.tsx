@@ -40,6 +40,7 @@ const show = (onSave = vi.fn()) => {
 };
 
 const withPhoto: ManagedMenuItem = {
+  preorder: null,
   id: 'i1',
   category: 'Drinks',
   name: 'Lassi',

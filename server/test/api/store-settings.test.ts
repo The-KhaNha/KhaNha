@@ -107,6 +107,7 @@ describe('GET and PATCH /api/stores/:storeId/settings', () => {
       etaMaxMinutes: 90,
       prepGroupMinutes: 5,
       whatsappInboxEnabled: true,
+      allowOrderNotes: true,
       bannerAutoOff: [],
       acceptanceMode: 'LIMITED_ITEMS',
       acceptanceTimeoutSeconds: 300,

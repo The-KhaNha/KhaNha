@@ -312,12 +312,14 @@ export function amountLabel(order: Pick<Order, 'status' | 'paymentStatus' | 'pay
 interface TimelineLabel {
   label: string;
   iso: string;
+  /** A pre-order's pickup window (P7-B.5): it ends here, and `iso` may be days away, so its day is shown. */
+  until?: string;
 }
 
 /** The one time that matters now: the ETA while it's being made, when it became ready, when it was collected. */
 export function timelineLabel(
   order: Pick<Order, 'status' | 'estimatedReadyAt' | 'updatedAt' | 'createdAt'> &
-    Partial<Pick<Order, 'readyAt'>> & { timeline?: OrderTimelineEntry[] },
+    Partial<Pick<Order, 'readyAt' | 'preorder'>> & { timeline?: OrderTimelineEntry[] },
 ): TimelineLabel {
   switch (order.status) {
     case 'PENDING_PAYMENT':
@@ -336,7 +338,10 @@ export function timelineLabel(
       // Finished without being made: no "Ready by" for an order that will never be ready.
       return { label: tr('Placed'), iso: placedAt(order) };
     default:
-      return { label: tr('Ready by about'), iso: order.estimatedReadyAt };
+      // A pre-order is collected in its run's window, not after a wait from now.
+      return order.preorder
+        ? { label: tr('Pickup'), iso: order.preorder.pickupFrom, until: order.preorder.pickupUntil }
+        : { label: tr('Ready by about'), iso: order.estimatedReadyAt };
   }
 }
 

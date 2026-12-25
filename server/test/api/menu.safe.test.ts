@@ -45,6 +45,7 @@ describe('GET /api/stores/:ref/menu', () => {
           'isPopular',
           'sortOrder',
           'stockQuantity',
+          'preorder',
         ].sort(),
       );
     }

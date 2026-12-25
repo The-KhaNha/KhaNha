@@ -1,4 +1,3 @@
-import { withCountryCode } from '../schemas/common';
 import {
   ACTIVE_STATUSES,
   FINISHED_STATUSES,
@@ -30,10 +29,12 @@ import type { Tables } from '../types/database';
 import { ORDER_STATUSES, type OrderStatus, type Role } from '../types/enums';
 import {
   AppError,
+  batchTooEarly,
   insufficientStock,
   itemUnavailable,
   modifierInvalid,
   modifierRequired,
+  modifiersNotAllowed,
   cancelTermsChanged,
   notCancellable,
   notFound,
@@ -69,6 +70,8 @@ import { describeWhen } from '../domain/schedule';
 import { computeOpenState, loadSchedule } from './schedule.service';
 import { getStore } from './store.service';
 import { getStoreSettings } from './storeSettings.service';
+import { loadPreorders } from './orderWindow.service';
+import { cartRun, preorderPlacementError } from './preorder.service';
 
 /**
  * The states the staff commands move between: accepting and rejecting (P5 PR 14, accept_order and reject_order), the
@@ -114,6 +117,7 @@ type OrderLine = {
   quantity: number;
   unit_price_paise: number;
   modifier_option_ids: string[];
+  note: string | null;
 };
 
 interface UpdatedOrder {
@@ -132,34 +136,58 @@ type OrderReads = Awaited<ReturnType<typeof readOrderInputs>>;
 export async function readOrderInputs(user: AuthUser, input: QuoteInput) {
   // Ids that are not UUIDs (e.g. a cart saved before the move to Supabase) cannot exist, so they are not queried.
   const ids = input.items.map((line) => line.menuItemId).filter(isUuid);
-  const [existing, settings, store, schedule, customerName, menuItems, modifiersOn] =
-    await Promise.all([
-      input.idempotencyKey
-        ? selectOrders()
-            .eq('user_id', user.id)
-            .eq('idempotency_key', input.idempotencyKey)
-            .maybeSingle()
-            .throwOnError()
-            .then(({ data }) => data)
-        : null,
-      // A site setting, read through the cache: an admin's change can take up to the 10 s TTL on other instances, which
-      // is harmless for a cap this generous.
-      getSettings(),
-      getStore(input.storeId),
-      // Uncached, like the store: a write never reads through the cache.
-      loadSchedule(input.storeId),
-      input.customerName ?? lookupUserName(user.id),
-      supabaseAdmin
-        .from('menu_items')
-        .select()
-        .in('id', ids)
-        .throwOnError()
-        .then(({ data }) => data),
-      // Options (P3.2) where the store's flag is on, evaluated as the menu evaluates it (the store alone), so checkout
-      // never disagrees with what the menu showed; the database is told the same answer.
-      isEnabled('modifiers', { storeId: input.storeId }),
-    ]);
-  return { existing, settings, store, schedule, customerName, menuItems, modifiersOn };
+  const now = new Date();
+  const [
+    existing,
+    settings,
+    store,
+    schedule,
+    customerName,
+    menuItems,
+    modifiersOn,
+    preordersOn,
+    windows,
+  ] = await Promise.all([
+    input.idempotencyKey
+      ? selectOrders()
+          .eq('user_id', user.id)
+          .eq('idempotency_key', input.idempotencyKey)
+          .maybeSingle()
+          .throwOnError()
+          .then(({ data }) => data)
+      : null,
+    // A site setting, read through the cache: an admin's change can take up to the 10 s TTL on other instances, which
+    // is harmless for a cap this generous.
+    getSettings(),
+    getStore(input.storeId),
+    // Uncached, like the store: a write never reads through the cache.
+    loadSchedule(input.storeId),
+    input.customerName ?? lookupUserName(user.id),
+    supabaseAdmin
+      .from('menu_items')
+      .select()
+      .in('id', ids)
+      .throwOnError()
+      .then(({ data }) => data),
+    // Options (P3.2) where the store's flag is on, evaluated as the menu evaluates it (the store alone), so checkout
+    // never disagrees with what the menu showed; the database is told the same answer.
+    isEnabled('modifiers', { storeId: input.storeId }),
+    // Pre-orders (P7-B.5): dark until the flag is on, when an item of a live window is sold only through its runs.
+    isEnabled('order_windows', { storeId: input.storeId }),
+    isUuid(input.storeId) ? loadPreorders(input.storeId, now) : [],
+  ]);
+  return {
+    existing,
+    settings,
+    store,
+    schedule,
+    customerName,
+    menuItems,
+    modifiersOn,
+    preordersOn,
+    windows,
+    now,
+  };
 }
 
 /**
@@ -201,30 +229,58 @@ export async function requireVerifiedToOrder(
  * store, availability and prices again under its own locks.
  */
 export async function priceOrder(reads: OrderReads, input: QuoteInput) {
-  const { settings, store, schedule, menuItems, modifiersOn } = reads;
+  const { settings, store, schedule, menuItems, modifiersOn, now } = reads;
   const maxLines = settings.max_lines_per_order;
   if (input.lineCount > maxLines)
     throw validationError(`An order can have at most ${maxLines} items.`);
 
-  const now = new Date();
-  const { state, nextChangeAt } = computeOpenState(store, schedule, now);
-  if (state === 'PAUSED')
-    throw storePaused(store.name, pausedBack(nextChangeAt, now, store.timezone));
-  if (state !== 'OPEN' && state !== 'CLOSING_SOON')
-    throw storeClosed(
-      store.name,
-      nextChangeAt
-        ? { nextChangeAt, when: describeWhen(nextChangeAt, now, store.timezone) }
-        : undefined,
-    );
   // Another store's item is not on this store's menu: it is "not found" here, so an order never mixes stores and
   // never draws down another store's stock.
   const byId = new Map(
     menuItems.filter((item) => item.store_id === store.id).map((item) => [item.id, item]),
   );
+  const run = cartRun(reads, input, byId);
+  // A pre-order skips the store's hours and pause: its window is the rule (the user, 15 December 2026).
+  if (!run) {
+    const { state, nextChangeAt } = computeOpenState(store, schedule, now);
+    if (state === 'PAUSED')
+      throw storePaused(store.name, pausedBack(nextChangeAt, now, store.timezone));
+    if (state !== 'OPEN' && state !== 'CLOSING_SOON')
+      throw storeClosed(
+        store.name,
+        nextChangeAt
+          ? { nextChangeAt, when: describeWhen(nextChangeAt, now, store.timezone) }
+          : undefined,
+      );
+  }
+  // A note only where the café takes notes and, for a pre-order, its window too (create_checkout checks again).
+  if (!store.allow_order_notes || (run && !run.window.allowNotes)) {
+    if (input.note) throw validationError(NOTES_OFF, 'note');
+    if (input.items.some((line) => line.note)) throw validationError(NOTES_OFF, 'items');
+  }
+  if (run && !run.window.allowModifiers) {
+    const chose = input.items.find((line) => line.modifierOptionIds.length > 0);
+    if (chose)
+      throw modifiersNotAllowed(chose.menuItemId, byId.get(chose.menuItemId)?.name ?? 'This item');
+  }
   const modifiers = modifiersOn ? await loadItemModifiers(store.id, [...byId.keys()]) : null;
-  return priceLines(input.items, byId, store.id, store.max_quantity_per_item, modifiers);
+  // A window without options cooks each item's fixed choice: it is priced with it, as create_checkout prices it.
+  const fixed =
+    run && !run.window.allowModifiers && modifiers
+      ? (menuItemId: string) => run.window.items.get(menuItemId)?.fixedOptionIds ?? []
+      : undefined;
+  const priced = priceLines(
+    input.items,
+    byId,
+    store.id,
+    store.max_quantity_per_item,
+    modifiers,
+    fixed,
+  );
+  return { ...priced, run };
 }
+
+const NOTES_OFF = 'Notes are not taken with this order.';
 
 /**
  * A refusal from create_checkout as the customer's error: the same answers the checks before it give.
@@ -263,6 +319,11 @@ export function placementError(err: unknown, store: { name: string; timezone: st
     return storePaused(store.name, pausedBack(until, new Date(), store.timezone));
   }
   if (raisedByDatabase(err, 'NOT_FOUND')) return notFound('Store not found.');
+  const preorder = preorderPlacementError(err);
+  if (preorder) return preorder;
+  const options = raisedByDatabase(err, 'MODIFIERS_NOT_ALLOWED');
+  if (options) return modifiersNotAllowed(String(options.menuItemId), String(options.name));
+  if (raisedByDatabase(err, 'NOTE_NOT_ALLOWED')) return validationError(NOTES_OFF, 'note');
   return err;
 }
 
@@ -304,42 +365,6 @@ export async function paidOrderEtaMinutes(orderId: string, storeId: string): Pro
 /** When a pause ends, for STORE_PAUSED's message; null for a pause until resumed. */
 function pausedBack(until: Date | null, now: Date, timeZone: string) {
   return until ? { pausedUntil: until, when: describeWhen(until, now, timeZone) } : null;
-}
-
-/**
- * Whether a stored order is what this request asks for: the same items and quantities (after merging), and the same
- * pickup details. `customerName` is the resolved name; without it, a request that sent none matches any name.
- */
-export function matchesRequest(
-  order: OrderWithDetails,
-  input: QuoteInput,
-  customerName = input.customerName,
-): boolean {
-  // Line by line: each requested line has its own stored line of the same item, quantity and requested options (as the
-  // request named them, sorted; the defaults create_checkout added are not part of the comparison, P3.2).
-  const unused = [...order.order_items];
-  const sameItems =
-    input.items.length === unused.length &&
-    input.items.every((asked) => {
-      const i = unused.findIndex(
-        (line) =>
-          line.menu_item_id === asked.menuItemId &&
-          line.quantity === asked.quantity &&
-          line.requested_modifier_option_ids.join(',') === asked.modifierOptionIds.join(','),
-      );
-      if (i < 0) return false;
-      unused.splice(i, 1);
-      return true;
-    });
-  return (
-    sameItems &&
-    (customerName === undefined || customerName === order.customer_name) &&
-    // An order saved before numbers kept their country code holds 9876543210 or 447700900123: the same numbers.
-    (input.customerPhone === undefined
-      ? order.customer_phone === null
-      : withCountryCode(input.customerPhone) === withCountryCode(order.customer_phone)) &&
-    (input.note ?? null) === order.note
-  );
 }
 
 /**
@@ -414,7 +439,15 @@ type StoreOrder = OrderWithDetails & { prep: OrderPrepDto | null };
 
 /** Each PLACED order's place in its own store's line, by that store's `prep_group_minutes`; null for the others. */
 async function withPrep(orders: OrderWithDetails[]): Promise<StoreOrder[]> {
-  const placed = orders.filter((order) => order.status === 'PLACED');
+  // A pre-order is cooked as its run's batch, never in the line, until its cutoff (P7-B.5): the cutoff itself, as the board
+  // reads it, not the sweep's closed_at a minute later.
+  const now = Date.now();
+  const placed = orders.filter(
+    (order) =>
+      order.status === 'PLACED' &&
+      (!order.window_run_id ||
+        (order.window_run !== null && Date.parse(order.window_run.cutoff_at) <= now)),
+  );
   const places = new Map<string, OrderPrepDto>();
   for (const storeId of new Set(placed.map((order) => order.store_id))) {
     const queue = placed.filter((order) => order.store_id === storeId);
@@ -727,6 +760,7 @@ export async function updateOrderStatus(
   } catch (err) {
     if (err instanceof AppError) throw err;
     if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Order not found.');
+    if (raisedByDatabase(err, 'PREORDER_BEFORE_CUTOFF')) throw batchTooEarly();
     const current = raisedByDatabase(err, 'INVALID_STATUS_TRANSITION');
     if (current) {
       throw new AppError(
@@ -889,52 +923,62 @@ function priceLines(
   storeId: string,
   maxQuantity: number,
   modifiers: ItemModifiers | null,
+  // A pre-order's fixed choices (P7-B.5), priced instead of the options sent (none may be sent there).
+  fixedOptions?: (menuItemId: string) => string[],
 ): { lines: OrderLine[]; totalPaise: number } {
   const perItem = new Map<string, number>();
   for (const { menuItemId, quantity } of requested)
     perItem.set(menuItemId, (perItem.get(menuItemId) ?? 0) + quantity);
   let totalPaise = 0;
-  const lines = requested.map(({ menuItemId, quantity, expectedUnitPrices, modifierOptionIds }) => {
-    const item = byId.get(menuItemId);
-    if (!item) {
-      throw new AppError(400, 'ITEM_NOT_FOUND', 'One of the items is no longer on the menu.', {
-        menuItemId,
-        available: 0,
+  const lines = requested.map(
+    ({ menuItemId, quantity, expectedUnitPrices, modifierOptionIds, note }) => {
+      const item = byId.get(menuItemId);
+      if (!item) {
+        throw new AppError(400, 'ITEM_NOT_FOUND', 'One of the items is no longer on the menu.', {
+          menuItemId,
+          available: 0,
+        });
+      }
+      if (!item.is_available) throw itemUnavailable(menuItemId, item.name);
+      if ((perItem.get(menuItemId) ?? quantity) > maxQuantity) {
+        throw validationError(
+          `You can order at most ${maxQuantity} of ${item.name}. Please reduce the quantity in your cart.`,
+        );
+      }
+      const groups = (modifiers?.groupIds.get(menuItemId) ?? []).flatMap((id) => {
+        const group = modifiers?.groups.get(id);
+        return group ? [group] : [];
       });
-    }
-    if (!item.is_available) throw itemUnavailable(menuItemId, item.name);
-    if ((perItem.get(menuItemId) ?? quantity) > maxQuantity) {
-      throw validationError(
-        `You can order at most ${maxQuantity} of ${item.name}. Please reduce the quantity in your cart.`,
+      const priced = priceLine(
+        item.price_paise,
+        groups,
+        fixedOptions ? fixedOptions(menuItemId) : modifierOptionIds,
+        modifiers !== null,
       );
-    }
-    const groups = (modifiers?.groupIds.get(menuItemId) ?? []).flatMap((id) => {
-      const group = modifiers?.groups.get(id);
-      return group ? [group] : [];
-    });
-    const priced = priceLine(item.price_paise, groups, modifierOptionIds, modifiers !== null);
-    if (!priced.ok) {
-      // As for a changed price: the checkout reloads the menu, which must not be the cached copy that offered it.
-      invalidateMenus(storeId);
-      const refuse = priced.code === 'MODIFIER_REQUIRED' ? modifierRequired : modifierInvalid;
-      throw refuse(menuItemId, item.name, priced.groupName ?? null);
-    }
-    // The customer saw another price (a cart kept from before a price change): refused before any charge.
-    const price = paiseToRupees(priced.unitPricePaise);
-    if (expectedUnitPrices.some((expected) => expected !== price)) {
-      // The checkout reloads the menu after this refusal: a cached menu would show the old price and be refused again.
-      invalidateMenus(storeId);
-      throw priceChanged(menuItemId, item.name, price);
-    }
-    totalPaise += priced.unitPricePaise * quantity;
-    return {
-      menu_item_id: menuItemId,
-      name: item.name,
-      quantity,
-      unit_price_paise: priced.unitPricePaise,
-      modifier_option_ids: modifierOptionIds,
-    };
-  });
+      if (!priced.ok) {
+        // As for a changed price: the checkout reloads the menu, which must not be the cached copy that offered it.
+        invalidateMenus(storeId);
+        const refuse = priced.code === 'MODIFIER_REQUIRED' ? modifierRequired : modifierInvalid;
+        throw refuse(menuItemId, item.name, priced.groupName ?? null);
+      }
+      // The customer saw another price (a cart kept from before a price change): refused before any charge.
+      const price = paiseToRupees(priced.unitPricePaise);
+      if (expectedUnitPrices.some((expected) => expected !== price)) {
+        // The checkout reloads the menu after this refusal: a cached menu would show the old price and be refused again.
+        invalidateMenus(storeId);
+        throw priceChanged(menuItemId, item.name, price);
+      }
+      totalPaise += priced.unitPricePaise * quantity;
+      return {
+        menu_item_id: menuItemId,
+        name: item.name,
+        quantity,
+        unit_price_paise: priced.unitPricePaise,
+        modifier_option_ids: modifierOptionIds,
+        note: note ?? null,
+      };
+    },
+  );
   return { lines, totalPaise };
 }
 

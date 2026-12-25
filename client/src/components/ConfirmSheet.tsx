@@ -15,7 +15,7 @@ interface ConfirmSheetProps {
   children?: ReactNode;
   /** Disables the confirm button (a picker with nothing chosen yet). */
   confirmDisabled?: boolean;
-  /** `primary` for a step that is not destructive (going live): the confirm button in the brand colour. */
+  /** `primary` for a step that is not destructive (going live, moving a batch): the confirm button in the brand colour. */
   tone?: 'danger' | 'primary';
   /** What cancelling means here, when "Keep" does not say it ("Not yet"). */
   cancelLabel?: string;

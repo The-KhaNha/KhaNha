@@ -280,4 +280,7 @@ The gate for a changed package is `pnpm run typecheck && pnpm run lint && pnpm t
 
 ## What V0 deliberately leaves out
 
+V0's scope, kept as history: later phases added payments and refunds (Razorpay, [docs/PAYMENTS.md](docs/PAYMENTS.md)),
+several stores, QR pickup, push notifications and more ([plans/ROADMAP.md](plans/ROADMAP.md#where-each-phase-stands)).
+
 One shop only, and nothing beyond the pickup flow: no delivery, maps or location, no GST/taxes or platform/service/handling fees, no discounts, coupons or loyalty, no recommendations or AI, no QR codes, no real payment gateway (payment is simulated, but the order flow is written so a gateway can slot in later), no refunds or wallets, no inventory or item variants, no push notifications, no reporting/analytics, no merchant onboarding, no OTP/social login, no infrastructure beyond Supabase (no Redis, queues or microservices). Real-time updates are plain polling every few seconds.

@@ -16,6 +16,7 @@ vi.stubGlobal('IntersectionObserver', NoopObserver);
 
 const menu: MenuResponse = {
   store: {
+    allowOrderNotes: true,
     id: 's1',
     slug: 'cafe',
     brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },
@@ -139,6 +140,7 @@ describe('MenuPage cover', () => {
 
 describe('MenuPage ?item=', () => {
   const item = {
+    preorder: null,
     id: 'i1',
     category: 'Drinks',
     name: 'Cold coffee',
@@ -206,6 +208,7 @@ describe('MenuPage usuals', () => {
     isPopular: false,
     sortOrder: 0,
     stockQuantity: null,
+    preorder: null,
   };
 
   beforeEach(() => {

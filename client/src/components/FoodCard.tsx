@@ -1,7 +1,8 @@
 import { memo, useRef } from 'react';
 import type { MenuItem } from '../types/api';
-import { availableQuantity, lineLimit } from '../features/cart/cartRules';
+import { availableQuantity, lineLimit, toCartRun } from '../features/cart/cartRules';
 import { selectLimits, selectQuantityOf, useCartStore } from '../features/cart/cartStore';
+import { useRunClosed } from '../features/cart/useRunClosed';
 import { cn } from '../lib/cn';
 import { cardClasses } from './Card';
 import { AddControl } from './AddControl';
@@ -9,6 +10,8 @@ import { FoodPhoto } from './FoodPhoto';
 import { PopularBadge } from './PopularBadge';
 import { Price } from './Price';
 import { isCustomisable } from '../features/menu/modifierRules';
+import { PreorderNote } from '../features/menu/PreorderNote';
+import { cardRun, itemForRun } from '../features/menu/preorderRules';
 import { Skeleton } from './Skeleton';
 import { StockPill } from './StockPill';
 
@@ -35,6 +38,9 @@ export const FoodCard = memo(function FoodCard({
   const inCart = useCartStore(selectQuantityOf(item.id));
   const limits = useCartStore(selectLimits);
   const unavailable = !item.isAvailable;
+  const run = cardRun(item);
+  // Re-renders the card at that run's cutoff, so its price moves with Add to the next run.
+  useRunClosed(run && toCartRun(run));
   const showStock = inCart < lineLimit(availableQuantity(item), limits);
 
   return (
@@ -86,14 +92,15 @@ export const FoodCard = memo(function FoodCard({
         </button>
 
         {showStock && <StockPill item={item} className="mt-1.5 self-start" />}
-        {isCustomisable(item) && !unavailable && (
+        <PreorderNote item={item} className="mt-1.5" />
+        {isCustomisable(item) && !item.preorder && !unavailable && (
           <p className="mt-1 text-caption text-muted">Customisable</p>
         )}
 
         {/* items-start + a 44px price box keeps the price centred on the stepper even when a note hangs below it. */}
         <div className="mt-2 flex flex-wrap items-start justify-between gap-2">
           <Price
-            value={item.price}
+            value={itemForRun(item, run).price}
             className={cn(
               'inline-flex h-11 items-center text-lead font-extrabold',
               unavailable && 'text-muted',

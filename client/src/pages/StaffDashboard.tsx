@@ -21,6 +21,7 @@ import { StaffFilters } from '../features/orders/StaffFilters';
 import { StaffOrderCardSkeleton } from '../features/orders/StaffOrderCard';
 import { StaffHeader } from '../features/orders/StaffHeader';
 import { useOrders } from '../features/orders/useOrders';
+import { useOrderRuns } from '../features/orders/useOrderRuns';
 import { useOrderAlert } from '../features/orders/useOrderAlert';
 import { useNow } from '../lib/useNow';
 import {
@@ -28,6 +29,8 @@ import {
   countByFilter,
   matchesSearch,
   queueOrder,
+  splitPreorders,
+  alertOrders,
   visibleActionErrors,
   type CancelChoice,
   type RejectChoice,
@@ -124,7 +127,23 @@ export function StaffDashboardPage() {
     error: storeError,
     retry: retryStore,
   } = useStoreByRef(storeSlug, polling.staffBoardMs);
-  const alert = useOrderAlert(orders);
+  const preordersOn = storeFeatures.order_windows === true;
+  const runs = useOrderRuns(storeId, preordersOn);
+  const runsLoading = preordersOn && runs.data === null && runs.error === null;
+  // A store with pre-orders off keeps none waiting, whatever an earlier read left. While the reads fail, the last copy
+  // cannot say a cutoff has passed, so this device's clock does: that run's orders join the live lanes.
+  const shownRuns = useMemo(() => {
+    if (!preordersOn || !runs.data) return null;
+    if (!runs.error) return runs.data;
+    return runs.data.map((r) => ({ ...r, closed: r.closed || Date.parse(r.cutoffAt) <= minute }));
+  }, [preordersOn, runs.data, runs.error, minute]);
+  // Pre-orders still waiting for their cutoff are out of the live lanes, the chips and their counts.
+  const { live, waiting: preordersWaiting } = useMemo(
+    () => splitPreorders(orders ?? [], shownRuns, runsLoading),
+    [orders, shownRuns, runsLoading],
+  );
+  // A pre-order placed days ahead is no news for the kitchen now: it rings when its cutoff brings it into the lanes.
+  const alert = useOrderAlert(alertOrders(orders, live, runsLoading));
   const wide = useMediaQuery(LANES_MEDIA);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
@@ -172,17 +191,17 @@ export function StaffDashboardPage() {
 
   const filter: StaffFilter = STAFF_FILTERS.find((f) => f.key === filterKey) ?? STAFF_FILTERS[0]!;
 
-  const counts = useMemo(() => countByFilter(orders ?? []), [orders]);
+  const counts = useMemo(() => countByFilter(live), [live]);
 
   const visible = useMemo(
     () =>
       queueOrder(
-        (orders ?? []).filter(
+        live.filter(
           (o) =>
             (matchesFilter(o.status, filter) || leavingIds.has(o.id)) && matchesSearch(o, search),
         ),
       ),
-    [orders, filter, leavingIds, search],
+    [live, filter, leavingIds, search],
   );
 
   function selectFilter(key: StaffFilterKey) {
@@ -211,6 +230,8 @@ export function StaffDashboardPage() {
         o.id === updated.id ? { ...updated, prep: o.prep && { ...o.prep, batch: null } } : o,
       ),
     );
+    // A pre-order's move changes its run's counts, which pick the batch buttons.
+    if (updated.preorder) runs.reload();
     // An order that left the kitchen's line changes what its neighbours are cooked with: ask for the line again.
     if (orders?.some((o) => o.id === updated.id && o.prep))
       leaveTimers.current.push(window.setTimeout(retry, LEAVE_MS));
@@ -486,7 +507,7 @@ export function StaffDashboardPage() {
           </div>
         ) : (
           <StaffBoard
-            orders={orders}
+            orders={orders && live}
             visible={visible}
             isLoading={isLoading}
             error={error}
@@ -507,6 +528,21 @@ export function StaffDashboardPage() {
             onSearchChange={setSearch}
             now={minute}
             connectionAction={storeId ? outagePause(storeId) : undefined}
+            preorders={
+              storeId && preordersOn
+                ? {
+                    storeId,
+                    runs: shownRuns,
+                    waiting: preordersWaiting,
+                    error: runs.error,
+                    onRetry: runs.reload,
+                    onMoved: () => {
+                      retry();
+                      runs.reload();
+                    },
+                  }
+                : undefined
+            }
           />
         )}
       </main>

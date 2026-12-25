@@ -150,3 +150,44 @@ describe('useReorder with options (P3.2)', () => {
     expect(useCartStore.getState().lines).toEqual([]);
   });
 });
+
+// P7-B.5: Order again fills a cart for now; a pre-order is ordered from the menu, for a pickup.
+describe('useReorder and pre-orders', () => {
+  const ramen = {
+    runId: 'r1',
+    name: 'Ramen night',
+    cutoffAt: '2099-12-25T11:30:00.000Z',
+    pickupFrom: '2099-12-25T14:00:00.000Z',
+    pickupUntil: '2099-12-25T15:00:00.000Z',
+    allowNotes: false,
+  };
+  const bakery = { storeId: 's2', storeSlug: 'bakery', storeName: 'Bakery' };
+
+  it('skips a pre-order item, and says so', async () => {
+    useCartStore.setState({ ...bakery, lines: [], run: null });
+    fetchStoreMenu.mockResolvedValue({
+      categories: [{ name: 'Bakes', items: [{ ...bun, preorder: [] }] }],
+    } as unknown as MenuResponse);
+    const { result } = renderHook(() => useReorder(), { wrapper });
+    await act(async () => result.current.reorder(order));
+    await act(async () => {});
+    expect(useCartStore.getState().lines).toEqual([]);
+  });
+
+  it('adds nothing to a cart held for a pre-order', async () => {
+    const held = {
+      ...bun,
+      lineKey: 'x',
+      menuItemId: 'x',
+      options: [],
+      unitPrice: 30,
+      quantity: 1,
+      maxQuantity: null,
+    };
+    useCartStore.setState({ ...bakery, lines: [held], run: ramen });
+    const { result } = renderHook(() => useReorder(), { wrapper });
+    await act(async () => result.current.reorder(order));
+    await act(async () => {});
+    expect(useCartStore.getState()).toMatchObject({ lines: [held], run: ramen });
+  });
+});

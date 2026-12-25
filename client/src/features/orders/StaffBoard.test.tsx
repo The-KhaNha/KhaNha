@@ -15,6 +15,7 @@ vi.mock('../../services/orders', () => ({
 
 const now = new Date().toISOString();
 const order = (n: number): Order => ({
+  preorder: null,
   id: `o${n}`,
   orderNumber: n,
   status: 'PLACED',
@@ -39,6 +40,7 @@ const order = (n: number): Order => ({
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
   items: [
     {
+      note: null,
       id: `l${n}`,
       menuItemId: 'i1',
       name: 'Cold Coffee',

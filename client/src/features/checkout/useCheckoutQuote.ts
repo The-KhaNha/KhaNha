@@ -26,6 +26,8 @@ export function useCheckoutQuote(
   items: Items,
   storeId: string | null,
   onError?: (error: ApiError) => void,
+  /** The pre-order run the cart is for (P7-B.5); null for an ordinary cart. */
+  windowRunId: string | null = null,
 ): CheckoutQuoteState {
   const onErrorRef = useRef(onError);
   useEffect(() => {
@@ -35,6 +37,7 @@ export function useCheckoutQuote(
   const [answer, setAnswer] = useState<{
     items: Items;
     storeId: string | null;
+    windowRunId: string | null;
     attempt: number;
     quote: CheckoutQuote | null;
     error: ApiError | null;
@@ -44,13 +47,16 @@ export function useCheckoutQuote(
     if (items.length === 0) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      quoteCheckout({ items, ...(storeId ? { storeId } : {}) }, controller.signal)
-        .then((quote) => setAnswer({ items, storeId, attempt, quote, error: null }))
+      quoteCheckout(
+        { items, ...(storeId ? { storeId } : {}), ...(windowRunId ? { windowRunId } : {}) },
+        controller.signal,
+      )
+        .then((quote) => setAnswer({ items, storeId, windowRunId, attempt, quote, error: null }))
         .catch((err: unknown) => {
           if (controller.signal.aborted) return;
           const error =
             err instanceof ApiError ? err : new ApiError(0, 'UNKNOWN', 'Something went wrong.');
-          setAnswer({ items, storeId, attempt, quote: null, error });
+          setAnswer({ items, storeId, windowRunId, attempt, quote: null, error });
           onErrorRef.current?.(error);
         });
     }, QUOTE_DEBOUNCE_MS);
@@ -58,11 +64,14 @@ export function useCheckoutQuote(
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [items, storeId, attempt]);
+  }, [items, storeId, windowRunId, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const current =
-    answer?.items === items && answer.storeId === storeId && answer.attempt === attempt;
+    answer?.items === items &&
+    answer.storeId === storeId &&
+    answer.windowRunId === windowRunId &&
+    answer.attempt === attempt;
   return {
     quote: current ? answer.quote : null,
     error: current ? answer.error : null,
