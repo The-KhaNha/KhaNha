@@ -1170,7 +1170,7 @@ orders open before they close (when `opens_at` is set), and close by the time pi
 | `changed_at`    | timestamptz | yes  |                     | set when a manager moved or skipped this run alone: editing the window leaves it as they made it                              |
 | `closed_at`     | timestamptz | yes  |                     | set by `close_order_window_runs` when the cutoff has passed; cleared whenever the run moves (P7-B PR 13, 14b)                 |
 | `reminded_at`   | timestamptz | yes  |                     | set by `remind_order_window_pickups`; cleared whenever the run moves                                                          |
-| `cancel_until`  | timestamptz | yes  |                     | the new `pickup_from`, set when a run with paid orders is moved: they may cancel free until it (P7-B PR 14b)                  |
+| `cancel_until`  | timestamptz | yes  |                     | the new `pickup_from`, set when a run with paid or paying orders is moved: they may cancel free until it (P7-B PR 14b)        |
 
 Audit: `order_windows_audit` (insert and update) writes `order_window.changed`; `order_window_runs_audit` (update only: the
 daily job inserts runs, a manager's own change is an update) writes `order_window_run.changed`. A save that changes the
@@ -2227,8 +2227,8 @@ writers set `app.actor` and `app.request_id` and emit their event in the same tr
   new skip first locks its live orders and then their reserved stock, each in id order, and raises
   `ORDER_WINDOW_RUN_READY` when an order is `READY`; else it cancels each `PLACED` or `PREPARING` one through
   [`cancel_order`](#cancel_order) as the store (100%, `OTHER` with a note, one `order.cancelled` each). A change of
-  `cutoff_at`, `pickup_from` or `pickup_until` sets `cancel_until` to the new `pickup_from` when the run has `PLACED`,
-  `PREPARING` or `READY` orders; moves `pickup_from` and `pickup_until` of every order not `COLLECTED`, `CANCELLED`,
+  `cutoff_at`, `pickup_from` or `pickup_until` sets `cancel_until` to the new `pickup_from` when the run has
+  `PENDING_PAYMENT`, `PLACED`, `PREPARING` or `READY` orders (a checkout still paying pays for a time it never saw); moves `pickup_from` and `pickup_until` of every order not `COLLECTED`, `CANCELLED`,
   `REJECTED` or `EXPIRED`; and for those three statuses moves `estimated_ready_at`, `promised_ready_at`,
   `sla_deadline` and a `READY` one's `pickup_deadline`, draws a new `business_date` and `pickup_token` when the pickup
   day changes, and emits `order.pickup_moved` (`{ orderNumber, pickupFrom, cancelUntil }`). False when it
@@ -2267,7 +2267,8 @@ a run's `cutoff_at`, `pickup_from` or `pickup_until`, with or without orders, so
   emits one `order.pickup_soon` (`{ orderNumber, status, windowRunId }`) per `PLACED`, `PREPARING` or `READY` order.
   Returns how many runs.
 - `rearm_order_window_run()`, the trigger `order_window_runs_rearm`: a change of `cutoff_at`, `pickup_from` or
-  `pickup_until` while no order holds a place in the run clears `closed_at` and `reminded_at`.
+  `pickup_until` clears `closed_at` and `reminded_at`, whether or not orders hold places in the run (since
+  `20261225090000_preorder_cancel.sql`; before it, only while none did).
 - `transition_run_orders(p_store_id, p_run_id, p_next_status, p_actor, p_request_id) returns integer`: moves every order of
   the run to `PREPARING` (from `PLACED`) or `READY` (from `PREPARING`) through
   [update_order_status](#update_order_status), locked in id order, in one transaction: one event per order moved, none for

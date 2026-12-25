@@ -516,7 +516,8 @@ run are in [API.md](API.md#pre-orders), the SQL in [SCHEMA.md](SCHEMA.md#create_
 - **Skipped run.** Its `PLACED` and `PREPARING` orders are cancelled as the store and refunded in full
   (`STORE_CANCELLED`, note "The café cancelled this pre-order pickup."). It is refused while any of its orders is
   `READY`. A payment that lands for a skipped run is refunded (`LATE_PAYMENT`).
-- **Moved run.** While it has `PLACED`, `PREPARING` or `READY` orders, a new cutoff or pickup time sets
+- **Moved run.** While it has `PENDING_PAYMENT`, `PLACED`, `PREPARING` or `READY` orders (only paying ones too), a new
+  cutoff or pickup time sets
   `cancel_until` to the new `pickup_from`, even after the cutoff
   ([SCHEMA.md](SCHEMA.md#order-window-functions)).
 - **Confirm.** `confirm_payment` places it without acceptance, promises `pickup_from`, sets `sla_deadline` to
