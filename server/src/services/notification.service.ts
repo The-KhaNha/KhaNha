@@ -231,14 +231,22 @@ export async function notifyRunEvent(event: OrderEvent): Promise<number> {
     .maybeSingle()
     .throwOnError();
   if (!run) return 0;
-  const payload = event.payload as { name: string; orders: number; pickupFrom: string };
+  const payload = event.payload as {
+    name: string;
+    orders: number;
+    pickupFrom: string;
+    closedAt?: string;
+  };
   // Moved or skipped since it closed (P7-B PR 14b): a moved run closes again at its new time with its own notice, and
   // a skipped one has nothing left to make. This one would send the café to cook the old batch. A move of the cutoff
   // alone keeps the pickup but reopens the run (closed_at cleared), so that is checked too.
   if (
     run.skipped ||
     run.closed_at === null ||
-    Date.parse(run.pickup_from) !== Date.parse(payload.pickupFrom)
+    Date.parse(run.pickup_from) !== Date.parse(payload.pickupFrom) ||
+    // Closed again since (moved, reopened, closed): this notice's count is the earlier close's. One queued before
+    // closedAt was added has only the checks above.
+    (payload.closedAt !== undefined && Date.parse(payload.closedAt) !== Date.parse(run.closed_at))
   )
     return 0;
   const content = runClosedNotice(payload, run.store);

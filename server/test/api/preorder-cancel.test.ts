@@ -453,4 +453,29 @@ describe('moving a run that has orders', () => {
       .throwOnError();
     expect(await notifyRunEvent(event(run.pickup_from))).toBeGreaterThan(0);
   });
+
+  it('drops the notice of an earlier close once the run has closed again', async () => {
+    const { runId, run } = await preorder({ items: [{ name: 'Cold Coffee' }] });
+    const second = new Date().toISOString();
+    await supabaseAdmin
+      .from('order_window_runs')
+      .update({ closed_at: second })
+      .eq('id', runId)
+      .throwOnError();
+    const closedAt = (at: string) => ({
+      eventId: crypto.randomUUID(),
+      type: 'order_window.closed',
+      aggregateType: 'order_window_run',
+      aggregateId: runId,
+      storeId,
+      payload: { name: 'Ramen night', orders: 1, pickupFrom: run.pickup_from, closedAt: at },
+      actor: { type: 'SCHEDULER' },
+      requestId: null,
+      occurredAt: new Date().toISOString(),
+    });
+    expect(
+      await notifyRunEvent(closedAt(new Date(Date.parse(second) - MINUTE).toISOString())),
+    ).toBe(0);
+    expect(await notifyRunEvent(closedAt(second))).toBeGreaterThan(0);
+  });
 });

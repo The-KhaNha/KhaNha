@@ -96,6 +96,8 @@ describe('close_order_window_runs', () => {
     const closed = await events('order_window.closed', [runId]);
     expect(closed).toHaveLength(1);
     expect(closed[0]?.payload).toMatchObject({ orders: 2 });
+    // The close it reports, so the worker can drop it once the run has closed again (preorder_cancel).
+    expect(Date.parse((closed[0]?.payload as { closedAt: string }).closedAt)).toBe(after.getTime());
   });
 
   it('waits to close while a checkout started before the cutoff is still paying, and counts it', async () => {

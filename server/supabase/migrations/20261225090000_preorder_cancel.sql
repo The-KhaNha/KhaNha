@@ -603,4 +603,60 @@ create trigger order_window_runs_rearm
 
 insert into public.event_subscriptions (event_type, queue_name) values ('order.pickup_moved', 'q_notifications');
 
+-- The close sweep's notice names the close it reports (closedAt): a run moved after closing reopens and closes again,
+-- and the worker must tell the first close's notice (its count out of date) from the current one. The body is
+-- 20261225080100_order_window_batch.sql's but for that field; create or replace keeps its grants.
+create or replace function public.close_order_window_runs(p_now timestamptz default now(), p_limit integer default 200)
+returns integer
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_run record;
+  v_orders integer;
+  v_count integer := 0;
+begin
+  perform set_config('app.actor', '{"type": "SCHEDULER"}', true);
+  perform set_config('app.request_id', '', true);
+  for v_run in
+    select r.id, r.store_id, r.window_id, r.skipped, r.pickup_from, w.name
+      from public.order_window_runs r
+      join public.order_windows w on w.id = r.window_id
+     where r.closed_at is null and r.cutoff_at <= p_now
+       -- A checkout started before the cutoff may still be paying (its hold outlives the cutoff): wait for it, so the
+       -- store's count includes it. Even past its hold, until expire_holds abandons it: confirm_payment still takes a
+       -- PENDING_PAYMENT order as it stands, and only an ABANDONED one is refused after the cutoff.
+       and not exists (
+         select 1 from public.orders o
+          where o.window_run_id = r.id and o.status = 'PENDING_PAYMENT'
+       )
+     order by r.cutoff_at
+     limit p_limit
+       for update of r skip locked
+  loop
+    -- Again, now the run is locked: the scan's snapshot predates the lock, and a checkout that committed meanwhile is
+    -- still paying. The next sweep closes the run once it is settled.
+    continue when exists (
+      select 1 from public.orders o
+       where o.window_run_id = v_run.id and o.status = 'PENDING_PAYMENT'
+    );
+    update public.order_window_runs set closed_at = p_now where id = v_run.id;
+    select count(*) into v_orders
+      from public.orders
+     where window_run_id = v_run.id and status in ('PLACED', 'PREPARING', 'READY');
+    if not v_run.skipped and v_orders > 0 then
+      perform public.emit_event(
+        'order_window.closed', 'order_window_run', v_run.id, v_run.store_id,
+        jsonb_build_object('windowId', v_run.window_id, 'name', v_run.name, 'orders', v_orders,
+                           'pickupFrom', v_run.pickup_from, 'closedAt', p_now),
+        '{"type": "SCHEDULER"}'::jsonb, null
+      );
+    end if;
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
+
+
 update public.feature_flags set enabled = true where key = 'order_windows';
