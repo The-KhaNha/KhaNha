@@ -1519,6 +1519,18 @@ route ([JOBS.md](JOBS.md#notifications)). None of the four uses `writeLimiter`.
 app path a tap opens), `read` (boolean) and `createdAt` (ISO 8601). Nothing else of the row's `data` is sent. A
 notification never carries a phone number or a pickup code.
 
+### GET /me/stores/:storeId/usuals
+
+"Your usuals" (P7.6). `requireAuth`; `me.routes.ts` → `usuals.controller` → `usuals.service` → the
+`user_top_items` RPC. The caller's own, so `Cache-Control: private, no-store` and never the server's read cache.
+Answers 200 `{ userId, items: UsualDto[] }` (`userId`: the caller, so the browser shows them only while that
+account is signed in): at most six (`USUALS_MAX`), best first, each `{ menuItemId, orderCount }`, an
+item of this store's menu that can be bought now (the store `ACTIVE`, the item live and in stock) and was in at least `usuals_min_orders` of the caller's `COLLECTED`
+orders there in the last 90 days; `orderCount` is that number of orders. Ranked by the sum of
+`exp(−age in days / usuals_half_life_days)` over those orders. `items` is empty while the `usuals` flag is off for
+the caller and store, and for a store with nothing to show or an unknown id; never an error. A malformed id is 400
+`VALIDATION_ERROR`, no token 401. The client matches each id to its item in the store's menu.
+
 ### GET /admin/settings
 
 Code: `requireAuth` → `requireAdmin` → `admin.controller.getSettings` → `settings.service.getSettings`. Returns the
@@ -2335,7 +2347,7 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `CHAT_HANDED_OVER_AGAIN`    | `POST /stores/:storeId/chats/:chatId/messages` or `…/release` with a `handedOverAt` older than the chat's: "The customer asked for the café again. Read their new messages first.", no `details`; nothing is sent or released                                                                                                                                                                                                      |
 | 409    | `REPLY_UNCONFIRMED`         | `POST /stores/:storeId/chats/:chatId/messages` with the `clientKey` of a reply still pending (its send running, or timed out with no answer from Meta): "This reply may not have reached the customer. Check the chat before you write it again.", no `details`; nothing is sent                                                                                                                                                   |
 | 409    | `CHAT_WINDOW_CLOSED`        | `POST /stores/:storeId/chats/:chatId/messages` 24 hours or more after the customer last wrote: "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.", no `details`; nothing is sent                                                                                                                                                                                                         |
-| 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also for a store without `real_payments` while checkouts take real money (production with a provider) ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
+| 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also for a store without `real_payments` while checkouts take real money (production with a provider) ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                        |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
 | 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |
 | 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel, or it was placed before orders kept their terms. "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                                          |
