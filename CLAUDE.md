@@ -35,7 +35,8 @@ managers); what each may
 do is the capability map in `server/src/domain/permissions.ts` (`docs/PERMISSIONS.md`). Site-wide limits live in
 the one-row `site_settings` table, edited by admins.
 
-- Real users, real concurrency. Stock races are settled inside the `place_order` transaction, never in app code.
+- Real users, real concurrency. Stock races are settled in the database (`create_checkout`'s hold; `confirm_payment`
+  for a late payment), never in app code.
 - Security and accessibility are requirements, not polish.
 - **Never touch production.** A release's migrations are pushed by `deploy-production.yml` after the user approves
   it in the `production` Environment (`docs/DEPLOYMENT.md` "Applying migrations"). An agent never runs
@@ -106,7 +107,9 @@ affects; config comes from `GET /api/config`. Details: `.claude/rules/frontend.m
 ## 9. Icons and assets
 
 Icons from `lucide-react`, food photos through `FoodPhoto` from the media store (none bundled in the client), runtime
-hosts limited to the Supabase project and the media bucket's upload origin (the web font is self-hosted), uploads never committed. Details: `.claude/rules/frontend.md` §9.
+hosts limited to the Supabase project, the media bucket's upload origin and, only where `PAYMENT_SDK_ORIGINS` is set,
+the payment provider's checkout (the web font is self-hosted), uploads never committed. Details:
+`.claude/rules/frontend.md` §9.
 
 ## 10. Backend engineering
 
@@ -232,7 +235,7 @@ branch, `/post-change`, the commit, the push and the PR (§12 forbids them to a 
 - **A `sonnet` implementer** (`general-purpose` with `model: "sonnet"`) when the plan's PR section already names the
   files, the tests and the verify step, and the PR touches none of the areas in the next bullet. One implementer at
   a time (one shared working tree, §12), a fresh one per PR.
-- **The main agent itself** when the PR changes auth or permissions, who may read or move an order, `place_order` or
+- **The main agent itself** when the PR changes auth or permissions, who may read or move an order, `create_checkout` or
   any price, stock or money path, file uploads, or anything that reaches production (Terraform, IAM, secrets, deploy
   workflows); or when the plan leaves a design choice open.
 

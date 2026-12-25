@@ -691,6 +691,14 @@ describe('CheckoutPage payment wording', () => {
     expect(screen.queryByText(/simulated/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Place order/ })).not.toBeInTheDocument();
   });
+
+  it('links to the full refund and cancellation rules beside Pay', async () => {
+    await renderReady();
+    expect(screen.getByRole('link', { name: 'Refunds and cancellation' })).toHaveAttribute(
+      'href',
+      '/policies',
+    );
+  });
 });
 
 const ESPRESSO_LINE = {
