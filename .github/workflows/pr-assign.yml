@@ -1,21 +1,38 @@
 name: pr-assign
 
 # Every PR is assigned to whoever opened it (the user, 22 December 2026), so each person's queue on the Open PR queue
-# project and in the PR list is theirs alone. pull_request_target runs this file as it is on the base branch, with a
-# token that can write: nothing from the PR is checked out or run, and only the author's login is used.
+# project and in the PR list is theirs alone. pull_request, not pull_request_target: every run of the latter failed at
+# startup here (24 December 2026), and a branch of this repository gets a token that can write either way; a fork's PR
+# gets a read-only one and stays unassigned. Nothing from the PR is checked out or run, and only the author's login is
+# used.
 on:
-  pull_request_target:
-    types: [opened, reopened]
+  pull_request:
+    # synchronize too: GitHub runs no pull_request workflow while a PR has conflicts, so one opened with them is
+    # assigned on the push that resolves them. The guard below skips a PR that already has an assignee.
+    types: [opened, reopened, synchronize]
+  # GitHub runs a pull_request workflow from the PR's own branch: a branch cut before this file listened to
+  # pull_request (#360) never runs the job above until it merges dev (#367 stayed unassigned, 24 December 2026). A
+  # schedule runs from the default branch, so the sweep below catches every such PR within half an hour.
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   assign:
-    # A bot's PR (Dependabot, the release App) has no person to assign.
-    if: github.event.pull_request.user.type == 'User'
+    # A bot's PR (Dependabot, the release App) has no person to assign; a fork's gets a read-only token, so it is left
+    # for a person to assign; an assigned one is done.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.type == 'User' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.assignees[0] == null
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      # Assignees are written through the Issues API, which a PR shares.
+      issues: write
       pull-requests: write
     steps:
       - name: Assign the PR to its author
@@ -25,3 +42,27 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
         run: gh pr edit "$PR" --add-assignee "$AUTHOR"
+
+  sweep:
+    # Every open PR of this repository with no assignee, opened by a person (not a bot, not from a fork), gets its
+    # author: the same rule as the job above, for the PRs it never ran on.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Assign unassigned PRs to their authors
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A failed list would otherwise feed the loop nothing and pass.
+          set -euo pipefail
+          gh pr list --state open --limit 200 --json number,author,assignees,isCrossRepository \
+            --jq '.[] | select(.assignees == [] and .isCrossRepository == false and .author.is_bot == false)
+                  | "\(.number) \(.author.login)"' |
+          while read -r pr author; do
+            gh pr edit "$pr" --add-assignee "$author"
+          done

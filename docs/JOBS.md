@@ -422,7 +422,12 @@ A handler must not put personal data in an error message: the message reaches bo
 
 `runQueue(handler, { signal, log, onActive })` reads up to the free concurrency slots at a time with `pgmq.read`, which
 returns at once. A read that found work is followed by another at once; an empty queue is read again after
-`POLL_SECONDS` (2), the most a new job waits to start. Nothing waits in the database (see "Capacity" below). On abort it
+its handler's `pollSeconds`, else `POLL_SECONDS` (5), the most a new job waits to start: notifications, payments and
+WhatsApp 5 s, media 15 s, accounts and the reconciler `SLOW_POLL_SECONDS` (60). Every read is a request to hosted
+Supabase, which logs it and counts its reply as egress; at 2 s for every queue the idle reads alone took the Free plan
+past its log and egress quotas (24 December 2026), so `worker-health.safe.test.ts` holds the idle reads of every queue
+together to `IDLE_READS_PER_SECOND` (1). The worker's and reconciler's container probes, which read each queue's
+metrics, run every 60 s for the same reason. Nothing waits in the database (see "Capacity" below). On abort it
 stops reading (the idle wait ends at once), leaves anything read during the abort unstarted (back after its visibility
 timeout), and resolves once the handlers in flight finish. Every call the runner makes is bounded, so a connection that
 dies without closing cannot stall a queue: a read by 5 s, a delete, retry or dead letter by 10 s. Stopping waits for the
@@ -450,7 +455,7 @@ message to one reader at a time.
 
 - **Consumers.** `WORKER_HANDLERS` in `jobs/handlers.ts`, which `worker.ts` passes to `startJobProcess` (`jobs/process.ts`): `notifyHandler`, `mediaHandler`, `paymentsHandler`, `accountsHandler` and `whatsappHandler`; the reconciler's `RECONCILER_HANDLERS` (`reconcileHandler`) sits beside it. `test/api/queue-consumers.test.ts` holds every pgmq queue to exactly one handler in the two lists, so a queue nobody reads fails CI. The worker also starts its heartbeat (`utils/heartbeat.ts`), stopped first on shutdown (`startJobProcess`'s `onStop`).
 - **`GET /health`** on `WORKER_HEALTH_PORT` (default 8001); any other path or method is 404. It answers 200 while every
-  queue's loop made progress within `staleAfterSec = max(3 × POLL_SECONDS, visibilityTimeoutSec)`, else 503. Progress
+  queue's loop made progress within `staleAfterSec = max(3 × the queue's poll, visibilityTimeoutSec)`, else 503. Progress
   is `RunOptions.onActive`: a read returned (a failed one too), a job finished, or a running job called `ctx.active()`
   (the reconciler does after each page of a sweep, which can outlast its visibility timeout). Body:
   `{ ok, queues: [{ queue, lastActiveAt, stale, depth, oldestAgeSec }], version, commit }`. `depth` and `oldestAgeSec`

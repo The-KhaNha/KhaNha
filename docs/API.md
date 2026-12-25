@@ -155,7 +155,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | GET    | `/admin/settings`                                           | user + ADMIN                                                  | none                                                                         | 200 `{ settings: SiteSettingsDto }`                            |
 | PATCH  | `/admin/settings`                                           | user + ADMIN                                                  | body: [`updateSettingsSchema`](#patch-adminsettings)                         | 200 `{ settings: SiteSettingsDto }`                            |
 | GET    | `/stores/:storeId/audit`                                    | user + `audit.store`                                          | query: [`auditQuerySchema`](#get-storesstoreidaudit)                         | 200 `AuditPageDto`                                             |
-| GET    | `/admin/audit`                                              | user + ADMIN                                                  | query: [`auditQuerySchema`](#get-adminaudit)                                 | 200 `AuditPageDto`                                             |
+| GET    | `/admin/audit`                                              | user + ADMIN                                                  | query: [`auditQuerySchema`](#get-adminaudit)                                 | 200 `AdminAuditPageDto`                                        |
 | GET    | `/admin/flags`                                              | user + ADMIN                                                  | none: [flags](#get-adminflags)                                               | 200 `{ flags: FeatureFlagDto[] }`                              |
 | PATCH  | `/admin/flags/:key`                                         | user + ADMIN                                                  | path: `key`; body: [`updateFlagSchema`](#patch-adminflagskey)                | 200 `{ flag: FeatureFlagDto }`                                 |
 | GET    | `/admin/recon/exceptions`                                   | user + ADMIN                                                  | query: `status`: [Reconciliation](#reconciliation)                           | 200 `{ exceptions: ReconExceptionDto[] }`                      |
@@ -570,8 +570,8 @@ the cancellation policy version the customer was shown and agreed to). `storeId`
 (optional, up to 1000 characters) is the policy's `summary` as the customer read it.
 
 - A provider is checked first: with none configured (`PAYMENT_PROVIDER=none`), 409 `PAYMENTS_NOT_ENABLED`, before any stock is held.
-  The per-store `real_payments` flag (stored, off; a store without it also answers 409) is read when the first real
-  provider adapter arrives; today the only provider is the fake one.
+  In production with a real provider (`takesRealMoney()`), a store without the `real_payments` flag answers the same
+  409, also before any stock is held; staging (test mode) and local are never gated.
 - Then the cart's checks and pricing (lines limit, store open, friendly pricing errors), then a
   `policyVersion` that is not the store's active one, or a `policySummary` that is not today's (an admin changed
   `standardCancelMinutes`), is 409 `POLICY_CHANGED` with
@@ -1050,14 +1050,14 @@ emitted. This makes a retry after a lost answer, and two devices pressing the sa
 move is a 409. The request's `x-request-id` is recorded with the event of a change
 ([JOBS.md](JOBS.md#order-events)).
 
-| Status | Code                        | When                                                                                                                     |
-| ------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 200    |                             | `{ order: OrderDto }` with the new status, or unchanged for a repeat of a transition that already happened               |
-| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                                                                    |
-| 403    | `FORBIDDEN`                 | a visible store where the caller's access does not hold `orders.transition`                                              |
-| 404    | `NOT_FOUND`                 | `:storeId` or the order id not a UUID, no such order, or an order of another store                                       |
-| 400    | `VALIDATION_ERROR`          | a malformed `cancel` body (unknown key, unknown reason, a note over 200 characters)                                      |
-| 409    | `INVALID_STATUS_TRANSITION` | "Order #<number> cannot move from <current status> to <requested status>." The status quoted is the order's current one. |
+| Status | Code                        | When                                                                                                                                                                                                |
+| ------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    |                             | `{ order: OrderDto }` with the new status, or unchanged for a repeat of a transition that already happened                                                                                          |
+| 401    | `UNAUTHORIZED`              | see [Authentication](#authentication)                                                                                                                                                               |
+| 403    | `FORBIDDEN`                 | a visible store where the caller's access does not hold `orders.transition`                                                                                                                         |
+| 404    | `NOT_FOUND`                 | `:storeId` or the order id not a UUID, no such order, or an order of another store                                                                                                                  |
+| 400    | `VALIDATION_ERROR`          | a malformed `cancel` body (unknown key, unknown reason, a note over 200 characters)                                                                                                                 |
+| 409    | `INVALID_STATUS_TRANSITION` | "Order #<number> is <current status in words>, so it cannot be <the move in words>." (`refusedMoveMessage` in `domain/orderMachine.ts`), e.g. "Order #1007 is cancelled, so it cannot be rejected." |
 
 ### POST /stores/:storeId/orders/:orderId/accept, /reject
 
@@ -1303,7 +1303,8 @@ Code: as above with `validate(createExceptionSchema)` → `store.controller.crea
 `storeHours.service.createException`.
 
 Body `{ startsOn, endsOn, kind: 'CLOSED' | 'SPECIAL_HOURS', opensAt?, closesAt?, label }` (dates `YYYY-MM-DD`, label 2-60
-characters; `CLOSED` takes no times, `SPECIAL_HOURS` needs both). A store holds at most 50 upcoming exceptions (ending
+characters; `CLOSED` takes no times, `SPECIAL_HOURS` needs both; one lasts at most 366 days and ends at most 730 days
+from today in the store's zone, `HOURS_LIMITS`, else 400). A store holds at most 50 upcoming exceptions (ending
 today or later in its zone): the 51st is 400, and so is one that already ended (it would never count, security scan F6). 201 `{ exception }`. Audited by `store_schedule_exceptions_audit`
 (`schedule_exception.changed`, via the `x-actor` and `x-request-id` headers); invalidates the same keys.
 
@@ -1588,8 +1589,9 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 
 Code: `requireAuth` → `requireStore('audit.store')` → `validate(auditQuerySchema, 'query')` →
 `admin.controller.listStoreAudit` → `audit.service.listAudit(query, storeId)`. The same cursor query as
-[`GET /admin/audit`](#get-adminaudit) (same parameters, same `AuditPageDto`, same `Cache-Control: no-store`), narrowed
-to `audit_log.store_id = req.store.id`. The store comes from the path through `requireStore`, never from the query:
+[`GET /admin/audit`](#get-adminaudit) (same parameters, same `Cache-Control: no-store`), narrowed to
+`audit_log.store_id = req.store.id`, as `AuditPageDto`: the entries carry no `actorName`, so a store reader learns no
+name (an admin's or a customer's) it did not already see. The store comes from the path through `requireStore`, never from the query:
 a `storeId` in the query string is dropped by the schema and has no effect. The rows hold statuses, settings, hours
 and team changes, no customer data; an invite's row carries the invited email, which the same roles see in the team
 list. MANAGER, OWNER and ADMIN may read it; STAFF get 403, a store the caller cannot see is 404 as for the other store
@@ -1599,22 +1601,23 @@ routes.
 
 Code: `requireAuth` → `requireAdmin` → `validate(auditQuerySchema, 'query')` → `admin.controller.listAudit` →
 `audit.service.listAudit`. One page of the `audit_log` ([SCHEMA.md](SCHEMA.md#audit_log)), newest first, as
-`AuditPageDto`. Never read through the process cache: every request reads the table. Answered with
+`AdminAuditPageDto`: each entry is an `AuditEntryDto` plus `actorName`, the actor's profile name (null for a system
+actor or a missing profile row; an erased account keeps its row, named `Deleted customer`), from one extra `profiles` read per page (`audit.service.actorNames`; `actor_id` has no
+foreign key to join on). Never read through the process cache: every request reads the table. Answered with
 `Cache-Control: no-store` instead of the global `no-cache`, so the log never stays in the browser's cache after the
-admin signs out (it is not polled, so an ETag would save nothing). No screen calls it yet (the admin
-audit view is P7.4).
+admin signs out (it is not polled, so an ETag would save nothing). The admin console's Audit log reads it.
 
 Query (`server/src/schemas/admin.schema.ts`), every parameter optional:
 
-| Param        | Type          | Rules                                                                                                                          |
-| ------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `entityType` | string        | one of `site_settings`, `order`, `profile`, `menu_item`, `feature_flag`, `brand`, `store`, `membership` (the audited entities) |
-| `entityId`   | string        | 1–64 characters; needs `entityType` (the same id can belong to entities of different types)                                    |
-| `actorId`    | string (uuid) | the profile that made the change                                                                                               |
-| `from`       | ISO 8601      | date and time with an offset (`2026-11-02T10:00:00Z`); `occurredAt >= from`                                                    |
-| `to`         | ISO 8601      | same format; `occurredAt < to`                                                                                                 |
-| `before`     | number        | whole number ≥ 1: the previous page's `nextCursor`; only rows with a smaller `id`                                              |
-| `limit`      | number        | whole number, 1–100, default 50 (`AUDIT_PAGE`)                                                                                 |
+| Param        | Type          | Rules                                                                                       |
+| ------------ | ------------- | ------------------------------------------------------------------------------------------- |
+| `entityType` | string        | one of `AUDIT_ENTITY_TYPES` (`server/src/schemas/admin.schema.ts`: the audited entities)    |
+| `entityId`   | string        | 1–64 characters; needs `entityType` (the same id can belong to entities of different types) |
+| `actorId`    | string (uuid) | the profile that made the change                                                            |
+| `from`       | ISO 8601      | date and time with an offset (`2026-11-02T10:00:00Z`); `occurredAt >= from`                 |
+| `to`         | ISO 8601      | same format; `occurredAt < to`                                                              |
+| `before`     | number        | whole number ≥ 1: the previous page's `nextCursor`; only rows with a smaller `id`           |
+| `limit`      | number        | whole number, 1–100, default 50 (`AUDIT_PAGE`)                                              |
 
 - `from` must be before `to` when both are sent (400 otherwise).
 - Paging is keyset on `id`: pass `nextCursor` back as `before` until it is `null`. `before` is the only cursor:
@@ -1624,7 +1627,7 @@ Query (`server/src/schemas/admin.schema.ts`), every parameter optional:
 
 | Status | Code               | When                                                                                            |
 | ------ | ------------------ | ----------------------------------------------------------------------------------------------- |
-| 200    |                    | `AuditPageDto`                                                                                  |
+| 200    |                    | `AdminAuditPageDto`                                                                             |
 | 400    | `VALIDATION_ERROR` | a parameter out of bounds or malformed; `entityId` without `entityType`; `from` not before `to` |
 | 401    | `UNAUTHORIZED`     | see [Authentication](#authentication)                                                           |
 | 403    | `FORBIDDEN`        | caller is not `ADMIN`                                                                           |
@@ -2132,7 +2135,10 @@ required and nothing is chosen.
 | `expiresAt` | string (ISO 8601) |                      |
 | `createdAt` | string (ISO 8601) |                      |
 
-`AuditPageDto`: `{ entries: AuditEntryDto[], nextCursor: number | null }`.
+`AuditPageDto`: `{ entries: AuditEntryDto[], nextCursor: number | null }` (the store read).
+
+`AdminAuditPageDto`: `{ entries: AdminAuditEntryDto[], nextCursor: number | null }` (the admin read), where
+`AdminAuditEntryDto` is `AuditEntryDto` plus `actorName: string | null`.
 
 `AuditEntryDto`
 
@@ -2329,7 +2335,7 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 409    | `CHAT_HANDED_OVER_AGAIN`    | `POST /stores/:storeId/chats/:chatId/messages` or `…/release` with a `handedOverAt` older than the chat's: "The customer asked for the café again. Read their new messages first.", no `details`; nothing is sent or released                                                                                                                                                                                                      |
 | 409    | `REPLY_UNCONFIRMED`         | `POST /stores/:storeId/chats/:chatId/messages` with the `clientKey` of a reply still pending (its send running, or timed out with no answer from Meta): "This reply may not have reached the customer. Check the chat before you write it again.", no `details`; nothing is sent                                                                                                                                                   |
 | 409    | `CHAT_WINDOW_CLOSED`        | `POST /stores/:storeId/chats/:chatId/messages` 24 hours or more after the customer last wrote: "It's been more than 24 hours since this customer wrote, so WhatsApp won't deliver a reply.", no `details`; nothing is sent                                                                                                                                                                                                         |
-| 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also, once a real provider adapter exists, for a store without `real_payments` when a real provider is set ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
+| 409    | `PAYMENTS_NOT_ENABLED`      | `paymentGateway()` with `PAYMENT_PROVIDER=none` (production until a merchant account is live): "Online payments are not available yet. Please try again later.", no `details`. `POST /checkout` answers it before any stock is held, also for a store without `real_payments` while checkouts take real money (production with a provider) ([PAYMENTS.md](PAYMENTS.md#choosing-a-provider))                                   |
 | 409    | `POLICY_CHANGED`            | `POST /checkout`: the `policyVersion` is not the store's active one. "The café changed its cancellation policy: <summary> Please check it and pay again.", `details: { kind: 'policyChanged', version, summary }`                                                                                                                                                                                                                  |
 | 409    | `CANCEL_TERMS_CHANGED`      | `POST /orders/:id/cancel`: the refund the customer confirmed (`refundPercent`) is more than the order's terms give now. "The refund for cancelling this order has changed. Check the new amount and try again."                                                                                                                                                                                                                    |
 | 409    | `NOT_CANCELLABLE`           | `POST /orders/:id/cancel`: the order's terms no longer let its customer cancel, or it was placed before orders kept their terms. "This order can no longer be cancelled here. Please ask at the counter."                                                                                                                                                                                                                          |

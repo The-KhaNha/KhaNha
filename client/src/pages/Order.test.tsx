@@ -210,6 +210,15 @@ describe('OrderPage timeline', () => {
   });
 });
 
+describe('OrderPage foot', () => {
+  it('says an abandoned checkout was started, never placed', () => {
+    state.order = order('ABANDONED');
+    const { container } = render(page());
+    expect(container.textContent).toContain('Started ');
+    expect(container.textContent).not.toContain('Placed ');
+  });
+});
+
 describe('OrderPage payment step', () => {
   it('offers the payment step while the order waits for payment, and never on a placed one', () => {
     state.order = order('PENDING_PAYMENT');

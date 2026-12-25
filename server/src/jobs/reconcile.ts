@@ -11,7 +11,7 @@ import type { Json } from '../types/database';
 import { env } from '../utils/env';
 import { InvariantError } from '../utils/errors';
 import { supabaseAdmin } from '../utils/supabase';
-import type { JobHandler } from './runner';
+import { SLOW_POLL_SECONDS, type JobHandler } from './runner';
 
 /** Every heal the reconciler makes is recorded as its own (plans/P5_PAYMENTS.md "PR 20"). */
 export const RECONCILER_CONTEXT: PaymentContext = {
@@ -337,6 +337,8 @@ export const RECONCILER_EVENTS = ['recon.sweep', 'recon.settlement'] as const;
 export const reconcileHandler: JobHandler<unknown> = {
   queue: 'q_reconciliation',
   concurrency: 1,
+  // Nobody waits on it: a minute's delay costs nothing.
+  pollSeconds: SLOW_POLL_SECONDS,
   // A sweep makes up to SWEEP_BATCH provider calls, each bounded by the adapter's timeout.
   visibilityTimeoutSec: 600,
   maxAttempts: 3,

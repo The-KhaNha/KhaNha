@@ -95,7 +95,8 @@
     },
     "complaint": {
       "bodyMax": 1000,
-      "noteMax": 500
+      "noteMax": 500,
+      "listMax": 200
     },
     "announcement": {
       "titleMax": 60,

@@ -91,6 +91,12 @@ describe('GET /api/stores/:storeId/audit', () => {
     expectError(await read(staff, store.x), 403, 'FORBIDDEN');
   });
 
+  it('names no actor: a store reader learns no new names', async () => {
+    const page = (await read(manager, store.x, { limit: 5 })).body as AuditPageDto;
+    expect(page.entries.length).toBeGreaterThan(0);
+    expect(page.entries.every((entry) => !('actorName' in entry))).toBe(true);
+  });
+
   it("returns only the store's rows", async () => {
     const x = (await read(manager, store.x, { limit: 100 })).body as AuditPageDto;
     expect(x.entries.length).toBeGreaterThan(EDITS_AT_X);

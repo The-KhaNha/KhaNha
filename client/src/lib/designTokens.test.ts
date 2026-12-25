@@ -126,6 +126,8 @@ const RECIPES: { name: string; re: RegExp; allowed: Record<string, string> }[] =
       '/src/components/IconButton.tsx': 'the atom',
       '/src/components/TopBar.tsx': 'the Back button (brand-tone hover, history-aware)',
       '/src/App.tsx': 'the staff and admin top bar Profile link (a Link, not a button)',
+      '/src/components/StoreBanner.tsx':
+        'the slide dots: a pill indicator in a 44 px hit area, not an icon button',
       '/src/components/CartButton.tsx': 'the cart link with its count badge',
     },
   },

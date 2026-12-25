@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isEnabled } from '../../src/services/flags.service';
-import type { FeatureFlagDto } from '../../src/types/api';
+import type { AdminAuditPageDto, FeatureFlagDto } from '../../src/types/api';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import {
   createTestUser,
@@ -23,6 +23,16 @@ let otherStoreId: string; // inserted for this file
 
 const newKey = () => `test_${randomUUID().replaceAll('-', '')}`;
 const keys: string[] = [];
+
+async function profileName(id: string): Promise<string> {
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('name')
+    .eq('id', id)
+    .single()
+    .throwOnError();
+  return data.name;
+}
 
 async function insertFlag(): Promise<string> {
   const key = newKey();
@@ -208,6 +218,19 @@ describe('PATCH /api/admin/flags/:key', () => {
         changes: { enabled: [false, true], client_visible: [false, true] },
       },
     ]);
+  });
+
+  it('the admin audit read shows the flip with the admin named', async () => {
+    const key = await insertFlag();
+    await flip(key, admin, { enabled: true }).expect(200);
+    const res = await api()
+      .get('/api/admin/audit')
+      .query({ entityType: 'feature_flag', entityId: key })
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    const { entries } = res.body as AdminAuditPageDto;
+    expect(entries[0]).toMatchObject({ action: 'feature_flag.changed', actorId: admin.id });
+    expect(entries[0]?.actorName).toBe(await profileName(admin.id));
   });
 
   it('the response carries exactly the FeatureFlagDto keys', async () => {
