@@ -247,3 +247,29 @@ values (
   false,
   true
 );
+
+-- The demo reset truncates orders, which store_reviews and item_ratings reference: it wipes the ratings with them,
+-- and the totals made from them (re-created from 20261220100300_payment_events.sql, same signature and grants).
+create or replace function public.reset_demo_orders()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.database_environment) then
+    raise exception using message = 'DEMO_RESET_REFUSED',
+      hint = 'This database is not marked local or staging (public.database_environment), so it is treated as production.';
+  end if;
+  -- The only way past the ledger's truncate guards: as their owner, inside this one transaction.
+  alter table public.ledger_entries disable trigger ledger_entries_no_truncate;
+  alter table public.ledger_transactions disable trigger ledger_transactions_no_truncate;
+  truncate public.item_ratings, public.store_reviews, public.rating_aggregates, public.ledger_entries,
+    public.ledger_transactions, public.ledger_accounts, public.complaints, public.refunds, public.payments,
+    public.order_item_modifiers, public.order_items, public.orders restart identity;
+  insert into public.ledger_accounts (type)
+  select t from unnest(enum_range(null::public.ledger_account_type)) as t where t <> 'VENDOR_PAYABLE';
+  alter table public.ledger_entries enable trigger ledger_entries_no_truncate;
+  alter table public.ledger_transactions enable trigger ledger_transactions_no_truncate;
+end;
+$$;
