@@ -229,11 +229,21 @@ describe('"My orders"', () => {
   });
 
   it('needs the orders loaded only for that, and the order for a tap on one', () => {
-    expect(botNeeds(chat(), tap('ORDERS'))).toEqual({ orders: true, orderId: null, menu: false });
+    expect(botNeeds(chat(), tap('ORDERS'))).toEqual({
+      orders: true,
+      orderId: null,
+      menu: false,
+      handoff: false,
+    });
     expect(botNeeds(chat(), say('Where is my order'))).toMatchObject({ orders: true });
     expect(botNeeds(chat(), tap('O:abc'))).toMatchObject({ orderId: 'abc' });
     expect(botNeeds(chat({ mode: 'STAFF' }), tap('ORDERS'))).toMatchObject({ orders: false });
-    expect(botNeeds(chat(), say('hi'))).toEqual({ orders: false, orderId: null, menu: false });
+    expect(botNeeds(chat(), say('hi'))).toEqual({
+      orders: false,
+      orderId: null,
+      menu: false,
+      handoff: false,
+    });
   });
 
   it('an unlinked chat lists nothing and is offered the link', () => {
@@ -438,6 +448,22 @@ describe('ordering in the chat (whatsapp_ordering)', () => {
     const turn = botTurn(chat({ cart: [{ itemId: tea.id, quantity: 2 }] }), tap('REVIEW'), on());
     expect(ui(turn.replies[0])?.action.parameters?.display_text).toBe('Review and pay');
     expect(shown(turn)).not.toContain('₹');
+  });
+
+  it('"Review and pay" sends a handoff link and keeps the chat cart until the website opens it', () => {
+    const full = chat({ cart: [{ itemId: tea.id, quantity: 2 }] });
+    expect(botNeeds(full, tap('REVIEW')).handoff).toBe(true);
+    expect(botNeeds(chat(), tap('REVIEW')).handoff).toBe(false);
+    const url = 'https://app.test/cart#handoff=abc';
+    const handed = botTurn(full, tap('REVIEW'), { ...on(), handoffUrl: url });
+    expect(ui(handed.replies[0])?.action.parameters?.url).toBe(url);
+    // The claim empties it (claim_cart_handoff): a reply that never arrives loses nothing.
+    expect(handed.chat.cart).toEqual(full.cart);
+    expect(handed.effects).toEqual([{ type: 'handoff' }]);
+    const kept = botTurn(full, tap('REVIEW'), on());
+    expect(ui(kept.replies[0])?.action.parameters?.url).toBe(MENU_URL);
+    expect(kept.chat.cart).toEqual(full.cart);
+    expect(kept.effects).toEqual([]);
   });
 
   it('every reply about ordering carries the website link', () => {

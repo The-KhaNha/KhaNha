@@ -78,7 +78,7 @@ export function ReplaceCartSheet(props: ReplaceCartSheetProps) {
         aria-labelledby="replace-cart-title"
         aria-describedby="replace-cart-text"
         tabIndex={-1}
-        className="relative w-full animate-sheet-up rounded-t-card bg-surface p-5 pb-safe shadow-float outline-none md:max-w-[420px] md:animate-scale-in md:rounded-card"
+        className="relative max-h-[90dvh] w-full animate-sheet-up overflow-y-auto overscroll-contain rounded-t-card bg-surface p-5 pb-safe shadow-float outline-none md:max-w-[420px] md:animate-scale-in md:rounded-card"
       >
         <h2 id="replace-cart-title" className="text-title font-extrabold leading-tight">
           {props.runs ? t('One pickup per cart') : 'Start a new cart?'}

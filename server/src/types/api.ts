@@ -79,6 +79,16 @@ export interface WhatsAppLinkDto {
   expiresAt: string;
 }
 
+/** A WhatsApp chat's cart, handed to the website once (POST /api/cart-handoffs/claim, P7-B PR 26). No prices. */
+export interface CartHandoffDto {
+  id: string;
+  store: { id: string; slug: string; name: string };
+  items: { itemId: string; quantity: number }[];
+}
+
+/** POST /api/orders/:id/whatsapp-link: linked in one tap, or a link code to send from the chat instead. */
+export type OrderWhatsAppLinkDto = { linked: true } | { linked: false; link: WhatsAppLinkDto };
+
 export interface StoreDto {
   id: string;
   slug: string;

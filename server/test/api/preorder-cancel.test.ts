@@ -274,6 +274,41 @@ describe('a late payment', () => {
   }, 40_000);
 });
 
+describe('a checkout for a run', () => {
+  it('waiting on the run past its cutoff, is refused on the clock it finally reads', async () => {
+    const { runId } = await preorder({ items: [{ name: 'Cold Coffee' }] });
+    // Room for pnpm to start and the lock to be seen before the cutoff; the holder keeps the run well past it.
+    const cutoff = Date.now() + 5000;
+    await setRun(runId, { cutoff_at: new Date(cutoff).toISOString() });
+    // The close sweep (or another checkout) holds the run past its cutoff; this checkout, begun before it, queues.
+    const holding = run('pnpm', [
+      'exec',
+      'supabase',
+      'db',
+      'query',
+      `do $$ begin
+         perform 1 from public.order_window_runs where id = '${runId}' for update;
+         perform pg_advisory_xact_lock(7783);
+         perform pg_sleep(8);
+       end $$`,
+    ]);
+    try {
+      waitForLock(7783, 'the run lock');
+      // The checkout's transaction must begin before the cutoff, or the old check refuses it too and this proves nothing.
+      expect(
+        Date.now(),
+        'the checkout began after the cutoff: a slow start, run again',
+      ).toBeLessThan(cutoff - 1000);
+      const { data, error } = await checkoutRpc([line('Cold Coffee')], { runId });
+      await holding;
+      expect(data).toBeNull();
+      expect(error?.message).toBe('ORDER_WINDOW_CLOSED');
+    } finally {
+      await settle(holding);
+    }
+  }, 40_000);
+});
+
 describe('skipping a run', () => {
   it('waits for an order staff are marking ready, and is then refused, not half-done', async () => {
     const { windowId, runId } = await preorder({

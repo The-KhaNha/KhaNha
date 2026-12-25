@@ -87,6 +87,16 @@ export interface WhatsAppLink {
   expiresAt: string;
 }
 
+/** A WhatsApp chat's cart, handed to the website once (POST /api/cart-handoffs/claim, P7-B PR 26). No prices. */
+export interface CartHandoff {
+  id: string;
+  store: { id: string; slug: string; name: string };
+  items: { itemId: string; quantity: number }[];
+}
+
+/** POST /api/orders/:id/whatsapp-link: linked in one tap, or a link code to send from the chat instead. */
+export type OrderWhatsAppLink = { linked: true } | { linked: false; link: WhatsAppLink };
+
 /** What a customer sees of a store's hours. `isOpen` is true for OPEN and CLOSING_SOON. */
 export type OpenStateName = 'OPEN' | 'CLOSING_SOON' | 'CLOSED' | 'PAUSED' | 'UNAVAILABLE';
 
@@ -822,6 +832,8 @@ export interface CheckoutInput {
   policyVersion: number;
   /** The pre-order run the cart is for (P7-B.5); left out for an ordinary order. */
   windowRunId?: string;
+  /** The WhatsApp chat's cart this order came from (P7-B PR 26): its order page then offers the chat's link. */
+  handoffId?: string;
 }
 
 /** POST /api/checkout/quote (P6.1): what placing this cart now would cost and promise; nothing is held. */

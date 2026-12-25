@@ -4,6 +4,7 @@ import {
   confirmPayment,
   paymentSession,
 } from '../controllers/checkout.controller';
+import { linkFromOrder } from '../controllers/cartHandoff.controller';
 import { reportOrder } from '../controllers/complaint.controller';
 import * as orders from '../controllers/order.controller';
 import { submitReview } from '../controllers/review.controller';
@@ -25,5 +26,6 @@ orderRouter.post('/:id/cancel', writeLimiter, validate(cancelOwnOrderSchema), or
 orderRouter.post('/:id/abandon', writeLimiter, abandonCheckout);
 orderRouter.post('/:id/payment/confirm', writeLimiter, confirmPayment);
 orderRouter.post('/:id/payment/session', writeLimiter, paymentSession);
+orderRouter.post('/:id/whatsapp-link', writeLimiter, linkFromOrder);
 orderRouter.post('/:id/complaints', complaintLimiter, validate(orderComplaintSchema), reportOrder);
 orderRouter.post('/:id/review', reviewLimiter, validate(submitReviewSchema), submitReview);

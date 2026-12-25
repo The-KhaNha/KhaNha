@@ -76,6 +76,8 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | POST   | `/orders/:id/payment/confirm`                               | user (the owner)                                              | path: `id`                                                                   | 200 `{ order: OrderDto }`                                      |
 | POST   | `/orders/:id/payment/session`                               | user (the owner)                                              | path: `id`                                                                   | 200 `CheckoutDto`                                              |
 | POST   | `/orders/:id/complaints`                                    | user (the owner)                                              | body: [`orderComplaintSchema`](#complaints)                                  | 201 `{ complaint: ComplaintDto }`                              |
+| POST   | `/orders/:id/whatsapp-link`                                 | user (the owner)                                              | path: `id`: [cart handoff](#the-cart-handoff)                                | 200 `OrderWhatsAppLinkDto`                                     |
+| POST   | `/cart-handoffs/claim`                                      | public                                                        | body: [`claimCartHandoffSchema`](#the-cart-handoff)                          | 200 `{ handoff: CartHandoffDto }`                              |
 | POST   | `/orders/:id/review`                                        | user (the owner)                                              | body: [`submitReviewSchema`](#reviews)                                       | 201 or 200 `{ review: ReviewDto }`                             |
 | GET    | `/stores/:storeId/orders`                                   | user + `orders.view`                                          | query: [`listOrdersQuerySchema`](#get-storesstoreidorders)                   | 200 `{ orders: OrderDto[] }`                                   |
 | POST   | `/stores/:storeId/orders/verify-pickup`                     | user + `orders.transition`                                    | body: [`verifyPickupSchema`](#post-storesstoreidordersverify-pickup)         | 200 `{ orders: OrderDto[] }`                                   |
@@ -454,6 +456,7 @@ Body (`server/src/schemas/order.schema.ts`):
 | `customerPhone`             | string   | required (missing or blank is 400 on `customerPhone`); saved to the profile when it has none. See [phone numbers](#shared-field-rules)                              |
 | `note`                      | string   | optional, typed text, at most 200 characters                                                                                                                        |
 | `windowRunId`               | string   | optional, a UUID: the pre-order run the cart is for. Without it, a cart of pre-order items goes to the soonest open run that has them all                           |
+| `handoffId`                 | string   | optional, a UUID (lower-cased): the WhatsApp chat cart this order came from ([cart handoff](#the-cart-handoff)). It proves nothing and changes no price or item     |
 | `idempotencyKey`            | string   | a UUID; one per checkout attempt, resent unchanged on every retry of that attempt. Optional on a quote (ignored), required on a checkout                            |
 | `storeId`                   | string   | required, a UUID: the store the order is for (no default store); missing is 400 `VALIDATION_ERROR`, field `storeId`                                                 |
 
@@ -1989,6 +1992,31 @@ named by `customerName` (WhatsApp's profile name) and the order's pickup token.
   chat of the store the staff have, and a customer writing to such a chat gets the bot again.
   `hand_back_chats` does the same on its own after 24 hours without a staff reply.
 
+### The cart handoff
+
+P7-B PR 26. "Review and pay" in a WhatsApp chat sends a one-time link, `<client>/cart#handoff=<token>`, that opens the
+chat's cart on the website ([ARCHITECTURE.md](ARCHITECTURE.md#whatsapp-chat)). The token is 32 URL-safe characters,
+only its SHA-256 is stored, and it lasts 30 minutes. It rides after `#`, which a browser never sends, so no request
+line, CDN or web access log holds a live token; the client still reads `?handoff=` from a link sent before that.
+
+**`POST /cart-handoffs/claim`** `{ token }`: public (the link opens before sign-in), behind the flood limit only,
+`no-store`. 200 `{ handoff: CartHandoffDto }`: `{ id, store: { id, slug, name }, items: [{ itemId, quantity }] }`,
+never a price. The read spends the token, so it is a `POST`, and the token stays out of request paths and logs. An
+unknown, used or expired token and a store no longer `ACTIVE` are the same 404 `NOT_FOUND`; a token of the wrong shape
+is 400 `VALIDATION_ERROR`. The chat keeps its cart until this claim, which empties it; a newer link or any change to the
+chat's cart retires an unopened link, so it is the same 404 and "Review and pay" in the chat sends a fresh one.
+
+**`handoffId` on `POST /checkout`.** After a new checkout's payment session starts, the server records the order on the
+handoff: a claimed handoff of the order's store with no order yet; anything else is ignored. A failure is logged and
+does not fail the checkout.
+
+**`POST /orders/:id/whatsapp-link`** (no body): `requireAuth`, `writeLimiter`, `no-store`. The order page's "Get updates
+on WhatsApp". 200 `{ linked: true }` when the order came from a handoff, the profile's phone is verified and is the
+number that chat wrote from (`link_whatsapp_from_order`): the chat is linked and updates are on. Otherwise, including
+when another account holds the chat or the one-tap lookup fails (logged), 200 `{ linked: false, link: { url, expiresAt } }`, a new link code as
+[`POST /me/whatsapp/link-code`](#whatsapp) makes. It never verifies a phone. Someone else's order is 404; a store with
+no live number is 409 `WHATSAPP_NOT_AVAILABLE`.
+
 ## Response DTOs
 
 From `server/src/types/api.ts`. The serializers in `server/src/utils/serializers.ts` turn snake_case rows into these
@@ -2374,7 +2402,7 @@ startsAt, endsAt, createdAt }` (`endsAt` null: until it is taken down).
 | 400    | `ORDER_WINDOW_MIXED`        | `POST /checkout` and `/checkout/quote`: a pre-order's items with anything else                                                                                                                                                                                                                                                                                                                                                     |
 | 409    | `ORDER_WINDOW_FULL`         | `POST /checkout` (from `create_checkout`): the run or one of its items has no places left                                                                                                                                                                                                                                                                                                                                          |
 | 409    | `PRICE_CHANGED`             | `POST /checkout`: an `expectedUnitPrice` is not the item's current price, or (from `create_checkout`) an item's price changed after the API charged for it. "The price of <name> just changed to ₹<price>. Please review your order.", no `details`; nothing is placed                                                                                                                                                             |
-| 409    | `WHATSAPP_NOT_AVAILABLE`    | `POST /me/whatsapp/link-code` for a store with no `LIVE` number, or while `notifications_whatsapp` is off or `WHATSAPP_PROVIDER=none`: "This café is not on WhatsApp yet.", no `details`                                                                                                                                                                                                                                           |
+| 409    | `WHATSAPP_NOT_AVAILABLE`    | `POST /me/whatsapp/link-code` and `POST /orders/:id/whatsapp-link` for a store with no `LIVE` number, or while `notifications_whatsapp` is off or `WHATSAPP_PROVIDER=none`: "This café is not on WhatsApp yet.", no `details`                                                                                                                                                                                                      |
 | 409    | `WHATSAPP_NUMBER_TAKEN`     | `PATCH /admin/stores/:storeId/whatsapp` with a phone number id another store holds; `details: { field: 'phoneNumberId' }`                                                                                                                                                                                                                                                                                                          |
 | 409    | `CHAT_NOT_IN_INBOX`         | `POST /stores/:storeId/chats/:chatId/messages` to a chat the bot has again (handed back, timed out, or the store's inbox switched off): "This chat went back to the bot.", no `details`; nothing is sent                                                                                                                                                                                                                           |
 | 409    | `CHAT_HANDED_OVER_AGAIN`    | `POST /stores/:storeId/chats/:chatId/messages` or `…/release` with a `handedOverAt` older than the chat's: "The customer asked for the café again. Read their new messages first.", no `details`; nothing is sent or released                                                                                                                                                                                                      |
@@ -2473,6 +2501,11 @@ label is ignored, so a staging build is never older than its own release.
 - **Raises owed:** the client version that stops calling `POST /orders` (P5 PR 13, [removed](#routes)): raise
   `min_client_version` to it on staging before the API deploys there. `0.6.0`, for the retired status route and `customerPhone` (P6 PR 5,
   [above](#patch-storesstoreidordersorderidstatus-removed-in-p6-pr-5)), when that release reaches an environment.
+  The client of the release that ships pre-orders and the WhatsApp cart handoff (P7-B G5 and G6): the API takes an
+  older open tab's checkout of a pre-order item as a pre-order (it finds the run from the items), but that tab never
+  shows the pickup day, the cutoff or the cancel terms the customer is agreeing to, and knows nothing of handoffs. So
+  raise `min_client_version` to that release's client version on staging, then on production, before its API deploys
+  there.
 
 ## Headers and limits
 

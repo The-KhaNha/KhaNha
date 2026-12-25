@@ -12,7 +12,7 @@
     "reviews": false,
     "usuals": false,
     "whatsapp_chat": true,
-    "whatsapp_ordering": false
+    "whatsapp_ordering": true
   },
   "payment": null,
   "limits": {

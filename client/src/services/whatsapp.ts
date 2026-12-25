@@ -1,4 +1,11 @@
-import type { StoreWhatsApp, WhatsAppChat, WhatsAppChatMessage, WhatsAppLink } from '../types/api';
+import type {
+  CartHandoff,
+  OrderWhatsAppLink,
+  StoreWhatsApp,
+  WhatsAppChat,
+  WhatsAppChatMessage,
+  WhatsAppLink,
+} from '../types/api';
 import { request } from './api';
 
 /** A fresh link that opens `storeId`'s WhatsApp chat with "LINK <code>" typed in (P7-B.3a). */
@@ -9,6 +16,23 @@ export async function createWhatsAppLink(storeId: string): Promise<WhatsAppLink>
   });
   return link;
 }
+
+/** The chat's cart behind a "Review and pay" link, once (P7-B PR 26): a second read is 404. Works signed out. */
+export async function claimCartHandoff(token: string): Promise<CartHandoff> {
+  const { handoff } = await request<{ handoff: CartHandoff }>('/cart-handoffs/claim', {
+    method: 'POST',
+    body: { token },
+    // Public: a guest's claim must not wait on (or fail with) loading the sign-in client.
+    auth: false,
+  });
+  return handoff;
+}
+
+/** "Get updates on WhatsApp?" on an order page: linked at once when the order came from the chat, else a link code. */
+export const linkWhatsAppFromOrder = (orderId: string) =>
+  request<OrderWhatsAppLink>(`/orders/${encodeURIComponent(orderId)}/whatsapp-link`, {
+    method: 'POST',
+  });
 
 /** Order updates on WhatsApp on or off for the caller's linked chat. */
 export async function setWhatsAppUpdates(updates: boolean): Promise<void> {

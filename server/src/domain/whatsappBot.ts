@@ -10,6 +10,8 @@ export const LIST_ITEMS_PER_MESSAGE = 9;
 const QUICK_QUANTITIES = [1, 2, 3];
 /** Meta's limits: a reply button's title, a list row's title and description, a URL button's text. */
 const BUTTON_TITLE_MAX = 20;
+/** How long a "Review and pay" link opens its cart (cart_handoffs.expires_at): a platform constant. */
+export const CART_HANDOFF_MINUTES = 30;
 const ROW_TITLE_MAX = 24;
 const ROW_DESCRIPTION_MAX = 72;
 /** Kept in a reply id, so one stays under Meta's 200 characters. */
@@ -79,6 +81,8 @@ export interface BotFacts {
   /** The order a tap named, when it is the linked profile's at this café; null when not. */
   order?: BotOrder | null;
   menu?: BotMenu;
+  /** "Review and pay": the one-time link to the website's cart the caller made for this turn (botNeeds.handoff). */
+  handoffUrl?: string;
 }
 export type BotReply =
   | { kind: 'text'; text: string }
@@ -89,7 +93,9 @@ export type BotEffect =
   | { type: 'release' }
   /** The customer's message while the staff have the chat: kept for the inbox. */
   | { type: 'toInbox'; text: string }
-  | { type: 'report'; orderId: string; text: string };
+  | { type: 'report'; orderId: string; text: string }
+  /** The cart became the handoff behind facts.handoffUrl: the caller saves it in the same commit. */
+  | { type: 'handoff' };
 export interface BotTurn {
   replies: BotReply[];
   chat: BotChat;
@@ -100,6 +106,8 @@ export interface BotNeeds {
   orders: boolean;
   orderId: string | null;
   menu: boolean;
+  /** "Review and pay": the caller makes a handoff link (facts.handoffUrl) for the turn. */
+  handoff: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -176,7 +184,7 @@ const websiteLine = (store: BotStore) => `${WEBSITE_NOTE}: ${store.menuUrl}`;
 export function botNeeds(chat: BotChat, inbound: BotInbound): BotNeeds {
   const said = normalise(inbound.text);
   const tap = inbound.tapped ? (inbound.text ?? '') : '';
-  const none: BotNeeds = { orders: false, orderId: null, menu: false };
+  const none: BotNeeds = { orders: false, orderId: null, menu: false, handoff: false };
   if (chat.mode === 'STAFF') return none;
   if (tap === 'ORDERS' || (!inbound.tapped && ORDERS_WORDS.has(said)))
     return { ...none, orders: true };
@@ -187,7 +195,7 @@ export function botNeeds(chat: BotChat, inbound: BotInbound): BotNeeds {
     tap === 'REVIEW' ||
     /^[CKIQ]:/.test(tap) ||
     (chat.state.awaiting === 'quantity' && !inbound.tapped && /^\d+$/.test(said));
-  return { ...none, menu: ordering };
+  return { ...none, menu: ordering, handoff: tap === 'REVIEW' && chat.cart.length > 0 };
 }
 
 /** One inbound message's answer. */
@@ -273,7 +281,12 @@ export function botTurn(chat: BotChat, inbound: BotInbound, facts: BotFacts): Bo
         ? turn([categories(facts.menu, store, 0)], { state: {} })
         : home();
     case 'REVIEW':
-      return store.ordering ? turn(review(chat, facts), { state: {} }) : home();
+      if (!store.ordering) return home();
+      // The cart stays in the chat until the website opens the link (claim_cart_handoff empties it): a reply that
+      // never arrives, or a link that is never opened, loses nothing.
+      return facts.handoffUrl && chat.cart.length > 0
+        ? turn(review(chat, facts), { state: {} }, [{ type: 'handoff' }])
+        : turn(review(chat, facts), { state: {} });
     default:
       break;
   }
@@ -573,16 +586,18 @@ function cartButtons(cart: CartLine[], store: BotStore, menu?: BotMenu): BotRepl
   ];
 }
 
-/** "Review and pay": the website prices and takes the order. PR 26 carries the cart there; until then it is a link. */
+/** "Review and pay": the handoff link opens the cart on the website, which prices it and takes the order. */
 function review(chat: BotChat, facts: BotFacts): BotReply[] {
   const { store } = facts;
   if (chat.cart.length === 0)
     return [buttons(`Your cart is empty. ${websiteLine(store)}`, [['SHOP', 'Add items']])];
   return [
     linkButton(
-      `Your cart:\n${cartLines(chat.cart, facts.menu)}\n\nThe website shows the total and takes the payment.`,
+      facts.handoffUrl
+        ? `Your cart:\n${cartLines(chat.cart, facts.menu)}\n\nThe website shows the total and takes the payment. The link opens your cart once, within ${CART_HANDOFF_MINUTES} minutes.`
+        : `Your cart:\n${cartLines(chat.cart, facts.menu)}\n\nThe website shows the total and takes the payment.`,
       'Review and pay',
-      store.menuUrl,
+      facts.handoffUrl ?? store.menuUrl,
     ),
   ];
 }
