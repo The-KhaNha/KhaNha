@@ -399,6 +399,8 @@ The rollups are built from the tables, not from the 30-day event log ([ANALYTICS
   it waits for no process.
 - `analytics-nightly` (04:17 IST) rebuilds yesterday for every café, whatever the events said.
 - A moved pre-order marks both its days by trigger (`orders_analytics_day_moved`).
+- Both markers also mark the customer's next paid day at that café, whose `new_customers` an earlier paid order
+  changes.
 
 The rollups are kept for good: a few rows per café per day.
 

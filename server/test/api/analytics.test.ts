@@ -313,6 +313,32 @@ describe('what keeps the days current', () => {
     expect((await rows('2026-03-21')).daily?.orders_paid).toBe(1);
   });
 
+  it("recounts the customer's next day when an earlier paid order appears or moves", async () => {
+    const newCustomers = async (day: string) => (await rows(day)).daily?.new_customers;
+    await addOrder(ist('2026-03-25'));
+    await rebuild('2026-03-25');
+    expect(await newCustomers('2026-03-25')).toBe(1);
+
+    const earlier = await addOrder(ist('2026-03-23'));
+    await supabaseAdmin.rpc('mark_analytics_order', { p_order_id: earlier }).throwOnError();
+    await sweep();
+    expect(await newCustomers('2026-03-25')).toBe(0);
+
+    // Moved past it, the earlier order no longer is: the 25th is the customer's first day again.
+    await supabaseAdmin
+      .from('orders')
+      .update({ business_date: '2026-03-23' })
+      .eq('id', earlier)
+      .throwOnError();
+    await supabaseAdmin
+      .from('orders')
+      .update({ business_date: '2026-03-27' })
+      .eq('id', earlier)
+      .throwOnError();
+    await sweep();
+    expect(await newCustomers('2026-03-25')).toBe(1);
+  });
+
   it('reproduces the rows from empty tables after a backfill mark', async () => {
     const day = '2026-03-22';
     await addOrder(ist(day));

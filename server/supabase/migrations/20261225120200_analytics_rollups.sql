@@ -279,21 +279,37 @@ as $$
   select count(*)::integer from marked;
 $$;
 
--- What the worker calls for an order's, refund's or review's event: the order's store-day, by the rebuild's day rule.
+-- What the worker calls for an order's, refund's or review's event: the order's store-day, by the rebuild's day rule,
+-- and the customer's next paid day there, which stops counting them as new once an earlier paid order appears. Paid
+-- never reverts, so no day after that one can change.
 create function public.mark_analytics_order(p_order_id uuid)
 returns void
 language sql
 set search_path = ''
 as $$
+  with marked as (
+    select o.store_id, o.user_id, s.timezone,
+           coalesce(o.business_date, public.business_date(o.created_at, s.timezone)) as business_date
+      from public.orders o
+      join public.stores s on s.id = o.store_id
+     where o.id = p_order_id
+  )
   insert into public.analytics_dirty (store_id, business_date)
-  select o.store_id, coalesce(o.business_date, public.business_date(o.created_at, s.timezone))
-    from public.orders o
-    join public.stores s on s.id = o.store_id
-   where o.id = p_order_id
+  select store_id, business_date from marked
+  union all
+  (select m.store_id, coalesce(e.business_date, public.business_date(e.created_at, m.timezone))
+     from marked m
+     join public.orders e on e.user_id = m.user_id and e.store_id = m.store_id and e.paid_at is not null
+    where coalesce(e.business_date, public.business_date(e.created_at, m.timezone)) > m.business_date
+    order by 2
+    limit 1)
+  order by 1, 2
   on conflict do nothing;
 $$;
 
--- A moved pre-order (a changed pickup time) leaves its old day, which no event names: mark both here.
+-- A moved pre-order (a changed pickup time) leaves its old day, which no event names: mark both here, and the
+-- customer's next paid day after the earlier of the two, whose new_customers the move may change. One key order, so
+-- two moves cannot deadlock on each other's pair.
 create function public.mark_analytics_moved_day()
 returns trigger
 language plpgsql
@@ -301,7 +317,19 @@ set search_path = ''
 as $$
 begin
   insert into public.analytics_dirty (store_id, business_date)
-  values (old.store_id, old.business_date), (new.store_id, new.business_date)
+  select old.store_id, old.business_date
+  union all
+  select new.store_id, new.business_date
+  union all
+  (select e.store_id, coalesce(e.business_date, public.business_date(e.created_at, s.timezone))
+     from public.orders e
+     join public.stores s on s.id = e.store_id
+    where e.user_id = new.user_id and e.store_id = new.store_id and e.paid_at is not null
+      and coalesce(e.business_date, public.business_date(e.created_at, s.timezone))
+          > least(old.business_date, new.business_date)
+    order by 2
+    limit 1)
+  order by 1, 2
   on conflict do nothing;
   return null;
 end;
