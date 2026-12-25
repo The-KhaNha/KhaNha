@@ -66,6 +66,7 @@ const EXPECTED: Record<string, Capability> = {
   'GET /:storeId/menu-items': 'menu.edit',
   'POST /:storeId/menu-items': 'menu.edit',
   'POST /:storeId/menu-items/bulk': 'menu.edit',
+  'POST /:storeId/menu-items/import': 'menu.edit',
   'PUT /:storeId/menu-items/order': 'menu.edit',
   'PATCH /:storeId/menu-items/:itemId': 'menu.edit',
   'DELETE /:storeId/menu-items/:itemId': 'menu.edit',

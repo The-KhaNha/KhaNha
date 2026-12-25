@@ -1,17 +1,24 @@
 import type { RequestHandler } from 'express';
 import type { z } from 'zod';
-import { validationError } from '../utils/errors';
+import { rowsInvalid, validationError } from '../utils/errors';
 
 type Source = 'body' | 'query' | 'params';
 
 /**
  * Parses `req[source]` with the schema and replaces it with the parsed value,
- * so downstream handlers only ever see validated, stripped data.
+ * so downstream handlers only ever see validated, stripped data. `rowsOf` names a list field whose refused entries
+ * are answered one by one, with their indexes.
  */
-export function validate(schema: z.ZodType, source: Source = 'body'): RequestHandler {
+export function validate(
+  schema: z.ZodType,
+  source: Source = 'body',
+  rowsOf?: string,
+): RequestHandler {
   return (req, _res, next) => {
     const result = schema.safeParse(stripNullBytes(req[source]));
     if (!result.success) {
+      const rows = rowsOf ? badRows(result.error.issues, rowsOf, source) : [];
+      if (rowsOf && rows.length > 0) throw rowsInvalid(rowsOf, rows);
       const issue = result.error.issues[0];
       throw validationError(describeIssue(issue, source), topLevelField(issue));
     }
@@ -31,6 +38,17 @@ export function validate(schema: z.ZodType, source: Source = 'body'): RequestHan
     }
     next();
   };
+}
+
+/** The first problem of each refused entry of the list field `name`, in list order. */
+function badRows(issues: z.core.$ZodIssue[], name: string, source: Source) {
+  const rows = new Map<number, string>();
+  for (const issue of issues) {
+    const [field, index] = issue.path;
+    if (field === name && typeof index === 'number' && !rows.has(index))
+      rows.set(index, describeIssue(issue, source));
+  }
+  return [...rows].map(([index, message]) => ({ index, message }));
 }
 
 /** The request field an issue is about (`items` for `items[2].quantity`), for a form to show it in place. */

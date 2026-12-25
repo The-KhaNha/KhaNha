@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -7,6 +7,7 @@ import {
   Plus,
   SearchX,
   Send,
+  Upload,
   UtensilsCrossed,
 } from 'lucide-react';
 import { Button } from '../components/Button';
@@ -14,6 +15,7 @@ import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { IconButton } from '../components/IconButton';
 import { Input } from '../components/Input';
+import { PageBoundary } from '../components/PageBoundary';
 import { Price } from '../components/Price';
 import { Skeleton } from '../components/Skeleton';
 import { Switch } from '../components/Switch';
@@ -29,6 +31,10 @@ import { useManageMenu } from '../features/manage/useManageMenu';
 import { cn } from '../lib/cn';
 import { useT } from '../lib/i18n';
 import type { ManagedMenuItem, ModifierGroup, StoreSummary } from '../types/api';
+
+const MenuImportSheet = lazy(() =>
+  import('../features/manage/MenuImportSheet').then((m) => ({ default: m.MenuImportSheet })),
+);
 
 interface ManageMenuTabProps {
   store: Pick<StoreSummary, 'id' | 'slug' | 'brand'> & { isTemplate?: boolean };
@@ -49,6 +55,7 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
   const [category, setCategory] = useState<string | null>(null);
   // undefined: closed; null: adding; an item: editing it.
   const [editing, setEditing] = useState<ManagedMenuItem | null | undefined>(undefined);
+  const [importing, setImporting] = useState(false);
   // On a brand template: the item being pushed to the branches, and the branches (the owner's brands).
   const [pushing, setPushing] = useState<ManagedMenuItem | null>(null);
   const brands = useMyBrands(!!store.isTemplate);
@@ -118,6 +125,10 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
           {t('Add item')}
         </Button>
       </div>
+      <Button variant="ghost" className="mt-2" wrap onClick={() => setImporting(true)}>
+        <Upload className="h-4 w-4" aria-hidden />
+        {t('Import CSV')}
+      </Button>
       {categories.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={t('Category')}>
           {[null, ...categories].map((c) => (
@@ -276,6 +287,17 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
         ) : null}
       </section>
 
+      {importing && (
+        <PageBoundary scope="sheet" onDismiss={() => setImporting(false)}>
+          <Suspense fallback={null}>
+            <MenuImportSheet
+              onImport={menu.importItems}
+              onImported={menu.refresh}
+              onClose={() => setImporting(false)}
+            />
+          </Suspense>
+        </PageBoundary>
+      )}
       {pushing && (
         <PushSheet
           brandId={store.brand.id}

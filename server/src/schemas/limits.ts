@@ -26,6 +26,8 @@ export const LIMITS = {
     stockMax: 100000,
     // Minutes an item adds to the store's base wait (P6.1), as menu_items.prep_offset_minutes' CHECK.
     prepOffsetMax: 60,
+    // Most items one import request creates (POST …/menu-items/import).
+    importMax: 100,
   },
   // A store's profile (P3.1), with the matching CHECK constraints on public.stores (name, address). The slug bounds
   // are for a new branch only; existing slugs keep the wider stores.slug check.

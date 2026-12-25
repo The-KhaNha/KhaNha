@@ -120,3 +120,8 @@ export const errorOnChange =
   <K extends string>(field: K, message: string | undefined) =>
   <E extends FieldErrors<K>>(prev: E): E =>
     prev[field] ? { ...prev, [field]: message } : prev;
+
+/** The length a minimum is checked against: blank, invisible and silent characters do not count (as the API). */
+export function visibleLength(value: string): number {
+  return value.replace(DRAWS_NOTHING, '').length;
+}
