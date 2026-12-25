@@ -51,6 +51,28 @@ describe('readMenuCsv', () => {
     expect(rows.map((r) => r.name)).toEqual(['Coffee']);
   });
 
+  // The server's text rules (server/src/schemas/common.ts): what it would refuse must not look ready.
+  it.each(['A\u200b', 'A\ufe0f', '\u200b\u200b'])(
+    'counts only what draws in the name %j',
+    (name) => {
+      const { rows, bad } = read(`name,price\n${name},10`);
+      expect(bad).toMatchObject([{ line: 2, message: 'Name must be at least {min} characters.' }]);
+      expect(rows).toEqual([]);
+    },
+  );
+
+  it('sends text as the server stores it, and reads a category that draws nothing as none', () => {
+    const { rows } = read(
+      'name,price,category,description\n\u200bTea\u200b,10,\u200b,\u2060Hot\u200b\nChai,10,\ufe0f,\nPuff,10,\u200bSnacks,',
+    );
+    expect(rows.map((r) => [r.name, r.input.category, r.input.description])).toEqual([
+      ['Tea', null, 'Hot'],
+      ['Chai', null, ''],
+      ['Puff', 'Snacks', ''],
+    ]);
+    expect(rows[0]!.input.name).toBe('Tea');
+  });
+
   it.each([
     ['', 'The file is empty.'],
     ['name,price\n', 'The file has no items under the header.'],

@@ -3,7 +3,8 @@ import { Download, FileUp, X } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
 import { Sheet } from '../../components/Sheet';
-import { tr, useT } from '../../lib/i18n';
+import { formatPrice } from '../../lib/format';
+import { tr, useT, type Translate } from '../../lib/i18n';
 import { useLeaveWarning } from '../../lib/useLeaveWarning';
 import type { MenuItemImport } from '../../services/manageMenu';
 import {
@@ -12,9 +13,11 @@ import {
   importRows,
   readMenuCsv,
   type CsvResult,
+  type CsvRow,
   type ImportResult,
   type RowProblem,
 } from './csvRules';
+import { DIET } from './pushRules';
 
 interface MenuImportSheetProps {
   /** Creates a batch of items, all or none; throws an ApiError on refusal. */
@@ -33,21 +36,49 @@ function downloadTemplate() {
   URL.revokeObjectURL(url);
 }
 
-function Problems({ rows }: { rows: RowProblem[] }) {
+/** One line of the file per entry: its number and name, then why it was refused or what will be added. */
+function Rows({
+  rows,
+  ...list
+}: {
+  rows: { line: number; name: string; detail: string }[];
+  className?: string;
+  tabIndex?: number;
+  'aria-label'?: string;
+}) {
   const t = useT();
   return (
-    <ul className="mt-2 divide-y divide-line/70">
+    <ul {...list} className={`mt-2 divide-y divide-line/70 ${list.className ?? ''}`}>
       {rows.map((row) => (
         <li key={row.line} className="py-2 text-sm">
           <span className="block font-semibold break-words">
             {t('Line {line}', { line: row.line })}
             {row.name && ` · ${row.name}`}
           </span>
-          <span className="block text-muted">{t(row.message, row.vars)}</span>
+          <span className="block break-words text-muted">{row.detail}</span>
         </li>
       ))}
     </ul>
   );
+}
+
+const refusals = (rows: RowProblem[], t: Translate) =>
+  rows.map((row) => ({ ...row, detail: t(row.message, row.vars) }));
+
+/** What a good row will create, as read from the file. */
+function parsed({ input }: CsvRow, t: Translate): string {
+  return [
+    formatPrice(input.price),
+    input.category,
+    input.diet && t(DIET[input.diet]),
+    input.isPopular && t('Popular'),
+    input.stockQuantity !== undefined && t('Stock: {count}', { count: input.stockQuantity }),
+    input.prepOffsetMinutes !== undefined &&
+      t('Extra time: {count} min', { count: input.prepOffsetMinutes }),
+    input.description,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** "Import CSV" on the Menu tab: choose a file, check the preview, add the good rows, see what was left out. */
@@ -65,12 +96,19 @@ export function MenuImportSheet({ onImport, onImported, onClose }: MenuImportShe
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
+  // Which choice is the latest: a slower read of an earlier file must not replace it.
+  const picked = useRef(0);
   const choose = async (chosen: File) => {
+    const mine = ++picked.current;
+    // The earlier preview, and its button, must not outlive the choice of another file.
+    setFile(null);
+    let next: CsvResult;
     try {
-      setFile(readMenuCsv(await chosen.text()));
+      next = readMenuCsv(await chosen.text());
     } catch {
-      setFile({ error: { message: tr("We couldn't read that file.") } });
+      next = { error: { message: tr("We couldn't read that file.") } };
     }
+    if (mine === picked.current) setFile(next);
   };
 
   const start = async () => {
@@ -107,14 +145,14 @@ export function MenuImportSheet({ onImport, onImported, onClose }: MenuImportShe
       {result ? (
         <div className="mt-3">
           <p role="status" className="font-semibold">
-            {t('Items added: {count}', { count: result.added })}
+            {t('Added and confirmed: {count}', { count: result.added })}
           </p>
           {result.failed.length > 0 && (
             <>
               <h3 className="mt-3 font-bold">
-                {t('Rows not added: {count}', { count: result.failed.length })}
+                {t('Rows to check: {count}', { count: result.failed.length })}
               </h3>
-              <Problems rows={result.failed} />
+              <Rows rows={refusals(result.failed, t)} />
             </>
           )}
           {file?.rows && file.bad.length > 0 && (
@@ -122,7 +160,7 @@ export function MenuImportSheet({ onImport, onImported, onClose }: MenuImportShe
               <h3 className="mt-3 font-bold">
                 {t('Rows left out of the file: {count}', { count: file.bad.length })}
               </h3>
-              <Problems rows={file.bad} />
+              <Rows rows={refusals(file.bad, t)} />
             </>
           )}
           <Button className="mt-4" size="lg" fullWidth onClick={onClose}>
@@ -210,8 +248,16 @@ export function MenuImportSheet({ onImport, onImported, onClose }: MenuImportShe
                   <h3 className="mt-2 font-bold">
                     {t('Rows with a problem: {count}', { count: file.bad.length })}
                   </h3>
-                  <Problems rows={file.bad} />
+                  <Rows rows={refusals(file.bad, t)} />
                 </>
+              )}
+              {file.rows.length > 0 && (
+                <Rows
+                  rows={file.rows.map((row) => ({ ...row, detail: parsed(row, t) }))}
+                  aria-label={t('Items to add')}
+                  tabIndex={0}
+                  className="max-h-[40dvh] overflow-y-auto rounded-control border border-line px-3"
+                />
               )}
               {file.rows.length > 0 && (
                 <Button className="mt-4" size="lg" fullWidth onClick={() => void start()}>

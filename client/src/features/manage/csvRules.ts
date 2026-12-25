@@ -3,6 +3,7 @@ import { tr, type Vars } from '../../lib/i18n';
 import { ApiError } from '../../services/api';
 import type { MenuItemImport } from '../../services/manageMenu';
 import type { Diet } from '../../types/api';
+import { optionalText, trimBlank, visibleLength } from '../auth/validation';
 import { VALIDATION } from '../config/fallbacks';
 import { parsePrice, parseWhole } from './menuRules';
 
@@ -103,8 +104,8 @@ const NO = ['', 'no', 'false', '0'];
 
 function readRow(value: (column: Column) => string): MenuItemImport | Reason {
   const name = value('name');
-  // Code points, as the database counts for the minimum; UTF-16 units, as a form's maxLength does, for the maximum.
-  if (Array.from(name).length < nameMin)
+  // As the API counts: what draws and code points (the database's count) for the minimum, UTF-16 units for the maximum.
+  if (visibleLength(name) < nameMin || Array.from(name).length < nameMin)
     return { message: tr('Name must be at least {min} characters.'), vars: { min: nameMin } };
   if (name.length > nameMax)
     return { message: tr('Name must be at most {max} characters.'), vars: { max: nameMax } };
@@ -114,7 +115,7 @@ function readRow(value: (column: Column) => string): MenuItemImport | Reason {
       message: tr('Description must be at most {max} characters.'),
       vars: { max: descriptionMax },
     };
-  const category = value('category');
+  const category = optionalText(value('category'));
   if (category.length > categoryMax)
     return {
       message: tr('Category must be at most {max} characters.'),
@@ -194,7 +195,7 @@ export function readMenuCsv(text: string): CsvResult {
   for (const { line, cells } of body) {
     const value = (column: Column) => {
       const at = columns.indexOf(column);
-      return at < 0 ? '' : (cells[at] ?? '').trim();
+      return at < 0 ? '' : trimBlank(cells[at] ?? '');
     };
     const name = value('name');
     // A value under no column is most often an unquoted comma, which has shifted everything after it.
