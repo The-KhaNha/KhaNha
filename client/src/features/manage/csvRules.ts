@@ -252,9 +252,9 @@ function batches(rows: CsvRow[]): CsvRow[][] {
 
 /**
  * Sends the rows through `send`, a batch at a time; the API adds a batch whole or not at all. A 429 waits as long as
- * the API says and sends the same batch again: it is never a failure. An unreachable server, or `signal`, ends the
- * run: what was not sent is listed. A batch whose request got no answer is not sent again by itself, as it may have
- * been added.
+ * the API says and sends the same batch again: it is never a failure. An unreachable server, an
+ * UPSTREAM_UNAVAILABLE, or `signal`, ends the run: what was not sent is listed. A batch whose outcome is unknown is
+ * not sent again by itself, as it may have been added.
  */
 export async function importRows(
   rows: CsvRow[],
@@ -288,7 +288,8 @@ export async function importRows(
           await sleep(err.details?.retryAfterSeconds ?? WINDOW_SECONDS, signal);
           continue;
         }
-        if (err instanceof ApiError && err.isUnreachable) {
+        // A 503 UPSTREAM_UNAVAILABLE may come after the commit: as unknown as no answer.
+        if (err instanceof ApiError && (err.isUnreachable || err.code === 'UPSTREAM_UNAVAILABLE')) {
           unreachable = true;
           const message = tr('No answer from the server: check the menu before adding it again.');
           batch.forEach((row) => fail(row, message));

@@ -173,8 +173,12 @@ describe('importRows', () => {
     expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
   });
 
-  it('stops at an unreachable server and lists what was not sent', async () => {
-    const send = vi.fn<Send>().mockRejectedValue(new ApiError(0, 'UNREACHABLE', 'offline'));
+  // A 503 UPSTREAM_UNAVAILABLE can follow a committed insert (the database's answer was lost), like no answer at all.
+  it.each([
+    new ApiError(0, 'UNREACHABLE', 'offline'),
+    new ApiError(503, 'UPSTREAM_UNAVAILABLE', 'Try again shortly.'),
+  ])('stops at an unknown outcome ($code) and lists what was not sent', async (error) => {
+    const send = vi.fn<Send>().mockRejectedValue(error);
     const { done } = run(rows(max + 1), send);
     const result = await done;
     expect(send).toHaveBeenCalledTimes(1);
