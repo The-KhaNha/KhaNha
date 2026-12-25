@@ -3,11 +3,14 @@
 // (PLACED with the pickup day's token, a late payment after the cutoff refunded), then POST /api/checkout, the quote and
 // the public menu with the order_windows flag on and off. Destructive (local only): it moves money and stock.
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { PostgrestError } from '@supabase/supabase-js';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { RUNS_LISTED } from '../../src/domain/preorder';
+import { listStoreRuns } from '../../src/services/preorder.service';
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
-import { menuPath } from '../setup/helpers';
+import { expectError, menuPath } from '../setup/helpers';
 import { SEED_CHECKOUT_ARGS, payAtRpc, placePaidOrder } from '../setup/payments';
 import { auth, customer1, customer2, menuItem, storeId, useOrdersFixture } from '../setup/orders';
 import {
@@ -565,5 +568,82 @@ describe('the public menu with order_windows on', () => {
     const off = await menuItemOf('Espresso');
     expect(off.preorder).toBeNull();
     expect(off.isAvailable).toBe(true);
+  });
+});
+
+describe('round 3 review: a closed run, the conflict answer, the board lane', () => {
+  it('create_checkout refuses a run the close sweep has closed, though its cutoff is still ahead', async () => {
+    const run = await preorder({ items: [{ name: 'Cold Coffee' }] });
+    await supabaseAdmin
+      .from('order_window_runs')
+      .update({ closed_at: new Date().toISOString() })
+      .eq('id', run.runId)
+      .throwOnError();
+    expect((await checkoutRpc([line('Cold Coffee')], { runId: run.runId })).error?.message).toBe(
+      'ORDER_WINDOW_CLOSED',
+    );
+  });
+
+  it('a policy saved while checkout waited for the store answers with the pre-order’s terms', async () => {
+    await setFlag(true);
+    await preorder({ items: [{ name: 'Cold Coffee' }] });
+    const real = supabaseAdmin.rpc.bind(supabaseAdmin);
+    // The store's policy changes between the API's check and create_checkout's lock on the store.
+    const spy = vi.spyOn(supabaseAdmin, 'rpc').mockImplementation(((fn: string, args: object) => {
+      if (fn !== 'create_checkout') return real(fn as 'create_checkout', args as never);
+      const raised = new PostgrestError({
+        message: 'POLICY_CHANGED',
+        details: '{}',
+        hint: '',
+        code: 'P0001',
+      });
+      return { throwOnError: () => Promise.reject(raised) };
+    }) as unknown as typeof supabaseAdmin.rpc);
+    try {
+      const res = await placePaidOrder(auth(customer1.token), {
+        storeId,
+        items: [{ menuItemId: menuItem('Cold Coffee').id, quantity: 1 }],
+      });
+      expectError(res, 409, 'POLICY_CHANGED');
+      expect(res.body.error.details.summary).toMatch(/^Free to cancel until /);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('the board lists a live run behind a lane’s worth of runs of a deleted pre-order with nothing to cook', async () => {
+    await setFlag(true);
+    const gone = await preorder({ items: [{ name: 'Cold Coffee' }] });
+    const day = 24 * 60 * MINUTE;
+    await supabaseAdmin
+      .from('order_window_runs')
+      .insert(
+        Array.from({ length: RUNS_LISTED }, (_, i) => {
+          const from = at((i + 2) * day);
+          const date = from.toISOString().slice(0, 10);
+          return {
+            window_id: gone.windowId,
+            store_id: storeId,
+            occurrence_on: date,
+            pickup_on: date,
+            opens_at: at(-60 * MINUTE).toISOString(),
+            cutoff_at: at((i + 2) * day - 60 * MINUTE).toISOString(),
+            pickup_from: from.toISOString(),
+            pickup_until: at((i + 2) * day + 60 * MINUTE).toISOString(),
+          };
+        }),
+      )
+      .throwOnError();
+    await supabaseAdmin
+      .from('order_windows')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', gone.windowId)
+      .throwOnError();
+    const live = await preorder({
+      items: [{ name: 'Veg Sandwich' }],
+      pickupFrom: at((RUNS_LISTED + 4) * day),
+      cutoffAt: at((RUNS_LISTED + 4) * day - 60 * MINUTE),
+    });
+    expect((await listStoreRuns(storeId)).map((run) => run.id)).toContain(live.runId);
   });
 });

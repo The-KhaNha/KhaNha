@@ -97,6 +97,7 @@ declare
   v_run_skipped boolean;
   v_opens_at timestamptz;
   v_cutoff_at timestamptz;
+  v_run_closed_at timestamptz;
   v_pickup_from timestamptz;
   v_pickup_until timestamptz;
   v_max_orders integer;
@@ -135,15 +136,16 @@ begin
   if p_window_run_id is not null then
     -- Locked after the store, as every writer of a run that also locks the store takes them (save_order_window): two
     -- checkouts for one run queue here, so the counts below are never read by both before either has placed.
-    select r.id, r.window_id, r.skipped, r.opens_at, r.cutoff_at, r.pickup_from, r.pickup_until,
+    select r.id, r.window_id, r.skipped, r.opens_at, r.cutoff_at, r.pickup_from, r.pickup_until, r.closed_at,
            w.deleted_at, w.max_orders, w.allow_modifiers, w.allow_notes
       into v_run_id, v_window_id, v_run_skipped, v_opens_at, v_cutoff_at, v_pickup_from, v_pickup_until,
-           v_window_deleted, v_max_orders, v_allow_modifiers, v_allow_notes
+           v_run_closed_at, v_window_deleted, v_max_orders, v_allow_modifiers, v_allow_notes
       from public.order_window_runs r
       join public.order_windows w on w.id = r.window_id
      where r.id = p_window_run_id and r.store_id = p_store_id
        for update of r;
-    if v_run_id is null or v_window_deleted is not null or v_run_skipped
+    -- Closed by the close sweep (its count and prep list are taken): refused even on a clock that disagrees.
+    if v_run_id is null or v_window_deleted is not null or v_run_skipped or v_run_closed_at is not null
        or p_now < v_opens_at or p_now >= v_cutoff_at then
       raise exception using
         message = 'ORDER_WINDOW_CLOSED',

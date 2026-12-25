@@ -174,9 +174,13 @@ export async function createCheckout(
       })
       .throwOnError());
   } catch (err) {
-    // Saved between the check above and the checkout's lock on the store: the customer sees the new policy.
-    if (raisedByDatabase(err, 'POLICY_CHANGED'))
-      throw policyChanged(await storePolicy(await getStore(store.id)));
+    // Saved between the check above and the checkout's lock on the store: the customer sees the new policy, as a
+    // pre-order's rule when the cart is one (the same conversion as the check above).
+    if (raisedByDatabase(err, 'POLICY_CHANGED')) {
+      const saved = await getStore(store.id);
+      const fresh = await storePolicy(saved);
+      throw policyChanged(run ? preorderPolicy(fresh, run, saved.timezone) : fresh);
+    }
     throw placementError(err, store);
   } finally {
     // Held or refused for stock, the cached menu's stock counts are out of date either way.
