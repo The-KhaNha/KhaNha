@@ -496,6 +496,10 @@ Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/ANALYTICS.md` (how v1 is judged, an
 
 - [ ] Merged
 
+Built before PR 06 merged: the tables, the write functions, `order_line_cost`, and the costs and expenses routes. Left
+for a follow-up once PR 06 is in: `cogs_paise` in `rebuild_store_day` (summing `order_line_cost`), marking days dirty
+from the four write functions, `…/analytics/expenditure`, and the four figures in `docs/ANALYTICS.md`.
+
 `/before-write`: schema-guard, expected NEW TABLE.
 
 - Migration `<ts>_costs.sql`: `menu_item_costs (menu_item_id, unit_cost_paise, effective_from, created_by)`,

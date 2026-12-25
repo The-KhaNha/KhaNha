@@ -1023,3 +1023,45 @@ export interface ReviewDto {
    */
   editableUntil: string;
 }
+
+/** The cost of one unit in effect today. TEMPLATE: the brand's default, as the branch has entered none of its own. */
+export interface UnitCostDto {
+  unitCostPaise: number;
+  effectiveFrom: string;
+  source: 'OWN' | 'TEMPLATE';
+}
+
+/** GET /api/stores/:storeId/costs: the live dishes and add-on groups, each with its cost today (null: none entered). */
+export interface CostsDto {
+  items: {
+    menuItemId: string;
+    name: string;
+    category: string;
+    modifierGroupIds: string[];
+    cost: UnitCostDto | null;
+  }[];
+  modifierGroups: {
+    id: string;
+    name: string;
+    options: { id: string; name: string; cost: UnitCostDto | null }[];
+  }[];
+}
+
+export interface ExpenseDto {
+  id: string;
+  category:
+    | 'RENT'
+    | 'SALARIES'
+    | 'UTILITIES'
+    | 'INGREDIENTS'
+    | 'PACKAGING'
+    | 'MAINTENANCE'
+    | 'MARKETING'
+    | 'OTHER';
+  amountPaise: number;
+  incurredOn: string;
+  /** MONTHLY: the amount covers the whole calendar month of incurredOn. */
+  recurrence: 'ONE_TIME' | 'MONTHLY';
+  note: string | null;
+  createdAt: string;
+}

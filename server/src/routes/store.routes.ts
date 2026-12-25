@@ -2,6 +2,7 @@ import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
 import * as announcements from '../controllers/announcement.controller';
 import * as complaint from '../controllers/complaint.controller';
+import * as cost from '../controllers/cost.controller';
 import * as orderWindow from '../controllers/orderWindow.controller';
 import { getStoreFeatures } from '../controllers/config.controller';
 import * as media from '../controllers/media.controller';
@@ -48,6 +49,7 @@ import {
   saveOrderWindowSchema,
   transitionRunSchema,
 } from '../schemas/orderWindow.schema';
+import { addExpenseSchema, expensesQuerySchema, setCostSchema } from '../schemas/cost.schema';
 import { adjustStockSchema, stockMovementsQuerySchema } from '../schemas/stock.schema';
 import { createInviteSchema } from '../schemas/team.schema';
 import { pauseStoreSchema } from '../schemas/storePause.schema';
@@ -468,6 +470,38 @@ storesRouter.put(
   writeLimiter,
   validate(setItemModifierGroupsSchema),
   modifiers.setItemModifierGroups,
+);
+// Costs and expenses (P7.2): managers and the owner; a brand template's costs are its branches' defaults.
+storesRouter.get('/:storeId/costs', requireAuth, requireStore('costs.edit'), cost.listCosts);
+storesRouter.put(
+  '/:storeId/costs',
+  requireAuth,
+  requireStore('costs.edit'),
+  writeLimiter,
+  validate(setCostSchema),
+  cost.setCost,
+);
+storesRouter.get(
+  '/:storeId/expenses',
+  requireAuth,
+  requireStore('costs.edit'),
+  validate(expensesQuerySchema, 'query'),
+  cost.listExpenses,
+);
+storesRouter.post(
+  '/:storeId/expenses',
+  requireAuth,
+  requireStore('costs.edit'),
+  writeLimiter,
+  validate(addExpenseSchema),
+  cost.addExpense,
+);
+storesRouter.delete(
+  '/:storeId/expenses/:expenseId',
+  requireAuth,
+  requireStore('costs.edit'),
+  writeLimiter,
+  cost.deleteExpense,
 );
 // Stock (P3.4, P3.5): managers and the owner, and staff while the store lets them (stock.update).
 storesRouter.patch(

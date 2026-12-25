@@ -40,9 +40,13 @@ import type {
   StoreSummaryDto,
   UserDto,
   ReviewDto,
+  CostsDto,
+  ExpenseDto,
+  UnitCostDto,
   UsualDto,
 } from '../types/api';
 import type { ComplaintRow } from '../services/complaint.service';
+import type { ExpenseRow, listCosts } from '../services/cost.service';
 import type { ReviewRow } from '../services/review.service';
 import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
@@ -847,5 +851,60 @@ export function toReviewDto(row: ReviewRow, editableUntil: Date): ReviewDto {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     editableUntil: editableUntil.toISOString(),
+  };
+}
+
+interface CostRow {
+  unit_cost_paise: number;
+  effective_from: string;
+  from_template: boolean;
+}
+
+const toUnitCostDto = (row: CostRow | undefined): UnitCostDto | null =>
+  row
+    ? {
+        unitCostPaise: row.unit_cost_paise,
+        effectiveFrom: row.effective_from,
+        source: row.from_template ? 'TEMPLATE' : 'OWN',
+      }
+    : null;
+
+export function toCostsDto({
+  items,
+  groups,
+  itemGroupIds,
+  itemCosts,
+  optionCosts,
+}: Awaited<ReturnType<typeof listCosts>>): CostsDto {
+  return {
+    items: items.map((item) => ({
+      menuItemId: item.id,
+      name: item.name,
+      category: item.category,
+      modifierGroupIds: itemGroupIds[item.id] ?? [],
+      cost: toUnitCostDto(itemCosts.get(item.id)),
+    })),
+    modifierGroups: groups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      options: group.options.map((option) => ({
+        id: option.id,
+        name: option.name,
+        cost: toUnitCostDto(optionCosts.get(option.id)),
+      })),
+    })),
+  };
+}
+
+export function toExpenseDto(row: ExpenseRow): ExpenseDto {
+  return {
+    id: row.id,
+    category: row.category,
+    amountPaise: row.amount_paise,
+    incurredOn: row.incurred_on,
+    // The column's CHECK admits only these two.
+    recurrence: row.recurrence as ExpenseDto['recurrence'],
+    note: row.note,
+    createdAt: row.created_at,
   };
 }
