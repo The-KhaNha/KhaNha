@@ -444,7 +444,7 @@ flowchart TD
   RAd -->|"no"| ToLogin
   RAd -->|"yes"| RoleA{"user.role = ADMIN?"}
   RoleA -->|"no"| NotFound["Not-found page, no redirect<br/>(a redirect to / loops on the admin host)"]
-  RoleA -->|"yes"| AdminPage["Admin dashboard"]
+  RoleA -->|"yes"| AdminPage["Admin console /admin/* (AdminPage):<br/>second-factor gate once, a lazy page per section"]
   ToLogin --> LoginDone["After sign-in: roles.homeFor(role)<br/>(STAFF → /staff, ADMIN → /admin),<br/>else the ?next path if it is same-site, else /"]
 ```
 
@@ -924,7 +924,7 @@ sequenceDiagram
     Svc-->>B: 404
   else status already moved on
     DB-->>Svc: raise INVALID_STATUS_TRANSITION { orderNumber, current status }
-    Svc-->>B: 409 "Order #1001 cannot move from READY to PREPARING."
+    Svc-->>B: 409 "Order #1001 is ready, so it cannot be started."
     B->>B: show the message on the card, reload the list at once
   else updated
     Svc->>DB: select the order with details

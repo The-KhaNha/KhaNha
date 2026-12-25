@@ -150,7 +150,7 @@ the EKS gate below.
 [p8.5]: ../../plans/ROADMAP.md#p85-continuous-deployment
 [p9.1]: ../../plans/ROADMAP.md#p91-load-testing-from-100-to-1000-concurrent
 [p10.1]: ../../plans/ROADMAP.md#p101-kubernetes-migration
-[p8-plan]: ../../plans/P8_INFRASTRUCTURE.md
+[p8-plan]: ../../plans/ROADMAP.md#p8--infrastructure-and-delivery
 [adr-005]: 005-modular-monolith-three-processes.md
 [adr-011]: 011-free-tiers.md
 [p8.6]: ../../plans/ROADMAP.md#p86-secrets-and-configuration

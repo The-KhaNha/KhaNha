@@ -9,6 +9,7 @@
     "order_windows": true,
     "google_sign_in": false,
     "pickup_qr": false,
+    "usuals": false,
     "whatsapp_chat": true,
     "whatsapp_ordering": true
   },
@@ -95,7 +96,8 @@
     },
     "complaint": {
       "bodyMax": 1000,
-      "noteMax": 500
+      "noteMax": 500,
+      "listMax": 200
     },
     "announcement": {
       "titleMax": 60,

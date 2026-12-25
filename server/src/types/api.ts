@@ -536,6 +536,9 @@ export interface SiteSettingsDto {
   /** Trending: orders of the last this many minutes (30–720), in at least this many of them (2–100). */
   trendingWindowMinutes: number;
   trendingMinOrders: number;
+  /** Orders an item needs to be one of a customer's usuals (1–10), and the days over which an old order fades (7–180). */
+  usualsMinOrders: number;
+  usualsHalfLifeDays: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
@@ -828,7 +831,7 @@ export interface PushSubscriptionDto {
   id: string;
 }
 
-/** One audit_log row (GET /api/admin/audit): who changed what, when. */
+/** One audit_log row (GET /api/stores/:storeId/audit; the admin read adds the actor's name): who changed what, when. */
 export interface AuditEntryDto {
   id: number;
   occurredAt: string;
@@ -848,9 +851,24 @@ export interface AuditEntryDto {
   requestId: string | null;
 }
 
-/** GET /api/admin/audit: one page, newest first. Pass nextCursor back as `before`; null on the last page. */
+/** GET /api/stores/:storeId/audit: one page, newest first. Pass nextCursor back as `before`; null on the last page. */
 export interface AuditPageDto {
   entries: AuditEntryDto[];
+  nextCursor: number | null;
+}
+
+/**
+ * One row of the admin's audit read, with the actor's name. Admin only: the store read shares the row shape but names
+ * no one, so a manager learns no admin's or customer's name from it.
+ */
+export interface AdminAuditEntryDto extends AuditEntryDto {
+  /** The actor's profile name ('Deleted customer' for an erased account); null for a system actor or a missing profile row. */
+  actorName: string | null;
+}
+
+/** GET /api/admin/audit: one page, newest first, paged like AuditPageDto. */
+export interface AdminAuditPageDto {
+  entries: AdminAuditEntryDto[];
   nextCursor: number | null;
 }
 
@@ -973,4 +991,11 @@ export interface OrderWindowDto {
   allowNotes: boolean;
   items: OrderWindowItemDto[];
   runs: OrderWindowRunDto[];
+}
+
+/** One of the caller's usual items at a store (GET /api/me/stores/:storeId/usuals), best first. */
+export interface UsualDto {
+  menuItemId: string;
+  /** Collected orders of theirs that held it, in the last 90 days. */
+  orderCount: number;
 }

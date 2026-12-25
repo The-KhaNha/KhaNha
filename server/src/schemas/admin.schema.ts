@@ -46,6 +46,8 @@ export const updateSettingsSchema = z
     newItemDays: integer('New item days', 1, 30).optional(),
     trendingWindowMinutes: integer('Trending window', 30, 720).optional(),
     trendingMinOrders: integer('Trending orders', 2, 100).optional(),
+    usualsMinOrders: integer('Usuals orders', 1, 10).optional(),
+    usualsHalfLifeDays: integer('Usuals half-life', 7, 180).optional(),
     grievanceOfficerName: details('Grievance officer name', LIMITS.legal.nameMax).optional(),
     grievanceOfficerDesignation: details(
       'Grievance officer designation',

@@ -104,6 +104,17 @@ describe('FeatureSwitches', () => {
     expect(screen.getByText(/^Off for everyone/)).toBeInTheDocument();
   });
 
+  it('sums up the switches and lists a damaged one first', async () => {
+    svc.fetchFeatureFlags.mockResolvedValue([flag({ key: 'modifiers' }), flag({ rules: null })]);
+    render(<FeatureSwitches />);
+    expect(await screen.findByText('1 on · 1 off')).toBeInTheDocument();
+    expect(screen.getAllByRole('switch').map((s) => s.getAttribute('aria-label'))).toEqual([
+      'Pickup code check',
+      'Dish options',
+    ]);
+    expect(screen.getByText(/^Off for everyone/)).toHaveClass('text-gold-700');
+  });
+
   it('offers a retry when the list does not load, and nothing before the second factor', async () => {
     svc.fetchFeatureFlags.mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Broken.'));
     const { unmount } = render(<FeatureSwitches />);

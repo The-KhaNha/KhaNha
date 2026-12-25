@@ -3,10 +3,12 @@ import {
   chooseRun,
   preorderCancelSummary,
   preorderCancelUntil,
+  RUNS_LISTED,
   runsForItem,
   type PreorderRun,
   type PreorderWindow,
 } from '../../src/domain/preorder';
+import { ORDER_STATUSES } from '../../src/types/enums';
 
 const NOW = new Date('2026-12-22T06:00:00Z'); // Tue 11:30 IST
 const h = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
@@ -126,5 +128,12 @@ describe('preorderCancelUntil', () => {
     expect(
       preorderCancelUntil({ cutoff_at, cancel_until: '2026-12-25T09:00:00Z' }).toISOString(),
     ).toBe('2026-12-25T11:30:00.000Z');
+  });
+});
+
+describe('RUNS_LISTED', () => {
+  it("keeps the lane's status counts, a row per run and status, under the Data API's 1000-row cap", () => {
+    expect(RUNS_LISTED).toBeGreaterThan(0);
+    expect(RUNS_LISTED * ORDER_STATUSES.length).toBeLessThanOrEqual(1000);
   });
 });

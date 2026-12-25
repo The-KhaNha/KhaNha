@@ -1,7 +1,7 @@
 # Infrastructure
 
 Production and staging on AWS, as code. The decisions behind it are [ADR-007](../docs/adr/007-pilot-on-ec2-compose.md),
-[ADR-011](../docs/adr/011-free-tiers.md) and the [P8 plan](../plans/P8_INFRASTRUCTURE.md); where the app runs today
+[ADR-011](../docs/adr/011-free-tiers.md) and P8 (built and closed: [ROADMAP.md, P8](../plans/ROADMAP.md)); where the app runs today
 is [DEPLOYMENT.md "Hosted environments"](../docs/DEPLOYMENT.md#hosted-environments).
 
 ```text
@@ -43,8 +43,32 @@ only after the user approves the run in GitHub. No agent holds AWS credentials.
 ## What it costs
 
 About $11.50 a month planned for production (Mumbai prices, 15 November 2026), about $20 if no free allowance applied,
-and about $11 more for staging, with a ceiling of $35: [the budget table](../plans/P8_INFRASTRUCTURE.md#the-budget). Each PR that adds something to AWS
+and about $11 more for staging, with a ceiling of $35 (the user, 11 November 2026: $140 of credits over at least four
+months, [ADR-011](../docs/adr/011-free-tiers.md#aws-paid-from-credits-from-p8)). Each PR that adds something to AWS
 states its monthly cost.
+
+| What                                                                  | About, per month | Note                                                                                               |
+| --------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------- |
+| One `t4g.micro` host (2 vCPU, 1 GB), standard CPU credits             | $4.10            | $0.0056 an hour, AWS's Mumbai price list read on 15 November 2026                                  |
+| Its public address and its 16 GB disk                                 | $5.10            | $3.65 for the public IPv4 address, $1.46 for 16 GB of gp3 (Mumbai, 15 November 2026)               |
+| One secret in Secrets Manager                                         | $0.40            |                                                                                                    |
+| Images (ECR), buckets (S3), the CDN (CloudFront), parameters, deploys | under $1         | CloudFront's and S3's standing free allowances cover pilot traffic; ECR keeps the newest 10 images |
+| Logs, metrics, alarms                                                 | $0 to $1         | inside CloudWatch's free allowances: about ten alarms and ten metrics                              |
+| A DNS zone                                                            | $0.50            | `khanha.in` is registered outside AWS (not payable from credits); only its DNS zone is here        |
+| Encryption keys                                                       | $0               | AWS-managed keys only; a customer-managed KMS key would add $1 a month each                        |
+| **Production, as planned**                                            | **about $11**    | read against Mumbai's prices on 15 November 2026; the credits expire before they run out           |
+| With the staging on AWS (brought forward, 17 November 2026)           | about $22        | still under $35                                                                                    |
+
+Not in the table: **18% GST** on whatever is billed after credits, if the billing address is Indian; and CloudFront
+past its free 1 TB and 10 million requests a month, at $0.109 a GB from India (pilot traffic stays far below).
+
+**It fits with wide room, on these conditions:**
+
+- one host and no load balancer (a load balancer is about $16 to $22 a month plus its addresses: more than the
+  whole of today's estimate);
+- the host in **standard** CPU-credit mode. T4g hosts default to "unlimited", which bills $0.04 per vCPU-hour for
+  sustained bursts; standard mode slows down instead of charging;
+- alarms and metrics kept to what CloudWatch gives free.
 
 **Reading the bill.** Billing and Cost Management → **Bills** for the month so far, **Credits** for what is left
 (about $130, expiring 18 February 2027). The budget `khanha-monthly` counts costs **before** credits on purpose:
@@ -55,6 +79,20 @@ A scheduled run of `infra.yml` plans both roots every Monday and fails when the 
 its branch (`main` for production, `dev` for staging), which catches a change made in the console or an apply that never ran; undo the console change or apply the
 pending one.
 
+### When there is funding to scale
+
+The user's stated path (11 November 2026): larger instances, more replicas, possibly EKS and other services. In
+the order ADR-007 gives, each step priced and put to the user first:
+
+1. **A larger host** (`t4g.small`, then `t4g.medium`): one variable.
+2. **A load balancer and a second host**: `modules/compute` becomes an Auto Scaling group behind a new
+   `modules/alb`; deploys roll one host at a time and stop being outages; CloudFront's origin becomes the load
+   balancer, over HTTPS. About $30 to $40 a month more.
+3. **A second AWS account**, so staging and production stop sharing one, and the WAF (P9.3).
+4. **A third API instance** needs the shared rate-limit store first
+   ([ADR-009](../docs/adr/009-rate-limiting-token-buckets.md)).
+5. **EKS**, only through ADR-007's gate (P10.1).
+
 ## 1. Bootstrap (once, by the user)
 
 Needs: Terraform 1.11 or newer, the AWS CLI v2 signed in to the account that holds the credits with administrator
@@ -62,8 +100,7 @@ rights (`aws sts get-caller-identity` shows the right account).
 
 Before `terraform apply`, check the credits in the console (Billing and Cost Management → Credits, then each credit's
 applicable products). They must cover EC2, public IPv4 addresses (VPC), ECR, S3, CloudFront, CloudWatch, Secrets
-Manager and Route 53. If one is not covered, stop and say so before applying (`plans/P8_INFRASTRUCTURE.md`, "Ask the
-user before starting", keeps this check open).
+Manager and Route 53. If one is not covered, stop and say so before applying.
 
 ```bash
 cd infra/terraform/bootstrap
@@ -196,7 +233,9 @@ it does nothing.
 
 - **A shell on it:** Systems Manager → Session Manager → Start session (no SSH, no key).
 - **Replacing it** (a newer AMI or boot script, which plans ignore on a running host): from a local checkout with
-  credentials, `terraform apply -replace=module.compute.aws_instance.this`, with the user's explicit approval.
+  credentials, `terraform apply -replace=module.compute.aws_instance.this`, with the user's explicit approval. The
+  VPC origin is bound to the instance: CloudFront reaches a new one only after that apply completes (up to 15
+  minutes). The distribution stays pay-as-you-go, because CloudFront's flat-rate Free plan does not take VPC origins.
 - **Its settings** are Parameter Store's `/khanha/production/*`, one variable each, written by `modules/secrets` from
   `envs/production/main.tf`. A changed setting reaches the containers on the next deploy of a new release, or on a
   reload (the secret's paragraph below). Production's
@@ -262,9 +301,16 @@ The app's one secret per environment, `khanha/production/app` (and `khanha/stagi
 `SUPABASE_SECRET_KEY` (required), `PICKUP_CODE_SECRET` (at least 32 characters), and `VAPID_PUBLIC_KEY`,
 `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (all three or none; without them push notifications stay off, silently), and
 `WHATSAPP_PROVIDER` (`meta`) with `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` (all four or
-none; without them WhatsApp stays off and its webhook is 404; [DEPLOYMENT.md](../docs/DEPLOYMENT.md#whatsapp)).
+none; without them WhatsApp stays off and its webhook is 404; [DEPLOYMENT.md](../docs/DEPLOYMENT.md#whatsapp)), with
+`WHATSAPP_PLATFORM_PHONE_NUMBER_ID` and `AUTH_SMS_HOOK_SECRET` for phone codes (P15; DEPLOYMENT.md "WhatsApp" step 6),
+and the payment provider's keys: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` (test keys in
+staging's secret, live keys in production's; `PAYMENT_PROVIDER` itself is a parameter), or `CASHFREE_APP_ID` and
+`CASHFREE_SECRET_KEY` after the switch ([PAYMENTS.md](../docs/PAYMENTS.md)).
 `render-env.sh` copies every key into the API's environment. Set it in the console (Secrets Manager → the secret → Retrieve secret
-value → Edit), never in Terraform or the repository: Terraform creates only the container. Until it has a value, a
+value → Edit), never in Terraform or the repository: Terraform creates only the container. (A parameter or a file in
+`infra/host` is Terraform's: after every apply `infra.yml` starts the deploy workflow's reload job, which re-applies the
+recorded release inside the deploy lock and smokes it, `scripts/ci/deploy-reload.sh`; production's waits for the
+`production` approval like any deploy.) Until it has a value, a
 deploy fails at `render-env.sh`. A changed value reaches the containers on the next deploy **of a new release**:
 `deploy-production.yml` stops when the host already runs the tags it is given, so re-running it for the same tag
 changes nothing. Without a new release, reload it yourself: Systems Manager → Run Command → `khanha-deploy`, both tags
@@ -278,8 +324,8 @@ to): bootstrap in the new account, connect GitHub to its outputs, apply with `do
 apply would wait on a certificate the old zone cannot validate), re-enter the secret and the parameters, copy the
 media bucket, deploy the last release and smoke-test it at the new CloudFront hostname. Then, at cutover, remove the
 domain from the old distribution, point the registrar at the new zone's name servers, and apply `domain_live = true`
-in the new account ([The edge and the domain](#the-edge-and-the-domain), [P8 plan,
-Risks](../plans/P8_INFRASTRUCTURE.md#risks-and-gotchas)).
+in the new account ([The edge and the domain](#the-edge-and-the-domain)). **Remove first, then add**: CloudFront refuses
+an alias held by another account's distribution, so `khanha.in` is down for 5 to 15 minutes at cutover (accepted).
 
 ## Rebuilding from an empty account
 

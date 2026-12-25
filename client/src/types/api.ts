@@ -791,6 +791,9 @@ export interface SiteSettings {
   newItemDays: number;
   trendingWindowMinutes: number;
   trendingMinOrders: number;
+  /** Orders an item needs to be one of a customer's usuals (1–10), and the days over which an old order fades (7–180). */
+  usualsMinOrders: number;
+  usualsHalfLifeDays: number;
   /** The oldest client version the API serves; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
@@ -926,7 +929,7 @@ export interface PushSubscription {
   id: string;
 }
 
-/** One audit_log row (server AuditEntryDto). No screen reads it until the admin audit view (P7.4). */
+/** One audit_log row (server AuditEntryDto). */
 export interface AuditEntry {
   id: number;
   occurredAt: string;
@@ -942,9 +945,21 @@ export interface AuditEntry {
   requestId: string | null;
 }
 
-/** GET /api/admin/audit (server AuditPageDto). */
+/** GET /api/stores/:storeId/audit (server AuditPageDto). */
 export interface AuditPage {
   entries: AuditEntry[];
+  nextCursor: number | null;
+}
+
+/** One row of the admin's audit read (server AdminAuditEntryDto): the actor named. */
+export interface AdminAuditEntry extends AuditEntry {
+  /** 'Deleted customer' for an erased account; null for a system actor or a missing profile row. */
+  actorName: string | null;
+}
+
+/** GET /api/admin/audit (server AdminAuditPageDto). */
+export interface AdminAuditPage {
+  entries: AdminAuditEntry[];
   nextCursor: number | null;
 }
 
@@ -1039,4 +1054,11 @@ export interface OrderWindow {
   allowNotes: boolean;
   items: OrderWindowItem[];
   runs: OrderWindowRun[];
+}
+
+/** One of the caller's usual items at a store (GET /api/me/stores/:storeId/usuals), best first. */
+export interface Usual {
+  menuItemId: string;
+  /** Collected orders of theirs that held it, in the last 90 days. */
+  orderCount: number;
 }

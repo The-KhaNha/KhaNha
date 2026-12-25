@@ -2059,6 +2059,8 @@ export type Database = {
           trending_window_minutes: number;
           updated_at: string;
           updated_by: string | null;
+          usuals_half_life_days: number;
+          usuals_min_orders: number;
           whatsapp_monthly_template_cap: number;
         };
         ComputedFields: never;
@@ -2093,6 +2095,8 @@ export type Database = {
           trending_window_minutes?: number;
           updated_at?: string;
           updated_by?: string | null;
+          usuals_half_life_days?: number;
+          usuals_min_orders?: number;
           whatsapp_monthly_template_cap?: number;
         };
         Update: {
@@ -2126,6 +2130,8 @@ export type Database = {
           trending_window_minutes?: number;
           updated_at?: string;
           updated_by?: string | null;
+          usuals_half_life_days?: number;
+          usuals_min_orders?: number;
           whatsapp_monthly_template_cap?: number;
         };
         Relationships: [
@@ -3667,6 +3673,13 @@ export type Database = {
           p_request_id?: string;
         };
         Returns: boolean;
+      };
+      user_top_items: {
+        Args: { p_limit: number; p_now?: string; p_store_id: string; p_user_id: string };
+        Returns: {
+          menu_item_id: string;
+          order_count: number;
+        }[];
       };
     };
     Enums: {

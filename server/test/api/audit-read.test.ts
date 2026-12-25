@@ -1,7 +1,8 @@
 // Local only: writes audit rows (append-only, they stay) by changing a throwaway profile's role.
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Role } from '../../src/types/enums';
-import type { AuditEntryDto, AuditPageDto } from '../../src/types/api';
+import type { AdminAuditEntryDto, AdminAuditPageDto, AuditPageDto } from '../../src/types/api';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { AUDIT_ENTITY_TYPES } from '../../src/schemas/admin.schema';
 import {
@@ -26,10 +27,10 @@ async function readAudit(query: Record<string, string | number>) {
 }
 
 /** Every row of the subject's profile, newest first, read through the endpoint itself. */
-async function subjectRows(): Promise<AuditEntryDto[]> {
+async function subjectRows(): Promise<AdminAuditEntryDto[]> {
   const res = await readAudit({ entityType: 'profile', entityId: subject.id, limit: 100 });
   expect(res.status).toBe(200);
-  return (res.body as AuditPageDto).entries;
+  return (res.body as AdminAuditPageDto).entries;
 }
 
 beforeAll(async () => {
@@ -81,6 +82,81 @@ describe('GET /api/admin/audit: role', () => {
   });
 });
 
+describe('GET /api/admin/audit: actor names', () => {
+  it("names the actor of a person's change, and gives null for a system change", async () => {
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('name')
+      .eq('id', admin.id)
+      .single()
+      .throwOnError();
+    const mine = (await readAudit({ actorId: admin.id, limit: 5 })).body as AdminAuditPageDto;
+    expect(mine.entries.length).toBeGreaterThan(0);
+    expect(mine.entries.every((entry) => entry.actorName === profile.name)).toBe(true);
+
+    // No x-actor header: the trigger records SYSTEM with no actor id. Its own profile, so the subject's count holds.
+    const other = await createTestUser('CUSTOMER');
+    try {
+      await supabaseAdmin
+        .from('profiles')
+        .update({ role: 'STAFF' })
+        .eq('id', other.id)
+        .throwOnError();
+      const [system] = (
+        (await readAudit({ entityType: 'profile', entityId: other.id, limit: 1 }))
+          .body as AdminAuditPageDto
+      ).entries;
+      expect(system).toMatchObject({ actorType: 'SYSTEM', actorId: null, actorName: null });
+    } finally {
+      await deleteTestUser(other);
+    }
+  });
+});
+
+describe('GET /api/admin/audit: several actors on one page', () => {
+  it('gives each row its own actor, and null for an actor with no profile row', async () => {
+    // Actors of its own: the actorId filter's test counts the shared admin's rows.
+    const [target, first, second] = await Promise.all([
+      createTestUser('CUSTOMER'),
+      createTestUser('CUSTOMER'),
+      createTestUser('CUSTOMER'),
+    ]);
+    try {
+      await Promise.all(
+        [
+          [first.id, 'Audit One'],
+          [second.id, 'Audit Two'],
+        ].map(([id, name]) =>
+          supabaseAdmin.from('profiles').update({ name }).eq('id', id!).throwOnError(),
+        ),
+      );
+      // audit_log.actor_id has no foreign key, so a row can name an id that no profile has.
+      const writes: [string, Role][] = [
+        [first.id, 'STAFF'],
+        [second.id, 'CUSTOMER'],
+        [randomUUID(), 'STAFF'],
+      ];
+      for (const [id, role] of writes) {
+        await supabaseAdmin
+          .from('profiles')
+          .update({ role })
+          .eq('id', target.id)
+          .setHeader('x-actor', JSON.stringify({ type: 'USER', id, role: 'ADMIN' }))
+          .throwOnError();
+      }
+      const res = await readAudit({ entityType: 'profile', entityId: target.id, limit: 3 });
+      expect(res.status).toBe(200);
+      expect((res.body as AdminAuditPageDto).entries.map((e) => [e.actorId, e.actorName])).toEqual([
+        [writes[2]![0], null],
+        [second.id, 'Audit Two'],
+        [first.id, 'Audit One'],
+      ]);
+    } finally {
+      await Promise.all([target, first, second].map((user) => deleteTestUser(user)));
+    }
+  });
+});
+
 describe('GET /api/admin/audit: filters', () => {
   it('entityType + entityId returns exactly that entity, as DTOs', async () => {
     const rows = await subjectRows();
@@ -98,6 +174,7 @@ describe('GET /api/admin/audit: filters', () => {
       changes: { role: ['CUSTOMER', 'STAFF'] },
       reason: null,
       requestId: `audit-read-${ROLE_CHANGES - 1}`,
+      actorName: expect.any(String),
     });
   });
 
@@ -286,5 +363,13 @@ describe('audit_log indexes', () => {
         '(actor_id, id DESC)',
       ]),
     );
+  });
+
+  // The console's Audit log filters by date alone; without this a from/to read scanned the whole table.
+  it('a date range has an index on occurred_at', () => {
+    const defs = localSql<{ indexdef: string }>(
+      `select indexdef from pg_indexes where schemaname = 'public' and tablename = 'audit_log'`,
+    ).map((row) => row.indexdef.replace(/^.* USING btree /, ''));
+    expect(defs).toContain('(occurred_at)');
   });
 });

@@ -8,6 +8,7 @@ import type {
   AdminRefundDto,
   ReconExceptionDto,
   AnnouncementDto,
+  AdminAuditEntryDto,
   AuditEntryDto,
   CancellationPolicyDto,
   ComplaintDto,
@@ -38,6 +39,7 @@ import type {
   StockMovementDto,
   StoreSummaryDto,
   UserDto,
+  UsualDto,
 } from '../types/api';
 import type { ComplaintRow } from '../services/complaint.service';
 import type { OrderWindowRow } from '../services/orderWindow.service';
@@ -285,6 +287,8 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     newItemDays: settings.new_item_days,
     trendingWindowMinutes: settings.trending_window_minutes,
     trendingMinOrders: settings.trending_min_orders,
+    usualsMinOrders: settings.usuals_min_orders,
+    usualsHalfLifeDays: settings.usuals_half_life_days,
     grievanceOfficerName: settings.grievance_officer_name,
     grievanceOfficerDesignation: settings.grievance_officer_designation,
     grievanceOfficerEmail: settings.grievance_officer_email,
@@ -408,6 +412,10 @@ export function toMenuItemDto(item: Tables<'menu_items'>): MenuItemDto {
     // Filled by the public menu (loadMenu) while order_windows is on.
     preorder: null,
   };
+}
+
+export function toUsualDto(row: { menu_item_id: string; order_count: number }): UsualDto {
+  return { menuItemId: row.menu_item_id, orderCount: row.order_count };
 }
 
 export function toManagedMenuItemDto(item: Tables<'menu_items'>): ManagedMenuItemDto {
@@ -612,6 +620,17 @@ export function toAuditEntryDto(entry: Tables<'audit_log'>): AuditEntryDto {
     changes: entry.changes as AuditEntryDto['changes'],
     reason: entry.reason,
     requestId: entry.request_id,
+  };
+}
+
+/** The admin's audit row: the store's row plus the actor's name (`names` from audit.service.actorNames, one read per page). */
+export function toAdminAuditEntryDto(
+  entry: Tables<'audit_log'>,
+  names: ReadonlyMap<string, string>,
+): AdminAuditEntryDto {
+  return {
+    ...toAuditEntryDto(entry),
+    actorName: (entry.actor_id && names.get(entry.actor_id)) ?? null,
   };
 }
 

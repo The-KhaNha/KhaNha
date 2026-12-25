@@ -25,6 +25,8 @@ import { OutdatedBanner } from './features/version/OutdatedBanner';
 import { documentTitle, getShellConfig } from './appShell';
 import { cn } from './lib/cn';
 import { LangContext, translate, useEffectiveLang } from './lib/i18n';
+import { useMediaQuery } from './lib/useMediaQuery';
+import { ADMIN_HOME } from './features/admin/adminRules';
 import { currentSection, hostRedirect, sectionHome, sectionOfPath } from './lib/hosts';
 import { runtimeEnv } from './lib/runtimeEnv';
 import { orderPage } from './pageChunks';
@@ -78,7 +80,11 @@ const StaffStoresPage = lazy(() =>
   import('./pages/Manage').then((m) => ({ default: m.StaffStoresPage })),
 );
 
-const WIDTH_CLASS = { default: 'max-w-md md:max-w-lg', wide: 'max-w-md md:max-w-2xl' } as const;
+const WIDTH_CLASS = {
+  default: 'max-w-md md:max-w-lg',
+  wide: 'max-w-md md:max-w-2xl',
+  console: 'max-w-md md:max-w-2xl lg:max-w-5xl',
+} as const;
 
 /**
  * With the three hosts set (lib/hosts.ts), a path of another section leaves for its host before anything renders, and
@@ -101,11 +107,13 @@ function AppShell() {
   // The staff pages are the translated ones: their top bar, tabs and tab title follow the saved language with them.
   const { lang } = useEffectiveLang(pathname.startsWith('/staff'));
   const config = getShellConfig(pathname);
+  // The query pages/Admin.tsx calls DESKTOP (importing it would pull that lazy page into the first load).
+  const desktop = useMediaQuery('(min-width: 64rem)');
   const section = currentSection(pathname, window.location, runtimeEnv.hosts);
   const customer = section === 'customer';
   const cartCount = useCartStore(selectCount);
   const showCartBar = customer && config.cartBar && cartCount > 0;
-  // Admin has one page: no tabs, and no room kept for them.
+  // Admin moves between its sections through its own list: no tabs, and no room kept for them.
   const showNav = config.bottomNav && section !== 'admin';
   const widthClass = WIDTH_CLASS[config.width ?? 'default'];
   const pageRef = useRef<HTMLDivElement>(null);
@@ -137,7 +145,11 @@ function AppShell() {
         <p aria-live="polite" className="sr-only">
           {translate(lang, config.title)}
         </p>
-        <PageBoundary key={pathname}>
+        {/* The admin console keeps one boundary for all its sections (it holds their shared settings read and puts a
+            boundary around each section itself), so a switch between sections does not remount it. */}
+        <PageBoundary
+          key={pathname === '/admin' || pathname.startsWith('/admin/') ? '/admin' : pathname}
+        >
           <Routes>
             <Route path="/" element={<StoreListPage />} />
             <Route path="/s/:storeSlug" element={<HomePage />} />
@@ -222,7 +234,7 @@ function AppShell() {
               }
             />
             <Route
-              path="/admin"
+              path="/admin/*"
               element={
                 <RequireRole role="ADMIN" fallback={<NotFoundPage />}>
                   <AdminPage />
@@ -250,8 +262,10 @@ function AppShell() {
     );
 
   // Staff and admin never see the cart; their right slot is the profile. A back target on a customer path ("/") would
-  // jump to the customer host, so it becomes the section's own home.
-  const backTo = config.topBar?.backTo;
+  // jump to the customer host, so it becomes the section's own home. On a desktop the admin hub redirects to
+  // Complaints, so a section's Back would loop: it goes to Profile instead.
+  const backTo =
+    desktop && config.topBar?.backTo === ADMIN_HOME ? '/profile' : config.topBar?.backTo;
   const topBar = config.topBar && {
     ...config.topBar,
     backTo:

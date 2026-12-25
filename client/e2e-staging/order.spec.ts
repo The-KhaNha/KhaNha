@@ -1,9 +1,13 @@
 import { expect, test } from '@playwright/test';
 
-// One real order on staging after its deploy (playwright.staging.config.ts): sign in as the seeded customer, open the
-// first store, add its first available item, pay through staging's fake provider (its own page, PAYMENT_PROVIDER=fake),
-// and land on the placed order. It reaches the real API, database and worker, which the image and public smokes
-// (scripts/ci/image-smoke.sh, deploy-smoke.sh) do not.
+// One real checkout on staging after its deploy (playwright.staging.config.ts): sign in as the seeded customer, open the
+// first store, add its first available item and pay. It reaches the real API, database and payment provider, which the
+// image and public smokes (scripts/ci/image-smoke.sh, deploy-smoke.sh) do not. With the fake provider
+// (PAYMENT_PROVIDER=fake, its own page) it pays and lands on the placed order. With Razorpay (test mode, since
+// 24 December 2026) it stops once Razorpay's popup is open: the checkout made a real test-mode order with staging's
+// keys, and the CSP let the popup load.
+// ponytail: Razorpay's popup is not driven (its UI is Razorpay's and changes unannounced); the paid path there is the
+// manual test-mode runs and the adapter's contract suite. Drive it here if a test-mode regression ever slips past them.
 const email = process.env.SMOKE_EMAIL;
 const password = process.env.SMOKE_PASSWORD;
 
@@ -52,9 +56,23 @@ test('a customer places an order on a phone', async ({ page }) => {
   if ((await phone.inputValue()) === '') await phone.fill('98765 43210');
   await page.getByRole('button', { name: /^Pay · ₹/ }).click();
 
-  // The fake provider's page (server/src/routes/fakeGateway.routes.ts): Pay marks it paid and returns to the order,
-  // whose page confirms it with the API.
-  await expect(page).toHaveURL(/\/api\/fake-gateway\//, { timeout: 30_000 });
+  // The fake provider's page (server/src/routes/fakeGateway.routes.ts), or Razorpay's popup (an iframe checkout.js
+  // puts over the checkout, served from a razorpay.com host): whichever the deployment's provider opens.
+  const razorpay = page
+    .locator('iframe.razorpay-checkout-frame, iframe[src*="razorpay.com"]')
+    .first();
+  await expect(razorpay.or(page.getByRole('button', { name: 'Pay', exact: true }))).toBeVisible({
+    timeout: 30_000,
+  });
+  if (await razorpay.isVisible()) {
+    // Give the popup time to load its own scripts, so a CSP origin it still lacks is reported below.
+    await expect(razorpay.contentFrame().locator('body')).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(3000);
+    expect(violations, 'CSP violations').toEqual([]);
+    return;
+  }
+  // The fake: Pay marks it paid and returns to the order, whose page confirms it with the API.
+  await expect(page).toHaveURL(/\/api\/fake-gateway\//);
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
   await expect(page).toHaveURL(/\/orders\/[^/]+/, { timeout: 30_000 });
   await expect(page.getByText('Total paid', { exact: false })).toBeVisible({ timeout: 30_000 });

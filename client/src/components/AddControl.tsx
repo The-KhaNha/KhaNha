@@ -3,6 +3,7 @@ import type { MenuItem } from '../types/api';
 import {
   availableQuantity,
   lineLimit,
+  sameKind,
   toCartRun,
   unavailableLabel,
 } from '../features/cart/cartRules';
@@ -35,10 +36,12 @@ export function AddControl({ item, photoRef, onCustomise }: AddControlProps) {
   const decrement = useCartStore((s) => s.decrement);
   const t = useT();
   const add = cardAdd(item);
+  // A pre-order item goes in for its one open run (P7-B.5); an ordinary one for now.
+  const run = add.kind === 'ADD' ? add.run : null;
+  // A saved line for another pickup is not this card's to step: Add asks to replace the cart.
+  const inThisRun = useCartStore((s) => sameKind(s, run));
 
   function handleAdd() {
-    // A pre-order item goes in for its one open run (P7-B.5); an ordinary one for now.
-    const run = add.kind === 'ADD' ? add.run : null;
     if (!addToCart(itemForRun(item, run), 1, [], run && toCartRun(run))) return;
     if (photoRef.current) flyToCart(photoRef.current, item.imageUrl);
   }
@@ -60,7 +63,7 @@ export function AddControl({ item, photoRef, onCustomise }: AddControlProps) {
   const maxQuantity = availableQuantity(item);
   const limit = lineLimit(maxQuantity, limits);
 
-  if (quantity > 0) {
+  if (quantity > 0 && inThisRun) {
     return (
       <div className="flex flex-col items-end">
         <span className="inline-flex origin-right animate-stepper-in">

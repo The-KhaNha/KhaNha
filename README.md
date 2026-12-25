@@ -145,14 +145,14 @@ These passwords work on the local stack only. Shared staging uses deployment-pro
 [DEPLOYMENT.md](docs/DEPLOYMENT.md#server-environment-variables)), and production has no demo accounts.
 
 Or tap **Create an account** in the app; new accounts are customers. The admin account is a site-wide
-developer/operator role (the `/admin` dashboard), not a restaurant role — see
+developer/operator role (the `/admin` console), not a restaurant role — see
 [docs/PERMISSIONS.md](docs/PERMISSIONS.md#roles). The first `/admin` visit asks the admin to set up an authenticator app (TOTP); set `ADMIN_MFA_REQUIRED=false` in `server/.env` to skip it locally ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#admin-second-factor)).
 
 ## Opening the apps
 
 - **Customer app:** http://localhost:5173 — designed for a phone; on a laptop, a narrow window or the browser's device toolbar (390 × 844) shows it as intended.
 - **Staff dashboard:** http://localhost:5173/login → sign in with the staff account → you land on http://localhost:5173/staff. Non-staff accounts are sent back to the home page.
-- **Admin dashboard:** http://localhost:5173/login → sign in with the admin account → you land on http://localhost:5173/admin. Non-admin accounts are sent back to the home page. The Restaurants section creates a restaurant and its owner invite link (nothing is emailed).
+- **Admin dashboard:** http://localhost:5173/login → sign in with the admin account → you land on http://localhost:5173/admin. Non-admin accounts are sent back to the home page. Its Restaurants section (`/admin/restaurants`) creates a restaurant and its owner invite link (nothing is emailed).
 
 > **Demo tip:** when the customer and staff run in the _same_ browser, open the staff dashboard in a private/incognito window (or another browser). Both tabs share one login otherwise, and after a page reload the most recent login wins. In real use they are on different devices.
 
@@ -279,5 +279,8 @@ The gate for a changed package is `pnpm run typecheck && pnpm run lint && pnpm t
 | Customer page never moves past **Placed**                                                                       | The API isn't reachable through the proxy — is it on port 8000? `curl http://localhost:8000/api/health` should print `{"ok":true}`.                                        |
 
 ## What V0 deliberately leaves out
+
+V0's scope, kept as history: later phases added payments and refunds (Razorpay, [docs/PAYMENTS.md](docs/PAYMENTS.md)),
+several stores, QR pickup, push notifications and more ([plans/ROADMAP.md](plans/ROADMAP.md#where-each-phase-stands)).
 
 One shop only, and nothing beyond the pickup flow: no delivery, maps or location, no GST/taxes or platform/service/handling fees, no discounts, coupons or loyalty, no recommendations or AI, no QR codes, no real payment gateway (payment is simulated, but the order flow is written so a gateway can slot in later), no refunds or wallets, no inventory or item variants, no push notifications, no reporting/analytics, no merchant onboarding, no OTP/social login, no infrastructure beyond Supabase (no Redis, queues or microservices). Real-time updates are plain polling every few seconds.

@@ -4,8 +4,11 @@ import { VALIDATION } from '../config/fallbacks';
 import type { Complaint, HandledComplaint } from '../../types/api';
 import type { Decision } from '../../services/complaints';
 
-/** The bounds `complaint.schema.ts` holds: a complaint's text and an answer's note (parity-tested with the server). */
-export const { bodyMax: BODY_MAX, noteMax: NOTE_MAX } = VALIDATION.complaint;
+/**
+ * The server's bounds on a complaint's text, an answer's note, and the most rows one list returns (parity-tested with
+ * the server).
+ */
+export const { bodyMax: BODY_MAX, noteMax: NOTE_MAX, listMax: LIST_MAX } = VALIDATION.complaint;
 /** How long a store has to answer before an admin takes it over: the law's number, not a setting (CONFIGURATION.md). */
 export const STORE_ANSWER_HOURS = 48;
 const MS_PER_HOUR = 60 * 60 * 1000;

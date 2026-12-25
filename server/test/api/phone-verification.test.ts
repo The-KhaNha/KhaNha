@@ -92,6 +92,8 @@ async function squat(user: TestUser) {
     .from('profiles')
     .update({
       email_verified_at: null,
+      // The contact number the squatter typed: the owner's order updates would go to it (/break, 23 December 2026).
+      phone: newNumber(),
       whatsapp_id: newNumber(),
       whatsapp_opt_in_at: new Date().toISOString(),
     })
@@ -114,6 +116,7 @@ function waysIn(user: TestUser) {
        (select coalesce(phone, '') from auth.users where id = '${user.id}') as auth_phone,
        (select encrypted_password is not null from auth.users where id = '${user.id}') as password,
        (select phone_verified_at is not null from public.profiles where id = '${user.id}') as phone_verified,
+       (select coalesce(phone, '') from public.profiles where id = '${user.id}') as profile_phone,
        (select whatsapp_id from public.profiles where id = '${user.id}') as whatsapp_id,
        (select count(*)::int from public.whatsapp_link_codes where user_id = '${user.id}') as link_codes,
        (select count(*)::int from public.push_subscriptions where user_id = '${user.id}') as push,
@@ -126,6 +129,7 @@ function waysIn(user: TestUser) {
 
 const gone = {
   auth_phone: '',
+  profile_phone: '',
   phone_verified: false,
   whatsapp_id: null,
   link_codes: 0,

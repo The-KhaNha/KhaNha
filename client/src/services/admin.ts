@@ -1,4 +1,5 @@
 import type {
+  AdminAuditPage,
   AdminBrand,
   BrandInvite,
   FeatureFlag,
@@ -66,3 +67,21 @@ export const fetchStagingTeam = () => request<StagingTeam>('/admin/staging/team'
 
 export const assignStagingTeam = (body: StagingTeamAssignment) =>
   request<void>('/admin/staging/team', { method: 'PUT', body });
+
+export interface AuditQuery {
+  entityType?: string;
+  entityId?: string;
+  actorId?: string;
+  from?: string;
+  to?: string;
+  before?: number;
+}
+
+export function fetchAdminAudit(query: AuditQuery): Promise<AdminAuditPage> {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(name, String(value));
+  }
+  const search = params.toString();
+  return request<AdminAuditPage>(`/admin/audit${search ? `?${search}` : ''}`);
+}

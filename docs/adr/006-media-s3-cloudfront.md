@@ -64,5 +64,5 @@ the worker builds the variants. This replaces the Supabase Storage plan in CLAUD
 [p8.3]: ../../plans/ROADMAP.md#p83-media-bucket-and-cdn
 [docs-and-rule-changes]: ../../plans/ROADMAP.md#docs-and-rule-changes
 [adr-011]: 011-free-tiers.md
-[p8-plan]: ../../plans/P8_INFRASTRUCTURE.md
+[p8-plan]: ../../plans/ROADMAP.md#p8--infrastructure-and-delivery
 [p7b-plan]: ../../plans/P7B_REQUESTED_CHANGES.md

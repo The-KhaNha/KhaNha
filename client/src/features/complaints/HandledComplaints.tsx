@@ -142,6 +142,7 @@ export function HandledComplaints({
   onView,
   refund,
   answer,
+  openCount,
 }: {
   read: ComplaintsRead;
   view: ComplaintView;
@@ -152,6 +153,8 @@ export function HandledComplaints({
     decision: Decision,
     note: string,
   ) => Promise<HandledComplaint>;
+  /** Shown on the Open button: "Open (3)", or "Open (200+)" for a list the server cut. */
+  openCount?: string;
 }) {
   const t = useT();
   const { data, isLoading, error, reload } = read;
@@ -174,7 +177,7 @@ export function HandledComplaints({
   };
   return (
     <div className="space-y-3">
-      <div role="group" aria-label={t('Show')} className="flex gap-1">
+      <div role="group" aria-label={t('Show')} className="flex flex-wrap gap-1">
         {(['open', 'resolved'] as const).map((v) => (
           <Button
             key={v}
@@ -183,6 +186,7 @@ export function HandledComplaints({
             onClick={() => onView(v)}
           >
             {v === 'open' ? t('Open') : t('Answered')}
+            {v === 'open' && openCount !== undefined && ` (${openCount})`}
           </Button>
         ))}
       </div>

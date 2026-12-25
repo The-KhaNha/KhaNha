@@ -8,7 +8,7 @@ import type {
   OrderComplaintInput,
   ResolveComplaintInput,
 } from '../schemas/complaint.schema';
-import { COMPLAINT_PHOTO_UPLOADS_PER_DAY, OPEN_COMPLAINTS_MAX } from '../schemas/limits';
+import { COMPLAINT_PHOTO_UPLOADS_PER_DAY, LIMITS, OPEN_COMPLAINTS_MAX } from '../schemas/limits';
 import type { CreateUploadInput } from '../schemas/media.schema';
 import type { AuthUser, RequestContext } from '../types/auth';
 import {
@@ -24,9 +24,6 @@ import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import * as media from './media.service';
 import { aggregateOpenedBy } from './order.service';
 import { getStoreById } from './store.service';
-
-/** The most rows one list returns (docs/CONFIGURATION.md, platform constant); none is paginated. */
-const COMPLAINT_LIST_MAX = 200;
 
 // Every answer is the whole complaint; the serializers decide who sees which of it.
 const selectComplaints = () =>
@@ -125,7 +122,7 @@ export async function listOwnComplaints(userId: string): Promise<ComplaintRow[]>
   const { data } = await selectComplaints()
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
-    .limit(COMPLAINT_LIST_MAX)
+    .limit(LIMITS.complaint.listMax)
     .throwOnError();
   return data;
 }
@@ -151,7 +148,7 @@ async function workList(
           .order('created_at', { ascending: true })
       : query.eq('status', 'RESOLVED').order('resolved_at', { ascending: false })
   )
-    .limit(COMPLAINT_LIST_MAX)
+    .limit(LIMITS.complaint.listMax)
     .throwOnError();
   return data;
 }

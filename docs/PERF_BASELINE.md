@@ -121,7 +121,7 @@ All four changes are the react-hooks v7 fixes described in scope (ref/setState-i
 
 ## Worker (`server/src/worker.ts`, 2026-11-01, P1 PR 04, local Supabase)
 
-Reads are quick `pgmq.read` calls with a 2 s wait in the worker when a queue is empty (`POLL_SECONDS`). The first
+Reads are quick `pgmq.read` calls with a wait in the worker when a queue is empty (2 s when measured; since 24 December 2026 each handler's `pollSeconds`, 5 s to 60 s, docs/JOBS.md). The first
 version long-polled for 5 s; its numbers are kept for comparison.
 
 | Measure                                     | Quick reads (current)                                                               | Long-poll (first version, replaced)                               |

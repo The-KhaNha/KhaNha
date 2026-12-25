@@ -3,7 +3,8 @@
 // idempotency header, retries and webhook mapping; and, only when test keys are set, the parts of the contract a test
 // can drive against the real API (paying needs a person at Razorpay's popup).
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { takesRealMoney } from '../../src/integrations/payments';
 import {
   RAZORPAY_EVENT_ID_HEADER,
   RAZORPAY_SIGNATURE_HEADER,
@@ -12,7 +13,7 @@ import {
   signRazorpayWebhook,
   type RazorpayConfig,
 } from '../../src/integrations/payments/razorpay';
-import { parseEnv, productionProblems } from '../../src/utils/env';
+import { env, parseEnv, productionProblems } from '../../src/utils/env';
 import { IntegrationError } from '../../src/utils/errors';
 import { gatewayContract, type PaymentWebhook } from './payments-port.contract';
 
@@ -576,7 +577,9 @@ describe('Razorpay in the environment', () => {
     if (!parsed.ok) expect(parsed.problems).toContain('RAZORPAY_KEY_ID');
   });
 
-  it('is refused in production: the spike runs on staging and nowhere money is real', () => {
+  // P5 go-live: Razorpay is the provider. The live-key rule above keeps test keys out of production; which stores
+  // take real money is the real_payments flag (takesRealMoney).
+  it('is accepted in production', () => {
     expect(
       productionProblems({
         APP_ENV: 'production',
@@ -588,7 +591,27 @@ describe('Razorpay in the environment', () => {
         WHATSAPP_PROVIDER: 'none',
         ADMIN_MFA_REQUIRED: true,
       }),
-    ).toEqual([expect.stringContaining('PAYMENT_PROVIDER=razorpay')]);
+    ).toEqual([]);
+  });
+});
+
+// P5 go-live: what counts as real money. Only production with a provider; staging's test mode and the fake do not.
+describe('takesRealMoney', () => {
+  const saved = { appEnv: env.APP_ENV, provider: env.PAYMENT_PROVIDER };
+  afterEach(() => {
+    env.APP_ENV = saved.appEnv;
+    env.PAYMENT_PROVIDER = saved.provider;
+  });
+
+  it.each([
+    ['production', 'razorpay', true],
+    ['production', 'none', false],
+    ['staging', 'razorpay', false],
+    ['local', 'fake', false],
+  ] as const)('%s with %s: %s', (appEnv, provider, real) => {
+    env.APP_ENV = appEnv;
+    env.PAYMENT_PROVIDER = provider;
+    expect(takesRealMoney()).toBe(real);
   });
 });
 

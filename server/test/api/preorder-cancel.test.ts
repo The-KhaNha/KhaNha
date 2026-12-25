@@ -303,6 +303,42 @@ describe('a checkout for a run', () => {
 });
 
 describe('skipping a run', () => {
+  it('waits for an order staff are marking ready, and is then refused, not half-done', async () => {
+    const { windowId, runId } = await preorder({
+      items: [{ name: 'Cold Coffee' }],
+      opensAt: at(-60 * MINUTE),
+      cutoffAt: at(-MINUTE),
+    });
+    const readying = await paidPreorder(runId, at(-5 * MINUTE));
+    const placed = await paidPreorder(runId, at(-5 * MINUTE));
+    expect((await moveStatus(readying, 'PREPARING')).status).toBe(200);
+    // Staff mark it ready in a transaction still open when the skip starts: the run's lock does not stop them.
+    const holding = run('pnpm', [
+      'exec',
+      'supabase',
+      'db',
+      'query',
+      `do $$ begin
+         perform 1 from public.orders where id = '${readying}' for update;
+         perform pg_advisory_xact_lock(7784);
+         perform pg_sleep(3);
+         perform public.update_order_status('${readying}', 'READY', array['PREPARING']::public.order_status[],
+                                            '{"type":"SYSTEM"}'::jsonb, null);
+       end $$`,
+    ]);
+    try {
+      waitForLock(7784, 'the order lock');
+      const res = await changeRun(windowId, runId, { skipped: true });
+      await holding;
+      expectError(res, 400, 'VALIDATION_ERROR');
+      expect((await order(readying)).status).toBe('READY');
+      expect((await order(placed)).status).toBe('PLACED');
+      expect(await refunds(placed)).toEqual([]);
+    } finally {
+      await settle(holding);
+    }
+  }, 40_000);
+
   it('cancels each of its orders as the store, in full, once; a repeat refunds nothing', async () => {
     const { windowId, runId } = await preorder({ items: [{ name: 'Cold Coffee' }] });
     const ids = [await paidPreorder(runId), await paidPreorder(runId)];
@@ -436,6 +472,38 @@ describe('moving a run that has orders', () => {
         event(new Date(Date.parse(run.pickup_from) - 60 * MINUTE).toISOString()),
       ),
     ).toBe(0);
+    // Same pickup but reopened (a move of the cutoff alone clears closed_at): not closed, so no "has closed".
+    expect(await notifyRunEvent(event(run.pickup_from))).toBe(0);
+    await supabaseAdmin
+      .from('order_window_runs')
+      .update({ closed_at: new Date().toISOString() })
+      .eq('id', runId)
+      .throwOnError();
     expect(await notifyRunEvent(event(run.pickup_from))).toBeGreaterThan(0);
+  });
+
+  it('drops the notice of an earlier close once the run has closed again', async () => {
+    const { runId, run } = await preorder({ items: [{ name: 'Cold Coffee' }] });
+    const second = new Date().toISOString();
+    await supabaseAdmin
+      .from('order_window_runs')
+      .update({ closed_at: second })
+      .eq('id', runId)
+      .throwOnError();
+    const closedAt = (at: string) => ({
+      eventId: crypto.randomUUID(),
+      type: 'order_window.closed',
+      aggregateType: 'order_window_run',
+      aggregateId: runId,
+      storeId,
+      payload: { name: 'Ramen night', orders: 1, pickupFrom: run.pickup_from, closedAt: at },
+      actor: { type: 'SCHEDULER' },
+      requestId: null,
+      occurredAt: new Date().toISOString(),
+    });
+    expect(
+      await notifyRunEvent(closedAt(new Date(Date.parse(second) - MINUTE).toISOString())),
+    ).toBe(0);
+    expect(await notifyRunEvent(closedAt(second))).toBeGreaterThan(0);
   });
 });

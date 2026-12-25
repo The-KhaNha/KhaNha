@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gatewayFor } from '../../src/integrations/payments';
 import { env } from '../../src/utils/env';
 import { IntegrationError } from '../../src/utils/errors';
+import { invalidate } from '../../src/utils/cache';
 import { logger } from '../../src/utils/logger';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -362,6 +363,90 @@ describe('POST /api/checkout', () => {
     const again = await checkout(customer1, body);
     expect(again.body.order.id).toBe(first.body.order.id);
     expect(again.body.payment.session).toEqual(first.body.payment.session);
+  });
+});
+
+// P5 go-live: in production with a real provider, only a store with the real_payments flag takes money (one pilot
+// store first). Production is played here by switching APP_ENV and the provider, as the tests above switch providers;
+// the provider's own call is stubbed, so nothing leaves the machine.
+describe('POST /api/checkout — real money, one store at a time', () => {
+  const saved = {
+    appEnv: env.APP_ENV,
+    provider: env.PAYMENT_PROVIDER,
+    keyId: env.RAZORPAY_KEY_ID,
+    secret: env.RAZORPAY_KEY_SECRET,
+    webhook: env.RAZORPAY_WEBHOOK_SECRET,
+  };
+  const flag = async (enabled: boolean, storeIds?: string[]) => {
+    await supabaseAdmin
+      .from('feature_flags')
+      .update({ enabled, rules: storeIds ? { storeIds } : {} })
+      .eq('key', 'real_payments')
+      .throwOnError();
+    invalidate();
+  };
+  const goLive = () => {
+    env.APP_ENV = 'production';
+    env.PAYMENT_PROVIDER = 'razorpay';
+    env.RAZORPAY_KEY_ID = 'rzp_live_gate_test';
+    env.RAZORPAY_KEY_SECRET = 'gate-test-secret';
+    env.RAZORPAY_WEBHOOK_SECRET = 'gate-test-webhook';
+  };
+  afterEach(async () => {
+    env.APP_ENV = saved.appEnv;
+    env.PAYMENT_PROVIDER = saved.provider;
+    env.RAZORPAY_KEY_ID = saved.keyId;
+    env.RAZORPAY_KEY_SECRET = saved.secret;
+    env.RAZORPAY_WEBHOOK_SECRET = saved.webhook;
+    await flag(false);
+  });
+
+  it('409 PAYMENTS_NOT_ENABLED, before any stock is held, for a store without the flag', async () => {
+    await setStock(5);
+    await flag(true, [randomUUID()]);
+    goLive();
+    const create = vi.spyOn(gatewayFor('razorpay'), 'createOrder');
+    expectError(await checkout(customer1, checkoutBody()), 409, 'PAYMENTS_NOT_ENABLED');
+    expect(create).not.toHaveBeenCalled();
+    expect(await stock()).toBe(5);
+  });
+
+  it("lets the flagged store's checkout reach the provider", async () => {
+    await setStock(5);
+    await flag(true, [storeId]);
+    goLive();
+    const create = vi
+      .spyOn(gatewayFor('razorpay'), 'createOrder')
+      .mockRejectedValueOnce(
+        new IntegrationError('razorpay', 'createOrder', true, { cause: new Error('stubbed') }),
+      );
+    // The stub refuses, so the answer is the provider's 503, not the gate's 409: the gate let it through.
+    expectError(await checkout(customer1, checkoutBody()), 503, 'PAYMENT_UNAVAILABLE');
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('never gates staging or local: a test-mode provider moves no real money', async () => {
+    await setStock(5);
+    await flag(false);
+    const res = await checkout(customer1, checkoutBody());
+    expect(res.status).toBe(201);
+  });
+
+  it('never gates staging on a real provider either: its keys are test-mode', async () => {
+    await setStock(5);
+    await flag(false);
+    env.APP_ENV = 'staging';
+    env.PAYMENT_PROVIDER = 'razorpay';
+    env.RAZORPAY_KEY_ID = 'rzp_test_gate_test';
+    env.RAZORPAY_KEY_SECRET = 'gate-test-secret';
+    env.RAZORPAY_WEBHOOK_SECRET = 'gate-test-webhook';
+    const create = vi
+      .spyOn(gatewayFor('razorpay'), 'createOrder')
+      .mockRejectedValueOnce(
+        new IntegrationError('razorpay', 'createOrder', true, { cause: new Error('stubbed') }),
+      );
+    expectError(await checkout(customer1, checkoutBody()), 503, 'PAYMENT_UNAVAILABLE');
+    expect(create).toHaveBeenCalledOnce();
   });
 });
 

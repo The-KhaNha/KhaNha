@@ -5,6 +5,12 @@ switch later. This file is the reference behind [ROADMAP.md P4](ROADMAP.md#p4--p
 and the ADR-003 it produces. The ranking tables, the model A vs B requirements and trade-offs, the fallback ladder and
 the switching options live here, so they survive when the roadmap's P4 checklist is trimmed.
 
+> **Status, 25 December 2026:** the provider is chosen
+> ([ADR-003](../docs/adr/003-payment-aggregator-chosen-in-p4.md)): Razorpay for go-live as an interim, Cashfree the
+> target; Paytm was not spiked. The money model (A or B) still waits for the CA
+> ([P5 gate G2](P5_PAYMENTS.md#gates)), no written rate is recorded here, and the text below is the research as
+> gathered, kept for that decision and the switch.
+
 > **Researched on 28 September 2026 from public sources, listed [at the end](#sources).** Prices, promotions and
 > terms change often. Confirm every number in writing before signing, and update this file when a term changes.
 > The legal and tax readings are ours, not advice; a CA and a lawyer confirm them

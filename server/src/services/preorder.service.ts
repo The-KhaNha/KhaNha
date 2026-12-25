@@ -1,5 +1,5 @@
 import { LISTED_STATUSES } from '../domain/orderMachine';
-import { chooseRun, type PreorderRun, type PreorderWindow } from '../domain/preorder';
+import { chooseRun, RUNS_LISTED, type PreorderRun, type PreorderWindow } from '../domain/preorder';
 import type { QuoteInput } from '../schemas/order.schema';
 import type { PrepListDto, StoreRunDto } from '../types/api';
 import type { RequestContext } from '../types/auth';
@@ -111,17 +111,41 @@ const COOKED_STATUSES = LISTED_STATUSES.filter((s) => s !== 'CANCELLED' && s !==
  */
 export async function listStoreRuns(storeId: string, now = new Date()): Promise<StoreRunDto[]> {
   if (!(await isEnabled('order_windows', { storeId }))) return [];
-  const { data: runs } = await supabaseAdmin
-    .from('order_window_runs')
-    .select(
-      'id, window_id, pickup_on, cutoff_at, pickup_from, pickup_until, window:order_windows (name, deleted_at)',
-    )
-    .eq('store_id', storeId)
-    .eq('skipped', false)
-    .lte('opens_at', now.toISOString())
-    .gt('pickup_until', now.toISOString())
-    .order('pickup_from')
-    .throwOnError();
+  // Filtered before the limit, in SQL: runs of a deleted pre-order with nothing to cook would otherwise take the
+  // lane's places and push a live run with a later pickup off the end.
+  const [{ data: live }, { data: kept }] = await Promise.all([
+    supabaseAdmin
+      .from('order_window_runs')
+      .select(
+        'id, window_id, pickup_on, cutoff_at, pickup_from, pickup_until, window:order_windows!inner (name, deleted_at)',
+      )
+      .eq('store_id', storeId)
+      .eq('skipped', false)
+      .is('window.deleted_at', null)
+      .lte('opens_at', now.toISOString())
+      .gt('pickup_until', now.toISOString())
+      .order('pickup_from')
+      .limit(RUNS_LISTED)
+      .throwOnError(),
+    // A deleted pre-order's run still shows while it has orders to cook.
+    supabaseAdmin
+      .from('order_window_runs')
+      .select(
+        'id, window_id, pickup_on, cutoff_at, pickup_from, pickup_until, window:order_windows!inner (name, deleted_at), cooked:orders!inner (id)',
+      )
+      .eq('store_id', storeId)
+      .eq('skipped', false)
+      .not('window.deleted_at', 'is', null)
+      .in('cooked.status', COOKED_STATUSES)
+      .lte('opens_at', now.toISOString())
+      .gt('pickup_until', now.toISOString())
+      .order('pickup_from')
+      .limit(RUNS_LISTED)
+      .throwOnError(),
+  ]);
+  const runs = [...live, ...kept.map(({ cooked: _cooked, ...run }) => run)]
+    .sort((a, b) => Date.parse(a.pickup_from) - Date.parse(b.pickup_from))
+    .slice(0, RUNS_LISTED);
   if (runs.length === 0) return [];
   const { data: counts } = await supabaseAdmin
     .rpc('run_status_counts', { p_store_id: storeId, p_run_ids: runs.map((run) => run.id) })
@@ -135,27 +159,22 @@ export async function listStoreRuns(storeId: string, now = new Date()): Promise<
           (!status || row.status === status),
       )
       .reduce((sum, row) => sum + row.orders, 0);
-  return (
-    runs
-      // A deleted pre-order's run still shows while it has orders to cook.
-      .filter((run) => run.window.deleted_at === null || count(run.id) > 0)
-      .map((run) => ({
-        id: run.id,
-        windowId: run.window_id,
-        name: run.window.name,
-        pickupOn: run.pickup_on,
-        cutoffAt: run.cutoff_at,
-        pickupFrom: run.pickup_from,
-        pickupUntil: run.pickup_until,
-        closed: new Date(run.cutoff_at) <= now,
-        orders: {
-          total: count(run.id),
-          placed: count(run.id, 'PLACED'),
-          preparing: count(run.id, 'PREPARING'),
-          ready: count(run.id, 'READY'),
-        },
-      }))
-  );
+  return runs.map((run) => ({
+    id: run.id,
+    windowId: run.window_id,
+    name: run.window.name,
+    pickupOn: run.pickup_on,
+    cutoffAt: run.cutoff_at,
+    pickupFrom: run.pickup_from,
+    pickupUntil: run.pickup_until,
+    closed: new Date(run.cutoff_at) <= now,
+    orders: {
+      total: count(run.id),
+      placed: count(run.id, 'PLACED'),
+      preparing: count(run.id, 'PREPARING'),
+      ready: count(run.id, 'READY'),
+    },
+  }));
 }
 
 /** A run of this store's, or 404 (someone else's run is not found, never forbidden). */

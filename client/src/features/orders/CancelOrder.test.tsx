@@ -60,6 +60,10 @@ describe('CancelOrder', () => {
     expect(
       screen.getByText(/can no longer be cancelled: free cancelling ended at its cutoff/),
     ).toBeInTheDocument();
+    // Ready: no cancel path takes it, whatever a moved pickup did to its deadline, so no cutoff is blamed.
+    rerender(view(null, 'READY', PREORDER));
+    expect(screen.queryByText(/free cancelling ended at its cutoff/)).not.toBeInTheDocument();
+    expect(screen.getByText(/is ready and can no longer be cancelled/)).toBeInTheDocument();
     rerender(view(null, 'PENDING_PAYMENT', PREORDER));
     expect(screen.queryByText(/can no longer be cancelled/)).not.toBeInTheDocument();
     rerender(view(null, 'CANCELLED', PREORDER));

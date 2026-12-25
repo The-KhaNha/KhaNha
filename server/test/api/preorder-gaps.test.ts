@@ -1,9 +1,10 @@
 // P7-B.5: pre-order edges the other suites leave: checkout naming a real run that stopped taking orders, a run id sent
 // while the flag is off, and a deleted pre-order in the board's lane. Destructive (local only): it places orders.
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
-import { placePaidOrder, payAtRpc } from '../setup/payments';
+import { activePolicyVersion, placePaidOrder, payAtRpc } from '../setup/payments';
 import { auth, customer1, menuItem, staff, storeId, useOrdersFixture } from '../setup/orders';
 import {
   MINUTE,
@@ -74,6 +75,26 @@ describe('checkout naming a run that stopped taking orders', () => {
     expect(res.body.error).toBeUndefined();
     expect(res.status).toBe(201);
     expect(res.body.order.preorder).toBeNull();
+  });
+
+  it('replays a checkout whose run id was ignored, after the flag is turned on', async () => {
+    const { runId } = await preorder({ items: [{ name: 'Cold Coffee' }] });
+    await setFlag(false);
+    const sent = {
+      ...body(runId),
+      idempotencyKey: randomUUID(),
+      policyVersion: await activePolicyVersion(storeId),
+      customerPhone: '9876543210',
+    };
+    const send = () => api().post('/api/checkout').set(auth(customer1.token)).send(sent);
+    const first = await send();
+    expect(first.status).toBe(201);
+
+    await setFlag(true);
+    const retry = await send();
+    expect(retry.body.error).toBeUndefined();
+    expect(retry.status).toBe(201);
+    expect(retry.body.order.id).toBe(first.body.order.id);
   });
 });
 

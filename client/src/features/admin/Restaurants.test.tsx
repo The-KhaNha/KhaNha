@@ -41,6 +41,9 @@ const brand = (over: Partial<AdminBrand>): AdminBrand => ({
 const invite = { id: 'i1', email: 'o@x.test', expiresAt: '2099-12-01T00:00:00Z', createdAt: '' };
 const url = (token: string) => `${window.location.origin}/join/owner#${token}`;
 
+const openForm = async () =>
+  fireEvent.click(await screen.findByRole('button', { name: 'New restaurant' }));
+
 function fill(name: string, email: string) {
   fireEvent.change(screen.getByLabelText('Restaurant name'), { target: { value: name } });
   fireEvent.change(screen.getByLabelText('Owner email'), { target: { value: email } });
@@ -85,7 +88,7 @@ describe('Restaurants', () => {
       brand({ id: 'b', invite: { ...invite, expiresAt: '2000-01-01T00:00:00Z' } }),
     ]);
     render(<Restaurants />);
-    expect(await screen.findByText(/Invite open for o@x.test, expired/)).toBeInTheDocument();
+    expect(await screen.findByText(/Invite for o@x.test, expired/)).toBeInTheDocument();
   });
 
   it('creates a brand, shows the owner link once and reloads', async () => {
@@ -93,11 +96,15 @@ describe('Restaurants', () => {
     svc.createOwnerInvite.mockResolvedValue({ invite, token: 'tok123' });
     render(<Restaurants />);
     await screen.findByText('No restaurants yet');
+    await openForm();
     fill('Chai Point', 'o@x.test');
     fireEvent.click(screen.getByRole('button', { name: 'Create and get link' }));
     expect(await screen.findByText(url('tok123'))).toBeInTheDocument();
     expect(svc.createBrand).toHaveBeenCalledWith({ name: 'Chai Point' });
     expect(svc.createOwnerInvite).toHaveBeenCalledWith('b1', 'o@x.test');
+    // The form is gone: focus is on the panel around the link, not on <body>.
+    expect(document.activeElement).toContainElement(screen.getByText(url('tok123')));
+    expect(document.activeElement).not.toBe(document.body);
     await waitFor(() => expect(svc.fetchAdminBrands).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByText(url('tok123'))).toBeNull();
@@ -111,6 +118,7 @@ describe('Restaurants', () => {
     svc.createOwnerInvite.mockResolvedValue({ invite, token: 'tok789' });
     render(<Restaurants />);
     await screen.findByText('No restaurants yet');
+    await openForm();
     fill('Chai Point', 'o@x.test');
     fireEvent.click(screen.getByRole('button', { name: 'Create and get link' }));
     expect(
@@ -126,9 +134,12 @@ describe('Restaurants', () => {
     svc.fetchAdminBrands.mockResolvedValueOnce([]).mockResolvedValue([brand({})]);
     render(<Restaurants />);
     await screen.findByText('No restaurants yet');
+    await openForm();
     fill('Chai Point', 'o@x.test');
     fireEvent.click(screen.getByRole('button', { name: 'Create and get link' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That email belongs to an admin.');
+    // The form is gone and there is no link panel: focus goes back to the button, not to <body>.
+    expect(screen.getByRole('button', { name: 'New restaurant' })).toHaveFocus();
     fireEvent.click(await screen.findByRole('button', { name: 'Invite owner' }));
     expect(svc.createBrand).toHaveBeenCalledTimes(1);
 
@@ -151,6 +162,7 @@ describe('Restaurants', () => {
     );
     render(<Restaurants />);
     await screen.findByText('No restaurants yet');
+    await openForm();
     fill('Chai Point', 'o@x.test');
     fireEvent.click(screen.getByRole('button', { name: 'Create and get link' }));
     expect(await screen.findByText(/already uses that web address/)).toBeInTheDocument();
@@ -160,10 +172,41 @@ describe('Restaurants', () => {
   it('refuses a bad email before any call', async () => {
     render(<Restaurants />);
     await screen.findByText('No restaurants yet');
+    await openForm();
     fill('Chai Point', 'nope');
     fireEvent.click(screen.getByRole('button', { name: 'Create and get link' }));
     await waitFor(() => expect(screen.getByLabelText('Owner email')).toBeInvalid());
     expect(svc.createBrand).not.toHaveBeenCalled();
+  });
+
+  it('keeps the create form behind "New restaurant"', async () => {
+    render(<Restaurants />);
+    await screen.findByText('No restaurants yet');
+    expect(screen.queryByLabelText('Restaurant name')).toBeNull();
+    await openForm();
+    expect(screen.getByLabelText('Restaurant name')).toBeInTheDocument();
+  });
+
+  it('moves focus to the name field on open and back to the button on Cancel', async () => {
+    render(<Restaurants />);
+    await openForm();
+    expect(screen.getByLabelText('Restaurant name')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Restaurant name')).toBeNull();
+    expect(screen.getByRole('button', { name: 'New restaurant' })).toHaveFocus();
+    expect(svc.createBrand).not.toHaveBeenCalled();
+  });
+
+  it('lists a brand with an expired invite above an owned one, each with its status', async () => {
+    svc.fetchAdminBrands.mockResolvedValue([
+      brand({ id: 'a', name: 'Alpha', owner: { id: 'u', name: 'Olive', email: 'olive@x.test' } }),
+      brand({ id: 'z', name: 'Zed', invite: { ...invite, expiresAt: '2000-01-01T00:00:00Z' } }),
+    ]);
+    render(<Restaurants />);
+    const rows = await screen.findAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Zed');
+    expect(rows[0]).toHaveTextContent('Invite expired');
+    expect(rows[1]).toHaveTextContent('Alpha');
   });
 
   it('invites an owner from a brand with none', async () => {
@@ -171,7 +214,7 @@ describe('Restaurants', () => {
     svc.createOwnerInvite.mockResolvedValue({ invite, token: 'abc' });
     render(<Restaurants />);
     fireEvent.click(await screen.findByRole('button', { name: 'Invite owner' }));
-    fireEvent.change(screen.getAllByLabelText('Owner email')[1]!, {
+    fireEvent.change(screen.getByLabelText('Owner email'), {
       target: { value: 'o@x.test' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
@@ -217,10 +260,10 @@ describe('Restaurants', () => {
     expect(await screen.findByText(url('first'))).toBeInTheDocument();
     // The link stays locked until the admin is done with it.
     expect(screen.getAllByRole('button', { name: 'New link' })[1]).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Create and get link' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'New restaurant' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.getAllByRole('button', { name: 'New link' })[1]).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Create and get link' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'New restaurant' })).toBeEnabled();
   });
 
   // StagingTeam assigning an OWNER revokes that brand's open invite on the server; the page then bumps reloadSignal.
@@ -251,7 +294,7 @@ describe('Restaurants', () => {
       view.rerender(<Restaurants reloadSignal={1} />);
       await waitFor(() => expect(screen.queryByText(url('dead'))).toBeNull());
       expect(screen.getByRole('button', { name: 'New link' })).toBeEnabled();
-      expect(screen.getByRole('button', { name: 'Create and get link' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'New restaurant' })).toBeEnabled();
     });
 
     it("keeps another brand's link", async () => {
@@ -260,7 +303,7 @@ describe('Restaurants', () => {
       view.rerender(<Restaurants reloadSignal={1} />);
       expect(await screen.findByText(/Owner: Olive/)).toBeInTheDocument();
       expect(screen.getByText(url('dead'))).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Create and get link' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'New restaurant' })).toBeDisabled();
     });
   });
 });

@@ -35,3 +35,18 @@ export async function listAudit(query: AuditQuery, storeId?: string): Promise<Au
   const rows = data.slice(0, limit);
   return { rows, nextCursor: data.length > limit ? (rows.at(-1)?.id ?? null) : null };
 }
+
+/**
+ * The names of a page's actors, by profile id. A second read, not an embed: audit_log.actor_id has no foreign key (rows
+ * outlive their profile), so PostgREST cannot join it. One query per page, none for a page with no person.
+ */
+export async function actorNames(ids: readonly (string | null)[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (unique.length === 0) return new Map();
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('id, name')
+    .in('id', unique)
+    .throwOnError();
+  return new Map(data.map((profile) => [profile.id, profile.name]));
+}

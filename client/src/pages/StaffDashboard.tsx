@@ -130,10 +130,17 @@ export function StaffDashboardPage() {
   const preordersOn = storeFeatures.order_windows === true;
   const runs = useOrderRuns(storeId, preordersOn);
   const runsLoading = preordersOn && runs.data === null && runs.error === null;
+  // A store with pre-orders off keeps none waiting, whatever an earlier read left. While the reads fail, the last copy
+  // cannot say a cutoff has passed, so this device's clock does: that run's orders join the live lanes.
+  const shownRuns = useMemo(() => {
+    if (!preordersOn || !runs.data) return null;
+    if (!runs.error) return runs.data;
+    return runs.data.map((r) => ({ ...r, closed: r.closed || Date.parse(r.cutoffAt) <= minute }));
+  }, [preordersOn, runs.data, runs.error, minute]);
   // Pre-orders still waiting for their cutoff are out of the live lanes, the chips and their counts.
   const { live, waiting: preordersWaiting } = useMemo(
-    () => splitPreorders(orders ?? [], runs.data, runsLoading),
-    [orders, runs.data, runsLoading],
+    () => splitPreorders(orders ?? [], shownRuns, runsLoading),
+    [orders, shownRuns, runsLoading],
   );
   // A pre-order placed days ahead is no news for the kitchen now: it rings when its cutoff brings it into the lanes.
   const alert = useOrderAlert(alertOrders(orders, live, runsLoading));
@@ -522,10 +529,10 @@ export function StaffDashboardPage() {
             now={minute}
             connectionAction={storeId ? outagePause(storeId) : undefined}
             preorders={
-              storeId && storeFeatures.order_windows === true
+              storeId && preordersOn
                 ? {
                     storeId,
-                    runs: runs.data,
+                    runs: shownRuns,
                     waiting: preordersWaiting,
                     error: runs.error,
                     onRetry: runs.reload,

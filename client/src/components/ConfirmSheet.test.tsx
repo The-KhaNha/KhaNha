@@ -21,6 +21,23 @@ function renderSheet(busy: boolean) {
 }
 
 describe('ConfirmSheet', () => {
+  it('a step that is not destructive confirms in the brand colour, with its own cancel label', () => {
+    render(
+      <ConfirmSheet
+        title="Go live?"
+        text="Customers will see it."
+        confirmLabel="Go live"
+        cancelLabel="Not yet"
+        tone="primary"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Not yet' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Go live' })).toHaveClass('bg-brand-500');
+    expect(screen.getByRole('button', { name: 'Go live' })).not.toHaveClass('bg-cancel-50');
+  });
+
   it('Keep, Escape and the backdrop close it', () => {
     const { onCancel, keep, backdrop } = renderSheet(false);
     fireEvent.click(keep);

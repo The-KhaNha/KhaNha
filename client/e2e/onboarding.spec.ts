@@ -55,9 +55,11 @@ test('an admin creates a restaurant and gets its owner link', async ({ page }) =
     return route.fulfill({ status: 201, json: { token: 'tok-e2e', invite } });
   });
 
-  await page.goto('/admin');
+  await page.goto('/admin/restaurants');
   await expect(page.getByText('No restaurants yet')).toBeVisible();
   await noHorizontalOverflow(page);
+  // The create form waits behind its button, so the list leads on a phone.
+  await page.getByRole('button', { name: 'New restaurant' }).click();
   await page.getByLabel('Restaurant name').fill('Chai Point');
   await page.getByLabel('Owner email').fill('owner@example.com');
   await page.getByRole('button', { name: 'Create and get link' }).click();
@@ -91,7 +93,7 @@ test('an admin turns a feature off from a phone, after being told what stops', a
     return route.fulfill({ json: { flag } });
   });
 
-  await page.goto('/admin');
+  await page.goto('/admin/flags');
   const toggle = page.getByRole('switch', { name: 'Phone notifications' });
   await toggle.click();
   const sheet = page.getByRole('dialog', { name: 'Turn off Phone notifications?' });
@@ -102,4 +104,36 @@ test('an admin turns a feature off from a phone, after being told what stops', a
   await expect(page.getByText(/Changed by Asha/)).toBeVisible();
   expect(sent).toEqual([{ enabled: false }]);
   await noHorizontalOverflow(page);
+});
+
+test('an admin moves through the console on a phone: hub, a section, back', async ({ page }) => {
+  await mockApi(page);
+  await signIn(page, 'ADMIN');
+  await page.route('**/api/admin/settings', (route) =>
+    route.fulfill({ json: { settings: { updatedAt: '2026-09-27T00:00:00Z' } } }),
+  );
+  const filed = new Date(Date.now() - 5 * 3_600_000).toISOString();
+  await page.route('**/api/admin/complaints?status=open', (route) =>
+    route.fulfill({ json: { complaints: [{ id: 'c1', status: 'OPEN', createdAt: filed }] } }),
+  );
+  await page.route('**/api/admin/flags', (route) => route.fulfill({ json: { flags: [] } }));
+
+  await page.goto('/admin');
+  const sections = page.getByRole('navigation', { name: 'Admin sections' });
+  await expect(sections.getByText('Needs you')).toBeVisible();
+  // The hub's one live count: the open complaint and how long it has waited.
+  await expect(sections.getByRole('link', { name: /Complaints/ })).toContainText(
+    'Oldest waiting 5 h',
+  );
+  await noHorizontalOverflow(page);
+
+  await sections.getByRole('link', { name: /Feature switches/ }).click();
+  await expect(page).toHaveURL(/\/admin\/flags$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Feature switches' })).toBeVisible();
+  await expect(page.getByText('No feature switches')).toBeVisible();
+  await noHorizontalOverflow(page);
+
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByRole('navigation', { name: 'Admin sections' })).toBeVisible();
 });
