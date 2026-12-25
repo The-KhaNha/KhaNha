@@ -46,6 +46,22 @@ export const LIMITS = {
   legal: { nameMax: 80, emailMax: 254, phoneMax: 30, sellerNameMax: 120, addressMax: 300 },
   // A complaint's text and the answer to it (P7-B.7), as the CHECK constraints on public.complaints.
   complaint: { bodyMax: 1000, noteMax: 500, listMax: 200 },
+  // A review of a collected order (P7.5), as the CHECK constraints on public.store_reviews: its comment, the hours its
+  // writer may change it (submit_review's 24 hours), and the tags it may carry.
+  review: {
+    commentMax: 500,
+    editHours: 24,
+    tags: [
+      'great_taste',
+      'good_value',
+      'quick',
+      'friendly',
+      'late',
+      'cold',
+      'wrong_item',
+      'small_portion',
+    ],
+  },
   // A banner's posted slide (P7-B.4), as the CHECK constraints on public.announcements.
   announcement: { titleMax: 60, bodyMax: 200 },
   // An admin's note resolving a reconciliation exception (P5.10), as recon_exceptions.resolution_note's CHECK.

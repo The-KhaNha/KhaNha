@@ -6,11 +6,13 @@ import {
 } from '../controllers/checkout.controller';
 import { reportOrder } from '../controllers/complaint.controller';
 import * as orders from '../controllers/order.controller';
+import { submitReview } from '../controllers/review.controller';
 import { requireAuth } from '../middleware/auth';
-import { complaintLimiter, writeLimiter } from '../middleware/rateLimit';
+import { complaintLimiter, reviewLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { orderComplaintSchema } from '../schemas/complaint.schema';
 import { cancelOwnOrderSchema, listOrdersQuerySchema } from '../schemas/order.schema';
+import { submitReviewSchema } from '../schemas/review.schema';
 
 export const orderRouter = Router();
 
@@ -24,3 +26,4 @@ orderRouter.post('/:id/abandon', writeLimiter, abandonCheckout);
 orderRouter.post('/:id/payment/confirm', writeLimiter, confirmPayment);
 orderRouter.post('/:id/payment/session', writeLimiter, paymentSession);
 orderRouter.post('/:id/complaints', complaintLimiter, validate(orderComplaintSchema), reportOrder);
+orderRouter.post('/:id/review', reviewLimiter, validate(submitReviewSchema), submitReview);

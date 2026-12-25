@@ -284,6 +284,13 @@ an insert, or an update of anything but `stock_quantity` and `template_item_id`.
 so a copy or a bulk edit is one event, and a stock move by an order is none; a stock change by hand (`adjust_stock`) emits its own one. The actor and request id come from
 `app.actor` or the Data API's `x-actor` and `x-request-id` headers. Nothing subscribes to it yet (P7.7).
 
+## Review events
+
+`review.submitted` (a customer's first rating of an order) and `review.edited` (a change within its 24 hours) are emitted
+by `submit_review` ([SCHEMA.md](SCHEMA.md#submit_review-and-recount_rating)): `aggregateType` `review`, `aggregateId` the
+review, `storeId` its café, payload `{ orderId, rating, status }`, never the comment. An exact repeat emits nothing.
+Nothing subscribes to them yet: the review prompt (PR 03) and the analytics rebuild (PR 07) will.
+
 ## Media events
 
 `media.uploaded` (`aggregateId`: the upload; payload `{ key, contentType, byteSize }`) is emitted by

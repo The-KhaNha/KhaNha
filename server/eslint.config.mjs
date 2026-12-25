@@ -19,6 +19,9 @@ const TABLE_OWNERS = {
   // Placing an order reads the cart's items and checks a line (split from order.service.ts).
   order_items: ['src/services/order.service.ts', 'src/services/orderPlacement.service.ts'],
   complaints: ['src/services/complaint.service.ts'],
+  store_reviews: ['src/services/review.service.ts'],
+  item_ratings: ['src/services/review.service.ts'],
+  rating_aggregates: [],
   media_uploads: ['src/services/media.service.ts'],
   menu_items: [
     'src/services/menu.service.ts',

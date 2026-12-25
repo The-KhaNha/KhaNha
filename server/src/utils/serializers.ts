@@ -39,9 +39,11 @@ import type {
   StockMovementDto,
   StoreSummaryDto,
   UserDto,
+  ReviewDto,
   UsualDto,
 } from '../types/api';
 import type { ComplaintRow } from '../services/complaint.service';
+import type { ReviewRow } from '../services/review.service';
 import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
@@ -278,6 +280,7 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     holdTtlSeconds: settings.hold_ttl_seconds,
     defaultCommissionBps: settings.default_commission_bps,
     complaintWindowHours: settings.complaint_window_hours,
+    reviewWindowDays: settings.review_window_days,
     complaintReviewLimit: settings.complaint_review_limit,
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
     pickupReminderMinutes: settings.pickup_reminder_minutes,
@@ -828,5 +831,21 @@ export function toOrderWindowDto(row: OrderWindowRow): OrderWindowDto {
       orderCount: run.orders[0]?.count ?? 0,
       local: runLocal(run, row.stores.timezone),
     })),
+  };
+}
+
+/** The caller's own review: a thumb is stored as 5 (up) or 1 (down). */
+export function toReviewDto(row: ReviewRow, editableUntil: Date): ReviewDto {
+  return {
+    id: row.id,
+    orderId: row.order_id,
+    rating: row.rating,
+    comment: row.comment,
+    tags: row.tags,
+    items: row.items.map((i) => ({ orderItemId: i.order_item_id, liked: i.rating === 5 })),
+    status: row.status as ReviewDto['status'],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    editableUntil: editableUntil.toISOString(),
   };
 }
