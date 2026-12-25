@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ROLES } from '../types/enums';
+import { ROLES, STORE_STATUSES } from '../types/enums';
 import { requiredPhoneField, typedText } from './common';
 import { LIMITS } from './limits';
 import { createStoreSchema } from './store.schema';
@@ -206,3 +206,28 @@ export const stagingTeamAssignSchema = z.object({
   role: z.enum(['OWNER', 'MANAGER', 'STAFF'], 'role must be OWNER, MANAGER or STAFF.'),
 });
 export type StagingTeamAssignInput = z.infer<typeof stagingTeamAssignSchema>;
+
+/** One page of GET /api/admin/stores (P7.4). */
+export const ADMIN_STORE_PAGE = 50;
+
+export const adminStoreListQuerySchema = z.object({
+  status: z.enum(STORE_STATUSES, `status must be one of: ${STORE_STATUSES.join(', ')}.`).optional(),
+  // The nextCursor of the previous page.
+  cursor: z.coerce
+    .number('cursor must be a number.')
+    .int('cursor must be a whole number.')
+    .min(0, 'cursor must be at least 0.')
+    .optional(),
+});
+export type AdminStoreListQuery = z.infer<typeof adminStoreListQuerySchema>;
+
+export const STATUS_REASON_MAX = LIMITS.store.statusReasonMax;
+
+/** POST /api/admin/stores/:storeId/suspend, /restore, /archive: why, kept on the store and in its audit row. */
+export const storeStatusReasonSchema = z.strictObject({
+  reason: typedText(
+    STATUS_REASON_MAX,
+    `Reason must be at most ${STATUS_REASON_MAX} characters.`,
+  ).refine((value) => value.length > 0, 'Give a reason.'),
+});
+export type StoreStatusReasonInput = z.infer<typeof storeStatusReasonSchema>;

@@ -75,6 +75,8 @@ const hi: Record<string, string> = {
   Close: 'बंद करें',
   Cancel: 'रद्द करें',
   Keep: 'रहने दें',
+  Reason: 'कारण',
+  'Type {word} to confirm': 'पुष्टि के लिए {word} लिखें',
   Retry: 'फिर कोशिश करें',
   'Try Again': 'फिर कोशिश करें',
   'Try again': 'फिर कोशिश करें',

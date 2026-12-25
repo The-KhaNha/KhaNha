@@ -32,8 +32,9 @@ pickup; staff move orders through PLACED → PREPARING → READY → COLLECTED (
 ADMIN (site-wide operator, `/admin` site settings; no staff powers). At a store, a person is its brand's OWNER
 (`brands.owner_id`), or a MANAGER or STAFF member (`store_memberships`; the board is `/staff`, `/manage` for owners and
 managers); what each may
-do is the capability map in `server/src/domain/permissions.ts` (`docs/PERMISSIONS.md`). Site-wide limits live in
-the one-row `site_settings` table, edited by admins.
+do is the capability map in `server/src/domain/permissions.ts` (`docs/PERMISSIONS.md`). ADMIN has a read-only,
+audited support view of a store (its menu and board, no phone numbers) and still no staff powers. Site-wide limits
+live in the one-row `site_settings` table, edited by admins.
 
 - Real users, real concurrency. Stock races are settled in the database (`create_checkout`'s hold; `confirm_payment`
   for a late payment), never in app code.

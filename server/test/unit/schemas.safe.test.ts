@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { adminStoreListQuerySchema, storeStatusReasonSchema } from '../../src/schemas/admin.schema';
 import { registerSchema } from '../../src/schemas/auth.schema';
 import { phoneField, requiredPhoneField } from '../../src/schemas/common';
 import { quoteSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
@@ -407,5 +408,37 @@ describe('submitReviewSchema', () => {
   it('counts one dish written in two cases as the same dish, and takes an upper-case id', () => {
     expect(submitReviewSchema.safeParse(rated(id, id.toUpperCase())).success).toBe(false);
     expect(submitReviewSchema.safeParse(rated(id.toUpperCase())).success).toBe(true);
+  });
+});
+
+describe('storeStatusReasonSchema (POST /api/admin/stores/:storeId/suspend, /restore, /archive)', () => {
+  it('trims the reason and takes 1 to 200 characters', () => {
+    expect(storeStatusReasonSchema.parse({ reason: '  Health inspection ' })).toEqual({
+      reason: 'Health inspection',
+    });
+    expect(storeStatusReasonSchema.safeParse({ reason: 'x'.repeat(200) }).success).toBe(true);
+  });
+
+  it('refuses a missing, blank or too long reason, and an extra key', () => {
+    for (const body of [{}, { reason: '   ' }, { reason: '\u200b' }, { reason: 'x'.repeat(201) }])
+      expect(storeStatusReasonSchema.safeParse(body).success).toBe(false);
+    expect(storeStatusReasonSchema.safeParse({ reason: 'ok', status: 'ACTIVE' }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('adminStoreListQuerySchema', () => {
+  it('takes a known status and a whole cursor from the query string', () => {
+    expect(adminStoreListQuerySchema.parse({ status: 'SUSPENDED', cursor: '50' })).toEqual({
+      status: 'SUSPENDED',
+      cursor: 50,
+    });
+    expect(adminStoreListQuerySchema.parse({})).toEqual({});
+  });
+
+  it('refuses an unknown status and a negative or fractional cursor', () => {
+    for (const query of [{ status: 'OPEN' }, { cursor: '-1' }, { cursor: '1.5' }])
+      expect(adminStoreListQuerySchema.safeParse(query).success).toBe(false);
   });
 });

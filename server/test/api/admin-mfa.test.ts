@@ -67,6 +67,38 @@ describe('an admin without the second factor', () => {
           .set(as(t))
           .send({ phoneNumberId: null, number: null, status: 'OFF' }),
     ],
+    ['GET /api/admin/stores', (t: string) => request(server).get('/api/admin/stores').set(as(t))],
+    [
+      'POST /api/admin/stores/:storeId/suspend',
+      (t: string) =>
+        request(server)
+          .post('/api/admin/stores/00000000-0000-4000-8000-000000000000/suspend')
+          .set(as(t))
+          .send({ reason: 'Support check' }),
+    ],
+    [
+      'POST /api/admin/stores/:storeId/restore',
+      (t: string) =>
+        request(server)
+          .post('/api/admin/stores/00000000-0000-4000-8000-000000000000/restore')
+          .set(as(t))
+          .send({ reason: 'Support check' }),
+    ],
+    [
+      'POST /api/admin/stores/:storeId/archive',
+      (t: string) =>
+        request(server)
+          .post('/api/admin/stores/00000000-0000-4000-8000-000000000000/archive')
+          .set(as(t))
+          .send({ reason: 'Support check' }),
+    ],
+    [
+      'GET /api/admin/stores/:storeId/view',
+      (t: string) =>
+        request(server)
+          .get('/api/admin/stores/00000000-0000-4000-8000-000000000000/view')
+          .set(as(t)),
+    ],
   ])('%s is 403 MFA_REQUIRED', async (_label, send) => {
     const res = await send(aal1);
     expect(res.status).toBe(403);

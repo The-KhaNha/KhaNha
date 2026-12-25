@@ -686,6 +686,36 @@ export interface AdminBrand {
   invite: BrandInvite | null;
 }
 
+/** One store on the admin's Stores list (GET /api/admin/stores). */
+export interface AdminStore {
+  id: string;
+  name: string;
+  slug: string;
+  brand: { id: string; name: string };
+  status: StoreStatus;
+  /** The reason given with the last suspend, restore or archive; null until an admin moved it. */
+  statusReason: string | null;
+  statusChangedAt: string | null;
+  /** What it still lacks before it could be published; empty: ready. */
+  missing: PublishMissing[];
+}
+
+export interface AdminStorePage {
+  stores: AdminStore[];
+  nextCursor: number | null;
+}
+
+/** An order on an admin's support view: the board's order with nothing about the customer's number. */
+export type AdminViewOrder = Omit<Order, 'hasPhone'>;
+
+/** GET /api/admin/stores/:storeId/view: read-only, and each open is audited. */
+export interface AdminStoreView {
+  store: ManagedStore;
+  brand: { id: string; name: string; slug: string };
+  menu: ManagedMenuItem[];
+  board: AdminViewOrder[];
+}
+
 /** GET /api/admin/staging/team (staging only): who can be put on a team, and where. */
 export interface StagingTeam {
   people: { id: string; name: string; email: string; role: Role }[];

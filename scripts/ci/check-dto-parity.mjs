@@ -24,9 +24,10 @@ export const NO_CLIENT_COPY = new Set(['ReconExceptionDto', 'AdminRefundDto']);
  */
 export const CLIENT_OPTIONAL = [
   /\.(imageSrcSet|modifierGroupIds|diet)\?$/,
-  /^ManagedMenuItemDto\.templateItemId\?$/,
+  // The admin's store view reuses the client's ManagedMenuItem and Order (P7.4).
+  /^(ManagedMenuItemDto|AdminStoreViewDto\.menu\[\])\.templateItemId\?$/,
   /^MenuResponse\.(rules|modifierGroups)\?$/,
-  /^(OrderItemDto|OrderDto\.items\[\]|OrderDetailDto\.items\[\]|CheckoutDto\.order\.items\[\])\.(imageUrl|baseUnitPrice|modifiers)\?$/,
+  /^(OrderItemDto|OrderDto\.items\[\]|OrderDetailDto\.items\[\]|CheckoutDto\.order\.items\[\]|AdminViewOrderDto\.items\[\]|AdminStoreViewDto\.board\[\]\.items\[\])\.(imageUrl|baseUnitPrice|modifiers)\?$/,
   /modifiers\[\]\.optionId\?$/,
   // Also the membership Join.tsx adds from POST /me/invites/accept, whose answer carries no store settings.
   /^UserDto\.memberships\[\]\.staffCanEditStock\?$/,

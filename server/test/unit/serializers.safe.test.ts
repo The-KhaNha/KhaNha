@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { effectivePolicy } from '../../src/domain/cancellation';
 import {
   isPurchasable,
+  toAdminStoreDto,
+  toAdminViewOrderDto,
   toMenuItemDto,
   toOrderDetailDto,
   toOrderDto,
@@ -11,6 +13,7 @@ import {
   type OrderWithDetails,
   type StoreWithBrand,
 } from '../../src/utils/serializers';
+import type { AdminViewOrderDto } from '../../src/types/api';
 import type { Json, Tables } from '../../src/types/database';
 import type { OrderStatus } from '../../src/types/enums';
 import { pickupCode } from '../../src/utils/pickupCode';
@@ -75,6 +78,9 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     acceptance_timeout_seconds: 300,
     sla_buffer_minutes: 10,
     pickup_window_minutes: 30,
+    status_reason: null,
+    status_changed_at: null,
+    status_changed_by: null,
     pause_reason: null,
     paused_by: null,
     is_template: false,
@@ -573,5 +579,49 @@ describe('toOrderDetailDto', () => {
       false,
     ).timeline;
     expect(entry).toEqual({ type: 'cancelled', at: '2026-09-25T10:01:00.000Z', by: 'customer' });
+  });
+});
+
+// D8: an admin's support view never says anything about the customer's number, by type and by value.
+type PhoneKeys = Extract<keyof AdminViewOrderDto, `${string}${'phone' | 'Phone'}${string}`>;
+const noPhoneKey: [PhoneKeys] extends [never] ? true : false = true;
+
+describe('toAdminViewOrderDto', () => {
+  it('is the board order without hasPhone, its prep kept, and no key or value names a phone', () => {
+    const order = orderWithDetails({ customer_phone: '9876543210' });
+    const dto = toAdminViewOrderDto({ ...order, prep: null });
+    expect(noPhoneKey).toBe(true);
+    const { hasPhone: _hasPhone, ...board } = toOrderDto(order);
+    expect(dto).toEqual({ ...board, prep: null });
+    expect(Object.keys(dto).filter((key) => /phone/i.test(key))).toEqual([]);
+    expect(JSON.stringify(dto)).not.toContain('9876543210');
+  });
+});
+
+describe('toAdminStoreDto', () => {
+  it('carries the brand, the status with its reason, and the checklist', () => {
+    expect(
+      toAdminStoreDto(
+        {
+          id: 's1',
+          name: 'North',
+          slug: 'north',
+          status: 'SUSPENDED',
+          status_reason: 'Health inspection',
+          status_changed_at: '2026-12-25 10:00:00+00',
+          brand: { id: 'b1', name: 'Brew' },
+        },
+        ['hours'],
+      ),
+    ).toEqual({
+      id: 's1',
+      name: 'North',
+      slug: 'north',
+      brand: { id: 'b1', name: 'Brew' },
+      status: 'SUSPENDED',
+      statusReason: 'Health inspection',
+      statusChangedAt: '2026-12-25T10:00:00.000Z',
+      missing: ['hours'],
+    });
   });
 });
