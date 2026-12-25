@@ -63,6 +63,12 @@ const DISCLOSURES: [flow: string, phrase: RegExp, doc: keyof typeof LEGAL_DOCUME
   ['Google is a recipient of the sign-in', /Continue with Google/, 'privacy'],
   ['whatsapp_chats stays with the café’s store', /record of your chat with each café/, 'privacy'],
   ['the sign-in provider’s sessions end with the account', /ends your sessions/, 'privacy'],
+  ['submit_review stores a rating, thumbs, tags and a comment', /Your ratings.*comment/, 'privacy'],
+  [
+    'delete_own_account clears a rating’s comment and tags',
+    /delete your account, your comments and tags are removed/,
+    'privacy',
+  ],
   [
     'delete_own_account refuses ADMIN and BRAND_OWNER',
     /café owner’s or administrator’s account cannot be deleted/,

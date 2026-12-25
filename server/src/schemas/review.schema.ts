@@ -27,7 +27,8 @@ export const submitReviewSchema = z.strictObject({
     )
     .max(MAX_ITEM_LINES_HARD, `An order has at most ${MAX_ITEM_LINES_HARD} lines.`)
     .refine(
-      (list) => new Set(list.map((i) => i.orderItemId)).size === list.length,
+      // A UUID is the same id in either case.
+      (list) => new Set(list.map((i) => i.orderItemId.toLowerCase())).size === list.length,
       'Each dish may be rated once.',
     )
     .default([]),

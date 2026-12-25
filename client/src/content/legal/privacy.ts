@@ -8,10 +8,11 @@ import type { LegalDocument } from './types';
 // reports"), the hosts in docs/DEPLOYMENT.md (ap-south-1), and the runtime hosts in .claude/rules/frontend.md §9 (Google
 // Fonts). Erasure is Profile → Delete account (DELETE /api/me, delete_own_account; docs/SCHEMA.md). Written to India's DPDP Act 2023
 // and DPDP Rules 2025.
+// Ratings: submit_review and docs/SCHEMA.md; delete_own_account clears their comment and tags and keeps the stars and thumbs.
 
 export const privacy: LegalDocument = {
   title: 'Privacy policy',
-  effectiveFrom: '2026-12-21',
+  effectiveFrom: '2026-12-25',
   intro: [
     `${APP_TITLE} lets you order food from campus cafés and collect it at the counter. This policy explains what personal data we collect when you use it, why, who we share it with, how long we keep it, and the rights you have under India’s Digital Personal Data Protection Act, 2023 and the rules made under it.`,
     `“We” and “us” means the business that runs ${APP_TITLE}, whose legal name and address are on the Policies and contact page. We decide why and how your personal data is used, which makes us its data fiduciary under the Act.`,
@@ -26,6 +27,7 @@ export const privacy: LegalDocument = {
             'Your orders: the café, the items and options you choose, the prices, any note you add, the name and phone number on the order, the pickup time, and each change to the order’s status.',
             'Your payments: the amount, whether the payment and any refund succeeded, the kind of payment (for example UPI or card) and the payment provider’s reference numbers. You pay on the payment provider’s own page, so we never see or store your card number, CVV, UPI PIN or bank login.',
             'Your complaints: what you write and any photos you choose to attach.',
+            'Your ratings, if you rate a collected order: your stars for the café, a thumbs up or down for each dish, any tags you pick and any comment you write (up to 500 characters), linked to your account and that order.',
             'Notifications, if you turn them on: the delivery address your browser gives us for them, and your browser’s name and version.',
             'WhatsApp, if you use it with us: the WhatsApp number you link to your account, your WhatsApp profile name, the messages you send to a café’s number or ours, and whether you agreed to get order updates on WhatsApp.',
             'Security and service records: when each of your sign-ins was last used, so a device left idle is signed out; and records of the requests your device makes, which can include its IP address and browser type.',
@@ -45,6 +47,7 @@ export const privacy: LegalDocument = {
             'To send your order to the café, let the café prepare it and hand it over, and tell you how it is going.',
             'To take payment, make refunds, and keep the accounts that tax and accounting law require.',
             'To answer your questions and complaints.',
+            'To work out scores for cafés and dishes from ratings, and to show ratings to the café and other customers.',
             'To prevent fraud and misuse, keep the service secure, and find and fix faults.',
             'To meet our legal obligations, and to answer lawful requests from courts and authorities.',
           ],
@@ -65,6 +68,7 @@ export const privacy: LegalDocument = {
         {
           list: [
             'The café you order from: your name, the order, its note and the order’s phone number, so it can prepare the order and reach you about it. Café staff see the phone numbers of their own café’s orders only, and each time they open one, that is recorded.',
+            'Ratings are meant to be public: where the app shows them, the café and other customers can see your stars, thumbs, tags and comment, so leave personal details out of a comment. A comment containing an offensive word is held back and does not count towards any score unless an administrator publishes it.',
             'Our service providers, who handle data only on our instructions and under contract: Supabase (our database and sign-in) and Amazon Web Services (our servers, photo storage and logs); the payment provider that takes your payment and sends any refund; and the email service that delivers your password-reset codes.',
             'Google, only if you choose “Continue with Google”: it confirms who you are and sends us the details listed under “What we collect”; Google’s privacy policy covers what it does when you sign in there.',
             'Your browser’s push service (run by, for example, Google, Apple or Mozilla), only if you turn on notifications, to deliver them to you.',
@@ -89,6 +93,7 @@ export const privacy: LegalDocument = {
           list: [
             'Your account: while it is open. When you delete it, your name, email and phone number are removed at once, from your orders too, and your notifications, devices and sign-in activity records are deleted at once. Our sign-in provider also removes its copy of your email and ends your sessions with it, at the same time or, if it cannot be reached just then, as soon as it can; if that still fails, we finish it by hand. From the moment you delete the account, the app refuses every request made with it. The orders themselves stay, without your details, for as long as the law requires.',
             'Orders, payments and refunds: for as long as tax and accounting law requires, currently up to eight years after the end of the financial year, and only for that purpose once your account is closed.',
+            'Ratings and comments: you can change a rating for 24 hours after you first give it. We have no set date for removing ratings. When you delete your account, your comments and tags are removed at once; your stars and thumbs stay as anonymous ratings, with nothing that identifies you, and still count towards scores.',
             'Complaints: the complaint with the order’s records; any photos for 90 days after the complaint is closed.',
             'In-app notifications: 30 days.',
             'WhatsApp: the messages you exchange with a café or with us, 90 days; records of the updates we sent you, 62 days; the technical notices WhatsApp sends us about messages, 14 days; your linked number, until you unlink it or delete your account; the record of your chat with each café (your WhatsApp number, your WhatsApp profile name and where the conversation stands), for as long as that café uses the service, or until you ask us to delete it.',

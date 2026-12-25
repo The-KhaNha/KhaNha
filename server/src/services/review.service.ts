@@ -1,12 +1,15 @@
+import { LIMITS } from '../schemas/limits';
 import type { SubmitReviewInput } from '../schemas/review.schema';
 import type { AuthUser, RequestContext } from '../types/auth';
 import { notFound, reviewExists, reviewNotAllowed, validationError } from '../utils/errors';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { isEnabled } from './flags.service';
 import { getOrder } from './order.service';
+import { getSettings } from './settings.service';
+import { DAY_MS } from './team.service';
 
 const REVIEW_COLUMNS =
-  'id, order_id, rating, comment, tags, status, created_at, updated_at, items:item_ratings (order_item_id, rating)' as const;
+  'id, order_id, rating, comment, tags, status, created_at, updated_at, items:item_ratings (order_item_id, rating), order:orders!inner (pickup_verified_at)' as const;
 
 export type ReviewRow = Awaited<ReturnType<typeof readReview>>;
 export type ReviewOutcome = 'submitted' | 'edited' | 'unchanged';
@@ -21,6 +24,17 @@ async function readReview(id: string) {
   return data;
 }
 
+/** The edit hours or the collection window, whichever closes first: submit_review refuses a change after either. */
+async function editableUntil({ created_at, order }: ReviewRow): Promise<Date> {
+  const { review_window_days } = await getSettings();
+  const editEnds = Date.parse(created_at) + (LIMITS.review.editHours / 24) * DAY_MS;
+  // submit_review writes only for a collected order, so the hand-over time is there; the column is nullable.
+  const windowEnds = order.pickup_verified_at
+    ? Date.parse(order.pickup_verified_at) + review_window_days * DAY_MS
+    : editEnds;
+  return new Date(Math.min(editEnds, windowEnds));
+}
+
 /**
  * POST /api/orders/:id/review: the caller's review of their collected order, or a change to it within the edit window.
  * submit_review decides who may (theirs, collected, inside review_window_days) and keeps the ratings' totals.
@@ -30,7 +44,7 @@ export async function submitReview(
   orderId: string,
   input: SubmitReviewInput,
   ctx: RequestContext,
-): Promise<{ review: ReviewRow; outcome: ReviewOutcome }> {
+): Promise<{ review: ReviewRow; outcome: ReviewOutcome; editableUntil: Date }> {
   const order = await getOrder(user, orderId);
   if (order.user_id !== user.id) throw notFound('Order not found.');
   if (!(await isEnabled('reviews', { storeId: order.store_id, userId: user.id, role: user.role })))
@@ -52,7 +66,12 @@ export async function submitReview(
       })
       .single()
       .throwOnError();
-    return { review: await readReview(data.review_id), outcome: data.outcome as ReviewOutcome };
+    const review = await readReview(data.review_id);
+    return {
+      review,
+      outcome: data.outcome as ReviewOutcome,
+      editableUntil: await editableUntil(review),
+    };
   } catch (err) {
     if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Order not found.');
     if (raisedByDatabase(err, 'REVIEW_NOT_ALLOWED')) throw reviewNotAllowed();

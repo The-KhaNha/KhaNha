@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { registerSchema } from '../../src/schemas/auth.schema';
 import { phoneField, requiredPhoneField } from '../../src/schemas/common';
 import { quoteSchema, listOrdersQuerySchema } from '../../src/schemas/order.schema';
+import { submitReviewSchema } from '../../src/schemas/review.schema';
 import { createExceptionSchema } from '../../src/schemas/storeHours.schema';
 import { createException } from '../../src/services/storeHours.service';
 
@@ -393,5 +394,18 @@ describe('createExceptionSchema bounds', () => {
         },
       ),
     ).rejects.toThrow('An exception ends at most 730 days from today.');
+  });
+});
+
+describe('submitReviewSchema', () => {
+  const id = 'abcdefab-1111-4111-8111-abcdefabcdef';
+  const rated = (...ids: string[]) => ({
+    rating: 5,
+    items: ids.map((orderItemId) => ({ orderItemId, liked: true })),
+  });
+
+  it('counts one dish written in two cases as the same dish, and takes an upper-case id', () => {
+    expect(submitReviewSchema.safeParse(rated(id, id.toUpperCase())).success).toBe(false);
+    expect(submitReviewSchema.safeParse(rated(id.toUpperCase())).success).toBe(true);
   });
 });

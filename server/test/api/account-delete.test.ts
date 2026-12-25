@@ -165,6 +165,37 @@ describe('DELETE /api/me', () => {
     reRegistered.push(user.email);
   });
 
+  it("clears a rating's comment and tags and keeps its stars, so scores do not move", async () => {
+    const user = await fresh();
+    const orderId = await collectedOrder(user);
+    const { data: review } = await supabaseAdmin
+      .from('store_reviews')
+      .insert({
+        order_id: orderId,
+        store_id: storeId,
+        user_id: user.id,
+        rating: 4,
+        comment: 'Ask for Ravi, he knows my order',
+        tags: ['quick'],
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    try {
+      expect((await deleteMe(user)).status).toBe(204);
+      const { data: after } = await supabaseAdmin
+        .from('store_reviews')
+        .select('rating, comment, tags, status')
+        .eq('id', review.id)
+        .single()
+        .throwOnError();
+      expect(after).toEqual({ rating: 4, comment: null, tags: [], status: 'PUBLISHED' });
+    } finally {
+      // The review references the order, which afterAll deletes.
+      await supabaseAdmin.from('store_reviews').delete().eq('id', review.id).throwOnError();
+    }
+  });
+
   it('takes a staff member off their stores, with an audit row naming them', async () => {
     const user = await fresh('STAFF');
     expect((await deleteMe(user)).status).toBe(204);

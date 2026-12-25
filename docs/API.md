@@ -671,9 +671,11 @@ no-store`: it is the caller's own. The tables are in [SCHEMA.md](SCHEMA.md#store
   change replaces the comment, tags and thumbs whole. 201 for a new review, 200 for a change or an exact repeat (which
   writes nothing and emits no event). `ReviewDto`: `id`, `orderId`, `rating`, `comment`, `tags`, `items`, `status`
   (`FLAGGED` when the comment holds a word of `review_blocked_words`: it counts nowhere until an admin publishes it),
-  `createdAt`, `updatedAt`, `editableUntil`.
+  `createdAt`, `updatedAt`, `editableUntil` (the earlier of `createdAt` + `LIMITS.review.editHours` and the order's
+  collection + `reviewWindowDays`; no change is accepted after it).
   - 404 for an order that is not the caller's, its own store's staff included.
-  - 409 `REVIEW_NOT_ALLOWED` when it is not collected, was collected `reviewWindowDays` ago or longer, or the `reviews`
+  - 409 `REVIEW_NOT_ALLOWED` when it is not collected, was collected `reviewWindowDays` ago or longer (an unpaid or
+    abandoned order of the caller's is not collected), or the `reviews`
     flag is off for the caller at its store.
   - 409 `REVIEW_EXISTS` after the 24 hours.
   - 400 `VALIDATION_ERROR` with `details: { field: 'items' }` for a line of another order.

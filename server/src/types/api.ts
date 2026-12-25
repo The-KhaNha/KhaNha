@@ -1007,6 +1007,9 @@ export interface ReviewDto {
   status: 'PUBLISHED' | 'FLAGGED' | 'HIDDEN';
   createdAt: string;
   updatedAt: string;
-  /** Until when the customer may still change it (createdAt + LIMITS.review.editHours). */
+  /**
+   * Until when the customer may still change it: the earlier of createdAt + LIMITS.review.editHours and the order's
+   * collection + reviewWindowDays.
+   */
   editableUntil: string;
 }

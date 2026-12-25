@@ -1,6 +1,7 @@
 // Local only: reviews (P7.5, P7 PR 02). A customer rates their own collected order inside review_window_days, once,
 // and may change it for 24 hours; rating_aggregates always equals a recount of the PUBLISHED ratings; a comment on the
 // word list is FLAGGED and counts nowhere; each change leaves one event and a repeat none.
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -12,10 +13,12 @@ import {
   customer2,
   menuItem,
   moveStatus,
+  orderBody,
   placeOrder,
   storeId,
   useOrdersFixture,
 } from '../setup/orders';
+import { activePolicyVersion } from '../setup/payments';
 
 useOrdersFixture();
 
@@ -85,9 +88,14 @@ async function expectAggregatesMatchRecount() {
     rating_count: reviews.length,
     rating_sum: reviews.reduce((sum, r) => sum + r.rating, 0),
   });
-  for (const a of aggregates.filter((a) => a.entity_type === 'menu_item')) {
-    const mine = thumbs.filter((t) => t.menu_item_id === a.entity_id);
-    expect(a).toMatchObject({
+  // Every rated dish has its row, and no dish's row is stale.
+  const dishes = aggregates.filter((a) => a.entity_type === 'menu_item');
+  for (const id of new Set([
+    ...thumbs.map((t) => t.menu_item_id),
+    ...dishes.map((a) => a.entity_id),
+  ])) {
+    const mine = thumbs.filter((t) => t.menu_item_id === id);
+    expect(dishes.find((a) => a.entity_id === id)).toMatchObject({
       rating_count: mine.length,
       rating_sum: mine.reduce((sum, t) => sum + t.rating, 0),
     });
@@ -136,6 +144,7 @@ describe('POST /api/orders/:id/review', () => {
         { orderItemId: lines[1]!.id, liked: false },
       ]),
     );
+    // Just collected: the edit hours close long before the collection window does.
     expect(Date.parse(res.body.review.editableUntil) - Date.parse(res.body.review.createdAt)).toBe(
       DAY,
     );
@@ -162,6 +171,19 @@ describe('POST /api/orders/:id/review', () => {
       },
     ]);
     await expectAggregatesMatchRecount();
+  });
+
+  it('editableUntil is the end of the collection window when that closes first', async () => {
+    const { id } = await collected();
+    const collectedAt = at(-7 * DAY + HOUR);
+    await supabaseAdmin
+      .from('orders')
+      .update({ pickup_verified_at: collectedAt })
+      .eq('id', id)
+      .throwOnError();
+    const res = await review(id, { rating: 5 });
+    expect(res.status).toBe(201);
+    expect(Date.parse(res.body.review.editableUntil)).toBe(Date.parse(collectedAt) + 7 * DAY);
   });
 
   it('a repeat changes nothing and emits nothing; an edit inside 24 hours is 200 and recounts', async () => {
@@ -231,6 +253,21 @@ describe('POST /api/orders/:id/review', () => {
     it('an order not yet collected is 409 REVIEW_NOT_ALLOWED', async () => {
       const id = (await placeOrder(customer1)).body.order.id as string;
       expectError(await review(id, { rating: 5 }), 409, 'REVIEW_NOT_ALLOWED');
+    });
+
+    it('an order never paid for is 409 REVIEW_NOT_ALLOWED to its owner', async () => {
+      const started = await api()
+        .post('/api/checkout')
+        .set(auth(customer1.token))
+        .send({
+          ...orderBody(),
+          idempotencyKey: randomUUID(),
+          policyVersion: await activePolicyVersion(storeId),
+          customerPhone: '9876543210',
+        });
+      expect(started.status, JSON.stringify(started.body)).toBe(201);
+      expect(started.body.order.status).toBe('PENDING_PAYMENT');
+      expectError(await review(started.body.order.id, { rating: 5 }), 409, 'REVIEW_NOT_ALLOWED');
     });
 
     it('outside review_window_days is 409 REVIEW_NOT_ALLOWED', async () => {

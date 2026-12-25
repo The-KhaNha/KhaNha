@@ -44,7 +44,6 @@ import type {
 } from '../types/api';
 import type { ComplaintRow } from '../services/complaint.service';
 import type { ReviewRow } from '../services/review.service';
-import { LIMITS } from '../schemas/limits';
 import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
@@ -836,7 +835,7 @@ export function toOrderWindowDto(row: OrderWindowRow): OrderWindowDto {
 }
 
 /** The caller's own review: a thumb is stored as 5 (up) or 1 (down). */
-export function toReviewDto(row: ReviewRow): ReviewDto {
+export function toReviewDto(row: ReviewRow, editableUntil: Date): ReviewDto {
   return {
     id: row.id,
     orderId: row.order_id,
@@ -847,8 +846,6 @@ export function toReviewDto(row: ReviewRow): ReviewDto {
     status: row.status as ReviewDto['status'],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    editableUntil: new Date(
-      Date.parse(row.created_at) + LIMITS.review.editHours * 3_600_000,
-    ).toISOString(),
+    editableUntil: editableUntil.toISOString(),
   };
 }
