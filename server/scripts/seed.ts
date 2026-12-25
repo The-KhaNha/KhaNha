@@ -217,6 +217,7 @@ export async function resetSiteSettings(): Promise<void> {
       standard_cancel_minutes: 1,
       complaint_window_hours: 24,
       complaint_review_limit: 2,
+      review_window_days: 7,
       hold_ttl_seconds: 600,
       default_commission_bps: 0,
       grievance_officer_name: '',
@@ -228,6 +229,8 @@ export async function resetSiteSettings(): Promise<void> {
       support_email: '',
       min_client_version: '0.0.0',
       whatsapp_monthly_template_cap: 0,
+      usuals_min_orders: 2,
+      usuals_half_life_days: 30,
       updated_by: null,
     })
     .eq('id', true)

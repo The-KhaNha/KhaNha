@@ -139,7 +139,10 @@ describe('Restaurants', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create and get link' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That email belongs to an admin.');
     // The form is gone and there is no link panel: focus goes back to the button, not to <body>.
-    expect(screen.getByRole('button', { name: 'New restaurant' })).toHaveFocus();
+    // The focus move is a passive effect, which may land a beat after the alert renders.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'New restaurant' })).toHaveFocus(),
+    );
     fireEvent.click(await screen.findByRole('button', { name: 'Invite owner' }));
     expect(svc.createBrand).toHaveBeenCalledTimes(1);
 

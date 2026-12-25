@@ -30,6 +30,7 @@ export default defineConfig({
       RATE_LIMIT_PICKUP_VERIFY_MAX: process.env.RATE_LIMIT_PICKUP_VERIFY_MAX ?? '0',
       RATE_LIMIT_WEBHOOK_MAX: process.env.RATE_LIMIT_WEBHOOK_MAX ?? '0',
       RATE_LIMIT_COMPLAINT_MAX: process.env.RATE_LIMIT_COMPLAINT_MAX ?? '0',
+      RATE_LIMIT_REVIEW_MAX: process.env.RATE_LIMIT_REVIEW_MAX ?? '0',
       RATE_LIMIT_EMAIL_CODE_MAX: process.env.RATE_LIMIT_EMAIL_CODE_MAX ?? '0',
       RATE_LIMIT_EMAIL_CODE_HOURLY_MAX: process.env.RATE_LIMIT_EMAIL_CODE_HOURLY_MAX ?? '0',
       // The day's bound for all phone codes: every run's hook tests add to it, and it counts across runs.

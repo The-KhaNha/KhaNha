@@ -25,14 +25,18 @@ const saved: SiteSettings = {
   holdTtlSeconds: 600,
   defaultCommissionBps: 0,
   complaintWindowHours: 24,
+  reviewWindowDays: 7,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
+  pickupReminderMinutes: 30,
   whatsappMonthlyTemplateCap: 0,
   maxActiveAnnouncements: 3,
   maxBannerSlides: 5,
   newItemDays: 7,
   trendingWindowMinutes: 120,
   trendingMinOrders: 5,
+  usualsMinOrders: 2,
+  usualsHalfLifeDays: 30,
   grievanceOfficerName: '',
   grievanceOfficerDesignation: '',
   grievanceOfficerEmail: '',
@@ -65,6 +69,7 @@ describe('SETTING_FIELDS', () => {
     expect(SETTING_FIELDS.complaintWindowHours).toMatchObject({ min: 1, max: 168 });
     expect(SETTING_FIELDS.complaintReviewLimit).toMatchObject({ min: 0, max: 20 });
     expect(SETTING_FIELDS.orderWindowHorizonWeeks).toMatchObject({ min: 1, max: 12 });
+    expect(SETTING_FIELDS.pickupReminderMinutes).toMatchObject({ min: 5, max: 240 });
     expect(SETTING_FIELDS.whatsappMonthlyTemplateCap).toMatchObject({ min: 0, max: 1000000 });
     expect(SETTING_FIELDS.maxActiveAnnouncements).toMatchObject({ min: 1, max: 10 });
     expect(SETTING_FIELDS.maxBannerSlides).toMatchObject({ min: 1, max: 8 });
@@ -186,7 +191,7 @@ describe('setting groups', () => {
 
   it('holds the fields of the design, in its order', () => {
     expect(SETTING_GROUPS.map(({ id }) => [id, groupKeys(id).length])).toEqual([
-      ['ordering', 4],
+      ['ordering', 8],
       ['cancellation', 3],
       ['complaints', 2],
       ['banner', 5],

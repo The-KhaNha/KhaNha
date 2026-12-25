@@ -125,6 +125,7 @@ const envSchema = z
       ),
     /** Complaints written per signed-in account per window (P7-B.7): each one is a person's work to read. */
     RATE_LIMIT_COMPLAINT_MAX: z.coerce.number().int().min(0).default(5),
+    RATE_LIMIT_REVIEW_MAX: z.coerce.number().int().min(0).default(10),
     /**
      * Payment webhooks per address per window (P5.4). A provider's burst stays far below it; one address flooding the
      * route is refused. The work per request is bounded anyway (256 KB, the signature checked before anything is kept).
@@ -167,8 +168,10 @@ const envSchema = z
     /**
      * Which payment provider new checkouts use (P5.1): `fake` (a provider of our own, for local, CI and staging) or
      * `none` (no provider: every checkout is 409 PAYMENTS_NOT_ENABLED). Unset: `none` in production, else `fake`.
-     * `fake` is refused in production. `cashfree` and `razorpay` are P4's sandbox spikes (step 5): refused in
-     * production too until the chosen one's adapter is completed for live keys (G3).
+     * `fake` is refused in production. `razorpay` is the provider (P5 go-live): live keys (`rzp_live_…`) in
+     * production, test keys everywhere else; real money then reaches only stores with the `real_payments` flag
+     * (`takesRealMoney`). Razorpay is interim: `cashfree` is the planned provider (docs/PAYMENTS.md "Razorpay now,
+     * Cashfree later"), refused in production until its settlement report is built.
      */
     PAYMENT_PROVIDER: z
       .enum(
@@ -462,11 +465,7 @@ export function productionProblems(
     );
   if (e.PAYMENT_PROVIDER === 'cashfree')
     problems.push(
-      'PAYMENT_PROVIDER=cashfree is the sandbox spike (P4 step 5): production waits for ADR-003 and the completed adapter.',
-    );
-  if (e.PAYMENT_PROVIDER === 'razorpay')
-    problems.push(
-      'PAYMENT_PROVIDER=razorpay is the test-mode spike (P4 step 5): production waits for the completed adapter (G3).',
+      'PAYMENT_PROVIDER=cashfree is refused in production: ADR-003 makes Razorpay the interim provider, and Cashfree waits for its completed adapter.',
     );
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(

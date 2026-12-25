@@ -5,6 +5,7 @@ import type { Order, OrderStatus } from '../types/api';
 
 const now = new Date().toISOString();
 const order = (status: OrderStatus): Order => ({
+  preorder: null,
   id: 'o1',
   orderNumber: 1042,
   status,
@@ -29,6 +30,7 @@ const order = (status: OrderStatus): Order => ({
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
   items: [
     {
+      note: null,
       id: 'l1',
       menuItemId: 'i1',
       name: 'Cold Coffee',
@@ -161,6 +163,13 @@ describe('OrderPage pickup', () => {
     render(page());
     expect(screen.getByRole('heading', { name: 'Order #1042' })).toBeInTheDocument();
   });
+
+  it("shows a line's note on the receipt, as the customer wrote it", () => {
+    const placed = order('PREPARING');
+    state.order = { ...placed, items: [{ ...placed.items[0]!, note: 'No onions' }] };
+    render(page());
+    expect(screen.getByText('No onions')).toBeInTheDocument();
+  });
 });
 
 describe('OrderPage timeline', () => {
@@ -205,6 +214,15 @@ describe('OrderPage timeline', () => {
     state.order = order('READY');
     render(page());
     expect(screen.queryByText('report a problem')).toBeNull();
+  });
+});
+
+describe('OrderPage foot', () => {
+  it('says an abandoned checkout was started, never placed', () => {
+    state.order = order('ABANDONED');
+    const { container } = render(page());
+    expect(container.textContent).toContain('Started ');
+    expect(container.textContent).not.toContain('Placed ');
   });
 });
 

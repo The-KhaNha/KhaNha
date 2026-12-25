@@ -341,3 +341,19 @@ test("ci's Chromium install skips apt (the runner image has its libraries)", () 
   assert.match(text, /^ {6}- run: pnpm exec playwright install chromium$/m);
   assert.doesNotMatch(text, /playwright install --with-deps/);
 });
+
+// A branch cut before pr-assign listened to pull_request never runs it (#367, 24 December 2026): the scheduled sweep,
+// which runs from the default branch, assigns those PRs, with the same rule (a person's PR, not a fork's).
+test('pr-assign sweeps unassigned PRs on a schedule, skipping forks and bots', () => {
+  const text = readFileSync(
+    new URL('../../.github/workflows/pr-assign.yml', import.meta.url),
+    'utf8',
+  );
+  assert.match(text, /^ {2}schedule:\n {4}- cron: '[^']+'/m);
+  assert.match(text, /^ {2}sweep:/m);
+  assert.match(text, /isCrossRepository == false/);
+  assert.match(text, /author\.is_bot == false/);
+  assert.match(text, /assignees == \[\]/);
+  // A failed `gh pr list` must fail the step, not leave the loop empty and green (review of PR 368).
+  assert.match(text, /set -euo pipefail/);
+});

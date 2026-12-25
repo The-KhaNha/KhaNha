@@ -48,6 +48,22 @@ export const LIMITS = {
   legal: { nameMax: 80, emailMax: 254, phoneMax: 30, sellerNameMax: 120, addressMax: 300 },
   // A complaint's text and the answer to it (P7-B.7), as the CHECK constraints on public.complaints.
   complaint: { bodyMax: 1000, noteMax: 500, listMax: 200 },
+  // A review of a collected order (P7.5), as the CHECK constraints on public.store_reviews: its comment, the hours its
+  // writer may change it (submit_review's 24 hours), and the tags it may carry.
+  review: {
+    commentMax: 500,
+    editHours: 24,
+    tags: [
+      'great_taste',
+      'good_value',
+      'quick',
+      'friendly',
+      'late',
+      'cold',
+      'wrong_item',
+      'small_portion',
+    ],
+  },
   // A banner's posted slide (P7-B.4), as the CHECK constraints on public.announcements.
   announcement: { titleMax: 60, bodyMax: 200 },
   // An admin's note resolving a reconciliation exception (P5.10), as recon_exceptions.resolution_note's CHECK.
@@ -67,8 +83,17 @@ export const COMPLAINT_PHOTO_UPLOADS_PER_DAY = 3;
 /** Most stores `GET /api/stores` returns (docs/CONFIGURATION.md, platform constant); the list is not paginated. */
 export const STORE_LIST_MAX = 200;
 
-/** Opening hours (docs/CONFIGURATION.md, platform constants): most intervals a day, most upcoming exceptions a store holds. */
-export const HOURS_LIMITS = { intervalsPerDay: 6, upcomingExceptions: 50 } as const;
+/**
+ * Opening hours (docs/CONFIGURATION.md, platform constants): most intervals a day, most upcoming exceptions a store holds,
+ * and how long and how far ahead one exception may be.
+ */
+export const HOURS_LIMITS = {
+  intervalsPerDay: 6,
+  upcomingExceptions: 50,
+  // A closure or special day is a holiday or a term break, not a schedule: a year at most, booked two years ahead.
+  exceptionMaxDays: 366,
+  exceptionMaxDaysAhead: 730,
+} as const;
 
 /**
  * Pre-orders (docs/CONFIGURATION.md, platform constants; the order_windows checks hold the same numbers): a name's

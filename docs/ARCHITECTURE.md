@@ -924,7 +924,7 @@ sequenceDiagram
     Svc-->>B: 404
   else status already moved on
     DB-->>Svc: raise INVALID_STATUS_TRANSITION { orderNumber, current status }
-    Svc-->>B: 409 "Order #1001 cannot move from READY to PREPARING."
+    Svc-->>B: 409 "Order #1001 is ready, so it cannot be started."
     B->>B: show the message on the card, reload the list at once
   else updated
     Svc->>DB: select the order with details

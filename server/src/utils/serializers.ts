@@ -28,6 +28,7 @@ import type {
   OrderDetailDto,
   OrderDto,
   OrderItemDto,
+  OrderPreorderDto,
   OrderTimelineEntryDto,
   SiteSettingsDto,
   StoreDto,
@@ -38,8 +39,11 @@ import type {
   StockMovementDto,
   StoreSummaryDto,
   UserDto,
+  ReviewDto,
+  UsualDto,
 } from '../types/api';
 import type { ComplaintRow } from '../services/complaint.service';
+import type { ReviewRow } from '../services/review.service';
 import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
@@ -59,11 +63,13 @@ export function selectOrders() {
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
        acceptance_deadline, status_reason, promised_ready_at, sla_breached_at, ready_at, pickup_deadline,
+       window_run_id, pickup_from, pickup_until,
        store:stores!inner (slug, brand_id),
+       window_run:order_window_runs (cutoff_at, cancel_until, window:order_windows (name)),
        payment:payments (state, provider, gateway_order_id),
        refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
        order_items (id, line_number, menu_item_id, name, category, unit_price_paise, base_unit_price_paise, quantity,
-         line_total_paise, image_url, requested_modifier_option_ids,
+         line_total_paise, image_url, requested_modifier_option_ids, note,
          order_item_modifiers (modifier_option_id, group_name, option_name, price_delta_paise, position))`,
     )
     .order('line_number', { referencedTable: 'order_items' })
@@ -133,6 +139,7 @@ export type StoreSettings = Pick<
   | 'acceptance_timeout_seconds'
   | 'sla_buffer_minutes'
   | 'pickup_window_minutes'
+  | 'allow_order_notes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -156,6 +163,7 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     acceptanceTimeoutSeconds: settings.acceptance_timeout_seconds,
     slaBufferMinutes: settings.sla_buffer_minutes,
     pickupWindowMinutes: settings.pickup_window_minutes,
+    allowOrderNotes: settings.allow_order_notes,
   };
 }
 
@@ -272,14 +280,18 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     holdTtlSeconds: settings.hold_ttl_seconds,
     defaultCommissionBps: settings.default_commission_bps,
     complaintWindowHours: settings.complaint_window_hours,
+    reviewWindowDays: settings.review_window_days,
     complaintReviewLimit: settings.complaint_review_limit,
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
+    pickupReminderMinutes: settings.pickup_reminder_minutes,
     whatsappMonthlyTemplateCap: settings.whatsapp_monthly_template_cap,
     maxActiveAnnouncements: settings.max_active_announcements,
     maxBannerSlides: settings.max_banner_slides,
     newItemDays: settings.new_item_days,
     trendingWindowMinutes: settings.trending_window_minutes,
     trendingMinOrders: settings.trending_min_orders,
+    usualsMinOrders: settings.usuals_min_orders,
+    usualsHalfLifeDays: settings.usuals_half_life_days,
     grievanceOfficerName: settings.grievance_officer_name,
     grievanceOfficerDesignation: settings.grievance_officer_designation,
     grievanceOfficerEmail: settings.grievance_officer_email,
@@ -326,6 +338,7 @@ export function toStoreDto(
       store.whatsapp_status === 'LIVE' && store.whatsapp_number
         ? { number: store.whatsapp_number }
         : null,
+    allowOrderNotes: store.allow_order_notes,
   };
 }
 
@@ -399,7 +412,13 @@ export function toMenuItemDto(item: Tables<'menu_items'>): MenuItemDto {
     isPopular: item.is_popular,
     sortOrder: item.sort_order,
     stockQuantity: item.stock_quantity,
+    // Filled by the public menu (loadMenu) while order_windows is on.
+    preorder: null,
   };
+}
+
+export function toUsualDto(row: { menu_item_id: string; order_count: number }): UsualDto {
+  return { menuItemId: row.menu_item_id, orderCount: row.order_count };
 }
 
 export function toManagedMenuItemDto(item: Tables<'menu_items'>): ManagedMenuItemDto {
@@ -429,6 +448,7 @@ function toOrderItemDto(item: OrderItemRow): OrderItemDto {
       optionName: m.option_name,
       priceDelta: paiseToRupees(m.price_delta_paise),
     })),
+    note: item.note,
   };
 }
 
@@ -466,6 +486,7 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
     slaBreachedAt: order.sla_breached_at && toIso(order.sla_breached_at),
     readyAt: order.ready_at && toIso(order.ready_at),
     pickupDeadline: order.pickup_deadline && toIso(order.pickup_deadline),
+    preorder: toOrderPreorderDto(order),
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
     refunds: order.refunds.map((refund) => ({
       amountPaise: refund.amount_paise,
@@ -476,6 +497,17 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
       processedAt: refund.processed_at && toIso(refund.processed_at),
     })),
     pickup: order.pickup_token ? toPickupDto(order, order.pickup_token, forOwner) : null,
+  };
+}
+
+/** A pre-order's run and the pickup window copied onto it at checkout (create_checkout); null for an ordinary order. */
+function toOrderPreorderDto(order: OrderWithDetails): OrderPreorderDto | null {
+  if (!order.window_run_id || !order.pickup_from || !order.pickup_until) return null;
+  return {
+    runId: order.window_run_id,
+    name: order.window_run?.window?.name ?? '',
+    pickupFrom: toIso(order.pickup_from),
+    pickupUntil: toIso(order.pickup_until),
   };
 }
 
@@ -799,5 +831,21 @@ export function toOrderWindowDto(row: OrderWindowRow): OrderWindowDto {
       orderCount: run.orders[0]?.count ?? 0,
       local: runLocal(run, row.stores.timezone),
     })),
+  };
+}
+
+/** The caller's own review: a thumb is stored as 5 (up) or 1 (down). */
+export function toReviewDto(row: ReviewRow, editableUntil: Date): ReviewDto {
+  return {
+    id: row.id,
+    orderId: row.order_id,
+    rating: row.rating,
+    comment: row.comment,
+    tags: row.tags,
+    items: row.items.map((i) => ({ orderItemId: i.order_item_id, liked: i.rating === 5 })),
+    status: row.status as ReviewDto['status'],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    editableUntil: editableUntil.toISOString(),
   };
 }

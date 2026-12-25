@@ -6,9 +6,11 @@
     "modifiers": false,
     "notifications_push": false,
     "notifications_whatsapp": true,
-    "order_windows": false,
+    "order_windows": true,
     "google_sign_in": false,
     "pickup_qr": false,
+    "reviews": false,
+    "usuals": false,
     "whatsapp_chat": true,
     "whatsapp_ordering": false
   },
@@ -98,6 +100,20 @@
       "bodyMax": 1000,
       "noteMax": 500,
       "listMax": 200
+    },
+    "review": {
+      "commentMax": 500,
+      "editHours": 24,
+      "tags": [
+        "great_taste",
+        "good_value",
+        "quick",
+        "friendly",
+        "late",
+        "cold",
+        "wrong_item",
+        "small_portion"
+      ]
     },
     "announcement": {
       "titleMax": 60,

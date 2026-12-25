@@ -33,8 +33,8 @@ interface Resource<T> extends ResourceState<T> {
 
 const CACHE_ROOT = 'khanha_cache:';
 // Bump when a persisted response shape changes, so an old cached shape is never rendered by new code. v2: a store
-// gained slug, brand, area and address (P2). v3: a store gained cancellationPolicy (P5 PR 04). v4: a store gained etaMinutes (P6 PR 1). v5: the config gained push (P6 PR 3). v6: a menu group gained uncategorised (P7-B PR 01). v7: it lost it again; a blank category is the category "Others" (PR 01b). v8: the config gained the policy page details (P7-B PR 06). v9: an order gained refundPaise and refundPercent, and the config limits gained maxCancellationFeePercent (P5 PR 16-17). v10: a menu gained banner and the stores list became { stores, banner } (P7-B.4). v11: a store gained whatsapp (P7-B.3a). v12: a store gained pickupWindowMinutes (P5 PR 18).
-export const CACHE_PREFIX = `${CACHE_ROOT}v12:`;
+// gained slug, brand, area and address (P2). v3: a store gained cancellationPolicy (P5 PR 04). v4: a store gained etaMinutes (P6 PR 1). v5: the config gained push (P6 PR 3). v6: a menu group gained uncategorised (P7-B PR 01). v7: it lost it again; a blank category is the category "Others" (PR 01b). v8: the config gained the policy page details (P7-B PR 06). v9: an order gained refundPaise and refundPercent, and the config limits gained maxCancellationFeePercent (P5 PR 16-17). v10: a menu gained banner and the stores list became { stores, banner } (P7-B.4). v11: a store gained whatsapp (P7-B.3a). v12: a store gained pickupWindowMinutes (P5 PR 18). v13: a store gained allowOrderNotes, a menu item preorder, an order preorder and its lines note (P7-B.5).
+export const CACHE_PREFIX = `${CACHE_ROOT}v13:`;
 // Keys whose storage failure was already logged: writeCache runs on every successful poll.
 const reportedKeys = new Set<string>();
 
@@ -173,6 +173,8 @@ export function useResource<T>(
     let retried = false;
     // Failed polls in a row, for the backoff.
     let failures = 0;
+    // The last answer was 403/404: this account may no longer see it. Polled at the backoff's ceiling until it can.
+    let denied = false;
     // Reads overlap (two reconnects before the first settles, a poll still in flight when the tab is shown again) and
     // the mutation version cannot tell them apart: only the latest started read may write a result, an error or the
     // next poll, so an older one finishing last never replaces a newer one.
@@ -187,8 +189,9 @@ export function useResource<T>(
       if (data === null || !pollRef.current || document.hidden) return;
       const period = pollRef.current(data);
       if (period === null) return;
-      const delay =
-        failures === 0
+      const delay = denied
+        ? Math.max(period, POLL_BACKOFF.maxMs)
+        : failures === 0
           ? period
           : Math.min(period * 2 ** failures, Math.max(period, POLL_BACKOFF.maxMs));
       timer = window.setTimeout(() => void run(true), delay);
@@ -206,6 +209,7 @@ export function useResource<T>(
         failed = false;
         retried = false;
         failures = 0;
+        denied = false;
         if (startedAt === version.current) {
           // An answer equal to what is shown keeps its object: a poll that changed nothing (most of them, a 304) must
           // not hand every memo and card new data to work through again (/break, 23 December 2026: three ~120 ms long
@@ -249,6 +253,11 @@ export function useResource<T>(
           outdated = true;
           return;
         }
+        // 403/404: this account may no longer see it (a staff member removed from the store, an order gone). Asking
+        // every few seconds changes nothing (/break, 23 December 2026: the board's three polls ran on until the 401
+        // signed the person out), but stopping would leave a board that says "retrying" stuck if access comes back
+        // (review of PR 368). Ask once a backoff ceiling instead; the next success brings the normal period back.
+        if (apiError.status === 403 || apiError.status === 404) denied = true;
       }
       schedule();
     };

@@ -9,15 +9,19 @@ import { ErrorState } from '../components/ErrorState';
 import { Price } from '../components/Price';
 import { Skeleton } from '../components/Skeleton';
 import { StatusTracker } from '../components/StatusTracker';
+import { cn } from '../lib/cn';
+import { PickupWindow } from '../components/PickupWindow';
 import { TimeText } from '../components/TimeText';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
 import { CancelOrder } from '../features/orders/CancelOrder';
 import { OrderHero } from '../features/orders/OrderHero';
 import {
+  HIDDEN_STATUSES,
   amountLabel,
   isTerminal,
   isWatched,
+  placedAt,
   timelineEntries,
   timelineLabel,
 } from '../features/orders/orderStatus';
@@ -93,6 +97,7 @@ export function OrderPage() {
   if (!order) return null;
 
   const when = timelineLabel(order);
+  const entries = timelineEntries(order);
 
   return (
     <div className="space-y-4 pt-4">
@@ -154,22 +159,29 @@ export function OrderPage() {
               <Price value={order.total} className="text-xl font-extrabold leading-none" />
             </dd>
           </div>
-          <div>
+          {/* A pickup window is two times: its own row, so neither breaks in half on a phone. */}
+          <div className={cn(when.until && 'col-span-2')}>
             <dt className="eyebrow text-muted">{when.label}</dt>
             <dd className="mt-1.5 text-xl font-extrabold leading-none">
-              <TimeText iso={when.iso} />
+              {when.until ? (
+                <PickupWindow from={when.iso} until={when.until} />
+              ) : (
+                <TimeText iso={when.iso} />
+              )}
             </dd>
           </div>
         </dl>
       </Card>
 
-      <Card padding="lg">
-        <h3 className="eyebrow text-muted">Timeline</h3>
-        {/* An order older than the 30 days events are kept has none: the moment it stores itself stands in. */}
-        <div className="mt-3">
-          <OrderTimeline entries={timelineEntries(order)} audience="customer" />
-        </div>
-      </Card>
+      {entries.length > 0 && (
+        <Card padding="lg">
+          <h3 className="eyebrow text-muted">Timeline</h3>
+          {/* An order older than the 30 days events are kept has none: the moment it stores itself stands in. */}
+          <div className="mt-3">
+            <OrderTimeline entries={entries} audience="customer" />
+          </div>
+        </Card>
+      )}
 
       <Card padding="lg">
         <h3 className="eyebrow text-muted">Receipt</h3>
@@ -183,6 +195,11 @@ export function OrderPage() {
                 <span className="font-bold tabular-nums">{item.quantity} ×</span> {item.name}
                 {orderLineOptions(item) && (
                   <span className="block text-caption text-muted">{orderLineOptions(item)}</span>
+                )}
+                {item.note && (
+                  <span className="block text-caption text-muted">
+                    <bdi>{item.note}</bdi>
+                  </span>
                 )}
               </span>
               <Price value={item.lineTotal} className="shrink-0 font-semibold" />
@@ -206,8 +223,12 @@ export function OrderPage() {
       {order.status === 'COLLECTED' && <ReportProblem order={order} />}
 
       <p className="wrap-anywhere pb-2 text-center text-caption text-muted">
-        Placed <TimeText iso={order.createdAt} withDay /> · Picking up as{' '}
-        <bdi>{order.customerName}</bdi>
+        {HIDDEN_STATUSES.includes(order.status) ? 'Started' : 'Placed'}{' '}
+        <TimeText
+          iso={HIDDEN_STATUSES.includes(order.status) ? order.createdAt : placedAt(order)}
+          withDay
+        />{' '}
+        · Picking up as <bdi>{order.customerName}</bdi>
       </p>
       {replace && <ReplaceCartSheet {...replace} />}
     </div>

@@ -41,6 +41,12 @@ export const setStoreHoursSchema = z.object({
 });
 export type SetStoreHoursInput = z.infer<typeof setStoreHoursSchema>;
 
+/** Whole days from one YYYY-MM-DD to another (both already valid dates). */
+export const daysBetween = (from: string, to: string) =>
+  Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / (24 * 60 * 60 * 1000),
+  );
+
 export const createExceptionSchema = z
   .object({
     startsOn: date,
@@ -52,6 +58,10 @@ export const createExceptionSchema = z
   })
   .refine((e) => e.endsOn >= e.startsOn, {
     message: 'endsOn cannot be before startsOn.',
+    path: ['endsOn'],
+  })
+  .refine((e) => daysBetween(e.startsOn, e.endsOn) < HOURS_LIMITS.exceptionMaxDays, {
+    message: `An exception lasts at most ${HOURS_LIMITS.exceptionMaxDays} days.`,
     path: ['endsOn'],
   })
   .refine(

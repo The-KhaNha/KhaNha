@@ -1,7 +1,10 @@
-import { paymentGateway } from '../integrations/payments';
+import { paymentGateway, takesRealMoney } from '../integrations/payments';
 import type { CheckoutSession, PaymentGateway } from '../integrations/payments/port';
+import { withCountryCode } from '../schemas/common';
 import type { CreateCheckoutInput, QuoteInput } from '../schemas/order.schema';
-import type { CheckoutQuoteDto } from '../types/api';
+import type { CancellationPolicyDto, CheckoutQuoteDto, OrderPreorderDto } from '../types/api';
+import { POLICY_STAGES } from '../domain/cancellation';
+import { preorderCancelSummary } from '../domain/preorder';
 import { paiseToRupees } from '../utils/money';
 import type { AuthUser, RequestContext } from '../types/auth';
 import { env } from '../utils/env';
@@ -12,24 +15,28 @@ import {
   notFound,
   paymentNotCompleted,
   paymentUnavailable,
+  paymentsNotEnabled,
   policyChanged,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { selectOrders, type OrderWithDetails } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { saveFirstPhone } from './auth.service';
+import { isEnabled } from './flags.service';
 import { invalidateMenus } from './menu.service';
 import { confirmPaidOrder, gatewayOf, type PaymentContext } from './payment.service';
 import {
   cartEta,
-  matchesRequest,
   placementError,
   priceOrder,
   readOrderInputs,
   requireVerifiedToOrder,
-} from './order.service';
+} from './orderPlacement.service';
 import { storePolicy } from './policy.service';
+import type { CartRun } from './preorder.service';
 import { getStore } from './store.service';
+
+const MINUTE_MS = 60 * 1000;
 
 /** A checkout: its order, and where its customer pays (null when the order no longer waits for payment). */
 interface Checkout {
@@ -52,12 +59,73 @@ export async function quoteCheckout(user: AuthUser, input: QuoteInput): Promise<
     customerName: input.customerName ?? '',
   });
   if (reads.store.status !== 'ACTIVE') throw notFound('Store not found.');
-  const { totalPaise } = await priceOrder(reads, input);
-  const [etaMinutes, cancellationPolicy] = await Promise.all([
-    cartEta(reads, input),
-    storePolicy(reads.store),
-  ]);
-  return { total: paiseToRupees(totalPaise), etaMinutes, cancellationPolicy };
+  const { totalPaise, run } = await priceOrder(reads, input);
+  const [etaMinutes, policy] = await Promise.all([cartEta(reads, input), storePolicy(reads.store)]);
+  if (!run)
+    return {
+      total: paiseToRupees(totalPaise),
+      etaMinutes,
+      cancellationPolicy: policy,
+      preorder: null,
+    };
+  // A pre-order's wait is until its pickup: an older client that shows only the ETA shows that.
+  const untilPickup = Math.max(
+    1,
+    Math.ceil((run.run.pickupFrom.getTime() - reads.now.getTime()) / MINUTE_MS),
+  );
+  return {
+    total: paiseToRupees(totalPaise),
+    etaMinutes: { low: untilPickup, high: untilPickup },
+    cancellationPolicy: preorderPolicy(policy, run, reads.store.timezone),
+    preorder: preorderOf(run),
+  };
+}
+
+/**
+ * The rule a pre-order is placed under (P7-B.5), as its snapshot keeps it: free to cancel until the run's cutoff, then
+ * nothing, whatever the store's policy. The store's version is kept, so POLICY_CHANGED still means the store's policy
+ * moved. Its rules refuse a customer's cancel for now: the cutoff rule is cancel_order's (P7-B PR 14b), which the
+ * order_windows flag waits for.
+ */
+function preorderPolicy(
+  policy: CancellationPolicyDto,
+  run: CartRun,
+  timeZone: string,
+): CancellationPolicyDto {
+  return {
+    ...policy,
+    summary: preorderCancelSummary(run.run.cutoffAt, timeZone),
+    rules: POLICY_STAGES.map((stage) => ({ stage, customerMayCancel: false, refundPercent: 0 })),
+  };
+}
+
+/** The run as it stands now: moved by staff since the cart was priced, its terms name the new cutoff. */
+async function runNow(cart: CartRun): Promise<CartRun> {
+  const { data } = await supabaseAdmin
+    .from('order_window_runs')
+    .select('cutoff_at, pickup_from, pickup_until')
+    .eq('id', cart.run.id)
+    .maybeSingle()
+    .throwOnError();
+  if (!data) return cart;
+  return {
+    ...cart,
+    run: {
+      ...cart.run,
+      cutoffAt: new Date(data.cutoff_at),
+      pickupFrom: new Date(data.pickup_from),
+      pickupUntil: new Date(data.pickup_until),
+    },
+  };
+}
+
+function preorderOf({ window, run }: CartRun): OrderPreorderDto {
+  return {
+    runId: run.id,
+    name: window.name,
+    pickupFrom: run.pickupFrom.toISOString(),
+    pickupUntil: run.pickupUntil.toISOString(),
+  };
 }
 
 /**
@@ -86,16 +154,22 @@ export async function createCheckout(
   // A store that is not trading is not there to the public; the same key for another order is never a replay.
   if (store.status !== 'ACTIVE') throw notFound('Store not found.');
   if (existing) throw idempotencyKeyReused(existing.id, existing.order_number);
+  // Real money goes live one store at a time (P5.11): until its flag is on, a store's checkout is refused before
+  // any stock is held, as with no provider at all. A replay above is an order already let through.
+  if (takesRealMoney() && !(await isEnabled('real_payments', { storeId: store.id })))
+    throw paymentsNotEnabled();
   await requireVerifiedToOrder(user, store.id, input.customerPhone);
 
-  // The policy the customer is shown now (the site's maximum fee applied): the snapshot the order keeps.
-  const policy = await storePolicy(store);
+  const { lines, run } = await priceOrder(reads, input);
+  // The policy the customer is shown now (the site's maximum fee applied, or a pre-order's rule): the snapshot the
+  // order keeps.
+  const storeRule = await storePolicy(store);
+  const policy = run ? preorderPolicy(storeRule, run, store.timezone) : storeRule;
   if (
     policy.version !== input.policyVersion ||
     (input.policySummary !== undefined && input.policySummary !== policy.summary)
   )
     throw policyChanged(policy);
-  const { lines } = await priceOrder(reads, input);
 
   let orderId: string;
   try {
@@ -109,17 +183,31 @@ export async function createCheckout(
         p_lines: lines,
         p_hold_seconds: settings.hold_ttl_seconds,
         p_policy_version: policy.version,
-        p_policy_snapshot: { ...policy },
+        // A pre-order's terms carry the run times they were read for: create_checkout refuses them if the run moved.
+        p_policy_snapshot: run
+          ? {
+              ...policy,
+              runCutoffAt: run.run.cutoffAt.toISOString(),
+              runPickupFrom: run.run.pickupFrom.toISOString(),
+            }
+          : { ...policy },
         p_idempotency_key: input.idempotencyKey,
         p_actor: ctx.actor,
         p_request_id: ctx.requestId,
         p_modifiers_enabled: modifiersOn,
+        // Typed `string` by the generator; null for an ordinary cart.
+        p_window_run_id: (run?.run.id ?? null) as string,
+        p_preorders_on: reads.preordersOn,
       })
       .throwOnError());
   } catch (err) {
-    // Saved between the check above and the checkout's lock on the store: the customer sees the new policy.
-    if (raisedByDatabase(err, 'POLICY_CHANGED'))
-      throw policyChanged(await storePolicy(await getStore(store.id)));
+    // Saved between the check above and the checkout's lock on the store: the customer sees the new policy, as a
+    // pre-order's rule when the cart is one (the same conversion as the check above).
+    if (raisedByDatabase(err, 'POLICY_CHANGED')) {
+      const saved = await getStore(store.id);
+      const fresh = await storePolicy(saved);
+      throw policyChanged(run ? preorderPolicy(fresh, await runNow(run), saved.timezone) : fresh);
+    }
     throw placementError(err, store);
   } finally {
     // Held or refused for stock, the cached menu's stock counts are out of date either way.
@@ -353,4 +441,46 @@ async function ownOrder(user: AuthUser, id: string): Promise<OrderWithDetails> {
 async function loadOrder(id: string): Promise<OrderWithDetails> {
   const { data } = await selectOrders().eq('id', id).single().throwOnError();
   return data;
+}
+
+/**
+ * Whether a stored order is what this request asks for: the same items and quantities (after merging), and the same
+ * pickup details. `customerName` is the resolved name; without it, a request that sent none matches any name.
+ */
+function matchesRequest(
+  order: OrderWithDetails,
+  input: QuoteInput,
+  customerName = input.customerName,
+): boolean {
+  // Line by line: each requested line has its own stored line of the same item, quantity and requested options (as the
+  // request named them, sorted; the defaults create_checkout added are not part of the comparison, P3.2).
+  const unused = [...order.order_items];
+  const sameItems =
+    input.items.length === unused.length &&
+    input.items.every((asked) => {
+      const i = unused.findIndex(
+        (line) =>
+          line.menu_item_id === asked.menuItemId &&
+          line.quantity === asked.quantity &&
+          line.requested_modifier_option_ids.join(',') === asked.modifierOptionIds.join(',') &&
+          (line.note ?? null) === (asked.note ?? null),
+      );
+      if (i < 0) return false;
+      unused.splice(i, 1);
+      return true;
+    });
+  return (
+    sameItems &&
+    (customerName === undefined || customerName === order.customer_name) &&
+    // An order saved before numbers kept their country code holds 9876543210 or 447700900123: the same numbers.
+    (input.customerPhone === undefined
+      ? order.customer_phone === null
+      : withCountryCode(input.customerPhone) === withCountryCode(order.customer_phone)) &&
+    (input.note ?? null) === order.note &&
+    // A client that named no run let the API pick it: any run matches. An order with no run matches any too: a run id
+    // is ignored while pre-orders are off (cartRun), and the flag may have been turned on before this retry.
+    (input.windowRunId === undefined ||
+      order.window_run_id === null ||
+      input.windowRunId === order.window_run_id)
+  );
 }

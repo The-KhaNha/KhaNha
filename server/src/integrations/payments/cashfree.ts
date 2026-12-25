@@ -14,9 +14,9 @@ import type {
 } from './port';
 
 /**
- * Cashfree Payment Gateway (P4 step 5, the sandbox spike; plans/P4_PAYMENT_SELECTION.md). Its REST API takes decimal
+ * Cashfree Payment Gateway (P4's sandbox adapter, #323; the planned provider after Razorpay, docs/adr/003). Its REST API takes decimal
  * rupees, keys an order by our own order id, and has no plain checkout URL: the browser's Cashfree JS SDK opens the
- * `payment_session_id` (the `sdk` session mode). Refused in production by utils/env until ADR-003 names the provider.
+ * `payment_session_id` (the `sdk` session mode). Refused in production by utils/env until this adapter is completed (Razorpay is the interim provider).
  * Facts are from cashfree.com/docs (API version below), read 21 December 2026.
  */
 export const CASHFREE_API_VERSION = '2026-01-01';

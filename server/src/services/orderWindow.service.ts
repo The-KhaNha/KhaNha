@@ -2,6 +2,7 @@ import type {
   ChangeOrderWindowRunInput,
   SaveOrderWindowInput,
 } from '../schemas/orderWindow.schema';
+import type { PreorderWindow } from '../domain/preorder';
 import { ORDER_WINDOW_LIMITS } from '../schemas/limits';
 import type { RequestContext } from '../types/auth';
 import type { OrderWindowDto } from '../types/api';
@@ -9,6 +10,7 @@ import { modifierChoiceRequired, notFound, pickupOver, validationError } from '.
 import { isUuid } from '../utils/ids';
 import { toOrderWindowDto } from '../utils/serializers';
 import { invalidateMenus } from './menu.service';
+import { PostgrestError } from '@supabase/supabase-js';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 
 /** A pre-order as SELECT reads it; times are Postgres's (HH:MM:SS), instants ISO. */
@@ -88,6 +90,47 @@ export async function getOrderWindow(storeId: string, windowId: string): Promise
   return toOrderWindowDto(row);
 }
 
+const LIVE_SELECT = `id, name, max_orders, allow_modifiers, allow_notes,
+  order_window_items (menu_item_id, max_qty, fixed_modifier_option_ids),
+  order_window_runs (id, opens_at, cutoff_at, pickup_from, pickup_until)`;
+
+/**
+ * A store's live pre-orders with their items and their runs still before the cutoff at `now` (skipped ones left out),
+ * for checkout and the public menu (domain/preorder.ts). Uncached: the menu that reads it is cached as a whole.
+ */
+export async function loadPreorders(storeId: string, now: Date): Promise<PreorderWindow[]> {
+  const { data } = await supabaseAdmin
+    .from('order_windows')
+    .select(LIVE_SELECT)
+    .eq('store_id', storeId)
+    .is('deleted_at', null)
+    .eq('order_window_runs.skipped', false)
+    .gt('order_window_runs.cutoff_at', now.toISOString())
+    .order('pickup_from', { referencedTable: 'order_window_runs' })
+    .limit(ORDER_WINDOW_LIMITS.perStore)
+    .throwOnError();
+  return data.map((w) => ({
+    id: w.id,
+    name: w.name,
+    maxOrders: w.max_orders,
+    allowModifiers: w.allow_modifiers,
+    allowNotes: w.allow_notes,
+    items: new Map(
+      w.order_window_items.map((i) => [
+        i.menu_item_id,
+        { maxQty: i.max_qty, fixedOptionIds: i.fixed_modifier_option_ids },
+      ]),
+    ),
+    runs: w.order_window_runs.map((r) => ({
+      id: r.id,
+      opensAt: new Date(r.opens_at),
+      cutoffAt: new Date(r.cutoff_at),
+      pickupFrom: new Date(r.pickup_from),
+      pickupUntil: new Date(r.pickup_until),
+    })),
+  }));
+}
+
 /** The database's refusals, as the API's errors; anything else is rethrown. */
 function mapped(err: unknown): unknown {
   if (raisedByDatabase(err, 'NOT_FOUND')) return notFound('Pre-order not found.');
@@ -104,9 +147,17 @@ function mapped(err: unknown): unknown {
     return validationError(
       'Orders must open before they close, close by pickup, and the pickup must still be ahead.',
     );
-  if (raisedByDatabase(err, 'ORDER_WINDOW_RUN_EXISTS'))
+  // The function checks first; two moves onto one day at once meet the unique index instead (23505), the same refusal.
+  if (
+    raisedByDatabase(err, 'ORDER_WINDOW_RUN_EXISTS') ||
+    (err instanceof PostgrestError && err.code === '23505')
+  )
     return validationError('This pre-order already has a pickup on that day.', 'pickupOn');
   if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION')) return pickupOver();
+  if (raisedByDatabase(err, 'ORDER_WINDOW_RUN_READY'))
+    return validationError(
+      'Some orders for this pickup are ready. Hand them over before skipping it.',
+    );
   return err;
 }
 

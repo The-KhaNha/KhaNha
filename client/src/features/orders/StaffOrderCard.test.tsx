@@ -7,6 +7,7 @@ import { STATUS_META } from './orderStatus';
 const RLO = '‮';
 const now = new Date().toISOString();
 const order: Order = {
+  preorder: null,
   id: 'o1',
   orderNumber: 7,
   status: 'PLACED',
@@ -31,6 +32,7 @@ const order: Order = {
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
   items: [
     {
+      note: null,
       id: 'l1',
       menuItemId: 'i1',
       name: 'Cold Coffee',
@@ -98,6 +100,19 @@ describe('StaffOrderCard', () => {
     const options = screen.getByText('Large, Extra cheese');
     expect(options).toHaveClass('font-semibold');
     expect(options).not.toHaveClass('text-muted');
+  });
+
+  it('offers a waiting pre-order no step forward, only Cancel: its batch starts it (P7-B.5)', () => {
+    const placed: Order = { ...order, status: 'PLACED' };
+    render(<StaffOrderCard order={placed} pending={false} onChangeStatus={() => {}} waiting />);
+    expect(screen.queryByRole('button', { name: 'Start Preparing' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+  });
+
+  it("shows a line's note under it, so the kitchen sees 'no onions' (P7-B.5)", () => {
+    const withNote: Order = { ...order, items: [{ ...order.items[0]!, note: 'No onions' }] };
+    render(<StaffOrderCard order={withNote} pending={false} onChangeStatus={() => {}} />);
+    expect(screen.getByText('No onions').tagName).toBe('BDI');
   });
 });
 

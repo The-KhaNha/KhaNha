@@ -22,7 +22,7 @@ pickup; staff move orders through PLACED → PREPARING → READY → COLLECTED (
 Roles: CUSTOMER, STAFF (`/staff`), ADMIN (`/admin` site settings; no staff powers).
 
 - Client `client/`: React 18 + Vite + Tailwind v4, zustand, react-router 7. API `server/`: Express 5 + zod +
-  Supabase (Postgres RPCs `place_order` / `update_order_status`; JWKS-verified auth; every query scopes by user).
+  Supabase (Postgres RPCs `create_checkout` / `confirm_payment` / `update_order_status`; JWKS-verified auth; every query scopes by user).
 - **Primary target: 360–412px Android phones on slow, flaky networks.** Tap targets ≥ 44px.
 - Payment is simulated (`server/src/services/payment.service.ts`); there is no gateway, no webhook, no upload, no
   rich text or Markdown rendering yet. Those items are UNTESTED with the reason "no such surface", not PASS.

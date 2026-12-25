@@ -72,6 +72,14 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 1,
     max: 12,
   },
+  pickupReminderMinutes: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Pre-order pickup reminder',
+    hint: "How many minutes before a pre-order's pickup its customers get a reminder: 5 to 240",
+    min: 5,
+    max: 240,
+  },
   customerOrderHistoryLimit: {
     group: 'ordering',
     kind: 'integer',
@@ -79,6 +87,22 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     hint: 'How many of their most recent orders a customer can see in their order list',
     min: 1,
     max: 200,
+  },
+  usualsMinOrders: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Usuals: orders needed',
+    hint: 'How many separate orders a dish must be in before it shows under \u201cYour usuals\u201d for that customer',
+    min: 1,
+    max: 10,
+  },
+  usualsHalfLifeDays: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Usuals: days an order fades over',
+    hint: 'For the order of \u201cYour usuals\u201d: an order this many days old counts about a third as much as one from today',
+    min: 7,
+    max: 180,
   },
   standardCancelMinutes: {
     group: 'cancellation',
@@ -92,7 +116,7 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     group: 'cancellation',
     kind: 'integer',
     label: 'Maximum cancellation fee (%)',
-    hint: 'The most a café may keep when a customer cancels. Keep it at 0, so every cancellation is a full refund: the law (E-Commerce Rules 2020) allows a fee only if the café pays the same when it cancels, and the Policies page promises customers no fee. Ask a lawyer before raising it',
+    hint: 'The most a café may keep when a customer cancels. Keep it at 0, so every cancellation is a full refund: the law (E-Commerce Rules 2020) allows a fee only if the café pays the same when it cancels, and above 0 the Policies page tells customers a café may keep up to this share. Ask a lawyer before raising it',
     min: 0,
     max: 100,
   },
@@ -103,6 +127,14 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     hint: "The platform's share of each order. A café that has its own rate keeps that rate instead. 100 is 1%, so 250 means 2.5%. An order already paid keeps the share it was paid at",
     min: 0,
     max: 5000,
+  },
+  reviewWindowDays: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Ratings: days to rate an order',
+    hint: 'How many days after picking up an order a customer can still rate it',
+    min: 1,
+    max: 30,
   },
   complaintWindowHours: {
     group: 'complaints',
@@ -291,7 +323,15 @@ export const groupSummary = (group: SettingGroup, settings: SiteSettings): strin
 
 export type SettingsDraft = Record<SettingKey, string>;
 
-/** Blank for a field an older API does not send, so it cannot block saving the others. */
+/**
+ * The fields of `keys` the API sent. An older API (a tab left open across a rollback) leaves out the newest settings:
+ * shown, they would be blank and required, and would block saving the others; sent, it would drop them and the save
+ * would look as if it had kept them.
+ */
+export const sentKeys = (settings: SiteSettings, keys: SettingKey[]): SettingKey[] =>
+  keys.filter((key) => settings[key] !== undefined);
+
+/** Blank for a field an older API does not send; `sentKeys` keeps such a field out of the form. */
 export function toDraft(settings: SiteSettings): SettingsDraft {
   return Object.fromEntries(
     SETTING_KEYS.map((key) => [key, String(settings[key] ?? '')]),

@@ -567,3 +567,10 @@
 *:lang(hi):not(input, textarea) {
   letter-spacing: normal;
 }
+
+/* A printed prep list (StaffPrepList) is portalled beside the app: the paper gets the list alone. */
+@media print {
+  body:has(> [data-print-only]) > #root {
+    display: none;
+  }
+}

@@ -18,6 +18,10 @@ export type ErrorCode =
   | 'MODIFIER_REQUIRED'
   | 'MODIFIER_INVALID'
   | 'MODIFIER_CHOICE_REQUIRED'
+  | 'MODIFIERS_NOT_ALLOWED'
+  | 'ORDER_WINDOW_CLOSED'
+  | 'ORDER_WINDOW_MIXED'
+  | 'ORDER_WINDOW_FULL'
   | 'SLUG_TAKEN'
   | 'BRAND_HAS_OWNER'
   | 'MFA_REQUIRED'
@@ -37,6 +41,8 @@ export type ErrorCode =
   | 'CANCEL_TERMS_CHANGED'
   | 'COMPLAINT_WINDOW_CLOSED'
   | 'COMPLAINT_EXISTS'
+  | 'REVIEW_NOT_ALLOWED'
+  | 'REVIEW_EXISTS'
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
@@ -143,7 +149,17 @@ export interface VerificationDetails {
   phone: boolean;
 }
 
+/** A pre-order refusal (P7-B.5): the run, and the item when it is about one. */
+export interface PreorderErrorDetails {
+  kind: 'preorder';
+  runId: string | null;
+  menuItemId: string | null;
+  name: string | null;
+  available: number | null;
+}
+
 export type ErrorDetails =
+  | PreorderErrorDetails
   | VerificationDetails
   | PolicyChangedDetails
   | ModifierErrorDetails
@@ -285,6 +301,14 @@ export const complaintWindowClosed = (): AppError =>
 /** The order was already reported to the café, or already has an open complaint with the grievance officer. */
 export const complaintExists = (): AppError =>
   new AppError(409, 'COMPLAINT_EXISTS', 'You have already reported a problem with this order.');
+
+/** Not a collected order of theirs inside review_window_days, or reviews are off for its café. */
+export const reviewNotAllowed = (): AppError =>
+  new AppError(409, 'REVIEW_NOT_ALLOWED', 'This order can no longer be rated.');
+
+/** The order's review was written more than LIMITS.review.editHours ago, so it can no longer be changed. */
+export const reviewExists = (): AppError =>
+  new AppError(409, 'REVIEW_EXISTS', 'You have already rated this order.');
 
 /** The customer already has the most unanswered complaints the grievance officer takes from one person. */
 export const tooManyComplaints = (max: number): AppError =>
@@ -491,6 +515,65 @@ export const modifierChoiceRequired = (): AppError =>
     'MODIFIER_CHOICE_REQUIRED',
     'Customers may not choose options here, so pick the choice each item is made with.',
     { field: 'items' },
+  );
+
+/** Which run or item a pre-order refusal is about (P7-B.5); `available` is what the run can still take of it. */
+type PreorderRefusal = Partial<Omit<PreorderErrorDetails, 'kind'>>;
+
+const preorderDetails = (detail: PreorderRefusal): PreorderErrorDetails => ({
+  kind: 'preorder',
+  runId: detail.runId ?? null,
+  menuItemId: detail.menuItemId ?? null,
+  name: detail.name ?? null,
+  available: detail.available ?? null,
+});
+
+/** A pre-order cart for a run that is not taking orders (not open yet, past its cutoff, skipped or gone). */
+export const orderWindowClosed = (detail: PreorderRefusal = {}): AppError =>
+  new AppError(
+    400,
+    'ORDER_WINDOW_CLOSED',
+    detail.name
+      ? `${detail.name} is a pre-order item, and its pre-order is not taking orders now.`
+      : 'This pre-order is not taking orders now.',
+    preorderDetails(detail),
+  );
+
+/** A cart holding a pre-order's items with anything else: ordinary items, or another pre-order's. */
+export const orderWindowMixed = (detail: PreorderRefusal = {}): AppError =>
+  new AppError(
+    400,
+    'ORDER_WINDOW_MIXED',
+    'A pre-order is placed on its own: order these items separately.',
+    preorderDetails(detail),
+  );
+
+/** A run with no places left, or an item of it with too few left. */
+export const orderWindowFull = (detail: PreorderRefusal = {}): AppError =>
+  new AppError(
+    409,
+    'ORDER_WINDOW_FULL',
+    detail.name
+      ? `Only ${String(detail.available ?? 0)} more ${detail.name} can be pre-ordered.`
+      : 'This pre-order is full.',
+    preorderDetails(detail),
+  );
+
+/** Options chosen for a pre-order item whose window cooks one fixed choice. */
+export const modifiersNotAllowed = (menuItemId: string, name: string): AppError =>
+  new AppError(
+    400,
+    'MODIFIERS_NOT_ALLOWED',
+    `${name} is made one way for this pre-order: remove its options.`,
+    { kind: 'modifier', menuItemId, name, group: null },
+  );
+
+/** "Start batch" before the run's cutoff: orders may still arrive. */
+export const batchTooEarly = (): AppError =>
+  new AppError(
+    409,
+    'INVALID_STATUS_TRANSITION',
+    'Orders can still arrive until the cutoff. Start the batch after it.',
   );
 
 /** A pre-order's run whose pickup has ended: there is nothing left to move or skip. */

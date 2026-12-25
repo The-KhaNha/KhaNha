@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   complaintNotices,
+  runClosedNotice,
   PICKUP_REMINDER_MINUTES,
   quietReason,
   templatesFor,
@@ -52,7 +53,7 @@ export async function orderFacts(orderId: string) {
   const { data: order } = await supabaseAdmin
     .from('orders')
     .select(
-      'id, user_id, store_id, status, order_number, pickup_token, store_name, estimated_ready_at, store:stores (slug, timezone)',
+      'id, user_id, store_id, status, order_number, pickup_token, store_name, estimated_ready_at, window_run_id, store:stores (slug, timezone)',
     )
     .eq('id', orderId)
     .maybeSingle()
@@ -67,6 +68,7 @@ export async function orderFacts(orderId: string) {
     estimatedReadyAt: order.estimated_ready_at,
     // The join is never empty (orders.store_id is a foreign key); the type cannot say so.
     timezone: order.store?.timezone ?? 'Asia/Kolkata',
+    preorder: order.window_run_id !== null,
   };
   return { order, facts };
 }
@@ -103,6 +105,7 @@ export async function notifyOrderEvent(
       log.debug({ orderId: order.id, template: template.id, quiet }, 'Notification skipped');
       continue;
     }
+    if (template.notForPreorder && facts.preorder) continue;
     const recipients =
       template.audience === 'customer' ? [order.user_id] : await storePeopleIds(order.store_id);
     for (const userId of recipients) {
@@ -212,6 +215,58 @@ export async function notifyComplaintEvent(event: OrderEvent): Promise<number> {
         .throwOnError();
       if (data) written += 1;
     }
+  }
+  return written;
+}
+
+/**
+ * A pre-order's closed run (P7-B.5): one inbox notice to each of its store's people. Inbox only, as a complaint's: the
+ * push sender sends order templates, and the board's Pre-orders lane shows the closed run at once.
+ */
+export async function notifyRunEvent(event: OrderEvent): Promise<number> {
+  const { data: run } = await supabaseAdmin
+    .from('order_window_runs')
+    .select('store_id, pickup_from, skipped, closed_at, store:stores!inner (slug, timezone)')
+    .eq('id', event.aggregateId)
+    .maybeSingle()
+    .throwOnError();
+  if (!run) return 0;
+  const payload = event.payload as {
+    name: string;
+    orders: number;
+    pickupFrom: string;
+    closedAt?: string;
+  };
+  // Moved or skipped since it closed (P7-B PR 14b): a moved run closes again at its new time with its own notice, and
+  // a skipped one has nothing left to make. This one would send the café to cook the old batch. A move of the cutoff
+  // alone keeps the pickup but reopens the run (closed_at cleared), so that is checked too.
+  if (
+    run.skipped ||
+    run.closed_at === null ||
+    Date.parse(run.pickup_from) !== Date.parse(payload.pickupFrom) ||
+    // Closed again since (moved, reopened, closed): this notice's count is the earlier close's. One queued before
+    // closedAt was added has only the checks above.
+    (payload.closedAt !== undefined && Date.parse(payload.closedAt) !== Date.parse(run.closed_at))
+  )
+    return 0;
+  const content = runClosedNotice(payload, run.store);
+  let written = 0;
+  for (const userId of await storePeopleIds(run.store_id)) {
+    const { data } = await supabaseAdmin
+      .rpc('create_notification', {
+        p_user_id: userId,
+        p_store_id: run.store_id,
+        p_event_id: event.eventId,
+        p_type: 'preorder.closed',
+        p_title: content.title,
+        p_body: content.body,
+        p_data: { path: content.path, windowRunId: event.aggregateId },
+        p_push: false,
+        p_occurred_at: event.occurredAt,
+        p_request_id: event.requestId ?? undefined,
+      })
+      .throwOnError();
+    if (data) written += 1;
   }
   return written;
 }

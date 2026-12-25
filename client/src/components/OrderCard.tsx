@@ -3,6 +3,7 @@ import { orderLineOptions } from '../features/menu/modifierRules';
 import { RotateCcw } from 'lucide-react';
 import type { Order } from '../types/api';
 import { isTerminal } from '../features/orders/orderStatus';
+import { useT } from '../lib/i18n';
 import { orderNumberRef, orderTitle } from '../features/orders/pickupRules';
 import { Button, ButtonLink } from './Button';
 import { Card } from './Card';
@@ -30,6 +31,7 @@ export function summarizeItems(order: Order): string {
 }
 
 export function OrderCard({ order, onReorder, reordering = false }: OrderCardProps) {
+  const t = useT();
   const finished = isTerminal(order.status);
   const thumbs = order.items.slice(0, MAX_THUMBS);
   const overflow = order.items.length - thumbs.length;
@@ -42,7 +44,15 @@ export function OrderCard({ order, onReorder, reordering = false }: OrderCardPro
           <p className="mt-0.5 text-caption text-muted">
             {order.store.name}
             {orderNumberRef(order) && ` · ${orderNumberRef(order)}`} ·{' '}
-            <TimeText iso={order.createdAt} withDay />
+            {/* A pre-order is sorted and collected by its pickup, so that is the time it names (P7-B.5). */}
+            {order.preorder ? (
+              <>
+                {order.preorder.name} · {t('Pickup')}{' '}
+                <TimeText iso={order.preorder.pickupFrom} withDay />
+              </>
+            ) : (
+              <TimeText iso={order.createdAt} withDay />
+            )}
           </p>
         </div>
         <StatusBadge status={order.status} />
@@ -96,9 +106,9 @@ export function OrderCard({ order, onReorder, reordering = false }: OrderCardPro
 /**
  * The order history's card: re-renders only when what it shows changed. A poll that finds any change parses the whole
  * list into new objects, and re-rendering a 200-order history on each one froze a cheap phone ~400 ms (the 2026-12-04
- * audit, D1). `updatedAt` moves with every change to the order row; the store's name, on another row, is compared on
- * its own. `onReorder` is left out: the history passes a new arrow each render, and useReorder's handler reads the
- * cart when called, so an earlier one does the same.
+ * audit, D1). `updatedAt` moves with every change to the order row; the names of the store and of a pre-order's window,
+ * on other rows, are compared on their own. `onReorder` is left out: the history passes a new arrow each render, and
+ * useReorder's handler reads the cart when called, so an earlier one does the same.
  */
 export const MemoOrderCard = memo(
   OrderCard,
@@ -108,6 +118,8 @@ export const MemoOrderCard = memo(
     a.order.updatedAt === b.order.updatedAt &&
     // The store's name is on another row: a rename does not move the order's updatedAt.
     a.order.store.name === b.order.store.name &&
+    // So is a pre-order's pickup window name.
+    a.order.preorder?.name === b.order.preorder?.name &&
     a.reordering === b.reordering,
 );
 
