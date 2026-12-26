@@ -173,6 +173,10 @@ page in `SECTION_PAGES`, and its hint and icon in `AdminNav.tsx`.
 - Switching sections keeps the shell and its settings read: `App.tsx` keys its `PageBoundary` on `/admin` for every
   admin path, and the shell keys its own on the pathname. Each section page is its own chunk.
 - An unknown `/admin/<x>` or settings group is the not-found page.
+- Feature switches: each row says who the flag reaches, and **Edit rules** (`FlagRulesSheet`, `flagRules.ts`) replaces its
+  `rules` (cafés, account types, a percentage of signed-in people; Clear sends `{}`). The café names come from the public
+  store list, so a rule's unlisted café shows as "Unlisted café" and is kept. A part not in the flag's
+  `supportedRules` is greyed out with the reason and never sent.
 - The console has no bottom nav or cart.
 
 ## Pages
@@ -278,7 +282,7 @@ Only these modules call `request()` from `services/api.ts`. Components and hooks
 | `services/announcements.ts`   | `fetchAnnouncements`, `createAnnouncement`, `updateAnnouncement`, `deleteAnnouncement` (a store's slides, or the platform's notices with `storeId` null)                                                                                                     | `GET`/`POST /stores/:storeId/announcements`, `PATCH`/`DELETE /stores/:storeId/announcements/:announcementId`; the same under `/admin/announcements`                                                                                                                                                 |
 | `services/whatsapp.ts`        | `claimCartHandoff(token)`, `linkWhatsAppFromOrder(orderId)`, the link code, updates and disconnect, the staff inbox, an admin's café numbers ([COMPONENTS.md](COMPONENTS.md#featureswhatsapp))                                                               |
 | `services/manage.ts`          | `fetchStoreSettings`, `updateStoreSettings`, `fetchTeam`, `createInvite`, `revokeInvite`, `removeMember`, `acceptInvite`, `acceptOwnerInvite`                                                                                                                | `/stores/:storeId/settings`, `/members`, `/invites`; `POST /me/invites/accept`, `POST /me/brand-invites/accept`                                                                                                                                                                                     |
-| `services/admin.ts`           | `fetchSiteSettings`, `updateSiteSettings`, `fetchFeatureFlags`, `setFeatureFlag`, `fetchAdminBrands`, `createBrand`, `createOwnerInvite`, `revokeOwnerInvite`, `fetchStagingTeam`, `assignStagingTeam`, `fetchAdminAudit`                                    | `GET`/`PATCH /admin/settings`, `/admin/flags`, `/admin/brands` and its invites, `GET`/`PUT /admin/staging/team`, `GET /admin/audit`                                                                                                                                                                 |
+| `services/admin.ts`           | `fetchSiteSettings`, `updateSiteSettings`, `fetchFeatureFlags`, `setFeatureFlag`, `setFeatureFlagRules`, `fetchAdminBrands`, `createBrand`, `createOwnerInvite`, `revokeOwnerInvite`, `fetchStagingTeam`, `assignStagingTeam`, `fetchAdminAudit`             | `GET`/`PATCH /admin/settings`, `/admin/flags`, `/admin/brands` and its invites, `GET`/`PUT /admin/staging/team`, `GET /admin/audit`                                                                                                                                                                 |
 
 `request()`:
 
