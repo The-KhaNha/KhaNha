@@ -25,6 +25,9 @@ const TABLE_OWNERS = {
   // The analytics read API (P7.1); the rollups' other tables are read through its SQL functions.
   analytics_store_daily: ['src/services/analytics.service.ts'],
   media_uploads: ['src/services/media.service.ts'],
+  menu_item_costs: [],
+  modifier_option_costs: [],
+  store_expenses: ['src/services/cost.service.ts'],
   menu_items: [
     'src/services/menu.service.ts',
     'src/services/order.service.ts',

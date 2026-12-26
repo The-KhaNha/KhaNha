@@ -158,6 +158,8 @@ describe('the analytics query', () => {
     expect(message({ from: '2026-01-01', to: '2027-02-05' })).toBe('Choose at most 400 days.');
     expect(parse({ from: '2026-12-01' }).success).toBe(false);
     expect(parse({ from: '2026-02-30', to: '2026-03-01' }).success).toBe(false);
+    // Year 0000 parses in JavaScript but has no Postgres date: a 400 here, not the cast's 500.
+    expect(parse({ from: '0000-01-01', to: '0000-01-02' }).success).toBe(false);
     expect(parse({ from: ['2026-12-01', '2026-12-02'], to: '2026-12-03' }).success).toBe(false);
   });
 
