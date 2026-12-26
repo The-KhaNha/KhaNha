@@ -325,12 +325,19 @@ begin
   -- that was never paid (abandoned, or a hold that ran out) does not hold a run at its old times: one did, silently,
   -- so the menu went on offering a pickup the manager had changed (the break test of 26 December 2026). A paid or
   -- still-paying order does.
+  -- The runs this save may change are locked first, in a statement of their own, as confirm_payment locks a run before
+  -- its order: a payment confirming on one has then committed, and each statement below reads its order as paid.
+  perform 1 from public.order_window_runs r
+   where r.window_id = v_id and r.cutoff_at > p_now and r.changed_at is null
+   order by r.id
+     for no key update;
   delete from public.order_window_runs r
    where r.window_id = v_id and r.cutoff_at > p_now and r.changed_at is null
      and not exists (select 1 from public.orders o where o.window_run_id = r.id)
      and not exists (select 1 from public.order_window_schedule(v_id, p_now) s where s.pickup_on = r.occurrence_on);
   -- One no longer in the schedule that only such checkouts point at cannot be deleted (their key): it is skipped, so it
-  -- sells nothing, and a late payment on one of them is refunded (confirm_payment).
+  -- sells nothing, and a late payment on one of them is refunded (confirm_payment). Its changed_at stays null (a
+  -- manager's skip sets it), so the day coming back clears the skip below.
   update public.order_window_runs r
      set skipped = true
    where r.window_id = v_id and r.cutoff_at > p_now and r.changed_at is null and not r.skipped
@@ -342,14 +349,15 @@ begin
   -- follow the run, as change_order_window_run moves them. The run's lock comes before its orders', as there.
   with moved as (
     update public.order_window_runs r
-       set opens_at = s.opens_at, cutoff_at = s.cutoff_at, pickup_from = s.pickup_from, pickup_until = s.pickup_until
+       set opens_at = s.opens_at, cutoff_at = s.cutoff_at, pickup_from = s.pickup_from, pickup_until = s.pickup_until,
+           skipped = false
       from public.order_window_schedule(v_id, p_now) s
      where r.window_id = v_id and r.occurrence_on = s.pickup_on and r.cutoff_at > p_now and r.changed_at is null
        and not exists (select 1 from public.orders o
                       where o.window_run_id = r.id and o.status <> 'ABANDONED'
                         and not (o.status = 'PENDING_PAYMENT' and o.hold_expires_at <= p_now))
-       and (r.opens_at, r.cutoff_at, r.pickup_from, r.pickup_until)
-           is distinct from (s.opens_at, s.cutoff_at, s.pickup_from, s.pickup_until)
+       and (r.skipped or (r.opens_at, r.cutoff_at, r.pickup_from, r.pickup_until)
+                          is distinct from (s.opens_at, s.cutoff_at, s.pickup_from, s.pickup_until))
     returning r.id, r.pickup_from, r.pickup_until
   )
   update public.orders o

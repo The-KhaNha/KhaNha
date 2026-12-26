@@ -1,6 +1,8 @@
 // Local only: pre-orders (P7-B.5, P7-B PR 09). A manager's window yields dated runs in the store's timezone; an edit
 // moves only the runs that have no orders and were not changed by hand; one run is skipped or moved alone; the daily job
 // run twice adds nothing; a STAFF member and another store are refused. Every change leaves one event, a repeat none.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ORDER_WINDOW_LIMITS } from '../../src/schemas/limits';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -9,9 +11,11 @@ import {
   createStoreMember,
   deleteTestUser,
   expectError,
+  settle,
   testAuthMatrix,
   testStoreIsolation,
   type TestUser,
+  waitForLock,
 } from '../setup/helpers';
 import {
   auth,
@@ -24,13 +28,16 @@ import {
 } from '../setup/orders';
 
 useOrdersFixture();
+const run = promisify(execFile);
 
 let manager: TestUser;
 let itemId: string;
 
 beforeAll(async () => {
   manager = await createStoreMember(storeId, 'MANAGER');
-  itemId = Object.values(items)[0]?.id ?? '';
+  // Not the item placeOrder buys: with pre-orders on, an item in a live pre-order sells only through it. The fixture's
+  // items come in no fixed order, so the first one was sometimes that very item.
+  itemId = Object.values(items).find((item) => item.name !== 'Cold Coffee')?.id ?? '';
 });
 afterEach(async () => {
   const { data } = await supabaseAdmin
@@ -282,15 +289,56 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
     if (!first) throw new Error('a run expected');
     await unpaidOn(first, 'ABANDONED');
 
+    const skipped = async () =>
+      (
+        await supabaseAdmin
+          .from('order_window_runs')
+          .select('skipped')
+          .eq('id', first.id)
+          .single()
+          .throwOnError()
+      ).data.skipped;
     expect((await update(window.id, ramen({ repeatWeekdays: [4] }))).status).toBe(200);
-    const { data } = await supabaseAdmin
-      .from('order_window_runs')
-      .select('skipped')
-      .eq('id', first.id)
-      .single()
-      .throwOnError();
-    expect(data.skipped).toBe(true);
+    expect(await skipped()).toBe(true);
+    // The day back in the schedule sells again: the skip was the save's, not a manager's.
+    expect((await update(window.id, ramen())).status).toBe(200);
+    expect(await skipped()).toBe(false);
   });
+
+  it('a checkout paid while the save waits on its run keeps the run at its times', async () => {
+    const window = (await create()).body.orderWindow;
+    const [first] = window.runs as { id: string; pickupFrom: string }[];
+    if (!first) throw new Error('a run expected');
+    const id = await unpaidOn(first, 'ABANDONED');
+    // A late payment as confirm_payment makes it: the run locked first, then the order placed, committed later.
+    const paying = run('pnpm', [
+      'exec',
+      'supabase',
+      'db',
+      'query',
+      `do $$ begin
+         perform 1 from public.order_window_runs where id = '${first.id}' for update;
+         update public.orders set status = 'PLACED', hold_expires_at = null where id = '${id}';
+         perform pg_advisory_xact_lock(7782);
+         perform pg_sleep(3);
+       end $$`,
+    ]);
+    try {
+      waitForLock(7782, 'the payment');
+      const res = await update(window.id, ramen({ pickupFrom: '20:00', pickupUntil: '21:00' }));
+      await paying;
+      expect(res.status).toBe(200);
+      const runs = res.body.orderWindow.runs as {
+        id: string;
+        pickupFrom: string;
+        orderCount: number;
+      }[];
+      expect(runs[0]).toMatchObject({ id: first.id, orderCount: 1 });
+      expect(Date.parse(runs[0]?.pickupFrom ?? '')).toBe(Date.parse(first.pickupFrom));
+    } finally {
+      await settle(paying);
+    }
+  }, 40_000);
 
   it.each([
     [{ name: 'x'.repeat(ORDER_WINDOW_LIMITS.nameMax + 1) }, 'The name can be at most 40'],

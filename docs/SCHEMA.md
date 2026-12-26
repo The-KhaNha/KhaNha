@@ -2336,7 +2336,9 @@ writers set `app.actor` and `app.request_id` and emit their event in the same tr
   when its day is no longer a pickup day (a run keeps its id, a customer's cart names it). Since
   `20261226110000_preorder_run_moves.sql` an abandoned checkout or a `PENDING_PAYMENT` one whose hold ran out does not
   hold a run back: the run takes the new times and those orders' `pickup_from` and `pickup_until` follow it (a late
-  payment places the order at them), and a run such orders alone keep on a day no longer in the schedule is `skipped`; missing runs are added through
+  payment places the order at them), and a run such orders alone keep on a day no longer in the schedule is `skipped`
+  (its `changed_at` stays null, so the day coming back clears the skip). The runs it may change are locked first, in a
+  statement of their own, so a payment `confirm_payment` is placing on one (it locks the run first too) is read as paid; missing runs are added through
   `fill_order_window_runs`. `p_window` and `p_items` are the API's validated body (camelCase). Locks the store row, so one
   writer per store runs at a time. Raises `NOT_FOUND` (no such store, or not this store's live pre-order),
   `ORDER_WINDOW_LIMIT` (more than `p_max_windows` live), `ITEM_NOT_FOUND` (an item not this store's, or archived),
@@ -2352,7 +2354,7 @@ writers set `app.actor` and `app.request_id` and emit their event in the same tr
   `ORDER_WINDOW_RUN_READY` when an order is `READY`; else it cancels each `PLACED` or `PREPARING` one through
   [`cancel_order`](#cancel_order) as the store (100%, `OTHER` with a note, one `order.cancelled` each). A change of
   `pickup_from` or `pickup_until` (since `20261226110000_preorder_run_moves.sql`; a change of `cutoff_at` alone moves
-  only the cutoff, and the free cancel ends with it) sets `cancel_until` to the new `pickup_from` when the run has
+  only the cutoff and keeps any `cancel_until` an earlier move set, so the free cancel ends at the later of the two) sets `cancel_until` to the new `pickup_from` when the run has
   `PENDING_PAYMENT`, `PLACED`, `PREPARING` or `READY` orders (a checkout still paying pays for a time it never saw); moves `pickup_from` and `pickup_until` of every order not `COLLECTED`, `CANCELLED`,
   `REJECTED` or `EXPIRED`; and for those three statuses moves `estimated_ready_at`, `promised_ready_at`,
   `sla_deadline` and a `READY` one's `pickup_deadline`, draws a new `business_date` and `pickup_token` when the pickup
