@@ -17,6 +17,7 @@ vi.stubGlobal('IntersectionObserver', NoopObserver);
 const menu: MenuResponse = {
   store: {
     allowOrderNotes: true,
+    rating: null,
     id: 's1',
     slug: 'cafe',
     brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },
@@ -76,6 +77,16 @@ describe('MenuPage with a saved menu', () => {
     // An empty menu (this one has no items) is an EmptyState, never a blank page under the cover.
     expect(screen.getByText('Nothing on the menu right now.')).toBeInTheDocument();
     expect(screen.queryByText('Showing your saved menu')).not.toBeInTheDocument();
+  });
+
+  it('takes a cover that fails to load out, so no broken-image box shows', () => {
+    menu.store.imageUrl = '/images/cover.webp';
+    const { container } = renderMenu();
+    const cover = container.querySelector('img');
+    expect(cover).not.toBeNull();
+    fireEvent.error(cover!);
+    expect(container.querySelector('img')).toBeNull();
+    menu.store.imageUrl = null;
   });
 
   it('keeps the saved menu and shows a retry notice when the refresh failed', () => {
@@ -141,6 +152,7 @@ describe('MenuPage cover', () => {
 describe('MenuPage ?item=', () => {
   const item = {
     preorder: null,
+    likedPercent: null,
     id: 'i1',
     category: 'Drinks',
     name: 'Cold coffee',
@@ -209,6 +221,7 @@ describe('MenuPage usuals', () => {
     sortOrder: 0,
     stockQuantity: null,
     preorder: null,
+    likedPercent: null,
   };
 
   beforeEach(() => {

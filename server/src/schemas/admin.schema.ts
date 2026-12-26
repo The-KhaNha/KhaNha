@@ -38,6 +38,14 @@ export const updateSettingsSchema = z
     defaultCommissionBps: integer('Default commission', 0, 5000).optional(),
     complaintWindowHours: integer('Complaint window', 1, 168).optional(),
     reviewWindowDays: integer('Rating window', 1, 30).optional(),
+    ratingMinCount: integer('Ratings before a score shows', 1, 100).optional(),
+    // numeric(3,2): the database keeps two decimals.
+    ratingPriorMean: z
+      .number('Starting score must be a number.')
+      .min(1, 'Starting score must be at least 1.')
+      .max(5, 'Starting score must be at most 5.')
+      .optional(),
+    ratingPriorWeight: integer('Starting score weight', 0, 1000).optional(),
     complaintReviewLimit: integer('Complaint review limit', 0, 20).optional(),
     orderWindowHorizonWeeks: integer('Pre-order weeks ahead', 1, 12).optional(),
     pickupReminderMinutes: integer('Pre-order pickup reminder', 5, 240).optional(),

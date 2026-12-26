@@ -2448,6 +2448,9 @@ export type Database = {
           order_window_horizon_weeks: number;
           orders_poll_ms: number;
           pickup_reminder_minutes: number;
+          rating_min_count: number;
+          rating_prior_mean: number;
+          rating_prior_weight: number;
           review_window_days: number;
           seller_address: string;
           seller_legal_name: string;
@@ -2485,6 +2488,9 @@ export type Database = {
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
           pickup_reminder_minutes?: number;
+          rating_min_count?: number;
+          rating_prior_mean?: number;
+          rating_prior_weight?: number;
           review_window_days?: number;
           seller_address?: string;
           seller_legal_name?: string;
@@ -2521,6 +2527,9 @@ export type Database = {
           order_window_horizon_weeks?: number;
           orders_poll_ms?: number;
           pickup_reminder_minutes?: number;
+          rating_min_count?: number;
+          rating_prior_mean?: number;
+          rating_prior_weight?: number;
           review_window_days?: number;
           seller_address?: string;
           seller_legal_name?: string;
@@ -2812,8 +2821,14 @@ export type Database = {
           comment: string | null;
           created_at: string;
           id: string;
+          moderated_at: string | null;
+          moderated_by: string | null;
+          moderated_reason: string | null;
           order_id: string;
           rating: number;
+          reported_at: string | null;
+          reported_by: string | null;
+          reported_reason: string | null;
           status: string;
           store_id: string;
           tags: string[];
@@ -2825,8 +2840,14 @@ export type Database = {
           comment?: string | null;
           created_at?: string;
           id?: string;
+          moderated_at?: string | null;
+          moderated_by?: string | null;
+          moderated_reason?: string | null;
           order_id: string;
           rating: number;
+          reported_at?: string | null;
+          reported_by?: string | null;
+          reported_reason?: string | null;
           status?: string;
           store_id: string;
           tags?: string[];
@@ -2837,8 +2858,14 @@ export type Database = {
           comment?: string | null;
           created_at?: string;
           id?: string;
+          moderated_at?: string | null;
+          moderated_by?: string | null;
+          moderated_reason?: string | null;
           order_id?: string;
           rating?: number;
+          reported_at?: string | null;
+          reported_by?: string | null;
+          reported_reason?: string | null;
           status?: string;
           store_id?: string;
           tags?: string[];
@@ -2847,10 +2874,24 @@ export type Database = {
         };
         Relationships: [
           {
+            foreignKeyName: 'store_reviews_moderated_by_fkey';
+            columns: ['moderated_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
             foreignKeyName: 'store_reviews_order_id_fkey';
             columns: ['order_id'];
             isOneToOne: true;
             referencedRelation: 'orders';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'store_reviews_reported_by_fkey';
+            columns: ['reported_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
             referencedColumns: ['id'];
           },
           {
@@ -3953,6 +3994,16 @@ export type Database = {
         }[];
       };
       media_upload_shown: { Args: { p_upload_id: string }; Returns: boolean };
+      moderate_review: {
+        Args: {
+          p_actor?: Json;
+          p_reason: string;
+          p_request_id?: string;
+          p_review_id: string;
+          p_status: string;
+        };
+        Returns: boolean;
+      };
       move_bundled_photo: {
         Args: {
           p_actor?: Json;
@@ -4167,6 +4218,16 @@ export type Database = {
         Args: { p_actor?: Json; p_item_ids: string[]; p_request_id?: string; p_store_id: string };
         Returns: undefined;
       };
+      report_review: {
+        Args: {
+          p_actor?: Json;
+          p_reason: string;
+          p_request_id?: string;
+          p_review_id: string;
+          p_store_id: string;
+        };
+        Returns: boolean;
+      };
       request_refund: {
         Args: {
           p_actor?: Json;
@@ -4218,6 +4279,7 @@ export type Database = {
         Returns: {
           menu_item_id: string;
           name: string;
+          note_groups: Json;
           notes: string[];
           options: Json;
           quantity: number;
