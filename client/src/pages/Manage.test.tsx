@@ -114,6 +114,7 @@ vi.mock('../features/stores/useStores', () => ({
 }));
 // The hours tab loads its week through the services; it is tested in ManageHours.test.tsx.
 vi.mock('./ManageComplaints', () => ({ ManageComplaintsTab: () => <p>complaints tab</p> }));
+vi.mock('./ManageCosts', () => ({ ManageCostsTab: () => <p>costs tab</p> }));
 vi.mock('./ManagePreOrders', () => ({ ManagePreOrdersTab: () => <p>pre-orders tab</p> }));
 vi.mock('../services/stores', () => ({ fetchStoreHours: () => new Promise(() => {}) }));
 const publishStore = vi.hoisted(() => vi.fn());
@@ -390,7 +391,7 @@ describe('/staff/:storeSlug/manage shell', () => {
     expect(screen.getByRole('button', { name: 'Open a branch' })).toBeInTheDocument();
   });
 
-  it('a template has only what branches copy: Menu, Profile and Settings, and no Go live', () => {
+  it('a template has only what branches copy or fall back to: Menu, Costs, Profile and Settings, and no Go live', () => {
     state.user = owner();
     state.brands = [
       { ...brand, template: managedStore('t', { isTemplate: true, status: 'DRAFT' }), stores: [] },
@@ -400,6 +401,7 @@ describe('/staff/:storeSlug/manage shell', () => {
     const nav = screen.getByRole('navigation', { name: 'Manage' });
     expect([...nav.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
       'Menu',
+      'Costs',
       'Profile',
       'Settings',
     ]);
@@ -436,6 +438,27 @@ describe('/staff/:storeSlug/manage shell', () => {
     });
     renderAt('/staff/d/manage/complaints');
     expect(screen.getByRole('link', { name: 'Complaints' })).toBeInTheDocument();
+  });
+
+  it('an owner and a manager get the Costs tab (costs.edit); staff and an admin do not', () => {
+    state.user = owner();
+    state.brands = [{ ...brand, template: null, stores: [managedStore('d')] }];
+    manage('d');
+    const { unmount } = renderAt('/staff/d/manage/costs');
+    expect(screen.getByRole('link', { name: 'Costs' })).toBeInTheDocument();
+    expect(screen.getByText('costs tab')).toBeInTheDocument();
+    unmount();
+    state.brands = [];
+    state.user = user({ role: 'ADMIN' });
+    manage('d');
+    renderAt('/staff/d/manage/costs').unmount();
+    expect(screen.queryByText('costs tab')).toBeNull();
+    state.user = user({
+      memberships: [{ storeId: 'd', storeSlug: 'd', storeName: 'D', role: 'STAFF' }],
+    });
+    renderAt('/staff/d/manage/costs');
+    expect(screen.queryByRole('link', { name: 'Costs' })).toBeNull();
+    expect(screen.queryByText('costs tab')).toBeNull();
   });
 
   it('an owner and a manager get the Pre-orders tab (preorders.manage); an admin and a template do not', () => {

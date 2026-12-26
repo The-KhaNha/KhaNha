@@ -1,4 +1,4 @@
-import { formatPrice, formatTime } from '../../lib/format';
+import { formatPrice, formatTime, formatPaise } from '../../lib/format';
 import { interpolate, type Translate } from '../../lib/i18n';
 import type { Order, Refund } from '../../types/api';
 import { isLate, statusMeta } from './orderStatus';
@@ -122,10 +122,7 @@ export function customerCopyFor(
 /** "You'll get ₹195 back" before the tap; a policy that keeps everything says so. */
 export function refundLine(refundPaise: number): string {
   if (refundPaise <= 0) return 'Nothing comes back';
-  // Whole rupees through the shared formatter; a part-rupee refund shows its paise rather than rounding up.
-  const amount =
-    refundPaise % 100 === 0 ? formatPrice(refundPaise / 100) : `₹${(refundPaise / 100).toFixed(2)}`;
-  return `You'll get ${amount} back`;
+  return `You'll get ${formatPaise(refundPaise)} back`;
 }
 
 /**
