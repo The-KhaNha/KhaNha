@@ -19,6 +19,7 @@ const flag = (extra: Partial<FeatureFlag> = {}): FeatureFlag => ({
   enabled: true,
   clientVisible: true,
   rules: {},
+  supportedRules: ['storeIds', 'roles', 'percent'],
   updatedAt: '2026-12-16T10:00:00Z',
   updatedBy: null,
   updatedByName: null,
@@ -170,6 +171,42 @@ describe('FeatureSwitches', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(svc.setFeatureFlagRules).toHaveBeenCalledExactlyOnceWith('pickup_qr', rules);
     expect(svc.setFeatureFlag).not.toHaveBeenCalled();
+  });
+
+  it('greys what a switch cannot be limited by, with why, and leaves it out of what is saved', async () => {
+    svc.fetchFeatureFlags.mockResolvedValue([
+      flag({ supportedRules: ['storeIds'], rules: { percent: 25 } }),
+    ]);
+    svc.setFeatureFlagRules.mockResolvedValue(flag());
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    expect(await box(sheet, 'Chai: North')).toBeEnabled();
+    expect(await box(sheet, 'Customers')).toBeDisabled();
+    const percent = within(sheet).getByLabelText('Percentage of signed-in people');
+    expect(percent).toBeDisabled();
+    expect(percent).toHaveAccessibleDescription(
+      'This switch is checked per café, not per person. Saving will remove the limit set here.',
+    );
+    expect(
+      within(sheet).getByText('This switch is checked per café, not per person.'),
+    ).toBeInTheDocument();
+    fireEvent.click(await box(sheet, 'Chai: North'));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    await waitFor(() =>
+      expect(svc.setFeatureFlagRules).toHaveBeenCalledExactlyOnceWith('pickup_qr', {
+        storeIds: ['s1'],
+      }),
+    );
+  });
+
+  it('greys all three for a switch that is the same for everyone', async () => {
+    svc.fetchFeatureFlags.mockResolvedValue([flag({ supportedRules: [] })]);
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    expect(await box(sheet, 'Chai: North')).toBeDisabled();
+    expect(await box(sheet, 'Admins')).toBeDisabled();
+    expect(within(sheet).getByLabelText('Percentage of signed-in people')).toBeDisabled();
+    expect(within(sheet).getAllByText('This switch is the same for everyone.')).toHaveLength(3);
   });
 
   it('clears the rules', async () => {

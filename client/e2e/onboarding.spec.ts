@@ -80,6 +80,7 @@ test('an admin turns a feature off from a phone, after being told what stops', a
     enabled: true,
     clientVisible: true,
     rules: { storeIds: ['s1'] },
+    supportedRules: [],
     updatedAt: '2026-12-16T10:00:00Z',
     updatedBy: null,
     updatedByName: null,

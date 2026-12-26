@@ -919,6 +919,8 @@ export interface FeatureFlagDto {
   /** Who gets it once enabled: each list narrows, `percent` is a stable share of signed-in users. Null when the
    * stored rules do not parse (a hand edit): the flag is then off for everyone, whatever `enabled` says. */
   rules: { storeIds?: string[]; roles?: Role[]; percent?: number } | null;
+  /** The rule kinds this flag can honour; PATCH refuses any other. */
+  supportedRules: ('storeIds' | 'roles' | 'percent')[];
   updatedAt: string;
   /** The admin who last changed it; null for a migration or a deleted account. */
   updatedBy: string | null;

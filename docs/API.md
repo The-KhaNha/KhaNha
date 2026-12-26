@@ -1139,7 +1139,7 @@ Code: `requireAuth` → `requireStore('orders.view')` → `config.controller.get
 `config.service.storeFeatures`.
 
 `{ features }`: every client-visible flag evaluated for this store and the caller, where [GET /config](#get-config) evaluates
-for nobody (a flag limited to some stores is off there). The board reads `pickup_qr` and `notifications_push` here, the store settings page `acceptance_flow`.
+for nobody (a flag limited to some stores is off there). The board reads `pickup_qr` and `notifications_push` here, the store settings page `acceptance_flow`, the pre-orders tab `order_windows`.
 Never cached per caller; the flags themselves come from the shared flags cache. If the flags cannot be read this is 503
 `UPSTREAM_UNAVAILABLE`, not `{}` as in `GET /config` (which still fails closed): an empty answer would quietly turn a store's
 pickup-code check off, so the board keeps its saved copy or waits ([COMPONENTS.md](COMPONENTS.md)). Other errors: 401, 404 and 403 as for any store route.
@@ -1719,18 +1719,21 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | `rules`         | object  | replaces the stored rules whole; only `storeIds` (1–100 distinct store uuids), `roles` (1–3 distinct of `CUSTOMER`, `STAFF`, `ADMIN`) and `percent` (whole number 0–100), each optional; `{}` clears targeting |
 
 - Any other key in `rules` is 400 (a misspelt `storeId` would otherwise turn a targeted flag on for everyone).
+- A rule kind the flag cannot honour (`supportedRules` of `FeatureFlagDto`, from `server/src/domain/flagRules.ts`) is
+  400 `VALIDATION_ERROR` with a sentence saying why, and nothing is written; `{}` is always allowed. A key that is not
+  in that registry supports none.
 - On success `updated_by` is the admin, and the process cache key `'feature_flags'` is invalidated at once, so the next
   evaluation on this API instance sees the flip. The controller logs `Feature flag changed` at `info` with the key, the
   fields sent and `by: admin.id`.
 
-| Status | Code               | When                                                         |
-| ------ | ------------------ | ------------------------------------------------------------ |
-| 200    |                    | `{ flag: FeatureFlagDto }`                                   |
-| 400    | `VALIDATION_ERROR` | a field of the wrong type, a malformed rule, or nothing sent |
-| 401    | `UNAUTHORIZED`     | see [Authentication](#authentication)                        |
-| 403    | `FORBIDDEN`        | caller is not `ADMIN`                                        |
-| 403    | `MFA_REQUIRED`     | `ADMIN` without an `aal2` token                              |
-| 404    | `NOT_FOUND`        | no flag has that key                                         |
+| Status | Code               | When                                                                                             |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------ |
+| 200    |                    | `{ flag: FeatureFlagDto }`                                                                       |
+| 400    | `VALIDATION_ERROR` | a field of the wrong type, a malformed rule, a rule kind the flag cannot honour, or nothing sent |
+| 401    | `UNAUTHORIZED`     | see [Authentication](#authentication)                                                            |
+| 403    | `FORBIDDEN`        | caller is not `ADMIN`                                                                            |
+| 403    | `MFA_REQUIRED`     | `ADMIN` without an `aal2` token                                                                  |
+| 404    | `NOT_FOUND`        | no flag has that key                                                                             |
 
 ### Reconciliation
 
@@ -2245,16 +2248,17 @@ required and nothing is chosen.
 
 `FeatureFlagDto`
 
-| Field           | Type                                                                | Notes                                                                                                |
-| --------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `key`           | string                                                              |                                                                                                      |
-| `description`   | string                                                              |                                                                                                      |
-| `enabled`       | boolean                                                             |                                                                                                      |
-| `clientVisible` | boolean                                                             |                                                                                                      |
-| `rules`         | `{ storeIds?: string[], roles?: Role[], percent?: number } \| null` | null when the stored rules do not parse (a hand edit): the flag is then off, whatever `enabled` says |
-| `updatedAt`     | string (ISO 8601)                                                   |                                                                                                      |
-| `updatedBy`     | string (uuid) \| null                                               | the admin who last changed it; null for a migration                                                  |
-| `updatedByName` | string \| null                                                      | that admin's name; null when `updatedBy` is                                                          |
+| Field            | Type                                                                | Notes                                                                                                |
+| ---------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `key`            | string                                                              |                                                                                                      |
+| `description`    | string                                                              |                                                                                                      |
+| `enabled`        | boolean                                                             |                                                                                                      |
+| `clientVisible`  | boolean                                                             |                                                                                                      |
+| `rules`          | `{ storeIds?: string[], roles?: Role[], percent?: number } \| null` | null when the stored rules do not parse (a hand edit): the flag is then off, whatever `enabled` says |
+| `supportedRules` | `('storeIds' \| 'roles' \| 'percent')[]`                            | the rule kinds this flag can honour; `PATCH` refuses any other                                       |
+| `updatedAt`      | string (ISO 8601)                                                   |                                                                                                      |
+| `updatedBy`      | string (uuid) \| null                                               | the admin who last changed it; null for a migration                                                  |
+| `updatedByName`  | string \| null                                                      | that admin's name; null when `updatedBy` is                                                          |
 
 ### Pre-order DTOs
 

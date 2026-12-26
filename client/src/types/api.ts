@@ -983,6 +983,8 @@ export interface FeatureFlag {
   clientVisible: boolean;
   /** Null when the stored rules do not parse: the flag is then off for everyone, whatever `enabled` says. */
   rules: FlagRules | null;
+  /** The rule kinds this flag can honour; the server refuses any other. */
+  supportedRules: ('storeIds' | 'roles' | 'percent')[];
   updatedAt: string;
   updatedBy: string | null;
   /** Their name, for the switches screen; null when `updatedBy` is. */

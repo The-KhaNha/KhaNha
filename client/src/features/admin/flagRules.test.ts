@@ -9,6 +9,8 @@ import {
   sortFlags,
 } from './flagRules';
 
+const ALL: FeatureFlag['supportedRules'] = ['storeIds', 'roles', 'percent'];
+
 const flag = (key: string, enabled: boolean, rules: FeatureFlag['rules'] = {}) =>
   ({ key, enabled, rules }) as FeatureFlag;
 
@@ -38,23 +40,29 @@ describe('flagRulesSummary', () => {
 describe('rulesDraft and parseRules', () => {
   it('round-trips stored rules, keeping a percentage of 0', () => {
     const rules = { storeIds: ['a'], roles: ['ADMIN' as const], percent: 0 };
-    expect(parseRules(rulesDraft(rules))).toEqual({ rules });
+    expect(parseRules(rulesDraft(rules), ALL)).toEqual({ rules });
   });
 
   it('leaves out what is empty, so nothing narrows it', () => {
-    expect(parseRules(rulesDraft(null))).toEqual({ rules: {} });
-    expect(parseRules({ storeIds: [], roles: [], percent: ' 100 ' })).toEqual({
+    expect(parseRules(rulesDraft(null), ALL)).toEqual({ rules: {} });
+    expect(parseRules({ storeIds: [], roles: [], percent: ' 100 ' }, ALL)).toEqual({
       rules: { percent: 100 },
     });
   });
 
   it.each(['101', '-1', '2.5', '1e2', 'ten'])('refuses the percentage %s', (percent) => {
-    expect(parseRules({ storeIds: [], roles: [], percent })).toHaveProperty('percentError');
+    expect(parseRules({ storeIds: [], roles: [], percent }, ALL)).toHaveProperty('percentError');
+  });
+
+  it('leaves out, and does not check, what the flag cannot honour', () => {
+    const draft = { storeIds: ['a'], roles: ['ADMIN' as const], percent: 'ten' };
+    expect(parseRules(draft, ['storeIds'])).toEqual({ rules: { storeIds: ['a'] } });
+    expect(parseRules(draft, [])).toEqual({ rules: {} });
   });
 
   it('refuses more cafés than the server takes', () => {
     const storeIds = Array.from({ length: 101 }, (_, i) => String(i));
-    expect(parseRules({ storeIds, roles: [], percent: '' })).toHaveProperty('storesError');
+    expect(parseRules({ storeIds, roles: [], percent: '' }, ALL)).toHaveProperty('storesError');
   });
 });
 

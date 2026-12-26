@@ -175,7 +175,8 @@ page in `SECTION_PAGES`, and its hint and icon in `AdminNav.tsx`.
 - An unknown `/admin/<x>` or settings group is the not-found page.
 - Feature switches: each row says who the flag reaches, and **Edit rules** (`FlagRulesSheet`, `flagRules.ts`) replaces its
   `rules` (cafés, account types, a percentage of signed-in people; Clear sends `{}`). The café names come from the public
-  store list, so a rule's unlisted café shows as "Unlisted café" and is kept.
+  store list, so a rule's unlisted café shows as "Unlisted café" and is kept. A part not in the flag's
+  `supportedRules` is greyed out with the reason and never sent.
 - The console has no bottom nav or cart.
 
 ## Pages

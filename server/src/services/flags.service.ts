@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
+import { ruleRefusal, type FlagContext, type FlagContextFor } from '../domain/flagRules';
 import { flagRulesSchema, type FlagRules, type UpdateFlagInput } from '../schemas/admin.schema';
 import type { RequestContext } from '../types/auth';
 import type { Tables } from '../types/database';
-import type { Role } from '../types/enums';
 import { cached, invalidate, PUBLIC_READ_TTL_MS } from '../utils/cache';
-import { notFound } from '../utils/errors';
+import { notFound, validationError } from '../utils/errors';
 import { logger } from '../utils/logger';
 import type { FeatureFlagRow } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
@@ -19,12 +19,7 @@ export interface Flag {
   rules: FlagRules;
 }
 
-/** Who is asking. Each is optional: a signed-out caller has no user or role, a site-wide check no store. */
-export interface FlagContext {
-  userId?: string;
-  role?: Role;
-  storeId?: string;
-}
+export type { FlagContext };
 
 /** Parses a row's rules. A hand-edited rule that does not parse turns the flag off rather than on for everyone. */
 export function toFlag(row: Pick<FlagRow, 'key' | 'enabled' | 'client_visible' | 'rules'>): Flag {
@@ -65,7 +60,10 @@ export function getFlags(): Promise<Map<string, Flag>> {
 }
 
 /** An unknown key is off, so code can ship ahead of its flag's migration. */
-export async function isEnabled(key: string, ctx: FlagContext): Promise<boolean> {
+export async function isEnabled<K extends string>(
+  key: K,
+  ctx: FlagContextFor<NoInfer<K>>,
+): Promise<boolean> {
   const flag = (await getFlags()).get(key);
   return flag ? evaluateFlag(flag, ctx) : false;
 }
@@ -87,6 +85,8 @@ export async function setFlag(
   input: UpdateFlagInput,
   ctx: RequestContext,
 ): Promise<FeatureFlagRow> {
+  const refusal = input.rules && ruleRefusal(key, input.rules);
+  if (refusal) throw validationError(refusal, 'rules');
   const { data } = await supabaseAdmin
     .from('feature_flags')
     .update({

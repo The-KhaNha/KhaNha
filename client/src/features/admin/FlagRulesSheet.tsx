@@ -7,7 +7,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { errorText } from '../../lib/errorText';
 import type { FeatureFlag, FlagRules, Role } from '../../types/api';
 import { useStores } from '../stores/useStores';
-import { flagName, parseRules, ROLE_LABELS, rulesDraft } from './flagRules';
+import { flagName, parseRules, ROLE_LABELS, rulesDraft, unsupportedReason } from './flagRules';
 
 /** A longer café list gets a search box. */
 const SEARCH_FROM = 8;
@@ -25,7 +25,7 @@ function Check({
   onChange: () => void;
 }) {
   return (
-    <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body font-semibold">
+    <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body font-semibold has-disabled:cursor-default has-disabled:opacity-50">
       <input
         type="checkbox"
         className="h-5 w-5 shrink-0 accent-brand-500"
@@ -69,7 +69,7 @@ export function FlagRulesSheet({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const parsed = parseRules(draft);
+    const parsed = parseRules(draft, flag.supportedRules);
     if ('rules' in parsed) {
       setProblems({});
       void send(parsed.rules);
@@ -89,6 +89,10 @@ export function FlagRulesSheet({
   const needle = search.trim().toLowerCase();
   const shown = options.filter((option) => option.label.toLowerCase().includes(needle));
 
+  const noStores = unsupportedReason(flag, 'storeIds');
+  const noRoles = unsupportedReason(flag, 'roles');
+  const noPercent = unsupportedReason(flag, 'percent');
+
   return (
     <Sheet
       labelledBy={titleId}
@@ -100,14 +104,15 @@ export function FlagRulesSheet({
         Who gets {flagName(flag.key)}?
       </h2>
       <p className="mt-2 text-sm text-muted">
-        Leave a part empty to not limit by it; the parts you fill all have to match. Some features
-        don't know who is asking, so a role or percentage limit turns them off for everyone.
+        Leave a part empty to not limit by it; the parts you fill all have to match. A greyed part
+        can't be used with this switch.
       </p>
       <form noValidate onSubmit={submit} className="mt-4 space-y-5">
-        <fieldset>
+        <fieldset disabled={!!noStores}>
           <legend className="text-sm font-semibold">
             Cafés ({draft.storeIds.length || 'all'})
           </legend>
+          {noStores && <p className="text-sm text-muted">{noStores}</p>}
           {!stores && error ? (
             <ErrorState
               compact
@@ -126,7 +131,7 @@ export function FlagRulesSheet({
                 <Input
                   label="Find a café"
                   type="search"
-                  className="mt-2"
+                  className="mt-2 [&_input:disabled]:opacity-50"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -151,8 +156,9 @@ export function FlagRulesSheet({
             </p>
           )}
         </fieldset>
-        <fieldset>
+        <fieldset disabled={!!noRoles}>
           <legend className="text-sm font-semibold">Account types</legend>
+          {noRoles && <p className="text-sm text-muted">{noRoles}</p>}
           {(Object.keys(ROLE_LABELS) as Role[])
             // STAFF only when a stored rule already names it, so it can be unticked.
             .filter((role) => role !== 'STAFF' || flag.rules?.roles?.includes(role))
@@ -167,7 +173,10 @@ export function FlagRulesSheet({
         </fieldset>
         <Input
           label="Percentage of signed-in people"
-          hint="Empty = everyone"
+          hint={noPercent ?? 'Empty = everyone'}
+          disabled={!!noPercent}
+          hintPlacement={noPercent ? 'below' : 'inline'}
+          className="[&_input:disabled]:opacity-50"
           inputMode="numeric"
           value={draft.percent}
           error={problems.percentError}

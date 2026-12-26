@@ -1,6 +1,7 @@
 // Inserts its own flags and a second store and removes them afterwards; changes no seeded row.
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FLAG_RULES } from '../../src/domain/flagRules';
 import { isEnabled } from '../../src/services/flags.service';
 import type { AdminAuditPageDto, FeatureFlagDto } from '../../src/types/api';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -37,6 +38,8 @@ async function profileName(id: string): Promise<string> {
 async function insertFlag(): Promise<string> {
   const key = newKey();
   keys.push(key);
+  // A key outside the registry supports no rules; the API runs in this process, so the test's flag is added to it.
+  Object.assign(FLAG_RULES, { [key]: ['storeIds', 'roles', 'percent'] });
   await supabaseAdmin
     .from('feature_flags')
     .insert({ key, description: 'A flag for flags.test.ts' })
@@ -243,6 +246,7 @@ describe('PATCH /api/admin/flags/:key', () => {
         'enabled',
         'clientVisible',
         'rules',
+        'supportedRules',
         'updatedAt',
         'updatedBy',
         'updatedByName',
@@ -263,6 +267,14 @@ describe('PATCH /api/admin/flags/:key', () => {
   it('a percent rule is off with no user', async () => {
     const key = await insertFlag();
     await flip(key, admin, { enabled: true, rules: { percent: 100 } }).expect(200);
+    expect(await isEnabled(key, {})).toBe(false);
+  });
+
+  it('refuses a rule the flag cannot honour, and stores nothing', async () => {
+    const key = await insertFlag();
+    Object.assign(FLAG_RULES, { [key]: ['storeIds'] });
+    const res = await flip(key, admin, { enabled: true, rules: { percent: 5 } });
+    expectError(res, 400, 'VALIDATION_ERROR');
     expect(await isEnabled(key, {})).toBe(false);
   });
 

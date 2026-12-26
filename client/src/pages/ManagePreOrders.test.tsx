@@ -15,8 +15,8 @@ vi.mock('../services/preOrders', () => api);
 vi.mock('../services/manageMenu', () => ({ fetchManagedMenu: api.fetchManagedMenu }));
 vi.mock('../services/manageModifiers', () => ({ fetchModifierGroups: api.fetchModifierGroups }));
 const flags = vi.hoisted(() => ({ on: false }));
-vi.mock('../features/config/useConfig', () => ({
-  useConfig: () => ({ features: { order_windows: flags.on } }),
+vi.mock('../features/stores/useStores', () => ({
+  useStoreFeatures: () => ({ features: { order_windows: flags.on } }),
 }));
 
 const { ManagePreOrdersTab } = await import('./ManagePreOrders');

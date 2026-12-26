@@ -60,12 +60,16 @@ export const rulesDraft = (rules: FeatureFlag['rules']): RulesDraft => ({
   percent: rules?.percent === undefined ? '' : String(rules.percent),
 });
 
-/** The body to send, or what to fix first. Empty lists and a blank percentage are left out. */
-export function parseRules({
-  storeIds,
-  roles,
-  percent,
-}: RulesDraft): { rules: FlagRules } | { storesError?: string; percentError?: string } {
+type RuleKind = FeatureFlag['supportedRules'][number];
+
+/** The body to send, or what to fix first. Empty lists, a blank percentage and what the flag cannot honour are left out. */
+export function parseRules(
+  draft: RulesDraft,
+  supported: RuleKind[],
+): { rules: FlagRules } | { storesError?: string; percentError?: string } {
+  const storeIds = supported.includes('storeIds') ? draft.storeIds : [];
+  const roles = supported.includes('roles') ? draft.roles : [];
+  const percent = supported.includes('percent') ? draft.percent : '';
   const text = percent.trim();
   const storesError =
     storeIds.length > MAX_STORES ? `Pick at most ${MAX_STORES} cafés.` : undefined;
@@ -81,6 +85,17 @@ export function parseRules({
       ...(text && { percent: Number(text) }),
     },
   };
+}
+
+/** Why a part of the rules cannot be used on this flag (the parts it can are undefined), with what saving will drop. */
+export function unsupportedReason(flag: FeatureFlag, kind: RuleKind): string | undefined {
+  if (flag.supportedRules.includes(kind)) return undefined;
+  const reason = flag.supportedRules.includes('storeIds')
+    ? 'This switch is checked per café, not per person.'
+    : 'This switch is the same for everyone.';
+  return flag.rules?.[kind] === undefined
+    ? reason
+    : `${reason} Saving will remove the limit set here.`;
 }
 
 /** "6 on · 2 off". Damaged rules keep a flag off for everyone, whatever its switch says. */

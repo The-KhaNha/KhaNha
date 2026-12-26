@@ -1,6 +1,7 @@
 import type { PricingGroup } from '../domain/pricing';
 import { mediaStore } from '../integrations/media';
 import type { QueryData } from '@supabase/supabase-js';
+import { supportedRules } from '../domain/flagRules';
 import { flagRulesSchema } from '../schemas/admin.schema';
 import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
@@ -669,6 +670,7 @@ export function toFeatureFlagDto(flag: FeatureFlagRow): FeatureFlagDto {
     clientVisible: flag.client_visible,
     // Written through flagRulesSchema, but a hand edit may not parse; flags.service.toFlag then evaluates it as off.
     rules: flagRulesSchema.safeParse(flag.rules).data ?? null,
+    supportedRules: supportedRules(flag.key),
     updatedAt: toIso(flag.updated_at),
     updatedBy: flag.updated_by,
     updatedByName: flag.updater?.name ?? null,
