@@ -187,120 +187,126 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
             : 'animate-sheet-up md:animate-scale-in',
         )}
       >
-        <div className="relative shrink-0">
-          <FoodPhoto
-            src={item.imageUrl}
-            srcSet={item.imageSrcSet}
-            alt={item.name}
-            eager
-            muted={unavailable}
-            className="aspect-[4/3] w-full rounded-none"
-            imgClassName={cn('origin-center', !reducedMotion && 'animate-photo-zoom')}
-          >
-            {item.isPopular && !unavailable && (
-              <PopularBadge className="left-4 top-4 px-2 py-1 text-2xs" />
-            )}
-          </FoodPhoto>
-          {/* Cream fade so the photo melts into the text (no dark scrim on food). */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-surface to-transparent"
-          />
-          <span
-            aria-hidden
-            className="absolute left-1/2 top-2 h-1 w-9 -translate-x-1/2 rounded-full bg-white/85 md:hidden"
-          />
-          <IconButton
-            label="Close"
-            tone="floating"
-            onClick={requestClose}
-            data-autofocus
-            className="absolute right-3 top-3"
-            icon={<X className="h-5 w-5" aria-hidden />}
-          />
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 animate-fade-up [animation-delay:40ms]">
-          <p className="eyebrow text-muted">{item.category}</p>
-          <h2 id={titleId} className="mt-1 wrap-anywhere text-title font-extrabold leading-tight">
-            {item.name}
-          </h2>
-          <p className="mt-2 text-body leading-relaxed text-muted">{item.description}</p>
-          {runClosedSince && (
-            <p role="status" className="mt-3 text-caption font-semibold text-gold-700">
-              {runs.length > 0
-                ? t('That pickup is no longer taking orders. Choose another one.')
-                : t('That pickup is no longer taking orders.')}
-            </p>
-          )}
-          {runs.length > 1 || (runClosedSince && runs.length > 0) ? (
-            <fieldset className="mt-4">
-              <legend className="text-sm font-extrabold text-ink">{t('Which pickup?')}</legend>
-              <div className="mt-1 space-y-1">
-                {runs.map((r) => (
-                  <label key={r.runId} className="flex min-h-11 items-start gap-3 py-1.5">
-                    <input
-                      type="radio"
-                      name={`pickup-${item.id}`}
-                      className="mt-0.5 h-5 w-5 shrink-0 accent-brand-500"
-                      checked={r.runId === run?.runId}
-                      onChange={() => setRunId(r.runId)}
-                    />
-                    <span className="min-w-0">
-                      <span className="block font-semibold">{r.name}</span>
-                      <PreorderWhen run={r} className="text-caption text-muted" />
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          ) : (
-            <PreorderNote item={item} className="mt-3" />
-          )}
-          {preorder && !offered && itemGroups(item, groups).length > 0 && (
-            <p className="mt-3 text-caption text-muted">
-              {fixedChoices.length > 0
-                ? t('Made with {choices} for this pre-order.', { choices: fixedChoices.join(', ') })
-                : t('Made one way for this pre-order.')}
-            </p>
-          )}
-          <div className="mt-5 flex items-center justify-between gap-4">
-            <div className="flex flex-col items-start">
-              <Price value={unitPrice} className="text-title font-extrabold leading-none" />
-              {!showNote && <StockPill item={item} className="mt-2.5" />}
-            </div>
-            {unavailable ? (
-              <span className="rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold text-muted">
-                {item.stockQuantity === 0 ? 'Sold out' : 'Currently unavailable'}
-              </span>
-            ) : room === 0 ? (
-              <StepperNote maxQuantity={maxQuantity} inCart={inCart} className="text-right" />
-            ) : (
-              <div className="flex flex-col items-end">
-                <QuantityStepper
-                  tone="neutral"
-                  size="md"
-                  quantity={quantity}
-                  max={room}
-                  onIncrement={() => setQuantity((q) => Math.min(room, q + 1))}
-                  onDecrement={() => setQuantity((q) => Math.max(1, q - 1))}
-                />
-                {showNote && (
-                  <StepperNote maxQuantity={maxQuantity} inCart={inCart} className="mt-1.5" />
-                )}
-              </div>
-            )}
-          </div>
-          {choices.length > 0 && !unavailable && (
-            <ModifierPicker
-              groups={choices}
-              selection={selection}
-              onChange={setSelection}
-              missing={new Set(tried ? missing.map((g) => g.id) : [])}
-              itemId={item.id}
+        {/* The photo scrolls with the text: pinned, at large text it and the footer left the pickup choices a strip
+            too small for one (the break test of 26 December 2026). Close stays pinned to the sheet. */}
+        <IconButton
+          label="Close"
+          tone="floating"
+          onClick={requestClose}
+          data-autofocus
+          className="absolute right-3 top-3 z-10"
+          icon={<X className="h-5 w-5" aria-hidden />}
+        />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="relative">
+            <FoodPhoto
+              src={item.imageUrl}
+              srcSet={item.imageSrcSet}
+              alt={item.name}
+              eager
+              muted={unavailable}
+              className="aspect-[4/3] w-full rounded-none"
+              imgClassName={cn('origin-center', !reducedMotion && 'animate-photo-zoom')}
+            >
+              {item.isPopular && !unavailable && (
+                <PopularBadge className="left-4 top-4 px-2 py-1 text-2xs" />
+              )}
+            </FoodPhoto>
+            {/* Cream fade so the photo melts into the text (no dark scrim on food). */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-surface to-transparent"
             />
-          )}
-          <div className="h-4" aria-hidden />
+            <span
+              aria-hidden
+              className="absolute left-1/2 top-2 h-1 w-9 -translate-x-1/2 rounded-full bg-white/85 md:hidden"
+            />
+          </div>
+
+          <div className="px-5 pt-1 animate-fade-up [animation-delay:40ms]">
+            <p className="eyebrow text-muted">{item.category}</p>
+            <h2 id={titleId} className="mt-1 wrap-anywhere text-title font-extrabold leading-tight">
+              {item.name}
+            </h2>
+            <p className="mt-2 text-body leading-relaxed text-muted">{item.description}</p>
+            {runClosedSince && (
+              <p role="status" className="mt-3 text-caption font-semibold text-gold-700">
+                {runs.length > 0
+                  ? t('That pickup is no longer taking orders. Choose another one.')
+                  : t('That pickup is no longer taking orders.')}
+              </p>
+            )}
+            {runs.length > 1 || (runClosedSince && runs.length > 0) ? (
+              <fieldset className="mt-4">
+                <legend className="text-sm font-extrabold text-ink">{t('Which pickup?')}</legend>
+                <div className="mt-1 space-y-1">
+                  {runs.map((r) => (
+                    <label key={r.runId} className="flex min-h-11 items-start gap-3 py-1.5">
+                      <input
+                        type="radio"
+                        name={`pickup-${item.id}`}
+                        className="mt-0.5 h-5 w-5 shrink-0 accent-brand-500"
+                        checked={r.runId === run?.runId}
+                        onChange={() => setRunId(r.runId)}
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-semibold">{r.name}</span>
+                        <PreorderWhen run={r} className="text-caption text-muted" />
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : (
+              <PreorderNote item={item} className="mt-3" />
+            )}
+            {preorder && !offered && itemGroups(item, groups).length > 0 && (
+              <p className="mt-3 text-caption text-muted">
+                {fixedChoices.length > 0
+                  ? t('Made with {choices} for this pre-order.', {
+                      choices: fixedChoices.join(', '),
+                    })
+                  : t('Made one way for this pre-order.')}
+              </p>
+            )}
+            <div className="mt-5 flex items-center justify-between gap-4">
+              <div className="flex flex-col items-start">
+                <Price value={unitPrice} className="text-title font-extrabold leading-none" />
+                {!showNote && <StockPill item={item} className="mt-2.5" />}
+              </div>
+              {unavailable ? (
+                <span className="rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold text-muted">
+                  {item.stockQuantity === 0 ? 'Sold out' : 'Currently unavailable'}
+                </span>
+              ) : room === 0 ? (
+                <StepperNote maxQuantity={maxQuantity} inCart={inCart} className="text-right" />
+              ) : (
+                <div className="flex flex-col items-end">
+                  <QuantityStepper
+                    tone="neutral"
+                    size="md"
+                    quantity={quantity}
+                    max={room}
+                    onIncrement={() => setQuantity((q) => Math.min(room, q + 1))}
+                    onDecrement={() => setQuantity((q) => Math.max(1, q - 1))}
+                  />
+                  {showNote && (
+                    <StepperNote maxQuantity={maxQuantity} inCart={inCart} className="mt-1.5" />
+                  )}
+                </div>
+              )}
+            </div>
+            {choices.length > 0 && !unavailable && (
+              <ModifierPicker
+                groups={choices}
+                selection={selection}
+                onChange={setSelection}
+                missing={new Set(tried ? missing.map((g) => g.id) : [])}
+                itemId={item.id}
+              />
+            )}
+            <div className="h-4" aria-hidden />
+          </div>
         </div>
 
         <div className="shrink-0 border-t border-line/70 p-4 pb-safe animate-fade-up [animation-delay:80ms]">

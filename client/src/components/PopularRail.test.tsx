@@ -23,6 +23,7 @@ const item = (i: number): MenuItem => ({
   sortOrder: i,
   stockQuantity: null,
   preorder: null,
+  likedPercent: null,
 });
 
 describe('PopularRail photos', () => {

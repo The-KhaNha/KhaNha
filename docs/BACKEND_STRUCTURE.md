@@ -49,7 +49,7 @@ server/
 │   │                         accounts.ts, whatsapp.ts, analytics.ts, reconcile.ts); JOBS.md
 │   ├── schemas/              zod request schemas
 │   ├── domain/               pure rules with no I/O: permissions.ts (the capability matrix, `can`, `accessFor`); pricing.ts
-│   │                         (`priceLine`: an order line's price with its modifiers, P3.2); orderMachine.ts (`ORDER_MACHINE`, the
+│   │                         (`priceLine`: an order line's price with its modifiers, P3.2); flagRules.ts (`FLAG_RULES`, the rule kinds each feature flag can honour, `ruleRefusal`, `FlagContextFor`); orderMachine.ts (`ORDER_MACHINE`, the
 │   │                         order lifecycle: every move and who makes it, P5.2); schedule.ts (`openState`, the open-state rule, P2.4);
 │   │                         cancellation.ts (cancellation policies: templates, guardrails, the sentence, `evaluateCancellation`, P5.8); whatsappBot.ts (the WhatsApp bot, P7-B.3b: `botNeeds`, `botTurn`); prepOrder.ts (`prepOrder`, the order a store's PLACED orders are cooked in and what is cooked together, P7-B.8); eta.ts (`estimate`, the wait for a cart and queue from a store's six `eta_*` settings, P6.1); notifications.ts (who is told what about an order: the templates, `quietReason`, `NOTIFICATION_STALE_MINUTES`, the push-service allowlist `isAllowedPushEndpoint`, `pushTopic`, P6.3); banner.ts (`buildBanner`, the store banner's slides in order from its posted, automatic and menu sources, and `bannerMaxAge`, P7-B.4); preorder.ts (`chooseRun`, `runsForItem`, the pre-order rule's sentence, P7-B.5)
 │   ├── middleware/           auth.ts, validate.ts, errorHandler.ts, clientVersion.ts, rateLimit.ts, securityHeaders.ts

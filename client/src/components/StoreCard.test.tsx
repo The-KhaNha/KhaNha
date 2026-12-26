@@ -8,6 +8,7 @@ import { OpenPill } from './OpenPill';
 
 const store: Store = {
   allowOrderNotes: true,
+  rating: null,
   id: 's1',
   slug: 'cafe',
   brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },

@@ -5,7 +5,10 @@ const FOCUSABLE =
 
 function focusablesIn(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (el) => !el.hasAttribute('aria-hidden') && el.getClientRects().length > 0,
+    // :disabled also matches a control inside a disabled <fieldset>, which [disabled] alone misses: the browser skips
+    // it on Tab, so a trap that counted it would stall there.
+    (el) =>
+      !el.hasAttribute('aria-hidden') && !el.matches(':disabled') && el.getClientRects().length > 0,
   );
 }
 
