@@ -77,7 +77,7 @@ describe('CancelOrder', () => {
     try {
       const until = new Date(2030, 0, 2, 12).toISOString();
       render(view({ until, refundPercent: 100 }, 'PLACED', PREORDER));
-      expect(screen.getByText(/Free until/).textContent).toMatch(/2 Jan/);
+      expect(screen.getByText(/Free until/).textContent).toMatch(/\b2 Jan\b/);
     } finally {
       vi.useRealTimers();
     }

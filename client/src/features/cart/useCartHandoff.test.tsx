@@ -311,14 +311,18 @@ describe('useCartHandoff', () => {
 
   it('keeps their cart when nothing from the chat can replace it, and says why', async () => {
     preorderCart();
+    const { storeId, storeSlug, storeName, run, lines } = useCartStore.getState();
     claimCartHandoff.mockResolvedValue({ ...handoff, items: [{ itemId: 'gone', quantity: 1 }] });
     const { result } = setup();
     await waitFor(() => expect(result.current.replace).toBeTruthy());
     await act(async () => result.current.replace?.onReplace());
     await waitFor(() => expect(result.current.busy).toBe(false));
     expect(useCartStore.getState()).toMatchObject({
-      run: { runId: 'r1' },
-      lines: [{ name: 'Ramen' }],
+      storeId,
+      storeSlug,
+      storeName,
+      run,
+      lines,
       handoffId: null,
     });
     expect(JSON.stringify(result.current.where.state)).toContain('no longer on the menu');
