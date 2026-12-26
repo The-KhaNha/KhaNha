@@ -21,6 +21,7 @@ server/
 │   ├── media-migration.ts    moves the seed photos to the media store (shared by the seed and migrate-media.ts); DEPLOYMENT.md "Moving the bundled photos to media"
 │   ├── migrate-media.ts      `pnpm run migrate:media [--check] [--production]`
 │   ├── media-bucket.ts       `pnpm run media:bucket`: the local S3 bucket (RustFS) with its CORS
+│   ├── analytics-backfill.ts `pnpm run analytics:backfill`: marks days for the analytics rebuild (ANALYTICS.md)
 │   └── db-push.sh            applies migrations to staging or production
 ├── Dockerfile                the API image (deps → build → runtime); DEPLOYMENT.md "Containers"
 ├── supabase/
@@ -45,7 +46,7 @@ server/
 │   │                         sender; index.ts, whatsAppSender() from WHATSAPP_PROVIDER, null for none; JOBS.md "WhatsApp")
 │   ├── jobs/                 the job runner (runner.ts), a job process (process.ts: loops, health, shutdown), who reads
 │   │                         each queue (handlers.ts) and one handler per queue (notify.ts, media.ts, payments.ts,
-│   │                         accounts.ts, whatsapp.ts, reconcile.ts); JOBS.md
+│   │                         accounts.ts, whatsapp.ts, analytics.ts, reconcile.ts); JOBS.md
 │   ├── schemas/              zod request schemas
 │   ├── domain/               pure rules with no I/O: permissions.ts (the capability matrix, `can`, `accessFor`); pricing.ts
 │   │                         (`priceLine`: an order line's price with its modifiers, P3.2); orderMachine.ts (`ORDER_MACHINE`, the
@@ -268,14 +269,15 @@ message names the field.
 
 ### jobs/
 
-| File          | Exports                                                                                                                                                                                                                                                                                                                      |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `runner.ts`   | `JobHandler<T>`, `QueueMessage<T>`, `JobContext`, `DomainEvent<T>`, `Backoff`; `backoffSeconds(attempt, backoff, random)`; `runQueue(handler, { signal, log, pollSeconds, now, random, onActive })` (the handler's own `pollSeconds` when the option is unset); `POLL_SECONDS`, `SLOW_POLL_SECONDS`, `IDLE_READS_PER_SECOND` |
-| `health.ts`   | `healthReport(queues, now)`, `staleAfterSec(handler)`, `readQueueMetrics(queue)`, `QueueState` (the worker's `GET /health`)                                                                                                                                                                                                  |
-| `accounts.ts` | `accountsHandler` (`q_accounts`: `account.deleted` soft-deletes the auth user, [JOBS.md](JOBS.md#account-events))                                                                                                                                                                                                            |
-| `payments.ts` | `paymentsHandler` (`q_payments`: `payment.webhook_received` and `refund.requested`, [JOBS.md](JOBS.md#payments))                                                                                                                                                                                                             |
-| `whatsapp.ts` | `whatsappHandler` (`q_whatsapp`: `whatsapp.send` and `whatsapp.received`, [JOBS.md](JOBS.md#whatsapp))                                                                                                                                                                                                                       |
-| `notify.ts`   | `notifyHandler` (`q_notifications`: `order.*` events and `push.send`, [JOBS.md](JOBS.md#notifications))                                                                                                                                                                                                                      |
+| File           | Exports                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runner.ts`    | `JobHandler<T>`, `QueueMessage<T>`, `JobContext`, `DomainEvent<T>`, `Backoff`; `backoffSeconds(attempt, backoff, random)`; `runQueue(handler, { signal, log, pollSeconds, now, random, onActive })` (the handler's own `pollSeconds` when the option is unset); `POLL_SECONDS`, `SLOW_POLL_SECONDS`, `IDLE_READS_PER_SECOND` |
+| `health.ts`    | `healthReport(queues, now)`, `staleAfterSec(handler)`, `readQueueMetrics(queue)`, `QueueState` (the worker's `GET /health`)                                                                                                                                                                                                  |
+| `accounts.ts`  | `accountsHandler` (`q_accounts`: `account.deleted` soft-deletes the auth user, [JOBS.md](JOBS.md#account-events))                                                                                                                                                                                                            |
+| `analytics.ts` | `analyticsHandler` (`q_analytics`: `order.*`, `refund.*` and `review.*` events mark the store-day dirty, [JOBS.md](JOBS.md#analytics))                                                                                                                                                                                       |
+| `payments.ts`  | `paymentsHandler` (`q_payments`: `payment.webhook_received` and `refund.requested`, [JOBS.md](JOBS.md#payments))                                                                                                                                                                                                             |
+| `whatsapp.ts`  | `whatsappHandler` (`q_whatsapp`: `whatsapp.send` and `whatsapp.received`, [JOBS.md](JOBS.md#whatsapp))                                                                                                                                                                                                                       |
+| `notify.ts`    | `notifyHandler` (`q_notifications`: `order.*` events and `push.send`, [JOBS.md](JOBS.md#notifications))                                                                                                                                                                                                                      |
 
 How handlers, the runner and the worker behave: [JOBS.md](JOBS.md#handlers-and-the-runner).
 

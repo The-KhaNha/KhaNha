@@ -10,7 +10,7 @@ tmp=${RUNNER_TEMP:-$(mktemp -d)}
 # /api/health never touches the database, so dummy Supabase values are enough.
 # Each container is tracked only once its `docker run` succeeded, so a rerun never removes one it did not create.
 started=()
-trap '[ ${#started[@]} -eq 0 ] || docker rm -f "${started[@]}" >/dev/null 2>&1 || true' EXIT
+trap '[ ${#started[@]} -eq 0 ] || docker rm -f ${started[@]+"${started[@]}"} >/dev/null 2>&1 || true' EXIT
 docker run -d --name api -p 8000:8000 -e APP_ENV=local -e SUPABASE_URL=http://127.0.0.1:1 \
   -e SUPABASE_SECRET_KEY=sb_secret_ci khanha-api:ci
 started+=(api)
