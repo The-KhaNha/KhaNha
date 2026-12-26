@@ -65,6 +65,9 @@ export const ACTIVE_STATUSES = LISTED_STATUSES.filter(
   (s) => !TERMINAL_STATUSES.includes(s) && s !== 'EXPIRED',
 );
 
+/** The paid orders a pre-order run cooks, and the ones its count shows: listed, and neither cancelled nor rejected. */
+export const COOKED_STATUSES = LISTED_STATUSES.filter((s) => s !== 'CANCELLED' && s !== 'REJECTED');
+
 /** Listed and over: a store's finished orders. */
 export const FINISHED_STATUSES = LISTED_STATUSES.filter((s) => !ACTIVE_STATUSES.includes(s));
 

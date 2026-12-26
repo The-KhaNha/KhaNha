@@ -42,7 +42,7 @@ afterEach(async () => {
   // An order keeps its run, so the runs (and their windows) can only go once no order names them.
   await supabaseAdmin
     .from('orders')
-    .update({ window_run_id: null })
+    .update({ window_run_id: null, pickup_from: null, pickup_until: null })
     .not('window_run_id', 'is', null)
     .throwOnError();
   await supabaseAdmin.from('order_windows').delete().in('id', ids).throwOnError();
@@ -215,6 +215,81 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
       new Date(second?.pickupFrom ?? '').getTime() + 30 * 60_000,
     );
     expect(await eventTypes(window.id)).toEqual(['order_window.saved', 'order_window.saved']);
+  });
+
+  /** An order on a run that was never paid for: an abandoned checkout, or one whose hold ran out. */
+  async function unpaidOn(
+    run: { id: string; pickupFrom: string },
+    status: 'ABANDONED' | 'PENDING_PAYMENT',
+  ) {
+    const { data } = await supabaseAdmin
+      .from('orders')
+      .insert({
+        user_id: customer1.id,
+        store_id: storeId,
+        store_name: 'Order windows test',
+        customer_name: 'Test',
+        total_paise: 10_000,
+        estimated_ready_at: new Date().toISOString(),
+        status,
+        hold_expires_at: new Date(Date.now() - 1000).toISOString(),
+        window_run_id: run.id,
+        pickup_from: run.pickupFrom,
+        pickup_until: new Date(Date.parse(run.pickupFrom) + 60 * 60_000).toISOString(),
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    return data.id;
+  }
+
+  it('an abandoned checkout or a hold that ran out keeps no run at its old times, and is not counted', async () => {
+    const window = (await create()).body.orderWindow;
+    const [first, second] = window.runs as { id: string; pickupFrom: string }[];
+    if (!first || !second) throw new Error('two runs expected');
+    const ids = [await unpaidOn(first, 'ABANDONED'), await unpaidOn(second, 'PENDING_PAYMENT')];
+    expect(
+      (await api().get(`${base}${storeId}/order-windows`).set(auth(manager.token))).body
+        .orderWindows[0].runs[0].orderCount,
+    ).toBe(0);
+
+    const res = await update(window.id, ramen({ pickupFrom: '20:00', pickupUntil: '21:00' }));
+    expect(res.status).toBe(200);
+    const runs = res.body.orderWindow.runs as {
+      id: string;
+      pickupFrom: string;
+      orderCount: number;
+    }[];
+    for (const [i, was] of [first, second].entries()) {
+      expect(runs[i]).toMatchObject({ id: was.id, orderCount: 0 });
+      expect(Date.parse(runs[i]?.pickupFrom ?? '')).toBe(Date.parse(was.pickupFrom) + 30 * 60_000);
+    }
+    // A late payment places the order at the run's time (confirm_payment), so the copied times follow the run.
+    const { data } = await supabaseAdmin
+      .from('orders')
+      .select('id, pickup_from')
+      .in('id', ids)
+      .throwOnError();
+    for (const [i, id] of ids.entries()) {
+      const row = data.find((o) => o.id === id);
+      expect(Date.parse(row?.pickup_from ?? '')).toBe(Date.parse(runs[i]?.pickupFrom ?? ''));
+    }
+  });
+
+  it('a day dropped from the schedule that only an abandoned checkout holds stops selling', async () => {
+    const window = (await create()).body.orderWindow;
+    const [first] = window.runs as { id: string; pickupFrom: string }[];
+    if (!first) throw new Error('a run expected');
+    await unpaidOn(first, 'ABANDONED');
+
+    expect((await update(window.id, ramen({ repeatWeekdays: [4] }))).status).toBe(200);
+    const { data } = await supabaseAdmin
+      .from('order_window_runs')
+      .select('skipped')
+      .eq('id', first.id)
+      .single()
+      .throwOnError();
+    expect(data.skipped).toBe(true);
   });
 
   it.each([
