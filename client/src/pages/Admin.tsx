@@ -37,6 +37,9 @@ const SECTION_PAGES: Record<AdminSectionPath, LazyExoticComponent<ComponentType>
   complaints: lazy(() =>
     import('./admin/AdminComplaints').then((m) => ({ default: m.AdminComplaintsPage })),
   ),
+  reviews: lazy(() =>
+    import('./admin/AdminReviews').then((m) => ({ default: m.AdminReviewsPage })),
+  ),
   restaurants: lazy(() =>
     import('./admin/AdminRestaurants').then((m) => ({ default: m.AdminRestaurantsPage })),
   ),

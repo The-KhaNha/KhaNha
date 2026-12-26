@@ -126,10 +126,13 @@ const REVIEWS_PAGE_SIZE = 20;
 
 // Named: store_reviews has three foreign keys to profiles (the writer, the reporter, the moderator).
 const REVIEW_LIST_COLUMNS =
-  'id, store_id, order_id, rating, comment, tags, status, created_at, reported_reason, reported_at, moderated_reason, moderated_at, author:profiles!store_reviews_user_id_fkey!inner (name, deleted_at), items:item_ratings (menu_item_id, rating, line:order_items!inner (name))' as const;
+  'id, store_id, order_id, rating, comment, tags, status, created_at, store:stores!inner (name), reported_reason, reported_at, moderated_reason, moderated_at, author:profiles!store_reviews_user_id_fkey!inner (name, deleted_at), items:item_ratings (menu_item_id, rating, line:order_items!inner (name))' as const;
 
 /** One page, newest first; `cursor` is the previous page's `nextCursor`, `<created_at>|<id>`. */
-async function reviewPage(where: { storeId?: string; status?: ReviewStatus }, cursor?: string) {
+async function reviewPage(
+  where: { storeId?: string; status?: ReviewStatus; rating?: number },
+  cursor?: string,
+) {
   let query = supabaseAdmin
     .from('store_reviews')
     .select(REVIEW_LIST_COLUMNS)
@@ -139,6 +142,7 @@ async function reviewPage(where: { storeId?: string; status?: ReviewStatus }, cu
     .limit(REVIEWS_PAGE_SIZE + 1);
   if (where.storeId) query = query.eq('store_id', where.storeId);
   if (where.status) query = query.eq('status', where.status);
+  if (where.rating) query = query.eq('rating', where.rating);
   if (cursor) {
     const [at, id] = cursor.split('|');
     query = query.or(`created_at.lt."${at}",and(created_at.eq."${at}",id.lt.${id})`);
@@ -171,7 +175,7 @@ export async function listPublicReviews(
 
 /** GET /api/stores/:storeId/reviews/manage and GET /api/admin/reviews: one café's, or every café's. Never cached. */
 export async function listManagedReviews(
-  where: { storeId?: string; status?: ReviewStatus },
+  where: { storeId?: string; status?: ReviewStatus; rating?: number },
   cursor?: string,
 ): Promise<ManagedReviewsPageDto> {
   const { rows, nextCursor } = await reviewPage(where, cursor);

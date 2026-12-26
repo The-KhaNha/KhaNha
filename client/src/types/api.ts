@@ -1141,6 +1141,8 @@ export interface PublicReviewsPage {
 /** A review as its café's managers and an admin read it: every status, with the report and the decision on it. */
 export interface ManagedReview extends PublicReview {
   storeId: string;
+  /** The café's name now, whatever its status. */
+  storeName: string;
   orderId: string;
   status: Review['status'];
   reported: { reason: string; at: string } | null;

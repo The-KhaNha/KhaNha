@@ -1078,6 +1078,8 @@ export interface PublicReviewsPageDto {
 /** A review as its café's managers and an admin read it: every status, with the report and the decision on it. */
 export interface ManagedReviewDto extends PublicReviewDto {
   storeId: string;
+  /** The café's name now, whatever its status (an admin's queue spans every café). */
+  storeName: string;
   orderId: string;
   status: ReviewDto['status'];
   reported: { reason: string; at: string } | null;

@@ -41,9 +41,12 @@ export const listPublicReviews: RequestHandler = async (req, res) => {
 
 /** GET /api/stores/:storeId/reviews/manage, after requireStore('reviews.manage'): every status, the reports too. */
 export const listStoreReviews: QueryHandler<ListManagedReviewsQuery> = async (req, res) => {
-  const { status, cursor } = req.query;
+  const { status, rating, cursor } = req.query;
   res.json(
-    await reviewService.listManagedReviews({ storeId: currentStore(req).id, status }, cursor),
+    await reviewService.listManagedReviews(
+      { storeId: currentStore(req).id, status, rating },
+      cursor,
+    ),
   );
 };
 
@@ -66,8 +69,8 @@ export const reportReview: BodyHandler<ReportReviewInput, { reviewId: string }> 
 
 /** GET /api/admin/reviews: the platform's queue, FLAGGED unless another status is asked for. */
 export const listAdminReviews: QueryHandler<ListManagedReviewsQuery> = async (req, res) => {
-  const { status = 'FLAGGED', cursor } = req.query;
-  res.json(await reviewService.listManagedReviews({ status }, cursor));
+  const { status = 'FLAGGED', rating, cursor } = req.query;
+  res.json(await reviewService.listManagedReviews({ status, rating }, cursor));
 };
 
 /** PATCH /api/admin/reviews/:id: publish or hide, with a reason; 200 whether or not it changed. */

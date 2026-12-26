@@ -713,6 +713,23 @@ customer's own words, so none of its reads is persisted (`useResource` without `
   `features/admin/EscalatedComplaints.tsx` (`/admin/complaints`, which passes `openCount`, a string: "Open (3)", or "Open (200+)" from `cappedCount`) are the two callers.
   `features/admin/complaintsSummary.ts` turns the open list into the admin hub's count and "Oldest waiting" hint.
 
+### features/reviews
+
+Moderating reviews (P7.5), over the API in [API.md](API.md#reviews): the Manage `reviews` tab
+(`pages/ManageReviews.tsx`) and `/admin/reviews` (`features/admin/FlaggedReviews.tsx`). Written with `t()`, so it reads
+in Hindi on the staff pages and in English on `/admin`. Reviews read this way are not public, so never persisted.
+
+- `manageReviewRules.ts`: `REASON_MAX`, `validateReason(reason)`, `tagLabel(tag)`, `STATUS_PILLS`, `RATINGS`,
+  `byRating(reviews, rating | null)`.
+- `useReviewPages(key, fetchPage)`: page one through `useResource`, `loadMore(cursor)` appends; `mutate` / `reload` as
+  usual.
+- **`ReviewList({ read, rows, emptyTitle, actions })`**: skeleton, error with retry, empty, a card per review (stars,
+  status, author, comment, tags, the report and the admin's reason, then `actions(review)`) and Load more.
+- **`ReasonSheet({ title, text, confirmLabel, tone, onSubmit, onClose })`**: a `ConfirmSheet` with a required reason
+  (1 to `REASON_MAX`); it closes once `onSubmit` resolves and shows a refusal otherwise.
+- `services/reviewModeration.ts`: `fetchManagedReviews(storeId, rating, cursor?)` (`rating` null for all), `reportReview(storeId, reviewId, reason)`,
+  `fetchFlaggedReviews(cursor?)`, `moderateReview(reviewId, status, reason)`.
+
 ### features/notifications
 
 Web Push and the inbox (P6.3). The worker file is `client/public/sw.js`; the pages and atoms are `PushAsk` and `PushSwitch` above and `pages/Notifications.tsx`. Server side: [JOBS.md](JOBS.md#notifications).

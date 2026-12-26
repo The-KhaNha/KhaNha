@@ -20,6 +20,7 @@ export const ADMIN_SECTIONS = [
     label: 'Complaints',
     group: 'needs-you',
   },
+  { path: 'reviews', label: 'Reviews', group: 'needs-you' },
   {
     path: 'restaurants',
     label: 'Restaurants',
