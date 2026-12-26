@@ -17,6 +17,8 @@ export function useAdminStores() {
   const [moreError, setMoreError] = useState<unknown>(null);
   // A page belongs to the list it was asked for. A counter, not the key: A, B, then A again is a new list.
   const generation = useRef(0);
+  // The filter now, for a status change that resolves after the admin picked another one.
+  const currentStatus = useRef(status);
 
   function newList() {
     generation.current += 1;
@@ -27,6 +29,7 @@ export function useAdminStores() {
   function filterBy(next: StoreStatus | '') {
     if (next === status) return;
     newList();
+    currentStatus.current = next;
     setStatus(next);
   }
 
@@ -50,7 +53,7 @@ export function useAdminStores() {
 
   /** After a status change: under a filter the store may no longer match and every later offset has moved. */
   function applySaved(saved: AdminStore) {
-    if (status) {
+    if (currentStatus.current) {
       newList();
       setRevision((n) => n + 1);
     } else

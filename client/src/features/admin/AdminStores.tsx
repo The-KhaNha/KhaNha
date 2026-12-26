@@ -50,30 +50,41 @@ const MOVE_COPY: Record<StoreMove, { label: string; title: string; text: string 
  * `/admin/stores` (P7.4): every branch with its brand, status and go-live checklist. An admin suspends, restores or
  * archives one by typing its web address and a reason, and opens its read-only support view.
  */
+type Asking = { store: AdminStore; move: StoreMove };
+
 export function AdminStores() {
   const stores = useAdminStores();
   const { status, data, isLoading, error, reload, loadMore, loadingMore, moreError } = stores;
-  const [asking, setAsking] = useState<{ store: AdminStore; move: StoreMove } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<unknown>(null);
+  // Each opened sheet is a new object: a move's answer closes, or shows its error in, only the sheet that sent it
+  // (Android Back can close a busy sheet, and another may open before the answer comes).
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [busyFor, setBusyFor] = useState<Asking | null>(null);
+  const [failed, setFailed] = useState<{ sheet: Asking; err: unknown } | null>(null);
+  const busy = busyFor !== null && busyFor === asking;
+  const failure = failed !== null && failed.sheet === asking ? failed.err : null;
   useMfaRecheck(
     error ??
-      (failure instanceof ApiError ? failure : moreError instanceof ApiError ? moreError : null),
+      (failed?.err instanceof ApiError
+        ? failed.err
+        : moreError instanceof ApiError
+          ? moreError
+          : null),
   );
 
   if (error?.code === 'MFA_REQUIRED') return null;
 
   async function confirm(reason = '') {
-    if (!asking) return;
-    setBusy(true);
-    setFailure(null);
+    const sheet = asking;
+    if (!sheet) return;
+    setBusyFor(sheet);
+    setFailed(null);
     try {
-      stores.applySaved(await moveStore(asking.store.id, asking.move, reason));
-      setAsking(null);
+      stores.applySaved(await moveStore(sheet.store.id, sheet.move, reason));
+      setAsking((open) => (open === sheet ? null : open));
     } catch (err) {
-      setFailure(err);
+      setFailed({ sheet, err });
     } finally {
-      setBusy(false);
+      setBusyFor((open) => (open === sheet ? null : open));
     }
   }
 
@@ -142,7 +153,7 @@ export function AdminStores() {
           onConfirm={(reason) => void confirm(reason)}
           onCancel={() => {
             setAsking(null);
-            setFailure(null);
+            setFailed(null);
           }}
         >
           {failure !== null && (

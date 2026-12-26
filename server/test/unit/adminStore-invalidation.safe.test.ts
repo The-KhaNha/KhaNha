@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type * as AdminStoreService from '../../src/services/adminStore.service';
 import type * as Cache from '../../src/utils/cache';
 
-const db = vi.hoisted(() => ({ changed: true, readFails: false }));
+const db = vi.hoisted(() => ({ changed: true, readFails: false, rpcFails: false }));
 
 vi.mock('../../src/utils/supabase', () => {
   const from = () => {
@@ -22,7 +22,11 @@ vi.mock('../../src/utils/supabase', () => {
     return query;
   };
   const rpc = (name: string) => ({
-    throwOnError: async () => ({ data: name === 'set_store_status' ? db.changed : [] }),
+    throwOnError: async () => {
+      // A lost answer: the write may have committed all the same.
+      if (name === 'set_store_status' && db.rpcFails) throw new Error('connection reset');
+      return { data: name === 'set_store_status' ? db.changed : [] };
+    },
   });
   return { supabaseAdmin: { from, rpc }, raisedByDatabase: () => false };
 });
@@ -50,7 +54,7 @@ async function evicted(): Promise<string[]> {
 
 describe('changeStoreStatus cache eviction', () => {
   beforeEach(async () => {
-    Object.assign(db, { changed: true, readFails: false });
+    Object.assign(db, { changed: true, readFails: false, rpcFails: false });
     await evicted();
   });
   afterEach(() => invalidate());
@@ -63,6 +67,12 @@ describe('changeStoreStatus cache eviction', () => {
   it('evicts even when the response read fails', async () => {
     db.readFails = true;
     await expect(suspend('ab')).rejects.toThrow('read failed');
+    expect(await evicted()).toEqual(KEYS);
+  });
+
+  it('evicts when the status write fails unexpectedly', async () => {
+    db.rpcFails = true;
+    await expect(suspend('ab')).rejects.toThrow('connection reset');
     expect(await evicted()).toEqual(KEYS);
   });
 

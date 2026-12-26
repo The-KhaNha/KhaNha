@@ -158,6 +158,67 @@ describe('AdminStores', () => {
     expect(svc.fetchAdminStores.mock.calls).toEqual([['ACTIVE']]);
   });
 
+  /** Fills a move's sheet and confirms it. */
+  function confirmMove(name: string, slug: string, label: string) {
+    fireEvent.click(screen.getByRole('button', { name: `${label} ${name}` }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Closed' } });
+    fireEvent.change(within(dialog).getByLabelText(`Type ${slug} to confirm`), {
+      target: { value: slug },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: label }));
+  }
+  // Android Back: the sheet listens for it even while busy.
+  const back = () => act(() => window.dispatchEvent(new PopStateEvent('popstate')));
+
+  it.each(['answer', 'refusal'])(
+    "leaves another store's sheet alone when a closed sheet's move gets its %s",
+    async (outcome) => {
+      const south = store({ id: 's2', name: 'South Cafe', slug: 'south-cafe' });
+      svc.fetchAdminStores.mockResolvedValue({ stores: [store(), south], nextCursor: null });
+      let settle = () => {};
+      svc.moveStore.mockReturnValue(
+        new Promise((resolve, reject) => {
+          settle = () =>
+            outcome === 'answer'
+              ? resolve(store({ status: 'SUSPENDED' }))
+              : reject(new ApiError(409, 'INVALID_STATUS_TRANSITION', 'Refused.'));
+        }),
+      );
+      renderList();
+      await screen.findByText('South Cafe');
+      confirmMove('North Cafe', 'north-cafe', 'Suspend');
+      back();
+      fireEvent.click(screen.getByRole('button', { name: 'Suspend South Cafe' }));
+      expect(within(screen.getByRole('dialog')).getByText(/South Cafe/)).toBeVisible();
+      await act(async () => settle());
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText(/South Cafe/)).toBeVisible();
+      expect(within(dialog).queryByRole('alert')).toBeNull();
+      expect(within(dialog).getByRole('button', { name: 'Suspend' })).not.toHaveAttribute(
+        'aria-busy',
+        'true',
+      );
+    },
+  );
+
+  it('reloads under the filter picked while a move was on its way', async () => {
+    let settle = () => {};
+    svc.moveStore.mockReturnValue(
+      new Promise((resolve) => (settle = () => resolve(store({ status: 'SUSPENDED' })))),
+    );
+    renderList();
+    await screen.findByText('North Cafe');
+    confirmMove('North Cafe', 'north-cafe', 'Suspend');
+    back();
+    pickStatus('Live');
+    await waitFor(() => expect(svc.fetchAdminStores).toHaveBeenLastCalledWith('ACTIVE'));
+    svc.fetchAdminStores.mockClear().mockResolvedValue({ stores: [], nextCursor: null });
+    await act(async () => settle());
+    // Under "Live" the suspended store no longer belongs: the list starts again rather than keeping it.
+    await waitFor(() => expect(svc.fetchAdminStores.mock.calls).toEqual([['ACTIVE']]));
+  });
+
   it.each(['page', 'failure'])(
     'ignores a late next %s asked under another filter',
     async (outcome) => {

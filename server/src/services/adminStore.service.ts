@@ -108,6 +108,8 @@ export async function changeStoreStatus(
           ? 'Only a suspended store can be restored. An archived store stays archived.'
           : 'Only a live store can be suspended.',
       );
+    // The write may have committed before its answer was lost: evict before rethrowing.
+    invalidatePublicReads(id, target.slug);
     throw err;
   }
   // A repeat evicts too: a retry repairs an invalidation an earlier call missed.
