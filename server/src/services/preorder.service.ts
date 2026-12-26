@@ -192,7 +192,7 @@ async function requireStoreRun(storeId: string, runId: string): Promise<void> {
 
 /**
  * GET …/order-window-runs/:runId/prep-list: what the kitchen cooks for a run, summed over its paid orders: each item's
- * quantity, each option's, and the lines' notes. Most cooked first.
+ * quantity, each option's, and the lines' notes (also grouped, with their orders' tokens). Most cooked first.
  */
 export async function getPrepList(storeId: string, runId: string): Promise<PrepListDto> {
   await requireStoreRun(storeId, runId);
@@ -221,6 +221,7 @@ export async function getPrepList(storeId: string, runId: string): Promise<PrepL
         quantity: item.quantity,
         options: (item.options as PrepListDto['items'][number]['options']).sort(mostFirst),
         notes: item.notes,
+        noteGroups: item.note_groups as PrepListDto['items'][number]['noteGroups'],
       }))
       .sort(mostFirst),
   };

@@ -78,6 +78,16 @@ describe('MenuPage with a saved menu', () => {
     expect(screen.queryByText('Showing your saved menu')).not.toBeInTheDocument();
   });
 
+  it('takes a cover that fails to load out, so no broken-image box shows', () => {
+    menu.store.imageUrl = '/images/cover.webp';
+    const { container } = renderMenu();
+    const cover = container.querySelector('img');
+    expect(cover).not.toBeNull();
+    fireEvent.error(cover!);
+    expect(container.querySelector('img')).toBeNull();
+    menu.store.imageUrl = null;
+  });
+
   it('keeps the saved menu and shows a retry notice when the refresh failed', () => {
     state.error = { message: 'offline', isUnreachable: true };
     renderMenu();

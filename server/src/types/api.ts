@@ -178,6 +178,8 @@ export interface PrepListDto {
     quantity: number;
     options: { group: string; name: string; quantity: number }[];
     notes: string[];
+    /** The notes by trimmed text: the units asking for it, and those orders' pickup tokens. Most units first. */
+    noteGroups: { note: string; quantity: number; tokens: string[] }[];
   }[];
 }
 

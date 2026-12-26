@@ -187,6 +187,8 @@ export interface PrepList {
     quantity: number;
     options: { group: string; name: string; quantity: number }[];
     notes: string[];
+    /** Absent from an older API: `notes` shows instead. */
+    noteGroups?: { note: string; quantity: number; tokens: string[] }[];
   }[];
 }
 
