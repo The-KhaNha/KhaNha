@@ -22,7 +22,8 @@ test('a manager opens every section of Manage', async ({ page, context }) => {
   await page.goto('/staff');
   await signIn(page, 'MANAGER');
   await page.goto(root);
-  const links = page.locator(`nav a[href^="${root}/"]`);
+  // The tabs' own hook: the bottom bar's Manage link shares their address and renders before them.
+  const links = page.getByTestId('journey-manage-tab');
   await expect(links.first()).toBeVisible();
   const sections = [
     ...new Set(await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')!))),

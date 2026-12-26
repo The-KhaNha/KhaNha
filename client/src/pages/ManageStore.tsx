@@ -190,6 +190,7 @@ export function ManageStorePage() {
           <NavLink
             key={path}
             to={storeHref(view.slug, 'manage', path)}
+            data-testid="journey-manage-tab"
             className={({ isActive }) =>
               cn(
                 'grid min-h-11 flex-auto place-items-center whitespace-nowrap border-b-2 px-3 text-sm font-semibold',
