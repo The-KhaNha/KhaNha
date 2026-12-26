@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { currentStore, currentUser } from '../middleware/auth';
 import type {
   AnalyticsItemsQuery,
@@ -48,9 +49,12 @@ export const exportCsv: QueryHandler<AnalyticsRangeQuery> = async (req, res) => 
     'Content-Disposition': `attachment; filename="${slug}-${from}-${to}.csv"`,
     'Cache-Control': PRIVATE,
   });
-  res.write(csvLine(ANALYTICS_CSV_HEADER));
-  for (const day of days) res.write(csvLine(toAnalyticsCsvCells(day)));
-  res.end();
+  // A text/csv download whose every cell went through csvCell, streamed a line at a time.
+  function* lines() {
+    yield csvLine(ANALYTICS_CSV_HEADER);
+    for (const day of days) yield csvLine(toAnalyticsCsvCells(day));
+  }
+  Readable.from(lines()).pipe(res);
 };
 
 /** GET /api/brands/:brandId/analytics/summary: the owner's branches side by side, and their total. */
