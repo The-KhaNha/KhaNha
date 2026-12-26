@@ -64,9 +64,11 @@ beforeAll(async () => {
   invalidate();
 }, 60_000);
 afterEach(async () => {
+  // This suite's store only: the isolation matrix below makes its reviews once, before its cases run.
   await supabaseAdmin
     .from('store_reviews')
     .delete()
+    .eq('store_id', storeId)
     .in('user_id', [customer1.id, customer2.id])
     .throwOnError();
   await supabaseAdmin.from('rating_aggregates').delete().gte('rating_count', 0).throwOnError();

@@ -19,7 +19,7 @@ import {
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { toManagedReviewDto, toPublicReviewDto } from '../utils/serializers';
-import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
+import { chunked, raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { isEnabled } from './flags.service';
 import { getOrder } from './order.service';
 import { getSettings } from './settings.service';
@@ -305,15 +305,22 @@ export async function ownerReviews(
  */
 async function scores(entityType: 'store' | 'menu_item', ids: string[]) {
   if (ids.length === 0) return { totals: new Map<string, never>(), settings: null };
-  const [{ data }, s] = await Promise.all([
-    supabaseAdmin
-      .from('rating_aggregates')
-      .select('entity_id, rating_count, rating_sum')
-      .eq('entity_type', entityType)
-      .in('entity_id', ids)
-      .throwOnError(),
+  // In slices: a whole menu's ids in one filter made the URL too long and the menu a 500 (menu-cap.test.ts).
+  const [pages, s] = await Promise.all([
+    Promise.all(
+      chunked(ids).map(async (slice) => {
+        const { data } = await supabaseAdmin
+          .from('rating_aggregates')
+          .select('entity_id, rating_count, rating_sum')
+          .eq('entity_type', entityType)
+          .in('entity_id', slice)
+          .throwOnError();
+        return data;
+      }),
+    ),
     getSettings(),
   ]);
+  const data = pages.flat();
   const settings: RatingSettings = {
     ratingMinCount: s.rating_min_count,
     ratingPriorMean: s.rating_prior_mean,
