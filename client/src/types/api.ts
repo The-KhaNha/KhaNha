@@ -128,6 +128,14 @@ export interface Store {
   whatsapp: { number: string } | null;
   /** Whether the café takes a note with an order (P7-B.5); a pre-order also needs its window to allow one. v13 `CACHE_PREFIX`. */
   allowOrderNotes: boolean;
+  /** The café's stars from published reviews (P7.5); null while it has too few. v14 `CACHE_PREFIX`. */
+  rating: StoreRating | null;
+}
+
+/** A café's shown stars (P7.5), to one decimal, over `count` published ratings. */
+export interface StoreRating {
+  value: number;
+  count: number;
 }
 
 /** One pre-order run an item can be ordered for (P7-B.5). */
@@ -226,6 +234,7 @@ export type StoreSummary = Pick<
   | 'openState'
   | 'nextChangeAt'
   | 'openLabel'
+  | 'rating'
 >;
 
 export type StoreStatus = 'DRAFT' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
@@ -322,6 +331,8 @@ export interface MenuItem {
   stockQuantity: number | null;
   /** The runs this item can be pre-ordered for, soonest pickup first; null: not a pre-order item (P7-B.5; v13 `CACHE_PREFIX`). */
   preorder: PreorderRun[] | null;
+  /** The share of published thumbs that are up, 0–100 (P7.5); null while there are too few. v14 `CACHE_PREFIX`. */
+  likedPercent: number | null;
 }
 
 export type Diet = 'VEG' | 'NON_VEG' | 'EGG';
@@ -518,7 +529,13 @@ export interface Order {
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;
   /** Only in a store's board list: the order's place in the kitchen (P7-B.8); null once it is not PLACED. */
   prep?: OrderPrep | null;
+  /** Only for the order's owner (P7.5): their review, or until when they may write one; null when they may not. */
+  review?: OrderReview | null;
 }
+
+/** The owner's review of an order, or (`id: null`) none yet and they may write one until `until`. */
+export type OrderReview =
+  { id: string; rating: number; editableUntil: string } | { id: null; until: string };
 
 /**
  * One moment in an order's life (P6.4), oldest first. `by` is a member's first name, `customer` or `system` on the
@@ -785,6 +802,9 @@ export interface SiteSettings {
   complaintReviewLimit: number;
   /** How many days after collection a customer may rate an order (1–30). */
   reviewWindowDays: number;
+  ratingMinCount: number;
+  ratingPriorMean: number;
+  ratingPriorWeight: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
   /** Minutes before a pre-order's pickup its customers are reminded (5–240). */
@@ -1090,4 +1110,77 @@ export interface Review {
    * collection + reviewWindowDays.
    */
   editableUntil: string;
+}
+
+/** One review as anyone may read it (GET /api/stores/:storeRef/reviews): published only. */
+export interface PublicReview {
+  id: string;
+  rating: number;
+  comment: string | null;
+  tags: string[];
+  items: { menuItemId: string; name: string; liked: boolean }[];
+  createdAt: string;
+  /** "Asha K.", one name alone, or "A customer" for a deleted account. */
+  author: string;
+}
+
+export interface PublicReviewsPage {
+  reviews: PublicReview[];
+  nextCursor: string | null;
+}
+
+/** A review as its café's managers and an admin read it: every status, with the report and the decision on it. */
+export interface ManagedReview extends PublicReview {
+  storeId: string;
+  orderId: string;
+  status: Review['status'];
+  reported: { reason: string; at: string } | null;
+  moderated: { reason: string; at: string } | null;
+}
+
+export interface ManagedReviewsPage {
+  reviews: ManagedReview[];
+  nextCursor: string | null;
+}
+
+/** The cost of one unit in effect today. TEMPLATE: the brand's default, as the branch has entered none of its own. */
+export interface UnitCost {
+  unitCostPaise: number;
+  effectiveFrom: string;
+  source: 'OWN' | 'TEMPLATE';
+}
+
+/** GET /api/stores/:storeId/costs: the live dishes and add-on groups, each with its cost today (null: none entered). */
+export interface Costs {
+  items: {
+    menuItemId: string;
+    name: string;
+    category: string;
+    modifierGroupIds: string[];
+    cost: UnitCost | null;
+  }[];
+  modifierGroups: {
+    id: string;
+    name: string;
+    options: { id: string; name: string; cost: UnitCost | null }[];
+  }[];
+}
+
+export interface Expense {
+  id: string;
+  category:
+    | 'RENT'
+    | 'SALARIES'
+    | 'UTILITIES'
+    | 'INGREDIENTS'
+    | 'PACKAGING'
+    | 'MAINTENANCE'
+    | 'MARKETING'
+    | 'OTHER';
+  amountPaise: number;
+  incurredOn: string;
+  /** MONTHLY: the amount covers the whole calendar month of incurredOn. */
+  recurrence: 'ONE_TIME' | 'MONTHLY';
+  note: string | null;
+  createdAt: string;
 }

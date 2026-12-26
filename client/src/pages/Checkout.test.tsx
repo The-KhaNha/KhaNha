@@ -215,6 +215,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
   const menuAt = (price: number): MenuResponse => {
     const espresso: MenuItem = {
       preorder: null,
+      likedPercent: null,
       id: 'i1',
       category: 'Coffee',
       name: 'Espresso',
@@ -230,6 +231,7 @@ describe('CheckoutPage when a price changed before the order was placed', () => 
     return {
       store: {
         allowOrderNotes: true,
+        rating: null,
         id: 's1',
         slug: 'cafe',
         brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },

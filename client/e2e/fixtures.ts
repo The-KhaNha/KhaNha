@@ -40,6 +40,7 @@ export const store: Store = {
   cancellationPolicy: STANDARD_POLICY,
   whatsapp: null,
   allowOrderNotes: true,
+  rating: null,
 };
 
 const item = (overrides: Partial<MenuItem>): MenuItem => ({
@@ -55,6 +56,7 @@ const item = (overrides: Partial<MenuItem>): MenuItem => ({
   sortOrder: 1,
   stockQuantity: null,
   preorder: null,
+  likedPercent: null,
   ...overrides,
 });
 
