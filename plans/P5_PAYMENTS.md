@@ -872,6 +872,27 @@ a person reading the daily reconciliation for the first two weeks; the CA's sign
 (switching providers after the promotion) stays the roadmap's checklist: nothing is built for it until a second
 provider is real.
 
+## From P7-B: what waited for P5, an outline
+
+Moved here on 26 December 2026, when P7-B closed (its plan is deleted; see the roadmap's
+[P7-B](ROADMAP.md#p7-b-requested-changes-added-14-december-2026)). Not pull requests yet, and none is built. The P5
+PRs they named (11, 12, 16, 18) are merged, so each can be written out as its own PR; 1 and 2 are money PRs, so the
+main agent builds them (CLAUDE.md §17).
+
+1. **The café's failures on a pre-order** (on PR 18). An order not `READY` by `pickup_until` refunds 100%
+   automatically (the SLA breach, measured from the pickup time); an uncollected pre-order expires at
+   `pickup_until` plus the pickup window and the café is paid. P7-B's PR 14b already built the customer's cancel,
+   a skipped run and a moved one.
+2. **A complaint's refund** (on PRs 11 and 18). A refund of a collected order is a refund after settlement, which
+   the ledger has no posting for yet. Then `decide_complaint` gains `REFUNDED`, and `refund_reason` a complaint
+   value.
+3. **The no-show limit** (on PR 18). `no_show_limit` expired orders in 30 days suspend pre-ordering for 30 days,
+   with the message and the appeal to the grievance officer.
+4. **Cancel and "ask for a refund" from the WhatsApp chat, and the `refund.processed` template** (on PRs 11 and
+   16). The bot offers exactly what the order DTO's `cancel` block allows.
+5. **The collection line beside Pay** (on PRs 12 and 18): "Collect within 30 minutes of ready" from the store's
+   `pickup_window_minutes`, next to the cancellation line PR 12 added, with "View policy" opening `/policies`.
+
 ## CLAUDE.md edits, aggregated
 
 - §2: the order lifecycle line (the new states; who may cancel).
