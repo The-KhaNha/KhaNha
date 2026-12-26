@@ -27,6 +27,8 @@ const MATRIX = {
   'chat.reply': ['STAFF', 'MANAGER', 'OWNER'],
   'menu.edit': ['MANAGER', 'OWNER'],
   'store.profile': ['MANAGER', 'OWNER'],
+  // What dishes cost the store and what it spends (P7.2): private figures, never in a public payload.
+  'costs.edit': ['MANAGER', 'OWNER'],
   // Making a store public (P3.1, D6) is the brand's call: its owner, not a manager or an operator.
   'store.publish': ['OWNER'],
   'team.manageStaff': ['MANAGER', 'OWNER'],
@@ -49,6 +51,8 @@ const TEMPLATE_CAPABILITIES: readonly Capability[] = [
   'store.profile',
   // The cancellation policy a new branch starts with.
   'policy.edit',
+  // The costs a branch's dishes fall back to.
+  'costs.edit',
 ];
 
 /** Whether `access` may use `capability` at a brand template; anything else there is 404, like a store not seen. */

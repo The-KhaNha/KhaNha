@@ -22,6 +22,7 @@ const EXPECTED: Record<Capability, Record<StoreAccess, boolean>> = {
   'chat.reply': { STAFF: true, MANAGER: true, OWNER: true, ADMIN: false },
   'menu.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'store.profile': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
+  'costs.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'store.publish': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },
   'team.manageStaff': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'team.manageManagers': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },
@@ -122,6 +123,7 @@ const AT_TEMPLATE: Capability[] = [
   'menu.edit',
   'store.profile',
   'policy.edit',
+  'costs.edit',
 ];
 
 describe('canAtTemplate', () => {

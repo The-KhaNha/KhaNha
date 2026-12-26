@@ -1316,6 +1316,26 @@ changes, of one item with `?itemId=`, newest first: `{ movements: [{ id, menuIte
 actor: { id, name } | null, createdAt }] }`. `delta` is null when tracking started or stopped. Sales and cancels are
 not movements: an order's lines carry what they reserved.
 
+### Costs and expenses
+
+Code: `requireAuth` → `requireStore('costs.edit')` (MANAGER, OWNER) → `cost.controller` → `cost.service`. Private: every
+answer is `no-store`, and no menu, store or order payload carries a cost. Amounts are whole paise.
+
+- `GET /stores/:storeId/costs`: `{ items: [{ menuItemId, name, category, modifierGroupIds, cost }], modifierGroups:
+[{ id, name, options: [{ id, name, cost }] }] }`, the live items and options. `cost` is the one in effect today,
+  `{ unitCostPaise, effectiveFrom, source: 'OWN' | 'TEMPLATE' }`, or null. At a brand template (its owner) these are the
+  branches' defaults.
+- `PUT /stores/:storeId/costs`: `{ menuItemId | optionId, unitCostPaise, effectiveFrom }` → 204. Exactly one id;
+  `unitCostPaise` 0–10000000; `effectiveFrom` a day from 2020 to today (the store's timezone). Sending a day again
+  replaces that day's cost. 404 for another store's item or option.
+- `GET /stores/:storeId/expenses?from&to`: `{ expenses: [{ id, category, amountPaise, incurredOn, recurrence, note,
+createdAt }] }`, newest first, at most 500; `from` and `to` are inclusive days.
+- `POST /stores/:storeId/expenses`: `{ id, category, amountPaise, incurredOn, recurrence?, note? }` → 201
+  `{ expense }`. `id` is a UUID the client makes; a retry with it answers 200 and writes nothing. `category` is an
+  `expense_category`; `amountPaise` 1–1000000000; `recurrence` `ONE_TIME` (default) or `MONTHLY`; `note` at most 200.
+  404 at a brand template.
+- `DELETE /stores/:storeId/expenses/:expenseId` → 204, also for one already removed; 404 for another store's.
+
 ### PUT /stores/:storeId/cancellation-policy
 
 Code: `requireAuth` → `requireStore('policy.edit')` (MANAGER, OWNER; the owner also at the brand template) →
