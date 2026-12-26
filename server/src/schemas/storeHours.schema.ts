@@ -8,8 +8,9 @@ export const date = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date as YYYY-MM-DD.')
   .refine((d) => {
     // A month past 12 is an Invalid Date, whose toISOString() throws: a 500 instead of this 400.
+    // Year 0000 is a real JS date but not a Postgres one: the cast would fail as a 500.
     const at = new Date(`${d}T00:00:00Z`);
-    return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(d);
+    return !d.startsWith('0000') && !Number.isNaN(at.getTime()) && at.toISOString().startsWith(d);
   }, 'That date does not exist.');
 
 export const setStoreHoursSchema = z.object({
