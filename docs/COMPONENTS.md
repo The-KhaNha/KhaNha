@@ -228,7 +228,8 @@ the team's Role field and `features/manage/TimeSelect` (15-minute steps for the 
 stable `onOpen`). Menu list card: 112px photo, name, description,
 `StockPill`, price and `AddControl`. Props: `item: MenuItem`, `onOpen: (item: MenuItem) => void` (opens the item
 sheet), `showPopularBadge?: boolean = true`. The title button is the card's single tab stop, at least 44px tall
-(`min-h-11`) even though the name and description it wraps are shorter.
+(`min-h-11`) even though the name and description it wraps are shorter. An item with a `likedPercent` says "92% liked"
+in the text column (and in the item sheet), never on the photo.
 
 **`PopularRail`** / **`PopularRailSkeleton`** (`PopularRail.tsx`). Horizontal snap-scrolling rail of 160px photos.
 Props: `items: MenuItem[]`, `onOpen: (item: MenuItem) => void`, `id: string` (renders `section-<id>` and
@@ -258,7 +259,14 @@ otherwise. Props: `item: Pick<MenuItem, 'isAvailable' | 'stockQuantity'>`, `clas
 **`StoreCard`** / **`StoreCardSkeleton`** (`StoreCard.tsx`). `variant="full"` (default): the store page's card: storefront photo (a plain `<img>`,
 not `FoodPhoto`, through `useSharperPhoto`: the 400w file first), `OpenPill`, name, tagline, prep-time chip and a "View Menu" `ButtonLink` to `/s/<slug>/menu`. Props: `store: Store`,
 `className?`. `variant="compact"`: one row of the store list, the whole card a link to `/s/<slug>` (80px photo, name, area, `OpenPill`); props `store: StoreSummary`, `priority?`, `to?` (the link target; the staff selector points it at a store's board or Manage page)
-(the list's first card: eager, `fetchpriority="high"`; the rest are lazy). The skeleton takes `className?` and the same `variant`.
+(the list's first card: eager, `fetchpriority="high"`; the rest are lazy). The skeleton takes `className?` and the same `variant`. Both variants show the café's stars as "4.3 ★ (120)" when `store.rating`
+is set, and nothing otherwise.
+
+**`StarInput`** (`StarInput.tsx`, P7.5). Five stars as native radios (one tab stop, arrow keys, 48px targets); the
+chosen star, or the first, takes a sheet's first focus. Props: `label: string`, `name: string`, `value: number` (0: none),
+`onChange(value)`, `disabled?`.
+
+**`Stars`** (`Stars.tsx`). One review's read-only stars, named "4 out of 5 stars". Props: `value: number`, `className?`.
 
 **`OpenPill`** (`OpenPill.tsx`). The store's open state: `OPEN` with a slow green pulse, `CLOSING_SOON` and `PAUSED` in gold, `CLOSED` and `UNAVAILABLE` in slate.
 Props: `state: OpenStateName`, `label?: string | null` (the server's `openLabel`, "Closes at 9:00 PM", "Closed for Diwali", "Paused · back at 3:40 PM"; the state's name when absent), `className?`.
@@ -712,6 +720,17 @@ customer's own words, so none of its reads is persisted (`useResource` without `
   `pages/ManageComplaints.tsx` (the `complaints` Manage tab, `complaints.decide`: owner and MANAGER) and
   `features/admin/EscalatedComplaints.tsx` (`/admin/complaints`, which passes `openCount`, a string: "Open (3)", or "Open (200+)" from `cappedCount`) are the two callers.
   `features/admin/complaintsSummary.ts` turns the open list into the admin hub's count and "Oldest waiting" hint.
+
+### features/reviews
+
+- **`ReviewCard({ order, onSent, onRefused })`**: a collected order's "Rate your order", then the stars given with
+  "Change rating" while the 24 hours run; nothing when `order.review` is null. It owns **`ReviewSheet`** (a `Sheet`:
+  store stars, a thumb per dish, tag chips, a comment), opened with the earlier review whole (`order.review` carries
+  it), since a change replaces it whole.
+- **`StoreReviews({ storeRef })`**: the store page's published reviews, 20 a page ("Show more reviews"), each page with
+  its own skeleton and retry, an empty state for none. Not persisted: a hidden review must not come back from storage.
+- `reviewRules.ts`: tag labels, the draft and request body, what the card offers, and the words for
+  `REVIEW_EXISTS` / `REVIEW_NOT_ALLOWED`.
 
 ### features/notifications
 

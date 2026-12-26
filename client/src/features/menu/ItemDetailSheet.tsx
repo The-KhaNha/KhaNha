@@ -229,6 +229,11 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
               {item.name}
             </h2>
             <p className="mt-2 text-body leading-relaxed text-muted">{item.description}</p>
+            {item.likedPercent != null && (
+              <p className="mt-2 text-caption font-semibold text-muted">
+                {item.likedPercent}% liked
+              </p>
+            )}
             {runClosedSince && (
               <p role="status" className="mt-3 text-caption font-semibold text-gold-700">
                 {runs.length > 0
