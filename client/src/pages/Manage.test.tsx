@@ -67,7 +67,7 @@ const managedStore = (id: string, over: Partial<ManagedStore> = {}): ManagedStor
   createdAt: '',
   ...over,
 });
-const brand = { id: 'b1', name: 'Brew', slug: 'b1' };
+const brand = { id: 'b1', name: 'Brew', slug: 'b1', status: 'ACTIVE' as const };
 const manage = (
   id: string,
   over: Partial<ManagedStore> = {},
@@ -118,9 +118,11 @@ vi.mock('./ManageComplaints', () => ({ ManageComplaintsTab: () => <p>complaints 
 vi.mock('./ManagePreOrders', () => ({ ManagePreOrdersTab: () => <p>pre-orders tab</p> }));
 vi.mock('../services/stores', () => ({ fetchStoreHours: () => new Promise(() => {}) }));
 const publishStore = vi.hoisted(() => vi.fn());
+const archiveStore = vi.hoisted(() => vi.fn());
 vi.mock('../services/manageStores', async (actual) => ({
   ...(await actual<typeof import('../services/manageStores')>()),
   publishStore,
+  archiveStore,
 }));
 const dropped = vi.hoisted(() => vi.fn());
 vi.mock('../lib/useResource', async (actual) => ({
@@ -183,6 +185,50 @@ beforeEach(() => {
 const owner = () => user({ ownedBrands: [brand] });
 
 describe('/staff selector', () => {
+  it('lists deleted branches apart, never as cards, and offers "Delete chain" once every branch is deleted', () => {
+    state.user = owner();
+    state.brands = [
+      {
+        ...brand,
+        template: null,
+        stores: [managedStore('x', { status: 'ARCHIVED' }), managedStore('d', { status: 'DRAFT' })],
+      },
+    ];
+    const first = renderAt('/staff');
+    expect(screen.getByRole('heading', { name: 'Deleted branches' })).toBeInTheDocument();
+    expect(screen.getByText('Store x')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Store x/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete chain' })).toBeDisabled();
+    expect(screen.getByText('Delete every branch first to delete the chain.')).toBeInTheDocument();
+    first.unmount();
+
+    state.brands = [
+      { ...brand, template: null, stores: [managedStore('x', { status: 'ARCHIVED' })] },
+    ];
+    renderAt('/staff');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chain' }));
+    expect(screen.getByRole('heading', { name: 'Delete this chain?' })).toBeInTheDocument();
+  });
+
+  it('shows a deleted chain read-only: no branch to open, nothing to delete', () => {
+    state.user = owner();
+    state.brands = [
+      {
+        ...brand,
+        status: 'ARCHIVED',
+        template: managedStore('t', { isTemplate: true, status: 'ARCHIVED' }),
+        stores: [managedStore('x', { status: 'ARCHIVED' })],
+      },
+    ];
+    renderAt('/staff');
+    expect(
+      screen.getByText('This chain was deleted. Its order and payment records are kept.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open a branch' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete chain' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Brew/ })).toBeNull();
+  });
+
   it('sends a signed-out visitor to sign in', () => {
     state.token = null;
     renderAt('/staff');
@@ -452,6 +498,51 @@ describe('/staff/:storeSlug/manage shell', () => {
     manage('d');
     renderAt('/staff/d/manage/hours');
     expect(screen.queryByRole('link', { name: 'Pre-orders' })).toBeNull();
+  });
+
+  it('offers "Delete this branch" on Profile to the owner of a branch only: never its manager, never the template', () => {
+    state.user = owner();
+    state.brands = [
+      {
+        ...brand,
+        template: managedStore('t', { isTemplate: true, status: 'DRAFT' }),
+        stores: [managedStore('d', { status: 'DRAFT' })],
+      },
+    ];
+    manage('d', { status: 'DRAFT' });
+    manage('t', { isTemplate: true, status: 'DRAFT' });
+    const first = renderAt('/staff/d/manage/profile');
+    expect(screen.getByRole('region', { name: 'Delete this branch' })).toBeInTheDocument();
+    first.unmount();
+    const template = renderAt('/staff/t/manage/profile');
+    expect(screen.queryByRole('region', { name: 'Delete this branch' })).toBeNull();
+    template.unmount();
+    state.brands = [];
+    state.user = user({
+      memberships: [{ storeId: 'd', storeSlug: 'd', storeName: 'D', role: 'MANAGER' }],
+    });
+    renderAt('/staff/d/manage/profile');
+    expect(screen.getByRole('heading', { name: 'Store d' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Delete this branch' })).toBeNull();
+  });
+
+  it("a branch delete drops this browser's saved public copy and goes back to the store list", async () => {
+    archiveStore.mockResolvedValue(managedStore('d', { status: 'ARCHIVED' }));
+    state.user = owner();
+    state.brands = [{ ...brand, template: null, stores: [managedStore('d')] }];
+    manage('d');
+    renderAt('/staff/d/manage/profile');
+    const zone = screen.getByRole('region', { name: 'Delete this branch' });
+    fireEvent.click(within(zone).getByRole('button', { name: 'Delete branch' }));
+    fireEvent.change(screen.getByLabelText('Type Store d to confirm'), {
+      target: { value: 'store d' },
+    });
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete branch' }),
+    );
+    await waitFor(() => expect(archiveStore).toHaveBeenCalledWith('d', { confirmName: 'Store d' }));
+    await waitFor(() => expect(dropped).toHaveBeenCalledWith('store:d'));
+    expect(await screen.findByRole('region', { name: 'Brew' })).toBeInTheDocument();
   });
 
   it("a publish drops this browser's saved public copy of the store, so it never shows the old one", async () => {

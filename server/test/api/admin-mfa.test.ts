@@ -102,6 +102,14 @@ describe('an admin without the second factor', () => {
           .send({ reason: 'Support check' }),
     ],
     [
+      'POST /api/admin/brands/:brandId/archive',
+      (t: string) =>
+        request(server)
+          .post('/api/admin/brands/00000000-0000-4000-8000-000000000000/archive')
+          .set(as(t))
+          .send({ confirmName: 'Nope', reason: 'Support check' }),
+    ],
+    [
       'GET /api/admin/stores/:storeId/view',
       (t: string) =>
         request(server)

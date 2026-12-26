@@ -393,6 +393,7 @@ export type Database = {
           owner_id: string | null;
           slug: string;
           status: Database['public']['Enums']['store_status'];
+          status_reason: string | null;
           template_store_id: string | null;
           updated_at: string;
         };
@@ -406,6 +407,7 @@ export type Database = {
           owner_id?: string | null;
           slug: string;
           status?: Database['public']['Enums']['store_status'];
+          status_reason?: string | null;
           template_store_id?: string | null;
           updated_at?: string;
         };
@@ -418,6 +420,7 @@ export type Database = {
           owner_id?: string | null;
           slug?: string;
           status?: Database['public']['Enums']['store_status'];
+          status_reason?: string | null;
           template_store_id?: string | null;
           updated_at?: string;
         };
@@ -3589,6 +3592,16 @@ export type Database = {
         };
         Returns: string;
       };
+      archive_brand: {
+        Args: {
+          p_actor?: Json;
+          p_brand_id: string;
+          p_owner_id?: string;
+          p_reason: string;
+          p_request_id?: string;
+        };
+        Returns: boolean;
+      };
       archive_modifier_group: {
         Args: { p_actor?: Json; p_group_id: string; p_request_id?: string; p_store_id: string };
         Returns: undefined;
@@ -4386,6 +4399,7 @@ export type Database = {
           unit_cost_paise: number;
         }[];
       };
+      store_open_orders: { Args: { p_store_id: string }; Returns: number };
       store_publish_missing: { Args: { p_store_id: string }; Returns: string[] };
       submit_review: {
         Args: {

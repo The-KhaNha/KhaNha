@@ -17,6 +17,7 @@ const brand = (over: Partial<AdminBrand>): AdminBrand => ({
   name: 'B',
   slug: 'b',
   createdAt: '',
+  status: 'ACTIVE',
   branchCount: 1,
   owner: null,
   invite: null,
@@ -46,6 +47,14 @@ describe('brandStatus', () => {
       label: 'Invite expired',
       tone: 'warning',
       needsAction: true,
+    });
+  });
+
+  it('reads an archived chain as archived, needing nothing, whoever owns it', () => {
+    expect(brandStatus(brand({ status: 'ARCHIVED' }), now)).toEqual({
+      label: 'Archived',
+      tone: 'neutral',
+      needsAction: false,
     });
   });
 

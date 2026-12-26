@@ -15,7 +15,13 @@ import * as stock from '../controllers/stock.controller';
 import * as team from '../controllers/team.controller';
 import * as chat from '../controllers/whatsappChat.controller';
 import { requireAuth, requireStore } from '../middleware/auth';
-import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
+import {
+  emailCodeHourlyLimiter,
+  emailCodeLimiter,
+  pickupVerifyLimiter,
+  uploadLimiter,
+  writeLimiter,
+} from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { auditQuerySchema } from '../schemas/admin.schema';
 import { createAnnouncementSchema, updateAnnouncementSchema } from '../schemas/announcement.schema';
@@ -41,6 +47,7 @@ import {
 import { updateStoreSettingsSchema } from '../schemas/storeSettings.schema';
 import { setCancellationPolicySchema } from '../schemas/cancellationPolicy.schema';
 import {
+  archiveSchema,
   storeListQuerySchema,
   storeRefParamsSchema,
   updateStoreProfileSchema,
@@ -593,6 +600,18 @@ storesRouter.post(
   requireStore('store.publish'),
   writeLimiter,
   store.unpublishStore,
+);
+// The owner deletes a branch (an archive, final): the typed name, then a second step. The email-code limiters are the
+// same instances as POST /me/email/verified's, so guesses at either count together.
+storesRouter.post(
+  '/:storeId/archive',
+  requireAuth,
+  requireStore('store.archive'),
+  writeLimiter,
+  emailCodeLimiter,
+  emailCodeHourlyLimiter,
+  validate(archiveSchema),
+  store.archiveStore,
 );
 
 // Photo uploads (P3.3): whoever edits the menu (the template's owner too). The bytes go straight to storage; in local

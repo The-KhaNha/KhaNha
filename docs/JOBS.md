@@ -264,7 +264,7 @@ Emitted by `pause_store` and `resume_store`, `create_store_from_template`, `set_
 | `store.changed`   | a store's name, tagline, description, area, address, contact phone or status really changes (a profile edit, a publish, an unpublish, an admin's suspend, restore or archive, an operator's SQL) | `{ fields, status }`: the changed column names, sorted; never the values |
 | `store.suspended` | an admin suspends a live store (`set_store_status` with a reason, P7.4): it leaves the public reads and takes no new checkout                                                                    | `{ from, to }`: never the reason                                         |
 | `store.restored`  | an admin restores a suspended store                                                                                                                                                              | `{ from, to }`                                                           |
-| `store.archived`  | an admin archives a store (final)                                                                                                                                                                | `{ from, to }`                                                           |
+| `store.archived`  | an admin archives a store, or its owner deletes it (final; refused while orders are open)                                                                                                        | `{ from, to }`                                                           |
 
 A repeated pause or resume emits nothing, and neither does a resume of a pause that already ran out. A repeated
 suspend, restore or archive emits nothing either, and each real one also emits `store.changed`. A pause that ends
@@ -277,11 +277,12 @@ brand id as `aggregateId`; `brand.owner_invited` by `create_brand_invite` and `b
 [`accept_brand_invite`](SCHEMA.md#accept_brand_invite), each with the invite as `aggregateId`. None has a `storeId`.
 Nothing subscribes to them yet.
 
-| Type                  | Emitted when                                                                                   | Payload                        |
-| --------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------ |
-| `brand.created`       | an admin creates a brand (P7.4a)                                                               | `{ slug }`                     |
-| `brand.owner_invited` | an admin issues (or replaces) a brand's owner invite, from `create_brand_invite`               | `{ brandId }`; never the email |
-| `brand.owner_joined`  | an invited owner accepts, in `accept_brand_invite` (`aggregateId` is the invite, no `storeId`) | `{ brandId }`                  |
+| Type                  | Emitted when                                                                                                                         | Payload                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| `brand.created`       | an admin creates a brand (P7.4a)                                                                                                     | `{ slug }`                     |
+| `brand.owner_invited` | an admin issues (or replaces) a brand's owner invite, from `create_brand_invite`                                                     | `{ brandId }`; never the email |
+| `brand.owner_joined`  | an invited owner accepts, in `accept_brand_invite` (`aggregateId` is the invite, no `storeId`)                                       | `{ brandId }`                  |
+| `brand.archived`      | the owner deletes a chain, or an admin archives one with no owner (`archive_brand`; final, its template too; a repeat emits nothing) | `{ from, to }`                 |
 
 ## Account events
 

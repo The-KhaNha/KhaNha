@@ -947,6 +947,36 @@ const hi: Record<string, string> = {
     'बैच में {total}: {placed} नए, {preparing} बन रहे, {ready} तैयार',
   'Hide prep list': 'तैयारी की सूची छिपाएँ',
   'Show prep list': 'तैयारी की सूची दिखाएँ',
+  // Deleting a branch or a chain
+  'Delete this branch': 'यह शाखा हटाएँ',
+  'It closes for good: customers can no longer find it and its team loses access. Order and payment records are kept. Finish every open order first.':
+    'यह हमेशा के लिए बंद हो जाएगी: ग्राहक इसे नहीं ढूँढ पाएँगे और इसकी टीम की पहुँच खत्म हो जाएगी। ऑर्डर और भुगतान के रिकॉर्ड रखे रहेंगे। पहले हर खुला ऑर्डर पूरा करें।',
+  'Delete branch': 'शाखा हटाएँ',
+  'Delete chain': 'चेन हटाएँ',
+  'Delete this branch?': 'यह शाखा हटाएँ?',
+  'Delete this chain?': 'यह चेन हटाएँ?',
+  'Customers can no longer find or order from {name}, and its team loses access. Order and payment records are kept. This cannot be undone.':
+    'ग्राहक {name} को न ढूँढ पाएँगे, न वहाँ से ऑर्डर कर पाएँगे, और इसकी टीम की पहुँच खत्म हो जाएगी। ऑर्डर और भुगतान के रिकॉर्ड रखे रहेंगे। इसे वापस नहीं किया जा सकता।',
+  'The chain {name} and its brand template close for good. Order and payment records are kept. This cannot be undone.':
+    'चेन {name} और उसका ब्रांड टेम्पलेट हमेशा के लिए बंद हो जाएँगे। ऑर्डर और भुगतान के रिकॉर्ड रखे रहेंगे। इसे वापस नहीं किया जा सकता।',
+  'Open orders or refunds here: {count}. Finish them, then try again.':
+    'यहाँ खुले ऑर्डर या रिफ़ंड: {count}। इन्हें पूरा करें, फिर दोबारा कोशिश करें।',
+  'Confirm with a code': 'कोड से पुष्टि करें',
+  'Enter your authenticator code': 'अपने ऑथेंटिकेटर ऐप का कोड डालें',
+  'Open your authenticator app and enter the 6-digit code for this account.':
+    'अपना ऑथेंटिकेटर ऐप खोलें और इस खाते का 6 अंकों का कोड डालें।',
+  'We sent a 6-digit code to {email}. It can take a minute to arrive.':
+    'हमने {email} पर 6 अंकों का कोड भेजा है। इसे आने में एक मिनट लग सकता है।',
+  'We’ll email a 6-digit code to {email}.': 'हम {email} पर 6 अंकों का कोड ईमेल करेंगे।',
+  'Email me a code': 'मुझे कोड ईमेल करें',
+  'Send a new code': 'नया कोड भेजें',
+  Code: 'कोड',
+  'Enter the 6-digit code.': '6 अंकों का कोड डालें।',
+  'That code is wrong or has expired.': 'यह कोड गलत है या उसकी समय-सीमा खत्म हो गई है।',
+  'This chain was deleted. Its order and payment records are kept.':
+    'यह चेन हटा दी गई है। इसके ऑर्डर और भुगतान के रिकॉर्ड रखे हुए हैं।',
+  'Delete every branch first to delete the chain.': 'चेन हटाने के लिए पहले हर शाखा हटाएँ।',
+  'Deleted branches': 'हटाई गई शाखाएँ',
 };
 
 export default hi;

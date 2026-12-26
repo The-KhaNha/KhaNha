@@ -1,6 +1,6 @@
 import { createClient, type AuthError } from '@supabase/supabase-js';
 import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
-import type { RequestContext } from '../types/auth';
+import type { AuthUser, RequestContext } from '../types/auth';
 import {
   accountInUse,
   AppError,
@@ -8,11 +8,13 @@ import {
   emailProofInvalid,
   rateLimited,
   IntegrationError,
+  mfaRequired,
   notFound,
   validationError,
   type AccountInUseReason,
 } from '../utils/errors';
 import { env } from '../utils/env';
+import { isFreshStepUp } from '../domain/stepUp';
 import { logger } from '../utils/logger';
 import type { ProfileWithStanding } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
@@ -163,6 +165,34 @@ export function emailCodeError(error: AuthError): Error {
 
 /** How long a person is asked to wait when Supabase Auth's own code-check limit refused (its window is minutes). */
 const EMAIL_CODE_RETRY_SECONDS = 60;
+
+/**
+ * The second step before a weighty owner action (deleting a branch or a chain): an account with a verified
+ * authenticator must have entered its code in the last STEP_UP_MAX_AGE_SECONDS (an `aal2` token whose `amr` says so;
+ * an older sign-in, or an emailed code, which the authenticator is meant to outrank, is MFA_REQUIRED, and the client
+ * asks for a fresh code); any other account proves its inbox with an emailed code,
+ * checked here as POST /me/email/verified checks it. No code yet is 400 with `field: code`, which tells the client to
+ * ask for one; a wrong or expired one is CODE_INVALID. The route carries the email-code limiters.
+ */
+export async function confirmSecondStep(
+  user: Pick<AuthUser, 'id' | 'totpAt'>,
+  code: string | undefined,
+  now = Date.now(),
+): Promise<void> {
+  if (isFreshStepUp(user.totpAt, now)) return;
+  const { data, error } = await supabaseAdmin.auth.admin.mfa.listFactors({ userId: user.id });
+  if (error) throw new IntegrationError('supabase-auth', 'listFactors', true, { cause: error });
+  if (data.factors.some((f) => f.factor_type === 'totp' && f.status === 'verified'))
+    throw mfaRequired();
+  if (code === undefined) throw validationError('Enter the 6-digit code we emailed you.', 'code');
+  const { data: profile } = await supabaseAdmin
+    .from('profiles')
+    .select('email')
+    .eq('id', user.id)
+    .single()
+    .throwOnError();
+  await checkEmailCode(user.id, profile.email, code);
+}
 
 /**
  * DELETE /api/me (ROADMAP P9.4): delete_own_account removes what identifies the person and refuses while the account

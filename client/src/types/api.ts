@@ -274,6 +274,8 @@ export interface MyBrand {
   id: string;
   name: string;
   slug: string;
+  /** ARCHIVED once the owner deleted the chain: listed read-only. */
+  status: StoreStatus;
   template: ManagedStore | null;
   stores: ManagedStore[];
 }
@@ -639,10 +641,13 @@ export interface ApiErrorDetails {
     | 'menuFull'
     | 'rows'
     | 'verification'
-    | 'policyChanged';
+    | 'policyChanged'
+    | 'ordersOpen';
   /** POLICY_CHANGED: the store's policy now, which the next Pay agrees to. */
   version?: number;
   summary?: string;
+  /** ORDERS_OPEN: how many orders of the branch are not finished or have a refund still going through. */
+  count?: number;
   /** MENU_FULL: the most live items a store may have. */
   max?: number;
   /** STORE_CLOSED: when the store next opens, when known. */
@@ -698,6 +703,8 @@ export interface AdminBrand {
   name: string;
   slug: string;
   createdAt: string;
+  /** ARCHIVED once its owner, or an admin for a chain with no owner, archived it. */
+  status: StoreStatus;
   /** Branches, the template not counted. */
   branchCount: number;
   owner: { id: string; name: string; email: string } | null;

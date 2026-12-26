@@ -25,6 +25,7 @@ const EXPECTED: Record<Capability, Record<StoreAccess, boolean>> = {
   'store.profile': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'costs.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'store.publish': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },
+  'store.archive': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },
   'team.manageStaff': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'team.manageManagers': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },
   'team.leave': { STAFF: true, MANAGER: true, OWNER: false, ADMIN: false },

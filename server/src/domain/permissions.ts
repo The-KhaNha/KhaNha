@@ -33,6 +33,8 @@ const MATRIX = {
   'costs.edit': ['MANAGER', 'OWNER'],
   // Making a store public (P3.1, D6) is the brand's call: its owner, not a manager or an operator.
   'store.publish': ['OWNER'],
+  // Deleting a branch (an archive, final) is the brand's call too; an operator archives through /api/admin instead.
+  'store.archive': ['OWNER'],
   'team.manageStaff': ['MANAGER', 'OWNER'],
   'team.manageManagers': ['OWNER'],
   // A member may leave on their own; the owner owns the brand and has no membership to leave.

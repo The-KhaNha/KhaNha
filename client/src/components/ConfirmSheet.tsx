@@ -22,8 +22,9 @@ interface ConfirmSheetProps {
   /** What cancelling means here, when "Keep" does not say it ("Not yet"). */
   cancelLabel?: string;
   /**
-   * The typed confirmation (an admin suspending a store, P7.4): confirming waits until this exact word (the store's
-   * slug) is typed, so a weighty step on the wrong row cannot be one stray tap.
+   * The typed confirmation (an admin suspending a store, P7.4; an owner deleting a branch): confirming waits until this
+   * word (the store's slug, the branch's name) is typed, in any case and with blanks around it as the server accepts it,
+   * so a weighty step on the wrong row cannot be one stray tap.
    */
   confirmWord?: string;
   /** Asks why, in at most this many characters: confirming waits for one, and `onConfirm` receives it trimmed. */
@@ -50,7 +51,8 @@ export function ConfirmSheet({
   const [reason, setReason] = useState('');
   const trimmed = reason.trim();
   const waiting =
-    (confirmWord !== undefined && typed.trim() !== confirmWord) ||
+    (confirmWord !== undefined &&
+      typed.trim().toLowerCase() !== confirmWord.trim().toLowerCase()) ||
     (reasonMax !== undefined && (trimmed.length === 0 || trimmed.length > reasonMax));
   // While the action is out, Keep would only look like it stopped it: the server carries it out regardless.
   const cancel = busy ? undefined : onCancel;

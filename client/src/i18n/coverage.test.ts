@@ -90,6 +90,7 @@ const DONE: string[] = [
   '/src/features/complaints/complaintRules.ts',
   '/src/features/complaints/useComplaints.ts',
   '/src/features/manage/CopyDaysSheet.tsx',
+  '/src/features/manage/DeleteFlow.tsx',
   '/src/features/manage/csvRules.ts',
   '/src/features/manage/MenuImportSheet.tsx',
   '/src/features/manage/acceptanceRules.ts',

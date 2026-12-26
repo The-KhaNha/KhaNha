@@ -11,10 +11,16 @@ import { Pill } from '../../components/Pill';
 import { Skeleton } from '../../components/Skeleton';
 import { TimeText } from '../../components/TimeText';
 import { errorText } from '../../lib/errorText';
-import { createBrand, createOwnerInvite, revokeOwnerInvite } from '../../services/admin';
+import {
+  archiveAdminBrand,
+  createBrand,
+  createOwnerInvite,
+  revokeOwnerInvite,
+} from '../../services/admin';
 import type { AdminBrand } from '../../types/api';
 import { validateEmail } from '../auth/validation';
 import { absoluteHref } from '../../lib/hosts';
+import { VALIDATION } from '../config/fallbacks';
 import { runtimeEnv } from '../../lib/runtimeEnv';
 import { useNow } from '../../lib/useNow';
 import { useAdminBrands } from './useAdminBrands';
@@ -67,6 +73,8 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
   // unlock. A brand not in the list yet (just created, list reloading) keeps its link.
   const link = shown && !data?.find((b) => b.id === shown.brandId)?.owner ? shown : null;
   const [pending, setPending] = useState<Pending>(null);
+  // A chain with no owner, being archived: its name typed and a reason (archiveAdminBrand).
+  const [archiving, setArchiving] = useState<AdminBrand | null>(null);
   // One invite at a time, and none while a one-time link is still on screen (rows and the create form alike): a
   // second link would replace it before the admin copied it.
   const [sending, setSending] = useState(false);
@@ -123,6 +131,21 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
       setActionError(message(err));
     } finally {
       setPending(null);
+      setBusy(false);
+    }
+  }
+
+  async function archive(reason?: string) {
+    if (!archiving || reason === undefined) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await archiveAdminBrand(archiving.id, { confirmName: archiving.name, reason });
+      reload();
+    } catch (err) {
+      setActionError(message(err));
+    } finally {
+      setArchiving(null);
       setBusy(false);
     }
   }
@@ -216,9 +239,23 @@ export function Restaurants({ reloadSignal = 0 }: { reloadSignal?: number }) {
               onRevoke={(inviteId, inviteEmail) =>
                 setPending({ brandId: brand.id, inviteId, email: inviteEmail })
               }
+              onArchive={() => setArchiving(brand)}
             />
           ))}
         </ul>
+      )}
+
+      {archiving && (
+        <ConfirmSheet
+          title="Archive this restaurant?"
+          text={`${archiving.name} closes for good, with its brand template, and its owner invite stops working. Its order and payment records are kept. Every branch must be archived first (Stores).`}
+          confirmLabel="Archive"
+          confirmWord={archiving.name}
+          reasonMax={VALIDATION.store.statusReasonMax}
+          busy={busy}
+          onConfirm={(reason) => void archive(reason)}
+          onCancel={() => setArchiving(null)}
+        />
       )}
 
       {pending && (
@@ -242,6 +279,7 @@ function BrandRow({
   onSending,
   onLink,
   onRevoke,
+  onArchive,
 }: {
   brand: AdminBrand;
   now: number;
@@ -249,6 +287,8 @@ function BrandRow({
   onSending: (sending: boolean) => void;
   onLink: (link: NewLink) => void;
   onRevoke: (inviteId: string, email: string) => void;
+  /** Offered for a chain with no owner (an owned one is its owner's to delete). */
+  onArchive: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
@@ -294,7 +334,7 @@ function BrandRow({
         <p className="text-caption text-muted">
           {brand.branchCount} {brand.branchCount === 1 ? 'branch' : 'branches'}
         </p>
-        {brand.owner ? (
+        {brand.status === 'ARCHIVED' ? null : brand.owner ? (
           <p className="wrap-anywhere mt-2 text-sm">
             Owner: {brand.owner.name} ({brand.owner.email})
           </p>
@@ -345,6 +385,17 @@ function BrandRow({
               </Button>
             )}
           </div>
+        )}
+        {brand.status !== 'ARCHIVED' && !brand.owner && (
+          <Button
+            variant="ghost-danger"
+            className="mt-2"
+            aria-label={`Archive ${brand.name}`}
+            disabled={locked}
+            onClick={onArchive}
+          >
+            Archive
+          </Button>
         )}
         {error && !open && (
           <p role="alert" className="mt-2 text-sm font-semibold text-brand-700">

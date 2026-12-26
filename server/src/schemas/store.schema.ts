@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { waNumber } from './whatsapp.schema';
-import { phoneField, typedText, visibleLength } from './common';
+import { phoneField, trimBlank, typedText, visibleLength } from './common';
 import { LIMITS } from './limits';
 
 /** The `stores.slug` CHECK constraint, so a ref that cannot be a slug is 404 without a database round-trip. */
@@ -77,5 +77,28 @@ export const updateStoreProfileSchema = z
     message: 'Send at least one field to change.',
   });
 
+/** The branch's or chain's name typed to confirm a delete: any case, any blank around it (as the server checks it). */
+export const confirmNameField = typedText(
+  nameMax,
+  `Name must be at most ${nameMax} characters.`,
+).refine((value) => visibleLength(value) > 0, 'Type the name to confirm.');
+
+/** Whether the typed confirmation names `name`: trimmed and case-insensitive, so a phone's capitals do not refuse it. */
+export const namesMatch = (typed: string, name: string): boolean =>
+  trimBlank(typed).toLowerCase() === trimBlank(name).toLowerCase();
+
+/**
+ * POST /api/stores/:storeId/archive and /api/brands/:brandId/archive: the name typed to confirm, and the emailed code
+ * once the server asked for one (an account with an authenticator sends none: a recent authenticator code on its token is the second step).
+ */
+export const archiveSchema = z.strictObject({
+  confirmName: confirmNameField,
+  code: z
+    .string('Enter the code from the email.')
+    .regex(/^\d{6}$/, 'The code is 6 digits.')
+    .optional(),
+});
+
 export type CreateStoreInput = z.infer<typeof createStoreSchema>;
+export type ArchiveInput = z.infer<typeof archiveSchema>;
 export type UpdateStoreProfileInput = z.infer<typeof updateStoreProfileSchema>;

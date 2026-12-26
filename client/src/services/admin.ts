@@ -54,6 +54,18 @@ export async function createBrand(body: { name: string; slug?: string }): Promis
 }
 
 /** The token is in this response only: show it once, never store it. */
+/** Archives a chain with no owner once its branches are archived (409 otherwise); a repeat answers it unchanged. */
+export async function archiveAdminBrand(
+  brandId: string,
+  body: { confirmName: string; reason: string },
+): Promise<AdminBrand> {
+  const { brand } = await request<{ brand: AdminBrand }>(
+    `/admin/brands/${encodeURIComponent(brandId)}/archive`,
+    { method: 'POST', body },
+  );
+  return brand;
+}
+
 export const createOwnerInvite = (brandId: string, email: string) =>
   request<{ invite: BrandInvite; token: string }>(
     `/admin/brands/${encodeURIComponent(brandId)}/invites`,

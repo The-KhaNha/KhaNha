@@ -1,16 +1,29 @@
 import { PostgrestError } from '@supabase/supabase-js';
 import { LIMITS, STORE_LIST_MAX } from '../schemas/limits';
-import { NEW_STORE_SLUG_PATTERN, type CreateStoreInput } from '../schemas/store.schema';
+import {
+  namesMatch,
+  NEW_STORE_SLUG_PATTERN,
+  type ArchiveInput,
+  type CreateStoreInput,
+} from '../schemas/store.schema';
 import type { AuthUser, RequestContext } from '../types/auth';
 import type { ManagedStoreDto, MyBrandDto } from '../types/api';
-import { menuFull, notFound, slugTaken, validationError } from '../utils/errors';
+import {
+  AppError,
+  brandHasOwner,
+  menuFull,
+  notFound,
+  slugTaken,
+  validationError,
+} from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { logger } from '../utils/logger';
 import { toManagedStoreDto } from '../utils/serializers';
 import type { PushTemplateInput } from '../schemas/menuItem.schema';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { invalidateMenus, MENU_ITEMS_MAX } from './menu.service';
-import { getStore } from './store.service';
+import { confirmSecondStep } from './auth.service';
+import { getStore, invalidatePublicReads, OWNER_DELETE_REASON } from './store.service';
 
 /** A brand route is its owner's alone: anyone else, an admin included, gets the 404 of a brand they cannot see. */
 function assertOwnsBrand(brandId: string, user: Pick<AuthUser, 'ownedBrandIds'>): void {
@@ -24,7 +37,7 @@ export async function listMyBrands(user: Pick<AuthUser, 'ownedBrandIds'>): Promi
   const [{ data: brands }, { data: stores }] = await Promise.all([
     supabaseAdmin
       .from('brands')
-      .select('id, name, slug')
+      .select('id, name, slug, status')
       .in('id', user.ownedBrandIds)
       .order('name')
       .throwOnError(),
@@ -98,6 +111,8 @@ export async function createStore(
     if (err instanceof PostgrestError && err.code === '23505') throw slugTaken();
     // A template past the cap (one older than it) cannot be copied whole.
     if (raisedByDatabase(err, 'MENU_FULL')) throw menuFull(MENU_ITEMS_MAX);
+    // The chain was archived (stores_refuse_archived_brand): it takes no new branch.
+    if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Brand not found.');
     throw err;
   }
   return toManagedStoreDto(await getStore(storeId));
@@ -138,4 +153,80 @@ export async function pushTemplate(
   }
   storeIds.forEach(invalidateMenus);
   return changed;
+}
+
+/**
+ * Archives a chain and its template through archive_brand: an owner's (`ownerId`, else 404) or an admin's of a chain
+ * with no owner (`ownerId` undefined, else 409 BRAND_HAS_OWNER). Every branch must be archived first (409
+ * INVALID_STATUS_TRANSITION). Returns whether it changed; the template's cached reads go either way, as moveStore's do.
+ */
+export async function archiveChain(
+  brandId: string,
+  reason: string,
+  ownerId: string | undefined,
+  ctx: RequestContext,
+): Promise<boolean> {
+  const id = brandId.toLowerCase();
+  // Read before the write, as moveStore reads the slug: nothing that can fail stands between the commit and the eviction.
+  const { data: template } = await supabaseAdmin
+    .from('stores')
+    .select('id, slug')
+    .eq('brand_id', id)
+    .eq('is_template', true)
+    .maybeSingle()
+    .throwOnError();
+  const evict = () => template && invalidatePublicReads(template.id, template.slug);
+  try {
+    const { data } = await supabaseAdmin
+      .rpc('archive_brand', {
+        p_brand_id: id,
+        p_reason: reason,
+        p_owner_id: ownerId,
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId,
+      })
+      .throwOnError();
+    evict();
+    return data;
+  } catch (err) {
+    if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Brand not found.');
+    if (raisedByDatabase(err, 'BRAND_HAS_OWNER')) throw brandHasOwner();
+    if (raisedByDatabase(err, 'BRANCHES_OPEN'))
+      throw new AppError(
+        409,
+        'INVALID_STATUS_TRANSITION',
+        'Delete every branch of this chain first.',
+      );
+    // The write may have committed before its answer was lost.
+    evict();
+    throw err;
+  }
+}
+
+/**
+ * POST /api/brands/:brandId/archive: the owner archives ("deletes") a chain whose branches are all archived. The typed
+ * name must be the chain's, then the second step (confirmSecondStep); a chain already archived answers as it is
+ * without a code. Only the brand's owner may: anyone else gets the 404 of a brand they cannot see.
+ */
+export async function archiveBrand(
+  brandId: string,
+  input: ArchiveInput,
+  user: Pick<AuthUser, 'id' | 'totpAt' | 'ownedBrandIds'>,
+  ctx: RequestContext,
+): Promise<MyBrandDto> {
+  assertOwnsBrand(brandId, user);
+  const id = brandId.toLowerCase();
+  const { data: brand } = await supabaseAdmin
+    .from('brands')
+    .select('name, status')
+    .eq('id', id)
+    .single()
+    .throwOnError();
+  if (!namesMatch(input.confirmName, brand.name))
+    throw validationError("That isn't this chain's name.", 'confirmName');
+  if (brand.status !== 'ARCHIVED') await confirmSecondStep(user, input.code);
+  await archiveChain(id, OWNER_DELETE_REASON, user.id, ctx);
+  const [archived] = await listMyBrands({ ownedBrandIds: [id] });
+  if (!archived) throw notFound('Brand not found.');
+  return archived;
 }
