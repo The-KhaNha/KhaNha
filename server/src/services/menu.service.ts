@@ -32,6 +32,7 @@ import { isEnabled } from './flags.service';
 import { loadItemModifiers } from './modifier.service';
 import { storeEta } from './eta.service';
 import { storePolicy } from './policy.service';
+import { itemsLiked, storeRatings } from './review.service';
 import { getOpenFields } from './schedule.service';
 
 /**
@@ -180,13 +181,16 @@ async function loadMenu(store: StoreWithBrand): Promise<CachedMenu> {
   if (count !== null && count > MENU_ITEMS_MAX) {
     logger.warn({ storeId: store.id, total: count, shown: MENU_ITEMS_MAX }, 'Menu truncated');
   }
-  const modifiers = await loadItemModifiers(
-    store.id,
-    rows.map((row) => row.id),
-  );
+  const ids = rows.map((row) => row.id);
+  const [modifiers, liked, ratings] = await Promise.all([
+    loadItemModifiers(store.id, ids),
+    itemsLiked(ids),
+    storeRatings([store.id]),
+  ]);
   const items = rows.map((row) => ({
     ...toMenuItemDto(row),
     modifierGroupIds: modifiers.groupIds.get(row.id) ?? [],
+    likedPercent: liked.get(row.id) ?? null,
   }));
 
   const [banner, windows] = await Promise.all([
@@ -207,6 +211,7 @@ async function loadMenu(store: StoreWithBrand): Promise<CachedMenu> {
     store: toStoreDto(
       store,
       ...(await Promise.all([getOpenFields(store), storePolicy(store), storeEta(store)])),
+      ratings.get(store.id) ?? null,
     ),
     popular: items.filter((item) => item.isPopular),
     categories: groupByCategory(items),

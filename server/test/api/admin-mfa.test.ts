@@ -59,6 +59,15 @@ describe('an admin without the second factor', () => {
       'GET /api/admin/stores/whatsapp',
       (t: string) => request(server).get('/api/admin/stores/whatsapp').set(as(t)),
     ],
+    ['GET /api/admin/reviews', (t: string) => request(server).get('/api/admin/reviews').set(as(t))],
+    [
+      'PATCH /api/admin/reviews/:id',
+      (t: string) =>
+        request(server)
+          .patch('/api/admin/reviews/00000000-0000-4000-8000-000000000000')
+          .set(as(t))
+          .send({ status: 'HIDDEN', reason: 'x' }),
+    ],
     [
       'PATCH /api/admin/stores/:storeId/whatsapp',
       (t: string) =>

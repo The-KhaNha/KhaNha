@@ -54,3 +54,13 @@ export function asDatabaseUnavailable(err: unknown): IntegrationError | undefine
     ? new IntegrationError('supabase', 'postgrest', true, { cause: err })
     : undefined;
 }
+
+/** Ids per `.in()` filter: 100 uuids keep the request URL under the gateway's limit (a 500-item menu's did not). */
+export const IDS_PER_QUERY = 100;
+
+/** `ids` in slices of IDS_PER_QUERY, for one `.in()` query each. */
+export function chunked<T>(ids: readonly T[]): T[][] {
+  return Array.from({ length: Math.ceil(ids.length / IDS_PER_QUERY) }, (_, i) =>
+    ids.slice(i * IDS_PER_QUERY, (i + 1) * IDS_PER_QUERY),
+  );
+}
