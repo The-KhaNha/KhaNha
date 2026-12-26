@@ -38,8 +38,8 @@ export function AddControl({ item, photoRef, onCustomise }: AddControlProps) {
   const add = cardAdd(item);
   // A pre-order item goes in for its one open run (P7-B.5); an ordinary one for now.
   const run = add.kind === 'ADD' ? add.run : null;
-  // The staging journeys add an ordinary item only: a pre-order would wait on the board until its cutoff.
-  const testId = item.preorder ? undefined : 'journey-add-to-cart';
+  // The staging journeys tell the two apart: a pre-order waits on the board until its cutoff.
+  const testId = item.preorder ? 'journey-add-preorder' : 'journey-add-to-cart';
   // A saved line for another pickup is not this card's to step: Add asks to replace the cart.
   const inThisRun = useCartStore((s) => sameKind(s, run));
 

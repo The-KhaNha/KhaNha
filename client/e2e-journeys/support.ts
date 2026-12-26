@@ -1,6 +1,6 @@
 // What every journey shares. No locator here reads copy: routes, form semantics and the `journey-*` test ids only, so
 // renaming a button or restyling a screen does not fail a journey (docs/TESTING.md "Staging journeys").
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
 export const STORE_SLUG = process.env.JOURNEY_STORE_SLUG || 'campus-cafe';
 
@@ -39,10 +39,10 @@ export async function signIn(page: Page, who: Parameters<typeof account>[0]) {
 }
 
 /**
- * Reads the API as the signed-in user of `page`, with the token the app itself sends. Call before the navigation that
+ * Calls the API as the signed-in user of `page`, with the token the app itself sends. Call before the navigation that
  * makes the app's first signed-in request.
  */
-export function apiReader(page: Page) {
+export function apiClient(page: Page) {
   let token: string | undefined;
   let origin: string | undefined;
   page.on('request', (request) => {
@@ -50,18 +50,54 @@ export function apiReader(page: Page) {
     const auth = request.headers()['authorization'];
     if (auth && url.pathname.startsWith('/api/')) [token, origin] = [auth, url.origin];
   });
-  const call = async (path: string, data?: unknown) => {
+  /** Any answer, whatever its status: for cleanup, and for steps that judge the status themselves. */
+  const send = async (method: string, path: string, data?: unknown) => {
     await expect.poll(() => token, { message: 'no signed-in API request seen' }).toBeTruthy();
     const response = await page.request.fetch(`${origin}/api${path}`, {
-      method: data === undefined ? 'GET' : 'POST',
+      method,
       headers: { authorization: token! },
       data,
     });
-    expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
-    return { status: response.status(), body: await response.json() };
+    const text = await response.text();
+    return {
+      status: response.status(),
+      body: (text.startsWith('{') ? JSON.parse(text) : null) as unknown,
+    };
+  };
+  const ok = async <T>(method: string, path: string, data?: unknown) => {
+    const { status, body } = await send(method, path, data);
+    expect(status, `${method} ${path}`).toBeLessThan(300);
+    return { status, body: body as T };
   };
   return {
-    get: async <T>(path: string) => (await call(path)).body as T,
-    post: (path: string, data: unknown) => call(path, data),
+    send,
+    get: async <T>(path: string) => (await ok<T>('GET', path)).body,
+    post: <T = unknown>(path: string, data: unknown = {}) => ok<T>('POST', path, data),
+    patch: <T = unknown>(path: string, data: unknown) => ok<T>('PATCH', path, data),
+    delete: (path: string) => ok('DELETE', path),
   };
+}
+export type Api = ReturnType<typeof apiClient>;
+
+/** A signed-in person in a browser of their own. */
+export async function openSession(
+  browser: Browser,
+  who: Parameters<typeof account>[0],
+  problems: string[],
+) {
+  const context = await browser.newContext();
+  await watchContext(context, problems);
+  const page = await context.newPage();
+  const api = apiClient(page);
+  await page.goto(who === 'CUSTOMER' ? '/login' : '/staff');
+  await signIn(page, who);
+  return { context, page, api };
+}
+
+export const storeId = async (api: Api) =>
+  (await api.get<{ store: { id: string } }>(`/stores/${STORE_SLUG}`)).store.id;
+
+/** Records why part of a journey did not run (a flag that is off, data staging lacks): never a failure. */
+export function skipped(description: string) {
+  test.info().annotations.push({ type: 'skipped-step', description });
 }

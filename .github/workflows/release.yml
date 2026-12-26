@@ -26,6 +26,11 @@ jobs:
   prepare:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    # A job's own block replaces the workflow's: actions is for starting the staging journeys.
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
     env:
       HAS_APP: ${{ secrets.RELEASE_APP_ID != '' }}
     steps:
@@ -67,6 +72,15 @@ jobs:
           fi
           gh pr create --base main --head "$BRANCH" --title "release: $SUMMARY" \
             --body "Release $SUMMARY. Merging this PR approves the production release; tags follow automatically."
+      # dev is what the release was just cut from, so staging runs its code. A warning, not a failure: the release PR
+      # is already open.
+      - name: Start the staging journeys
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run staging-journeys.yml --ref dev ||
+            echo "::warning::The staging journeys did not start. Run: gh workflow run staging-journeys.yml --ref dev"
 
   tag-and-backmerge:
     if: github.event_name == 'push'

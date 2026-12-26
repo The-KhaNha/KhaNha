@@ -375,3 +375,18 @@ test('staging-journeys refuses a URL that is not staging', () => {
   ])
     assert.ok(!allowed.test(url), url);
 });
+
+// The journeys are a release gate, not a timer: release.yml starts them, and no job may run past 15 minutes.
+test('staging-journeys runs per release, every job within 15 minutes', () => {
+  const text = readFileSync(new URL('staging-journeys.yml', dir), 'utf8');
+  assert.doesNotMatch(text, /^\s*schedule:/m);
+  const jobs = text.split(/^jobs:\n/m)[1].split(/^(?= {2}[\w-]+:$)/m);
+  const named = jobs.filter((job) => /^ {2}[\w-]+:\n/.test(job));
+  assert.ok(named.length > 0);
+  for (const job of named) {
+    const minutes = Number(job.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1]);
+    assert.ok(minutes <= 15, job.split('\n')[0]);
+  }
+  const release = readFileSync(new URL('release.yml', dir), 'utf8');
+  assert.match(release, /gh workflow run staging-journeys\.yml --ref dev/);
+});

@@ -240,6 +240,7 @@ function OrderCard({
                 {t('Accept')}
               </Button>
               <Button
+                data-testid="journey-reject-order"
                 variant="ghost-danger"
                 disabled={pending || offline}
                 onClick={() => setRejecting(true)}

@@ -69,7 +69,11 @@ export function StaffPreorders({
   if (open.length === 0 && closed.length === 0) return failed;
 
   return (
-    <section aria-label={t('Pre-orders')} className="mb-4 space-y-3">
+    <section
+      data-testid="journey-preorder-lane"
+      aria-label={t('Pre-orders')}
+      className="mb-4 space-y-3"
+    >
       <h2 className="text-sm font-bold text-ink">{t('Pre-orders')}</h2>
       {failed}
       {closed.map((run) => (
