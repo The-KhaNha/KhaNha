@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminStore } from '../../types/api';
@@ -130,4 +130,58 @@ describe('AdminStores', () => {
     expect(svc.fetchAdminStores).toHaveBeenLastCalledWith(undefined, 50);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
+
+  const pickStatus = (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: /^Status/ }));
+    fireEvent.click(screen.getByRole('option', { name }));
+  };
+
+  it('starts a filtered list again from its first page after a change', async () => {
+    const south = store({ id: 's2', name: 'South Cafe' });
+    svc.fetchAdminStores.mockResolvedValue({ stores: [store()], nextCursor: 50 });
+    svc.moveStore.mockResolvedValue(store({ status: 'SUSPENDED' }));
+    renderList();
+    await screen.findByText('North Cafe');
+    pickStatus('Live');
+    fireEvent.click(await screen.findByRole('button', { name: 'Suspend North Cafe' }));
+    svc.fetchAdminStores.mockClear().mockResolvedValue({ stores: [south], nextCursor: null });
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Closed' } });
+    fireEvent.change(within(dialog).getByLabelText('Type north-cafe to confirm'), {
+      target: { value: 'north-cafe' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Suspend' }));
+    expect(await screen.findByText('South Cafe')).toBeVisible();
+    expect(screen.queryByText('North Cafe')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Status/ })).toHaveTextContent('Live');
+    expect(svc.fetchAdminStores.mock.calls).toEqual([['ACTIVE']]);
+  });
+
+  it.each(['page', 'failure'])(
+    'ignores a late next %s asked under another filter',
+    async (outcome) => {
+      let settle = () => {};
+      const late = new Promise((resolve, reject) => {
+        settle = () =>
+          outcome === 'page'
+            ? resolve({ stores: [store({ id: 's2', name: 'Late Cafe' })], nextCursor: 100 })
+            : reject(new ApiError(500, 'INTERNAL', 'Late failure'));
+      });
+      svc.fetchAdminStores.mockImplementation((status?: string, cursor?: number) =>
+        cursor ? late : Promise.resolve({ stores: [store()], nextCursor: status ? null : 50 }),
+      );
+      renderList();
+      fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+      pickStatus('Suspended');
+      await waitFor(() => expect(screen.queryByRole('button', { name: /Load more/ })).toBeNull());
+      await act(async () => {
+        settle();
+        await late.catch(() => {});
+      });
+      expect(screen.queryByText('Late Cafe')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByRole('button', { name: /Load more|Try again/ })).toBeNull();
+    },
+  );
 });

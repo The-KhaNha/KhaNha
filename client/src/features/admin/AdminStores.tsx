@@ -12,13 +12,13 @@ import { Skeleton } from '../../components/Skeleton';
 import { TimeText } from '../../components/TimeText';
 import { VALIDATION } from '../config/fallbacks';
 import { errorText } from '../../lib/errorText';
-import { useResource } from '../../lib/useResource';
 import { ApiError } from '../../services/api';
-import { fetchAdminStores, moveStore, type StoreMove } from '../../services/admin';
+import { moveStore, type StoreMove } from '../../services/admin';
 import type { AdminStore, StoreStatus } from '../../types/api';
 import { useMfaRecheck } from './adminGate';
 import { adminHref } from './adminRules';
 import { readinessText, storeMoves, storeStatus } from './adminStatus';
+import { useAdminStores } from './useAdminStores';
 
 const FILTERS = [
   { value: '', label: 'Every status' },
@@ -51,16 +51,11 @@ const MOVE_COPY: Record<StoreMove, { label: string; title: string; text: string 
  * archives one by typing its web address and a reason, and opens its read-only support view.
  */
 export function AdminStores() {
-  const [status, setStatus] = useState<StoreStatus | ''>('');
-  const { data, isLoading, error, reload, mutate } = useResource(
-    () => fetchAdminStores(status || undefined),
-    { key: `admin:stores:${status}` },
-  );
+  const stores = useAdminStores();
+  const { status, data, isLoading, error, reload, loadMore, loadingMore, moreError } = stores;
   const [asking, setAsking] = useState<{ store: AdminStore; move: StoreMove } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<unknown>(null);
   useMfaRecheck(
     error ??
       (failure instanceof ApiError ? failure : moreError instanceof ApiError ? moreError : null),
@@ -73,32 +68,12 @@ export function AdminStores() {
     setBusy(true);
     setFailure(null);
     try {
-      const saved = await moveStore(asking.store.id, asking.move, reason);
-      mutate((page) => ({
-        ...page,
-        stores: page.stores.map((s) => (s.id === saved.id ? saved : s)),
-      }));
+      stores.applySaved(await moveStore(asking.store.id, asking.move, reason));
       setAsking(null);
     } catch (err) {
       setFailure(err);
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function loadMore(cursor: number) {
-    setLoadingMore(true);
-    setMoreError(null);
-    try {
-      const page = await fetchAdminStores(status || undefined, cursor);
-      mutate((shown) => ({
-        stores: [...shown.stores, ...page.stores],
-        nextCursor: page.nextCursor,
-      }));
-    } catch (err) {
-      setMoreError(err);
-    } finally {
-      setLoadingMore(false);
     }
   }
 
@@ -109,7 +84,7 @@ export function AdminStores() {
         label="Status"
         value={status}
         options={FILTERS}
-        onChange={(value) => setStatus(value as StoreStatus | '')}
+        onChange={(value) => stores.filterBy(value as StoreStatus | '')}
       />
       {isLoading ? (
         <div aria-busy aria-label="Loading stores" className="space-y-3">

@@ -232,23 +232,32 @@ describe('suspending and restoring a store', () => {
     expect(await eventsOf(storeId, 'store.restored')).toHaveLength(restoredBefore + 1);
   });
 
-  it('records the reason in the store audit row with the status change', async () => {
+  it('records the reason in each move’s audit row, even when it repeats the last one', async () => {
+    const lastAudit = async () =>
+      (
+        await supabaseAdmin
+          .from('audit_log')
+          .select('changes, actor_id')
+          .eq('action', 'store.changed')
+          .eq('store_id', storeId)
+          .order('id', { ascending: false })
+          .limit(1)
+          .single()
+          .throwOnError()
+      ).data;
+
     expect((await move(storeId, 'suspend', 'Audit reason')).status).toBe(200);
-    const { data } = await supabaseAdmin
-      .from('audit_log')
-      .select('changes, actor_id')
-      .eq('action', 'store.changed')
-      .eq('store_id', storeId)
-      .order('id', { ascending: false })
-      .limit(1)
-      .single()
-      .throwOnError();
-    expect(data.actor_id).toBe(admin.id);
-    expect(data.changes).toMatchObject({
+    const suspended = await lastAudit();
+    expect(suspended.actor_id).toBe(admin.id);
+    expect(suspended.changes).toMatchObject({
       status: ['ACTIVE', 'SUSPENDED'],
       status_reason: [expect.anything(), 'Audit reason'],
     });
-    expect((await move(storeId, 'restore')).status).toBe(200);
+    expect((await move(storeId, 'restore', 'Audit reason')).status).toBe(200);
+    expect((await lastAudit()).changes).toMatchObject({
+      status: ['SUSPENDED', 'ACTIVE'],
+      status_reason: ['Audit reason', 'Audit reason'],
+    });
   });
 
   it('refuses a move the store cannot make with 409, and a blank or long reason with 400', async () => {

@@ -19,6 +19,31 @@ create trigger stores_audit
     'accepting_orders', 'paused_until', 'pause_reason', 'tagline', 'description', 'image_url', 'status_reason'
   );
 
+-- audit_row_change() keeps only the columns that changed, so a move whose reason repeats the last one would leave a row
+-- without it. The operator's set_store_status() sets app.status_reason for its transaction, and this adds it to that
+-- move's row, as [reason, reason]. An owner's publish or unpublish never sets it, so no old reason is copied onto one.
+create function public.audit_store_status_reason()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_reason text := nullif(current_setting('app.status_reason', true), '');
+begin
+  if v_reason is not null and not new.changes ? 'status_reason' then
+    new.changes := new.changes || jsonb_build_object('status_reason', jsonb_build_array(v_reason, v_reason));
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.audit_store_status_reason() from public, anon, authenticated;
+
+create trigger audit_log_store_status_reason
+  before insert on public.audit_log
+  for each row when (new.action = 'store.changed' and new.changes ? 'status')
+  execute function public.audit_store_status_reason();
+
 -- An operator's status change, under the store's row lock: ACTIVE -> SUSPENDED (store.suspended), SUSPENDED -> ACTIVE
 -- (store.restored), and ACTIVE, SUSPENDED or DRAFT -> ARCHIVED (store.archived), which is final. Every move needs a
 -- reason (1-200 characters). A store already in p_status changes nothing, emits nothing and returns false; any other
@@ -63,6 +88,7 @@ begin
     raise exception using message = 'INVALID_STATUS_TRANSITION';
   end if;
 
+  perform set_config('app.status_reason', v_reason, true);
   update public.stores
      set status = p_status,
          status_reason = v_reason,

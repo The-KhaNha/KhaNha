@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ROLES, STORE_STATUSES } from '../types/enums';
-import { requiredPhoneField, typedText } from './common';
+import { requiredPhoneField, typedText, visibleLength } from './common';
 import { LIMITS } from './limits';
 import { createStoreSchema } from './store.schema';
 import { createInviteSchema } from './team.schema';
@@ -239,6 +239,6 @@ export const storeStatusReasonSchema = z.strictObject({
   reason: typedText(
     STATUS_REASON_MAX,
     `Reason must be at most ${STATUS_REASON_MAX} characters.`,
-  ).refine((value) => value.length > 0, 'Give a reason.'),
+  ).refine((value) => visibleLength(value) > 0, 'Give a reason.'),
 });
 export type StoreStatusReasonInput = z.infer<typeof storeStatusReasonSchema>;

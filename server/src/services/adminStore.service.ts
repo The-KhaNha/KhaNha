@@ -75,11 +75,21 @@ export async function changeStoreStatus(
   reason: string,
   ctx: RequestContext,
 ): Promise<{ store: AdminStoreDto; changed: boolean }> {
+  // Cache keys are lower-case (resolveStoreRef), and the route keeps the caller's casing.
+  const id = storeId.toLowerCase();
+  // The slug is read before the write, so no read that can fail stands between the commit and the eviction.
+  const { data: target } = await supabaseAdmin
+    .from('stores')
+    .select('slug')
+    .eq('id', id)
+    .maybeSingle()
+    .throwOnError();
+  if (!target) throw notFound('Store not found.');
   let changed: boolean;
   try {
     const { data } = await supabaseAdmin
       .rpc('set_store_status', {
-        p_store_id: storeId,
+        p_store_id: id,
         p_status: status,
         p_reason: reason,
         p_actor: ctx.actor,
@@ -100,14 +110,15 @@ export async function changeStoreStatus(
       );
     throw err;
   }
+  // A repeat evicts too: a retry repairs an invalidation an earlier call missed.
+  invalidatePublicReads(id, target.slug);
   const { data: row } = await supabaseAdmin
     .from('stores')
     .select(ADMIN_STORE_SELECT)
-    .eq('id', storeId)
+    .eq('id', id)
     .single()
     .throwOnError();
-  if (changed) invalidatePublicReads(storeId, row.slug);
-  return { store: toAdminStoreDto(row, await missingFor(storeId)), changed };
+  return { store: toAdminStoreDto(row, await missingFor(id)), changed };
 }
 
 /**

@@ -426,6 +426,13 @@ describe('storeStatusReasonSchema (POST /api/admin/stores/:storeId/suspend, /res
       false,
     );
   });
+
+  it('refuses a reason of only silent marks, and keeps one inside real text', () => {
+    for (const reason of ['\u034f', '\ufe0f'])
+      expect(storeStatusReasonSchema.safeParse({ reason }).success).toBe(false);
+    for (const reason of ['Health\u034f inspection', 'Closed \u2764\ufe0f'])
+      expect(storeStatusReasonSchema.parse({ reason })).toEqual({ reason });
+  });
 });
 
 describe('adminStoreListQuerySchema', () => {
