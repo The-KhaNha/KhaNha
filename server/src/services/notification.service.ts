@@ -219,6 +219,8 @@ export async function mayStillReview(order: { id: string; store_id: string; user
     .from('profiles')
     .select('role')
     .eq('id', order.user_id)
+    // delete_own_account keeps the profile (and its role) with deleted_at set.
+    .is('deleted_at', null)
     .maybeSingle()
     .throwOnError();
   // A deleted account gets no prompt.

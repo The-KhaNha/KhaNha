@@ -61,7 +61,9 @@ begin
   update public.store_reviews
      set status = 'FLAGGED',
          reported_reason = p_reason,
-         reported_at = now(),
+         -- The write's own time, inside the lock: a transaction's now() is when it began, which could put a report
+         -- that waited behind a decision before that decision.
+         reported_at = clock_timestamp(),
          reported_by = case when p_actor ->> 'type' = 'USER' then (p_actor ->> 'id')::uuid end
    where id = p_review_id;
 
@@ -124,7 +126,7 @@ begin
   update public.store_reviews
      set status = p_status,
          moderated_reason = p_reason,
-         moderated_at = now(),
+         moderated_at = clock_timestamp(),
          moderated_by = case when p_actor ->> 'type' = 'USER' then (p_actor ->> 'id')::uuid end
    where id = p_review_id;
 

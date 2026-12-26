@@ -9,6 +9,8 @@ const orderHasReview = vi.hoisted(() => vi.fn<(orderId: string) => Promise<boole
 const isEnabled = vi.hoisted(() => vi.fn<(key: string) => Promise<boolean>>());
 const rpc = vi.hoisted(() => vi.fn());
 const order = vi.hoisted(() => ({ row: {} as Record<string, unknown> }));
+// The customer's profile carries deleted_at once delete_own_account has run: a read filtering on it then finds nothing.
+const profile = vi.hoisted(() => ({ deleted: false }));
 const send = vi.hoisted(() => vi.fn(async () => 'sent'));
 
 vi.mock('../../src/integrations/push', () => ({ pushSender: () => ({ send }) }));
@@ -32,8 +34,16 @@ vi.mock('../../src/utils/supabase', async (importOriginal) => {
   };
   const from = (table: string) => {
     const chain: Record<string, unknown> = {};
+    let activeOnly = false;
     for (const step of ['select', 'eq', 'maybeSingle']) chain[step] = () => chain;
-    chain.throwOnError = async () => ({ data: rows[table] ?? order.row });
+    chain.is = (column: string, value: unknown) => {
+      if (column === 'deleted_at' && value === null) activeOnly = true;
+      return chain;
+    };
+    chain.throwOnError = async () => ({
+      data:
+        table === 'profiles' && profile.deleted && activeOnly ? null : (rows[table] ?? order.row),
+    });
     return chain;
   };
   return {
@@ -110,6 +120,15 @@ describe('sending review.prompt', () => {
       userId: 'user-1',
       role: 'CUSTOMER',
     });
+  });
+
+  it('writes nothing for a customer who deleted their account', async () => {
+    profile.deleted = true;
+    try {
+      expect(await notifyOrderEvent(event('review.prompt'), log)).toBe(0);
+    } finally {
+      profile.deleted = false;
+    }
   });
 
   it('writes nothing for an order already reviewed', async () => {
