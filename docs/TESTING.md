@@ -394,20 +394,23 @@ fails (`client/playwright.journeys.config.ts`, `client/e2e-journeys/`). Not the 
   skipped). A manager opens every section of Manage, read-only. A CSP violation or page error fails the run; on the
   manager's tour so do a console error and a 5xx.
 - **When.** Nightly at 02:30 IST, and on demand: Actions → staging-journeys → Run workflow (from `dev`), or
-  `gh workflow run staging-journeys.yml --ref dev`. GitHub runs schedules, and offers Run workflow, only once the file
-  is on `main`. A failed run uploads traces and screenshots (`staging-journeys`, 7 days). It shares `deploy-staging`'s
-  lock, so it never runs during a deploy.
+  `gh workflow run staging-journeys.yml --ref dev`. GitHub runs schedules only from `main`'s copy of the file, so the
+  nightly run starts once a release carries it there. That run holds no secret: its one job starts a run on `dev`, so
+  the `staging` Environment stays limited to `dev` (never add `main` to it). A failed run uploads traces and screenshots
+  (`staging-journeys`, 7 days). It shares `deploy-staging`'s lock, so it never runs during a deploy.
 - **Never copy.** A journey finds things by route (`a[href="/cart"]`), form semantics (`input[name="email"]`,
   `form button[type="submit"]`) and `data-testid="journey-<thing>"` hooks, never by visible text, label or accessible
   name, and reads outcomes from the API (status codes, the order's `status`). Renaming a button or restyling a screen
   does not fail it; changing the flow does. Keep a hook on its control when you move it:
   `pnpm run check:journey-testids` (CI) fails when `client/src` no longer has one a journey uses. The one exception is
   `e2e-journeys/razorpay.ts`, which drives Razorpay's own screen by its words and can break when Razorpay changes it.
-- **Accounts** (the `staging` Environment): variables `JOURNEY_CUSTOMER_EMAIL`, `JOURNEY_STAFF_EMAIL`,
-  `JOURNEY_MANAGER_EMAIL`, and optionally `JOURNEY_STORE_SLUG` (default `campus-cafe`; the staff and manager must work
-  there); secrets `JOURNEY_CUSTOMER_PASSWORD`, `JOURNEY_STAFF_PASSWORD`, `JOURNEY_MANAGER_PASSWORD`. The seeded demo
-  accounts (`server/scripts/seed-data.ts`) fit: `anishka@example.com`, `staff@campuscafe.local`,
-  `manager@campuscafe.local`, with the passwords staging was seeded with. A missing one fails the run.
+- **Accounts** (the `staging` Environment): variables `JOURNEY_STAFF_EMAIL`, `JOURNEY_MANAGER_EMAIL` and secrets
+  `JOURNEY_STAFF_PASSWORD`, `JOURNEY_MANAGER_PASSWORD`: two accounts made for the journeys,
+  `journey-staff@journeys.khanha.test` (STAFF) and `journey-manager@journeys.khanha.test` (MANAGER) at `campus-cafe`.
+  `.test` mail goes nowhere, and the seed keeps accounts on that domain. The customer is the deploy smoke's
+  (`SMOKE_EMAIL`, `SMOKE_PASSWORD`) unless `JOURNEY_CUSTOMER_EMAIL` and `JOURNEY_CUSTOMER_PASSWORD` are set.
+  `JOURNEY_STORE_SLUG` is optional (default `campus-cafe`, where the staff and manager must work). A missing one fails
+  the run.
 - **Each run leaves** a paid test order (and a rating, where ratings are on) on staging, and needs the store open with
   a dish in stock.
 - **Not covered:** admin (it needs an authenticator code), WhatsApp, refunds, cancellations, sign-up, pre-orders.

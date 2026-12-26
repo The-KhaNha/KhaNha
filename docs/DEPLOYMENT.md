@@ -576,10 +576,10 @@ reaches staging before production. The `staging` Environment holds `SUPABASE_ACC
 (variables). `pnpm run db:push:staging` by hand is then only for a fix outside a deploy.
 
 The nightly [staging journeys](TESTING.md#staging-journeys) use the same Environment: variables
-`JOURNEY_CUSTOMER_EMAIL`, `JOURNEY_STAFF_EMAIL`, `JOURNEY_MANAGER_EMAIL` (optionally `JOURNEY_STORE_SLUG`), secrets
-`JOURNEY_CUSTOMER_PASSWORD`, `JOURNEY_STAFF_PASSWORD`, `JOURNEY_MANAGER_PASSWORD`. A schedule starts from `main`, so
-also add `main` to the Environment's deployment branches (Settings → Environments → staging; `dev` only until then, and
-the nightly run is refused).
+`JOURNEY_STAFF_EMAIL`, `JOURNEY_MANAGER_EMAIL` (optionally `JOURNEY_STORE_SLUG`, and `JOURNEY_CUSTOMER_EMAIL` to replace
+`SMOKE_EMAIL`), secrets `JOURNEY_STAFF_PASSWORD`, `JOURNEY_MANAGER_PASSWORD` (optionally `JOURNEY_CUSTOMER_PASSWORD`).
+The Environment's deployment branches stay `dev` only: the scheduled run from `main` holds no secret and only starts a
+run on `dev`.
 
 ## Production releases
 

@@ -10,7 +10,13 @@ import { env } from '../src/utils/env';
 import { logger } from '../src/utils/logger';
 import { supabaseAdmin as db } from '../src/utils/supabase';
 import type { Tables, TablesInsert } from '../src/types/database';
-import { BRANDS, DEMO_ACCOUNTS, type SeedBrand, type SeedMenuItem } from './seed-data';
+import {
+  BRANDS,
+  DEMO_ACCOUNTS,
+  isJourneyAccount,
+  type SeedBrand,
+  type SeedMenuItem,
+} from './seed-data';
 
 const ACCOUNTS = DEMO_ACCOUNTS.map(({ localPassword, stagingPassword, ...account }) => ({
   ...account,
@@ -128,9 +134,10 @@ async function seedAccounts(): Promise<Map<string, string>> {
   }
 
   // Accounts registered while testing are removed so the project is back to the demo accounts.
+  // The staging journeys' own accounts (docs/TESTING.md "Staging journeys") stay too: their passwords live only in GitHub.
   const keep = new Set(ACCOUNTS.map((account) => account.email));
   const { data: profiles } = await db.from('profiles').select('id, email').throwOnError();
-  for (const profile of profiles.filter((p) => !keep.has(p.email))) {
+  for (const profile of profiles.filter((p) => !keep.has(p.email) && !isJourneyAccount(p.email))) {
     const { error } = await db.auth.admin.deleteUser(profile.id); // cascades to the profile
     if (error) throw new Error(`Could not remove the account ${profile.email}: ${error.message}`);
   }

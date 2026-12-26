@@ -2,8 +2,8 @@ name: staging-journeys
 
 # Whole flows on the deployed staging app, as real people use them (client/e2e-journeys; docs/TESTING.md "Staging
 # journeys"): nightly and on demand, a pass/fail gate. Never production.
-# A schedule runs main's copy of this file, so it starts once a release has carried it there; the `staging` Environment
-# must also list `main` in its deployment branches for that run (docs/DEPLOYMENT.md).
+# A schedule runs main's copy of this file, so it starts once a release has carried it there. The scheduled run holds no
+# secret: it only starts a workflow_dispatch run on `dev`, so the `staging` Environment stays limited to `dev`.
 on:
   schedule:
     # 02:30 IST (21:00 UTC the day before).
@@ -19,7 +19,20 @@ permissions:
   contents: read
 
 jobs:
+  # The nightly run, from main: start the journeys on dev, the branch staging's Environment trusts.
+  nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run staging-journeys.yml --repo "$GITHUB_REPOSITORY" --ref dev
+
   journeys:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: staging
@@ -40,10 +53,7 @@ jobs:
         run: |
           [[ "$JOURNEY_BASE_URL" =~ ^https://([a-z0-9-]+\.)?staging\.khanha\.in/?$ ]] ||
             { echo "::error::Not a staging URL: the journeys never run against production."; exit 1; }
-      # The journeys that match what staging serves: dev's, also for the schedule (which starts from main).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
       - uses: ./.github/actions/setup-pnpm
         with:
           cache-dependency-path: client/pnpm-lock.yaml
@@ -51,8 +61,9 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium-headless-shell
       - name: Run the journeys
         env:
-          JOURNEY_CUSTOMER_EMAIL: ${{ vars.JOURNEY_CUSTOMER_EMAIL }}
-          JOURNEY_CUSTOMER_PASSWORD: ${{ secrets.JOURNEY_CUSTOMER_PASSWORD }}
+          # The customer is the deploy smoke's account unless one of its own is set.
+          JOURNEY_CUSTOMER_EMAIL: ${{ vars.JOURNEY_CUSTOMER_EMAIL || vars.SMOKE_EMAIL }}
+          JOURNEY_CUSTOMER_PASSWORD: ${{ secrets.JOURNEY_CUSTOMER_PASSWORD || secrets.SMOKE_PASSWORD }}
           JOURNEY_STAFF_EMAIL: ${{ vars.JOURNEY_STAFF_EMAIL }}
           JOURNEY_STAFF_PASSWORD: ${{ secrets.JOURNEY_STAFF_PASSWORD }}
           JOURNEY_MANAGER_EMAIL: ${{ vars.JOURNEY_MANAGER_EMAIL }}
