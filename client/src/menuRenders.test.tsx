@@ -30,6 +30,7 @@ vi.mock('./components/Price', () => ({
 
 const item = (i: number): MenuItem => ({
   preorder: null,
+  likedPercent: null,
   id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
   category: i % 2 ? 'Snacks' : 'Coffee',
   name: `Item ${i}`,
@@ -47,6 +48,7 @@ const menu: MenuResponse = {
   rules: { maxQuantityPerItem: 10, lowStockThreshold: 5 },
   store: {
     allowOrderNotes: true,
+    rating: null,
     id: 's1',
     slug: 'cafe',
     brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },

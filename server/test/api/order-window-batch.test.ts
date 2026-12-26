@@ -267,10 +267,31 @@ describe('the Pre-orders lane and the prep list', () => {
           modifier_option_ids: [options[0]?.id],
           unit_price_paise: (item.price + 20) * 100,
         });
-      await paidPreorder(runId, [shot(3), line('Cold Coffee', 1, { note: 'less ice' })], {
-        modifiersOn: true,
-      });
-      await paidPreorder(runId, [shot(2), line('Cappuccino', 4)], { modifiersOn: true });
+      const first = await paidPreorder(
+        runId,
+        [shot(3), line('Cold Coffee', 1, { note: 'less ice' })],
+        { modifiersOn: true },
+      );
+      const second = await paidPreorder(
+        runId,
+        [
+          shot(2),
+          line('Cappuccino', 4),
+          line('Cold Coffee', 2, { note: ' less ice ' }),
+          line('Cold Coffee', 4, { note: 'Less ice' }),
+        ],
+        { modifiersOn: true },
+      );
+      const tokenOf = async (id: string) =>
+        (
+          await supabaseAdmin
+            .from('orders')
+            .select('pickup_token')
+            .eq('id', id)
+            .single()
+            .throwOnError()
+        ).data.pickup_token ?? '';
+      const [a, b] = [await tokenOf(first), await tokenOf(second)];
       // Neither unpaid nor cancelled orders are cooked.
       await checkoutRpc([line('Cappuccino', 9)], { runId });
       const cancelled = await paidPreorder(runId, [line('Cold Coffee', 7)]);
@@ -293,13 +314,19 @@ describe('the Pre-orders lane and the prep list', () => {
               quantity: 9,
               options: [{ group: 'Extras', name: 'Extra shot', quantity: 5 }],
               notes: [],
+              noteGroups: [],
             },
             {
               menuItemId: menuItem('Cold Coffee').id,
               name: 'Cold Coffee',
-              quantity: 1,
+              quantity: 7,
               options: [],
-              notes: ['less ice'],
+              notes: expect.arrayContaining(['less ice', 'Less ice']),
+              // By the note as stored (trimmed), case as written, most units first; each order's token once.
+              noteGroups: [
+                { note: 'Less ice', quantity: 4, tokens: [b] },
+                { note: 'less ice', quantity: 3, tokens: [a, b].sort() },
+              ],
             },
           ],
         },

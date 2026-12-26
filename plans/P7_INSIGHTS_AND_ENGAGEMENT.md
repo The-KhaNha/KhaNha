@@ -72,6 +72,27 @@ Read from `dev` on 14 December 2026, and from the P5 plan for what its PRs 07–
 | Metrics          | CloudWatch holds request count, 5xx, p95, queue depth and age, dead letters, host memory (P8 PR 08); no API reads them                                                                                             | `GET /api/admin/metrics/summary`                                                                  |
 | Limits           | `createRateLimiter` and seven limiters; none for reviews or recommendation events                                                                                                                                  | `reviewLimiter`, `recEventsLimiter`                                                               |
 
+## What P7-B hands to P7
+
+Moved here on 26 December 2026, when P7-B closed (its plan is deleted; see the roadmap's
+[P7-B](ROADMAP.md#p7-b-requested-changes-added-14-december-2026)). Each PR named below checks these when it is
+prepared; some were built before P7-B closed, so check each against what is merged.
+
+- **Analytics (PRs 06, 07).** A pre-order's day is its pickup day's `business_date`; a store-day counts complaints;
+  "late" for a pre-order is measured from `pickup_until`.
+- **The wait (PR 08).** History and the rush factor leave out pre-orders, as the live queue already does.
+- **The menu page (PRs 01, 11).** The banner is the first thing on it; "Your usuals" and "Recommended for you" go
+  under it, and each rail's skeleton is measured with the banner present.
+- **The recommender (PRs 09, 10).** A pre-order item is recommended only while its run is open. Trending keeps its
+  own small query until the rollups can feed it.
+- **The admin console (PRs 18–20).** The feature switches, escalated complaints, platform notices and a store's
+  WhatsApp number move from `Admin.tsx` into it; `GET /api/admin/flags` already exists, and PR 18 is built (#364,
+  #369) without the editing of a flag's rules (chosen cafés, roles, a percentage), which is still to do; blocking an
+  account also unlinks its WhatsApp chat.
+- **Reviews (PRs 02–05).** A complaint and a review of the same order are separate; the review prompt is not sent for
+  an order with an open complaint. A review's photo, if one is ever wanted, has P7-B's private path (complaint
+  photos, PR 07b).
+
 ## Build order
 
 "Built by" and "Merge" follow [How the team works P7](#how-the-team-works-p7). Sizes are files / lines, tests
@@ -495,6 +516,10 @@ Docs: `docs/API.md`, `docs/SCHEMA.md`, `docs/ANALYTICS.md` (how v1 is judged, an
 ### PR 13 — Costs and expenses (P7.2)
 
 - [ ] Merged
+
+Built before PR 06 merged: the tables, the write functions, `order_line_cost`, and the costs and expenses routes. Left
+for a follow-up once PR 06 is in: `cogs_paise` in `rebuild_store_day` (summing `order_line_cost`), marking days dirty
+from the four write functions, `…/analytics/expenditure`, and the four figures in `docs/ANALYTICS.md`.
 
 `/before-write`: schema-guard, expected NEW TABLE.
 

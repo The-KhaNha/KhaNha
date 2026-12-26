@@ -2,12 +2,14 @@ import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
 import * as announcements from '../controllers/announcement.controller';
 import * as complaint from '../controllers/complaint.controller';
+import * as cost from '../controllers/cost.controller';
 import * as orderWindow from '../controllers/orderWindow.controller';
 import { getStoreFeatures } from '../controllers/config.controller';
 import * as media from '../controllers/media.controller';
 import * as menu from '../controllers/menu.controller';
 import * as modifiers from '../controllers/modifier.controller';
 import * as orders from '../controllers/order.controller';
+import * as reviews from '../controllers/review.controller';
 import * as store from '../controllers/store.controller';
 import * as stock from '../controllers/stock.controller';
 import * as team from '../controllers/team.controller';
@@ -49,8 +51,14 @@ import {
   saveOrderWindowSchema,
   transitionRunSchema,
 } from '../schemas/orderWindow.schema';
+import { addExpenseSchema, expensesQuerySchema, setCostSchema } from '../schemas/cost.schema';
 import { adjustStockSchema, stockMovementsQuerySchema } from '../schemas/stock.schema';
 import { createInviteSchema } from '../schemas/team.schema';
+import {
+  listManagedReviewsSchema,
+  listPublicReviewsSchema,
+  reportReviewSchema,
+} from '../schemas/review.schema';
 import { pauseStoreSchema } from '../schemas/storePause.schema';
 
 /** The local-mode upload route (its path is matched in app.ts to lift the JSON body limit). */
@@ -62,6 +70,13 @@ storesRouter.get('/', validate(storeListQuerySchema, 'query'), store.listStores)
 storesRouter.get('/:storeRef', validate(storeRefParamsSchema, 'params'), store.getStoreByRef);
 storesRouter.get('/:storeRef/hours', validate(storeRefParamsSchema, 'params'), store.getStoreHours);
 storesRouter.get('/:storeRef/menu', validate(storeRefParamsSchema, 'params'), store.getStoreMenu);
+// Published reviews (P7.5), newest first; the first page is cached.
+storesRouter.get(
+  '/:storeRef/reviews',
+  validate(storeRefParamsSchema, 'params'),
+  validate(listPublicReviewsSchema, 'query'),
+  reviews.listPublicReviews,
+);
 // The counter screen (P6.2): public, tokens only.
 storesRouter.get(
   '/:storeRef/display',
@@ -187,6 +202,22 @@ storesRouter.post(
   writeLimiter,
   validate(decideComplaintSchema),
   complaint.decideComplaint,
+);
+// Reviews of the store (P7.5): every status for its managers and owner, who may report one to the platform.
+storesRouter.get(
+  '/:storeId/reviews/manage',
+  requireAuth,
+  requireStore('reviews.manage'),
+  validate(listManagedReviewsSchema, 'query'),
+  reviews.listStoreReviews,
+);
+storesRouter.post(
+  '/:storeId/reviews/:reviewId/report',
+  requireAuth,
+  requireStore('reviews.manage'),
+  writeLimiter,
+  validate(reportReviewSchema),
+  reviews.reportReview,
 );
 // The WhatsApp inbox (P7-B.3b): chats a customer handed to the café with "Message the café".
 storesRouter.get('/:storeId/chats', requireAuth, requireStore('chat.reply'), chat.listChats);
@@ -477,6 +508,38 @@ storesRouter.put(
   writeLimiter,
   validate(setItemModifierGroupsSchema),
   modifiers.setItemModifierGroups,
+);
+// Costs and expenses (P7.2): managers and the owner; a brand template's costs are its branches' defaults.
+storesRouter.get('/:storeId/costs', requireAuth, requireStore('costs.edit'), cost.listCosts);
+storesRouter.put(
+  '/:storeId/costs',
+  requireAuth,
+  requireStore('costs.edit'),
+  writeLimiter,
+  validate(setCostSchema),
+  cost.setCost,
+);
+storesRouter.get(
+  '/:storeId/expenses',
+  requireAuth,
+  requireStore('costs.edit'),
+  validate(expensesQuerySchema, 'query'),
+  cost.listExpenses,
+);
+storesRouter.post(
+  '/:storeId/expenses',
+  requireAuth,
+  requireStore('costs.edit'),
+  writeLimiter,
+  validate(addExpenseSchema),
+  cost.addExpense,
+);
+storesRouter.delete(
+  '/:storeId/expenses/:expenseId',
+  requireAuth,
+  requireStore('costs.edit'),
+  writeLimiter,
+  cost.deleteExpense,
 );
 // Stock (P3.4, P3.5): managers and the owner, and staff while the store lets them (stock.update).
 storesRouter.patch(

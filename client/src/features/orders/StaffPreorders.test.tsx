@@ -106,6 +106,21 @@ describe('the Pre-orders lane', () => {
     expect(onMoved).toHaveBeenCalled();
   });
 
+  it('shows the notes grouped, with their quantities and tokens', async () => {
+    api.fetchPrepList.mockResolvedValue({
+      ...prepList,
+      items: [
+        {
+          ...prepList.items[0],
+          noteGroups: [{ note: 'no nori', quantity: 2, tokens: ['A-001', 'A-002'] }],
+        },
+      ],
+    });
+    lane([run({ closed: true })]);
+    expect(await screen.findByText('2 × “no nori” · Tokens: A-001, A-002')).toBeInTheDocument();
+    expect(screen.queryByText('“no nori”')).toBeNull();
+  });
+
   it('prints the list alone', async () => {
     const print = vi.fn();
     vi.stubGlobal('print', print);

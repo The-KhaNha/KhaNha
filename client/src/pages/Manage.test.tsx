@@ -23,6 +23,7 @@ const summary = (id: string, brandId = 'b1'): StoreSummary => ({
   openState: 'OPEN',
   nextChangeAt: null,
   openLabel: null,
+  rating: null,
 });
 const user = (over: Partial<User>): User => ({
   id: 'u',

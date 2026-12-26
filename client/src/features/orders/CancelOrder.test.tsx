@@ -70,6 +70,19 @@ describe('CancelOrder', () => {
     expect(screen.queryByText(/can no longer be cancelled/)).not.toBeInTheDocument();
   });
 
+  it("names the day of a pre-order's cutoff, which can be days away", () => {
+    // Local noon on 2 Jan, seen from three days before: the same day in any timezone, never "Today" or "Tomorrow".
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2029, 11, 30, 12));
+    try {
+      const until = new Date(2030, 0, 2, 12).toISOString();
+      render(view({ until, refundPercent: 100 }, 'PLACED', PREORDER));
+      expect(screen.getByText(/Free until/).textContent).toMatch(/\b2 Jan\b/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says until when, or that only the café starting it ends it', () => {
     const { rerender, container } = render(view({ until: '2026-12-16T10:00:00.000Z' }));
     expect(container.querySelector('time')).toHaveAttribute('datetime', '2026-12-16T10:00:00.000Z');

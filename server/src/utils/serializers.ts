@@ -39,12 +39,19 @@ import type {
   OrderWindowRunLocalDto,
   StockMovementDto,
   StoreSummaryDto,
+  StoreRatingDto,
   UserDto,
   ReviewDto,
+  CostsDto,
+  ExpenseDto,
+  ManagedReviewDto,
+  PublicReviewDto,
+  UnitCostDto,
   UsualDto,
 } from '../types/api';
 import type { ComplaintRow } from '../services/complaint.service';
-import type { ReviewRow } from '../services/review.service';
+import type { ExpenseRow, listCosts } from '../services/cost.service';
+import type { ReviewListRow, ReviewRow } from '../services/review.service';
 import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
 import { paiseToRupees } from './money';
@@ -64,7 +71,7 @@ export function selectOrders() {
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
        acceptance_deadline, status_reason, promised_ready_at, sla_breached_at, ready_at, pickup_deadline,
-       window_run_id, pickup_from, pickup_until,
+       window_run_id, pickup_from, pickup_until, pickup_verified_at,
        store:stores!inner (slug, brand_id),
        window_run:order_window_runs (cutoff_at, cancel_until, window:order_windows (name)),
        payment:payments (state, provider, gateway_order_id),
@@ -282,6 +289,9 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     defaultCommissionBps: settings.default_commission_bps,
     complaintWindowHours: settings.complaint_window_hours,
     reviewWindowDays: settings.review_window_days,
+    ratingMinCount: settings.rating_min_count,
+    ratingPriorMean: settings.rating_prior_mean,
+    ratingPriorWeight: settings.rating_prior_weight,
     complaintReviewLimit: settings.complaint_review_limit,
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
     pickupReminderMinutes: settings.pickup_reminder_minutes,
@@ -320,6 +330,7 @@ export function toStoreDto(
   open: OpenFields,
   cancellationPolicy: CancellationPolicyDto,
   eta: { low: number; high: number },
+  rating: StoreRatingDto | null,
 ): StoreDto {
   return {
     id: store.id,
@@ -340,6 +351,7 @@ export function toStoreDto(
         ? { number: store.whatsapp_number }
         : null,
     allowOrderNotes: store.allow_order_notes,
+    rating,
   };
 }
 
@@ -368,7 +380,11 @@ export function toManagedStoreDto(store: Tables<'stores'>): ManagedStoreDto {
   };
 }
 
-export function toStoreSummaryDto(store: StoreWithBrand, open: OpenFields): StoreSummaryDto {
+export function toStoreSummaryDto(
+  store: StoreWithBrand,
+  open: OpenFields,
+  rating: StoreRatingDto | null,
+): StoreSummaryDto {
   return {
     id: store.id,
     slug: store.slug,
@@ -378,6 +394,7 @@ export function toStoreSummaryDto(store: StoreWithBrand, open: OpenFields): Stor
     area: store.area,
     brand: store.brand,
     ...open,
+    rating,
   };
 }
 
@@ -415,6 +432,8 @@ export function toMenuItemDto(item: Tables<'menu_items'>): MenuItemDto {
     stockQuantity: item.stock_quantity,
     // Filled by the public menu (loadMenu) while order_windows is on.
     preorder: null,
+    // Filled by the public menu (loadMenu) from the dish's published thumbs.
+    likedPercent: null,
   };
 }
 
@@ -849,5 +868,107 @@ export function toReviewDto(row: ReviewRow, editableUntil: Date): ReviewDto {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     editableUntil: editableUntil.toISOString(),
+  };
+}
+
+/**
+ * The writer as a stranger may see them: the first name and the last name's initial ("Asha K."), a one-word name as it
+ * is, and "A customer" for a deleted account (delete_own_account renames it "Deleted customer"). Never the surname.
+ */
+export function reviewAuthor(name: string | null | undefined, deleted: boolean): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  const first = words[0];
+  if (deleted || !first) return 'A customer';
+  const last = words.length > 1 ? words.at(-1) : undefined;
+  return last ? `${first} ${[...last][0]}.` : first;
+}
+
+/** A published review as anyone reads it: no user id, no order id, no status. */
+export function toPublicReviewDto(row: ReviewListRow): PublicReviewDto {
+  return {
+    id: row.id,
+    rating: row.rating,
+    comment: row.comment,
+    tags: row.tags,
+    items: row.items.map((i) => ({
+      menuItemId: i.menu_item_id,
+      name: i.line.name,
+      liked: i.rating === 5,
+    })),
+    createdAt: toIso(row.created_at),
+    author: reviewAuthor(row.author.name, row.author.deleted_at !== null),
+  };
+}
+
+/** A review as its café's managers and an admin read it: the public view, its status, the report and the decision. */
+export function toManagedReviewDto(row: ReviewListRow): ManagedReviewDto {
+  return {
+    ...toPublicReviewDto(row),
+    storeId: row.store_id,
+    orderId: row.order_id,
+    status: row.status as ManagedReviewDto['status'],
+    reported:
+      row.reported_reason && row.reported_at
+        ? { reason: row.reported_reason, at: toIso(row.reported_at) }
+        : null,
+    moderated:
+      row.moderated_reason && row.moderated_at
+        ? { reason: row.moderated_reason, at: toIso(row.moderated_at) }
+        : null,
+  };
+}
+
+interface CostRow {
+  unit_cost_paise: number;
+  effective_from: string;
+  from_template: boolean;
+}
+
+const toUnitCostDto = (row: CostRow | undefined): UnitCostDto | null =>
+  row
+    ? {
+        unitCostPaise: row.unit_cost_paise,
+        effectiveFrom: row.effective_from,
+        source: row.from_template ? 'TEMPLATE' : 'OWN',
+      }
+    : null;
+
+export function toCostsDto({
+  items,
+  groups,
+  itemGroupIds,
+  itemCosts,
+  optionCosts,
+}: Awaited<ReturnType<typeof listCosts>>): CostsDto {
+  return {
+    items: items.map((item) => ({
+      menuItemId: item.id,
+      name: item.name,
+      category: item.category,
+      modifierGroupIds: itemGroupIds[item.id] ?? [],
+      cost: toUnitCostDto(itemCosts.get(item.id)),
+    })),
+    modifierGroups: groups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      options: group.options.map((option) => ({
+        id: option.id,
+        name: option.name,
+        cost: toUnitCostDto(optionCosts.get(option.id)),
+      })),
+    })),
+  };
+}
+
+export function toExpenseDto(row: ExpenseRow): ExpenseDto {
+  return {
+    id: row.id,
+    category: row.category,
+    amountPaise: row.amount_paise,
+    incurredOn: row.incurred_on,
+    // The column's CHECK admits only these two.
+    recurrence: row.recurrence as ExpenseDto['recurrence'],
+    note: row.note,
+    createdAt: row.created_at,
   };
 }

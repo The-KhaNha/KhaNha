@@ -49,10 +49,11 @@ export const LIMITS = {
   // A complaint's text and the answer to it (P7-B.7), as the CHECK constraints on public.complaints.
   complaint: { bodyMax: 1000, noteMax: 500, listMax: 200 },
   // A review of a collected order (P7.5), as the CHECK constraints on public.store_reviews: its comment, the hours its
-  // writer may change it (submit_review's 24 hours), and the tags it may carry.
+  // writer may change it (submit_review's 24 hours), the tags it may carry, and a café's report or an admin's decision.
   review: {
     commentMax: 500,
     editHours: 24,
+    reasonMax: 200,
     tags: [
       'great_taste',
       'good_value',
@@ -68,6 +69,18 @@ export const LIMITS = {
   announcement: { titleMax: 60, bodyMax: 200 },
   // An admin's note resolving a reconciliation exception (P5.10), as recon_exceptions.resolution_note's CHECK.
   recon: { noteMax: 500 },
+} as const;
+
+/**
+ * Costs and expenses (P7.2; docs/CONFIGURATION.md, platform constants; the checks on menu_item_costs,
+ * modifier_option_costs and store_expenses hold the same numbers): the most one unit may cost and one expense may be,
+ * in paise, a note's length, and the most expenses one read returns.
+ */
+export const COST_LIMITS = {
+  unitCostMaxPaise: 10_000_000,
+  amountMaxPaise: 1_000_000_000,
+  noteMax: 200,
+  expenseListMax: 500,
 } as const;
 
 /** Most rows an admin reconciliation list returns (docs/CONFIGURATION.md, platform constant), newest first. */

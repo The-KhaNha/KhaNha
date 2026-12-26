@@ -84,6 +84,7 @@ describe('GET /api/stores', () => {
         'openState',
         'slug',
         'tagline',
+        'rating',
       ].sort(),
     );
   });
