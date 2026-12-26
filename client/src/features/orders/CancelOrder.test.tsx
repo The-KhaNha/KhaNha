@@ -71,8 +71,16 @@ describe('CancelOrder', () => {
   });
 
   it("names the day of a pre-order's cutoff, which can be days away", () => {
-    render(view({ until: '2030-01-02T10:00:00.000Z', refundPercent: 100 }, 'PLACED', PREORDER));
-    expect(screen.getByText(/Free until/).textContent).toMatch(/2 Jan/);
+    // Local noon on 2 Jan, seen from three days before: the same day in any timezone, never "Today" or "Tomorrow".
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2029, 11, 30, 12));
+    try {
+      const until = new Date(2030, 0, 2, 12).toISOString();
+      render(view({ until, refundPercent: 100 }, 'PLACED', PREORDER));
+      expect(screen.getByText(/Free until/).textContent).toMatch(/2 Jan/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says until when, or that only the café starting it ends it', () => {

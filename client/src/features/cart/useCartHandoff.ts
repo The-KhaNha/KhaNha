@@ -6,7 +6,7 @@ import { claimCartHandoff } from '../../services/whatsapp';
 import type { CartHandoff } from '../../types/api';
 import { errorText } from '../../lib/errorText';
 import { cartHoldsOtherStore } from '../stores/storeRules';
-import { useCartStore } from './cartStore';
+import { useCartStore, type CartLine } from './cartStore';
 import { addItemsToCart, REORDER_NOTICE_STATE } from './useReorder';
 
 /** The parameter a WhatsApp chat's "Review and pay" link carries (P7-B PR 26), after `#` (and, from older links, `?`). */
@@ -19,7 +19,7 @@ const PENDING_KEY = 'khanha_cart_handoff';
 const PENDING_EVENT = 'khanha:cart-handoff-pending';
 
 /** What Retry does: claim the token again, or (the handoff already spent) load the menu again for it. */
-type Again = 'claim' | { handoff: CartHandoff; replace: boolean } | null;
+type Again = 'claim' | { handoff: CartHandoff; agreedTo: CartLine[] | null } | null;
 
 const GONE =
   'This link has been used or has expired. Tap "Review and pay" in the chat for a new one.';
@@ -99,25 +99,25 @@ export function useCartHandoff() {
   }, []);
 
   const land = useCallback(
-    async (handoff: CartHandoff, agreed: boolean) => {
+    // `agreedTo`: the cart the customer confirmed replacing, kept through a Retry (null: not asked).
+    async (handoff: CartHandoff, agreedTo: CartLine[] | null) => {
       const mine = ++generation.current;
       const current = () => mounted.current && mine === generation.current;
-      // The cart the customer agreed to replace: another tab changing it meanwhile means asking again.
-      const agreedTo = useCartStore.getState().lines;
       setBusy(true);
       setError(null);
       try {
         const menu = await fetchStoreMenu(handoff.store.slug);
         if (!current()) return;
-        // Replaced only if it is still the cart they agreed to; another store's cart that came meanwhile (another
-        // tab), or a pre-order's, would refuse the items, so they are asked (again) and the claimed cart stays waiting.
-        const replace = agreed && useCartStore.getState().lines === agreedTo;
+        // Replaced only if it is still the cart they agreed to; one changed since (here or in another tab) that would
+        // refuse the items is asked about (again), and the claimed cart stays waiting.
+        const replace = useCartStore.getState().lines === agreedTo;
         if (!replace && mustAsk(handoff.store.id)) {
           setBusy(false);
           setAsking(handoff);
           return;
         }
-        if (replace) useCartStore.getState().clear();
+        const kept = useCartStore.getState();
+        if (replace) kept.clear();
         const before = quantityIn(useCartStore.getState().lines);
         const notice = addItemsToCart(
           handoff.store,
@@ -129,7 +129,9 @@ export function useCartHandoff() {
         // Kept with the cart only when the chat's items went into it: one already at its limit takes none, and the
         // order would then not be the chat's.
         const cart = useCartStore.getState();
-        if (cart.storeId === handoff.store.id && quantityIn(cart.lines) > before)
+        // Nothing of the chat's could be added: their own cart is not lost for it.
+        if (replace && cart.lines.length === 0) useCartStore.setState(kept);
+        else if (cart.storeId === handoff.store.id && quantityIn(cart.lines) > before)
           cart.setHandoff(handoff.id);
         dropPending(handoff.id);
         setBusy(false);
@@ -145,7 +147,7 @@ export function useCartHandoff() {
         setError({
           message: errorText(err, "We couldn't load the menu. Please try again."),
           unreachable: err instanceof ApiError && err.isUnreachable,
-          again: { handoff, replace: agreed },
+          again: { handoff, agreedTo },
         });
       }
     },
@@ -160,7 +162,7 @@ export function useCartHandoff() {
       if (!mounted.current) return void window.dispatchEvent(new Event(PENDING_EVENT));
       setBusy(false);
       if (mustAsk(handoff.store.id)) setAsking(handoff);
-      else void land(handoff, false);
+      else void land(handoff, null);
     },
     [land],
   );
@@ -208,7 +210,7 @@ export function useCartHandoff() {
   }, [fromLink, navigate, claimed, refused]);
 
   function retry(again: Exclude<Again, null>) {
-    if (again !== 'claim') return void land(again.handoff, again.replace);
+    if (again !== 'claim') return void land(again.handoff, again.agreedTo);
     if (!token.current) return;
     setBusy(true);
     setError(null);
@@ -218,7 +220,7 @@ export function useCartHandoff() {
   const onReplace = () => {
     if (!asking) return;
     setAsking(null);
-    void land(asking, true);
+    void land(asking, useCartStore.getState().lines);
   };
   const cart = useCartStore.getState();
   const replace =

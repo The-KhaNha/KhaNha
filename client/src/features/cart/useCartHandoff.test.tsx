@@ -254,6 +254,76 @@ describe('useCartHandoff', () => {
     expect(waiting()).toEqual([]);
   });
 
+  /** A pre-order's cart at the chat's own store: replaced only once confirmed. */
+  const preorderCart = () =>
+    useCartStore.setState({
+      storeId: 's2',
+      storeSlug: 'bakery',
+      storeName: 'Bakery',
+      run: {
+        runId: 'r1',
+        name: 'Ramen night',
+        cutoffAt: '2026-12-25T10:00:00.000Z',
+        allowNotes: false,
+        pickupFrom: '2026-12-25T14:00:00.000Z',
+        pickupUntil: '2026-12-25T15:00:00.000Z',
+      },
+      lines: [
+        {
+          lineKey: 'c1',
+          menuItemId: 'c1',
+          options: [],
+          name: 'Ramen',
+          unitPrice: 200,
+          imageUrl: null,
+          quantity: 1,
+          maxQuantity: null,
+        },
+      ],
+    });
+
+  /** Confirms the replacement, then loses the menu read: Retry is offered. */
+  async function confirmThenFail() {
+    preorderCart();
+    fetchStoreMenu.mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'offline'));
+    const { result } = setup();
+    await waitFor(() => expect(result.current.replace).toBeTruthy());
+    await act(async () => result.current.replace?.onReplace());
+    await waitFor(() => expect(result.current.error?.retry).toBeTypeOf('function'));
+    return result;
+  }
+
+  it('Retry replaces the cart they confirmed while it is unchanged', async () => {
+    const result = await confirmThenFail();
+    await act(async () => result.current.error?.retry?.());
+    await waitFor(() => expect(useCartStore.getState().handoffId).toBe('h1'));
+    expect(useCartStore.getState()).toMatchObject({ run: null, lines: [{ menuItemId: 'b1' }] });
+  });
+
+  it('Retry asks again when the cart changed since they confirmed', async () => {
+    const result = await confirmThenFail();
+    act(() => useCartStore.getState().increment('c1'));
+    await act(async () => result.current.error?.retry?.());
+    await waitFor(() => expect(result.current.replace?.runs?.from?.runId).toBe('r1'));
+    expect(useCartStore.getState().lines[0]).toMatchObject({ name: 'Ramen', quantity: 2 });
+    expect(waiting()).toEqual(['h1']);
+  });
+
+  it('keeps their cart when nothing from the chat can replace it, and says why', async () => {
+    preorderCart();
+    claimCartHandoff.mockResolvedValue({ ...handoff, items: [{ itemId: 'gone', quantity: 1 }] });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.replace).toBeTruthy());
+    await act(async () => result.current.replace?.onReplace());
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(useCartStore.getState()).toMatchObject({
+      run: { runId: 'r1' },
+      lines: [{ name: 'Ramen' }],
+      handoffId: null,
+    });
+    expect(JSON.stringify(result.current.where.state)).toContain('no longer on the menu');
+  });
+
   it('records no handoff when the chat added nothing to a cart already at its limit', async () => {
     useCartStore.setState({
       storeId: 's2',
