@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import * as admin from '../controllers/admin.controller';
 import * as announcements from '../controllers/announcement.controller';
 import * as complaint from '../controllers/complaint.controller';
+import * as reviews from '../controllers/review.controller';
 import * as whatsapp from '../controllers/whatsapp.controller';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { writeLimiter } from '../middleware/rateLimit';
@@ -21,6 +22,7 @@ import {
   updatePlatformAnnouncementSchema,
 } from '../schemas/announcement.schema';
 import { listComplaintsQuerySchema, resolveComplaintSchema } from '../schemas/complaint.schema';
+import { listManagedReviewsSchema, moderateReviewSchema } from '../schemas/review.schema';
 import { storeIdParamsSchema, storeWhatsAppSchema } from '../schemas/whatsapp.schema';
 import {
   listReconExceptionsQuerySchema,
@@ -48,6 +50,14 @@ adminRouter.post(
   writeLimiter,
   validate(resolveComplaintSchema),
   complaint.resolveComplaint,
+);
+// Reviews waiting for the platform (P7.5): flagged by the blocked words or reported by a café; published or hidden here.
+adminRouter.get('/reviews', validate(listManagedReviewsSchema, 'query'), reviews.listAdminReviews);
+adminRouter.patch(
+  '/reviews/:id',
+  writeLimiter,
+  validate(moderateReviewSchema),
+  reviews.moderateReview,
 );
 // A café's WhatsApp number (P7-B.3a): the one Meta approved, recorded by an admin and set LIVE.
 adminRouter.get('/stores/whatsapp', whatsapp.listStoreWhatsApp);

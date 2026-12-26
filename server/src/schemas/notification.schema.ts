@@ -6,7 +6,7 @@ export const listNotificationsSchema = z.object({
   cursor: z
     .string()
     .regex(
-      /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
       'cursor must be a nextCursor from the previous page.',
     )
     .refine(
@@ -22,6 +22,7 @@ function isRealTimestamp(value: string): boolean {
   const [year, month, day, hour, minute, second = 0] = match.slice(1).map(Number);
   const date = new Date(Date.UTC(year!, month! - 1, day!));
   return (
+    year! > 0 &&
     date.getUTCMonth() === month! - 1 &&
     date.getUTCDate() === day &&
     hour! < 24 &&
