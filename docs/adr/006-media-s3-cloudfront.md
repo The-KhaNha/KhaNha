@@ -65,4 +65,4 @@ the worker builds the variants. This replaces the Supabase Storage plan in CLAUD
 [docs-and-rule-changes]: ../../plans/ROADMAP.md#docs-and-rule-changes
 [adr-011]: 011-free-tiers.md
 [p8-plan]: ../../plans/ROADMAP.md#p8--infrastructure-and-delivery
-[p7b-plan]: ../../plans/P7B_REQUESTED_CHANGES.md
+[p7b-plan]: ../../plans/ROADMAP.md#p7-b-requested-changes-added-14-december-2026
