@@ -2,7 +2,7 @@
 // Manage. One paid order serves both.
 import { expect, test } from '@playwright/test';
 import { orderAndPay, storeClears, storeCollects } from './orders';
-import { STORE_SLUG, openSession, storeId } from './support';
+import { STORE_SLUG, openSession, sendRetrying, storeId } from './support';
 
 interface Complaint {
   id: string;
@@ -73,15 +73,19 @@ test('the inbox shows the order, and a complaint about it reaches the manager', 
 
     expect(problems, 'CSP violations and page errors').toEqual([]);
   } finally {
+    // Neither cleanup throws, so each runs whatever the other did.
     // Answered, so test complaints do not pile up or escalate. DECLINED: an upheld one counts against the customer.
-    if (complaint?.status === 'OPEN')
-      await manager.api.send('POST', `/stores/${store}/complaints/${complaint.id}/decide`, {
-        decision: 'DECLINED',
-        note: 'Staging journey test.',
-      });
+    if (complaint?.status === 'OPEN') {
+      const { status } = await sendRetrying(
+        manager.api,
+        'POST',
+        `/stores/${store}/complaints/${complaint.id}/decide`,
+        { decision: 'DECLINED', note: 'Staging journey test.' },
+      );
+      // Soft: fails the run without replacing the failure that may have brought us here.
+      expect.soft(status, `test complaint ${complaint.id} is still open`).toBe(200);
+    }
     if (orderId) await storeClears(staff.api, store, orderId);
-    await customer.context.close();
-    await staff.context.close();
-    await manager.context.close();
+    await Promise.allSettled([customer, staff, manager].map((s) => s.context.close()));
   }
 });

@@ -9,6 +9,11 @@ const phone = {
   viewport: { width: 360, height: 640 },
 };
 
+// The workflow uploads test-results, and these journeys sign in to real staging accounts: no trace (it records bearer
+// tokens and the sign-in body) and no page snapshot in error-context.md (it prints a filled password field). The
+// screenshot stays: the password input is masked and no journey reveals it.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+
 export default defineConfig({
   testDir: './e2e-journeys',
   timeout: 240_000,
@@ -20,7 +25,7 @@ export default defineConfig({
     baseURL: process.env.JOURNEY_BASE_URL ?? 'https://staging.khanha.in',
     actionTimeout: 30_000,
     screenshot: 'only-on-failure',
-    trace: 'retain-on-failure',
+    trace: 'off',
   },
   projects: [
     { name: 'chromium', use: phone },

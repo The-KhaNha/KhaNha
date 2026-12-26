@@ -79,6 +79,26 @@ export function apiClient(page: Page) {
 }
 export type Api = ReturnType<typeof apiClient>;
 
+/**
+ * For cleanup: `send`, retried a few times on a transport failure, 429 or 5xx. Never throws; status 0 means no answer
+ * came.
+ */
+export async function sendRetrying(api: Api, method: string, path: string, data?: unknown) {
+  let answer = { status: 0, body: null as unknown };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+    answer = await api.send(method, path, data).catch(() => ({ status: 0, body: null }));
+    if (answer.status && answer.status !== 429 && answer.status < 500) break;
+  }
+  return answer;
+}
+
+/** Records what a cleanup left behind on staging, in the report and the run's log: never a failure of its own. */
+export function notCleaned(description: string) {
+  test.info().annotations.push({ type: 'not-cleaned', description });
+  process.stderr.write(`Not cleaned up: ${description}\n`);
+}
+
 /** A signed-in person in a browser of their own. */
 export async function openSession(
   browser: Browser,

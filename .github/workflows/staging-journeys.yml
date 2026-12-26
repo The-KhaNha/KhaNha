@@ -10,6 +10,14 @@ on:
         description: Staging URL to test (default the STAGING_URL variable)
         required: false
         type: string
+      sha:
+        description: dev commit staging must serve (release.yml sets it)
+        required: false
+        type: string
+      pr:
+        description: Release PR to report to (release.yml sets it; empty, the job summary only)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -22,8 +30,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Under the lock, so no deploy changes the answer while the shards run.
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      served: ${{ steps.serves.outputs.served }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check that staging serves the release
+        id: serves
+        env:
+          JOURNEY_BASE_URL: ${{ inputs.base_url || vars.STAGING_URL || 'https://staging.khanha.in' }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          [ -n "$SHA" ] || exit 0
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha is not a full commit id."; exit 1; }
+          served=$(scripts/ci/staging-serves.sh "$JOURNEY_BASE_URL" "$SHA") ||
+            { echo "::error::Staging serves ${served:-an unknown commit}, not $SHA: check deploy-staging."; exit 1; }
+          echo "served=$served" >> "$GITHUB_OUTPUT"
+
   # Journeys that leave the store as it is, in parallel.
   journeys:
+    needs: candidate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: staging
@@ -32,7 +63,8 @@ jobs:
       matrix:
         include:
           - shard: order
-            specs: --project=chromium order.spec
+            # With the folder: `order.spec` alone also matches preorder.spec.ts.
+            specs: --project=chromium e2e-journeys/order.spec.ts
           - shard: order-variants
             specs: --project=desktop --project=slow-4g
           - shard: cancel-reject
@@ -74,13 +106,14 @@ jobs:
         if: failure()
         with:
           name: staging-journeys-${{ env.SHARD }}
-          path: client/test-results
+          # Screenshots only: a failure's call log in test-results can hold a bearer token.
+          path: client/test-results/**/*.png
           retention-days: 7
 
   # Journeys that change what the whole store sells (a pre-order, a dish off, a pause): alone, after the others.
   store:
-    needs: journeys
-    if: ${{ !cancelled() }}
+    needs: [candidate, journeys]
+    if: ${{ !cancelled() && needs.candidate.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: staging
@@ -93,9 +126,9 @@ jobs:
         working-directory: client
     steps: *steps
 
-  # The result on the open release PR, where the person merging it looks.
+  # The result on the release PR that started this run, where the person merging it looks.
   report:
-    needs: [journeys, store]
+    needs: [candidate, journeys, store]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -104,12 +137,19 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+          SERVED: ${{ needs.candidate.outputs.served }}
           RESULT:
             ${{ needs.journeys.result == 'success' && needs.store.result == 'success' && 'passed' ||
             'FAILED' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --state open --json number,headRefName \
-            --jq '[.[] | select(.headRefName | startswith("release/"))] | max_by(.number) | .number // empty')
-          [ -n "$pr" ] || exit 0
-          gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body "Staging journeys $RESULT: $RUN_URL"
+          body="Staging journeys $RESULT: $RUN_URL"
+          [ -z "$SHA" ] || body="$body
+          Release cut from $SHA; staging served ${SERVED:-something else, so the journeys did not run}."
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$PR" =~ ^[0-9]+$ ]] || exit 0
+          state=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json state --jq .state)
+          [ "$state" = OPEN ] || exit 0
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body"

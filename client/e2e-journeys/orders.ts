@@ -2,7 +2,7 @@
 // through the API. Every order is found by its own id: the accounts are shared by runs on other shards.
 import { expect, type Page } from '@playwright/test';
 import { payWithRazorpayTestMode } from './razorpay';
-import { STORE_SLUG, type Api } from './support';
+import { STORE_SLUG, notCleaned, sendRetrying, type Api } from './support';
 
 export interface JourneyOrder {
   id: string;
@@ -115,19 +115,33 @@ export async function storeCollects(staff: Api, storeId: string, orderId: string
 
 /**
  * Cleanup: takes an order a journey left on the board off it, refunded (a READY one can only be handed over). Never
- * fails a run of its own; an unpaid checkout lapses by itself.
+ * fails a run of its own, but reports an order it could not take off; an unpaid checkout lapses by itself.
  */
 export async function storeClears(staff: Api, storeId: string, orderId: string) {
-  const read = await staff.send('GET', `/stores/${storeId}/orders/${orderId}`);
-  const status = (read.body as { order?: JourneyOrder } | null)?.order?.status;
+  const path = `/stores/${storeId}/orders/${orderId}`;
   const moves: Record<string, [string, unknown]> = {
     AWAITING_ACCEPTANCE: ['reject', { reason: 'OTHER' }],
     PLACED: ['cancel', { reason: 'OTHER' }],
     PREPARING: ['cancel', { reason: 'OTHER' }],
     READY: ['collect', { method: 'MANUAL' }],
   };
-  const move = status ? moves[status] : undefined;
-  if (move) await staff.send('POST', `/stores/${storeId}/orders/${orderId}/${move[0]}`, move[1]);
+  const read = async () => {
+    const answer = await sendRetrying(staff, 'GET', path);
+    const status = (answer.body as { order?: JourneyOrder } | null)?.order?.status;
+    return { code: answer.status, status };
+  };
+  const before = await read();
+  // The store is never shown an order that was not paid.
+  if (before.code === 404) return;
+  if (!before.status) return notCleaned(`order ${orderId}: reading it answered ${before.code}`);
+  const move = moves[before.status];
+  if (!move) return;
+  const moved = await sendRetrying(staff, 'POST', `${path}/${move[0]}`, move[1]);
+  if (moved.status >= 200 && moved.status < 300) return;
+  // A move whose answer was lost may still have happened.
+  const after = await read();
+  if (!after.status || moves[after.status])
+    notCleaned(`order ${orderId} (${before.status}): ${move[0]} answered ${moved.status}`);
 }
 
 /** The customer cancels on their order's page; the server must answer CANCELLED, with a refund where one is due. */

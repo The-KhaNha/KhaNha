@@ -388,5 +388,31 @@ test('staging-journeys runs per release, every job within 15 minutes', () => {
     assert.ok(minutes <= 15, job.split('\n')[0]);
   }
   const release = readFileSync(new URL('release.yml', dir), 'utf8');
-  assert.match(release, /gh workflow run staging-journeys\.yml --ref dev/);
+  assert.match(release, /gh workflow run staging-journeys\.yml --ref dev -f sha="\$SHA" -f pr=/);
+});
+
+// A pass has to be about the release: its commit on staging, and reported on its own PR.
+test('staging-journeys tests and reports the release that started it', () => {
+  const release = readFileSync(new URL('release.yml', dir), 'utf8');
+  const wait = release.indexOf('scripts/ci/staging-serves.sh');
+  assert.ok(wait > 0 && wait < release.indexOf('gh workflow run staging-journeys.yml'));
+  const text = readFileSync(new URL('staging-journeys.yml', dir), 'utf8');
+  assert.match(text, /scripts\/ci\/staging-serves\.sh "\$JOURNEY_BASE_URL" "\$SHA"/);
+  assert.match(text, /needs\.candidate\.result == 'success'/);
+  assert.match(text, /PR: \$\{\{ inputs\.pr \}\}/);
+  assert.doesNotMatch(text, /gh pr list/);
+});
+
+// Playwright's file arguments are regular expressions over the path: `order.spec` also ran preorder.spec.ts.
+test('staging-journeys file filters each match one spec', () => {
+  const text = readFileSync(new URL('staging-journeys.yml', dir), 'utf8');
+  const specs = readdirSync(new URL('../../client/e2e-journeys/', import.meta.url))
+    .filter((name) => name.endsWith('.spec.ts'))
+    .map((name) => `/client/e2e-journeys/${name}`);
+  const filters = [...text.matchAll(/^\s*(?:specs|SPECS): (--.*)$/gm)]
+    .flatMap((m) => m[1].split(' '))
+    .filter((arg) => !arg.startsWith('-'));
+  assert.ok(filters.length > 0);
+  for (const filter of filters)
+    assert.equal(specs.filter((path) => new RegExp(filter).test(path)).length, 1, filter);
 });

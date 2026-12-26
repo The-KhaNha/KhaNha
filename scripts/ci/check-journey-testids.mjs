@@ -7,11 +7,16 @@ import { fileURLToPath } from 'node:url';
 // Quoted or inside a `[data-testid="…"]` selector; a mention in prose is not a hook.
 const ID = /['"](journey-[a-z]+(?:-[a-z]+)*)['"]/g;
 
+// Strings first, so a `//` or `/*` inside one is not taken for a comment; `://` is a URL in JSX text.
+const STRING_OR_COMMENT =
+  /('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|(?<!:)\/\/.*/g;
+
 function idsIn(dir) {
   const ids = new Set();
   for (const file of readdirSync(dir, { recursive: true })) {
     if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
-    for (const [, id] of readFileSync(join(dir, file), 'utf8').matchAll(ID)) ids.add(id);
+    const code = readFileSync(join(dir, file), 'utf8').replace(STRING_OR_COMMENT, '$1');
+    for (const [, id] of code.matchAll(ID)) ids.add(id);
   }
   return ids;
 }

@@ -1,7 +1,7 @@
 // A manager changes what customers see and puts it back: a dish off the menu, one unit of stock, a pause. Every change
 // is undone in a `finally`. It runs after the other shards (the workflow's `store` job): they order from this store.
 import { expect, test, type Page } from '@playwright/test';
-import { STORE_SLUG, openSession, skipped, storeId } from './support';
+import { STORE_SLUG, openSession, sendRetrying, skipped, storeId } from './support';
 
 interface Dish {
   id: string;
@@ -21,12 +21,18 @@ test('a dish marked unavailable leaves the public menu, and comes back', async (
   const { context, page, api } = await openSession(browser, 'MANAGER', []);
   const store = await storeId(api);
   const { items } = await api.get<{ items: Dish[] }>(`/stores/${store}/menu-items`);
-  const dish = items.find((i) => i.isEnabled && i.isAvailable && !i.archivedAt && !i.preorder);
-  expect(dish, 'no dish is on the menu').toBeTruthy();
-  const onPublicMenu = async () => {
+  const publicDishes = async () => {
     const menu = await api.get<{ categories: { items: Dish[] }[] }>(`/stores/${STORE_SLUG}/menu`);
-    return menu.categories.flatMap((c) => c.items).some((i) => i.id === dish!.id && i.isAvailable);
+    return menu.categories.flatMap((c) => c.items);
   };
+  // Only the public menu says whether a dish is sold by pre-order: the managed one always answers null.
+  const onSale = new Set(
+    (await publicDishes()).filter((i) => i.isAvailable && !i.preorder).map((i) => i.id),
+  );
+  const dish = items.find((i) => i.isEnabled && i.isAvailable && !i.archivedAt && onSale.has(i.id));
+  expect(dish, 'no dish is on the menu').toBeTruthy();
+  const onPublicMenu = async () =>
+    (await publicDishes()).some((i) => i.id === dish!.id && i.isAvailable);
   const path = `/stores/${store}/menu-items/${dish!.id}`;
   try {
     await page.goto(`/staff/${STORE_SLUG}/manage/menu`);
@@ -68,8 +74,16 @@ test('one unit of stock added and taken away', async ({ browser }) => {
       expect(await count()).toBe(expected);
     }
   } finally {
-    if ((await count()) !== before) await api.patch(path, { set: before });
-    await context.close();
+    try {
+      // Sent without reading first: a failing read must not leave the extra unit on the shelf.
+      const { status } = await sendRetrying(api, 'PATCH', path, { set: before });
+      expect.soft(status, `stock of dish ${dish.id} was not put back`).toBe(200);
+      // A read that fails here must not replace the journey's own failure.
+      const restored = await count().catch(() => undefined);
+      expect.soft(restored, `stock of dish ${dish.id}`).toBe(before);
+    } finally {
+      await context.close();
+    }
   }
 });
 

@@ -388,13 +388,15 @@ fails (`client/playwright.journeys.config.ts`, `client/e2e-journeys/`). Not the 
 (`client/e2e-staging/`). Never production.
 
 - **When.** Once per release: `release.yml` → `prepare` starts it after opening the release PR (not on a dry run), when
-  `dev`, and so staging, holds exactly what is being released; the result is commented on the release PR, to be read
-  before merging. Also on demand: Actions → staging-journeys → Run workflow (from `dev`), or
+  `dev` holds exactly what is being released. `prepare` first waits (up to 45 minutes) until staging's `/api/health`
+  serves that commit (`scripts/ci/staging-serves.sh`), and the run checks it again under the deploy lock, failing if it
+  does not. The result and both commits are commented on the release PR that started the run, to be read before merging
+  (without the release App there is no PR number: the result is in the run's summary only). Also on demand: Actions → staging-journeys → Run workflow (from `dev`), or
   `gh workflow run staging-journeys.yml --ref dev`. Never nightly and never per PR. It shares `deploy-staging`'s lock, so
   it never runs during a deploy. The `staging` Environment stays limited to `dev` (never add `main` or `release/*`).
   GitHub dispatches a workflow only once its file is on `main`; until then `prepare` warns instead.
 - **Shards.** Every job ends within 15 minutes. The first four run side by side; `store` runs after them, alone, because
-  it changes what the whole store sells. A failed job uploads its traces and screenshots
+  it changes what the whole store sells. A failed job uploads its failure screenshots (never traces or call logs, which can hold a token)
   (`staging-journeys-<shard>`, 7 days).
 
   | Job              | Specs                                         |

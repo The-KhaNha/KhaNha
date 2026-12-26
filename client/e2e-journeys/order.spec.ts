@@ -112,7 +112,8 @@ async function staffFulfils(staff: Page, staffApi: Api, customerApi: Api, orderI
       return code!;
     });
     seen.push(status);
-    await expect(card).toHaveAttribute('data-status', status);
+    // A collected card leaves the desktop board (its Done lane is closed): the API and the customer's page check that.
+    if (status !== 'COLLECTED') await expect(card).toHaveAttribute('data-status', status);
   }
   const expected = ['PLACED', 'PREPARING', 'READY', 'COLLECTED'];
   expect(seen).toEqual(expected.slice(order.status === 'AWAITING_ACCEPTANCE' ? 0 : 1));

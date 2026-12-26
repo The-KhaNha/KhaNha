@@ -66,7 +66,7 @@ export async function payWithRazorpayTestMode(page: Page) {
   } catch (cause) {
     throw new Error(
       `Razorpay's test checkout could not be driven at "${step}". This is Razorpay's screen, not KhaNha's: check the ` +
-        `trace, and update client/e2e-journeys/razorpay.ts if they changed it.`,
+        `failure screenshot, and update client/e2e-journeys/razorpay.ts if they changed it.`,
       { cause },
     );
   }

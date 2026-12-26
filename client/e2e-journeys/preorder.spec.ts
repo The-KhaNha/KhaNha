@@ -3,7 +3,15 @@
 // changes what the menu sells, so it runs after the other shards (the workflow's `store` job).
 import { expect, test } from '@playwright/test';
 import { boardSearch, customerCancels, orderAndPay, readOrder, storeClears } from './orders';
-import { STORE_SLUG, openSession, skipped, storeId, type Api } from './support';
+import {
+  STORE_SLUG,
+  notCleaned,
+  openSession,
+  sendRetrying,
+  skipped,
+  storeId,
+  type Api,
+} from './support';
 
 interface MenuDish {
   id: string;
@@ -11,28 +19,43 @@ interface MenuDish {
   preorder: { state: string }[] | null;
 }
 
+/** Marks the pre-orders these journeys make, so cleanup finds them by name. */
+const WINDOW_NAME = 'Journey test';
+
+/**
+ * Ends every journey pre-order still live: this attempt's, one whose create answer was lost, and one an earlier attempt
+ * could not end.
+ */
+async function endJourneyPreorders(manager: Api, store: string) {
+  const path = `/stores/${store}/order-windows`;
+  const list = await sendRetrying(manager, 'GET', path);
+  const windows = (list.body as { orderWindows?: { id: string; name: string }[] } | null)
+    ?.orderWindows;
+  if (!windows) return notCleaned(`pre-orders: listing them answered ${list.status}`);
+  for (const { id } of windows.filter((w) => w.name === WINDOW_NAME)) {
+    const { status } = await sendRetrying(manager, 'DELETE', `${path}/${id}`);
+    if (status < 200 || status >= 300) notCleaned(`pre-order ${id}: ending it answered ${status}`);
+  }
+}
+
 /** A one-off pre-order for one dish, pickup the day after tomorrow (IST): it takes orders from the moment it is saved. */
 async function openPreorder(manager: Api, store: string, menuItemId: string) {
   const ist = new Date(Date.now() + (48 + 5.5) * 60 * 60 * 1000);
-  const { body } = await manager.post<{ orderWindow: { id: string } }>(
-    `/stores/${store}/order-windows`,
-    {
-      name: 'Journey test',
-      repeatWeekdays: [],
-      onceOn: ist.toISOString().slice(0, 10),
-      opensDaysBefore: 0,
-      opensAt: null,
-      cutoffDaysBefore: 0,
-      cutoffAt: '10:00',
-      pickupFrom: '12:00',
-      pickupUntil: '13:00',
-      maxOrders: null,
-      allowModifiers: true,
-      allowNotes: false,
-      items: [{ menuItemId, maxQty: null, fixedOptionIds: [] }],
-    },
-  );
-  return body.orderWindow.id;
+  await manager.post(`/stores/${store}/order-windows`, {
+    name: WINDOW_NAME,
+    repeatWeekdays: [],
+    onceOn: ist.toISOString().slice(0, 10),
+    opensDaysBefore: 0,
+    opensAt: null,
+    cutoffDaysBefore: 0,
+    cutoffAt: '10:00',
+    pickupFrom: '12:00',
+    pickupUntil: '13:00',
+    maxOrders: null,
+    allowModifiers: true,
+    allowNotes: false,
+    items: [{ menuItemId, maxQty: null, fixedOptionIds: [] }],
+  });
 }
 
 test('a pre-order waits in the board’s pre-order lane', async ({ browser }) => {
@@ -49,7 +72,6 @@ test('a pre-order waits in the board’s pre-order lane', async ({ browser }) =>
   const manager = await openSession(browser, 'MANAGER', problems);
   const customer = await openSession(browser, 'CUSTOMER', problems);
   let orderId = '';
-  let windowId = '';
   try {
     const menu = await manager.api.get<{ categories: { items: MenuDish[] }[] }>(
       `/stores/${STORE_SLUG}/menu`,
@@ -58,7 +80,7 @@ test('a pre-order waits in the board’s pre-order lane', async ({ browser }) =>
     if (!dishes.some((d) => d.preorder?.some((run) => run.state === 'OPEN'))) {
       const dish = dishes.filter((d) => !d.preorder).at(-1);
       expect(dish, 'no dish is available to pre-order').toBeTruthy();
-      windowId = await openPreorder(manager.api, store, dish!.id);
+      await openPreorder(manager.api, store, dish!.id);
     }
 
     await orderAndPay(customer.page, customer.api, (id) => (orderId = id), 'journey-add-preorder');
@@ -76,10 +98,9 @@ test('a pre-order waits in the board’s pre-order lane', async ({ browser }) =>
     await customerCancels(customer.page, customer.api, orderId);
     expect(problems, 'CSP violations and page errors').toEqual([]);
   } finally {
+    // Neither cleanup throws, so each runs whatever the other did.
     if (orderId) await storeClears(staff.api, store, orderId);
-    if (windowId) await manager.api.delete(`/stores/${store}/order-windows/${windowId}`);
-    await customer.context.close();
-    await staff.context.close();
-    await manager.context.close();
+    await endJourneyPreorders(manager.api, store);
+    await Promise.allSettled([customer, staff, manager].map((s) => s.context.close()));
   }
 });
