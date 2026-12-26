@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import * as admin from '../controllers/admin.controller';
+import * as analytics from '../controllers/analytics.controller';
 import * as announcements from '../controllers/announcement.controller';
 import * as complaint from '../controllers/complaint.controller';
 import * as orderWindow from '../controllers/orderWindow.controller';
@@ -16,6 +17,11 @@ import { requireAuth, requireStore } from '../middleware/auth';
 import { pickupVerifyLimiter, uploadLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
 import { auditQuerySchema } from '../schemas/admin.schema';
+import {
+  analyticsItemsQuerySchema,
+  analyticsRangeQuerySchema,
+  analyticsSummaryQuerySchema,
+} from '../schemas/analytics.schema';
 import { createAnnouncementSchema, updateAnnouncementSchema } from '../schemas/announcement.schema';
 import { decideComplaintSchema, listComplaintsQuerySchema } from '../schemas/complaint.schema';
 import { MEDIA_UPLOAD } from '../schemas/limits';
@@ -337,6 +343,42 @@ storesRouter.get(
   requireStore('audit.store'),
   validate(auditQuerySchema, 'query'),
   admin.listStoreAudit,
+);
+// Analytics (P7.1): read from the rollups and the ledger over a bounded range, never cached.
+storesRouter.get(
+  '/:storeId/analytics/summary',
+  requireAuth,
+  requireStore('analytics.store'),
+  validate(analyticsSummaryQuerySchema, 'query'),
+  analytics.getSummary,
+);
+storesRouter.get(
+  '/:storeId/analytics/items',
+  requireAuth,
+  requireStore('analytics.store'),
+  validate(analyticsItemsQuerySchema, 'query'),
+  analytics.getItems,
+);
+storesRouter.get(
+  '/:storeId/analytics/hours',
+  requireAuth,
+  requireStore('analytics.store'),
+  validate(analyticsRangeQuerySchema, 'query'),
+  analytics.getHours,
+);
+storesRouter.get(
+  '/:storeId/analytics/payouts',
+  requireAuth,
+  requireStore('analytics.store'),
+  validate(analyticsRangeQuerySchema, 'query'),
+  analytics.getPayouts,
+);
+storesRouter.get(
+  '/:storeId/analytics/export.csv',
+  requireAuth,
+  requireStore('analytics.store'),
+  validate(analyticsRangeQuerySchema, 'query'),
+  analytics.exportCsv,
 );
 // The team (P2.2): a manager manages staff; acting on a manager also needs team.manageManagers (team.controller.ts).
 storesRouter.get('/:storeId/members', requireAuth, requireStore('team.manageStaff'), team.listTeam);

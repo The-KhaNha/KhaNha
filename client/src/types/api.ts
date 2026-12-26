@@ -1089,3 +1089,93 @@ export interface Review {
    */
   editableUntil: string;
 }
+
+/**
+ * What a store did over a day, a month or a whole range (P7.1; docs/ANALYTICS.md). Money in paise. A month, a range
+ * and a brand's sum carry null for the averages, the 90th percentile and the different customers: days cannot be added
+ * up for those.
+ */
+export interface AnalyticsFigures {
+  ordersPaid: number;
+  ordersCollected: number;
+  ordersExpired: number;
+  ordersCancelled: number;
+  ordersRejected: number;
+  grossSalesPaise: number;
+  refundsPaise: number;
+  netSalesPaise: number;
+  commissionPaise: number;
+  avgAcceptSeconds: number | null;
+  avgPrepMinutes: number | null;
+  p90PrepMinutes: number | null;
+  slaBreaches: number;
+  uniqueCustomers: number | null;
+  newCustomers: number;
+  ratingCount: number;
+  /** The published ratings' average (1–5); null with none. */
+  rating: number | null;
+}
+
+/** One day (`period` YYYY-MM-DD) or one calendar month (YYYY-MM, only its days in the range) of a store's summary. */
+export interface AnalyticsSummaryRow extends AnalyticsFigures {
+  period: string;
+}
+
+/** `GET /api/stores/:storeId/analytics/summary`: every day (or month) of the range, a day without orders as zeros. */
+export interface AnalyticsSummary {
+  from: string;
+  to: string;
+  granularity: 'day' | 'month';
+  rows: AnalyticsSummaryRow[];
+  totals: AnalyticsFigures;
+}
+
+/** One dish over a range (`GET …/analytics/items`), named as it is now. */
+export interface AnalyticsItem {
+  menuItemId: string;
+  name: string;
+  qtySold: number;
+  grossSalesPaise: number;
+  /** Portions on orders refunded in full. */
+  qtyRefunded: number;
+}
+
+/** One clock hour (0–23, the café's time) over a range (`GET …/analytics/hours`). */
+export interface AnalyticsHour {
+  hour: number;
+  orders: number;
+  /** Null when no order of that hour has a preparation time. */
+  avgPrepMinutes: number | null;
+}
+
+/** One business day of the store's payable (`GET …/analytics/payouts`). */
+export interface AnalyticsPayoutDay {
+  date: string;
+  /** Held for the store: its share of settled orders and kept cancellation fees. */
+  creditedPaise: number;
+  /** Paid out to the store or reversed. */
+  debitedPaise: number;
+}
+
+/** `GET …/analytics/payouts`: every day of the range, and what the store is owed now. */
+export interface AnalyticsPayouts {
+  from: string;
+  to: string;
+  balancePaise: number;
+  days: AnalyticsPayoutDay[];
+}
+
+/** One branch's sum over the range in a brand's summary. */
+export interface AnalyticsBranch extends AnalyticsFigures {
+  storeId: string;
+  name: string;
+  slug: string;
+}
+
+/** `GET /api/brands/:brandId/analytics/summary`: each branch, and the brand's total (the sum of the branches). */
+export interface AnalyticsBrandSummary {
+  from: string;
+  to: string;
+  branches: AnalyticsBranch[];
+  total: AnalyticsFigures;
+}
