@@ -143,3 +143,35 @@ test('two pre-orders are two orders: the second pickup replaces the cart only wh
     .poll(() => cartState(page))
     .toMatchObject({ lines: [{ menuItemId: 'i2' }], run: { runId: 'r2' } });
 });
+
+test('at 200% text on a 360px phone, a whole pickup choice fits in the item sheet', async ({
+  page,
+}) => {
+  await page.route('**/api/stores/cafe/menu', (route) => {
+    const two = preorderMenu(RAMEN, null);
+    const coffee = two.categories[0]!.items[0]!;
+    coffee.preorder = [RAMEN, run('r2', 'Ramen night', 4)];
+    return route.fulfill({ json: two });
+  });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/s/cafe/menu');
+  await expect(page.getByText('Order by').first()).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.getByRole('button', { name: 'Choose options for Cold Coffee' }).click();
+  const choice = page.getByRole('dialog').getByRole('radio').first();
+  await choice.scrollIntoViewIfNeeded();
+  // The photo and the footer once took all but a 94px strip, shorter than one choice (/break, 26 December 2026).
+  const fits = await choice.evaluate((input) => {
+    const label = input.closest('label')!.getBoundingClientRect();
+    let area = input.parentElement;
+    while (area && getComputedStyle(area).overflowY !== 'auto') area = area.parentElement;
+    const box = area!.getBoundingClientRect();
+    return { choice: Math.round(label.height), area: Math.round(box.height) };
+  });
+  expect(
+    fits.choice,
+    `a pickup choice (${fits.choice}px) in a ${fits.area}px scroll area`,
+  ).toBeLessThanOrEqual(fits.area);
+});
