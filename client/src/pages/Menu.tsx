@@ -60,6 +60,8 @@ export function MenuPage() {
     },
     [coverRef, sharpenCover],
   );
+  // A cover that fails to load is taken out: the card's own surface shows, not the broken-image box.
+  const [brokenCover, setBrokenCover] = useState<string | null>(null);
   const [selected, setSelected] = useState<MenuItem | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
@@ -170,12 +172,13 @@ export function MenuPage() {
         {/* In-flow pills and title, and no overflow clip, so enlarged text makes the cover taller instead of stacking
             the title under the pills (the photo and scrim carry the rounding). */}
         <div className="relative flex aspect-[21/9] flex-col justify-between rounded-card bg-surface-2 shadow-card">
-          {coverSrc && (
+          {coverSrc && coverSrc !== brokenCover && (
             <img
               ref={attachCover}
               src={coverSrc}
               {...LCP_IMAGE_PROPS}
               alt=""
+              onError={() => setBrokenCover(coverSrc)}
               className="absolute inset-0 h-full w-full rounded-card object-cover"
             />
           )}

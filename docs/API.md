@@ -807,7 +807,9 @@ pickup has not ended, soonest pickup first; a deleted pre-order's run only while
 `order_windows` is off.
 
 `GET …/:runId/prep-list` (`orders.view`) answers `{ prepList: PrepListDto }`: totals over the run's paid orders that are
-not cancelled or rejected, per item and per option, with the lines' notes, most first.
+not cancelled or rejected, per item and per option, with the lines' notes, most first. Each item's `noteGroups` is its
+notes grouped by trimmed text (case as written): `{ note, quantity, tokens }`, the units asking for it and those orders'
+pickup tokens, most units first. `notes` (one per noted line, unordered for display) stays for older clients.
 
 `POST …/:runId/transition` (`requireStore('orders.transition')` → `writeLimiter` → `validate(transitionRunSchema)`): body
 `{ status: 'PREPARING' | 'READY' }` and nothing else. Moves every order of the run through the single-order move
@@ -2265,7 +2267,7 @@ pickupUntil, ordersLeft, itemLeft, allowModifiers, allowNotes, price, fixedChoic
 - `StoreRunDto`: `{ id, windowId, name, pickupOn, cutoffAt, pickupFrom, pickupUntil, closed, orders: { total, placed,
 preparing, ready } }`; `closed` means the cutoff has passed.
 - `PrepListDto`: `{ runId, orders, items: { menuItemId, name, quantity, options: { group, name, quantity }[],
-notes: string[] }[] }`.
+notes: string[], noteGroups: { note, quantity, tokens: string[] }[] }[] }`.
 
 ### ComplaintDto and HandledComplaintDto
 

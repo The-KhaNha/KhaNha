@@ -1,5 +1,5 @@
 // The cart handoff (P7-B PR 26): /cart#handoff=<token> claims the WhatsApp chat's cart once and fills this store's cart.
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -196,6 +196,52 @@ describe('useCartHandoff', () => {
     act(() => result.current.replace?.onKeep());
     expect(sessionStorage.getItem('khanha_cart_handoff')).toBeNull();
     expect(useCartStore.getState().storeId).toBe('s1');
+  });
+
+  it("asks before replacing a pre-order's cart at the same store, and keeps the chat cart", async () => {
+    useCartStore.setState({
+      storeId: 's2',
+      storeSlug: 'bakery',
+      storeName: 'Bakery',
+      run: {
+        runId: 'r1',
+        name: 'Ramen night',
+        cutoffAt: '2026-12-25T10:00:00.000Z',
+        allowNotes: false,
+        pickupFrom: '2026-12-25T14:00:00.000Z',
+        pickupUntil: '2026-12-25T15:00:00.000Z',
+      },
+      lines: [
+        {
+          lineKey: 'c1',
+          menuItemId: 'c1',
+          options: [],
+          name: 'Ramen',
+          unitPrice: 200,
+          imageUrl: null,
+          quantity: 1,
+          maxQuantity: null,
+        },
+      ],
+    });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.replace?.runs?.from?.runId).toBe('r1'));
+    expect(fetchStoreMenu).not.toHaveBeenCalled();
+    // "Go to my cart": the pre-order stays, and so does the chat cart, for after it is placed.
+    act(() => {
+      const ask = result.current.replace;
+      if (ask?.runs) ask.onCheckout();
+    });
+    expect(result.current.replace).toBeFalsy();
+    expect(useCartStore.getState().lines[0]?.name).toBe('Ramen');
+    expect(waiting()).toEqual(['h1']);
+    cleanup();
+    const next = setup('/cart');
+    await waitFor(() => expect(next.result.current.replace).toBeTruthy());
+    await act(async () => next.result.current.replace?.onReplace());
+    await waitFor(() => expect(useCartStore.getState().handoffId).toBe('h1'));
+    expect(useCartStore.getState()).toMatchObject({ run: null, lines: [{ menuItemId: 'b1' }] });
+    expect(waiting()).toEqual([]);
   });
 
   it('records no handoff when the chat added nothing to a cart already at its limit', async () => {

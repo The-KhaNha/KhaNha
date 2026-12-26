@@ -3968,6 +3968,7 @@ export type Database = {
         Returns: {
           menu_item_id: string;
           name: string;
+          note_groups: Json;
           notes: string[];
           options: Json;
           quantity: number;

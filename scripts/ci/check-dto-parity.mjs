@@ -32,6 +32,8 @@ export const CLIENT_OPTIONAL = [
   /^UserDto\.memberships\[\]\.staffCanEditStock\?$/,
   // A profile persisted in khanha_auth before P7-B.3a.
   /^UserDto\.(phoneVerified|whatsapp)\?$/,
+  // An API before the prep list grouped its notes: StaffPrepList shows `notes`.
+  /^PrepListDto\.items\[\]\.noteGroups\?$/,
 ];
 
 /** The client name for a server type: `XDto` is `X`; a type without the suffix keeps its name. */

@@ -79,6 +79,7 @@ export function StaffPrepList({ storeId, run }: { storeId: string; run: StoreRun
 }
 
 function PrepItems({ items }: { items: PrepList['items'] }) {
+  const t = useT();
   return (
     <ul className="space-y-2">
       {items.map((item) => (
@@ -94,9 +95,14 @@ function PrepItems({ items }: { items: PrepList['items'] }) {
                   {o.quantity} × {o.group}: {o.name}
                 </li>
               ))}
-              {item.notes.map((note, n) => (
-                <li key={n}>“{note}”</li>
-              ))}
+              {item.noteGroups
+                ? item.noteGroups.map((g) => (
+                    <li key={g.note}>
+                      {g.quantity} × “{g.note}” ·{' '}
+                      {t('Tokens: {tokens}', { tokens: g.tokens.join(', ') })}
+                    </li>
+                  ))
+                : item.notes.map((note, n) => <li key={n}>“{note}”</li>)}
             </ul>
           )}
         </li>

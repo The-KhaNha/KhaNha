@@ -31,6 +31,9 @@ const EMPTY_DRAFT = { name: '', email: '', phone: '' };
 const FIELDS: readonly Field[] = ['name', 'email', 'phone', 'password'];
 const isField = (value: string): value is Field => (FIELDS as readonly string[]).includes(value);
 
+const focusField = (field: Field) =>
+  document.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
+
 export function RegisterPage() {
   const user = useAuthStore(selectUser);
   const register = useAuthStore((s) => s.register);
@@ -84,7 +87,8 @@ export function RegisterPage() {
       password: validatePassword(values.password),
     };
     setErrors(nextErrors);
-    if (Object.values(nextErrors).some(Boolean)) return;
+    const invalid = FIELDS.find((field) => nextErrors[field]);
+    if (invalid) return focusField(invalid);
 
     setSubmitting(true);
     setServerError(null);
@@ -102,7 +106,7 @@ export function RegisterPage() {
       const field = err instanceof ApiError ? err.details?.field : undefined;
       if (err instanceof ApiError && field && isField(field)) {
         setErrors((prev) => ({ ...prev, [field]: err.message }));
-        document.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
+        focusField(field);
       } else {
         setServerError(err instanceof ApiError ? err.message : 'Something went wrong.');
       }
