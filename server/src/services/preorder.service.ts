@@ -1,4 +1,4 @@
-import { LISTED_STATUSES } from '../domain/orderMachine';
+import { COOKED_STATUSES } from '../domain/orderMachine';
 import { chooseRun, RUNS_LISTED, type PreorderRun, type PreorderWindow } from '../domain/preorder';
 import type { QuoteInput } from '../schemas/order.schema';
 import type { PrepListDto, StoreRunDto } from '../types/api';
@@ -100,9 +100,6 @@ export async function runPlacesTaken(
     });
   return taken;
 }
-
-/** The paid orders a run cooks: listed, and neither cancelled nor rejected. */
-const COOKED_STATUSES = LISTED_STATUSES.filter((s) => s !== 'CANCELLED' && s !== 'REJECTED');
 
 /**
  * GET /api/stores/:storeId/order-window-runs: the board's Pre-orders lane. The store's runs that have opened and whose
