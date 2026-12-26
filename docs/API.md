@@ -2302,7 +2302,8 @@ A store's pre-order as Manage edits it ([Pre-orders](#pre-orders)): store-local 
 | `runs`                                  | object[]       | `OrderWindowRunDto`, the next 4 whose pickup is not over, by pickup time                   |
 
 `OrderWindowRunDto`: `{ id, pickupOn (YYYY-MM-DD, the store's day), opensAt, cutoffAt, pickupFrom, pickupUntil (ISO 8601),
-skipped, changed (a manager moved or skipped it alone), orderCount, local }`. `local` is the run as it stands in the store's
+skipped, changed (a manager moved or skipped it alone), orderCount (the paid orders it will cook: an abandoned checkout, a
+cancelled or a rejected order is not counted), local }`. `local` is the run as it stands in the store's
 clock, in the pre-order's own terms: `{ opensDaysBefore, opensAt, cutoffDaysBefore, cutoffAt, pickupFrom, pickupUntil }`
 (HH:MM), so a run moved before is edited from its own times.
 
