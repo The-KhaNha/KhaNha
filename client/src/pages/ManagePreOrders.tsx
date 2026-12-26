@@ -27,7 +27,7 @@ const nextRun = (w: OrderWindow) =>
 export function ManagePreOrdersTab({ store }: { store: Pick<StoreSummary, 'id' | 'slug'> }) {
   const t = useT();
   // Per café, as the server decides it: the site-wide config reads a flag limited to some cafés as off.
-  const { features } = useStoreFeatures(store.id);
+  const { features, failed, retry } = useStoreFeatures(store.id);
   // Not persisted: a manager's own list, and a stale copy must never be what they edit.
   const windows = useResource(() => fetchOrderWindows(store.id), {
     key: `manage:preorders:${store.id}`,
@@ -120,11 +120,24 @@ export function ManagePreOrdersTab({ store }: { store: Pick<StoreSummary, 'id' |
 
   return (
     <div className="pt-4">
+      {/* A flag hidden from clients is left out of the answer: absent is unknown, not off. */}
       {features && features.order_windows !== true && (
         <p className="mb-3 flex gap-2 rounded-xl bg-surface-2 p-3 text-sm text-muted">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          {t('Pre-orders are not switched on yet: customers cannot order these yet.')}
+          {features.order_windows === false
+            ? t('Pre-orders are not switched on yet: customers cannot order these yet.')
+            : t('This page cannot tell whether customers can order pre-orders.')}
         </p>
+      )}
+      {failed && (
+        <ErrorState
+          compact
+          className="mb-3"
+          title={t('Unable to check whether customers can order pre-orders.')}
+          message={failed.message}
+          onRetry={retry}
+          unreachable={failed.isUnreachable}
+        />
       )}
       {refreshError}
       <Button

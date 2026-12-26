@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ToggleLeft } from 'lucide-react';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { EmptyState } from '../../components/EmptyState';
@@ -23,7 +23,11 @@ export function FeatureSwitches() {
   });
   useMfaRecheck(error);
   const [asking, setAsking] = useState<FeatureFlag | null>(null);
-  const [editing, setEditing] = useState<FeatureFlag | null>(null);
+  // A new object each time the editor opens: a save that lands late closes only the editor that sent it.
+  const [editing, setEditing] = useState<{ flag: FeatureFlag } | null>(null);
+  // Flags whose rules save is still out, even with its sheet closed: a second change could be answered first.
+  const [savingRules, setSavingRules] = useState<string[]>([]);
+  const listStale = useRef(false);
   const [saving, setSaving] = useState<{ key: string; enabled: boolean } | null>(null);
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
 
@@ -46,15 +50,25 @@ export function FeatureSwitches() {
   }
 
   /** Throws on failure: the sheet shows why and stays open. */
-  async function saveRules({ key }: FeatureFlag, rules: FlagRules) {
+  async function saveRules(session: { flag: FeatureFlag }, rules: FlagRules) {
+    const { key } = session.flag;
+    setSavingRules((keys) => [...keys, key]);
     try {
       const saved = await setFeatureFlagRules(key, rules);
       mutate((flags) => flags.map((flag) => (flag.key === key ? saved : flag)));
-      setEditing(null);
+      // The reload after an earlier failed save may have failed too, and mutate() keeps that error.
+      if (listStale.current) {
+        listStale.current = false;
+        reload();
+      }
+      setEditing((current) => (current === session ? null : current));
     } catch (err) {
       // As in flip: the change may have been saved and only its answer lost.
+      listStale.current = true;
       reload();
       throw err;
+    } finally {
+      setSavingRules((keys) => keys.filter((k) => k !== key));
     }
   }
 
@@ -117,7 +131,7 @@ export function FeatureSwitches() {
                     }
                     onChange={(next) => {
                       // Ignored rather than disabled: a disabled switch would drop keyboard focus mid-save.
-                      if (saving) return;
+                      if (saving || savingRules.includes(flag.key)) return;
                       if (next) void flip(flag, true);
                       else setAsking(flag);
                     }}
@@ -128,11 +142,16 @@ export function FeatureSwitches() {
                   className="mt-1"
                   aria-label={`Edit rules for ${flagName(flag.key)}`}
                   onClick={() => {
-                    if (!saving) setEditing(flag);
+                    if (!saving && !savingRules.includes(flag.key)) setEditing({ flag });
                   }}
                 >
                   Edit rules
                 </Button>
+                {savingRules.includes(flag.key) && (
+                  <p role="status" className="mt-2 text-sm text-muted">
+                    Saving rules…
+                  </p>
+                )}
                 {failed?.key === flag.key && (
                   <p role="alert" className="mt-2 text-sm font-semibold text-brand-700">
                     {failed.text}
@@ -145,7 +164,7 @@ export function FeatureSwitches() {
       )}
       {editing && (
         <FlagRulesSheet
-          flag={editing}
+          flag={editing.flag}
           onSave={(rules) => saveRules(editing, rules)}
           onClose={() => setEditing(null)}
         />

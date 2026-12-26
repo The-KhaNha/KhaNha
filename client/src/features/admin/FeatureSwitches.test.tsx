@@ -234,6 +234,56 @@ describe('FeatureSwitches', () => {
     expect(svc.fetchFeatureFlags).toHaveBeenCalledTimes(2);
   });
 
+  const goBack = async () => {
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  };
+
+  it('refuses another change to a flag while its rules save is out, its sheet closed', async () => {
+    let answer: (saved: FeatureFlag) => void = () => {};
+    svc.setFeatureFlagRules.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<FeatureSwitches />);
+    fireEvent.click(within(await openRules()).getByRole('button', { name: 'Save rules' }));
+    await goBack();
+    expect(screen.getByRole('status')).toHaveTextContent('Saving rules');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit rules for Pickup code check' }));
+    fireEvent.click(await theSwitch());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    answer(flag());
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+    await openRules();
+  });
+
+  it('leaves another editor open when a save lands after Back', async () => {
+    svc.fetchFeatureFlags.mockResolvedValue([flag(), flag({ key: 'modifiers' })]);
+    let answer: (saved: FeatureFlag) => void = () => {};
+    svc.setFeatureFlagRules.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<FeatureSwitches />);
+    fireEvent.click(within(await openRules()).getByRole('button', { name: 'Save rules' }));
+    await goBack();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit rules for Dish options' }));
+    answer(flag({ rules: { percent: 5 } }));
+    expect(await screen.findByText('5% of signed-in people')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Who gets Dish options?' })).toBeInTheDocument();
+  });
+
+  it('shows the list again when a retry saves after the save and its reload failed', async () => {
+    svc.fetchFeatureFlags
+      .mockResolvedValueOnce([flag()])
+      .mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'No answer.'))
+      .mockResolvedValue([flag({ rules: { percent: 5 } })]);
+    svc.setFeatureFlagRules
+      .mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'No answer.'))
+      .mockResolvedValue(flag({ rules: { percent: 5 } }));
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(await screen.findByText("Feature switches didn't load")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(await screen.findByText('5% of signed-in people')).toBeInTheDocument();
+    expect(screen.queryByText("Feature switches didn't load")).not.toBeInTheDocument();
+  });
+
   it('offers a retry in the sheet when the cafés do not load', async () => {
     stores.fetchStores.mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Broken.'));
     render(<FeatureSwitches />);

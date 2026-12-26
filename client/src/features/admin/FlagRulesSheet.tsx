@@ -19,10 +19,13 @@ function Check({
   label,
   checked,
   onChange,
+  disabled,
 }: {
   label: string;
   checked: boolean;
   onChange: () => void;
+  // On the input itself: the sheet's focus trap does not see a disabled fieldset.
+  disabled: boolean;
 }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body font-semibold has-disabled:cursor-default has-disabled:opacity-50">
@@ -31,6 +34,7 @@ function Check({
         className="h-5 w-5 shrink-0 accent-brand-500"
         checked={checked}
         onChange={onChange}
+        disabled={disabled}
       />
       <span className="min-w-0 wrap-anywhere">{label}</span>
     </label>
@@ -133,6 +137,7 @@ export function FlagRulesSheet({
                   type="search"
                   className="mt-2 [&_input:disabled]:opacity-50"
                   value={search}
+                  disabled={!!noStores}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               )}
@@ -142,6 +147,7 @@ export function FlagRulesSheet({
                     <Check
                       label={label}
                       checked={draft.storeIds.includes(id)}
+                      disabled={!!noStores}
                       onChange={() => setDraft((d) => ({ ...d, storeIds: toggle(d.storeIds, id) }))}
                     />
                   </li>
@@ -167,6 +173,7 @@ export function FlagRulesSheet({
                 key={role}
                 label={ROLE_LABELS[role]}
                 checked={draft.roles.includes(role)}
+                disabled={!!noRoles}
                 onChange={() => setDraft((d) => ({ ...d, roles: toggle(d.roles, role) }))}
               />
             ))}
