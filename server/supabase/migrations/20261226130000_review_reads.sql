@@ -143,6 +143,150 @@ $$;
 revoke execute on function public.moderate_review(uuid, text, text, jsonb, text) from public, anon, authenticated;
 grant execute on function public.moderate_review(uuid, text, text, jsonb, text) to service_role;
 
+-- A customer's edit must not lift a café's pending report (re-created from 20261225110000_reviews.sql; same signature,
+-- so its grants stay).
+create or replace function public.submit_review(
+  p_order_id uuid,
+  p_user_id uuid,
+  p_rating integer,
+  p_comment text default null,
+  p_tags text[] default '{}',
+  p_items jsonb default '[]',
+  p_actor jsonb default null,
+  p_request_id text default null,
+  p_now timestamptz default now()
+)
+returns table (review_id uuid, outcome text)
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_order public.orders;
+  v_window integer;
+  v_review public.store_reviews;
+  v_status text;
+  v_old_items uuid[];
+  v_item uuid;
+  v_same boolean;
+  v_is_new boolean;
+begin
+  perform set_config('app.actor', coalesce(p_actor::text, ''), true);
+  perform set_config('app.request_id', coalesce(p_request_id, ''), true);
+
+  -- A deleted account writes nothing: a submit already past requireAuth when delete_own_account committed would put
+  -- back the comment and tags it cleared. KEY SHARE waits for that function's FOR UPDATE and re-reads the committed
+  -- row; the profile first, then the order, the same order delete_own_account takes them in.
+  perform 1 from public.profiles where id = p_user_id and deleted_at is null for key share;
+  if not found then
+    raise exception using message = 'UNAUTHORIZED';
+  end if;
+
+  -- The order's lock: two submits of one order run one after the other, so the second edits what the first wrote.
+  select * into v_order
+    from public.orders
+   where id = p_order_id and user_id = p_user_id
+     for update;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  select review_window_days into v_window from public.site_settings;
+  -- Null (collected before the hand-over time was kept) is outside the window too, as for complaints.
+  if v_order.status <> 'COLLECTED'
+     or coalesce(v_order.pickup_verified_at + make_interval(days => v_window) <= p_now, true) then
+    raise exception using message = 'REVIEW_NOT_ALLOWED';
+  end if;
+
+  if exists (
+    select 1
+      from jsonb_to_recordset(coalesce(p_items, '[]')) as x(order_item_id uuid, rating integer)
+      left join public.order_items oi on oi.id = x.order_item_id and oi.order_id = p_order_id
+     where oi.id is null or x.rating not in (1, 5)
+  ) or (select count(*) <> count(distinct x.order_item_id)
+         from jsonb_to_recordset(coalesce(p_items, '[]')) as x(order_item_id uuid))
+  then
+    raise exception using message = 'REVIEW_ITEM_INVALID';
+  end if;
+
+  -- Every write of a café's ratings takes this lock first, so the recounts below see each other's rows. Dishes belong
+  -- to one café, so their recounts need nothing more.
+  perform pg_advisory_xact_lock(hashtextextended('rating:' || v_order.store_id::text, 0));
+
+  select * into v_review from public.store_reviews where order_id = p_order_id;
+  if v_review.id is not null and v_review.created_at + interval '24 hours' <= p_now then
+    raise exception using message = 'REVIEW_EXISTS';
+  end if;
+
+  v_status := case
+    when p_comment is not null and exists (
+      select 1 from public.review_blocked_words w
+       where lower(p_comment) ~ ('\m' || regexp_replace(w.word, '([^[:alnum:]])', '\\\1', 'g') || '\M')
+    ) then 'FLAGGED'
+    else 'PUBLISHED'
+  end;
+
+  v_is_new := v_review.id is null;
+  if v_is_new then
+    insert into public.store_reviews (order_id, store_id, user_id, rating, comment, tags, status, created_at, updated_at)
+    values (p_order_id, v_order.store_id, p_user_id, p_rating, p_comment, coalesce(p_tags, '{}'), v_status, p_now, p_now)
+    returning * into v_review;
+    v_old_items := '{}';
+  else
+    select coalesce(array_agg(i.menu_item_id), '{}') into v_old_items
+      from public.item_ratings i where i.review_id = v_review.id;
+    select v_review.rating = p_rating
+       and v_review.comment is not distinct from p_comment
+       and v_review.tags = coalesce(p_tags, '{}')
+       and coalesce((select jsonb_agg(jsonb_build_object('order_item_id', i.order_item_id, 'rating', i.rating)
+                                        order by i.order_item_id)
+                       from public.item_ratings i where i.review_id = v_review.id), '[]')
+         = coalesce((select jsonb_agg(jsonb_build_object('order_item_id', x.order_item_id, 'rating', x.rating)
+                                        order by x.order_item_id)
+                       from jsonb_to_recordset(coalesce(p_items, '[]')) as x(order_item_id uuid, rating integer)), '[]')
+      into v_same;
+    if v_same then
+      return query select v_review.id, 'unchanged'::text;
+      return;
+    end if;
+    -- A review an admin hid stays hidden whatever the customer changes, and one a café reported stays FLAGGED until an
+    -- admin decides. A decision older than the report (an earlier report's) does not count.
+    update public.store_reviews
+       set rating = p_rating, comment = p_comment, tags = coalesce(p_tags, '{}'),
+           status = case
+             when status = 'HIDDEN' then 'HIDDEN'
+             when status = 'FLAGGED' and reported_at is not null
+                  and (moderated_at is null or moderated_at < reported_at) then 'FLAGGED'
+             else v_status
+           end
+     where id = v_review.id
+     returning * into v_review;
+    delete from public.item_ratings i where i.review_id = v_review.id;
+  end if;
+
+  insert into public.item_ratings (review_id, order_item_id, menu_item_id, store_id, user_id, rating, created_at)
+  select v_review.id, oi.id, oi.menu_item_id, v_order.store_id, p_user_id, x.rating, p_now
+    from jsonb_to_recordset(coalesce(p_items, '[]')) as x(order_item_id uuid, rating integer)
+    join public.order_items oi on oi.id = x.order_item_id;
+
+  perform public.recount_rating('store', v_order.store_id);
+  for v_item in
+    select distinct m from (
+      select unnest(v_old_items) as m
+      union
+      select i.menu_item_id from public.item_ratings i where i.review_id = v_review.id
+    ) t
+  loop
+    perform public.recount_rating('menu_item', v_item);
+  end loop;
+
+  perform public.emit_event(
+    case when v_is_new then 'review.submitted' else 'review.edited' end,
+    'review', v_review.id, v_order.store_id,
+    jsonb_build_object('orderId', p_order_id, 'rating', p_rating, 'status', v_review.status), p_actor, p_request_id
+  );
+  return query select v_review.id, (case when v_is_new then 'submitted' else 'edited' end)::text;
+end;
+$$;
+
 -- The rating prompt (review.prompt) is queued 30 minutes after order.collected the way the pickup reminder is, so the
 -- delayed send takes it too (re-created from 20261221160000_order_deadlines.sql; same signature, so its grants stay).
 create or replace function public.queue_send_delayed(p_queue text, p_message jsonb, p_delay_seconds integer)

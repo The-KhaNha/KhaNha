@@ -101,8 +101,9 @@ export async function submitReview(
       })
       .single()
       .throwOnError();
-    const review = await readReview(data.review_id);
+    // Before any read that can fail: the write is committed, and a retry of it reports 'unchanged'.
     if (data.outcome !== 'unchanged') invalidateRatings(order.store_id);
+    const review = await readReview(data.review_id);
     return {
       review,
       outcome: data.outcome as ReviewOutcome,
@@ -230,6 +231,15 @@ export async function moderateReview(
   ctx: RequestContext,
 ): Promise<{ review: ManagedReviewDto; changed: boolean }> {
   if (!isUuid(reviewId)) throw notFound('Review not found.');
+  // The café whose caches to drop, read before the write: a failed read after it would leave them stale, and a retry
+  // reports no change. A review never moves to another café.
+  const { data: target } = await supabaseAdmin
+    .from('store_reviews')
+    .select('store_id')
+    .eq('id', reviewId)
+    .maybeSingle()
+    .throwOnError();
+  if (!target) throw notFound('Review not found.');
   let changed: boolean;
   try {
     const { data } = await supabaseAdmin
@@ -246,9 +256,8 @@ export async function moderateReview(
     if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Review not found.');
     throw err;
   }
-  const review = await readManagedReview(reviewId);
-  if (changed) invalidateRatings(review.storeId);
-  return { review, changed };
+  if (changed) invalidateRatings(target.store_id);
+  return { review: await readManagedReview(reviewId), changed };
 }
 
 /**

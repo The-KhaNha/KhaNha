@@ -221,11 +221,15 @@ P5 PR 18. Two sweeps and a reminder keep the café to its promise and the counte
   `occurredAt` is the reminder time, so the 10-minute stale check counts from then. When it arrives, the template
   (`pickup.reminder`, pushed) is written only while the order is still `READY`.
 - **The rating prompt** (P7.5). After `order.collected`, `notifyHandler` calls `scheduleReviewPrompt`, which queues a
-  `review.prompt` the same way, `REVIEW_PROMPT_MINUTES` (30, `server/src/domain/notifications.ts`, a platform constant)
-  later, with an event id derived from `order.collected`'s. When it arrives, the template (`review.prompt`, "How was your
-  order?", pushed, opening the order page) is written only while the order is still `COLLECTED`, has no review
-  (`review.service.orderHasReview`, whatever its status) and the `reviews` flag is on for the customer at that store
-  (the template's `onlyUnreviewed`, checked in `notifyOrderEvent`); otherwise nothing is written.
+  `review.prompt` the same way, due `REVIEW_PROMPT_MINUTES` (30, `server/src/domain/notifications.ts`, a platform
+  constant) after the collection itself (`order.collected`'s `occurredAt`, kept as the message's), with an event id
+  derived from `order.collected`'s. A worker running late waits only what is left, and a prompt already stale (40
+  minutes after collection, well inside the review window of at least a day) is not queued. When it arrives, the
+  template (`review.prompt`, "How was your order?", pushed, opening the order page) is written only while the order is
+  still `COLLECTED`, has no review (`review.service.orderHasReview`, whatever its status) and the `reviews` flag is on
+  for the customer, with their role, at that store (the template's `onlyUnreviewed`, `mayStillReview` in
+  `notifyOrderEvent`); otherwise nothing is written. `sendPush` asks `mayStillReview` again before the push goes out,
+  so a review written in between stops it.
 
 ## Pre-orders
 

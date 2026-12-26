@@ -1,6 +1,7 @@
 // The shown scores (P7.5, domain/ratings.ts), how a reviewer is named to strangers, and the review schemas' bounds.
 import { describe, expect, it } from 'vitest';
 import { likedPercent, storeRating } from '../../src/domain/ratings';
+import { listNotificationsSchema } from '../../src/schemas/notification.schema';
 import {
   listManagedReviewsSchema,
   listPublicReviewsSchema,
@@ -79,6 +80,26 @@ describe('review schemas', () => {
     expect(listPublicReviewsSchema.safeParse({ cursor: '2026-02-30T10:00:00Z|x' }).success).toBe(
       false,
     );
+  });
+
+  it('refuse a timestamp Postgres would not parse, in every list that takes the cursor', () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const accepts = (timestamp: string) =>
+      [listPublicReviewsSchema, listManagedReviewsSchema, listNotificationsSchema].map(
+        (schema) => schema.safeParse({ cursor: `${timestamp}|${id}` }).success,
+      );
+    for (const good of ['00Z', '00+00:00', '00.123456+05:30', '00-12:00', '00+14:00']) {
+      expect(accepts(`2026-12-26T10:00:${good}`), good).toEqual([true, true, true]);
+    }
+    for (const bad of [
+      '2026-12-26T10:00:00+00:99',
+      '2026-12-26T10:00:00+99:00',
+      '2026-12-26T10:00:00..5Z',
+      '2026-12-26T10:00.Z',
+      '0000-01-01T10:00:00Z',
+    ]) {
+      expect(accepts(bad), bad).toEqual([false, false, false]);
+    }
   });
 
   it('narrow a managed list by status', () => {

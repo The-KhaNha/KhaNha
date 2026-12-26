@@ -3,23 +3,43 @@
 import { pino } from 'pino';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as NotificationService from '../../src/services/notification.service';
+import type * as PushService from '../../src/services/push.service';
 
 const orderHasReview = vi.hoisted(() => vi.fn<(orderId: string) => Promise<boolean>>());
 const isEnabled = vi.hoisted(() => vi.fn<(key: string) => Promise<boolean>>());
 const rpc = vi.hoisted(() => vi.fn());
 const order = vi.hoisted(() => ({ row: {} as Record<string, unknown> }));
+const send = vi.hoisted(() => vi.fn(async () => 'sent'));
+
+vi.mock('../../src/integrations/push', () => ({ pushSender: () => ({ send }) }));
 
 vi.mock('../../src/services/review.service', () => ({ orderHasReview }));
 vi.mock('../../src/services/flags.service', () => ({ isEnabled }));
 vi.mock('../../src/utils/supabase', async (importOriginal) => {
-  // Every orders read answers the one row under test; every rpc is recorded.
-  const chain: Record<string, unknown> = {};
-  for (const step of ['select', 'eq', 'maybeSingle']) chain[step] = () => chain;
-  chain.throwOnError = async () => ({ data: order.row });
+  // Every read answers its table's one row (orders: the row under test); every rpc is recorded.
+  const rows: Record<string, unknown> = {
+    profiles: { role: 'CUSTOMER' },
+    notifications: {
+      id: 'notification-1',
+      user_id: 'user-1',
+      store_id: 'store-1',
+      type: 'review.prompt',
+      title: 'How was your order?',
+      body: 'Rate it.',
+      data: { path: '/orders/x', orderId: 'x' },
+    },
+    push_subscriptions: { id: 'sub-1', user_id: 'user-1', revoked_at: null },
+  };
+  const from = (table: string) => {
+    const chain: Record<string, unknown> = {};
+    for (const step of ['select', 'eq', 'maybeSingle']) chain[step] = () => chain;
+    chain.throwOnError = async () => ({ data: rows[table] ?? order.row });
+    return chain;
+  };
   return {
     ...(await importOriginal<typeof import('../../src/utils/supabase')>()),
     supabaseAdmin: {
-      from: () => chain,
+      from,
       rpc: (...args: unknown[]) => {
         rpc(...args);
         return { throwOnError: async () => ({ data: 'notification-1' }) };
@@ -30,10 +50,12 @@ vi.mock('../../src/utils/supabase', async (importOriginal) => {
 
 let notifyOrderEvent: typeof NotificationService.notifyOrderEvent;
 let scheduleReviewPrompt: typeof NotificationService.scheduleReviewPrompt;
+let sendPush: typeof PushService.sendPush;
 beforeAll(async () => {
   vi.resetModules();
   ({ notifyOrderEvent, scheduleReviewPrompt } =
     await import('../../src/services/notification.service.js'));
+  ({ sendPush } = await import('../../src/services/push.service.js'));
 });
 
 const log = pino({ level: 'silent' });
@@ -49,6 +71,7 @@ const event = (type: string, occurredAt = new Date().toISOString()) => ({
 
 beforeEach(() => {
   rpc.mockClear();
+  send.mockClear();
   order.row = {
     id: ORDER,
     user_id: 'user-1',
@@ -81,7 +104,12 @@ describe('sending review.prompt', () => {
         }),
       ],
     ]);
-    expect(isEnabled).toHaveBeenCalledWith('reviews', { storeId: 'store-1', userId: 'user-1' });
+    // With the role: a `reviews` flag limited to roles is off without it.
+    expect(isEnabled).toHaveBeenCalledWith('reviews', {
+      storeId: 'store-1',
+      userId: 'user-1',
+      role: 'CUSTOMER',
+    });
   });
 
   it('writes nothing for an order already reviewed', async () => {
@@ -103,10 +131,30 @@ describe('sending review.prompt', () => {
   });
 });
 
+describe('pushing review.prompt', () => {
+  const push = () =>
+    sendPush(
+      { notificationId: 'notification-1', subscriptionId: 'sub-1' },
+      new Date().toISOString(),
+      log,
+    );
+
+  it('sends while the order may still be reviewed', async () => {
+    expect(await push()).toBe('sent');
+  });
+
+  it('sends nothing for an order reviewed since the prompt was written', async () => {
+    orderHasReview.mockResolvedValue(true);
+    expect(await push()).toBe('skipped');
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 describe('scheduleReviewPrompt', () => {
   it('queues review.prompt 30 minutes after order.collected, with an id derived from the event', async () => {
     const now = Date.parse('2026-12-25T10:00:00Z');
-    expect(await scheduleReviewPrompt(event('order.collected'), log, now)).toBe(true);
+    const collected = event('order.collected', new Date(now).toISOString());
+    expect(await scheduleReviewPrompt(collected, log, now)).toBe(true);
     expect(rpc).toHaveBeenCalledWith('queue_send_delayed', {
       p_queue: 'q_notifications',
       p_message: expect.objectContaining({
@@ -120,10 +168,31 @@ describe('scheduleReviewPrompt', () => {
     });
     const [[, first]] = rpc.mock.calls as [[string, { p_message: { eventId: string } }]];
     rpc.mockClear();
-    await scheduleReviewPrompt(event('order.collected'), log, now);
+    await scheduleReviewPrompt(collected, log, now);
     const [[, second]] = rpc.mock.calls as [[string, { p_message: { eventId: string } }]];
     // A repeat of order.collected queues the same id: create_notification keeps one row.
     expect(second.p_message.eventId).toBe(first.p_message.eventId);
+  });
+
+  it.each([
+    [20, 600],
+    [35, 0],
+  ])('counts from the collection when processed %i minutes late', async (late, delay) => {
+    const collected = event('order.collected', '2026-12-25T10:00:00.000Z');
+    const now = Date.parse(collected.occurredAt) + late * 60_000;
+    expect(await scheduleReviewPrompt(collected, log, now)).toBe(true);
+    expect(rpc).toHaveBeenCalledWith('queue_send_delayed', {
+      p_queue: 'q_notifications',
+      p_message: expect.objectContaining({ occurredAt: '2026-12-25T10:30:00.000Z' }),
+      p_delay_seconds: delay,
+    });
+  });
+
+  it.each([40, 8 * 24 * 60])('queues nothing %i minutes after the collection', async (late) => {
+    const collected = event('order.collected', '2026-12-25T10:00:00.000Z');
+    const now = Date.parse(collected.occurredAt) + late * 60_000;
+    expect(await scheduleReviewPrompt(collected, log, now)).toBe(false);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('queues nothing for an order that is not collected', async () => {

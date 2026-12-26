@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   complaintNotices,
+  freshSecondsLeft,
   runClosedNotice,
   PICKUP_REMINDER_MINUTES,
   quietReason,
@@ -167,9 +168,9 @@ export async function schedulePickupReminder(
 
 /**
  * The rating prompt (P7.5): on order.collected, a `review.prompt` for this order is queued to arrive
- * REVIEW_PROMPT_MINUTES later, and notifyOrderEvent sends it then only if the order is still unreviewed and reviews are
- * on for its customer. Its event id comes from order.collected's, so a repeat makes one prompt row. Returns whether one
- * was queued: none for an order that is not COLLECTED.
+ * REVIEW_PROMPT_MINUTES after the collection itself, and notifyOrderEvent sends it then only if the order is still
+ * unreviewed and reviews are on for its customer. Its event id comes from order.collected's, so a repeat makes one
+ * prompt row. Returns whether one was queued: none for an order that is not COLLECTED, or whose prompt is already stale.
  */
 export async function scheduleReviewPrompt(
   event: OrderEvent,
@@ -183,7 +184,12 @@ export async function scheduleReviewPrompt(
     .maybeSingle()
     .throwOnError();
   if (!order || order.status !== 'COLLECTED') return false;
-  const delaySeconds = REVIEW_PROMPT_MINUTES * 60;
+  const dueAt = new Date(
+    Date.parse(event.occurredAt) + REVIEW_PROMPT_MINUTES * 60 * 1000,
+  ).toISOString();
+  // An event processed this late says nothing. This also covers a closed review window: it is at least a day long.
+  if (freshSecondsLeft(dueAt, now) <= 0) return false;
+  const delaySeconds = Math.max(0, Math.floor((Date.parse(dueAt) - now) / 1000));
   await supabaseAdmin
     .rpc('queue_send_delayed', {
       p_queue: 'q_notifications',
@@ -196,7 +202,7 @@ export async function scheduleReviewPrompt(
         actor: null,
         requestId: event.requestId,
         // When it is news: the stale check counts from here, not from order.collected.
-        occurredAt: new Date(now + delaySeconds * 1000).toISOString(),
+        occurredAt: dueAt,
       },
       p_delay_seconds: delaySeconds,
     })
@@ -206,9 +212,22 @@ export async function scheduleReviewPrompt(
 }
 
 /** Whether the order's customer may still be asked to rate it: no review of it yet, and `reviews` on for them. */
-async function mayStillReview(order: { id: string; store_id: string; user_id: string }) {
+export async function mayStillReview(order: { id: string; store_id: string; user_id: string }) {
   if (await orderHasReview(order.id)) return false;
-  return isEnabled('reviews', { storeId: order.store_id, userId: order.user_id });
+  // The role too: a flag limited to roles is off for a caller without one.
+  const { data: profile } = await supabaseAdmin
+    .from('profiles')
+    .select('role')
+    .eq('id', order.user_id)
+    .maybeSingle()
+    .throwOnError();
+  // A deleted account gets no prompt.
+  if (!profile) return false;
+  return isEnabled('reviews', {
+    storeId: order.store_id,
+    userId: order.user_id,
+    role: profile.role,
+  });
 }
 
 /** A stable uuid for a message derived from an event: the same event always gives the same id. */

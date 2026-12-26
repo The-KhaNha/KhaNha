@@ -73,7 +73,7 @@ export interface OrderTemplate {
   notByRecipient?: boolean;
   /** Not sent for a pre-order: it is news for the kitchen at its cutoff (the run-closed notice), not when it is paid. */
   notForPreorder?: boolean;
-  /** Sent only while the customer may still rate the order: no review yet and `reviews` on (notifyOrderEvent checks). */
+  /** Sent only while the customer may still rate the order: no review yet and `reviews` on (checked when written and when pushed). */
   onlyUnreviewed?: boolean;
   render(order: OrderFacts): NotificationContent;
   /** Also sent on WhatsApp (customer templates only), when the customer's chat is linked and opted in. */

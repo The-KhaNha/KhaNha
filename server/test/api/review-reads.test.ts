@@ -357,6 +357,31 @@ describe('a café reports a review', () => {
     ]);
   });
 
+  it('stays flagged through a clean edit by the customer, after an earlier decision too', async () => {
+    const { id: orderId, lineId } = await collected();
+    const send = (comment: string) =>
+      api()
+        .post(`/api/orders/${orderId}/review`)
+        .set(auth(customer1.token))
+        .send({ rating: 4, comment, items: [{ orderItemId: lineId, liked: true }] });
+    const id = (await send('Fine')).body.review.id as string;
+
+    expect((await report(id)).status).toBe(200);
+    expect((await send('Lovely coffee')).body.review.status).toBe('FLAGGED');
+    expect(await publicReviews()).toEqual([]);
+
+    // Reported again after an admin published it: the old decision does not answer the new report.
+    expect((await moderate(id, 'PUBLISHED')).status).toBe(200);
+    expect((await report(id)).status).toBe(200);
+    expect((await send('Good coffee')).body.review.status).toBe('FLAGGED');
+    expect(await publicReviews()).toEqual([]);
+
+    // The word filter's own flag, with the report answered, still clears on a clean edit.
+    expect((await moderate(id, 'PUBLISHED')).status).toBe(200);
+    expect((await send('shit service')).body.review.status).toBe('FLAGGED');
+    expect((await send('Better now')).body.review.status).toBe('PUBLISHED');
+  });
+
   it('the store list shows every status to its managers, and a status narrows it', async () => {
     const published = await reviewed(5);
     const flagged = await reviewed(1, false, customer1, 'shit');
