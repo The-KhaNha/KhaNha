@@ -38,6 +38,8 @@ export function AddControl({ item, photoRef, onCustomise }: AddControlProps) {
   const add = cardAdd(item);
   // A pre-order item goes in for its one open run (P7-B.5); an ordinary one for now.
   const run = add.kind === 'ADD' ? add.run : null;
+  // The staging journeys add an ordinary item only: a pre-order would wait on the board until its cutoff.
+  const testId = item.preorder ? undefined : 'journey-add-to-cart';
   // A saved line for another pickup is not this card's to step: Add asks to replace the cart.
   const inThisRun = useCartStore((s) => sameKind(s, run));
 
@@ -58,7 +60,9 @@ export function AddControl({ item, photoRef, onCustomise }: AddControlProps) {
   // Its lines differ by their options (or by the pickup it is for), so one stepper here could not say which line it
   // steps: the sheet adds.
   if (add.kind === 'SHEET')
-    return <AddButton onAdd={onCustomise} label={`Choose options for ${item.name}`} />;
+    return (
+      <AddButton onAdd={onCustomise} label={`Choose options for ${item.name}`} testId={testId} />
+    );
 
   const maxQuantity = availableQuantity(item);
   const limit = lineLimit(maxQuantity, limits);
@@ -80,5 +84,5 @@ export function AddControl({ item, photoRef, onCustomise }: AddControlProps) {
     );
   }
 
-  return <AddButton onAdd={handleAdd} label={`Add ${item.name} to cart`} />;
+  return <AddButton onAdd={handleAdd} label={`Add ${item.name} to cart`} testId={testId} />;
 }

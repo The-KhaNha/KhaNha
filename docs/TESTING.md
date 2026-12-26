@@ -381,6 +381,37 @@ seen failing with the fix reverted. The guards added with the break-test fixes:
 | a lazy page's chunk cut by a switch ending in "This page didn't load" (some Chromium versions keep the failed import)                                                                                                                                                                                                                                                     | `client/src/components/PageBoundary.test.tsx` (page scope reloads once by itself after the 1.5 s wait, not at all if the page is gone by then, then the message and a reload on `online`; never for a sheet or a render bug); `client/e2e/network-switch.spec.ts` (the order page cut on the Orders list still opens)                                                                                                                                      |
 | a first read cut by a switch showing "couldn't reach the server" though the network is back a second later                                                                                                                                                                                                                                                                | `client/src/lib/useResource.test.ts` "after a network switch" (one quick retry of a fast failure, none for a timeout, a reload on `online`); `client/e2e/network-switch.spec.ts`                                                                                                                                                                                                                                                                           |
 
+## Staging journeys
+
+`.github/workflows/staging-journeys.yml` uses the deployed staging app as real people do, on a 360px phone, and passes or
+fails (`client/playwright.journeys.config.ts`, `client/e2e-journeys/`). Not the one-order smoke after each deploy
+(`client/e2e-staging/`).
+
+- **What runs.** A customer signs in, adds a dish (choosing its first options), checks out and pays (Razorpay test
+  mode by Netbanking, or the fake provider's page). The store's staff find that order on the board and take it to
+  collected, entering the customer's pickup code where the store checks it. The customer sees it collected, and rates it
+  if the `reviews` flag is on (through the API: there is no rating screen yet; otherwise the step is annotated as
+  skipped). A manager opens every section of Manage, read-only. A CSP violation or page error fails the run; on the
+  manager's tour so do a console error and a 5xx.
+- **When.** Nightly at 02:30 IST, and on demand: Actions → staging-journeys → Run workflow (from `dev`), or
+  `gh workflow run staging-journeys.yml --ref dev`. GitHub runs schedules, and offers Run workflow, only once the file
+  is on `main`. A failed run uploads traces and screenshots (`staging-journeys`, 7 days). It shares `deploy-staging`'s
+  lock, so it never runs during a deploy.
+- **Never copy.** A journey finds things by route (`a[href="/cart"]`), form semantics (`input[name="email"]`,
+  `form button[type="submit"]`) and `data-testid="journey-<thing>"` hooks, never by visible text, label or accessible
+  name, and reads outcomes from the API (status codes, the order's `status`). Renaming a button or restyling a screen
+  does not fail it; changing the flow does. Keep a hook on its control when you move it:
+  `pnpm run check:journey-testids` (CI) fails when `client/src` no longer has one a journey uses. The one exception is
+  `e2e-journeys/razorpay.ts`, which drives Razorpay's own screen by its words and can break when Razorpay changes it.
+- **Accounts** (the `staging` Environment): variables `JOURNEY_CUSTOMER_EMAIL`, `JOURNEY_STAFF_EMAIL`,
+  `JOURNEY_MANAGER_EMAIL`, and optionally `JOURNEY_STORE_SLUG` (default `campus-cafe`; the staff and manager must work
+  there); secrets `JOURNEY_CUSTOMER_PASSWORD`, `JOURNEY_STAFF_PASSWORD`, `JOURNEY_MANAGER_PASSWORD`. The seeded demo
+  accounts (`server/scripts/seed-data.ts`) fit: `anishka@example.com`, `staff@campuscafe.local`,
+  `manager@campuscafe.local`, with the passwords staging was seeded with. A missing one fails the run.
+- **Each run leaves** a paid test order (and a rating, where ratings are on) on staging, and needs the store open with
+  a dish in stock.
+- **Not covered:** admin (it needs an authenticator code), WhatsApp, refunds, cancellations, sign-up, pre-orders.
+
 ## Continuous integration
 
 The root `pnpm test` also runs `scripts/codex/compat.test.mjs`: skill/role discovery parity, destructive-git denials,

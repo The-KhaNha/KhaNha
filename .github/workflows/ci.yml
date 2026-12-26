@@ -260,6 +260,8 @@ jobs:
       - run: pnpm run format:check
       - run: pnpm test
       - run: pnpm run check:durations
+      # The nightly staging journeys find controls by these hooks: a refactor that drops one fails here, not at night.
+      - run: pnpm run check:journey-testids
       # infra/host/*.sh is linted in the infra job; shellcheck ships with GitHub's Ubuntu image.
       - run: shellcheck scripts/ci/*.sh
       # The PR's commits only, here where it costs no extra job minute; security.yml scans the whole history weekly.

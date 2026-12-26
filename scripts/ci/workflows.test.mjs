@@ -357,3 +357,21 @@ test('pr-assign sweeps unassigned PRs on a schedule, skipping forks and bots', (
   // A failed `gh pr list` must fail the step, not leave the loop empty and green (review of PR 368).
   assert.match(text, /set -euo pipefail/);
 });
+
+// The journeys place real orders: their URL guard must pass staging's hosts and nothing else.
+test('staging-journeys refuses a URL that is not staging', () => {
+  const text = readFileSync(new URL('staging-journeys.yml', dir), 'utf8');
+  const pattern = text.match(/\[\[ "\$JOURNEY_BASE_URL" =~ (\S+) \]\]/)?.[1];
+  assert.ok(pattern, 'the guard step');
+  const allowed = new RegExp(pattern);
+  for (const url of ['https://staging.khanha.in', 'https://staff.staging.khanha.in/'])
+    assert.ok(allowed.test(url), url);
+  for (const url of [
+    'https://khanha.in',
+    'https://staff.khanha.in',
+    'https://staging.khanha.in.evil.example',
+    'https://evilstaging.khanha.in',
+    'https://khanha.in/?https://staging.khanha.in',
+  ])
+    assert.ok(!allowed.test(url), url);
+});

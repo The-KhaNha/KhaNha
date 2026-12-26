@@ -85,6 +85,9 @@ function OrderCard({
 
   return (
     <article
+      data-testid="journey-board-order"
+      data-order-id={order.id}
+      data-status={order.status}
       onAnimationEnd={handleAnimationEnd}
       className={cn(
         'relative flex min-w-0 flex-col overflow-hidden rounded-card border bg-surface p-4 pl-5 shadow-card transition-opacity duration-200',
@@ -227,6 +230,7 @@ function OrderCard({
           {awaiting && onReject && (
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
+                data-testid="journey-advance-order"
                 fullWidth
                 className="flex-1 basis-32"
                 loading={pending}
@@ -283,6 +287,7 @@ function OrderCard({
               <div className="flex flex-wrap gap-2">
                 {!waiting && (
                   <Button
+                    data-testid="journey-advance-order"
                     fullWidth
                     className="flex-1 basis-32"
                     loading={pending}

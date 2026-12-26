@@ -1,0 +1,67 @@
+name: staging-journeys
+
+# Whole flows on the deployed staging app, as real people use them (client/e2e-journeys; docs/TESTING.md "Staging
+# journeys"): nightly and on demand, a pass/fail gate. Never production.
+# A schedule runs main's copy of this file, so it starts once a release has carried it there; the `staging` Environment
+# must also list `main` in its deployment branches for that run (docs/DEPLOYMENT.md).
+on:
+  schedule:
+    # 02:30 IST (21:00 UTC the day before).
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Staging URL to test (default the STAGING_URL variable)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging
+    # deploy-staging's lock: never while staging is being deployed, and one journeys run at a time.
+    concurrency:
+      group: deploy-staging
+      queue: max
+      cancel-in-progress: false
+    env:
+      JOURNEY_BASE_URL: ${{ inputs.base_url || vars.STAGING_URL || 'https://staging.khanha.in' }}
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      # These place real orders: staging's hosts only.
+      - name: Refuse anything that is not staging
+        working-directory: .
+        run: |
+          [[ "$JOURNEY_BASE_URL" =~ ^https://([a-z0-9-]+\.)?staging\.khanha\.in/?$ ]] ||
+            { echo "::error::Not a staging URL: the journeys never run against production."; exit 1; }
+      # The journeys that match what staging serves: dev's, also for the schedule (which starts from main).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          cache-dependency-path: client/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium-headless-shell
+      - name: Run the journeys
+        env:
+          JOURNEY_CUSTOMER_EMAIL: ${{ vars.JOURNEY_CUSTOMER_EMAIL }}
+          JOURNEY_CUSTOMER_PASSWORD: ${{ secrets.JOURNEY_CUSTOMER_PASSWORD }}
+          JOURNEY_STAFF_EMAIL: ${{ vars.JOURNEY_STAFF_EMAIL }}
+          JOURNEY_STAFF_PASSWORD: ${{ secrets.JOURNEY_STAFF_PASSWORD }}
+          JOURNEY_MANAGER_EMAIL: ${{ vars.JOURNEY_MANAGER_EMAIL }}
+          JOURNEY_MANAGER_PASSWORD: ${{ secrets.JOURNEY_MANAGER_PASSWORD }}
+          JOURNEY_STORE_SLUG: ${{ vars.JOURNEY_STORE_SLUG }}
+        run: pnpm exec playwright test -c playwright.journeys.config.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: staging-journeys
+          path: client/test-results
+          retention-days: 7

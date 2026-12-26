@@ -575,6 +575,12 @@ reaches staging before production. The `staging` Environment holds `SUPABASE_ACC
 `SUPABASE_DB_PASSWORD` for the **staging** project, `SMOKE_PASSWORD` (secrets), `SMOKE_EMAIL` and `AWS_ROLE_ARN`
 (variables). `pnpm run db:push:staging` by hand is then only for a fix outside a deploy.
 
+The nightly [staging journeys](TESTING.md#staging-journeys) use the same Environment: variables
+`JOURNEY_CUSTOMER_EMAIL`, `JOURNEY_STAFF_EMAIL`, `JOURNEY_MANAGER_EMAIL` (optionally `JOURNEY_STORE_SLUG`), secrets
+`JOURNEY_CUSTOMER_PASSWORD`, `JOURNEY_STAFF_PASSWORD`, `JOURNEY_MANAGER_PASSWORD`. A schedule starts from `main`, so
+also add `main` to the Environment's deployment branches (Settings → Environments → staging; `dev` only until then, and
+the nightly run is refused).
+
 ## Production releases
 
 ### How a release reaches production

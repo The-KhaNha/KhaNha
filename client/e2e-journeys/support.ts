@@ -1,0 +1,67 @@
+// What every journey shares. No locator here reads copy: routes, form semantics and the `journey-*` test ids only, so
+// renaming a button or restyling a screen does not fail a journey (docs/TESTING.md "Staging journeys").
+import { expect, type BrowserContext, type Page } from '@playwright/test';
+
+export const STORE_SLUG = process.env.JOURNEY_STORE_SLUG || 'campus-cafe';
+
+/** A skip would let the run finish green without testing anything, so a missing secret fails it. */
+export function account(who: 'CUSTOMER' | 'STAFF' | 'MANAGER') {
+  const email = process.env[`JOURNEY_${who}_EMAIL`];
+  const password = process.env[`JOURNEY_${who}_PASSWORD`];
+  if (!email || !password)
+    throw new Error(
+      `JOURNEY_${who}_EMAIL and JOURNEY_${who}_PASSWORD must both be set (the staging Environment).`,
+    );
+  return { email, password };
+}
+
+/** Collects CSP violations and page errors from every page of the context; `problems` must end empty. */
+export async function watchContext(context: BrowserContext, problems: string[]) {
+  await context.exposeFunction('reportCspViolation', (v: string) => problems.push(v));
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      (window as unknown as { reportCspViolation: (v: string) => void }).reportCspViolation(
+        `CSP: ${e.effectiveDirective} ${e.blockedURI} on ${location.pathname}`,
+      );
+    });
+  });
+  context.on('weberror', (e) => problems.push(`Page error: ${e.error().message}`));
+}
+
+/** The page must already be on /login, or be about to be sent there (a section host keeps its own sign-in). */
+export async function signIn(page: Page, who: Parameters<typeof account>[0]) {
+  const { email, password } = account(who);
+  await expect(page).toHaveURL(/\/login/);
+  await page.locator('input[name="email"]').fill(email);
+  await page.locator('input[name="password"]').fill(password);
+  await page.locator('form button[type="submit"]').click();
+  await expect(page, `${who} could not sign in`).not.toHaveURL(/\/login/);
+}
+
+/**
+ * Reads the API as the signed-in user of `page`, with the token the app itself sends. Call before the navigation that
+ * makes the app's first signed-in request.
+ */
+export function apiReader(page: Page) {
+  let token: string | undefined;
+  let origin: string | undefined;
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    const auth = request.headers()['authorization'];
+    if (auth && url.pathname.startsWith('/api/')) [token, origin] = [auth, url.origin];
+  });
+  const call = async (path: string, data?: unknown) => {
+    await expect.poll(() => token, { message: 'no signed-in API request seen' }).toBeTruthy();
+    const response = await page.request.fetch(`${origin}/api${path}`, {
+      method: data === undefined ? 'GET' : 'POST',
+      headers: { authorization: token! },
+      data,
+    });
+    expect(response.ok(), `${path} answered ${response.status()}`).toBe(true);
+    return { status: response.status(), body: await response.json() };
+  };
+  return {
+    get: async <T>(path: string) => (await call(path)).body as T,
+    post: (path: string, data: unknown) => call(path, data),
+  };
+}

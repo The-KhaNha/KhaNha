@@ -306,6 +306,7 @@ export function ItemDetailSheet({ item, onClose, groups }: ItemDetailSheetProps)
         <div className="shrink-0 border-t border-line/70 p-4 pb-safe animate-fade-up [animation-delay:80ms]">
           <div className="pb-2">
             <Button
+              data-testid="journey-sheet-add"
               size="lg"
               fullWidth
               variant={added ? 'success' : 'primary'}

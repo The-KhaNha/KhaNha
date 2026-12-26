@@ -100,7 +100,7 @@ export function OrderPage() {
   const entries = timelineEntries(order);
 
   return (
-    <div className="space-y-4 pt-4">
+    <div className="space-y-4 pt-4" data-testid="journey-order-status" data-status={order.status}>
       {/* The sheet and its button leave with the cancel, so a screen reader would hear nothing of it. */}
       <p role="status" className="sr-only">
         {order.status === 'CANCELLED' && firstStatus !== 'CANCELLED' && 'Order cancelled'}
