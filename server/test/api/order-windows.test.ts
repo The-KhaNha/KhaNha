@@ -1,6 +1,8 @@
 // Local only: pre-orders (P7-B.5, P7-B PR 09). A manager's window yields dated runs in the store's timezone; an edit
 // moves only the runs that have no orders and were not changed by hand; one run is skipped or moved alone; the daily job
 // run twice adds nothing; a STAFF member and another store are refused. Every change leaves one event, a repeat none.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ORDER_WINDOW_LIMITS } from '../../src/schemas/limits';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -9,9 +11,11 @@ import {
   createStoreMember,
   deleteTestUser,
   expectError,
+  settle,
   testAuthMatrix,
   testStoreIsolation,
   type TestUser,
+  waitForLock,
 } from '../setup/helpers';
 import {
   auth,
@@ -24,13 +28,16 @@ import {
 } from '../setup/orders';
 
 useOrdersFixture();
+const run = promisify(execFile);
 
 let manager: TestUser;
 let itemId: string;
 
 beforeAll(async () => {
   manager = await createStoreMember(storeId, 'MANAGER');
-  itemId = Object.values(items)[0]?.id ?? '';
+  // Not the item placeOrder buys: with pre-orders on, an item in a live pre-order sells only through it. The fixture's
+  // items come in no fixed order, so the first one was sometimes that very item.
+  itemId = Object.values(items).find((item) => item.name !== 'Cold Coffee')?.id ?? '';
 });
 afterEach(async () => {
   const { data } = await supabaseAdmin
@@ -42,7 +49,7 @@ afterEach(async () => {
   // An order keeps its run, so the runs (and their windows) can only go once no order names them.
   await supabaseAdmin
     .from('orders')
-    .update({ window_run_id: null })
+    .update({ window_run_id: null, pickup_from: null, pickup_until: null })
     .not('window_run_id', 'is', null)
     .throwOnError();
   await supabaseAdmin.from('order_windows').delete().in('id', ids).throwOnError();
@@ -216,6 +223,143 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
     );
     expect(await eventTypes(window.id)).toEqual(['order_window.saved', 'order_window.saved']);
   });
+
+  /** An order on a run that was never paid for: an abandoned checkout, or one whose hold ran out. */
+  async function unpaidOn(
+    run: { id: string; pickupFrom: string },
+    status: 'ABANDONED' | 'PENDING_PAYMENT',
+  ) {
+    const { data } = await supabaseAdmin
+      .from('orders')
+      .insert({
+        user_id: customer1.id,
+        store_id: storeId,
+        store_name: 'Order windows test',
+        customer_name: 'Test',
+        total_paise: 10_000,
+        estimated_ready_at: new Date().toISOString(),
+        status,
+        hold_expires_at: new Date(Date.now() - 1000).toISOString(),
+        window_run_id: run.id,
+        pickup_from: run.pickupFrom,
+        pickup_until: new Date(Date.parse(run.pickupFrom) + 60 * 60_000).toISOString(),
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    return data.id;
+  }
+
+  it('an abandoned checkout or a hold that ran out keeps no run at its old times, and is not counted', async () => {
+    const window = (await create()).body.orderWindow;
+    const [first, second] = window.runs as { id: string; pickupFrom: string }[];
+    if (!first || !second) throw new Error('two runs expected');
+    const ids = [await unpaidOn(first, 'ABANDONED'), await unpaidOn(second, 'PENDING_PAYMENT')];
+    expect(
+      (await api().get(`${base}${storeId}/order-windows`).set(auth(manager.token))).body
+        .orderWindows[0].runs[0].orderCount,
+    ).toBe(0);
+
+    const res = await update(window.id, ramen({ pickupFrom: '20:00', pickupUntil: '21:00' }));
+    expect(res.status).toBe(200);
+    const runs = res.body.orderWindow.runs as {
+      id: string;
+      pickupFrom: string;
+      orderCount: number;
+    }[];
+    for (const [i, was] of [first, second].entries()) {
+      expect(runs[i]).toMatchObject({ id: was.id, orderCount: 0 });
+      expect(Date.parse(runs[i]?.pickupFrom ?? '')).toBe(Date.parse(was.pickupFrom) + 30 * 60_000);
+    }
+    // A late payment places the order at the run's time (confirm_payment), so the copied times follow the run.
+    const { data } = await supabaseAdmin
+      .from('orders')
+      .select('id, pickup_from')
+      .in('id', ids)
+      .throwOnError();
+    for (const [i, id] of ids.entries()) {
+      const row = data.find((o) => o.id === id);
+      expect(Date.parse(row?.pickup_from ?? '')).toBe(Date.parse(runs[i]?.pickupFrom ?? ''));
+    }
+
+    // The checkout still paying is placed as it stands if its payment lands (confirm_payment): free to cancel until the
+    // new pickup, as a move of the run alone gives it. The abandoned one is refused after the cutoff, so it gets nothing.
+    const { data: moved } = await supabaseAdmin
+      .from('order_window_runs')
+      .select('id, cancel_until')
+      .in('id', [first.id, second.id])
+      .throwOnError();
+    expect(moved.find((r) => r.id === first.id)?.cancel_until).toBeNull();
+    expect(Date.parse(moved.find((r) => r.id === second.id)?.cancel_until ?? '')).toBe(
+      Date.parse(runs[1]?.pickupFrom ?? ''),
+    );
+  });
+
+  it('a day dropped from the schedule that only an abandoned checkout holds stops selling', async () => {
+    const window = (await create()).body.orderWindow;
+    const [first] = window.runs as { id: string; pickupFrom: string }[];
+    if (!first) throw new Error('a run expected');
+    await unpaidOn(first, 'ABANDONED');
+
+    const skipped = async () =>
+      (
+        await supabaseAdmin
+          .from('order_window_runs')
+          .select('skipped')
+          .eq('id', first.id)
+          .single()
+          .throwOnError()
+      ).data.skipped;
+    expect((await update(window.id, ramen({ repeatWeekdays: [4] }))).status).toBe(200);
+    expect(await skipped()).toBe(true);
+    // The day back in the schedule sells again: the skip was the save's, not a manager's.
+    expect((await update(window.id, ramen())).status).toBe(200);
+    expect(await skipped()).toBe(false);
+  });
+
+  it('a checkout paid while the save waits on its run keeps the run at its times', async () => {
+    const window = (await create()).body.orderWindow;
+    const [first] = window.runs as { id: string; pickupFrom: string }[];
+    if (!first) throw new Error('a run expected');
+    const id = await unpaidOn(first, 'ABANDONED');
+    // A late payment as confirm_payment makes it: the run locked first, then the order placed, committed later.
+    const paying = run('pnpm', [
+      'exec',
+      'supabase',
+      'db',
+      'query',
+      `do $$ begin
+         perform 1 from public.order_window_runs where id = '${first.id}' for update;
+         update public.orders set status = 'PLACED', hold_expires_at = null where id = '${id}';
+         perform pg_advisory_xact_lock(7782);
+         -- Commits only once the save waits on the run, so the save read the order before it was paid.
+         for i in 1..400 loop
+           exit when exists (select 1 from pg_stat_activity
+                              where pg_backend_pid() = any (pg_blocking_pids(pid)));
+           perform pg_sleep(0.05);
+         end loop;
+         if not exists (select 1 from pg_stat_activity
+                         where pg_backend_pid() = any (pg_blocking_pids(pid))) then
+           raise exception 'the save never waited on the run';
+         end if;
+       end $$`,
+    ]);
+    try {
+      waitForLock(7782, 'the payment');
+      const res = await update(window.id, ramen({ pickupFrom: '20:00', pickupUntil: '21:00' }));
+      await paying;
+      expect(res.status).toBe(200);
+      const runs = res.body.orderWindow.runs as {
+        id: string;
+        pickupFrom: string;
+        orderCount: number;
+      }[];
+      expect(runs[0]).toMatchObject({ id: first.id, orderCount: 1 });
+      expect(Date.parse(runs[0]?.pickupFrom ?? '')).toBe(Date.parse(first.pickupFrom));
+    } finally {
+      await settle(paying);
+    }
+  }, 40_000);
 
   it.each([
     [{ name: 'x'.repeat(ORDER_WINDOW_LIMITS.nameMax + 1) }, 'The name can be at most 40'],
