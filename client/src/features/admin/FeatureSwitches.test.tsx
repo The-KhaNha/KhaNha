@@ -2,8 +2,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeatureFlag } from '../../types/api';
 
-const svc = vi.hoisted(() => ({ fetchFeatureFlags: vi.fn(), setFeatureFlag: vi.fn() }));
+const svc = vi.hoisted(() => ({
+  fetchFeatureFlags: vi.fn(),
+  setFeatureFlag: vi.fn(),
+  setFeatureFlagRules: vi.fn(),
+}));
 vi.mock('../../services/admin', () => svc);
+const stores = vi.hoisted(() => ({ fetchStores: vi.fn() }));
+vi.mock('../../services/stores', () => stores);
 const { FeatureSwitches } = await import('./FeatureSwitches');
 const { ApiError } = await import('../../services/api');
 
@@ -24,6 +30,14 @@ describe('FeatureSwitches', () => {
   beforeEach(() => {
     svc.fetchFeatureFlags.mockReset().mockResolvedValue([flag()]);
     svc.setFeatureFlag.mockReset();
+    svc.setFeatureFlagRules.mockReset();
+    localStorage.clear();
+    stores.fetchStores.mockReset().mockResolvedValue({
+      stores: [
+        { id: 's1', name: 'North', brand: { name: 'Chai' } },
+        { id: 's2', name: 'South', brand: { name: 'Chai' } },
+      ],
+    });
   });
 
   it('asks before turning one off, saying what stops; Keep changes nothing', async () => {
@@ -55,7 +69,7 @@ describe('FeatureSwitches', () => {
     svc.fetchFeatureFlags.mockResolvedValue([limited]);
     svc.setFeatureFlag.mockResolvedValue({ ...limited, enabled: true });
     render(<FeatureSwitches />);
-    expect(await screen.findByText('When on, only for 2 restaurants.')).toBeInTheDocument();
+    expect(await screen.findByText('2 cafés')).toBeInTheDocument();
     fireEvent.click(await theSwitch());
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(svc.setFeatureFlag).toHaveBeenCalledExactlyOnceWith('pickup_qr', true);
@@ -125,5 +139,70 @@ describe('FeatureSwitches', () => {
     svc.fetchFeatureFlags.mockRejectedValueOnce(new ApiError(403, 'MFA_REQUIRED', 'Code.'));
     const { container } = render(<FeatureSwitches />);
     await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
+  const openRules = async () => {
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit rules for Pickup code check' }),
+    );
+    return screen.getByRole('dialog', { name: 'Who gets Pickup code check?' });
+  };
+  const box = (sheet: HTMLElement, name: string) => within(sheet).findByRole('checkbox', { name });
+
+  it('saves the cafés, roles and percentage picked, keeping a café that is not listed', async () => {
+    const before = flag({ rules: { storeIds: ['gone-1234-5678'] } });
+    const rules = { storeIds: ['gone-1234-5678', 's2'], roles: ['CUSTOMER' as const], percent: 25 };
+    svc.fetchFeatureFlags.mockResolvedValue([before]);
+    svc.setFeatureFlagRules.mockResolvedValue(flag({ rules }));
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    fireEvent.click(await box(sheet, 'Chai: South'));
+    expect(await box(sheet, 'Unlisted café (gone-123)')).toBeChecked();
+    fireEvent.click(await box(sheet, 'Customers'));
+    expect(within(sheet).queryByRole('checkbox', { name: 'Staff accounts' })).toBeNull();
+    fireEvent.change(within(sheet).getByLabelText('Percentage of signed-in people'), {
+      target: { value: '25' },
+    });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(
+      await screen.findByText('2 cafés · Customers · 25% of signed-in people'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(svc.setFeatureFlagRules).toHaveBeenCalledExactlyOnceWith('pickup_qr', rules);
+    expect(svc.setFeatureFlag).not.toHaveBeenCalled();
+  });
+
+  it('clears the rules', async () => {
+    svc.fetchFeatureFlags.mockResolvedValue([flag({ rules: { percent: 5 } })]);
+    svc.setFeatureFlagRules.mockResolvedValue(flag());
+    render(<FeatureSwitches />);
+    fireEvent.click(within(await openRules()).getByRole('button', { name: /^Clear rules/ }));
+    expect(await screen.findByText('Everyone')).toBeInTheDocument();
+    expect(svc.setFeatureFlagRules).toHaveBeenCalledExactlyOnceWith('pickup_qr', {});
+  });
+
+  it('keeps the sheet open with the server’s reason when a save fails, and sends nothing invalid', async () => {
+    svc.setFeatureFlagRules.mockRejectedValue(new ApiError(400, 'VALIDATION_ERROR', 'Bad rules.'));
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    const percent = within(sheet).getByLabelText('Percentage of signed-in people');
+    fireEvent.change(percent, { target: { value: '150' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('0 to 100');
+    expect(svc.setFeatureFlagRules).not.toHaveBeenCalled();
+    fireEvent.change(percent, { target: { value: '50' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(await within(sheet).findByText('Bad rules.')).toBeInTheDocument();
+    expect(percent).toHaveValue('50');
+    expect(svc.fetchFeatureFlags).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers a retry in the sheet when the cafés do not load', async () => {
+    stores.fetchStores.mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Broken.'));
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    expect(await within(sheet).findByText("Cafés didn't load")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: /try again|retry/i }));
+    expect(await box(sheet, 'Chai: North')).not.toBeChecked();
   });
 });

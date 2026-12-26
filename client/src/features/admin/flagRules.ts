@@ -1,4 +1,4 @@
-import type { FeatureFlag } from '../../types/api';
+import type { FeatureFlag, FlagRules, Role } from '../../types/api';
 
 /** Every flag's name on the Feature switches screen, in words an operator uses; a key missing here shows with its underscores gone. */
 const NAMES: Record<string, string> = {
@@ -26,17 +26,61 @@ export function flagName(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Who a flag is limited to while it is on, or null for everyone. Unreadable rules (null) keep it off. The switch still turns the whole flag on or off. */
-export function flagLimit(rules: FeatureFlag['rules']): string | null {
-  if (rules === null)
-    return 'Off for everyone: its limits are damaged. Ask a developer to fix them.';
+/** The profile roles worth offering. STAFF is a leftover of the enum: no account has it (store teams are memberships). */
+export const ROLE_LABELS: Record<Role, string> = {
+  CUSTOMER: 'Customers',
+  ADMIN: 'Admins',
+  STAFF: 'Staff accounts',
+};
+
+/** The server's bounds (flagRulesSchema). */
+const MAX_STORES = 100;
+
+/** Who a flag reaches while it is on: "Everyone", or "2 cafés · Customers · 25% of signed-in people". Unreadable rules (null) keep it off. */
+export function flagRulesSummary(rules: FeatureFlag['rules']): string {
+  if (rules === null) return 'Off for everyone: its rules are damaged. Edit them to replace them.';
   const parts = [
-    rules.storeIds &&
-      `${rules.storeIds.length} restaurant${rules.storeIds.length === 1 ? '' : 's'}`,
-    rules.roles && `${rules.roles.map((role) => role.toLowerCase()).join(' and ')} accounts`,
+    rules.storeIds && `${rules.storeIds.length} café${rules.storeIds.length === 1 ? '' : 's'}`,
+    rules.roles?.map((role) => ROLE_LABELS[role]).join(', '),
     rules.percent !== undefined && `${rules.percent}% of signed-in people`,
   ].filter(Boolean);
-  return parts.length > 0 ? `When on, only for ${parts.join(', ')}.` : null;
+  return parts.join(' · ') || 'Everyone';
+}
+
+/** The sheet's form: an empty list or blank percentage narrows nothing. */
+export interface RulesDraft {
+  storeIds: string[];
+  roles: Role[];
+  percent: string;
+}
+
+export const rulesDraft = (rules: FeatureFlag['rules']): RulesDraft => ({
+  storeIds: rules?.storeIds ?? [],
+  roles: rules?.roles ?? [],
+  percent: rules?.percent === undefined ? '' : String(rules.percent),
+});
+
+/** The body to send, or what to fix first. Empty lists and a blank percentage are left out. */
+export function parseRules({
+  storeIds,
+  roles,
+  percent,
+}: RulesDraft): { rules: FlagRules } | { storesError?: string; percentError?: string } {
+  const text = percent.trim();
+  const storesError =
+    storeIds.length > MAX_STORES ? `Pick at most ${MAX_STORES} cafés.` : undefined;
+  const percentError =
+    text && !(/^\d+$/.test(text) && Number(text) <= 100)
+      ? 'Enter a whole number from 0 to 100, or leave it empty.'
+      : undefined;
+  if (storesError || percentError) return { storesError, percentError };
+  return {
+    rules: {
+      ...(storeIds.length > 0 && { storeIds }),
+      ...(roles.length > 0 && { roles }),
+      ...(text && { percent: Number(text) }),
+    },
+  };
 }
 
 /** "6 on · 2 off". Damaged rules keep a flag off for everyone, whatever its switch says. */

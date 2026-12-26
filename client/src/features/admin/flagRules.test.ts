@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { FeatureFlag } from '../../types/api';
-import { flagLimit, flagName, flagSummary, sortFlags } from './flagRules';
+import {
+  flagName,
+  flagRulesSummary,
+  flagSummary,
+  parseRules,
+  rulesDraft,
+  sortFlags,
+} from './flagRules';
 
 const flag = (key: string, enabled: boolean, rules: FeatureFlag['rules'] = {}) =>
   ({ key, enabled, rules }) as FeatureFlag;
@@ -17,14 +24,37 @@ describe('flagName', () => {
   });
 });
 
-describe('flagLimit', () => {
-  it('is null for everyone, and says who otherwise', () => {
-    expect(flagLimit({})).toBeNull();
-    expect(flagLimit(null)).toMatch(/^Off for everyone/);
-    expect(flagLimit({ storeIds: ['a'] })).toBe('When on, only for 1 restaurant.');
-    expect(flagLimit({ storeIds: ['a', 'b'], roles: ['CUSTOMER', 'ADMIN'], percent: 0 })).toBe(
-      'When on, only for 2 restaurants, customer and admin accounts, 0% of signed-in people.',
-    );
+describe('flagRulesSummary', () => {
+  it('says who a flag reaches', () => {
+    expect(flagRulesSummary({})).toBe('Everyone');
+    expect(flagRulesSummary(null)).toMatch(/^Off for everyone/);
+    expect(flagRulesSummary({ storeIds: ['a'] })).toBe('1 café');
+    expect(
+      flagRulesSummary({ storeIds: ['a', 'b'], roles: ['CUSTOMER', 'ADMIN'], percent: 0 }),
+    ).toBe('2 cafés · Customers, Admins · 0% of signed-in people');
+  });
+});
+
+describe('rulesDraft and parseRules', () => {
+  it('round-trips stored rules, keeping a percentage of 0', () => {
+    const rules = { storeIds: ['a'], roles: ['ADMIN' as const], percent: 0 };
+    expect(parseRules(rulesDraft(rules))).toEqual({ rules });
+  });
+
+  it('leaves out what is empty, so nothing narrows it', () => {
+    expect(parseRules(rulesDraft(null))).toEqual({ rules: {} });
+    expect(parseRules({ storeIds: [], roles: [], percent: ' 100 ' })).toEqual({
+      rules: { percent: 100 },
+    });
+  });
+
+  it.each(['101', '-1', '2.5', '1e2', 'ten'])('refuses the percentage %s', (percent) => {
+    expect(parseRules({ storeIds: [], roles: [], percent })).toHaveProperty('percentError');
+  });
+
+  it('refuses more cafés than the server takes', () => {
+    const storeIds = Array.from({ length: 101 }, (_, i) => String(i));
+    expect(parseRules({ storeIds, roles: [], percent: '' })).toHaveProperty('storesError');
   });
 });
 

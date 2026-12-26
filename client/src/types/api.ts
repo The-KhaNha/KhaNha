@@ -968,6 +968,13 @@ export interface AdminAuditPage {
   nextCursor: number | null;
 }
 
+/** Who a flag is narrowed to (server flagRulesSchema); a missing key narrows nothing. */
+export interface FlagRules {
+  storeIds?: string[];
+  roles?: Role[];
+  percent?: number;
+}
+
 /** One feature_flags row (server FeatureFlagDto), for the admin's Feature switches. */
 export interface FeatureFlag {
   key: string;
@@ -975,7 +982,7 @@ export interface FeatureFlag {
   enabled: boolean;
   clientVisible: boolean;
   /** Null when the stored rules do not parse: the flag is then off for everyone, whatever `enabled` says. */
-  rules: { storeIds?: string[]; roles?: Role[]; percent?: number } | null;
+  rules: FlagRules | null;
   updatedAt: string;
   updatedBy: string | null;
   /** Their name, for the switches screen; null when `updatedBy` is. */

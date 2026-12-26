@@ -4,23 +4,26 @@ import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
+import { Button } from '../../components/Button';
 import { Switch } from '../../components/Switch';
 import { TimeText } from '../../components/TimeText';
 import { cn } from '../../lib/cn';
 import { errorText } from '../../lib/errorText';
 import { useResource } from '../../lib/useResource';
-import { fetchFeatureFlags, setFeatureFlag } from '../../services/admin';
-import type { FeatureFlag } from '../../types/api';
-import { flagLimit, flagName, flagSummary, sortFlags } from './flagRules';
+import { fetchFeatureFlags, setFeatureFlag, setFeatureFlagRules } from '../../services/admin';
+import type { FeatureFlag, FlagRules } from '../../types/api';
+import { FlagRulesSheet } from './FlagRulesSheet';
+import { flagName, flagRulesSummary, flagSummary, sortFlags } from './flagRules';
 import { useMfaRecheck } from './adminGate';
 
-/** `/admin/flags`: every feature flag with its switch. Turning one off asks first; the description says what stops. */
+/** `/admin/flags`: every feature flag with its switch and who it reaches. Turning one off asks first; the description says what stops. */
 export function FeatureSwitches() {
   const { data, isLoading, error, reload, mutate } = useResource(fetchFeatureFlags, {
     key: 'admin:flags',
   });
   useMfaRecheck(error);
   const [asking, setAsking] = useState<FeatureFlag | null>(null);
+  const [editing, setEditing] = useState<FeatureFlag | null>(null);
   const [saving, setSaving] = useState<{ key: string; enabled: boolean } | null>(null);
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
 
@@ -42,11 +45,24 @@ export function FeatureSwitches() {
     }
   }
 
+  /** Throws on failure: the sheet shows why and stays open. */
+  async function saveRules({ key }: FeatureFlag, rules: FlagRules) {
+    try {
+      const saved = await setFeatureFlagRules(key, rules);
+      mutate((flags) => flags.map((flag) => (flag.key === key ? saved : flag)));
+      setEditing(null);
+    } catch (err) {
+      // As in flip: the change may have been saved and only its answer lost.
+      reload();
+      throw err;
+    }
+  }
+
   return (
     <section aria-label="Feature switches" className="space-y-4">
       <p className="text-sm text-muted">
-        Turn a feature on or off for everyone. It can take a minute to reach everyone, and a screen
-        that is already open keeps the old setting until it is opened again.
+        Turn a feature on or off, and choose who gets it. It can take a minute to reach everyone,
+        and a screen that is already open keeps the old setting until it is opened again.
       </p>
       {isLoading ? (
         <div aria-busy aria-label="Loading feature switches">
@@ -72,56 +88,67 @@ export function FeatureSwitches() {
         <>
           <p className="text-sm font-semibold">{flagSummary(data)}</p>
           <ul className="divide-y divide-line/70">
-            {sortFlags(data).map((flag) => {
-              const limit = flagLimit(flag.rules);
-              return (
-                <li key={flag.key} className="py-4 first:pt-0 last:pb-0">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 wrap-anywhere">
-                      <h2 className="font-bold">{flagName(flag.key)}</h2>
-                      <p className="mt-1 text-sm text-muted">{flag.description}</p>
-                      {limit && (
-                        <p
-                          className={cn(
-                            'mt-1 text-sm font-semibold',
-                            flag.rules === null &&
-                              'rounded-control bg-gold-50 px-3 py-2 text-gold-700',
-                          )}
-                        >
-                          {limit}
-                        </p>
+            {sortFlags(data).map((flag) => (
+              <li key={flag.key} className="py-4 first:pt-0 last:pb-0">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 wrap-anywhere">
+                    <h2 className="font-bold">{flagName(flag.key)}</h2>
+                    <p className="mt-1 text-sm text-muted">{flag.description}</p>
+                    <p
+                      className={cn(
+                        'mt-1 text-sm font-semibold',
+                        flag.rules === null && 'rounded-control bg-gold-50 px-3 py-2 text-gold-700',
                       )}
-                      {flag.updatedByName && (
-                        <p className="mt-1 text-caption text-muted">
-                          Changed by {flag.updatedByName}, <TimeText iso={flag.updatedAt} withDay />
-                        </p>
-                      )}
-                    </div>
-                    <Switch
-                      label={flagName(flag.key)}
-                      checked={
-                        saving?.key === flag.key
-                          ? saving.enabled
-                          : flag.enabled && flag.rules !== null
-                      }
-                      onChange={(next) => {
-                        // Ignored rather than disabled: a disabled switch would drop keyboard focus mid-save.
-                        if (saving) return;
-                        if (next) void flip(flag, true);
-                        else setAsking(flag);
-                      }}
-                    />
-                  </div>
-                  {failed?.key === flag.key && (
-                    <p role="alert" className="mt-2 text-sm font-semibold text-brand-700">
-                      {failed.text}
+                    >
+                      {flagRulesSummary(flag.rules)}
                     </p>
-                  )}
-                </li>
-              );
-            })}
+                    {flag.updatedByName && (
+                      <p className="mt-1 text-caption text-muted">
+                        Changed by {flag.updatedByName}, <TimeText iso={flag.updatedAt} withDay />
+                      </p>
+                    )}
+                  </div>
+                  <Switch
+                    label={flagName(flag.key)}
+                    checked={
+                      saving?.key === flag.key
+                        ? saving.enabled
+                        : flag.enabled && flag.rules !== null
+                    }
+                    onChange={(next) => {
+                      // Ignored rather than disabled: a disabled switch would drop keyboard focus mid-save.
+                      if (saving) return;
+                      if (next) void flip(flag, true);
+                      else setAsking(flag);
+                    }}
+                  />
+                </div>
+                <Button
+                  variant="ghost"
+                  className="mt-1"
+                  aria-label={`Edit rules for ${flagName(flag.key)}`}
+                  onClick={() => {
+                    if (!saving) setEditing(flag);
+                  }}
+                >
+                  Edit rules
+                </Button>
+                {failed?.key === flag.key && (
+                  <p role="alert" className="mt-2 text-sm font-semibold text-brand-700">
+                    {failed.text}
+                  </p>
+                )}
+              </li>
+            ))}
           </ul>
         </>
+      )}
+      {editing && (
+        <FlagRulesSheet
+          flag={editing}
+          onSave={(rules) => saveRules(editing, rules)}
+          onClose={() => setEditing(null)}
+        />
       )}
       {asking && (
         <ConfirmSheet
