@@ -60,7 +60,17 @@ afterAll(async () => {
     .eq('id', storeId)
     .throwOnError();
   invalidate();
-  await deleteTestStores([spareStoreId], [spareBrandId], []);
+  // create_brand made the brand's template store too: it goes with the branch, or the brand cannot be deleted.
+  const { data: brandStores } = await supabaseAdmin
+    .from('stores')
+    .select('id')
+    .eq('brand_id', spareBrandId)
+    .throwOnError();
+  await deleteTestStores(
+    brandStores.map((row) => row.id),
+    [spareBrandId],
+    [],
+  );
   await deleteTestUser(admin);
 });
 
