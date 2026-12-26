@@ -168,11 +168,13 @@ export function useCartHandoff() {
   const refused = useCallback((err: unknown) => {
     setBusy(false);
     const gone = err instanceof ApiError && err.status === 404;
-    if (gone) token.current = null;
+    // A malformed link (400) is refused the same way every time: no Retry.
+    const final = gone || (err instanceof ApiError && err.status === 400);
+    if (final) token.current = null;
     setError({
       message: gone ? GONE : errorText(err, "We couldn't open your cart. Please try again."),
       unreachable: err instanceof ApiError && err.isUnreachable,
-      again: gone ? null : 'claim',
+      again: final ? null : 'claim',
     });
   }, []);
 

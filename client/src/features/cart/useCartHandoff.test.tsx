@@ -108,6 +108,16 @@ describe('useCartHandoff', () => {
     expect(result.current.error?.retry).toBeNull();
   });
 
+  it('a malformed link says so, with nothing to retry', async () => {
+    claimCartHandoff.mockRejectedValue(
+      new ApiError(400, 'VALIDATION_ERROR', 'This link is not valid.'),
+    );
+    const { result } = setup();
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.error?.message).toBe('This link is not valid.');
+    expect(result.current.error?.retry).toBeNull();
+  });
+
   it('a claim lost on the way keeps its token for Retry', async () => {
     claimCartHandoff.mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'offline'));
     const { result } = setup();

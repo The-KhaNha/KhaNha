@@ -70,6 +70,11 @@ describe('CancelOrder', () => {
     expect(screen.queryByText(/can no longer be cancelled/)).not.toBeInTheDocument();
   });
 
+  it("names the day of a pre-order's cutoff, which can be days away", () => {
+    render(view({ until: '2030-01-02T10:00:00.000Z', refundPercent: 100 }, 'PLACED', PREORDER));
+    expect(screen.getByText(/Free until/).textContent).toMatch(/2 Jan/);
+  });
+
   it('says until when, or that only the café starting it ends it', () => {
     const { rerender, container } = render(view({ until: '2026-12-16T10:00:00.000Z' }));
     expect(container.querySelector('time')).toHaveAttribute('datetime', '2026-12-16T10:00:00.000Z');
