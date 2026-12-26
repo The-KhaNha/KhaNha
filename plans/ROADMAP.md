@@ -3546,6 +3546,11 @@ JOBS (notification and ETA jobs), PERMISSIONS (phone reveal), DEPLOYMENT (VAPID 
 
 ### P7.1 Analytics pipeline
 
+> The rollups and their rebuild are built ([ANALYTICS.md](../docs/ANALYTICS.md)), and where they differ from this
+> section the doc wins: money is paise in `bigint`, items are keyed by `menu_item_id`, `analytics_platform_daily` is
+> not built (the overview sums store-days at read time), `eta_stats` arrives with its reader, and the backfill is
+> `pnpm run analytics:backfill`, which marks days for the sweep. `cogs_paise` arrives with P7.2's costs.
+
 R28.2. Rollup tables are rebuilt per store per day, so they are idempotent and self-healing, and no late or replayed
 event can double-count.
 

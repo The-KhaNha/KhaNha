@@ -445,6 +445,27 @@ describe('moving a run that has orders', () => {
     expect((await cancel(id)).status).toBe(200);
   });
 
+  it('a change of the cutoff alone is no move: no pickup notice, and no free cancel past the new cutoff', async () => {
+    const { windowId, runId } = await preorder({ items: [{ name: 'Cold Coffee' }] });
+    const times = {
+      pickupOn: await storeDay(2),
+      cutoffDaysBefore: 0,
+      pickupFrom: '12:00',
+      pickupUntil: '13:00',
+    };
+    // Set the run's times while it has no orders, so the next change differs in its cutoff only.
+    expect((await changeRun(windowId, runId, { ...times, cutoffAt: '10:00' })).status).toBe(200);
+    const id = await paidPreorder(runId);
+
+    expect((await changeRun(windowId, runId, { ...times, cutoffAt: '09:00' })).status).toBe(200);
+    expect((await runRow(runId)).cancel_until).toBeNull();
+    expect(await events('order.pickup_moved', [id])).toHaveLength(0);
+
+    await setRun(runId, { cutoff_at: new Date(Date.now() - 1000).toISOString() });
+    expect((await detail(id)).cancel).toBeNull();
+    expectError(await cancel(id), 409, 'NOT_CANCELLABLE');
+  });
+
   it('opens cancelling until the new pickup for a checkout still paying when it moved', async () => {
     const { windowId, runId } = await preorder({ items: [{ name: 'Cold Coffee' }] });
     const { error } = await checkoutRpc([line('Cold Coffee')], { runId });

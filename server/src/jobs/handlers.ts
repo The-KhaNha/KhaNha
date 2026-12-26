@@ -1,4 +1,5 @@
 import { accountsHandler } from './accounts';
+import { analyticsHandler } from './analytics';
 import { mediaHandler } from './media';
 import { notifyHandler } from './notify';
 import { paymentsHandler } from './payments';
@@ -16,6 +17,7 @@ export const WORKER_HANDLERS: JobHandler<unknown>[] = [
   paymentsHandler,
   accountsHandler,
   whatsappHandler,
+  analyticsHandler,
 ];
 
 /** The reconciler process (reconciler.ts): q_reconciliation only, so its work never waits behind the worker's queues. */

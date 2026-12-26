@@ -246,7 +246,11 @@ describe('confirm_payment: a pre-order', () => {
       .update({ acceptance_mode: 'ALL' })
       .eq('id', storeId)
       .throwOnError();
-    const pickupFrom = at(3 * 24 * 60 * MINUTE);
+    // Noon IST three days out: clear of the 04:00 business-day rollover, so the run before 04:00 IST sees the same day.
+    const pickupDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+      at(3 * 24 * 60 * MINUTE),
+    );
+    const pickupFrom = new Date(`${pickupDay}T12:00:00+05:30`);
     const { runId } = await preorder({
       items: [{ name: 'Cold Coffee' }],
       cutoffAt: at(60 * MINUTE),
@@ -259,9 +263,6 @@ describe('confirm_payment: a pre-order', () => {
     expect(new Date(order.promised_ready_at ?? '').getTime()).toBe(pickupFrom.getTime());
     expect(new Date(order.sla_deadline ?? '').getTime()).toBe(
       new Date(order.pickup_until ?? '').getTime(),
-    );
-    const pickupDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
-      pickupFrom,
     );
     expect(order.business_date).toBe(pickupDay);
     expect(order.pickup_token).not.toBeNull();

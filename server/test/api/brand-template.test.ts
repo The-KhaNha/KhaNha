@@ -272,7 +272,8 @@ describe('the template', () => {
   it('links no item of another existing store, even one with the same name and category', async () => {
     const { data } = await supabaseAdmin
       .from('menu_items')
-      .select('template_item_id, store:stores!inner(slug)')
+      // Named: analytics_item_daily is a second path between menu_items and stores.
+      .select('template_item_id, store:stores!menu_items_store_id_fkey!inner(slug)')
       .eq('store.slug', `template-sib-${tag}`)
       .throwOnError();
     expect(data.map((item) => item.template_item_id)).toEqual([null]);

@@ -2,6 +2,7 @@ import type {
   ChangeOrderWindowRunInput,
   SaveOrderWindowInput,
 } from '../schemas/orderWindow.schema';
+import { COOKED_STATUSES } from '../domain/orderMachine';
 import type { PreorderWindow } from '../domain/preorder';
 import { ORDER_WINDOW_LIMITS } from '../schemas/limits';
 import type { RequestContext } from '../types/auth';
@@ -58,14 +59,18 @@ const SELECT =
   'order_window_runs (id, pickup_on, opens_at, cutoff_at, pickup_from, pickup_until, skipped, changed_at, orders (count))';
 
 function query(storeId: string) {
-  return supabaseAdmin
-    .from('order_windows')
-    .select(SELECT)
-    .eq('store_id', storeId)
-    .is('deleted_at', null)
-    .gt('order_window_runs.pickup_until', new Date().toISOString())
-    .order('pickup_from', { referencedTable: 'order_window_runs' })
-    .limit(RUNS_SHOWN, { referencedTable: 'order_window_runs' });
+  return (
+    supabaseAdmin
+      .from('order_windows')
+      .select(SELECT)
+      .eq('store_id', storeId)
+      .is('deleted_at', null)
+      .gt('order_window_runs.pickup_until', new Date().toISOString())
+      // The Manage count is the orders the run will cook: an abandoned checkout or a cancelled order is not one.
+      .in('order_window_runs.orders.status', COOKED_STATUSES)
+      .order('pickup_from', { referencedTable: 'order_window_runs' })
+      .limit(RUNS_SHOWN, { referencedTable: 'order_window_runs' })
+  );
 }
 
 /** A store's live pre-orders, oldest first, each with its items and next runs. */
