@@ -2336,7 +2336,8 @@ writers set `app.actor` and `app.request_id` and emit their event in the same tr
   when its day is no longer a pickup day (a run keeps its id, a customer's cart names it). Since
   `20261226110000_preorder_run_moves.sql` an abandoned checkout or a `PENDING_PAYMENT` one whose hold ran out does not
   hold a run back: the run takes the new times and those orders' `pickup_from` and `pickup_until` follow it (a late
-  payment places the order at them), and a run such orders alone keep on a day no longer in the schedule is `skipped`
+  payment places the order at them; with a `PENDING_PAYMENT` one among them, which `confirm_payment` places even past
+  the cutoff, the run's `cancel_until` becomes the new `pickup_from`, as `change_order_window_run` sets it), and a run such orders alone keep on a day no longer in the schedule is `skipped`
   (its `changed_at` stays null, so the day coming back clears the skip). The runs it may change are locked first, in a
   statement of their own, so a payment `confirm_payment` is placing on one (it locks the run first too) is read as paid; missing runs are added through
   `fill_order_window_runs`. `p_window` and `p_items` are the API's validated body (camelCase). Locks the store row, so one

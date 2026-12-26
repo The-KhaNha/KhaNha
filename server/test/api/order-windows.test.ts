@@ -281,6 +281,18 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
       const row = data.find((o) => o.id === id);
       expect(Date.parse(row?.pickup_from ?? '')).toBe(Date.parse(runs[i]?.pickupFrom ?? ''));
     }
+
+    // The checkout still paying is placed as it stands if its payment lands (confirm_payment): free to cancel until the
+    // new pickup, as a move of the run alone gives it. The abandoned one is refused after the cutoff, so it gets nothing.
+    const { data: moved } = await supabaseAdmin
+      .from('order_window_runs')
+      .select('id, cancel_until')
+      .in('id', [first.id, second.id])
+      .throwOnError();
+    expect(moved.find((r) => r.id === first.id)?.cancel_until).toBeNull();
+    expect(Date.parse(moved.find((r) => r.id === second.id)?.cancel_until ?? '')).toBe(
+      Date.parse(runs[1]?.pickupFrom ?? ''),
+    );
   });
 
   it('a day dropped from the schedule that only an abandoned checkout holds stops selling', async () => {
@@ -320,7 +332,16 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
          perform 1 from public.order_window_runs where id = '${first.id}' for update;
          update public.orders set status = 'PLACED', hold_expires_at = null where id = '${id}';
          perform pg_advisory_xact_lock(7782);
-         perform pg_sleep(3);
+         -- Commits only once the save waits on the run, so the save read the order before it was paid.
+         for i in 1..400 loop
+           exit when exists (select 1 from pg_stat_activity
+                              where pg_backend_pid() = any (pg_blocking_pids(pid)));
+           perform pg_sleep(0.05);
+         end loop;
+         if not exists (select 1 from pg_stat_activity
+                         where pg_backend_pid() = any (pg_blocking_pids(pid))) then
+           raise exception 'the save never waited on the run';
+         end if;
        end $$`,
     ]);
     try {

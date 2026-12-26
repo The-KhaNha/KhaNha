@@ -519,7 +519,8 @@ run are in [API.md](API.md#pre-orders), the SQL in [SCHEMA.md](SCHEMA.md#create_
   pickup time sets
   `cancel_until` to the new `pickup_from`, even after the cutoff; a new cutoff alone moves only the cutoff: it neither
   opens nor extends that window, so the free cancel ends at the later of the new cutoff and any `cancel_until` an
-  earlier pickup move set
+  earlier pickup move set. A pre-order's schedule edit that moves a run holding only unpaid checkouts gives the same
+  window when one of them is still `PENDING_PAYMENT`
   ([SCHEMA.md](SCHEMA.md#order-window-functions)).
 - **Confirm.** `confirm_payment` places it without acceptance, promises `pickup_from`, sets `sla_deadline` to
   `pickup_until` and draws the token for the pickup day. A late payment whose place in the run is gone, or any payment for a skipped run, is rejected and
