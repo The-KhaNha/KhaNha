@@ -108,7 +108,9 @@ export function CancelOrder({ order, onCancelled, onRefused }: CancelOrderProps)
           <p className="mt-2 text-caption text-muted">
             {order.cancel.until ? (
               <>
-                {free ? 'Free until' : 'Until'} <TimeText iso={order.cancel.until} />
+                {free ? 'Free until' : 'Until'}{' '}
+                {/* A pre-order's cutoff can be days away: the time alone would read as today. */}
+                <TimeText iso={order.cancel.until} withDay={order.preorder !== null} />
                 {/* A pre-order is not started before its cutoff, which is this time. */}
                 {started || order.preorder ? '.' : ', unless the café starts it first.'}
               </>

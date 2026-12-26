@@ -6,7 +6,7 @@ import { claimCartHandoff } from '../../services/whatsapp';
 import type { CartHandoff } from '../../types/api';
 import { errorText } from '../../lib/errorText';
 import { cartHoldsOtherStore } from '../stores/storeRules';
-import { useCartStore } from './cartStore';
+import { useCartStore, type CartLine } from './cartStore';
 import { addItemsToCart, REORDER_NOTICE_STATE } from './useReorder';
 
 /** The parameter a WhatsApp chat's "Review and pay" link carries (P7-B PR 26), after `#` (and, from older links, `?`). */
@@ -19,7 +19,7 @@ const PENDING_KEY = 'khanha_cart_handoff';
 const PENDING_EVENT = 'khanha:cart-handoff-pending';
 
 /** What Retry does: claim the token again, or (the handoff already spent) load the menu again for it. */
-type Again = 'claim' | { handoff: CartHandoff; replace: boolean } | null;
+type Again = 'claim' | { handoff: CartHandoff; agreedTo: CartLine[] | null } | null;
 
 const GONE =
   'This link has been used or has expired. Tap "Review and pay" in the chat for a new one.';
@@ -55,12 +55,19 @@ const dropPending = (id: string) => writePending(readPending().filter((h) => h.i
 const quantityIn = (lines: readonly { quantity: number }[]) =>
   lines.reduce((sum, line) => sum + line.quantity, 0);
 
+/** A pre-order's cart takes nothing else (P7-B.5), its own store's included: asked about like another store's. */
+const mustAsk = (storeId: string) => {
+  const cart = useCartStore.getState();
+  return cartHoldsOtherStore(cart, storeId) || (cart.lines.length > 0 && cart.run !== null);
+};
+
 /**
  * `/cart#handoff=<token>` (P7-B PR 26): claims the chat's cart once, takes the token out of the address, and adds the
  * items to this store's cart as Order again does (capped by stock, every shortfall listed on the cart page). A cart of
- * another store is replaced only after the customer confirms: render `<ReplaceCartSheet {...replace} />` when set. A
- * request that failed on the way keeps its token for Retry; a used or expired link says so. A claimed cart is kept in
- * this tab until it is in the cart or the customer keeps theirs, so a reload or a failed menu read does not lose it.
+ * another store, or a pre-order's, is replaced only after the customer confirms: render
+ * `<ReplaceCartSheet {...replace} />` when set. A request that failed on the way keeps its token for Retry; a used or
+ * expired link says so. A claimed cart is kept in this tab until it is in the cart or the customer keeps theirs, so a
+ * reload or a failed menu read does not lose it.
  */
 export function useCartHandoff() {
   const [params] = useSearchParams();
@@ -92,25 +99,25 @@ export function useCartHandoff() {
   }, []);
 
   const land = useCallback(
-    async (handoff: CartHandoff, agreed: boolean) => {
+    // `agreedTo`: the cart the customer confirmed replacing, kept through a Retry (null: not asked).
+    async (handoff: CartHandoff, agreedTo: CartLine[] | null) => {
       const mine = ++generation.current;
       const current = () => mounted.current && mine === generation.current;
-      // The cart the customer agreed to replace: another tab changing it meanwhile means asking again.
-      const agreedTo = useCartStore.getState().lines;
       setBusy(true);
       setError(null);
       try {
         const menu = await fetchStoreMenu(handoff.store.slug);
         if (!current()) return;
-        // Replaced only if it is still the cart they agreed to; another store's cart that came meanwhile (another
-        // tab) would refuse the items, so they are asked (again) and the claimed cart stays waiting.
-        const replace = agreed && useCartStore.getState().lines === agreedTo;
-        if (!replace && cartHoldsOtherStore(useCartStore.getState(), handoff.store.id)) {
+        // Replaced only if it is still the cart they agreed to; one changed since (here or in another tab) that would
+        // refuse the items is asked about (again), and the claimed cart stays waiting.
+        const replace = useCartStore.getState().lines === agreedTo;
+        if (!replace && mustAsk(handoff.store.id)) {
           setBusy(false);
           setAsking(handoff);
           return;
         }
-        if (replace) useCartStore.getState().clear();
+        const kept = useCartStore.getState();
+        if (replace) kept.clear();
         const before = quantityIn(useCartStore.getState().lines);
         const notice = addItemsToCart(
           handoff.store,
@@ -119,10 +126,12 @@ export function useCartHandoff() {
           menu.rules,
           menu.modifierGroups,
         );
-        // Kept with the cart only when the chat's items went into it: one already at its limit, or a pre-order cart,
-        // takes none, and the order would then not be the chat's.
+        // Kept with the cart only when the chat's items went into it: one already at its limit takes none, and the
+        // order would then not be the chat's.
         const cart = useCartStore.getState();
-        if (cart.storeId === handoff.store.id && quantityIn(cart.lines) > before)
+        // Nothing of the chat's could be added: their own cart is not lost for it.
+        if (replace && cart.lines.length === 0) useCartStore.setState(kept);
+        else if (cart.storeId === handoff.store.id && quantityIn(cart.lines) > before)
           cart.setHandoff(handoff.id);
         dropPending(handoff.id);
         setBusy(false);
@@ -138,7 +147,7 @@ export function useCartHandoff() {
         setError({
           message: errorText(err, "We couldn't load the menu. Please try again."),
           unreachable: err instanceof ApiError && err.isUnreachable,
-          again: { handoff, replace: agreed },
+          again: { handoff, agreedTo },
         });
       }
     },
@@ -152,8 +161,8 @@ export function useCartHandoff() {
       // The page left while the claim ran: the cart page open now (if any) offers it.
       if (!mounted.current) return void window.dispatchEvent(new Event(PENDING_EVENT));
       setBusy(false);
-      if (cartHoldsOtherStore(useCartStore.getState(), handoff.store.id)) setAsking(handoff);
-      else void land(handoff, false);
+      if (mustAsk(handoff.store.id)) setAsking(handoff);
+      else void land(handoff, null);
     },
     [land],
   );
@@ -161,11 +170,13 @@ export function useCartHandoff() {
   const refused = useCallback((err: unknown) => {
     setBusy(false);
     const gone = err instanceof ApiError && err.status === 404;
-    if (gone) token.current = null;
+    // A malformed link (400) is refused the same way every time: no Retry.
+    const final = gone || (err instanceof ApiError && err.status === 400);
+    if (final) token.current = null;
     setError({
       message: gone ? GONE : errorText(err, "We couldn't open your cart. Please try again."),
       unreachable: err instanceof ApiError && err.isUnreachable,
-      again: gone ? null : 'claim',
+      again: final ? null : 'claim',
     });
   }, []);
 
@@ -199,27 +210,40 @@ export function useCartHandoff() {
   }, [fromLink, navigate, claimed, refused]);
 
   function retry(again: Exclude<Again, null>) {
-    if (again !== 'claim') return void land(again.handoff, again.replace);
+    if (again !== 'claim') return void land(again.handoff, again.agreedTo);
     if (!token.current) return;
     setBusy(true);
     setError(null);
     claimCartHandoff(token.current).then(claimed, refused);
   }
 
-  const replace = asking && {
-    fromName: useCartStore.getState().storeName ?? 'another store',
-    toName: asking.store.name,
-    onKeep: () => {
-      // Their own cart stays and this chat cart is let go; any other waiting one is offered next.
-      dropPending(asking.id);
-      setAsking(null);
-      offerNext.current();
-    },
-    onReplace: () => {
-      setAsking(null);
-      void land(asking, true);
-    },
+  const onReplace = () => {
+    if (!asking) return;
+    setAsking(null);
+    void land(asking, useCartStore.getState().lines);
   };
+  const cart = useCartStore.getState();
+  const replace =
+    asking &&
+    (cart.run && !cartHoldsOtherStore(cart, asking.store.id)
+      ? {
+          // "Place your cart first": the chat cart stays waiting, and is offered at the next visit to the cart.
+          runs: { from: cart.run, to: null },
+          onCheckout: () => setAsking(null),
+          onKeep: () => setAsking(null),
+          onReplace,
+        }
+      : {
+          fromName: cart.storeName ?? 'another store',
+          toName: asking.store.name,
+          onKeep: () => {
+            // Their own cart stays and this chat cart is let go; any other waiting one is offered next.
+            dropPending(asking.id);
+            setAsking(null);
+            offerNext.current();
+          },
+          onReplace,
+        });
   const again = error?.again;
 
   return {

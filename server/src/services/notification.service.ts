@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   complaintNotices,
+  freshSecondsLeft,
   runClosedNotice,
   PICKUP_REMINDER_MINUTES,
   quietReason,
+  REVIEW_PROMPT_MINUTES,
   templatesFor,
   type OrderFacts,
   type OrderTemplate,
@@ -17,6 +19,7 @@ import { toNotificationDto } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
 import { complaintFacts } from './complaint.service';
 import { isEnabled } from './flags.service';
+import { orderHasReview } from './review.service';
 import { storePeopleIds } from './team.service';
 
 /** The inbox's page. */
@@ -106,6 +109,10 @@ export async function notifyOrderEvent(
       continue;
     }
     if (template.notForPreorder && facts.preorder) continue;
+    if (template.onlyUnreviewed && !(await mayStillReview(order))) {
+      log.debug({ orderId: order.id, template: template.id }, 'Notification skipped');
+      continue;
+    }
     const recipients =
       template.audience === 'customer' ? [order.user_id] : await storePeopleIds(order.store_id);
     for (const userId of recipients) {
@@ -157,6 +164,72 @@ export async function schedulePickupReminder(
     .throwOnError();
   log.debug({ orderId: order.id, delaySeconds }, 'Pickup reminder queued');
   return true;
+}
+
+/**
+ * The rating prompt (P7.5): on order.collected, a `review.prompt` for this order is queued to arrive
+ * REVIEW_PROMPT_MINUTES after the collection itself, and notifyOrderEvent sends it then only if the order is still
+ * unreviewed and reviews are on for its customer. Its event id comes from order.collected's, so a repeat makes one
+ * prompt row. Returns whether one was queued: none for an order that is not COLLECTED, or whose prompt is already stale.
+ */
+export async function scheduleReviewPrompt(
+  event: OrderEvent,
+  log: Logger,
+  now = Date.now(),
+): Promise<boolean> {
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select('id, store_id, status')
+    .eq('id', event.aggregateId)
+    .maybeSingle()
+    .throwOnError();
+  if (!order || order.status !== 'COLLECTED') return false;
+  const dueAt = new Date(
+    Date.parse(event.occurredAt) + REVIEW_PROMPT_MINUTES * 60 * 1000,
+  ).toISOString();
+  // An event processed this late says nothing. This also covers a closed review window: it is at least a day long.
+  if (freshSecondsLeft(dueAt, now) <= 0) return false;
+  const delaySeconds = Math.max(0, Math.floor((Date.parse(dueAt) - now) / 1000));
+  await supabaseAdmin
+    .rpc('queue_send_delayed', {
+      p_queue: 'q_notifications',
+      p_message: {
+        eventId: derivedEventId('review.prompt', event.eventId),
+        type: 'review.prompt',
+        aggregateId: order.id,
+        storeId: order.store_id,
+        payload: {},
+        actor: null,
+        requestId: event.requestId,
+        // When it is news: the stale check counts from here, not from order.collected.
+        occurredAt: dueAt,
+      },
+      p_delay_seconds: delaySeconds,
+    })
+    .throwOnError();
+  log.debug({ orderId: order.id, delaySeconds }, 'Review prompt queued');
+  return true;
+}
+
+/** Whether the order's customer may still be asked to rate it: no review of it yet, and `reviews` on for them. */
+export async function mayStillReview(order: { id: string; store_id: string; user_id: string }) {
+  if (await orderHasReview(order.id)) return false;
+  // The role too: a flag limited to roles is off for a caller without one.
+  const { data: profile } = await supabaseAdmin
+    .from('profiles')
+    .select('role')
+    .eq('id', order.user_id)
+    // delete_own_account keeps the profile (and its role) with deleted_at set.
+    .is('deleted_at', null)
+    .maybeSingle()
+    .throwOnError();
+  // A deleted account gets no prompt.
+  if (!profile) return false;
+  return isEnabled('reviews', {
+    storeId: order.store_id,
+    userId: order.user_id,
+    role: profile.role,
+  });
 }
 
 /** A stable uuid for a message derived from an event: the same event always gives the same id. */

@@ -387,7 +387,7 @@ Public, non-user data survives across visits and paints instantly; user data nev
 ### `useResource({ persist: true })`
 
 `lib/useResource.ts`'s `persist` option writes the last good response to `localStorage` under
-`khanha_cache:v13:<key>` (`CACHE_PREFIX = 'khanha_cache:v13:'` + the resource's `key`; v9 (P5: the cancellation policy shape); v10 since the menu gained `banner` and the store list became `{ stores, banner }`, P7-B.4) after every successful fetch. On the
+`khanha_cache:v14:<key>` (`CACHE_PREFIX = 'khanha_cache:v14:'` + the resource's `key`; v9 (P5: the cancellation policy shape); v10 since the menu gained `banner` and the store list became `{ stores, banner }`, P7-B.4; v14 since a store gained `rating` and a menu item `likedPercent`, P7.5) after every successful fetch. On the
 next mount or visit with the same `key`, that cached value renders at once — `isLoading` is only true while there is
 nothing at all to show — while a real fetch runs and replaces it in the background
 (stale-while-revalidate). `useMenu()`, `useStores()` (key `stores`), `useStoreByRef()` (`store:<ref>`), `useStoreMenu()` (`menu:<ref>`, the slug in the URL) and `useConfig()` pass `persist: true`; `useOrder`/`useOrders` never do —
@@ -425,7 +425,7 @@ A phone that moves between Wi-Fi and mobile data cuts every request in flight at
 A render crash clears every persisted copy (`PageBoundary` calls `clearPersistedCache()`), so one malformed 200 that
 was cached cannot crash every later load: Reload starts clean.
 
-Bump `CACHE_PREFIX` (`khanha_cache:v13:` → `khanha_cache:v14:`, …) whenever a persisted response's shape changes (`lib/cachePrefix.test.ts` fails until you do: it pins `CACHE_PREFIX` to a hash of the persisted types in `types/api.ts`), so old code
+Bump `CACHE_PREFIX` (`khanha_cache:v14:` → `khanha_cache:v15:`, …) whenever a persisted response's shape changes (`lib/cachePrefix.test.ts` fails until you do: it pins `CACHE_PREFIX` to a hash of the persisted types in `types/api.ts`), so old code
 never hands new code a shape it no longer expects. v2 (P2 PR 01): a store gained `slug`, `brand`, `area` and
 `address`. v3 (P5 PR 04): a store gained `cancellationPolicy`. v4 (P6 PR 1): a store gained `etaMinutes`. v5 (P6 PR 3): the config gained `push`. v6 (P7-B PR 01): a menu group gained `uncategorised`. v7 (P7-B PR 01b): it lost it again; a blank category is the category "Others". On every page load `dropOldCacheVersions()` removes what an older prefix left behind. Reading or writing the cache never throws: private-mode or a full
 quota just means no head start, not a crash.

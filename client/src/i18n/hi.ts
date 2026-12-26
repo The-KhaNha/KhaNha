@@ -930,6 +930,7 @@ const hi: Record<string, string> = {
   'Loading the prep list': 'तैयारी की सूची लोड हो रही है',
   'Nothing to cook for this run.': 'इस बैच के लिए कुछ नहीं बनाना है।',
   'Print prep list': 'तैयारी की सूची छापें',
+  'Tokens: {tokens}': 'टोकन: {tokens}',
   'Unable to load pre-orders.': 'प्री-ऑर्डर लोड नहीं हो सके।',
   '{name} · {time} · 1 order so far': '{name} · {time} · अब तक 1 ऑर्डर',
   '{name} · {time} · {n} orders so far': '{name} · {time} · अब तक {n} ऑर्डर',
