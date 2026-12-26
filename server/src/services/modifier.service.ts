@@ -5,7 +5,7 @@ import type { RequestContext } from '../types/auth';
 import { notFound, validationError } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { rupeesToPaise } from '../utils/money';
-import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
+import { chunked, raisedByDatabase, supabaseAdmin } from '../utils/supabase';
 import { invalidateMenus } from './menu.service';
 
 /** A store's modifier groups an item offers, keyed by item, and the groups themselves (P3.2), all as pricing sees them. */
@@ -19,8 +19,6 @@ export interface ItemModifiers {
  * The live (unarchived) groups of `itemIds`, each with its unarchived options in order: what the menu offers and what
  * an order line is priced against. Unavailable options stay (shown as sold out; refused if chosen).
  */
-/** Item ids per query: 100 uuids keep the request URL short. */
-const ITEMS_PER_QUERY = 100;
 /** PostgREST's max_rows (supabase/config.toml): a longer result is cut without an error, so links are read in pages. */
 const ROWS_PER_PAGE = 1000;
 
@@ -54,10 +52,7 @@ export async function loadItemModifiers(
   itemIds: string[],
 ): Promise<ItemModifiers> {
   const result: ItemModifiers = { groupIds: new Map(), groups: new Map() };
-  const chunks = Array.from({ length: Math.ceil(itemIds.length / ITEMS_PER_QUERY) }, (_, i) =>
-    itemIds.slice(i * ITEMS_PER_QUERY, (i + 1) * ITEMS_PER_QUERY),
-  );
-  const pages = await Promise.all(chunks.map((ids) => linksOf(storeId, ids)));
+  const pages = await Promise.all(chunked(itemIds).map((ids) => linksOf(storeId, ids)));
   // An item's groups in the item's own order, then the group's, then by id: the same on every load, so the menu's
   // ETag holds.
   const links = pages

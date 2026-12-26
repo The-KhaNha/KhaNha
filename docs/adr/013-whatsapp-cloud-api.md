@@ -85,7 +85,7 @@ local, CI and staging; `WHATSAPP_PROVIDER`, with `fake` refused in production). 
 
 ## Links
 
-- [P7-B plan, PRs 19–26](../../plans/P7B_REQUESTED_CHANGES.md#pr-19--whatsapp-the-port-the-fake-metas-adapter-the-signed-hook-a-cafés-number-p7-b3a)
+- [Roadmap P7-B.3 (built as P7-B PRs 19–26)](../../plans/ROADMAP.md#p7-b3-whatsapp-a-menu-bot-ordering-updates-and-support)
 - [ADR-010](010-polling-plus-web-push.md): WhatsApp is a third channel behind the same notification rows.
 - [ADR-002](002-outbox-pgmq-pg-cron.md): the queue `q_whatsapp` and the nightly purges.
 - [DEPLOYMENT.md "WhatsApp"](../DEPLOYMENT.md#whatsapp): the secrets, the webhook, the templates, a café's number.

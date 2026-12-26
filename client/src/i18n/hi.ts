@@ -770,6 +770,10 @@ const hi: Record<string, string> = {
   'Loading the pre-orders': 'प्री-ऑर्डर लोड हो रहे हैं',
   'Pre-orders are not switched on yet: customers cannot order these yet.':
     'प्री-ऑर्डर अभी चालू नहीं हैं: ग्राहक अभी इन्हें ऑर्डर नहीं कर सकते।',
+  'This page cannot tell whether customers can order pre-orders.':
+    'यह पेज नहीं बता सकता कि ग्राहक प्री-ऑर्डर कर सकते हैं या नहीं।',
+  'Unable to check whether customers can order pre-orders.':
+    'यह जाँच नहीं हो सकी कि ग्राहक प्री-ऑर्डर कर सकते हैं या नहीं।',
   'Showing the saved pre-orders': 'सहेजे हुए प्री-ऑर्डर दिखा रहे हैं',
   'A store can have at most {max} pre-orders. Delete one first.':
     'एक स्टोर में अधिकतम {max} प्री-ऑर्डर हो सकते हैं। पहले एक हटाएँ।',
@@ -930,6 +934,7 @@ const hi: Record<string, string> = {
   'Loading the prep list': 'तैयारी की सूची लोड हो रही है',
   'Nothing to cook for this run.': 'इस बैच के लिए कुछ नहीं बनाना है।',
   'Print prep list': 'तैयारी की सूची छापें',
+  'Tokens: {tokens}': 'टोकन: {tokens}',
   'Unable to load pre-orders.': 'प्री-ऑर्डर लोड नहीं हो सके।',
   '{name} · {time} · 1 order so far': '{name} · {time} · अब तक 1 ऑर्डर',
   '{name} · {time} · {n} orders so far': '{name} · {time} · अब तक {n} ऑर्डर',

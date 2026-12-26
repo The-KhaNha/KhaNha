@@ -233,7 +233,9 @@ const policy = effectivePolicy(null, 0, 1);
 
 describe('toStoreDto', () => {
   it('maps snake_case store fields to camelCase', () => {
-    expect(toStoreDto(store(), open, policy, { low: 12, high: 15 })).toEqual({
+    expect(
+      toStoreDto(store(), open, policy, { low: 12, high: 15 }, { value: 4.3, count: 12 }),
+    ).toEqual({
       id: 'store-1',
       slug: 'campus-cafe',
       name: 'Campus Cafe',
@@ -252,6 +254,7 @@ describe('toStoreDto', () => {
       cancellationPolicy: policy,
       whatsapp: null,
       allowOrderNotes: true,
+      rating: { value: 4.3, count: 12 },
     });
   });
 
@@ -259,18 +262,19 @@ describe('toStoreDto', () => {
     const eta = { low: 12, high: 15 };
     const numbered = { whatsapp_phone_number_id: '1065', whatsapp_number: '919876543210' };
     expect(
-      toStoreDto(store({ ...numbered, whatsapp_status: 'LIVE' }), open, policy, eta).whatsapp,
+      toStoreDto(store({ ...numbered, whatsapp_status: 'LIVE' }), open, policy, eta, null).whatsapp,
     ).toEqual({
       number: '919876543210',
     });
     expect(
-      toStoreDto(store({ ...numbered, whatsapp_status: 'PENDING' }), open, policy, eta).whatsapp,
+      toStoreDto(store({ ...numbered, whatsapp_status: 'PENDING' }), open, policy, eta, null)
+        .whatsapp,
     ).toBeNull();
   });
 
   it('passes through a null image', () => {
     expect(
-      toStoreDto(store({ image_url: null }), open, policy, { low: 12, high: 15 }).imageUrl,
+      toStoreDto(store({ image_url: null }), open, policy, { low: 12, high: 15 }, null).imageUrl,
     ).toBeNull();
   });
 });
@@ -309,6 +313,7 @@ describe('toMenuItemDto', () => {
       sortOrder: 1,
       stockQuantity: 0,
       preorder: null,
+      likedPercent: null,
     });
   });
 

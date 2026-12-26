@@ -13,6 +13,7 @@ import type { TransitionRunInput } from '../schemas/orderWindow.schema';
 import * as orderService from '../services/order.service';
 import * as preorderService from '../services/preorder.service';
 import * as pickupService from '../services/pickup.service';
+import * as reviewService from '../services/review.service';
 import type { OrderStatus } from '../types/enums';
 import type { BodyHandler, QueryHandler } from '../types/http';
 import { toOrderDetailDto, toOrderDto } from '../utils/serializers';
@@ -21,10 +22,19 @@ type OrderParams = { id: string };
 type StoreOrderParams = { storeId: string; orderId: string };
 
 export const listOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
-  const orders = await orderService.listOrders(currentUser(req), req.query.status);
-  // The caller's own orders: a ready one carries its pickup code where its store checks codes.
-  const checked = await pickupService.pickupCodeStores(orders.map((o) => o.store_id));
-  res.json({ orders: orders.map((order) => toOrderDto(order, checked.has(order.store_id))) });
+  const user = currentUser(req);
+  const orders = await orderService.listOrders(user, req.query.status);
+  // The caller's own orders: a ready one carries its pickup code where its store checks codes, and each its review.
+  const [checked, reviews] = await Promise.all([
+    pickupService.pickupCodeStores(orders.map((o) => o.store_id)),
+    reviewService.ownerReviews(user, orders),
+  ]);
+  res.json({
+    orders: orders.map((order) => ({
+      ...toOrderDto(order, checked.has(order.store_id)),
+      review: reviews.get(order.id) ?? null,
+    })),
+  });
 };
 
 /** GET /api/stores/:storeId/orders, after requireStore('orders.view'). */
@@ -35,12 +45,26 @@ export const listStoreOrders: QueryHandler<ListOrdersQuery> = async (req, res) =
 };
 
 export const getOrder: RequestHandler<OrderParams> = async (req, res) => {
+  const user = currentUser(req);
   const { order, forOwner, timeline, cancel } = await orderService.getOrderDetail(
-    currentUser(req),
+    user,
     req.params.id,
   );
-  const showCode = forOwner && (await pickupService.pickupCodeStores([order.store_id])).size > 0;
-  res.json({ order: toOrderDetailDto(order, timeline, forOwner, showCode, cancel) });
+  if (!forOwner) {
+    res.json({ order: toOrderDetailDto(order, timeline, false, false, cancel) });
+    return;
+  }
+  const [checked, reviews] = await Promise.all([
+    pickupService.pickupCodeStores([order.store_id]),
+    reviewService.ownerReviews(user, [order]),
+  ]);
+  res.json({
+    order: {
+      ...toOrderDetailDto(order, timeline, true, checked.size > 0, cancel),
+      // The owner's only: a staff member reading it through here sees no review state.
+      review: reviews.get(order.id) ?? null,
+    },
+  });
 };
 
 /**

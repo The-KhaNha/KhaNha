@@ -259,6 +259,8 @@ export async function deleteOrders(
     alter table public.ledger_transactions enable trigger ledger_transactions_no_change;
     delete from public.refunds where order_id in ${orders};
     delete from public.payments where order_id in ${orders};
+    -- A review points at its order (P7.5); its thumbs cascade.
+    delete from public.store_reviews where order_id in ${orders};
     delete from public.orders where id in ${orders};
   end $$`);
 }
