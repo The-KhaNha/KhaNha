@@ -224,7 +224,7 @@ export async function createCheckout(
   // Only now, and after the provider accepted: a request refused above or by the provider must not leave its number on
   // the profile.
   const paying = await pay(order, () => gateway, user, ctx);
-  await saveFirstPhone(user.id, input.customerPhone, ctx);
+  await saveFirstPhone(user, input.customerPhone, ctx);
   if (input.handoffId) await recordHandoffOrder(input.handoffId, order.id, store.id, logger);
   return { ...paying, replayed: false };
 }

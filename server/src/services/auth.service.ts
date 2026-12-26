@@ -1,6 +1,6 @@
 import { createClient, type AuthError } from '@supabase/supabase-js';
 import type { RegisterInput, UpdateMeInput } from '../schemas/auth.schema';
-import type { RequestContext } from '../types/auth';
+import type { AuthUser, RequestContext } from '../types/auth';
 import {
   accountInUse,
   AppError,
@@ -11,6 +11,7 @@ import {
   notFound,
   validationError,
   type AccountInUseReason,
+  unauthorized,
 } from '../utils/errors';
 import { env } from '../utils/env';
 import { logger } from '../utils/logger';
@@ -51,25 +52,48 @@ export async function getProfile(id: string): Promise<ProfileWithStanding> {
 }
 
 /**
+ * A PostgREST filter: the account's sessions were not revoked after this token was issued (requireAuth's own test, in
+ * whole seconds as `iat` is), so the write matches no row once a reclaim has landed, even after requireAuth passed.
+ */
+export function notRevokedSince(issuedAt: number): string {
+  return `sessions_revoked_at.is.null,sessions_revoked_at.lt."${new Date((issuedAt + 1) * 1000).toISOString()}"`;
+}
+
+/**
  * PATCH /api/me: the caller's own row only. The headers name who and which request, as on every profile write; the
  * audit trigger records role changes alone, so no phone number is kept in audit_log.
  */
 export async function updateMe(
-  id: string,
+  { id, issuedAt }: Pick<AuthUser, 'id' | 'issuedAt'>,
   { phone }: UpdateMeInput,
   ctx: RequestContext,
 ): Promise<ProfileWithStanding> {
   // Only a changed number is written, and it is not verified: a linked WhatsApp chat (or P15's code) showed the old
   // one was theirs, not this one. The same number again changes nothing.
-  await audited(
-    supabaseAdmin
-      .from('profiles')
-      .update({ phone, phone_verified_at: null })
-      .eq('id', id)
-      .or(`phone.is.null,phone.neq."${phone}"`),
-    ctx,
-  ).throwOnError();
+  let write = supabaseAdmin
+    .from('profiles')
+    .update({ phone, phone_verified_at: null })
+    .eq('id', id)
+    .or(`phone.is.null,phone.neq."${phone}"`);
+  if (issuedAt !== undefined) write = write.or(notRevokedSince(issuedAt));
+  const { data: written } = await audited(write.select('id'), ctx).throwOnError();
+  if (written.length === 0 && issuedAt !== undefined && (await revokedSince(id, issuedAt)))
+    throw unauthorized('Your session has expired. Please sign in again.');
   return getProfile(id);
+}
+
+/** Whether the account's sessions were revoked after a token issued at `issuedAt` (as requireAuth decides). */
+async function revokedSince(id: string, issuedAt: number): Promise<boolean> {
+  const { data } = await supabaseAdmin
+    .from('profiles')
+    .select('sessions_revoked_at')
+    .eq('id', id)
+    .single()
+    .throwOnError();
+  return (
+    data.sessions_revoked_at !== null &&
+    issuedAt < Math.floor(Date.parse(data.sessions_revoked_at) / 1000)
+  );
 }
 
 /**
@@ -212,14 +236,16 @@ const PHONE_SAVE_TIMEOUT_MS = 5000;
  * already stands, so a failure here is logged, not thrown: the next order saves it.
  */
 export async function saveFirstPhone(
-  id: string,
+  { id, issuedAt }: Pick<AuthUser, 'id' | 'issuedAt'>,
   phone: string,
   ctx: RequestContext,
 ): Promise<void> {
-  const { error } = await audited(
-    supabaseAdmin.from('profiles').update({ phone }).eq('id', id).is('phone', null),
-    ctx,
-  ).abortSignal(AbortSignal.timeout(PHONE_SAVE_TIMEOUT_MS));
+  let write = supabaseAdmin.from('profiles').update({ phone }).eq('id', id).is('phone', null);
+  // A reclaimed account's old session saves nothing (nothing to tell it: the order already stands).
+  if (issuedAt !== undefined) write = write.or(notRevokedSince(issuedAt));
+  const { error } = await audited(write, ctx).abortSignal(
+    AbortSignal.timeout(PHONE_SAVE_TIMEOUT_MS),
+  );
   // The code alone: a refused row's error details quote its values, the phone and email included. A timeout or a
   // network failure comes back as an error with an empty code.
   if (error)

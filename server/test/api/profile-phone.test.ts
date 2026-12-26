@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gatewayFor } from '../../src/integrations/payments';
-import { saveFirstPhone } from '../../src/services/auth.service';
+import { saveFirstPhone, updateMe } from '../../src/services/auth.service';
 import { IntegrationError } from '../../src/utils/errors';
 import { logger } from '../../src/utils/logger';
 import { supabaseAdmin } from '../../src/utils/supabase';
@@ -121,7 +121,7 @@ describe('the phone an order is placed with', () => {
     await setPhone(customer1, null);
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     // Past the API's own check, so the row's constraint refuses it and its error quotes the row.
-    await saveFirstPhone(customer1.id, '98765x', {
+    await saveFirstPhone({ id: customer1.id }, '98765x', {
       actor: { type: 'USER', id: customer1.id, role: 'CUSTOMER' },
       requestId: randomUUID(),
     });
@@ -135,7 +135,7 @@ describe('the phone an order is placed with', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     // A deadline already past: the write is aborted before it reaches the database.
     vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
-    await saveFirstPhone(customer1.id, '9876543210', {
+    await saveFirstPhone({ id: customer1.id }, '9876543210', {
       actor: { type: 'USER', id: customer1.id, role: 'CUSTOMER' },
       requestId: randomUUID(),
     });
@@ -145,6 +145,40 @@ describe('the phone an order is placed with', () => {
 });
 
 describe('edge cases of the first save', () => {
+  // A reclaim can land after requireAuth read the profile: the write itself checks sessions_revoked_at (review of #368).
+  it("a session issued before a reclaim writes no phone, even past requireAuth's check", async () => {
+    await setPhone(customer1, null);
+    const ctx = {
+      actor: { type: 'USER' as const, id: customer1.id, role: 'CUSTOMER' as const },
+      requestId: randomUUID(),
+    };
+    const revokedAt = new Date();
+    const before = Math.floor(revokedAt.getTime() / 1000) - 60;
+    await supabaseAdmin
+      .from('profiles')
+      .update({ sessions_revoked_at: revokedAt.toISOString() })
+      .eq('id', customer1.id)
+      .throwOnError();
+    try {
+      await saveFirstPhone({ id: customer1.id, issuedAt: before }, '+919876543210', ctx);
+      expect(await phoneOf(customer1)).toBeNull();
+      await expect(
+        updateMe({ id: customer1.id, issuedAt: before }, { phone: '+919876543210' }, ctx),
+      ).rejects.toMatchObject({ status: 401 });
+      expect(await phoneOf(customer1)).toBeNull();
+      // A session issued after the reclaim (the owner's own) writes as before.
+      await saveFirstPhone({ id: customer1.id, issuedAt: before + 120 }, '+919876543210', ctx);
+      expect(await phoneOf(customer1)).toBe('+919876543210');
+    } finally {
+      // customer1's token predates this: the rest of the suite needs the account unrevoked.
+      await supabaseAdmin
+        .from('profiles')
+        .update({ sessions_revoked_at: null })
+        .eq('id', customer1.id)
+        .throwOnError();
+    }
+  });
+
   it('a checkout the provider refuses never leaves its number on the profile', async () => {
     await setPhone(customer1, null);
     vi.spyOn(gatewayFor('fake'), 'createOrder').mockRejectedValueOnce(
