@@ -348,13 +348,14 @@ begin
   -- Such a checkout may still be paid late, onto its run while it takes orders (confirm_payment): its copied times
   -- follow the run, as change_order_window_run moves them. The run's lock comes before its orders', as there. One still
   -- PENDING_PAYMENT is placed as it stands, even past the cutoff (confirm_payment), so, as there, it may cancel free
-  -- until the new pickup: it pays for a time it never saw.
+  -- until the new pickup: it pays for a time it never saw. A cutoff alone is no move (the user, 26 Dec): no free cancel.
   with moved as (
     update public.order_window_runs r
        set opens_at = s.opens_at, cutoff_at = s.cutoff_at, pickup_from = s.pickup_from, pickup_until = s.pickup_until,
            skipped = false,
            cancel_until = case when exists (select 1 from public.orders o
                                              where o.window_run_id = r.id and o.status = 'PENDING_PAYMENT')
+                                    and (r.pickup_from, r.pickup_until) is distinct from (s.pickup_from, s.pickup_until)
                                then s.pickup_from else r.cancel_until end
       from public.order_window_schedule(v_id, p_now) s
      where r.window_id = v_id and r.occurrence_on = s.pickup_on and r.cutoff_at > p_now and r.changed_at is null

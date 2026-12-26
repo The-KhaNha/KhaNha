@@ -295,6 +295,23 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
     );
   });
 
+  it('a change of the cutoff alone gives a checkout still paying no free cancel: its pickup never moved', async () => {
+    const window = (await create()).body.orderWindow;
+    const [first] = window.runs as { id: string; pickupFrom: string; cutoffAt: string }[];
+    if (!first) throw new Error('a run expected');
+    await unpaidOn(first, 'PENDING_PAYMENT');
+
+    expect((await update(window.id, ramen({ cutoffAt: '18:00' }))).status).toBe(200);
+    const { data } = await supabaseAdmin
+      .from('order_window_runs')
+      .select('cutoff_at, cancel_until')
+      .eq('id', first.id)
+      .single()
+      .throwOnError();
+    expect(Date.parse(data.cutoff_at)).toBe(Date.parse(first.cutoffAt) + 60 * 60_000);
+    expect(data.cancel_until).toBeNull();
+  });
+
   it('a day dropped from the schedule that only an abandoned checkout holds stops selling', async () => {
     const window = (await create()).body.orderWindow;
     const [first] = window.runs as { id: string; pickupFrom: string }[];
@@ -347,8 +364,8 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
     try {
       waitForLock(7782, 'the payment');
       const res = await update(window.id, ramen({ pickupFrom: '20:00', pickupUntil: '21:00' }));
-      await paying;
       expect(res.status).toBe(200);
+      await paying;
       const runs = res.body.orderWindow.runs as {
         id: string;
         pickupFrom: string;
@@ -357,6 +374,8 @@ describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
       expect(runs[0]).toMatchObject({ id: first.id, orderCount: 1 });
       expect(Date.parse(runs[0]?.pickupFrom ?? '')).toBe(Date.parse(first.pickupFrom));
     } finally {
+      // A failed step above leaves the payment session polling: end it rather than wait out its loop.
+      if (paying.child.exitCode === null) paying.child.kill();
       await settle(paying);
     }
   }, 40_000);
