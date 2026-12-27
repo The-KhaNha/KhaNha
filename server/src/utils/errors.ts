@@ -440,6 +440,16 @@ export const rateLimited = (
     firstInWindow ? undefined : 'debug',
   );
 
+/** A phone code past one of its daily bounds (claim_phone_code): they count the last day, so a minute changes nothing. */
+export const phoneCodeLimit = (retryAfterSeconds: number): AppError =>
+  new AppError(
+    429,
+    'RATE_LIMITED',
+    'Too many codes were asked for today. Please try again tomorrow.',
+    { kind: 'rateLimit', retryAfterSeconds },
+    { limiter: 'phone-code', keyedBy: 'user' },
+  );
+
 /**
  * The key already placed an order, and this request asks for something else under it (a cart changed after a Pay
  * whose answer was lost). Refused rather than replayed, so the customer is never told they paid for items the

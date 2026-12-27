@@ -35,8 +35,8 @@ let itemId: string;
 
 beforeAll(async () => {
   manager = await createStoreMember(storeId, 'MANAGER');
-  // Not the item placeOrder buys: with pre-orders on, an item in a live pre-order sells only through it. The fixture's
-  // items come in no fixed order, so the first one was sometimes that very item.
+  // Not the item placeOrder buys: with pre-orders on, an item in a live pre-order sells only through it. Picked by
+  // name, never by position (TODO 24: the first item was once that very item).
   itemId = Object.values(items).find((item) => item.name !== 'Cold Coffee')?.id ?? '';
 });
 afterEach(async () => {
@@ -176,6 +176,12 @@ describe('the runs of a window', () => {
 });
 
 describe('POST and PATCH /api/stores/:storeId/order-windows', () => {
+  it('the fixture lists its items by name, so a suite that takes the first gets the same one every run', () => {
+    const names = Object.keys(items);
+    expect(names.length).toBeGreaterThan(1);
+    expect(names).toEqual([...names].sort());
+  });
+
   it('creates a pre-order with its runs and one event; saving it again unchanged leaves none', async () => {
     const res = await create();
     expect(res.status).toBe(201);

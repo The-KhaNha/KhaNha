@@ -51,11 +51,15 @@ afterAll(async () => {
 /** A number no other test holds: India's code and ten digits, as Supabase Auth stores it (no +). */
 const newNumber = () => `91${randomInt(7_000_000_000, 9_999_999_999)}`;
 
-const hook = (body: unknown, secret = env.AUTH_SMS_HOOK_SECRET as string) => {
+const hook = (
+  body: unknown,
+  secret = env.AUTH_SMS_HOOK_SECRET as string,
+  id = `msg_${randomUUID()}`,
+) => {
   const raw = JSON.stringify(body);
   return api()
     .post('/api/webhooks/auth-sms')
-    .set(signStandardWebhook(Buffer.from(raw), secret, `msg_${randomUUID()}`))
+    .set(signStandardWebhook(Buffer.from(raw), secret, id))
     .set('Content-Type', 'application/json')
     .send(raw);
 };
@@ -244,12 +248,28 @@ describe('the Send SMS hook (part 07)', () => {
          select '${user.id}', md5(random()::text), now() from generate_series(1, ${env.RATE_LIMIT_PHONE_CODE_USER_MAX})`,
     );
     const before = fake.sent.length;
-    expectError(
-      await hook({ user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } }),
-      429,
-      'RATE_LIMITED',
-    );
+    const res = await hook({ user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } });
+    expectError(res, 429, 'RATE_LIMITED');
+    // Its bounds count the last day, so waiting a minute changes nothing.
+    expect(res.body.error.message).toContain('tomorrow');
     expect(fake.sent.length).toBe(before);
+  });
+
+  // A signed call delivered again (Supabase Auth retrying, or a replay inside the signature window) is the same send.
+  it('a call delivered twice under one webhook-id sends one code and counts once', async () => {
+    const user = await newUser();
+    const body = { user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } };
+    const id = `msg_${randomUUID()}`;
+    const before = fake.sent.length;
+    expect((await hook(body, undefined, id)).status).toBe(200);
+    const again = await hook(body, undefined, id);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({});
+    expect(fake.sent.length).toBe(before + 1);
+    const sends = localSql<{ n: number }>(
+      `select count(*)::int as n from public.phone_code_sends where user_id = '${user.id}'`,
+    );
+    expect(sends[0]?.n).toBe(1);
   });
 
   it('claim_phone_code bounds each account, each number and the day, and forgets sends older than a day', async () => {

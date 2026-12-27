@@ -2,9 +2,10 @@ import type { RequestHandler } from 'express';
 import { currentUser, requestContext } from '../middleware/auth';
 import type { CreateCheckoutInput, QuoteInput } from '../schemas/order.schema';
 import * as checkoutService from '../services/checkout.service';
+import { customerCancel } from '../services/order.service';
 import type { CheckoutDto, CheckoutQuoteDto } from '../types/api';
 import type { BodyHandler } from '../types/http';
-import { toOrderDto } from '../utils/serializers';
+import { toOrderCancelDto, toOrderDto } from '../utils/serializers';
 
 export const createCheckout: BodyHandler<CreateCheckoutInput> = async (req, res) => {
   const {
@@ -67,7 +68,9 @@ export const confirmPayment: RequestHandler<{ id: string }> = async (req, res) =
     },
     'Payment confirm',
   );
-  res.json({ order });
+  // The order page shows this answer before it reads the order again: the cancel offer the detail would carry.
+  const cancel = await customerCancel(row, currentUser(req).role);
+  res.json({ order: { ...order, cancel: toOrderCancelDto(cancel) } });
 };
 
 /** POST /api/orders/:id/payment/session: a payment page again for the same checkout, while its hold lasts. */

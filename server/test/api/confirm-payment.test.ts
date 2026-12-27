@@ -326,6 +326,10 @@ describe('POST /api/orders/:id/payment/confirm', () => {
       refunds: [],
     });
     expect(paid.body.order.pickup.token).toEqual(expect.any(String));
+    // The page shows the answer before it reads the order again: its cancel offer is the detail's, never missing.
+    expect(paid.body.order).toHaveProperty('cancel');
+    const detail = await api().get(`/api/orders/${order.id}`).set(auth(customer1.token));
+    expect(paid.body.order.cancel).toEqual(detail.body.order.cancel);
 
     const again = await confirmRoute(customer1, order.id);
     expect(again.status).toBe(200);
