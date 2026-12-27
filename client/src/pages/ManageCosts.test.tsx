@@ -98,6 +98,22 @@ describe('ManageCostsTab: item costs', () => {
     expect(screen.getByLabelText('Cost (₹)')).toHaveValue('9');
   });
 
+  it('a save closes only the opening it came from, not the same row opened again', async () => {
+    let finish = () => {};
+    api.setCost.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the cost of Masala Dosa' }));
+    type('Cost (₹)', '24');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the cost of Idli' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the cost of Masala Dosa' }));
+    type('Cost (₹)', '30');
+    finish();
+    await waitFor(() => expect(api.fetchCosts).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('form', { name: 'Cost of Masala Dosa' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Cost (₹)')).toHaveValue('30');
+  });
+
   it('a form open across the café’s midnight takes the new day', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

@@ -31,7 +31,9 @@ export function CostList({ storeId }: { storeId: string }) {
   const { data, error, reload } = useCosts(storeId);
   const [onlyMissing, setOnlyMissing] = useState(false);
   // The row being edited: an add-on shared by two dishes has a row under each, so the dish is part of the key.
-  const [editing, setEditing] = useState<string | null>(null);
+  // Each opening is its own object, so a save that lands late closes only the editor it started from, never a later
+  // opening of the same row.
+  const [editing, setEditing] = useState<{ key: string } | null>(null);
 
   if (!data)
     return error ? (
@@ -62,14 +64,15 @@ export function CostList({ storeId }: { storeId: string }) {
     <CostRow
       name={name}
       cost={cost}
-      editing={editing === key}
-      onEdit={() => setEditing(key)}
+      editing={editing?.key === key}
+      onEdit={() => setEditing({ key })}
       onClose={() => setEditing(null)}
       today={today}
       onSave={async (unitCostPaise, effectiveFrom) => {
+        const started = editing;
         await setCost(storeId, { ...target, unitCostPaise, effectiveFrom });
-        // Only this row's editor: another opened while the save was on its way keeps its draft.
-        setEditing((open) => (open === key ? null : open));
+        // Only the editor this save came from: one opened meanwhile, even this row's again, keeps its draft.
+        setEditing((open) => (open === started ? null : open));
         reload();
       }}
     />
