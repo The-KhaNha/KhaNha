@@ -667,7 +667,9 @@ provider, so its `listSettlements` refuses and the night's run fails loudly) is 
   on it (`GATEWAY_FEE_GST_BPS`, 18%), `GATEWAY_CLEARING` credited both;
 - `ledger_integrity()` runs, and each violation is an exception too;
 - every mismatch and violation is a `recon_exceptions` row and an `error` line "Reconciliation exception", which
-  fires the `…-reconciliation-exception` alarm ([DEPLOYMENT.md](DEPLOYMENT.md#alarms-and-the-dashboard)). The run is unique per provider and day (`recon_runs`), so a repeated night changes nothing. An exception still
+  fires the `…-reconciliation-exception` alarm ([DEPLOYMENT.md](DEPLOYMENT.md#alarms-and-the-dashboard)). The alarm is
+  best effort (the line is logged after the run commits, so a reconciler stopped in between records the exception and
+  sends no line, and a rerun skips the recorded day): the open exceptions in `/admin` are the record to read. The run is unique per provider and day (`recon_runs`), so a repeated night changes nothing. An exception still
   open is not recorded twice.
 
 **Runbook.** Admins list open exceptions with `GET /api/admin/recon/exceptions` and close one with a note

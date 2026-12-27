@@ -8,8 +8,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-// Every group, so an hour (3_600_000) or a day (86_400_000) is caught too, not only a single `_000` group.
-export const DURATION = /\b\d{1,3}(?:_\d{3})*_000\b/;
+// Every group, so an hour (3_600_000) or a day (86_400_000) is caught too, not only a single `_000` group; the first
+// group takes any length, as JavaScript does (3600_000).
+export const DURATION = /\b\d+(?:_\d{3})*_000\b/;
 
 const SCOPES = [
   { dir: 'server/src/services', include: (f) => /\.[cm]?[jt]s$/.test(f) },

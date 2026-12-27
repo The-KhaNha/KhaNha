@@ -1,7 +1,8 @@
 # Logs, metrics and alarms (P8 PR 08), inside CloudWatch's free allowances: 10 alarms, 10 custom metrics, 3
 # dashboards and 5 GB of logs a month. This module uses all 10 alarms, 9 custom metrics (5 from the logs below, 1 for
-# dead letters, 1 for reconciliation exceptions, 2 from the host's timer) and 1 dashboard. Another alarm, or a metric
-# past the tenth, starts billing: merge or retire one first.
+# dead letters, 1 for reconciliation exceptions, 2 from the host's timer) and 1 dashboard. Staging's host timer adds 2
+# metrics in the same account, so one metric is billed (about $0.30 a month, accepted for the reconciliation alarm).
+# Another alarm, or another metric, adds to the bill: merge or retire one first.
 
 locals {
   services = toset(["api", "web", "worker", "reconciler"])

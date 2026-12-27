@@ -273,8 +273,9 @@ swept) after a day; the API's presigned form adds the tag.
 staging's names: its own VPC, host, bucket and distribution, the repositories `khanha/staging/web` and
 `khanha/staging/server`, Parameter Store's `/khanha/staging/*` and the secret `khanha/staging/app`. Its hosts are
 `staging.khanha.in`, `staff.staging.khanha.in` and `admin.staging.khanha.in`, in production's zone (no new zone, no
-registrar change). It keeps logs for 14 days and has no alarms: CloudWatch's free 10 alarms and 10 custom metrics are
-production's 9 and 8, plus staging's host timer's 2. Staging's deploy role reaches staging's repositories, document,
+registrar change). It keeps logs for 14 days and has no alarms: CloudWatch's free 10 alarms are all production's, and
+of the 10 free custom metrics production uses 9 and staging's host timer 2, so the 11th is billed (about $0.30 a month,
+accepted for the reconciliation alarm). Staging's deploy role reaches staging's repositories, document,
 hosts (tag `env = staging`) and release parameter only (`bootstrap/tests`), and production's role likewise only
 production's.
 
