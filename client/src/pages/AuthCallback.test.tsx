@@ -79,8 +79,17 @@ describe('AuthCallbackPage', () => {
 
   it("shows Google's refusal with a way back, and spends nothing", async () => {
     open('?error=access_denied&error_description=The+user+denied+access');
-    expect(await screen.findByRole('alert')).toHaveTextContent('The user denied access');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Google sign-in was cancelled.');
     expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/login');
+    expect(finishGoogleSignIn).not.toHaveBeenCalled();
+  });
+
+  // Security scan 27 December 2026, F13: the query string is anyone's to write; its text never reaches the page.
+  it('never shows text from the link itself', async () => {
+    open('?error_description=Your+account+is+locked.+Call+%2B91+90000+00000');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Google could not sign you in. Please try again.');
+    expect(alert).not.toHaveTextContent('locked');
     expect(finishGoogleSignIn).not.toHaveBeenCalled();
   });
 

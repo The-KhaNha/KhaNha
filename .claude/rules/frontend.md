@@ -126,7 +126,9 @@ Mandates:
 - Every `<img>` has `alt`, explicit dimensions or an aspect box, and `loading="lazy"` below the fold. A photo loads its
   400w file first and sharpens in the background (`useSharperPhoto`); text, prices and buttons never wait for a photo.
 - Runtime hosts allowed: the Supabase project, and the media bucket the browser posts photo uploads to
-  (`MEDIA_UPLOAD_ORIGIN`, the CSP's `connect-src`; photos themselves load from `/media` on the app's origin). Nothing else:
+  (`MEDIA_UPLOAD_ORIGIN`, the CSP's `connect-src`; photos themselves load from `/media` on the app's origin), and,
+  only on an environment that sets `PAYMENT_SDK_ORIGINS`, the payment provider's checkout hosts (`script-src`,
+  `connect-src`, `frame-src`; `docs/PAYMENTS.md`). Nothing else:
   each other origin costs a phone on a slow link its own DNS, TCP and TLS, so the web font is self-hosted
   (`src/assets/fonts`), and `index.html` loads nothing from another origin (`lib/reloadPage.test.ts`).
   Web Push adds no host: the push service the browser talks to is the browser's own, and the worker never fetches.

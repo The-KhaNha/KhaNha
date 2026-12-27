@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { ROLES } from '../types/enums';
-import { requiredPhoneField, typedText } from './common';
+import { ROLES, STORE_STATUSES } from '../types/enums';
+import { requiredPhoneField, typedText, visibleLength } from './common';
 import { LIMITS } from './limits';
-import { createStoreSchema } from './store.schema';
+import { confirmNameField, createStoreSchema } from './store.schema';
 import { createInviteSchema } from './team.schema';
 
 // Same bounds as the check constraints on public.site_settings, so a bad value is a 400, never a database error.
@@ -37,14 +37,27 @@ export const updateSettingsSchema = z
     holdTtlSeconds: integer('Checkout hold', 120, 1800).optional(),
     defaultCommissionBps: integer('Default commission', 0, 5000).optional(),
     complaintWindowHours: integer('Complaint window', 1, 168).optional(),
+    reviewWindowDays: integer('Rating window', 1, 30).optional(),
+    ratingMinCount: integer('Ratings before a score shows', 1, 100).optional(),
+    // numeric(3,2): the database keeps two decimals.
+    ratingPriorMean: z
+      .number('Starting score must be a number.')
+      .min(1, 'Starting score must be at least 1.')
+      .max(5, 'Starting score must be at most 5.')
+      .optional(),
+    ratingPriorWeight: integer('Starting score weight', 0, 1000).optional(),
     complaintReviewLimit: integer('Complaint review limit', 0, 20).optional(),
     orderWindowHorizonWeeks: integer('Pre-order weeks ahead', 1, 12).optional(),
+    pickupReminderMinutes: integer('Pre-order pickup reminder', 5, 240).optional(),
     whatsappMonthlyTemplateCap: integer('WhatsApp messages a month', 0, 1_000_000).optional(),
+    maxPendingCheckouts: integer('Unpaid checkouts per customer', 1, 50).optional(),
     maxActiveAnnouncements: integer('Posted slides per store', 1, 10).optional(),
     maxBannerSlides: integer('Slides on a banner', 1, 8).optional(),
     newItemDays: integer('New item days', 1, 30).optional(),
     trendingWindowMinutes: integer('Trending window', 30, 720).optional(),
     trendingMinOrders: integer('Trending orders', 2, 100).optional(),
+    usualsMinOrders: integer('Usuals orders', 1, 10).optional(),
+    usualsHalfLifeDays: integer('Usuals half-life', 7, 180).optional(),
     grievanceOfficerName: details('Grievance officer name', LIMITS.legal.nameMax).optional(),
     grievanceOfficerDesignation: details(
       'Grievance officer designation',
@@ -94,6 +107,10 @@ export const AUDIT_ENTITY_TYPES = [
   'modifier_option',
   'cancellation_policy',
   'complaint',
+  'review',
+  'item_cost',
+  'option_cost',
+  'expense',
   'order_window',
   'order_window_run',
   'announcement',
@@ -201,3 +218,32 @@ export const stagingTeamAssignSchema = z.object({
   role: z.enum(['OWNER', 'MANAGER', 'STAFF'], 'role must be OWNER, MANAGER or STAFF.'),
 });
 export type StagingTeamAssignInput = z.infer<typeof stagingTeamAssignSchema>;
+
+/** One page of GET /api/admin/stores (P7.4). */
+export const ADMIN_STORE_PAGE = 50;
+
+export const adminStoreListQuerySchema = z.object({
+  status: z.enum(STORE_STATUSES, `status must be one of: ${STORE_STATUSES.join(', ')}.`).optional(),
+  // The nextCursor of the previous page.
+  cursor: z.coerce
+    .number('cursor must be a number.')
+    .int('cursor must be a whole number.')
+    .min(0, 'cursor must be at least 0.')
+    .optional(),
+});
+export type AdminStoreListQuery = z.infer<typeof adminStoreListQuerySchema>;
+
+export const STATUS_REASON_MAX = LIMITS.store.statusReasonMax;
+
+/** POST /api/admin/stores/:storeId/suspend, /restore, /archive: why, kept on the store and in its audit row. */
+export const storeStatusReasonSchema = z.strictObject({
+  reason: typedText(
+    STATUS_REASON_MAX,
+    `Reason must be at most ${STATUS_REASON_MAX} characters.`,
+  ).refine((value) => visibleLength(value) > 0, 'Give a reason.'),
+});
+export type StoreStatusReasonInput = z.infer<typeof storeStatusReasonSchema>;
+
+/** POST /api/admin/brands/:brandId/archive: the chain's name typed to confirm, and why (kept on the brand). */
+export const archiveBrandSchema = storeStatusReasonSchema.extend({ confirmName: confirmNameField });
+export type ArchiveBrandInput = z.infer<typeof archiveBrandSchema>;

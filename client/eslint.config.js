@@ -40,8 +40,10 @@ export default tseslint.config(
     files: [
       'e2e/**/*.ts',
       'e2e-staging/**/*.ts',
+      'e2e-journeys/**/*.ts',
       'playwright.config.ts',
       'playwright.staging.config.ts',
+      'playwright.journeys.config.ts',
     ],
     languageOptions: { globals: globals.node },
   },

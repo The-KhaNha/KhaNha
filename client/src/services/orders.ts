@@ -44,7 +44,7 @@ export async function fetchStoreOrders(storeId: string): Promise<Order[]> {
 
 /** What checking this cart out now would cost and promise (P6.1); the same errors as a checkout, nothing written. */
 export async function quoteCheckout(
-  input: Pick<CheckoutInput, 'items' | 'storeId'>,
+  input: Pick<CheckoutInput, 'items' | 'storeId' | 'windowRunId'>,
   signal?: AbortSignal,
 ): Promise<CheckoutQuote> {
   const { quote } = await request<{ quote: CheckoutQuote }>('/checkout/quote', {

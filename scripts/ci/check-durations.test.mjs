@@ -19,6 +19,11 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 test('the pattern matches thousands with an underscore only', () => {
   assert.ok(DURATION.test('const TIMEOUT = 10_000;'));
   assert.ok(DURATION.test('setTimeout(run, 60_000)'));
+  // Several groups: an hour and a day in milliseconds (#376 had both and passed the old pattern).
+  assert.ok(DURATION.test('const HOUR_MS = 3_600_000;'));
+  assert.ok(DURATION.test('setTimeout(run, 3600_000);'));
+  assert.ok(DURATION.test('const DAY_MS = 86_400_000;'));
+  assert.ok(!DURATION.test('const ID = 3_600_001;'));
   assert.ok(!DURATION.test('const LIMIT = 10000;'));
   assert.ok(!DURATION.test('const PRICE = 1_500;'));
 });

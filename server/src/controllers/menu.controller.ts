@@ -3,6 +3,7 @@ import { currentStore, requestContext } from '../middleware/auth';
 import type {
   BulkAvailabilityInput,
   CreateMenuItemInput,
+  ImportMenuItemsInput,
   ReorderMenuInput,
   UpdateMenuItemInput,
 } from '../schemas/menuItem.schema';
@@ -26,6 +27,17 @@ export const createMenuItem: BodyHandler<CreateMenuItemInput> = async (req, res)
     requestContext(req),
   );
   res.status(201).json({ item: toManagedMenuItemDto(item) });
+};
+
+/** POST /api/stores/:storeId/menu-items/import: a batch of new items, all or none. */
+export const importMenuItems: BodyHandler<ImportMenuItemsInput> = async (req, res) => {
+  const items = await menuService.importMenuItems(
+    currentStore(req).id,
+    req.body.items,
+    requestContext(req),
+  );
+  req.log.info({ storeId: currentStore(req).id, count: items.length }, 'Menu items imported');
+  res.status(201).json({ items: items.map(toManagedMenuItemDto) });
 };
 
 /** PATCH /api/stores/:storeId/menu-items/:itemId. */

@@ -8,6 +8,12 @@ const { services, config, fetchStoreByRef } = vi.hoisted(() => ({
     createWhatsAppLink: vi.fn<(storeId: string) => Promise<{ url: string; expiresAt: string }>>(),
     setWhatsAppUpdates: vi.fn<(on: boolean) => Promise<void>>(),
     disconnectWhatsApp: vi.fn<() => Promise<void>>(),
+    linkWhatsAppFromOrder:
+      vi.fn<
+        (
+          orderId: string,
+        ) => Promise<{ linked: true } | { linked: false; link: { url: string; expiresAt: string } }>
+      >(),
   },
   config: { current: { features: { notifications_whatsapp: true } as Record<string, boolean> } },
   fetchStoreByRef: vi.fn<(ref: string) => Promise<Pick<Store, 'id' | 'whatsapp'>>>(),
@@ -55,6 +61,44 @@ describe('WhatsAppAsk', () => {
       expect(assign).toHaveBeenCalledWith('https://wa.me/919876543210?text=LINK%20ABCD2345'),
     );
     expect(services.createWhatsAppLink).toHaveBeenCalledWith('s1');
+  });
+
+  it('on an order from the chat, links in one tap and opens nothing', async () => {
+    services.linkWhatsAppFromOrder.mockResolvedValue({ linked: true });
+    const refreshProfile = vi.fn(async () => true);
+    useAuthStore.setState({ refreshProfile });
+    render(<WhatsAppAsk storeId="s1" number="919876543210" orderId="o1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open WhatsApp' }));
+    await waitFor(() => expect(refreshProfile).toHaveBeenCalled());
+    expect(services.linkWhatsAppFromOrder).toHaveBeenCalledWith('o1');
+    expect(services.createWhatsAppLink).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('says so when it linked but the profile did not refresh, and a tap tries again', async () => {
+    services.linkWhatsAppFromOrder.mockResolvedValue({ linked: true });
+    const refreshProfile = vi.fn(async () => false);
+    useAuthStore.setState({ refreshProfile });
+    render(<WhatsAppAsk storeId="s1" number="919876543210" orderId="o1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open WhatsApp' }));
+    expect(await screen.findByText(/didn't catch up/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open WhatsApp' })).toBeEnabled();
+  });
+
+  it('on an order that cannot link at once, opens the chat with the code the server gave', async () => {
+    services.linkWhatsAppFromOrder.mockResolvedValue({
+      linked: false,
+      link: {
+        url: 'https://wa.me/919876543210?text=LINK%20WXYZ2345',
+        expiresAt: '2026-12-19T10:10:00Z',
+      },
+    });
+    render(<WhatsAppAsk storeId="s1" number="919876543210" orderId="o1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open WhatsApp' }));
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith('https://wa.me/919876543210?text=LINK%20WXYZ2345'),
+    );
+    expect(services.createWhatsAppLink).not.toHaveBeenCalled();
   });
 
   it('says so and can be tapped again when the link fails', async () => {

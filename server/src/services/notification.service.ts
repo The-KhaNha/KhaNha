@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   complaintNotices,
+  freshSecondsLeft,
+  runClosedNotice,
   PICKUP_REMINDER_MINUTES,
   quietReason,
+  REVIEW_PROMPT_MINUTES,
   templatesFor,
   type OrderFacts,
   type OrderTemplate,
@@ -16,6 +19,7 @@ import { toNotificationDto } from '../utils/serializers';
 import { supabaseAdmin } from '../utils/supabase';
 import { complaintFacts } from './complaint.service';
 import { isEnabled } from './flags.service';
+import { orderHasReview } from './review.service';
 import { storePeopleIds } from './team.service';
 
 /** The inbox's page. */
@@ -52,7 +56,7 @@ export async function orderFacts(orderId: string) {
   const { data: order } = await supabaseAdmin
     .from('orders')
     .select(
-      'id, user_id, store_id, status, order_number, pickup_token, store_name, estimated_ready_at, store:stores (slug, timezone)',
+      'id, user_id, store_id, status, order_number, pickup_token, store_name, estimated_ready_at, window_run_id, store:stores (slug, timezone)',
     )
     .eq('id', orderId)
     .maybeSingle()
@@ -67,6 +71,7 @@ export async function orderFacts(orderId: string) {
     estimatedReadyAt: order.estimated_ready_at,
     // The join is never empty (orders.store_id is a foreign key); the type cannot say so.
     timezone: order.store?.timezone ?? 'Asia/Kolkata',
+    preorder: order.window_run_id !== null,
   };
   return { order, facts };
 }
@@ -101,6 +106,11 @@ export async function notifyOrderEvent(
     });
     if (quiet) {
       log.debug({ orderId: order.id, template: template.id, quiet }, 'Notification skipped');
+      continue;
+    }
+    if (template.notForPreorder && facts.preorder) continue;
+    if (template.onlyUnreviewed && !(await mayStillReview(order))) {
+      log.debug({ orderId: order.id, template: template.id }, 'Notification skipped');
       continue;
     }
     const recipients =
@@ -154,6 +164,72 @@ export async function schedulePickupReminder(
     .throwOnError();
   log.debug({ orderId: order.id, delaySeconds }, 'Pickup reminder queued');
   return true;
+}
+
+/**
+ * The rating prompt (P7.5): on order.collected, a `review.prompt` for this order is queued to arrive
+ * REVIEW_PROMPT_MINUTES after the collection itself, and notifyOrderEvent sends it then only if the order is still
+ * unreviewed and reviews are on for its customer. Its event id comes from order.collected's, so a repeat makes one
+ * prompt row. Returns whether one was queued: none for an order that is not COLLECTED, or whose prompt is already stale.
+ */
+export async function scheduleReviewPrompt(
+  event: OrderEvent,
+  log: Logger,
+  now = Date.now(),
+): Promise<boolean> {
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select('id, store_id, status')
+    .eq('id', event.aggregateId)
+    .maybeSingle()
+    .throwOnError();
+  if (!order || order.status !== 'COLLECTED') return false;
+  const dueAt = new Date(
+    Date.parse(event.occurredAt) + REVIEW_PROMPT_MINUTES * 60 * 1000,
+  ).toISOString();
+  // An event processed this late says nothing. This also covers a closed review window: it is at least a day long.
+  if (freshSecondsLeft(dueAt, now) <= 0) return false;
+  const delaySeconds = Math.max(0, Math.floor((Date.parse(dueAt) - now) / 1000));
+  await supabaseAdmin
+    .rpc('queue_send_delayed', {
+      p_queue: 'q_notifications',
+      p_message: {
+        eventId: derivedEventId('review.prompt', event.eventId),
+        type: 'review.prompt',
+        aggregateId: order.id,
+        storeId: order.store_id,
+        payload: {},
+        actor: null,
+        requestId: event.requestId,
+        // When it is news: the stale check counts from here, not from order.collected.
+        occurredAt: dueAt,
+      },
+      p_delay_seconds: delaySeconds,
+    })
+    .throwOnError();
+  log.debug({ orderId: order.id, delaySeconds }, 'Review prompt queued');
+  return true;
+}
+
+/** Whether the order's customer may still be asked to rate it: no review of it yet, and `reviews` on for them. */
+export async function mayStillReview(order: { id: string; store_id: string; user_id: string }) {
+  if (await orderHasReview(order.id)) return false;
+  // The role too: a flag limited to roles is off for a caller without one.
+  const { data: profile } = await supabaseAdmin
+    .from('profiles')
+    .select('role')
+    .eq('id', order.user_id)
+    // delete_own_account keeps the profile (and its role) with deleted_at set.
+    .is('deleted_at', null)
+    .maybeSingle()
+    .throwOnError();
+  // A deleted account gets no prompt.
+  if (!profile) return false;
+  return isEnabled('reviews', {
+    storeId: order.store_id,
+    userId: order.user_id,
+    role: profile.role,
+  });
 }
 
 /** A stable uuid for a message derived from an event: the same event always gives the same id. */
@@ -212,6 +288,58 @@ export async function notifyComplaintEvent(event: OrderEvent): Promise<number> {
         .throwOnError();
       if (data) written += 1;
     }
+  }
+  return written;
+}
+
+/**
+ * A pre-order's closed run (P7-B.5): one inbox notice to each of its store's people. Inbox only, as a complaint's: the
+ * push sender sends order templates, and the board's Pre-orders lane shows the closed run at once.
+ */
+export async function notifyRunEvent(event: OrderEvent): Promise<number> {
+  const { data: run } = await supabaseAdmin
+    .from('order_window_runs')
+    .select('store_id, pickup_from, skipped, closed_at, store:stores!inner (slug, timezone)')
+    .eq('id', event.aggregateId)
+    .maybeSingle()
+    .throwOnError();
+  if (!run) return 0;
+  const payload = event.payload as {
+    name: string;
+    orders: number;
+    pickupFrom: string;
+    closedAt?: string;
+  };
+  // Moved or skipped since it closed (P7-B PR 14b): a moved run closes again at its new time with its own notice, and
+  // a skipped one has nothing left to make. This one would send the café to cook the old batch. A move of the cutoff
+  // alone keeps the pickup but reopens the run (closed_at cleared), so that is checked too.
+  if (
+    run.skipped ||
+    run.closed_at === null ||
+    Date.parse(run.pickup_from) !== Date.parse(payload.pickupFrom) ||
+    // Closed again since (moved, reopened, closed): this notice's count is the earlier close's. One queued before
+    // closedAt was added has only the checks above.
+    (payload.closedAt !== undefined && Date.parse(payload.closedAt) !== Date.parse(run.closed_at))
+  )
+    return 0;
+  const content = runClosedNotice(payload, run.store);
+  let written = 0;
+  for (const userId of await storePeopleIds(run.store_id)) {
+    const { data } = await supabaseAdmin
+      .rpc('create_notification', {
+        p_user_id: userId,
+        p_store_id: run.store_id,
+        p_event_id: event.eventId,
+        p_type: 'preorder.closed',
+        p_title: content.title,
+        p_body: content.body,
+        p_data: { path: content.path, windowRunId: event.aggregateId },
+        p_push: false,
+        p_occurred_at: event.occurredAt,
+        p_request_id: event.requestId ?? undefined,
+      })
+      .throwOnError();
+    if (data) written += 1;
   }
   return written;
 }

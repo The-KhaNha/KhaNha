@@ -263,7 +263,8 @@ export function useChatApp() {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     vi.doUnmock('../../src/utils/logger');
     await drain();
-    await setFlag('whatsapp_ordering', false);
+    // Both ship on (whatsapp_ordering since the cart handoff, PR 26).
+    await setFlag('whatsapp_ordering', true);
     await setFlag('whatsapp_chat', true);
     await supabaseAdmin
       .from('whatsapp_events')

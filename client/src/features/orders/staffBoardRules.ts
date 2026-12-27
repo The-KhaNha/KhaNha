@@ -1,4 +1,4 @@
-import type { Order, RejectReason } from '../../types/api';
+import type { Order, RejectReason, StoreRun } from '../../types/api';
 import { tr } from '../../lib/i18n';
 import { STAFF_FILTERS, isTerminal, matchesFilter, type StaffFilterKey } from './orderStatus';
 
@@ -109,6 +109,42 @@ export function laneOrders(orders: readonly Order[], query: string): Record<Lane
     READY: queueOrder(lanes.READY),
     COLLECTED: queueOrder(lanes.COLLECTED),
   };
+}
+
+/**
+ * A pre-order waits in the Pre-orders lane until its run's cutoff; everything else is in the live lanes, as is an order
+ * whose run is not listed (its pickup ended) or whose runs could not be read. While the runs are still `loading`, every
+ * pre-order waits: shown in the live lanes for that moment, it could be started days early on a slow link.
+ */
+export function splitPreorders(
+  orders: readonly Order[],
+  runs: readonly StoreRun[] | null,
+  loading = false,
+): { live: Order[]; waiting: Order[] } {
+  const open = new Set(runs?.filter((run) => !run.closed).map((run) => run.id));
+  if (loading) {
+    const waiting = orders.filter((order) => order.preorder && !isTerminal(order.status));
+    return { live: orders.filter((order) => !waiting.includes(order)), waiting };
+  }
+  const live: Order[] = [];
+  const waiting: Order[] = [];
+  for (const order of orders) {
+    const waits = order.preorder && open.has(order.preorder.runId) && !isTerminal(order.status);
+    (waits ? waiting : live).push(order);
+  }
+  return { live, waiting };
+}
+
+/**
+ * What the new-order alert watches: the live lanes, once the runs have said which pre-orders are in them. Seeded while
+ * they are all held back, a closed run's PLACED pre-orders would ring as new the moment the runs arrived.
+ */
+export function alertOrders(
+  orders: Order[] | null,
+  live: Order[],
+  runsLoading: boolean,
+): Order[] | null {
+  return orders && !runsLoading ? live : null;
 }
 
 /** The PLACED orders in `orders` that the previous poll did not hold; null `known` is the first load: nothing is new. */

@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { PostgrestError } from '@supabase/supabase-js';
-import type { CreateBrandInput } from '../schemas/admin.schema';
+import type { ArchiveBrandInput, CreateBrandInput } from '../schemas/admin.schema';
 import { STORE_LIST_MAX } from '../schemas/limits';
-import { NEW_STORE_SLUG_PATTERN } from '../schemas/store.schema';
+import { namesMatch, NEW_STORE_SLUG_PATTERN } from '../schemas/store.schema';
 import { INVITE_EXPIRY_DAYS } from '../schemas/team.schema';
 import type { RequestContext } from '../types/auth';
 import type { AdminBrandDto, BrandInviteDto } from '../types/api';
@@ -11,7 +11,7 @@ import { isUuid } from '../utils/ids';
 import { logger } from '../utils/logger';
 import { toAdminBrandDto, toBrandInviteDto } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
-import { slugFromName } from './brand.service';
+import { archiveChain, slugFromName } from './brand.service';
 import { audited, DAY_MS, hashToken } from './team.service';
 
 // Restaurant onboarding for platform admins (plans/P7_4A_ONBOARDING.md): a brand, then an invite for its owner, whose
@@ -19,7 +19,7 @@ import { audited, DAY_MS, hashToken } from './team.service';
 
 const INVITE_SELECT = 'id, email, expires_at, created_at';
 const BRAND_SELECT =
-  'id, name, slug, created_at, owner:profiles!brands_owner_id_fkey (id, name, email), branches:stores!stores_brand_id_fkey (count)';
+  'id, name, slug, status, created_at, owner:profiles!brands_owner_id_fkey (id, name, email), branches:stores!stores_brand_id_fkey (count)';
 const SLUG_TAKEN_MESSAGE = 'Another restaurant already uses that web address. Choose another.';
 
 /** Brands by name (all of them, or the ones in `ids`), each with its owner, branch count and open invite. */
@@ -183,4 +183,31 @@ export async function revokeOwnerInvite(
     .throwOnError();
   if (now.accepted_at) throw notFound('Invite not found.');
   return false;
+}
+
+/**
+ * POST /api/admin/brands/:brandId/archive: an admin archives a chain with no owner (an owned one is the owner's to
+ * delete: 409 BRAND_HAS_OWNER), once every branch is archived, with a reason. The typed name must be the chain's. A
+ * repeat answers the chain as it is.
+ */
+export async function archiveOwnerlessBrand(
+  brandId: string,
+  input: ArchiveBrandInput,
+  ctx: RequestContext,
+): Promise<AdminBrandDto> {
+  if (!isUuid(brandId)) throw notFound('Brand not found.');
+  const id = brandId.toLowerCase();
+  const { data: brand } = await supabaseAdmin
+    .from('brands')
+    .select('name')
+    .eq('id', id)
+    .maybeSingle()
+    .throwOnError();
+  if (!brand) throw notFound('Brand not found.');
+  if (!namesMatch(input.confirmName, brand.name))
+    throw validationError("That isn't this restaurant's name.", 'confirmName');
+  await archiveChain(id, input.reason, undefined, ctx);
+  const [archived] = await loadBrands([id]);
+  if (!archived) throw notFound('Brand not found.');
+  return archived;
 }

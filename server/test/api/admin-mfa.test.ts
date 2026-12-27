@@ -59,6 +59,15 @@ describe('an admin without the second factor', () => {
       'GET /api/admin/stores/whatsapp',
       (t: string) => request(server).get('/api/admin/stores/whatsapp').set(as(t)),
     ],
+    ['GET /api/admin/reviews', (t: string) => request(server).get('/api/admin/reviews').set(as(t))],
+    [
+      'PATCH /api/admin/reviews/:id',
+      (t: string) =>
+        request(server)
+          .patch('/api/admin/reviews/00000000-0000-4000-8000-000000000000')
+          .set(as(t))
+          .send({ status: 'HIDDEN', reason: 'x' }),
+    ],
     [
       'PATCH /api/admin/stores/:storeId/whatsapp',
       (t: string) =>
@@ -66,6 +75,46 @@ describe('an admin without the second factor', () => {
           .patch('/api/admin/stores/00000000-0000-4000-8000-000000000000/whatsapp')
           .set(as(t))
           .send({ phoneNumberId: null, number: null, status: 'OFF' }),
+    ],
+    ['GET /api/admin/stores', (t: string) => request(server).get('/api/admin/stores').set(as(t))],
+    [
+      'POST /api/admin/stores/:storeId/suspend',
+      (t: string) =>
+        request(server)
+          .post('/api/admin/stores/00000000-0000-4000-8000-000000000000/suspend')
+          .set(as(t))
+          .send({ reason: 'Support check' }),
+    ],
+    [
+      'POST /api/admin/stores/:storeId/restore',
+      (t: string) =>
+        request(server)
+          .post('/api/admin/stores/00000000-0000-4000-8000-000000000000/restore')
+          .set(as(t))
+          .send({ reason: 'Support check' }),
+    ],
+    [
+      'POST /api/admin/stores/:storeId/archive',
+      (t: string) =>
+        request(server)
+          .post('/api/admin/stores/00000000-0000-4000-8000-000000000000/archive')
+          .set(as(t))
+          .send({ reason: 'Support check' }),
+    ],
+    [
+      'POST /api/admin/brands/:brandId/archive',
+      (t: string) =>
+        request(server)
+          .post('/api/admin/brands/00000000-0000-4000-8000-000000000000/archive')
+          .set(as(t))
+          .send({ confirmName: 'Nope', reason: 'Support check' }),
+    ],
+    [
+      'GET /api/admin/stores/:storeId/view',
+      (t: string) =>
+        request(server)
+          .get('/api/admin/stores/00000000-0000-4000-8000-000000000000/view')
+          .set(as(t)),
     ],
   ])('%s is 403 MFA_REQUIRED', async (_label, send) => {
     const res = await send(aal1);

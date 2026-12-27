@@ -1,6 +1,7 @@
-import { ArrowRight, ChevronRight, Clock } from 'lucide-react';
+import { ArrowRight, ChevronRight, Clock, Star } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Store, StoreSummary } from '../types/api';
+import type { Store, StoreRating, StoreSummary } from '../types/api';
 import { cn } from '../lib/cn';
 import { formatPrepRange } from '../lib/format';
 import { LCP_IMAGE_PROPS } from '../lib/photo';
@@ -17,13 +18,34 @@ type StoreCardProps = { className?: string } & (
   | { variant: 'compact'; store: StoreSummary; priority?: boolean; to?: string }
 );
 
+/** "4.3 ★ (120)": nothing while the café has too few ratings. */
+function Rating({ rating, className }: { rating: StoreRating | null; className?: string }) {
+  // Not `=== null`: a list saved or mocked without the field reads as no rating.
+  if (!rating) return null;
+  return (
+    <p className={cn('text-sm font-semibold tabular-nums', className)}>
+      <span className="sr-only">
+        Rated {rating.value.toFixed(1)} out of 5 from {rating.count} ratings
+      </span>
+      <span aria-hidden className="inline-flex items-center gap-1">
+        {rating.value.toFixed(1)}
+        <Star className="h-3.5 w-3.5 fill-gold-500 text-gold-500" />
+        <span className="font-normal text-muted">({rating.count})</span>
+      </span>
+    </p>
+  );
+}
+
 /**
  * `full`: the store page's card, over the paprika field so the storefront photo becomes the hunger cue.
  * `compact`: one row of the store list, the whole card a link to the store's page.
  */
 export function StoreCard(props: StoreCardProps) {
   // The 400px file first; the store page's wide photo sharpens in the background (lib/useSharperPhoto.ts).
-  const { src: photo, attach } = useSharperPhoto(props.store.imageUrl ?? null);
+  const { src, attach } = useSharperPhoto(props.store.imageUrl ?? null);
+  // A photo that fails to load is taken out: the card's own surface shows, not the broken-image box (as Menu's cover).
+  const [broken, setBroken] = useState<string | null>(null);
+  const photo = src === broken ? null : src;
   if (props.variant === 'compact') {
     const { store, priority = false, className, to = `/s/${store.slug}` } = props;
     return (
@@ -40,6 +62,7 @@ export function StoreCard(props: StoreCardProps) {
             <img
               ref={attach}
               src={photo}
+              onError={() => setBroken(photo)}
               {...(priority ? LCP_IMAGE_PROPS : { loading: 'lazy', decoding: 'async' })}
               alt=""
               className="h-full w-full object-cover"
@@ -49,6 +72,7 @@ export function StoreCard(props: StoreCardProps) {
         <div className="min-w-0 flex-1 basis-32">
           <h3 className="truncate text-base font-extrabold leading-tight">{store.name}</h3>
           {store.area && <p className="mt-0.5 truncate text-sm text-muted">{store.area}</p>}
+          <Rating rating={store.rating} className="mt-0.5" />
           <OpenPill
             state={store.openState}
             label={store.openLabel}
@@ -72,6 +96,7 @@ export function StoreCard(props: StoreCardProps) {
           <img
             ref={attach}
             src={photo}
+            onError={() => setBroken(photo)}
             {...LCP_IMAGE_PROPS}
             alt={`${store.name} storefront`}
             className="h-full w-full object-cover"
@@ -86,6 +111,7 @@ export function StoreCard(props: StoreCardProps) {
       <div className="p-5">
         <h2 className="text-2xl font-extrabold leading-tight">{store.name}</h2>
         <p className="mt-1 text-body text-muted">{store.tagline}</p>
+        <Rating rating={store.rating} className="mt-2" />
         <div className="mt-4 inline-flex h-9 items-center gap-2 rounded-full bg-brand-50 pl-1.5 pr-3.5 text-sm font-semibold text-brand-600">
           <span className="grid h-6 w-6 place-items-center rounded-full bg-surface text-brand-600">
             <Clock className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />

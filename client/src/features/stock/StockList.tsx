@@ -130,7 +130,7 @@ function StockRow({
   const t = useT();
   const count = item.stockQuantity;
   return (
-    <li className="py-3">
+    <li className="py-3" data-testid="journey-stock-row" data-item-id={item.id}>
       <div className="flex items-baseline justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-semibold">{item.name}</p>
@@ -161,12 +161,14 @@ function StockRow({
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-1">
         <IconButton
+          data-testid="journey-stock-less"
           label={t('One less {name}', { name: item.name })}
           icon={<Minus className="h-4 w-4" />}
           disabled={busy || count === null || count === 0}
           onClick={() => count !== null && onChange({ adjust: -1 }, count - 1)}
         />
         <IconButton
+          data-testid="journey-stock-more"
           label={t('One more {name}', { name: item.name })}
           icon={<Plus className="h-4 w-4" />}
           disabled={busy || count === null}

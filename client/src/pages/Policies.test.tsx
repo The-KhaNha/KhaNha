@@ -9,8 +9,12 @@ const state = vi.hoisted(() => ({
   isLoading: false,
   error: null as null | { message: string; isUnreachable: boolean },
   retry: () => {},
+  limits: { maxCancellationFeePercent: 0 },
 }));
-vi.mock('../features/config/useConfig', () => ({ useConfigState: () => state }));
+vi.mock('../features/config/useConfig', () => ({
+  useConfig: () => ({ limits: state.limits }),
+  useConfigState: () => state,
+}));
 vi.mock('../features/complaints/OfficerComplaints', () => ({
   OfficerComplaints: () => <p>your complaints</p>,
 }));
@@ -28,6 +32,23 @@ describe('PoliciesPage', () => {
     state.isLoading = false;
     state.error = null;
     state.retry = vi.fn();
+    state.limits.maxCancellationFeePercent = 0;
+  });
+
+  it('promises no cancellation fee only while the site allows none', () => {
+    state.legal = withLegal({});
+    const { container, rerender } = render(<PoliciesPage />, { wrapper: MemoryRouter });
+    expect(container).toHaveTextContent('We never charge a fee for cancelling.');
+    expect(container).toHaveTextContent('you get back everything you paid for it');
+
+    state.limits.maxCancellationFeePercent = 25;
+    rerender(<PoliciesPage />);
+    expect(container).not.toHaveTextContent('never charge a fee');
+    expect(container).not.toHaveTextContent('never take a fee');
+    expect(container).toHaveTextContent('a café may keep a fee of up to 25% of what you paid');
+    expect(container).toHaveTextContent(
+      'When the café cancels an order, you get back everything you paid for it',
+    );
   });
 
   it('states the free minutes the admin set', () => {

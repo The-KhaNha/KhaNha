@@ -1,4 +1,4 @@
-import type { OrderWindow, OrderWindowItem } from '../types/api';
+import type { OrderWindow, OrderWindowItem, PrepList, StoreRun } from '../types/api';
 import { request } from './api';
 
 const base = (storeId: string, tail = '') =>
@@ -65,3 +65,24 @@ export const changeOrderWindowRun = async (
       { method: 'PATCH', body: change },
     )
   ).orderWindow;
+
+const runsPath = (storeId: string, tail = '') =>
+  `/stores/${encodeURIComponent(storeId)}/order-window-runs${tail}`;
+
+/** The runs the board works with: opened, pickup not over, soonest pickup first. */
+export const fetchStoreRuns = async (storeId: string) =>
+  (await request<{ runs: StoreRun[] }>(runsPath(storeId))).runs;
+
+export const fetchPrepList = async (storeId: string, runId: string) =>
+  (
+    await request<{ prepList: PrepList }>(
+      runsPath(storeId, `/${encodeURIComponent(runId)}/prep-list`),
+    )
+  ).prepList;
+
+/** "Start batch" (PREPARING) or "Batch ready" (READY) for a whole run; a repeat moves nothing. */
+export const moveRun = (storeId: string, runId: string, status: 'PREPARING' | 'READY') =>
+  request<{ moved: number }>(runsPath(storeId, `/${encodeURIComponent(runId)}/transition`), {
+    method: 'POST',
+    body: { status },
+  });

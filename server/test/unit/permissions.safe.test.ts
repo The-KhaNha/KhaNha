@@ -19,14 +19,18 @@ const EXPECTED: Record<Capability, Record<StoreAccess, boolean>> = {
   'settings.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'policy.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'complaints.decide': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
+  'reviews.manage': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'chat.reply': { STAFF: true, MANAGER: true, OWNER: true, ADMIN: false },
   'menu.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'store.profile': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
+  'costs.edit': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'store.publish': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },
+  'store.archive': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },
   'team.manageStaff': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   'team.manageManagers': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },
   'team.leave': { STAFF: true, MANAGER: true, OWNER: false, ADMIN: false },
   'audit.store': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: true },
+  'analytics.store': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   // STAFF while the store lets staff edit stock (the default); the cell with the setting off is tested below.
   'stock.update': { STAFF: true, MANAGER: true, OWNER: true, ADMIN: false },
 };
@@ -122,6 +126,7 @@ const AT_TEMPLATE: Capability[] = [
   'menu.edit',
   'store.profile',
   'policy.edit',
+  'costs.edit',
 ];
 
 describe('canAtTemplate', () => {

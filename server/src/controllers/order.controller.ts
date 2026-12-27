@@ -9,8 +9,11 @@ import type {
   StatedReason,
   VerifyPickupInput,
 } from '../schemas/order.schema';
+import type { TransitionRunInput } from '../schemas/orderWindow.schema';
 import * as orderService from '../services/order.service';
+import * as preorderService from '../services/preorder.service';
 import * as pickupService from '../services/pickup.service';
+import * as reviewService from '../services/review.service';
 import type { OrderStatus } from '../types/enums';
 import type { BodyHandler, QueryHandler } from '../types/http';
 import { toOrderDetailDto, toOrderDto } from '../utils/serializers';
@@ -19,10 +22,19 @@ type OrderParams = { id: string };
 type StoreOrderParams = { storeId: string; orderId: string };
 
 export const listOrders: QueryHandler<ListOrdersQuery> = async (req, res) => {
-  const orders = await orderService.listOrders(currentUser(req), req.query.status);
-  // The caller's own orders: a ready one carries its pickup code where its store checks codes.
-  const checked = await pickupService.pickupCodeStores(orders.map((o) => o.store_id));
-  res.json({ orders: orders.map((order) => toOrderDto(order, checked.has(order.store_id))) });
+  const user = currentUser(req);
+  const orders = await orderService.listOrders(user, req.query.status);
+  // The caller's own orders: a ready one carries its pickup code where its store checks codes, and each its review.
+  const [checked, reviews] = await Promise.all([
+    pickupService.pickupCodeStores(orders.map((o) => o.store_id)),
+    reviewService.ownerReviews(user, orders),
+  ]);
+  res.json({
+    orders: orders.map((order) => ({
+      ...toOrderDto(order, checked.has(order.store_id)),
+      review: reviews.get(order.id) ?? null,
+    })),
+  });
 };
 
 /** GET /api/stores/:storeId/orders, after requireStore('orders.view'). */
@@ -33,12 +45,26 @@ export const listStoreOrders: QueryHandler<ListOrdersQuery> = async (req, res) =
 };
 
 export const getOrder: RequestHandler<OrderParams> = async (req, res) => {
+  const user = currentUser(req);
   const { order, forOwner, timeline, cancel } = await orderService.getOrderDetail(
-    currentUser(req),
+    user,
     req.params.id,
   );
-  const showCode = forOwner && (await pickupService.pickupCodeStores([order.store_id])).size > 0;
-  res.json({ order: toOrderDetailDto(order, timeline, forOwner, showCode, cancel) });
+  if (!forOwner) {
+    res.json({ order: toOrderDetailDto(order, timeline, false, false, cancel) });
+    return;
+  }
+  const [checked, reviews] = await Promise.all([
+    pickupService.pickupCodeStores([order.store_id]),
+    reviewService.ownerReviews(user, [order]),
+  ]);
+  res.json({
+    order: {
+      ...toOrderDetailDto(order, timeline, true, checked.size > 0, cancel),
+      // The owner's only: a staff member reading it through here sees no review state.
+      review: reviews.get(order.id) ?? null,
+    },
+  });
 };
 
 /**
@@ -152,3 +178,34 @@ async function moveOrder(
   );
   res.json({ order });
 }
+
+// The board's Pre-orders lane (P7-B.5): its runs and their prep lists after requireStore('orders.view'), the batch
+// after requireStore('orders.transition').
+type StoreRunParams = { storeId: string; runId: string };
+
+/** GET /api/stores/:storeId/order-window-runs */
+export const listStoreRuns: RequestHandler = async (req, res) => {
+  res.json({ runs: await preorderService.listStoreRuns(currentStore(req).id) });
+};
+
+/** GET /api/stores/:storeId/order-window-runs/:runId/prep-list */
+export const getPrepList: RequestHandler<StoreRunParams> = async (req, res) => {
+  res.json({ prepList: await preorderService.getPrepList(currentStore(req).id, req.params.runId) });
+};
+
+/** POST /api/stores/:storeId/order-window-runs/:runId/transition: every order of the run; a repeat moves none. */
+export const transitionRun: BodyHandler<TransitionRunInput, StoreRunParams> = async (req, res) => {
+  const ctx = requestContext(req);
+  const storeId = currentStore(req).id;
+  const moved = await preorderService.transitionRun(
+    storeId,
+    req.params.runId,
+    req.body.status,
+    ctx,
+  );
+  req.log.info(
+    { runId: req.params.runId, storeId, status: req.body.status, moved, by: ctx.actor.id },
+    moved > 0 ? 'Pre-order batch moved' : 'Pre-order batch repeated',
+  );
+  res.json({ moved });
+};

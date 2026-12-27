@@ -10,12 +10,22 @@ import { LIMITS } from './limits';
 
 const email = z.string().trim().toLowerCase().email('Please enter a valid email address.');
 
+/**
+ * A new account's address. `.invalid` is reserved (RFC 2606) and holds no inbox; delete_own_account writes
+ * `deleted-<id>@deleted.invalid` into a deleted profile, so an account registered under it would make that erasure fail
+ * on the unique email (security scan 27 December 2026, F16).
+ */
+const newAccountEmail = email.refine(
+  (value) => !value.endsWith('.invalid'),
+  'Please enter a valid email address.',
+);
+
 export const registerSchema = z.object({
   name: typedText(LIMITS.nameMax, `Name must be at most ${LIMITS.nameMax} characters.`).refine(
     (value) => visibleLength(value) >= LIMITS.nameMin,
     `Name must be at least ${LIMITS.nameMin} characters.`,
   ),
-  email,
+  email: newAccountEmail,
   password: z
     .string()
     .min(LIMITS.password.min, `Password must be at least ${LIMITS.password.min} characters.`)

@@ -1,9 +1,19 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeatureFlag } from '../../types/api';
 
-const svc = vi.hoisted(() => ({ fetchFeatureFlags: vi.fn(), setFeatureFlag: vi.fn() }));
+const svc = vi.hoisted(() => ({
+  fetchFeatureFlags: vi.fn(),
+  setFeatureFlag: vi.fn(),
+  setFeatureFlagRules: vi.fn(),
+}));
 vi.mock('../../services/admin', () => svc);
+const stores = vi.hoisted(() => ({ fetchStores: vi.fn() }));
+vi.mock('../../services/stores', () => stores);
+
+// These tests open the rules sheet, go Back through the browser history and wait for a save to land: in a full
+// parallel run their waits outlast the 1 s default (each failed that way while passing alone). 3 s here only.
+configure({ asyncUtilTimeout: 3000 });
 const { FeatureSwitches } = await import('./FeatureSwitches');
 const { ApiError } = await import('../../services/api');
 
@@ -13,6 +23,7 @@ const flag = (extra: Partial<FeatureFlag> = {}): FeatureFlag => ({
   enabled: true,
   clientVisible: true,
   rules: {},
+  supportedRules: ['storeIds', 'roles', 'percent'],
   updatedAt: '2026-12-16T10:00:00Z',
   updatedBy: null,
   updatedByName: null,
@@ -24,6 +35,14 @@ describe('FeatureSwitches', () => {
   beforeEach(() => {
     svc.fetchFeatureFlags.mockReset().mockResolvedValue([flag()]);
     svc.setFeatureFlag.mockReset();
+    svc.setFeatureFlagRules.mockReset();
+    localStorage.clear();
+    stores.fetchStores.mockReset().mockResolvedValue({
+      stores: [
+        { id: 's1', name: 'North', brand: { name: 'Chai' } },
+        { id: 's2', name: 'South', brand: { name: 'Chai' } },
+      ],
+    });
   });
 
   it('asks before turning one off, saying what stops; Keep changes nothing', async () => {
@@ -55,7 +74,7 @@ describe('FeatureSwitches', () => {
     svc.fetchFeatureFlags.mockResolvedValue([limited]);
     svc.setFeatureFlag.mockResolvedValue({ ...limited, enabled: true });
     render(<FeatureSwitches />);
-    expect(await screen.findByText('When on, only for 2 restaurants.')).toBeInTheDocument();
+    expect(await screen.findByText('2 cafés')).toBeInTheDocument();
     fireEvent.click(await theSwitch());
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(svc.setFeatureFlag).toHaveBeenCalledExactlyOnceWith('pickup_qr', true);
@@ -125,5 +144,156 @@ describe('FeatureSwitches', () => {
     svc.fetchFeatureFlags.mockRejectedValueOnce(new ApiError(403, 'MFA_REQUIRED', 'Code.'));
     const { container } = render(<FeatureSwitches />);
     await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
+  const openRules = async () => {
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit rules for Pickup code check' }),
+    );
+    return screen.getByRole('dialog', { name: 'Who gets Pickup code check?' });
+  };
+  const box = (sheet: HTMLElement, name: string) => within(sheet).findByRole('checkbox', { name });
+
+  it('saves the cafés, roles and percentage picked, keeping a café that is not listed', async () => {
+    const before = flag({ rules: { storeIds: ['gone-1234-5678'] } });
+    const rules = { storeIds: ['gone-1234-5678', 's2'], roles: ['CUSTOMER' as const], percent: 25 };
+    svc.fetchFeatureFlags.mockResolvedValue([before]);
+    svc.setFeatureFlagRules.mockResolvedValue(flag({ rules }));
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    fireEvent.click(await box(sheet, 'Chai: South'));
+    expect(await box(sheet, 'Unlisted café (gone-123)')).toBeChecked();
+    fireEvent.click(await box(sheet, 'Customers'));
+    expect(within(sheet).queryByRole('checkbox', { name: 'Staff accounts' })).toBeNull();
+    fireEvent.change(within(sheet).getByLabelText('Percentage of signed-in people'), {
+      target: { value: '25' },
+    });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(
+      await screen.findByText('2 cafés · Customers · 25% of signed-in people'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(svc.setFeatureFlagRules).toHaveBeenCalledExactlyOnceWith('pickup_qr', rules);
+    expect(svc.setFeatureFlag).not.toHaveBeenCalled();
+  });
+
+  it('greys what a switch cannot be limited by, with why, and leaves it out of what is saved', async () => {
+    svc.fetchFeatureFlags.mockResolvedValue([
+      flag({ supportedRules: ['storeIds'], rules: { percent: 25 } }),
+    ]);
+    svc.setFeatureFlagRules.mockResolvedValue(flag());
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    expect(await box(sheet, 'Chai: North')).toBeEnabled();
+    expect(await box(sheet, 'Customers')).toBeDisabled();
+    const percent = within(sheet).getByLabelText('Percentage of signed-in people');
+    expect(percent).toBeDisabled();
+    expect(percent).toHaveAccessibleDescription(
+      'This switch is checked per café, not per person. Saving will remove the limit set here.',
+    );
+    expect(
+      within(sheet).getByText('This switch is checked per café, not per person.'),
+    ).toBeInTheDocument();
+    fireEvent.click(await box(sheet, 'Chai: North'));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    await waitFor(() =>
+      expect(svc.setFeatureFlagRules).toHaveBeenCalledExactlyOnceWith('pickup_qr', {
+        storeIds: ['s1'],
+      }),
+    );
+  });
+
+  it('greys all three for a switch that is the same for everyone', async () => {
+    svc.fetchFeatureFlags.mockResolvedValue([flag({ supportedRules: [] })]);
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    expect(await box(sheet, 'Chai: North')).toBeDisabled();
+    expect(await box(sheet, 'Admins')).toBeDisabled();
+    expect(within(sheet).getByLabelText('Percentage of signed-in people')).toBeDisabled();
+    expect(within(sheet).getAllByText('This switch is the same for everyone.')).toHaveLength(3);
+  });
+
+  it('clears the rules', async () => {
+    svc.fetchFeatureFlags.mockResolvedValue([flag({ rules: { percent: 5 } })]);
+    svc.setFeatureFlagRules.mockResolvedValue(flag());
+    render(<FeatureSwitches />);
+    fireEvent.click(within(await openRules()).getByRole('button', { name: /^Clear rules/ }));
+    expect(await screen.findByText('Everyone')).toBeInTheDocument();
+    expect(svc.setFeatureFlagRules).toHaveBeenCalledExactlyOnceWith('pickup_qr', {});
+  });
+
+  it('keeps the sheet open with the server’s reason when a save fails, and sends nothing invalid', async () => {
+    svc.setFeatureFlagRules.mockRejectedValue(new ApiError(400, 'VALIDATION_ERROR', 'Bad rules.'));
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    const percent = within(sheet).getByLabelText('Percentage of signed-in people');
+    fireEvent.change(percent, { target: { value: '150' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('0 to 100');
+    expect(svc.setFeatureFlagRules).not.toHaveBeenCalled();
+    fireEvent.change(percent, { target: { value: '50' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(await within(sheet).findByText('Bad rules.')).toBeInTheDocument();
+    expect(percent).toHaveValue('50');
+    expect(svc.fetchFeatureFlags).toHaveBeenCalledTimes(2);
+  });
+
+  const goBack = async () => {
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  };
+
+  it('refuses another change to a flag while its rules save is out, its sheet closed', async () => {
+    let answer: (saved: FeatureFlag) => void = () => {};
+    svc.setFeatureFlagRules.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<FeatureSwitches />);
+    fireEvent.click(within(await openRules()).getByRole('button', { name: 'Save rules' }));
+    await goBack();
+    expect(screen.getByRole('status')).toHaveTextContent('Saving rules');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit rules for Pickup code check' }));
+    fireEvent.click(await theSwitch());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    answer(flag());
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+    await openRules();
+  });
+
+  it('leaves another editor open when a save lands after Back', async () => {
+    svc.fetchFeatureFlags.mockResolvedValue([flag(), flag({ key: 'modifiers' })]);
+    let answer: (saved: FeatureFlag) => void = () => {};
+    svc.setFeatureFlagRules.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<FeatureSwitches />);
+    fireEvent.click(within(await openRules()).getByRole('button', { name: 'Save rules' }));
+    await goBack();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit rules for Dish options' }));
+    answer(flag({ rules: { percent: 5 } }));
+    expect(await screen.findByText('5% of signed-in people')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Who gets Dish options?' })).toBeInTheDocument();
+  });
+
+  it('shows the list again when a retry saves after the save and its reload failed', async () => {
+    svc.fetchFeatureFlags
+      .mockResolvedValueOnce([flag()])
+      .mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'No answer.'))
+      .mockResolvedValue([flag({ rules: { percent: 5 } })]);
+    svc.setFeatureFlagRules
+      .mockRejectedValueOnce(new ApiError(0, 'UNREACHABLE', 'No answer.'))
+      .mockResolvedValue(flag({ rules: { percent: 5 } }));
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(await screen.findByText("Feature switches didn't load")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save rules' }));
+    expect(await screen.findByText('5% of signed-in people')).toBeInTheDocument();
+    expect(screen.queryByText("Feature switches didn't load")).not.toBeInTheDocument();
+  });
+
+  it('offers a retry in the sheet when the cafés do not load', async () => {
+    stores.fetchStores.mockRejectedValueOnce(new ApiError(500, 'INTERNAL', 'Broken.'));
+    render(<FeatureSwitches />);
+    const sheet = await openRules();
+    expect(await within(sheet).findByText("Cafés didn't load")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: /try again|retry/i }));
+    expect(await box(sheet, 'Chai: North')).not.toBeChecked();
   });
 });

@@ -187,6 +187,14 @@ export const complaintLimiter = createRateLimiter({
   keyBy: 'user',
 });
 
+/** Reviews written or changed, per signed-in account (RATE_LIMIT_REVIEW_MAX). */
+export const reviewLimiter = createRateLimiter({
+  name: 'review',
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.RATE_LIMIT_REVIEW_MAX,
+  keyBy: 'user',
+});
+
 /**
  * Inbound WhatsApp messages, per sender (RATE_LIMIT_WHATSAPP_INBOUND_MAX). The webhook always answers Meta 200 (any
  * other answer is retried for days), so this is not a middleware: the webhook asks it per message, after the signature

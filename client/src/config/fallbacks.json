@@ -6,11 +6,13 @@
     "modifiers": false,
     "notifications_push": false,
     "notifications_whatsapp": true,
-    "order_windows": false,
+    "order_windows": true,
     "google_sign_in": false,
     "pickup_qr": false,
+    "reviews": false,
+    "usuals": false,
     "whatsapp_chat": true,
-    "whatsapp_ordering": false
+    "whatsapp_ordering": true
   },
   "payment": null,
   "limits": {
@@ -73,7 +75,8 @@
       "priceMin": 1,
       "priceMax": 100000,
       "stockMax": 100000,
-      "prepOffsetMax": 60
+      "prepOffsetMax": 60,
+      "importMax": 100
     },
     "store": {
       "nameMin": 2,
@@ -84,7 +87,8 @@
       "descriptionMax": 300,
       "areaMax": 60,
       "addressMax": 200,
-      "pauseReasonMax": 120
+      "pauseReasonMax": 120,
+      "statusReasonMax": 200
     },
     "legal": {
       "nameMax": 80,
@@ -97,6 +101,21 @@
       "bodyMax": 1000,
       "noteMax": 500,
       "listMax": 200
+    },
+    "review": {
+      "commentMax": 500,
+      "editHours": 24,
+      "reasonMax": 200,
+      "tags": [
+        "great_taste",
+        "good_value",
+        "quick",
+        "friendly",
+        "late",
+        "cold",
+        "wrong_item",
+        "small_portion"
+      ]
     },
     "announcement": {
       "titleMax": 60,

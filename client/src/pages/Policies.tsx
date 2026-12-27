@@ -5,7 +5,7 @@ import { ErrorState } from '../components/ErrorState';
 import { Skeleton } from '../components/Skeleton';
 import { useAuthStore } from '../features/auth/authStore';
 import { OfficerComplaints } from '../features/complaints/OfficerComplaints';
-import { useConfigState } from '../features/config/useConfig';
+import { useConfig, useConfigState } from '../features/config/useConfig';
 
 /**
  * `/policies`: the rules an order follows, in plain words, and who answers for them (P7-B.7). Public, on every host.
@@ -15,6 +15,9 @@ import { useConfigState } from '../features/config/useConfig';
 export function PoliciesPage() {
   const { legal, isLoading, error, retry } = useConfigState();
   const signedIn = useAuthStore((s) => s.user !== null);
+  // The most a café may keep when the customer cancels; a café's own fault is always refunded in full
+  // (server domain/cancellation.ts).
+  const maxFee = useConfig().limits.maxCancellationFeePercent;
 
   if (isLoading)
     return (
@@ -66,7 +69,11 @@ export function PoliciesPage() {
           as long as you can.
         </p>
         <p>Once the food is ready, an order can&rsquo;t be cancelled.</p>
-        <p>We never charge a fee for cancelling.</p>
+        <p>
+          {maxFee > 0
+            ? `When you cancel, a café may keep a fee of up to ${maxFee}% of what you paid. The cancellation line at checkout says what you get back.`
+            : 'We never charge a fee for cancelling.'}
+        </p>
       </Section>
 
       <Section title="If the café cancels">
@@ -78,8 +85,9 @@ export function PoliciesPage() {
 
       <Section title="Refunds">
         <p>
-          When an order is cancelled, you get back everything you paid for it, the same way you paid
-          it. We never take a fee out of a refund or give it as store credit.
+          {maxFee > 0
+            ? `When the café cancels an order, you get back everything you paid for it. When you cancel, a café may keep a fee of up to ${maxFee}% of what you paid, and you get back the rest. A refund is paid the same way you paid, never as store credit.`
+            : 'When an order is cancelled, you get back everything you paid for it, the same way you paid it. We never take a fee out of a refund or give it as store credit.'}
         </p>
       </Section>
 

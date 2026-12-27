@@ -230,7 +230,8 @@ describe('sending it', () => {
 
   // Uploads started and never attached are not the complaint's photo: unbounded, each completed one was a decode on the
   // single media worker (security scan F9, 23 December 2026).
-  it('at most three uploads a day for one complaint, failed ones aside', async () => {
+  // Failed ones count too: a failed decode cost the worker as much, and the sender decides whether bytes decode (F7).
+  it('at most three uploads a day for one complaint, failed ones included', async () => {
     const ids: string[] = [];
     for (let i = 0; i < 3; i += 1) {
       const res = await start();
@@ -243,7 +244,7 @@ describe('sending it', () => {
       .update({ status: 'FAILED', failure: 'not a photo' })
       .eq('id', ids[0]!)
       .throwOnError();
-    expect((await start()).status).toBe(201);
+    expectError(await start(), 400, 'UPLOAD_INVALID');
   });
 
   it('an upload that can no longer go on the complaint is refused before it is queued for decoding', async () => {

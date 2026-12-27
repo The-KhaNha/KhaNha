@@ -165,6 +165,37 @@ describe('DELETE /api/me', () => {
     reRegistered.push(user.email);
   });
 
+  it("clears a rating's comment and tags and keeps its stars, so scores do not move", async () => {
+    const user = await fresh();
+    const orderId = await collectedOrder(user);
+    const { data: review } = await supabaseAdmin
+      .from('store_reviews')
+      .insert({
+        order_id: orderId,
+        store_id: storeId,
+        user_id: user.id,
+        rating: 4,
+        comment: 'Ask for Ravi, he knows my order',
+        tags: ['quick'],
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    try {
+      expect((await deleteMe(user)).status).toBe(204);
+      const { data: after } = await supabaseAdmin
+        .from('store_reviews')
+        .select('rating, comment, tags, status')
+        .eq('id', review.id)
+        .single()
+        .throwOnError();
+      expect(after).toEqual({ rating: 4, comment: null, tags: [], status: 'PUBLISHED' });
+    } finally {
+      // The review references the order, which afterAll deletes.
+      await supabaseAdmin.from('store_reviews').delete().eq('id', review.id).throwOnError();
+    }
+  });
+
   it('takes a staff member off their stores, with an audit row naming them', async () => {
     const user = await fresh('STAFF');
     expect((await deleteMe(user)).status).toBe(204);
@@ -309,6 +340,20 @@ describe('DELETE /api/me', () => {
         .insert({ user_id: user.id } as unknown as TablesInsert<'orders'>);
     expect((await insert(gone)).error?.message).toBe('UNAUTHORIZED');
     expect((await insert(live)).error?.message).toMatch(/null value/);
+  });
+
+  it('refuses a review written for a deleted account (a submit already past requireAuth)', async () => {
+    const [gone, live] = await Promise.all([fresh(), fresh()]);
+    expect((await deleteMe(gone)).status).toBe(204);
+    // The profile is checked before the order: the deleted account is refused first, a live one reaches the order.
+    const submit = (user: TestUser) =>
+      supabaseAdmin.rpc('submit_review', {
+        p_order_id: randomUUID(),
+        p_user_id: user.id,
+        p_rating: 5,
+      });
+    expect((await submit(gone)).error?.message).toBe('UNAUTHORIZED');
+    expect((await submit(live)).error?.message).toBe('NOT_FOUND');
   });
 
   it('is scoped to the caller: another account is untouched', async () => {

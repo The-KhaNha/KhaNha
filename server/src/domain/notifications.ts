@@ -18,6 +18,12 @@ export const MAX_PUSH_DEVICES = 10;
  */
 export const PICKUP_REMINDER_MINUTES = 10;
 
+/**
+ * How long after collection a customer is asked to rate the order (P7.5). Queued on order.collected
+ * (notification.service scheduleReviewPrompt); sent then only if the order has no review and reviews are on for them.
+ */
+export const REVIEW_PROMPT_MINUTES = 30;
+
 type Audience = 'customer' | 'store';
 
 /** The order as a template needs it. */
@@ -30,6 +36,8 @@ export interface OrderFacts {
   /** When the order should be ready (the pickup time a WhatsApp confirmation states), and the store's timezone. */
   estimatedReadyAt: string;
   timezone: string;
+  /** A pre-order (P7-B.5): its pickup, and so `estimatedReadyAt`, may be days away. */
+  preorder: boolean;
   /** For a refund's notification: the refund's amount, in paise (not always whole rupees). */
   refundPaise?: number;
 }
@@ -63,6 +71,10 @@ export interface OrderTemplate {
   push: boolean;
   /** Not sent when the recipient caused the event (a customer who cancelled their own order). */
   notByRecipient?: boolean;
+  /** Not sent for a pre-order: it is news for the kitchen at its cutoff (the run-closed notice), not when it is paid. */
+  notForPreorder?: boolean;
+  /** Sent only while the customer may still rate the order: no review yet and `reviews` on (checked when written and when pushed). */
+  onlyUnreviewed?: boolean;
   render(order: OrderFacts): NotificationContent;
   /** Also sent on WhatsApp (customer templates only), when the customer's chat is linked and opted in. */
   whatsapp?: WhatsAppTemplate;
@@ -72,16 +84,25 @@ export interface OrderTemplate {
 const orderLabel = (order: OrderFacts) => order.pickupToken ?? `#${order.orderNumber}`;
 
 const orderPath = (order: OrderFacts) => `/orders/${order.id}`;
-/** "4:35 PM" in the store's own timezone. */
-const pickupTime = (order: OrderFacts) =>
-  new Intl.DateTimeFormat('en-IN', {
+/** "4:35 PM" in the store's own timezone; "25 Dec, 7:30 PM" for a pre-order, whose pickup is often another day. */
+const pickupTime = (order: OrderFacts) => {
+  const at = new Date(order.estimatedReadyAt);
+  const time = new Intl.DateTimeFormat('en-IN', {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
     timeZone: order.timezone,
   })
-    .format(new Date(order.estimatedReadyAt))
+    .format(at)
     .toUpperCase();
+  if (!order.preorder) return time;
+  const day = new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: order.timezone,
+  }).format(at);
+  return `${day}, ${time}`;
+};
 const boardPath = (order: OrderFacts) => (order.storeSlug ? `/staff/${order.storeSlug}` : '/staff');
 
 const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
@@ -109,6 +130,7 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
     audience: 'store',
     while: ['PLACED'],
     push: true,
+    notForPreorder: true,
     render: (order) => ({
       title: `New order ${orderLabel(order)}`,
       body: `${order.storeName}: start it on the board.`,
@@ -204,6 +226,47 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       path: orderPath(order),
     }),
   },
+  // A pre-order (P7-B.5): remind_order_window_pickups emits it once per run, pickup_reminder_minutes before the pickup
+  // starts. The order's promised time is its pickup's start (confirm_payment).
+  {
+    event: 'order.pickup_soon',
+    id: 'preorder.pickup_soon',
+    audience: 'customer',
+    while: ['PLACED', 'PREPARING', 'READY'],
+    push: true,
+    render: (order) => ({
+      title: `${orderLabel(order)}: pickup from ${pickupTime(order)}`,
+      body: `Pickup for your pre-order at ${order.storeName} is from ${pickupTime(order)}.`,
+      path: orderPath(order),
+    }),
+  },
+  // A pre-order's run was moved (change_order_window_run, P7-B PR 14b): the new pickup, and a free cancel until it
+  // starts. The order's times moved with the run, so the time read here is the new one.
+  {
+    event: 'order.pickup_moved',
+    id: 'preorder.pickup_moved',
+    audience: 'customer',
+    while: ['PLACED', 'PREPARING'],
+    push: true,
+    render: (order) => ({
+      title: `${orderLabel(order)}: pickup moved to ${pickupTime(order)}`,
+      body: `${order.storeName} moved your pre-order's pickup. You can cancel it for a full refund until then.`,
+      path: orderPath(order),
+    }),
+  },
+  // A ready one only hears the new time: no cancel path takes a ready order, so offering one would be a false promise.
+  {
+    event: 'order.pickup_moved',
+    id: 'preorder.pickup_moved_ready',
+    audience: 'customer',
+    while: ['READY'],
+    push: true,
+    render: (order) => ({
+      title: `${orderLabel(order)}: pickup moved to ${pickupTime(order)}`,
+      body: `${order.storeName} moved your pre-order's pickup. It is ready: collect it from then.`,
+      path: orderPath(order),
+    }),
+  },
   // Queued by schedulePickupReminder, not emitted: it arrives PICKUP_REMINDER_MINUTES before the window ends.
   {
     event: 'pickup.reminder',
@@ -215,6 +278,20 @@ const TEMPLATES: readonly (OrderTemplate & { event: string })[] = [
       title: `${orderLabel(order)} is still waiting for you`,
       // No fixed interval: a late queue read can deliver it after its moment, and the push must not promise time left.
       body: `Collect it from ${order.storeName} soon: its pickup time is nearly over.`,
+      path: orderPath(order),
+    }),
+  },
+  // Queued by scheduleReviewPrompt, not emitted: it arrives REVIEW_PROMPT_MINUTES after collection.
+  {
+    event: 'review.prompt',
+    id: 'review.prompt',
+    audience: 'customer',
+    while: ['COLLECTED'],
+    push: true,
+    onlyUnreviewed: true,
+    render: (order) => ({
+      title: 'How was your order?',
+      body: `Rate ${order.storeName}: a tap on the stars helps other students choose.`,
       path: orderPath(order),
     }),
   },
@@ -388,8 +465,35 @@ const COMPLAINT_TEMPLATES: readonly ComplaintTemplate[] = [
  */
 export function handledEventTypes(): string[] {
   return [
-    ...new Set([...TEMPLATES, ...COMPLAINT_TEMPLATES].map((template) => template.event)),
+    ...new Set([
+      ...[...TEMPLATES, ...COMPLAINT_TEMPLATES].map((template) => template.event),
+      RUN_CLOSED_EVENT,
+    ]),
   ].sort();
+}
+
+/** A pre-order's run reached its cutoff with orders in it (close_order_window_runs): its store is told (P7-B.5). */
+export const RUN_CLOSED_EVENT = 'order_window.closed';
+
+/** The store's notice for a closed run, from the event's own payload: the run is not read again. */
+export function runClosedNotice(
+  run: { name: string; orders: number; pickupFrom: string },
+  store: { slug: string; timezone: string },
+): NotificationContent {
+  const time = new Intl.DateTimeFormat('en-IN', {
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: store.timezone,
+  })
+    .format(new Date(run.pickupFrom))
+    .replace(/am|pm/, (m) => m.toUpperCase());
+  return {
+    title: `${run.name} has closed`,
+    body: `${run.orders} ${run.orders === 1 ? 'order' : 'orders'} to make for ${time}. The prep list is on the board.`,
+    path: `/staff/${store.slug}`,
+  };
 }
 
 /** What a complaint's event tells whom, as the complaint stands now. */

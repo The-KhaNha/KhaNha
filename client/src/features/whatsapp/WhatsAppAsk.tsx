@@ -8,14 +8,19 @@ import { errorText } from '../../lib/errorText';
 import { leaveApp } from '../../lib/leaveApp';
 import { useResource } from '../../lib/useResource';
 import { fetchStoreByRef } from '../../services/stores';
-import { createWhatsAppLink } from '../../services/whatsapp';
-import { selectUser, useAuthStore } from '../auth/authStore';
+import { createWhatsAppLink, linkWhatsAppFromOrder } from '../../services/whatsapp';
+import { currentSessionEpoch, selectUser, useAuthStore } from '../auth/authStore';
 import { useConfig } from '../config/useConfig';
 
 interface WhatsAppAskProps {
   storeId: string;
   /** The store's live number, when the page already has the store (its menu); omitted, the store is read. */
   number?: string | null;
+  /**
+   * The order page's order (P7-B PR 26): one that came from the chat's "Review and pay" links that chat in one tap when
+   * the account's proved phone is the chat's number; otherwise the tap opens the chat with a link code, as without it.
+   */
+  orderId?: string;
   className?: string;
 }
 
@@ -25,8 +30,9 @@ interface WhatsAppAskProps {
  * fresh link code and opens the café's chat with it typed in; sending it links the chat (the server never links a
  * number by itself). The text says who will write, as Meta's opt-in rules ask.
  */
-export function WhatsAppAsk({ storeId, number, className }: WhatsAppAskProps) {
+export function WhatsAppAsk({ storeId, number, orderId, className }: WhatsAppAskProps) {
   const user = useAuthStore(selectUser);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
   const config = useConfig();
   const wanted =
     config.features.notifications_whatsapp === true && user !== null && !user.whatsapp?.updates;
@@ -56,7 +62,18 @@ export function WhatsAppAsk({ storeId, number, className }: WhatsAppAskProps) {
     setBusy(true);
     setError(null);
     try {
-      const link = await createWhatsAppLink(storeId);
+      const epoch = currentSessionEpoch();
+      const answer = orderId ? await linkWhatsAppFromOrder(orderId) : null;
+      if (answer?.linked) {
+        // Updates are on: the fresh profile hides this ask. A failed read (same session) says so; another session's
+        // answer is not this one's to show.
+        const fresh = await refreshProfile(epoch);
+        if (!fresh && epoch === currentSessionEpoch())
+          setError("Updates are on, but this page didn't catch up. Tap again to refresh it.");
+        setBusy(false);
+        return;
+      }
+      const link = answer ? answer.link : await createWhatsAppLink(storeId);
       // Leaves the app for WhatsApp; the button stays busy until the page goes.
       leaveApp(link.url);
     } catch (err) {
@@ -87,7 +104,7 @@ export function WhatsAppAsk({ storeId, number, className }: WhatsAppAskProps) {
           </p>
         )}
       </div>
-      <Button onClick={() => void open()} loading={busy}>
+      <Button wrap onClick={() => void open()} loading={busy}>
         Open WhatsApp
       </Button>
     </section>

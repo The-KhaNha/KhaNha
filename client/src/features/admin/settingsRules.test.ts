@@ -25,14 +25,22 @@ const saved: SiteSettings = {
   holdTtlSeconds: 600,
   defaultCommissionBps: 0,
   complaintWindowHours: 24,
+  reviewWindowDays: 7,
+  ratingMinCount: 5,
+  ratingPriorMean: 4,
+  ratingPriorWeight: 10,
   complaintReviewLimit: 2,
   orderWindowHorizonWeeks: 4,
+  pickupReminderMinutes: 30,
   whatsappMonthlyTemplateCap: 0,
+  maxPendingCheckouts: 5,
   maxActiveAnnouncements: 3,
   maxBannerSlides: 5,
   newItemDays: 7,
   trendingWindowMinutes: 120,
   trendingMinOrders: 5,
+  usualsMinOrders: 2,
+  usualsHalfLifeDays: 30,
   grievanceOfficerName: '',
   grievanceOfficerDesignation: '',
   grievanceOfficerEmail: '',
@@ -65,6 +73,7 @@ describe('SETTING_FIELDS', () => {
     expect(SETTING_FIELDS.complaintWindowHours).toMatchObject({ min: 1, max: 168 });
     expect(SETTING_FIELDS.complaintReviewLimit).toMatchObject({ min: 0, max: 20 });
     expect(SETTING_FIELDS.orderWindowHorizonWeeks).toMatchObject({ min: 1, max: 12 });
+    expect(SETTING_FIELDS.pickupReminderMinutes).toMatchObject({ min: 5, max: 240 });
     expect(SETTING_FIELDS.whatsappMonthlyTemplateCap).toMatchObject({ min: 0, max: 1000000 });
     expect(SETTING_FIELDS.maxActiveAnnouncements).toMatchObject({ min: 1, max: 10 });
     expect(SETTING_FIELDS.maxBannerSlides).toMatchObject({ min: 1, max: 8 });
@@ -102,6 +111,21 @@ describe('validateSetting', () => {
     }
     // A negative number is a whole number out of range: say the range.
     expect(validateSetting('maxLinesPerOrder', '-3')).toBe('Must be between 1 and 100.');
+  });
+
+  it('takes up to two decimals for the starting score, within 1 to 5', () => {
+    for (const raw of ['4', '4.2', '4.25', '1', '5']) {
+      expect(validateSetting('ratingPriorMean', raw)).toBeNull();
+    }
+    for (const raw of ['4.255', 'abc', '', '4.']) {
+      expect(validateSetting('ratingPriorMean', raw)).toBe(
+        'Enter a number with at most two decimals.',
+      );
+    }
+    expect(validateSetting('ratingPriorMean', '5.5')).toBe('Must be between 1 and 5.');
+    expect(changedSettings(saved, { ...toDraft(saved), ratingPriorMean: '4.25' })).toEqual({
+      ratingPriorMean: 4.25,
+    });
   });
 
   it('accepts only a plain x.y.z version for the minimum app version', () => {
@@ -186,7 +210,7 @@ describe('setting groups', () => {
 
   it('holds the fields of the design, in its order', () => {
     expect(SETTING_GROUPS.map(({ id }) => [id, groupKeys(id).length])).toEqual([
-      ['ordering', 4],
+      ['ordering', 12],
       ['cancellation', 3],
       ['complaints', 2],
       ['banner', 5],

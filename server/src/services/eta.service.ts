@@ -22,15 +22,29 @@ interface EtaMinutes {
   high: number;
 }
 
-/** The orders the kitchen has to make before a new one: PLACED and PREPARING (orders_store_id_status_created_at_idx). */
+/**
+ * The orders the kitchen has to make before a new one: PLACED and PREPARING (orders_store_id_status_created_at_idx).
+ * A pre-order joins the queue only once its run has closed (P7-B.5): before its cutoff it is a batch for later.
+ */
 async function ordersAhead(storeId: string): Promise<number> {
-  const { count } = await supabaseAdmin
-    .from('orders')
-    .select('id', { count: 'exact', head: true })
-    .eq('store_id', storeId)
-    .in('status', ['PLACED', 'PREPARING'])
-    .throwOnError();
-  return count ?? 0;
+  const [ordinary, preorders] = await Promise.all([
+    supabaseAdmin
+      .from('orders')
+      .select('id', { count: 'exact', head: true })
+      .eq('store_id', storeId)
+      .in('status', ['PLACED', 'PREPARING'])
+      .is('window_run_id', null)
+      .throwOnError(),
+    supabaseAdmin
+      .from('orders')
+      .select('id, window_run:order_window_runs!inner (cutoff_at)', { count: 'exact', head: true })
+      .eq('store_id', storeId)
+      .in('status', ['PLACED', 'PREPARING'])
+      // Past its cutoff, as the board reads it (not the sweep's closed_at a minute later).
+      .lte('window_run.cutoff_at', new Date().toISOString())
+      .throwOnError(),
+  ]);
+  return (ordinary.count ?? 0) + (preorders.count ?? 0);
 }
 
 /** The estimate for these lines at this store now (uncached: the promise a placed order gets). */

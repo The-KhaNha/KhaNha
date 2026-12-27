@@ -3,7 +3,7 @@ import { LazyGroup } from '../components/LazyGroup';
 import { CARD_GROUP, chunked } from '../lib/chunked';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { Clock, UtensilsCrossed } from 'lucide-react';
+import { Clock, History, UtensilsCrossed } from 'lucide-react';
 import type { MenuItem } from '../types/api';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
@@ -16,6 +16,8 @@ import { StoreBanner } from '../components/StoreBanner';
 import { CategoryChips, type MenuSection } from '../features/menu/CategoryChips';
 import { AddToCartProvider } from '../features/cart/AddToCart';
 import { ItemDetailSheet } from '../features/menu/ItemDetailSheet';
+import { useUsuals } from '../features/menu/useUsuals';
+import { usualItems, usualHint } from '../features/menu/usualsRules';
 import { useStoreMenu } from '../features/stores/useStoreMenu';
 import { WhatsAppAsk } from '../features/whatsapp/WhatsAppAsk';
 import { NotFoundPage } from './NotFound';
@@ -35,7 +37,9 @@ interface Section extends MenuSection {
 /** Everything pinned above the menu: TopBar (56px) + category bar (69px) + a gap. */
 const STICKY_HEIGHT = 125;
 const SCROLL_OFFSET = STICKY_HEIGHT + 14;
-const POPULAR_ID = 'popular';
+// The rails' ids carry a ":", which slugify never yields, so a category named "Popular" or "Usuals" keeps its own.
+const POPULAR_ID = 'rail:popular';
+const USUALS_ID = 'rail:usuals';
 
 function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -44,6 +48,8 @@ function slugify(value: string): string {
 export function MenuPage() {
   const { storeSlug = '' } = useParams();
   const { menu, isLoading, error, retry } = useStoreMenu(storeSlug);
+  // After the menu (it needs the store's id), and never in its way.
+  const { usuals, isLoading: usualsLoading, active: usualsSlot } = useUsuals(menu?.store.id);
   const { ref: coverRef, painted: coverPainted } = useImagePainted(COVER_MAX_WAIT_MS);
   // The cover shows its 400px file first, the page's fastest large paint, and sharpens in the background.
   const { src: coverSrc, attach: sharpenCover } = useSharperPhoto(menu?.store.imageUrl ?? null);
@@ -54,6 +60,8 @@ export function MenuPage() {
     },
     [coverRef, sharpenCover],
   );
+  // A cover that fails to load is taken out: the card's own surface shows, not the broken-image box.
+  const [brokenCover, setBrokenCover] = useState<string | null>(null);
   const [selected, setSelected] = useState<MenuItem | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
@@ -81,14 +89,17 @@ export function MenuPage() {
 
   const sections = useMemo<Section[]>(() => {
     if (!menu) return [];
-    const popular: Section[] = menu.popular.length
-      ? [{ id: POPULAR_ID, name: 'Popular', items: menu.popular, isPopular: true }]
-      : [];
+    // With the usuals slot, Popular is drawn in that slot instead (the customer's usuals, else Popular): one rail
+    // whose space is held from the first paint, so nothing below moves when the usuals answer (the user, 25 Dec).
+    const popular: Section[] =
+      menu.popular.length && !usualsSlot
+        ? [{ id: POPULAR_ID, name: 'Popular', items: menu.popular, isPopular: true }]
+        : [];
     return [
       ...popular,
       ...menu.categories.map((c) => ({ id: slugify(c.name), name: c.name, items: c.items })),
     ];
-  }, [menu]);
+  }, [menu, usualsSlot]);
 
   useEffect(() => {
     if (sections.length === 0) return;
@@ -137,6 +148,7 @@ export function MenuPage() {
 
   if (!menu) return null;
   const { store } = menu;
+  const usual = usualItems(menu, usuals);
 
   // Counts card groups as they render, so only the first two (on screen at load) mount at once.
   let groupsBefore = 0;
@@ -160,12 +172,13 @@ export function MenuPage() {
         {/* In-flow pills and title, and no overflow clip, so enlarged text makes the cover taller instead of stacking
             the title under the pills (the photo and scrim carry the rounding). */}
         <div className="relative flex aspect-[21/9] flex-col justify-between rounded-card bg-surface-2 shadow-card">
-          {coverSrc && (
+          {coverSrc && coverSrc !== brokenCover && (
             <img
               ref={attachCover}
               src={coverSrc}
               {...LCP_IMAGE_PROPS}
               alt=""
+              onError={() => setBrokenCover(coverSrc)}
               className="absolute inset-0 h-full w-full rounded-card object-cover"
             />
           )}
@@ -213,6 +226,25 @@ export function MenuPage() {
               description="The kitchen is updating it. Check back in a little while."
             />
           )}
+          {usualsSlot &&
+            // The skeleton holds the slot only where Popular can fill it: at a café with no Popular items, a customer
+            // with no usuals (or a failed load) would see it vanish and the menu jump up (the user, 25 Dec).
+            (usualsLoading ? (
+              menu.popular.length > 0 && <PopularRailSkeleton hint />
+            ) : usual.length > 0 ? (
+              <PopularRail
+                id={USUALS_ID}
+                title="Your usuals"
+                icon={History}
+                items={usual}
+                hint={(item) => usualHint(usuals, item.id)}
+                onOpen={setSelected}
+              />
+            ) : (
+              menu.popular.length > 0 && (
+                <PopularRail id={POPULAR_ID} items={menu.popular} onOpen={setSelected} />
+              )
+            ))}
           {sections.map((section) =>
             section.isPopular ? (
               <PopularRail

@@ -52,6 +52,8 @@ export function useOrdersFixture(): void {
       .from('menu_items')
       .select('id, name, price_paise, stock_quantity, is_available')
       .eq('store_id', storeId)
+      // By name: a suite that takes the first item gets the same one every run, whatever updates moved its row.
+      .order('name')
       .throwOnError();
     // Rupees, as the API speaks them.
     items = Object.fromEntries(

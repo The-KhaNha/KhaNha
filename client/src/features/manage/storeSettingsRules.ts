@@ -5,12 +5,13 @@ import { ETA_KEYS, validateEtaSetting, type EtaSettingKey } from './etaRules';
 
 /**
  * The numeric settings this form edits; the staff-stock switch lives with the stock screen (P3 PR 06), the WhatsApp
- * inbox switch above the form.
+ * inbox and order-notes switches above the form.
  */
 export type StoreSettingKey = Exclude<
   keyof StoreSettings,
   | 'staffCanEditStock'
   | 'whatsappInboxEnabled'
+  | 'allowOrderNotes'
   | 'bannerAutoOff'
   | AcceptanceKey
   | EtaSettingKey

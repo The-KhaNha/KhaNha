@@ -23,17 +23,26 @@ const MATRIX = {
   'policy.edit': ['MANAGER', 'OWNER'],
   // A customer's complaint about a collected order (P7-B.7). An admin answers the escalated ones through /api/admin.
   'complaints.decide': ['MANAGER', 'OWNER'],
+  // Reading every review of the store and reporting one to the platform (P7.5); an admin decides it through /api/admin.
+  'reviews.manage': ['MANAGER', 'OWNER'],
   // Answering "Message the café" in the store's WhatsApp inbox (P7-B.3b): whoever is at the counter.
   'chat.reply': ['STAFF', 'MANAGER', 'OWNER'],
   'menu.edit': ['MANAGER', 'OWNER'],
   'store.profile': ['MANAGER', 'OWNER'],
+  // What dishes cost the store and what it spends (P7.2): private figures, never in a public payload.
+  'costs.edit': ['MANAGER', 'OWNER'],
   // Making a store public (P3.1, D6) is the brand's call: its owner, not a manager or an operator.
   'store.publish': ['OWNER'],
+  // Deleting a branch (an archive, final) is the brand's call too; an operator archives through /api/admin instead.
+  'store.archive': ['OWNER'],
   'team.manageStaff': ['MANAGER', 'OWNER'],
   'team.manageManagers': ['OWNER'],
   // A member may leave on their own; the owner owns the brand and has no membership to leave.
   'team.leave': ['STAFF', 'MANAGER'],
   'audit.store': ['MANAGER', 'OWNER', 'ADMIN'],
+  // The store's takings and trends (P7.1): its managers' and owner's. An operator reads the platform's through
+  // /api/admin, never a store's through its routes.
+  'analytics.store': ['MANAGER', 'OWNER'],
   // STAFF only while the store lets staff edit stock (stores.staff_can_edit_stock): see can().
   'stock.update': ['STAFF', 'MANAGER', 'OWNER'],
 } as const satisfies Record<string, readonly StoreAccess[]>;
@@ -49,6 +58,8 @@ const TEMPLATE_CAPABILITIES: readonly Capability[] = [
   'store.profile',
   // The cancellation policy a new branch starts with.
   'policy.edit',
+  // The costs a branch's dishes fall back to.
+  'costs.edit',
 ];
 
 /** Whether `access` may use `capability` at a brand template; anything else there is 404, like a store not seen. */

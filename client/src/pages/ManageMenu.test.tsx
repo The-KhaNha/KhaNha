@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ManagedMenuItem, User } from '../types/api';
 
 const api = vi.hoisted(() => ({
   fetchManagedMenu: vi.fn(),
   createMenuItem: vi.fn(),
+  importMenuItems: vi.fn(),
   updateMenuItem: vi.fn(),
   archiveMenuItem: vi.fn(),
   setAvailability: vi.fn(),
@@ -34,6 +35,9 @@ vi.mock('../features/auth/authStore', () => ({
 }));
 
 const { ManageMenuTab } = await import('./ManageMenu');
+const { MenuImportSheet } = await import('../features/manage/MenuImportSheet');
+const { LangContext, loadCatalog } = await import('../lib/i18n');
+const { default: hi } = await import('../i18n/hi');
 const { ApiError } = await import('../services/api');
 
 const store = { id: 's1', slug: 'cafe', brand: { id: 'b1', name: 'B', slug: 'b' } };
@@ -286,5 +290,118 @@ describe('ManageMenuTab with choices (P3.2)', () => {
     finish(item('n', 'Chai', 'Drinks'));
     await waitFor(() => expect(api.fetchManagedMenu).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('ManageMenuTab: import from CSV', () => {
+  it('previews the bad rows, adds the good ones, names a refused one and reloads the menu', async () => {
+    api.importMenuItems.mockRejectedValue(
+      new ApiError(400, 'VALIDATION_ERROR', 'No more drinks.', {
+        kind: 'rows',
+        rows: [{ index: 1, message: 'No more drinks.' }],
+      }),
+    );
+    render(<ManageMenuTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
+    const file = new File(['name,price\nVada,25\nIdli,2.5\nLassi,40'], 'menu.csv', {
+      type: 'text/csv',
+    });
+    fireEvent.change(await screen.findByTestId('csv-file'), { target: { files: [file] } });
+    expect(await screen.findByText('Ready to add: 2')).toBeInTheDocument();
+    expect(screen.getByText('Line 3 · Idli')).toBeInTheDocument();
+    expect(api.importMenuItems).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add these items' }));
+    expect(await screen.findByText('Added and confirmed: 0')).toBeInTheDocument();
+    expect(api.importMenuItems).toHaveBeenCalledWith(store.id, [
+      expect.objectContaining({ name: 'Vada', price: 25 }),
+      expect.objectContaining({ name: 'Lassi', price: 40 }),
+    ]);
+    expect(screen.getByText('Line 4 · Lassi')).toBeInTheDocument();
+    expect(screen.getByText('No more drinks.')).toBeInTheDocument();
+    await waitFor(() => expect(api.fetchManagedMenu).toHaveBeenCalledTimes(2));
+  });
+
+  const csv = (text: string) => new File([text], 'menu.csv', { type: 'text/csv' });
+  const openSheet = async () => {
+    render(<ManageMenuTab store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Import CSV' }));
+    const input = await screen.findByTestId('csv-file');
+    return (file: File) => fireEvent.change(input, { target: { files: [file] } });
+  };
+  const slowFile = (text: string) => {
+    const file = csv(text);
+    let finish = () => {};
+    const read = new Promise<string>((resolve) => (finish = () => resolve(text)));
+    Object.defineProperty(file, 'text', { value: () => read });
+    return { file, finish: () => act(async () => finish()) };
+  };
+
+  it('drops the earlier preview and its button while the next file is read', async () => {
+    const choose = await openSheet();
+    choose(csv('name,price\nVada,25'));
+    await screen.findByRole('button', { name: 'Add these items' });
+    choose(slowFile('name,price\nIdli,30').file);
+    expect(screen.queryByRole('button', { name: 'Add these items' })).not.toBeInTheDocument();
+  });
+
+  it('ignores an earlier file that finishes reading after a later one', async () => {
+    const choose = await openSheet();
+    const first = slowFile('name,price\nVada,25');
+    choose(first.file);
+    choose(csv('name,price\nIdli,30'));
+    await screen.findByText('Line 2 · Idli');
+    await first.finish();
+    expect(screen.getByText('Line 2 · Idli')).toBeInTheDocument();
+    expect(screen.queryByText('Line 2 · Vada')).not.toBeInTheDocument();
+  });
+
+  it('lists each good row with what it will create', async () => {
+    const choose = await openSheet();
+    choose(
+      csv(
+        'name,price,category,description,diet,isPopular,stockQuantity,prepOffsetMinutes\n' +
+          'Vada,25,Snacks,Crisp,VEG,yes,0,5',
+      ),
+    );
+    const list = await screen.findByRole('list', { name: 'Items to add' });
+    expect(within(list).getByText('Line 2 · Vada')).toBeInTheDocument();
+    expect(list).toHaveTextContent(
+      '₹25 · Snacks · Veg · Popular · Stock: 0 · Extra time: 5 min · Crisp',
+    );
+  });
+
+  it('calls rows with no answer rows to check, not rows that were not added', async () => {
+    api.importMenuItems.mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', 'Timed out'));
+    const choose = await openSheet();
+    choose(csv('name,price\nVada,25'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add these items' }));
+    expect(await screen.findByText('Rows to check: 1')).toBeInTheDocument();
+    expect(screen.getByText('Added and confirmed: 0')).toBeInTheDocument();
+    expect(screen.queryByText(/Rows not added/)).not.toBeInTheDocument();
+  });
+
+  it('shows the server refusal of a row in Hindi', async () => {
+    await loadCatalog('hi');
+    const refusal = 'Name must be at least 2 characters.';
+    api.importMenuItems.mockRejectedValue(
+      new ApiError(400, 'VALIDATION_ERROR', refusal, {
+        kind: 'rows',
+        rows: [{ index: 0, message: refusal }],
+      }),
+    );
+    render(
+      <LangContext.Provider value="hi">
+        <MenuImportSheet
+          onImport={(rows) => api.importMenuItems(store.id, rows)}
+          onImported={() => {}}
+          onClose={() => {}}
+        />
+      </LangContext.Provider>,
+    );
+    fireEvent.change(screen.getByTestId('csv-file'), {
+      target: { files: [csv('name,price\nVada,25')] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: hi['Add these items'] }));
+    expect(await screen.findByText('नाम कम से कम 2 अक्षरों का होना चाहिए।')).toBeInTheDocument();
   });
 });

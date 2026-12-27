@@ -118,7 +118,8 @@ module "compute" {
 }
 
 # Logs only. The alarms, metric filters and dashboard stay production's (modules/observability): CloudWatch's free
-# allowance is 10 alarms and 10 custom metrics, production uses 9 and 8, and staging's host timer adds the other 2.
+# allowance is 10 alarms and 10 custom metrics; production uses all 10 alarms and 9 metrics, and staging's host timer
+# adds 2 more metrics, so one is billed (about $0.30 a month, accepted for the reconciliation alarm).
 # Declined on purpose: AWS-0017, a customer-managed key ($1 a month, ADR-011); CloudWatch encrypts logs at rest anyway.
 #trivy:ignore:AWS-0017
 resource "aws_cloudwatch_log_group" "service" {

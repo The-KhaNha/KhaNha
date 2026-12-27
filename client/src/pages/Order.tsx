@@ -9,6 +9,8 @@ import { ErrorState } from '../components/ErrorState';
 import { Price } from '../components/Price';
 import { Skeleton } from '../components/Skeleton';
 import { StatusTracker } from '../components/StatusTracker';
+import { cn } from '../lib/cn';
+import { PickupWindow } from '../components/PickupWindow';
 import { TimeText } from '../components/TimeText';
 import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
 import { useReorder } from '../features/cart/useReorder';
@@ -29,6 +31,7 @@ import { pickupHeadline } from '../features/orders/pickupRules';
 import { PushAsk } from '../features/notifications/PushAsk';
 import { asksForPushOnOrder } from '../features/notifications/notificationRules';
 import { ReportProblem } from '../features/complaints/ReportProblem';
+import { ReviewCard } from '../features/reviews/ReviewCard';
 import { useOrder } from '../features/orders/useOrder';
 import { PaymentStep } from '../features/checkout/PaymentStep';
 import { isAwaitingPayment } from '../features/checkout/paymentRules';
@@ -98,7 +101,7 @@ export function OrderPage() {
   const entries = timelineEntries(order);
 
   return (
-    <div className="space-y-4 pt-4">
+    <div className="space-y-4 pt-4" data-testid="journey-order-status" data-status={order.status}>
       {/* The sheet and its button leave with the cancel, so a screen reader would hear nothing of it. */}
       <p role="status" className="sr-only">
         {order.status === 'CANCELLED' && firstStatus !== 'CANCELLED' && 'Order cancelled'}
@@ -145,8 +148,20 @@ export function OrderPage() {
         onRefused={retry}
       />
 
+      {order.status === 'COLLECTED' && (
+        <ReviewCard
+          order={order}
+          onSent={(review) => {
+            mutate((held) => ({ ...held, review }));
+            // The café's stars and list are read again when their pages mount; only this order is on screen.
+            retry();
+          }}
+          onRefused={retry}
+        />
+      )}
+
       {asksForPushOnOrder(order.status) && <PushAsk />}
-      {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} />}
+      {!isTerminal(order.status) && <WhatsAppAsk storeId={order.store.id} orderId={order.id} />}
 
       <Card padding="lg">
         <StatusTracker status={order.status} />
@@ -157,10 +172,15 @@ export function OrderPage() {
               <Price value={order.total} className="text-xl font-extrabold leading-none" />
             </dd>
           </div>
-          <div>
+          {/* A pickup window is two times: its own row, so neither breaks in half on a phone. */}
+          <div className={cn(when.until && 'col-span-2')}>
             <dt className="eyebrow text-muted">{when.label}</dt>
             <dd className="mt-1.5 text-xl font-extrabold leading-none">
-              <TimeText iso={when.iso} />
+              {when.until ? (
+                <PickupWindow from={when.iso} until={when.until} />
+              ) : (
+                <TimeText iso={when.iso} />
+              )}
             </dd>
           </div>
         </dl>
@@ -188,6 +208,11 @@ export function OrderPage() {
                 <span className="font-bold tabular-nums">{item.quantity} ×</span> {item.name}
                 {orderLineOptions(item) && (
                   <span className="block text-caption text-muted">{orderLineOptions(item)}</span>
+                )}
+                {item.note && (
+                  <span className="block text-caption text-muted">
+                    <bdi>{item.note}</bdi>
+                  </span>
                 )}
               </span>
               <Price value={item.lineTotal} className="shrink-0 font-semibold" />

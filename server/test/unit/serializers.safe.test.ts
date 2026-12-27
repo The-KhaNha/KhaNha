@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { effectivePolicy } from '../../src/domain/cancellation';
 import {
   isPurchasable,
+  toAdminStoreDto,
+  toAdminViewOrderDto,
   toMenuItemDto,
   toOrderDetailDto,
   toOrderDto,
@@ -11,6 +13,7 @@ import {
   type OrderWithDetails,
   type StoreWithBrand,
 } from '../../src/utils/serializers';
+import type { AdminViewOrderDto } from '../../src/types/api';
 import type { Json, Tables } from '../../src/types/database';
 import type { OrderStatus } from '../../src/types/enums';
 import { pickupCode } from '../../src/utils/pickupCode';
@@ -65,6 +68,7 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     whatsapp_phone_number_id: null,
     whatsapp_number: null,
     whatsapp_status: 'OFF',
+    allow_order_notes: true,
     support_whatsapp_number: null,
     whatsapp_inbox_enabled: true,
     accepting_orders: true,
@@ -74,6 +78,9 @@ function store(overrides: Partial<StoreWithBrand> = {}): StoreWithBrand {
     acceptance_timeout_seconds: 300,
     sla_buffer_minutes: 10,
     pickup_window_minutes: 30,
+    status_reason: null,
+    status_changed_at: null,
+    status_changed_by: null,
     pause_reason: null,
     paused_by: null,
     is_template: false,
@@ -152,6 +159,7 @@ function orderWithDetails(overrides: Partial<OrderWithDetails> = {}): OrderWithD
         base_unit_price_paise: null,
         order_item_modifiers: [],
         requested_modifier_option_ids: [],
+        note: null,
       },
     ],
     ...overrides,
@@ -231,7 +239,9 @@ const policy = effectivePolicy(null, 0, 1);
 
 describe('toStoreDto', () => {
   it('maps snake_case store fields to camelCase', () => {
-    expect(toStoreDto(store(), open, policy, { low: 12, high: 15 })).toEqual({
+    expect(
+      toStoreDto(store(), open, policy, { low: 12, high: 15 }, { value: 4.3, count: 12 }),
+    ).toEqual({
       id: 'store-1',
       slug: 'campus-cafe',
       name: 'Campus Cafe',
@@ -249,6 +259,8 @@ describe('toStoreDto', () => {
       pickupWindowMinutes: 30,
       cancellationPolicy: policy,
       whatsapp: null,
+      allowOrderNotes: true,
+      rating: { value: 4.3, count: 12 },
     });
   });
 
@@ -256,18 +268,19 @@ describe('toStoreDto', () => {
     const eta = { low: 12, high: 15 };
     const numbered = { whatsapp_phone_number_id: '1065', whatsapp_number: '919876543210' };
     expect(
-      toStoreDto(store({ ...numbered, whatsapp_status: 'LIVE' }), open, policy, eta).whatsapp,
+      toStoreDto(store({ ...numbered, whatsapp_status: 'LIVE' }), open, policy, eta, null).whatsapp,
     ).toEqual({
       number: '919876543210',
     });
     expect(
-      toStoreDto(store({ ...numbered, whatsapp_status: 'PENDING' }), open, policy, eta).whatsapp,
+      toStoreDto(store({ ...numbered, whatsapp_status: 'PENDING' }), open, policy, eta, null)
+        .whatsapp,
     ).toBeNull();
   });
 
   it('passes through a null image', () => {
     expect(
-      toStoreDto(store({ image_url: null }), open, policy, { low: 12, high: 15 }).imageUrl,
+      toStoreDto(store({ image_url: null }), open, policy, { low: 12, high: 15 }, null).imageUrl,
     ).toBeNull();
   });
 });
@@ -305,6 +318,8 @@ describe('toMenuItemDto', () => {
       isPopular: true,
       sortOrder: 1,
       stockQuantity: 0,
+      preorder: null,
+      likedPercent: null,
     });
   });
 
@@ -449,6 +464,7 @@ describe('toOrderDto', () => {
       slaBreachedAt: null,
       readyAt: null,
       pickupDeadline: null,
+      preorder: null,
       payment: null,
       refunds: [],
       pickup: null,
@@ -463,6 +479,7 @@ describe('toOrderDto', () => {
           imageUrl: '/images/cold-coffee.jpg',
           baseUnitPrice: null,
           modifiers: [],
+          note: null,
         },
       ],
     });
@@ -493,6 +510,7 @@ describe('toOrderDto', () => {
             base_unit_price_paise: null,
             order_item_modifiers: [],
             requested_modifier_option_ids: [],
+            note: null,
           },
           {
             id: 'oi-1',
@@ -507,6 +525,7 @@ describe('toOrderDto', () => {
             base_unit_price_paise: null,
             order_item_modifiers: [],
             requested_modifier_option_ids: [],
+            note: null,
           },
         ] as OrderWithDetails['order_items'],
       }),
@@ -565,5 +584,49 @@ describe('toOrderDetailDto', () => {
       false,
     ).timeline;
     expect(entry).toEqual({ type: 'cancelled', at: '2026-09-25T10:01:00.000Z', by: 'customer' });
+  });
+});
+
+// D8: an admin's support view never says anything about the customer's number, by type and by value.
+type PhoneKeys = Extract<keyof AdminViewOrderDto, `${string}${'phone' | 'Phone'}${string}`>;
+const noPhoneKey: [PhoneKeys] extends [never] ? true : false = true;
+
+describe('toAdminViewOrderDto', () => {
+  it('is the board order without hasPhone, its prep kept, and no key or value names a phone', () => {
+    const order = orderWithDetails({ customer_phone: '9876543210' });
+    const dto = toAdminViewOrderDto({ ...order, prep: null });
+    expect(noPhoneKey).toBe(true);
+    const { hasPhone: _hasPhone, ...board } = toOrderDto(order);
+    expect(dto).toEqual({ ...board, prep: null });
+    expect(Object.keys(dto).filter((key) => /phone/i.test(key))).toEqual([]);
+    expect(JSON.stringify(dto)).not.toContain('9876543210');
+  });
+});
+
+describe('toAdminStoreDto', () => {
+  it('carries the brand, the status with its reason, and the checklist', () => {
+    expect(
+      toAdminStoreDto(
+        {
+          id: 's1',
+          name: 'North',
+          slug: 'north',
+          status: 'SUSPENDED',
+          status_reason: 'Health inspection',
+          status_changed_at: '2026-12-25 10:00:00+00',
+          brand: { id: 'b1', name: 'Brew' },
+        },
+        ['hours'],
+      ),
+    ).toEqual({
+      id: 's1',
+      name: 'North',
+      slug: 'north',
+      brand: { id: 'b1', name: 'Brew' },
+      status: 'SUSPENDED',
+      statusReason: 'Health inspection',
+      statusChangedAt: '2026-12-25T10:00:00.000Z',
+      missing: ['hours'],
+    });
   });
 });

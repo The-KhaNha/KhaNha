@@ -1,9 +1,17 @@
 import { createContext, useContext } from 'react';
 import type { MenuItem } from '../../types/api';
-import type { CartOption } from './cartStore';
+import type { CartOption, CartRun } from './cartStore';
 
-/** Adds to the cart; false when the customer is being asked first (see AddToCartProvider). */
-export type AddToCart = (item: MenuItem, quantity?: number, options?: CartOption[]) => boolean;
+/**
+ * Adds to the cart; false when the customer is being asked first (see AddToCartProvider). `run`: the pre-order run the
+ * line is for (P7-B.5), null for now.
+ */
+export type AddToCart = (
+  item: MenuItem,
+  quantity?: number,
+  options?: CartOption[],
+  run?: CartRun | null,
+) => boolean;
 
 export const AddToCartContext = createContext<AddToCart | null>(null);
 

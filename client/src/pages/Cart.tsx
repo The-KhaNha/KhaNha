@@ -5,8 +5,10 @@ import { Card } from '../components/Card';
 import { IconButton } from '../components/IconButton';
 import { CartItem } from '../components/CartItem';
 import { EmptyState } from '../components/EmptyState';
+import { ErrorState } from '../components/ErrorState';
 import { Price } from '../components/Price';
 import { describeProblems, lineProblem } from '../features/cart/cartRules';
+import { PickupWindow } from '../components/PickupWindow';
 import {
   selectCount,
   selectLimits,
@@ -16,6 +18,9 @@ import {
   selectTotal,
   useCartStore,
 } from '../features/cart/cartStore';
+import { ReplaceCartSheet } from '../features/cart/ReplaceCartSheet';
+import { useCartHandoff } from '../features/cart/useCartHandoff';
+import { useRunClosed } from '../features/cart/useRunClosed';
 import { readReorderNotice } from '../features/cart/useReorder';
 import { useMenu } from '../features/menu/useMenu';
 import { cn } from '../lib/cn';
@@ -26,12 +31,35 @@ export function CartPage() {
   const count = useCartStore(selectCount);
   const total = useCartStore(selectTotal);
   const storeName = useCartStore(selectStoreName);
+  const run = useCartStore((s) => s.run);
+  const { closed } = useRunClosed(run);
   const menuHref = useCartStore(selectMenuHref);
   const clear = useCartStore((s) => s.clear);
   const location = useLocation();
   const navigate = useNavigate();
   // Loading the menu here refreshes each line's stock limit (never its price), so problems show before checkout.
   useMenu();
+  const handoff = useCartHandoff();
+  const fromChat = (
+    <>
+      {handoff.busy && (
+        <p role="status" className="mb-4 rounded-2xl bg-brand-50 px-4 py-2.5 text-sm text-ink">
+          Opening your cart from WhatsApp…
+        </p>
+      )}
+      {handoff.error && (
+        <ErrorState
+          compact
+          title="Your WhatsApp cart didn't open"
+          message={handoff.error.message}
+          onRetry={handoff.error.retry ?? undefined}
+          unreachable={handoff.error.unreachable}
+          className="mb-4"
+        />
+      )}
+      {handoff.replace && <ReplaceCartSheet {...handoff.replace} />}
+    </>
+  );
 
   const notice = readReorderNotice(location.state);
   const flagged = lines.filter((line) => lineProblem(line, limits, lines) !== null);
@@ -40,28 +68,51 @@ export function CartPage() {
   if (lines.length === 0) {
     return (
       <>
+        {fromChat}
         {notice.length > 0 && <ReorderNotice lines={notice} onDismiss={dismissNotice} />}
-        <EmptyState
-          icon={ShoppingBag}
-          title="Your cart is empty."
-          description="Add something tasty from the menu and it will show up here."
-          action={
-            <ButtonLink to={menuHref} size="lg">
-              Browse Menu
-            </ButtonLink>
-          }
-        />
+        {!handoff.busy && (
+          <EmptyState
+            icon={ShoppingBag}
+            title="Your cart is empty."
+            description="Add something tasty from the menu and it will show up here."
+            action={
+              <ButtonLink to={menuHref} size="lg">
+                Browse Menu
+              </ButtonLink>
+            }
+          />
+        )}
       </>
     );
   }
 
   return (
     <div className="pt-4 animate-fade-up">
+      {fromChat}
       {notice.length > 0 && (
         <ReorderNotice lines={notice} onDismiss={dismissNotice} className="mb-4" />
       )}
 
       {storeName && <p className="eyebrow mb-2 wrap-anywhere text-muted">From {storeName}</p>}
+      {run && (
+        // A cart for a pre-order's pickup (P7-B.5); once its cutoff passes it can no longer be placed.
+        <p
+          role="status"
+          className={cn(
+            'mb-3 rounded-2xl px-4 py-2.5 text-sm',
+            closed ? 'bg-gold-50 text-gold-700' : 'bg-brand-50 text-ink',
+          )}
+        >
+          <b>{run.name}</b>:{' '}
+          {closed ? (
+            'orders have closed. Clear your cart to order something else.'
+          ) : (
+            <>
+              pickup <PickupWindow from={run.pickupFrom} until={run.pickupUntil} />
+            </>
+          )}
+        </p>
+      )}
       <Card padding="none" className="px-4">
         <ul className="divide-y divide-line/70">
           {lines.map((line) => (

@@ -7,6 +7,7 @@ const svc = vi.hoisted(() => ({
   createBrand: vi.fn(),
   createOwnerInvite: vi.fn(),
   revokeOwnerInvite: vi.fn(),
+  archiveAdminBrand: vi.fn(),
 }));
 vi.mock('../../services/admin', () => svc);
 // The three production hosts, empty (one origin) unless a test sets them.
@@ -33,6 +34,7 @@ const brand = (over: Partial<AdminBrand>): AdminBrand => ({
   name: 'Chai Point',
   slug: 'chai-point',
   createdAt: '2026-11-01T00:00:00Z',
+  status: 'ACTIVE',
   branchCount: 2,
   owner: null,
   invite: null,
@@ -56,6 +58,56 @@ beforeEach(() => {
 });
 
 describe('Restaurants', () => {
+  it('offers Archive on a chain with no owner only, and sends its typed name with the reason', async () => {
+    const owned = brand({
+      id: 'b2',
+      name: 'Owned Cafe',
+      owner: { id: 'o', name: 'Asha', email: 'a@x.test' },
+    });
+    const gone = brand({ id: 'b3', name: 'Gone Cafe', status: 'ARCHIVED' });
+    svc.fetchAdminBrands.mockResolvedValue([brand({}), owned, gone]);
+    svc.archiveAdminBrand.mockResolvedValue({ ...brand({}), status: 'ARCHIVED' });
+    render(<Restaurants />);
+    const archive = await screen.findByRole('button', { name: 'Archive Chai Point' });
+    expect(screen.queryByRole('button', { name: 'Archive Owned Cafe' })).toBeNull();
+    // An archived chain is read-only: no invite to send, nothing to archive again.
+    expect(screen.queryByRole('button', { name: 'Archive Gone Cafe' })).toBeNull();
+    expect(screen.getByText('Archived')).toBeInTheDocument();
+
+    fireEvent.click(archive);
+    const confirm = screen.getByRole('button', { name: 'Archive' });
+    fireEvent.change(screen.getByLabelText('Type Chai Point to confirm'), {
+      target: { value: 'chai point' },
+    });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: ' Never opened ' } });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(svc.archiveAdminBrand).toHaveBeenCalledWith('b1', {
+        confirmName: 'Chai Point',
+        reason: 'Never opened',
+      }),
+    );
+    await waitFor(() => expect(svc.fetchAdminBrands).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows the server's refusal of an archive", async () => {
+    svc.fetchAdminBrands.mockResolvedValue([brand({})]);
+    svc.archiveAdminBrand.mockRejectedValue(
+      new ApiError(409, 'INVALID_STATUS_TRANSITION', 'Delete every branch of this chain first.'),
+    );
+    render(<Restaurants />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive Chai Point' }));
+    fireEvent.change(screen.getByLabelText('Type Chai Point to confirm'), {
+      target: { value: 'Chai Point' },
+    });
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Never opened' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Delete every branch of this chain first.',
+    );
+  });
+
   it('shows loading, then the empty state', async () => {
     render(<Restaurants />);
     expect(screen.getByLabelText('Loading restaurants')).toBeInTheDocument();
@@ -139,7 +191,10 @@ describe('Restaurants', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create and get link' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That email belongs to an admin.');
     // The form is gone and there is no link panel: focus goes back to the button, not to <body>.
-    expect(screen.getByRole('button', { name: 'New restaurant' })).toHaveFocus();
+    // The focus move is a passive effect, which may land a beat after the alert renders.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'New restaurant' })).toHaveFocus(),
+    );
     fireEvent.click(await screen.findByRole('button', { name: 'Invite owner' }));
     expect(svc.createBrand).toHaveBeenCalledTimes(1);
 

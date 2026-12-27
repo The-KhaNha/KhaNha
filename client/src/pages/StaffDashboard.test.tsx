@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent } from '@testing-library/react';
 import { LangContext, loadCatalog } from '../lib/i18n';
 import { ApiError } from '../services/api';
+import { makeOrder } from '../test/orderFixture';
 
 // jsdom has none; the filter row's edge fades use it.
 vi.stubGlobal(
@@ -26,6 +27,14 @@ const settingsRead = vi.hoisted(() => ({
 }));
 const board = vi.hoisted(() => ({ orders: [] as never[], mutate: vi.fn(), retry: vi.fn() }));
 const updatedAt = vi.hoisted(() => Date.now());
+const runsRead = vi.hoisted(() => ({ data: null as unknown, error: null as unknown }));
+const boardProps = vi.hoisted(() => ({
+  orders: [] as { id: string }[] | null,
+  preorders: undefined as undefined | { waiting: { id: string }[] },
+}));
+vi.mock('../features/orders/useOrderRuns', () => ({
+  useOrderRuns: () => ({ ...runsRead, reload: () => {} }),
+}));
 vi.mock('../features/orders/StaffBoard', () => ({
   StaffBoard: ({
     onVerify,
@@ -33,7 +42,11 @@ vi.mock('../features/orders/StaffBoard', () => ({
     onReject,
     actionErrors,
     connectionAction,
+    orders,
+    preorders,
   }: {
+    orders: { id: string }[] | null;
+    preorders?: { waiting: { id: string }[] };
     onReject?: (o: unknown, choice: unknown) => void;
     onVerify?: (o: unknown) => void;
     onChangeStatus: (
@@ -45,6 +58,8 @@ vi.mock('../features/orders/StaffBoard', () => ({
     connectionAction?: React.ReactNode;
   }) => {
     boardRenders.count += 1;
+    boardProps.orders = orders;
+    boardProps.preorders = preorders;
     return (
       <>
         {onVerify && (
@@ -692,5 +707,63 @@ describe('the WhatsApp tab', () => {
     chatsRead.data = { inbox: false, chats: [] };
     poll();
     expect(screen.getByText('The inbox')).toBeInTheDocument();
+  });
+});
+
+describe('StaffDashboardPage pre-orders', () => {
+  const order = (id: string, runId: string) =>
+    makeOrder({
+      id,
+      status: 'PLACED',
+      preorder: { runId, name: 'Ramen night', pickupFrom: '', pickupUntil: '' },
+    });
+  const run = (id: string, cutoffAt: number) => ({
+    id,
+    closed: false,
+    cutoffAt: new Date(cutoffAt).toISOString(),
+  });
+  const open = () => {
+    signInAt('cafe');
+    render(
+      <MemoryRouter initialEntries={['/staff/cafe']}>
+        <Routes>
+          <Route path="/staff/:storeSlug" element={<StaffDashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  };
+  const ids = (orders: { id: string }[] | null | undefined) => orders?.map((o) => o.id);
+
+  beforeEach(() => {
+    board.orders = [order('past', 'r1'), order('ahead', 'r2')] as never[];
+    runsRead.data = [run('r1', Date.now() - 120_000), run('r2', Date.now() + 3_600_000)];
+    runsRead.error = null;
+    settingsRead.current = { ...settingsRead.current, features: { order_windows: true } };
+  });
+  afterEach(() => {
+    board.orders = [];
+    runsRead.data = null;
+    runsRead.error = null;
+    settingsRead.current = { ...settingsRead.current, features: { pickup_qr: true } };
+  });
+
+  it('takes the server word on a cutoff while the runs are being read', () => {
+    open();
+    expect(ids(boardProps.orders)).toEqual([]);
+    expect(ids(boardProps.preorders?.waiting)).toEqual(['past', 'ahead']);
+  });
+
+  it('moves a run past its cutoff into the live lanes once the reads fail', () => {
+    runsRead.error = new ApiError(0, 'UNKNOWN', 'offline');
+    open();
+    expect(ids(boardProps.orders)).toEqual(['past']);
+    expect(ids(boardProps.preorders?.waiting)).toEqual(['ahead']);
+  });
+
+  it('keeps every order live with pre-orders off, whatever an earlier read left', () => {
+    settingsRead.current = { ...settingsRead.current, features: {} };
+    open();
+    expect(ids(boardProps.orders)).toEqual(['past', 'ahead']);
+    expect(boardProps.preorders).toBeUndefined();
   });
 });

@@ -26,6 +26,8 @@ export const LIMITS = {
     stockMax: 100000,
     // Minutes an item adds to the store's base wait (P6.1), as menu_items.prep_offset_minutes' CHECK.
     prepOffsetMax: 60,
+    // Most items one import request creates (POST …/menu-items/import).
+    importMax: 100,
   },
   // A store's profile (P3.1), with the matching CHECK constraints on public.stores (name, address). The slug bounds
   // are for a new branch only; existing slugs keep the wider stores.slug check.
@@ -40,16 +42,47 @@ export const LIMITS = {
     addressMax: 200,
     // What staff tell customers when they pause (P6 follow-up), as stores.pause_reason's CHECK.
     pauseReasonMax: 120,
+    // Why an admin suspended, restored or archived it (P7.4), as stores.status_reason's CHECK.
+    statusReasonMax: 200,
   },
   // Who answers for the platform on /policies (P7-B.7), as the CHECK constraints on public.site_settings. A phone is
   // kept as typed, so its bound leaves room for spaces and brackets around phoneDigits.
   legal: { nameMax: 80, emailMax: 254, phoneMax: 30, sellerNameMax: 120, addressMax: 300 },
   // A complaint's text and the answer to it (P7-B.7), as the CHECK constraints on public.complaints.
   complaint: { bodyMax: 1000, noteMax: 500, listMax: 200 },
+  // A review of a collected order (P7.5), as the CHECK constraints on public.store_reviews: its comment, the hours its
+  // writer may change it (submit_review's 24 hours), the tags it may carry, and a café's report or an admin's decision.
+  review: {
+    commentMax: 500,
+    editHours: 24,
+    reasonMax: 200,
+    tags: [
+      'great_taste',
+      'good_value',
+      'quick',
+      'friendly',
+      'late',
+      'cold',
+      'wrong_item',
+      'small_portion',
+    ],
+  },
   // A banner's posted slide (P7-B.4), as the CHECK constraints on public.announcements.
   announcement: { titleMax: 60, bodyMax: 200 },
   // An admin's note resolving a reconciliation exception (P5.10), as recon_exceptions.resolution_note's CHECK.
   recon: { noteMax: 500 },
+} as const;
+
+/**
+ * Costs and expenses (P7.2; docs/CONFIGURATION.md, platform constants; the checks on menu_item_costs,
+ * modifier_option_costs and store_expenses hold the same numbers): the most one unit may cost and one expense may be,
+ * in paise, a note's length, and the most expenses one read returns.
+ */
+export const COST_LIMITS = {
+  unitCostMaxPaise: 10_000_000,
+  amountMaxPaise: 1_000_000_000,
+  noteMax: 200,
+  expenseListMax: 500,
 } as const;
 
 /** Most rows an admin reconciliation list returns (docs/CONFIGURATION.md, platform constant), newest first. */

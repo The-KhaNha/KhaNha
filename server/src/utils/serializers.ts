@@ -1,11 +1,14 @@
 import type { PricingGroup } from '../domain/pricing';
 import { mediaStore } from '../integrations/media';
 import type { QueryData } from '@supabase/supabase-js';
+import { supportedRules } from '../domain/flagRules';
 import { flagRulesSchema } from '../schemas/admin.schema';
 import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
+import { ratingOf, type DayFigures, type Figures } from '../domain/analytics';
 import type {
   AdminRefundDto,
+  AnalyticsFiguresDto,
   ReconExceptionDto,
   AnnouncementDto,
   AdminAuditEntryDto,
@@ -15,6 +18,8 @@ import type {
   FeatureFlagDto,
   HandledComplaintDto,
   AdminBrandDto,
+  AdminStoreDto,
+  AdminViewOrderDto,
   StagingTeamDto,
   BrandInviteDto,
   InviteDto,
@@ -25,9 +30,13 @@ import type {
   ModifierGroupDto,
   MenuItemDto,
   NotificationDto,
+  OrderCancelDto,
   OrderDetailDto,
   OrderDto,
   OrderItemDto,
+  OrderPreorderDto,
+  OrderPrepDto,
+  PublishMissing,
   OrderTimelineEntryDto,
   SiteSettingsDto,
   StoreDto,
@@ -37,12 +46,22 @@ import type {
   OrderWindowRunLocalDto,
   StockMovementDto,
   StoreSummaryDto,
+  StoreRatingDto,
   UserDto,
+  ReviewDto,
+  CostsDto,
+  ExpenseDto,
+  ManagedReviewDto,
+  PublicReviewDto,
+  UnitCostDto,
+  UsualDto,
 } from '../types/api';
 import type { ComplaintRow } from '../services/complaint.service';
+import type { ExpenseRow, listCosts } from '../services/cost.service';
+import type { ReviewListRow, ReviewRow } from '../services/review.service';
 import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
-import { paiseToRupees } from './money';
+import { paiseToRupeeText, paiseToRupees } from './money';
 import { supabaseAdmin } from './supabase';
 
 /**
@@ -59,11 +78,13 @@ export function selectOrders() {
       `id, order_number, status, payment_status, total_paise, customer_name, customer_phone, note,
        estimated_ready_at, created_at, updated_at, user_id, store_id, store_name, hold_expires_at, pickup_token,
        acceptance_deadline, status_reason, promised_ready_at, sla_breached_at, ready_at, pickup_deadline,
+       window_run_id, pickup_from, pickup_until, pickup_verified_at,
        store:stores!inner (slug, brand_id),
+       window_run:order_window_runs (cutoff_at, cancel_until, window:order_windows (name)),
        payment:payments (state, provider, gateway_order_id),
        refunds (amount_paise, state, reason, gateway_refund_id, created_at, processed_at),
        order_items (id, line_number, menu_item_id, name, category, unit_price_paise, base_unit_price_paise, quantity,
-         line_total_paise, image_url, requested_modifier_option_ids,
+         line_total_paise, image_url, requested_modifier_option_ids, note,
          order_item_modifiers (modifier_option_id, group_name, option_name, price_delta_paise, position))`,
     )
     .order('line_number', { referencedTable: 'order_items' })
@@ -133,6 +154,7 @@ export type StoreSettings = Pick<
   | 'acceptance_timeout_seconds'
   | 'sla_buffer_minutes'
   | 'pickup_window_minutes'
+  | 'allow_order_notes'
 >;
 
 export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
@@ -156,6 +178,7 @@ export function toStoreSettingsDto(settings: StoreSettings): StoreSettingsDto {
     acceptanceTimeoutSeconds: settings.acceptance_timeout_seconds,
     slaBufferMinutes: settings.sla_buffer_minutes,
     pickupWindowMinutes: settings.pickup_window_minutes,
+    allowOrderNotes: settings.allow_order_notes,
   };
 }
 
@@ -221,7 +244,7 @@ export function toBrandInviteDto(
 
 /** A brand row with its owner and branch count embedded (adminBrand.service's select), and its open invite. */
 export function toAdminBrandDto(
-  brand: Pick<Tables<'brands'>, 'id' | 'name' | 'slug' | 'created_at'> & {
+  brand: Pick<Tables<'brands'>, 'id' | 'name' | 'slug' | 'status' | 'created_at'> & {
     owner: AdminBrandDto['owner'];
     branches: { count: number }[];
   },
@@ -231,11 +254,40 @@ export function toAdminBrandDto(
     id: brand.id,
     name: brand.name,
     slug: brand.slug,
+    status: brand.status,
     createdAt: toIso(brand.created_at),
     branchCount: brand.branches[0]?.count ?? 0,
     owner: brand.owner,
     invite: invite ? toBrandInviteDto(invite) : null,
   };
+}
+
+/** A store row with its brand embedded (adminStore.service's select), and what it lacks before it could be published. */
+export function toAdminStoreDto(
+  store: Pick<
+    Tables<'stores'>,
+    'id' | 'name' | 'slug' | 'status' | 'status_reason' | 'status_changed_at'
+  > & { brand: { id: string; name: string } },
+  missing: PublishMissing[],
+): AdminStoreDto {
+  return {
+    id: store.id,
+    name: store.name,
+    slug: store.slug,
+    brand: { id: store.brand.id, name: store.brand.name },
+    status: store.status,
+    statusReason: store.status_reason,
+    statusChangedAt: store.status_changed_at && toIso(store.status_changed_at),
+    missing,
+  };
+}
+
+/** A board order on an admin's support view (D8): as staff see it, without `hasPhone`. */
+export function toAdminViewOrderDto(
+  order: OrderWithDetails & { prep: OrderPrepDto | null },
+): AdminViewOrderDto {
+  const { hasPhone: _hasPhone, ...dto } = toOrderDto(order);
+  return { ...dto, prep: order.prep };
 }
 
 /** A store row with its brand's name embedded (stagingTeam.service's select). */
@@ -272,14 +324,22 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     holdTtlSeconds: settings.hold_ttl_seconds,
     defaultCommissionBps: settings.default_commission_bps,
     complaintWindowHours: settings.complaint_window_hours,
+    reviewWindowDays: settings.review_window_days,
+    ratingMinCount: settings.rating_min_count,
+    ratingPriorMean: settings.rating_prior_mean,
+    ratingPriorWeight: settings.rating_prior_weight,
     complaintReviewLimit: settings.complaint_review_limit,
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
+    pickupReminderMinutes: settings.pickup_reminder_minutes,
     whatsappMonthlyTemplateCap: settings.whatsapp_monthly_template_cap,
+    maxPendingCheckouts: settings.max_pending_checkouts,
     maxActiveAnnouncements: settings.max_active_announcements,
     maxBannerSlides: settings.max_banner_slides,
     newItemDays: settings.new_item_days,
     trendingWindowMinutes: settings.trending_window_minutes,
     trendingMinOrders: settings.trending_min_orders,
+    usualsMinOrders: settings.usuals_min_orders,
+    usualsHalfLifeDays: settings.usuals_half_life_days,
     grievanceOfficerName: settings.grievance_officer_name,
     grievanceOfficerDesignation: settings.grievance_officer_designation,
     grievanceOfficerEmail: settings.grievance_officer_email,
@@ -307,6 +367,7 @@ export function toStoreDto(
   open: OpenFields,
   cancellationPolicy: CancellationPolicyDto,
   eta: { low: number; high: number },
+  rating: StoreRatingDto | null,
 ): StoreDto {
   return {
     id: store.id,
@@ -326,6 +387,8 @@ export function toStoreDto(
       store.whatsapp_status === 'LIVE' && store.whatsapp_number
         ? { number: store.whatsapp_number }
         : null,
+    allowOrderNotes: store.allow_order_notes,
+    rating,
   };
 }
 
@@ -354,7 +417,11 @@ export function toManagedStoreDto(store: Tables<'stores'>): ManagedStoreDto {
   };
 }
 
-export function toStoreSummaryDto(store: StoreWithBrand, open: OpenFields): StoreSummaryDto {
+export function toStoreSummaryDto(
+  store: StoreWithBrand,
+  open: OpenFields,
+  rating: StoreRatingDto | null,
+): StoreSummaryDto {
   return {
     id: store.id,
     slug: store.slug,
@@ -364,6 +431,7 @@ export function toStoreSummaryDto(store: StoreWithBrand, open: OpenFields): Stor
     area: store.area,
     brand: store.brand,
     ...open,
+    rating,
   };
 }
 
@@ -399,7 +467,15 @@ export function toMenuItemDto(item: Tables<'menu_items'>): MenuItemDto {
     isPopular: item.is_popular,
     sortOrder: item.sort_order,
     stockQuantity: item.stock_quantity,
+    // Filled by the public menu (loadMenu) while order_windows is on.
+    preorder: null,
+    // Filled by the public menu (loadMenu) from the dish's published thumbs.
+    likedPercent: null,
   };
+}
+
+export function toUsualDto(row: { menu_item_id: string; order_count: number }): UsualDto {
+  return { menuItemId: row.menu_item_id, orderCount: row.order_count };
 }
 
 export function toManagedMenuItemDto(item: Tables<'menu_items'>): ManagedMenuItemDto {
@@ -429,6 +505,7 @@ function toOrderItemDto(item: OrderItemRow): OrderItemDto {
       optionName: m.option_name,
       priceDelta: paiseToRupees(m.price_delta_paise),
     })),
+    note: item.note,
   };
 }
 
@@ -466,6 +543,7 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
     slaBreachedAt: order.sla_breached_at && toIso(order.sla_breached_at),
     readyAt: order.ready_at && toIso(order.ready_at),
     pickupDeadline: order.pickup_deadline && toIso(order.pickup_deadline),
+    preorder: toOrderPreorderDto(order),
     payment: order.payment && { state: order.payment.state, provider: order.payment.provider },
     refunds: order.refunds.map((refund) => ({
       amountPaise: refund.amount_paise,
@@ -476,6 +554,17 @@ export function toOrderDto(order: OrderWithDetails, forOwner = false): OrderDto 
       processedAt: refund.processed_at && toIso(refund.processed_at),
     })),
     pickup: order.pickup_token ? toPickupDto(order, order.pickup_token, forOwner) : null,
+  };
+}
+
+/** A pre-order's run and the pickup window copied onto it at checkout (create_checkout); null for an ordinary order. */
+function toOrderPreorderDto(order: OrderWithDetails): OrderPreorderDto | null {
+  if (!order.window_run_id || !order.pickup_from || !order.pickup_until) return null;
+  return {
+    runId: order.window_run_id,
+    name: order.window_run?.window?.name ?? '',
+    pickupFrom: toIso(order.pickup_from),
+    pickupUntil: toIso(order.pickup_until),
   };
 }
 
@@ -529,12 +618,21 @@ export function toOrderDetailDto(
       at: toIso(event.occurred_at),
       by: by(event.actor),
     })),
-    cancel: cancel && {
+    cancel: toOrderCancelDto(cancel),
+  };
+}
+
+/** The owner's cancel offer (order.service customerCancel), as the order detail and the payment confirm carry it. */
+export function toOrderCancelDto(
+  cancel: { until: Date | null; refundPercent: number; refundPaise: number } | null,
+): OrderCancelDto | null {
+  return (
+    cancel && {
       until: cancel.until?.toISOString() ?? null,
       refundPercent: cancel.refundPercent,
       refundPaise: cancel.refundPaise,
-    },
-  };
+    }
+  );
 }
 
 function toPickupDto(order: OrderWithDetails, token: string, forOwner: boolean) {
@@ -637,6 +735,7 @@ export function toFeatureFlagDto(flag: FeatureFlagRow): FeatureFlagDto {
     clientVisible: flag.client_visible,
     // Written through flagRulesSchema, but a hand edit may not parse; flags.service.toFlag then evaluates it as off.
     rules: flagRulesSchema.safeParse(flag.rules).data ?? null,
+    supportedRules: supportedRules(flag.key),
     updatedAt: toIso(flag.updated_at),
     updatedBy: flag.updated_by,
     updatedByName: flag.updater?.name ?? null,
@@ -799,5 +898,196 @@ export function toOrderWindowDto(row: OrderWindowRow): OrderWindowDto {
       orderCount: run.orders[0]?.count ?? 0,
       local: runLocal(run, row.stores.timezone),
     })),
+  };
+}
+
+/** The caller's own review: a thumb is stored as 5 (up) or 1 (down). */
+export function toReviewDto(row: ReviewRow, editableUntil: Date): ReviewDto {
+  return {
+    id: row.id,
+    orderId: row.order_id,
+    rating: row.rating,
+    comment: row.comment,
+    tags: row.tags,
+    items: row.items.map((i) => ({ orderItemId: i.order_item_id, liked: i.rating === 5 })),
+    status: row.status as ReviewDto['status'],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    editableUntil: editableUntil.toISOString(),
+  };
+}
+
+/** A store's figures (a day, a month, a range or a branch) as the analytics API sends them. */
+export function toAnalyticsFiguresDto(f: Figures): AnalyticsFiguresDto {
+  return {
+    ordersPaid: f.orders_paid,
+    ordersCollected: f.orders_collected,
+    ordersExpired: f.orders_expired,
+    ordersCancelled: f.orders_cancelled,
+    ordersRejected: f.orders_rejected,
+    grossSalesPaise: f.gross_sales_paise,
+    refundsPaise: f.refunds_paise,
+    netSalesPaise: f.net_sales_paise,
+    commissionPaise: f.commission_paise,
+    avgAcceptSeconds: f.avg_accept_seconds,
+    avgPrepMinutes: f.avg_prep_minutes,
+    p90PrepMinutes: f.p90_prep_minutes,
+    slaBreaches: f.sla_breaches,
+    uniqueCustomers: f.unique_customers,
+    newCustomers: f.new_customers,
+    ratingCount: f.rating_count,
+    rating: ratingOf(f),
+  };
+}
+
+/** The analytics export's columns (GET …/analytics/export.csv), one line per day; money in rupees. */
+export const ANALYTICS_CSV_HEADER = [
+  'Date',
+  'Orders paid',
+  'Collected',
+  'Expired',
+  'Cancelled',
+  'Rejected',
+  'Gross sales (INR)',
+  'Refunds (INR)',
+  'Net sales (INR)',
+  'Commission (INR)',
+  'Average acceptance (seconds)',
+  'Average preparation (minutes)',
+  '90th percentile preparation (minutes)',
+  'Late orders',
+  'Customers',
+  'New customers',
+  'Ratings',
+  'Average rating',
+] as const;
+
+/** One day's cells, in ANALYTICS_CSV_HEADER's order. */
+export function toAnalyticsCsvCells(day: DayFigures): (string | number | null)[] {
+  const rating = ratingOf(day);
+  return [
+    day.business_date,
+    day.orders_paid,
+    day.orders_collected,
+    day.orders_expired,
+    day.orders_cancelled,
+    day.orders_rejected,
+    paiseToRupeeText(day.gross_sales_paise),
+    paiseToRupeeText(day.refunds_paise),
+    paiseToRupeeText(day.net_sales_paise),
+    paiseToRupeeText(day.commission_paise),
+    day.avg_accept_seconds,
+    day.avg_prep_minutes,
+    day.p90_prep_minutes,
+    day.sla_breaches,
+    day.unique_customers,
+    day.new_customers,
+    day.rating_count,
+    rating === null ? null : rating.toFixed(2),
+  ];
+}
+
+/**
+ * The writer as a stranger may see them: the first name and the last name's initial ("Asha K."), a one-word name as it
+ * is, and "A customer" for a deleted account (delete_own_account renames it "Deleted customer"). Never the surname.
+ */
+export function reviewAuthor(name: string | null | undefined, deleted: boolean): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  const first = words[0];
+  if (deleted || !first) return 'A customer';
+  const last = words.length > 1 ? words.at(-1) : undefined;
+  return last ? `${first} ${[...last][0]}.` : first;
+}
+
+/** A published review as anyone reads it: no user id, no order id, no status. */
+export function toPublicReviewDto(row: ReviewListRow): PublicReviewDto {
+  return {
+    id: row.id,
+    rating: row.rating,
+    comment: row.comment,
+    tags: row.tags,
+    items: row.items.map((i) => ({
+      menuItemId: i.menu_item_id,
+      name: i.line.name,
+      liked: i.rating === 5,
+    })),
+    createdAt: toIso(row.created_at),
+    author: reviewAuthor(row.author.name, row.author.deleted_at !== null),
+  };
+}
+
+/** A review as its café's managers and an admin read it: the public view, its status, the report and the decision. */
+export function toManagedReviewDto(row: ReviewListRow): ManagedReviewDto {
+  return {
+    ...toPublicReviewDto(row),
+    storeId: row.store_id,
+    storeName: row.store.name,
+    orderId: row.order_id,
+    status: row.status as ManagedReviewDto['status'],
+    reported:
+      row.reported_reason && row.reported_at
+        ? { reason: row.reported_reason, at: toIso(row.reported_at) }
+        : null,
+    moderated:
+      row.moderated_reason && row.moderated_at
+        ? { reason: row.moderated_reason, at: toIso(row.moderated_at) }
+        : null,
+  };
+}
+
+interface CostRow {
+  unit_cost_paise: number;
+  effective_from: string;
+  from_template: boolean;
+}
+
+const toUnitCostDto = (row: CostRow | undefined): UnitCostDto | null =>
+  row
+    ? {
+        unitCostPaise: row.unit_cost_paise,
+        effectiveFrom: row.effective_from,
+        source: row.from_template ? 'TEMPLATE' : 'OWN',
+      }
+    : null;
+
+export function toCostsDto({
+  timezone,
+  items,
+  groups,
+  itemGroupIds,
+  itemCosts,
+  optionCosts,
+}: Awaited<ReturnType<typeof listCosts>>): CostsDto {
+  return {
+    timezone,
+    items: items.map((item) => ({
+      menuItemId: item.id,
+      name: item.name,
+      category: item.category,
+      modifierGroupIds: itemGroupIds[item.id] ?? [],
+      cost: toUnitCostDto(itemCosts.get(item.id)),
+    })),
+    modifierGroups: groups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      options: group.options.map((option) => ({
+        id: option.id,
+        name: option.name,
+        cost: toUnitCostDto(optionCosts.get(option.id)),
+      })),
+    })),
+  };
+}
+
+export function toExpenseDto(row: ExpenseRow): ExpenseDto {
+  return {
+    id: row.id,
+    category: row.category,
+    amountPaise: row.amount_paise,
+    incurredOn: row.incurred_on,
+    // The column's CHECK admits only these two.
+    recurrence: row.recurrence as ExpenseDto['recurrence'],
+    note: row.note,
+    createdAt: row.created_at,
   };
 }

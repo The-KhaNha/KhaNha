@@ -24,10 +24,15 @@ export function OrdersPage() {
   // The next tap here is usually into an order: its page is a lazy chunk, so start it now (pageChunks.ts).
   useEffect(() => void orderPage.prefetch(), []);
 
-  const { active, past } = useMemo(() => {
+  const { active, preorders, past } = useMemo(() => {
     const sorted = [...(orders ?? [])].sort(newestFirst);
+    const live = sorted.filter((o) => isActive(o.status));
     return {
-      active: sorted.filter((o) => isActive(o.status)),
+      active: live.filter((o) => !o.preorder),
+      // Pre-orders still to collect (P7-B.5), by the pickup they are for: the soonest first.
+      preorders: live
+        .filter((o) => o.preorder)
+        .sort((a, b) => (a.preorder?.pickupFrom ?? '').localeCompare(b.preorder?.pickupFrom ?? '')),
       past: sorted.filter((o) => !isActive(o.status)),
     };
   }, [orders]);
@@ -80,13 +85,22 @@ export function OrdersPage() {
           reorderingId={reorderingId}
         />
       )}
+      {preorders.length > 0 && (
+        <OrderGroup
+          title="Pre-orders"
+          orders={preorders}
+          onReorder={reorder}
+          reorderingId={reorderingId}
+          className={active.length > 0 ? 'mt-7' : undefined}
+        />
+      )}
       {past.length > 0 && (
         <OrderGroup
           title="Past orders"
           orders={past}
           onReorder={reorder}
           reorderingId={reorderingId}
-          className={active.length > 0 ? 'mt-7' : undefined}
+          className={active.length + preorders.length > 0 ? 'mt-7' : undefined}
         />
       )}
       {replace && <ReplaceCartSheet {...replace} />}

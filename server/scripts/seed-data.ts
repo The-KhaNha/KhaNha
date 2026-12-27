@@ -261,3 +261,7 @@ function teamAccounts(storeName: string, domain: string, slug: string) {
     store: { slug, role },
   }));
 }
+
+/** The staging journeys' accounts: a reserved `.test` domain, which no mail reaches and no person signs up with. */
+export const isJourneyAccount = (email: string | null) =>
+  email?.endsWith('@journeys.khanha.test') ?? false;

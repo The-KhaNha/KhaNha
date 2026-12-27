@@ -9,9 +9,10 @@ locals {
   state_bucket = "khanha-tfstate-${local.account_id}"
 
   # Each role is trusted by one GitHub Environment of this repository, never by a branch or a pull request.
-  # infra-plan is read-only and may run on pull requests; the applies and production's deploy need the user's approval
-  # in GitHub. Staging's deploy runs on every green dev push (deploy-staging.yml), so its Environment has no reviewer
-  # and its role reaches staging's resources only.
+  # infra-plan is read-only and may run on pull requests; both applies and production's deploy need the user's approval
+  # in GitHub (staging's apply since the security scan of 27 December 2026, F1: its role is admin on this account).
+  # Staging's deploy runs on every green dev push (deploy-staging.yml), so its Environment has no reviewer and its role
+  # reaches staging's resources only.
   roles = {
     plan           = "infra-plan"
     apply          = "production-infra"

@@ -125,6 +125,7 @@ const envSchema = z
       ),
     /** Complaints written per signed-in account per window (P7-B.7): each one is a person's work to read. */
     RATE_LIMIT_COMPLAINT_MAX: z.coerce.number().int().min(0).default(5),
+    RATE_LIMIT_REVIEW_MAX: z.coerce.number().int().min(0).default(10),
     /**
      * Payment webhooks per address per window (P5.4). A provider's burst stays far below it; one address flooding the
      * route is refused. The work per request is bounded anyway (256 KB, the signature checked before anything is kept).
@@ -464,7 +465,7 @@ export function productionProblems(
     );
   if (e.PAYMENT_PROVIDER === 'cashfree')
     problems.push(
-      'PAYMENT_PROVIDER=cashfree is the sandbox spike (P4 step 5): production waits for ADR-003 and the completed adapter.',
+      'PAYMENT_PROVIDER=cashfree is refused in production: ADR-003 makes Razorpay the interim provider, and Cashfree waits for its completed adapter.',
     );
   if (e.PAYMENT_PROVIDER === 'fake')
     problems.push(

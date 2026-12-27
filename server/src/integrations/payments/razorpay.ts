@@ -14,7 +14,7 @@ import type {
 } from './port';
 
 /**
- * Razorpay Payment Gateway (P4 step 5, the test-mode spike; plans/P4_PAYMENT_SELECTION.md PR 04). Its REST API takes
+ * Razorpay Payment Gateway (P4's adapter, #327; the interim live provider, docs/adr/003). Its REST API takes
  * paise, so nothing is converted. Its orders have no idempotency key: our order id is the order's `receipt`, which
  * Razorpay keeps unique, and a retried create reads the first order back by it. Checkout.js opens the order in a
  * popup (the `sdk` session mode). Test or live is the key itself: one base URL. Refused in production by utils/env

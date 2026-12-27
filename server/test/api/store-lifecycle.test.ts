@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LIMITS } from '../../src/schemas/limits';
+import { invalidate } from '../../src/utils/cache';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
 import {
@@ -493,19 +494,22 @@ describe('publish and unpublish', () => {
     expect(res.body.error.code).toBe('INVALID_STATUS_TRANSITION');
   });
 
-  it('an archived store → 409 INVALID_STATUS_TRANSITION on publish and on unpublish, and stays archived', async () => {
+  it('an archived store has left Manage, its owner too: 404 on publish and on unpublish, and it stays archived', async () => {
     const was = await statusOf(branchId);
     await supabaseAdmin
       .from('stores')
       .update({ status: 'ARCHIVED' })
       .eq('id', branchId)
       .throwOnError();
+    // requireStore reads the cached store: drop the copy from before the direct write.
+    invalidate();
     try {
-      expectError(await publish(owner), 409, 'INVALID_STATUS_TRANSITION');
-      expectError(await unpublish(owner), 409, 'INVALID_STATUS_TRANSITION');
+      expectError(await publish(owner), 404, 'NOT_FOUND');
+      expectError(await unpublish(owner), 404, 'NOT_FOUND');
       expect(await statusOf(branchId)).toBe('ARCHIVED');
     } finally {
       await supabaseAdmin.from('stores').update({ status: was }).eq('id', branchId).throwOnError();
+      invalidate();
     }
   });
 });

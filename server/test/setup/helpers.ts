@@ -147,6 +147,7 @@ export async function deleteTestUser(user: TestUser | undefined): Promise<void> 
 export async function resetDemoData(): Promise<void> {
   if (resolveTestTarget() !== 'local') throw new Error('resetDemoData is destructive: local only.');
   await seedDemo();
+  await liftPendingCheckoutCap();
   // The seed rewrote the menu behind the API's back; drop the in-process read cache (utils/cache.ts).
   invalidate();
 }
@@ -156,7 +157,23 @@ export async function resetSiteSettings(): Promise<void> {
   if (resolveTestTarget() !== 'local')
     throw new Error('resetSiteSettings is destructive: local only.');
   await resetSiteSettingsRow();
+  await liftPendingCheckoutCap();
   invalidate('site_settings');
+}
+
+/**
+ * The suites' fixture customers leave many unpaid checkouts alive (a hold lasts ten minutes), far past the real cap of
+ * unpaid checkouts per customer (max_pending_checkouts, security scan F6). The local test database lifts it to the most
+ * the setting allows; checkout-holds.test.ts lowers it to test the cap itself. Never on staging.
+ */
+export const TEST_PENDING_CHECKOUT_CAP = 50;
+export async function liftPendingCheckoutCap(): Promise<void> {
+  if (resolveTestTarget() !== 'local') return;
+  await supabaseAdmin
+    .from('site_settings')
+    .update({ max_pending_checkouts: TEST_PENDING_CHECKOUT_CAP })
+    .eq('id', true)
+    .throwOnError();
 }
 
 /**
@@ -259,6 +276,8 @@ export async function deleteOrders(
     alter table public.ledger_transactions enable trigger ledger_transactions_no_change;
     delete from public.refunds where order_id in ${orders};
     delete from public.payments where order_id in ${orders};
+    -- A review points at its order (P7.5); its thumbs cascade.
+    delete from public.store_reviews where order_id in ${orders};
     delete from public.orders where id in ${orders};
   end $$`);
 }
@@ -519,3 +538,21 @@ export function testStoreIsolation(
 export async function menuPath(): Promise<string> {
   return `/api/stores/${await oldestStoreId()}/menu`;
 }
+
+/**
+ * Waits until a background `do` block holds advisory lock `key`. The block takes it only after its real lock, so a
+ * granted advisory lock proves the real one is held (a running statement alone may not have got that far).
+ */
+export function waitForLock(key: number, what: string): void {
+  const deadline = performance.now() + 20_000;
+  while (
+    localSql<{ n: number }>(
+      `select count(*)::int as n from pg_locks where locktype = 'advisory' and objid = ${key} and granted`,
+    )[0]!.n === 0
+  ) {
+    if (performance.now() > deadline) throw new Error(`${what} never took its lock`);
+  }
+}
+
+/** Awaits a background `do` block even when an assertion failed first, so it cannot leak into the next test. */
+export const settle = (p: Promise<unknown>) => p.then(undefined, () => undefined);

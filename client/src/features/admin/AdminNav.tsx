@@ -4,7 +4,9 @@ import {
   MessageCircle,
   MessageSquareWarning,
   SlidersHorizontal,
+  Star,
   Store,
+  Building2,
   ToggleLeft,
   type LucideIcon,
 } from 'lucide-react';
@@ -15,7 +17,9 @@ import { ADMIN_GROUPS, ADMIN_SECTIONS, adminHref, type AdminSectionPath } from '
 /** What each section is for, under its name on the hub. */
 const HINTS: Record<AdminSectionPath, string> = {
   complaints: 'Escalated to the platform',
+  reviews: 'Flagged, waiting for you',
   restaurants: 'Create one, invite its owner',
+  stores: 'Suspend, restore or look inside one',
   whatsapp: "Set a café's number live",
   flags: 'Turn features on or off',
   notices: 'The banner over the store list',
@@ -25,7 +29,9 @@ const HINTS: Record<AdminSectionPath, string> = {
 
 const ICONS: Record<AdminSectionPath, LucideIcon> = {
   complaints: MessageSquareWarning,
+  reviews: Star,
   restaurants: Store,
+  stores: Building2,
   whatsapp: MessageCircle,
   flags: ToggleLeft,
   notices: Megaphone,

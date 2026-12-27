@@ -15,21 +15,21 @@ and later phases link to the ADRs they depend on.
 
 ## Index
 
-| ADR   | Title                                                              | Status            | Roadmap step                 |
-| ----- | ------------------------------------------------------------------ | ----------------- | ---------------------------- |
-| [001] | Brands are templates for their stores                              | Accepted, amended | [P2][p2], [P3.1][p3.1]       |
-| [002] | Background work: outbox, pgmq and pg_cron                          | Accepted          | [P1.2][p1.2]                 |
-| [003] | The payment aggregator and money model are chosen in P4            | Proposed          | [P4][p4], [P5][p5]           |
-| [004] | Money in paise in the database, rupees at the API                  | Accepted, amended | [P5.1][p5.1], [P5.6][p5.6]   |
-| [005] | A modular monolith with three processes                            | Accepted, amended | [P1.2][p1.2], [P5.10][p5.10] |
-| [006] | Media in S3 behind CloudFront                                      | Accepted, amended | [P3.3][p3.3], [P8.3][p8.3]   |
-| [007] | Pilot on EC2 with docker compose                                   | Accepted, amended | [P0.6][p0.6], [P8.4][p8.4]   |
-| [008] | Semantic versioning from change intents                            | Accepted          | [P0.3][p0.3]                 |
-| [009] | Rate limiting per user in the API, in the database and at the edge | Accepted, amended | [P1.6][p1.6], [P9.3][p9.3]   |
-| [010] | Live updates through polling plus Web Push                         | Accepted, amended | [P6.3][p6.3], [P10.3][p10.3] |
-| [011] | Supabase Free and GitHub Free                                      | Accepted, amended | all (constraints)            |
-| [012] | The staff section in Hindi                                         | Accepted          | staff board, Manage          |
-| [013] | WhatsApp on Meta's Cloud API, a number per café                    | Proposed          | P7-B.3                       |
+| ADR   | Title                                                              | Status              | Roadmap step                 |
+| ----- | ------------------------------------------------------------------ | ------------------- | ---------------------------- |
+| [001] | Brands are templates for their stores                              | Accepted, amended   | [P2][p2], [P3.1][p3.1]       |
+| [002] | Background work: outbox, pgmq and pg_cron                          | Accepted            | [P1.2][p1.2]                 |
+| [003] | The payment aggregator and money model are chosen in P4            | Accepted (provider) | [P4][p4], [P5][p5]           |
+| [004] | Money in paise in the database, rupees at the API                  | Accepted, amended   | [P5.1][p5.1], [P5.6][p5.6]   |
+| [005] | A modular monolith with three processes                            | Accepted, amended   | [P1.2][p1.2], [P5.10][p5.10] |
+| [006] | Media in S3 behind CloudFront                                      | Accepted, amended   | [P3.3][p3.3], [P8.3][p8.3]   |
+| [007] | Pilot on EC2 with docker compose                                   | Accepted, amended   | [P0.6][p0.6], [P8.4][p8.4]   |
+| [008] | Semantic versioning from change intents                            | Accepted            | [P0.3][p0.3]                 |
+| [009] | Rate limiting per user in the API, in the database and at the edge | Accepted, amended   | [P1.6][p1.6], [P9.3][p9.3]   |
+| [010] | Live updates through polling plus Web Push                         | Accepted, amended   | [P6.3][p6.3], [P10.3][p10.3] |
+| [011] | Supabase Free and GitHub Free                                      | Accepted, amended   | all (constraints)            |
+| [012] | The staff section in Hindi                                         | Accepted            | staff board, Manage          |
+| [013] | WhatsApp on Meta's Cloud API, a number per café                    | Proposed            | P7-B.3                       |
 
 [p0.3]: ../../plans/ROADMAP.md#p03-semantic-versioning-with-change-intents
 [p0.6]: ../../plans/ROADMAP.md#p06-docker-images-and-local-compose

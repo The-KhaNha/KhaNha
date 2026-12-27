@@ -8,7 +8,7 @@ export const getConfig: RequestHandler = async (_req, res) => {
 
 /**
  * GET /api/stores/:storeId/features, after requireStore('orders.view'): the client-visible flags for this store and
- * caller (P6.4), so a flag turned on for some stores (`pickup_qr`, `notifications_push`) reaches their boards.
+ * caller (P6.4), so a flag turned on for some stores (`pickup_qr`) reaches their boards.
  */
 export const getStoreFeatures: RequestHandler = async (req, res) => {
   const { id: userId, role } = currentUser(req);

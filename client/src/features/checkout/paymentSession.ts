@@ -70,13 +70,14 @@ function loadSdk(url: string, ready: () => boolean): Promise<void> {
  * (only now, so the cost is paid by the customers who use it). Cashfree's navigates to its own page; Razorpay's opens
  * a popup, and whether it is paid or closed the customer goes on to the order's page, which reads the outcome from
  * our API. Rejects with an ApiError when the script cannot be loaded or reports an error, for the screen's own retry.
- * Nothing opens once `signal` is aborted: the page that asked was left while the script loaded.
+ * Nothing opens once `signal` is aborted: the page that asked was left while its answer or the script was on the way.
  */
 export async function openPaymentSession(
   session: CheckoutSession,
   signal?: AbortSignal,
 ): Promise<void> {
   if (session.mode === 'redirect') {
+    if (signal?.aborted) return;
     leavePage(session.url);
     return;
   }

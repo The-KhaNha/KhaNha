@@ -39,6 +39,8 @@ export const store: Store = {
   pickupWindowMinutes: 30,
   cancellationPolicy: STANDARD_POLICY,
   whatsapp: null,
+  allowOrderNotes: true,
+  rating: null,
 };
 
 const item = (overrides: Partial<MenuItem>): MenuItem => ({
@@ -53,6 +55,8 @@ const item = (overrides: Partial<MenuItem>): MenuItem => ({
   isPopular: true,
   sortOrder: 1,
   stockQuantity: null,
+  preorder: null,
+  likedPercent: null,
   ...overrides,
 });
 
@@ -174,6 +178,8 @@ export async function mockApi(page: Page): Promise<void> {
       '/api/stores/s1/manage': { store: managed(store), brand: store.brand, missing: [] },
       // The flags for this store and caller (P6.4): the site-wide ones, unless a spec says otherwise.
       '/api/stores/s1/features': { features: config.features },
+      // Pre-orders are on (P7-B G6a): the board reads the open runs; none unless a spec says otherwise.
+      '/api/stores/s1/order-window-runs': { runs: [] },
       '/api/stores/s1/hours': hoursAnswer,
       '/api/stores/s1/manage/hours': hoursAnswer,
     };
@@ -347,6 +353,7 @@ export async function signIn(
     note: 'Less sugar, please',
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    preorder: null,
     acceptanceDeadline: null,
     promisedReadyAt: null,
     slaBreachedAt: null,
@@ -367,6 +374,7 @@ export async function signIn(
         unitPrice: 120,
         quantity: 2,
         lineTotal: 240,
+        note: null,
       },
     ],
   };

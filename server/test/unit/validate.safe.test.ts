@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { MAX_BODY_DEPTH, describeIssue, validate } from '../../src/middleware/validate';
+import { importMenuItemsSchema } from '../../src/schemas/menuItem.schema';
 
 function issueFor(schema: z.ZodTypeAny, value: unknown): z.ZodIssue {
   const result = schema.safeParse(value);
@@ -72,6 +73,26 @@ describe('validate middleware', () => {
       details: { field: 'items' },
     });
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('a menu import names every refused row by its index', () => {
+    const good = { name: 'Tea', price: 10 };
+    const req = { body: { items: [good, { name: 'T', price: 10 }, good, { name: 'Tea' }] } };
+    expect(() =>
+      validate(importMenuItemsSchema, 'body', 'items')(req as Request, {} as Response, vi.fn()),
+    ).toThrow(
+      expect.objectContaining({
+        details: {
+          kind: 'rows',
+          field: 'items',
+          rows: [
+            { index: 1, message: 'Name must be at least 2 characters.' },
+            // The price field's own message, as a single create gives it.
+            { index: 3, message: 'Price must be a number.' },
+          ],
+        },
+      }),
+    );
   });
 
   it('has no details when the failure is not about one field (body is not an object)', () => {

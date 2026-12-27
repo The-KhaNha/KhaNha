@@ -79,6 +79,16 @@ export interface WhatsAppLinkDto {
   expiresAt: string;
 }
 
+/** A WhatsApp chat's cart, handed to the website once (POST /api/cart-handoffs/claim, P7-B PR 26). No prices. */
+export interface CartHandoffDto {
+  id: string;
+  store: { id: string; slug: string; name: string };
+  items: { itemId: string; quantity: number }[];
+}
+
+/** POST /api/orders/:id/whatsapp-link: linked in one tap, or a link code to send from the chat instead. */
+export type OrderWhatsAppLinkDto = { linked: true } | { linked: false; link: WhatsAppLinkDto };
+
 export interface StoreDto {
   id: string;
   slug: string;
@@ -106,6 +116,82 @@ export interface StoreDto {
   cancellationPolicy: CancellationPolicyDto;
   /** The café's WhatsApp number while it is live, digits with the country code (P7-B.3a); null otherwise. */
   whatsapp: { number: string } | null;
+  /** Whether the café takes a note with an order (P7-B.5); a pre-order also needs its window to allow one. */
+  allowOrderNotes: boolean;
+  /** The café's stars from published reviews (P7.5); null while it has fewer than ratingMinCount. */
+  rating: StoreRatingDto | null;
+}
+
+/**
+ * A café's shown stars (P7.5): (C × m + Σ) / (C + n) to one decimal, C = ratingPriorWeight, m = ratingPriorMean,
+ * over `count` published ratings (domain/ratings.ts).
+ */
+export interface StoreRatingDto {
+  value: number;
+  count: number;
+}
+
+/** One pre-order run an item can be ordered for (P7-B.5), as the menu shows it. */
+export interface PreorderRunDto {
+  runId: string;
+  /** The pre-order's name ("Ramen night"). */
+  name: string;
+  /** OPEN: taking orders now; UPCOMING: orders open at `opensAt`. */
+  state: 'OPEN' | 'UPCOMING';
+  opensAt: string;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  /** Orders the run can still take; null: no limit. */
+  ordersLeft: number | null;
+  /** Units of this item the run can still take; null: no limit. */
+  itemLeft: number | null;
+  /** false: the item is made one fixed way; options are refused. */
+  allowModifiers: boolean;
+  /** false: no note on the order or its lines. */
+  allowNotes: boolean;
+  /** Whole rupees: the item's price on this run, the choices it is made with (`fixedChoices`) included. */
+  price: number;
+  /** The choices the run makes the item with when options are off ("Large"); empty otherwise. */
+  fixedChoices: string[];
+}
+
+/** A pre-order's pickup, as an order or a quote carries it (P7-B.5). */
+export interface OrderPreorderDto {
+  runId: string;
+  name: string;
+  pickupFrom: string;
+  pickupUntil: string;
+}
+
+/** A run on the board's Pre-orders lane (GET /api/stores/:storeId/order-window-runs, P7-B.5). */
+export interface StoreRunDto {
+  id: string;
+  windowId: string;
+  name: string;
+  pickupOn: string;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  /** Its cutoff has passed: no more orders, and the batch can start. */
+  closed: boolean;
+  /** Its paid orders (not cancelled or rejected), and how many are at each step of the kitchen. */
+  orders: { total: number; placed: number; preparing: number; ready: number };
+}
+
+/** What the kitchen cooks for a run (GET …/order-window-runs/:runId/prep-list): totals over its paid orders. */
+export interface PrepListDto {
+  runId: string;
+  orders: number;
+  items: {
+    menuItemId: string;
+    name: string;
+    quantity: number;
+    options: { group: string; name: string; quantity: number }[];
+    notes: string[];
+    /** The notes by trimmed text: the units asking for it, and those orders' pickup tokens. Most units first. */
+    noteGroups: { note: string; quantity: number; tokens: string[] }[];
+  }[];
 }
 
 /** A cancellation policy as the customer reads it: the generated sentence and the rules it came from. */
@@ -125,6 +211,7 @@ export type StoreSummaryDto = Pick<
   | 'openState'
   | 'nextChangeAt'
   | 'openLabel'
+  | 'rating'
 >;
 
 export type StoreStatus = 'DRAFT' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
@@ -164,6 +251,8 @@ export interface MyBrandDto {
   id: string;
   name: string;
   slug: string;
+  /** ARCHIVED once the owner deleted the chain: listed read-only. */
+  status: StoreStatus;
   template: ManagedStoreDto | null;
   stores: ManagedStoreDto[];
 }
@@ -213,6 +302,14 @@ export interface MenuItemDto {
   sortOrder: number;
   /** Units left when the item tracks stock; null = not tracked (only the per-order cap applies). */
   stockQuantity: number | null;
+  /**
+   * While `order_windows` is on, the runs this item can be pre-ordered for, soonest pickup first: the open ones, or
+   * the next one when none is open. null: not a pre-order item (or the flag is off). An item in a pre-order with no
+   * open run is `isAvailable: false`, so a client that ignores this field never offers it.
+   */
+  preorder: PreorderRunDto[] | null;
+  /** The share of published thumbs that are up, 0–100 (P7.5); null under ratingMinCount (and outside the public menu). */
+  likedPercent: number | null;
 }
 
 export type Diet = 'VEG' | 'NON_VEG' | 'EGG';
@@ -354,6 +451,8 @@ export interface StoreSettingsDto {
   slaBufferMinutes: number;
   /** Minutes a READY order waits at the counter before it expires (P5.9). */
   pickupWindowMinutes: number;
+  /** Whether customers may add a note to an order and its lines (P7-B.5). */
+  allowOrderNotes: boolean;
 }
 
 /** One hand-made stock change (GET /api/stores/:storeId/stock-movements). Sales are not movements. */
@@ -404,11 +503,49 @@ export interface AdminBrandDto {
   name: string;
   slug: string;
   createdAt: string;
+  /** ARCHIVED once its owner, or an admin for a chain with no owner, archived it. */
+  status: StoreStatus;
   /** Branches, the template not counted. */
   branchCount: number;
   owner: { id: string; name: string; email: string } | null;
   /** The open invite, when there is one (even an expired one, until it is closed). */
   invite: BrandInviteDto | null;
+}
+
+/** One store on the admin's Stores list (P7.4): its brand, status, the reason an admin gave, and its go-live checklist. */
+export interface AdminStoreDto {
+  id: string;
+  name: string;
+  slug: string;
+  brand: { id: string; name: string };
+  status: StoreStatus;
+  /** The reason given with the last suspend, restore or archive; null until an admin moved it. */
+  statusReason: string | null;
+  statusChangedAt: string | null;
+  /** What it still lacks before it could be published (store_publish_missing); empty: ready. */
+  missing: PublishMissing[];
+}
+
+/** GET /api/admin/stores: one page, by name; `nextCursor` asks for the next (null: the last page). */
+export interface AdminStorePageDto {
+  stores: AdminStoreDto[];
+  nextCursor: number | null;
+}
+
+/**
+ * An order on an admin's support view of a store (D8): the board's order without `hasPhone`, so the view says nothing
+ * about the customer's number. Its type is built from OrderDto, and serializers.safe.test.ts checks its keys.
+ */
+export type AdminViewOrderDto = Omit<OrderDto, 'hasPhone'>;
+
+/** GET /api/admin/stores/:storeId/view: the store, its menu and its board, read-only; each open is audited. */
+export interface AdminStoreViewDto {
+  store: ManagedStoreDto;
+  brand: { id: string; name: string; slug: string };
+  /** The menu's items, archived ones left out. */
+  menu: ManagedMenuItemDto[];
+  /** The board as its staff see it: open orders, then the store's latest finished ones. */
+  board: AdminViewOrderDto[];
 }
 
 /** GET /api/admin/staging/team (staging only): who can be put on a team, and where. */
@@ -441,10 +578,21 @@ export interface SiteSettingsDto {
   complaintWindowHours: number;
   /** Upheld complaints in 30 days (0–20) above which a customer's next ones go to an admin. */
   complaintReviewLimit: number;
+  /** How many days after collection a customer may rate an order (1–30). */
+  reviewWindowDays: number;
+  /** Published ratings a café or a dish needs before its score is shown (1–100). */
+  ratingMinCount: number;
+  /** A café's stars lean towards this value (1–5) as if it had ratingPriorWeight (0–1000) more ratings of it. */
+  ratingPriorMean: number;
+  ratingPriorWeight: number;
   /** How many weeks ahead each pre-order's runs are made (1–12). */
   orderWindowHorizonWeeks: number;
+  /** Minutes before a pre-order's pickup its customers are reminded (5–240). */
+  pickupReminderMinutes: number;
   /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
   whatsappMonthlyTemplateCap: number;
+  /** Unpaid checkouts one customer may hold at once (1–50; security scan F6). */
+  maxPendingCheckouts: number;
   /** The banner (P7-B.4): posted slides not yet ended per store (1–10), and slides on one banner (1–8). */
   maxActiveAnnouncements: number;
   maxBannerSlides: number;
@@ -453,6 +601,9 @@ export interface SiteSettingsDto {
   /** Trending: orders of the last this many minutes (30–720), in at least this many of them (2–100). */
   trendingWindowMinutes: number;
   trendingMinOrders: number;
+  /** Orders an item needs to be one of a customer's usuals (1–10), and the days over which an old order fades (7–180). */
+  usualsMinOrders: number;
+  usualsHalfLifeDays: number;
   /** The oldest client version served; older clients get 426 CLIENT_OUTDATED. */
   minClientVersion: string;
   /** The /policies page's details (P7-B.7); "" when not set, and the page then leaves it out. */
@@ -487,6 +638,8 @@ export interface OrderItemDto {
     optionName: string;
     priceDelta: number;
   }[];
+  /** The customer's note on this line (P7-B.5); null for none. */
+  note: string | null;
 }
 
 export interface RefundDto {
@@ -546,6 +699,8 @@ export interface OrderDto {
   readyAt: string | null;
   /** Until when a READY order waits at the counter; then it expires and the café is paid. Null before READY. */
   pickupDeadline: string | null;
+  /** A pre-order's run and pickup window (P7-B.5): shown instead of the ETA. null for an ordinary order. */
+  preorder: OrderPreorderDto | null;
   /** The order's online payment (P5.3); null for an order with none (paid before P5, or not yet attached). */
   payment: { state: PaymentState; provider: string } | null;
   /**
@@ -561,7 +716,17 @@ export interface OrderDto {
   pickup: { token: string; code: string | null; qrPayload: string | null } | null;
   /** Only in a store's board list: the order's place in the kitchen (P7-B.8); null once it is not PLACED. */
   prep?: OrderPrepDto | null;
+  /** Only for the order's owner (P7.5): their review, or until when they may write one; null when they may not. */
+  review?: OrderReviewDto | null;
 }
+
+/**
+ * The owner's review of an order: its fields and `editableUntil` as on ReviewDto; or, with `id: null`, none yet and they
+ * may write one until `until` (collection + reviewWindowDays, while reviews are on).
+ */
+export type OrderReviewDto =
+  | Pick<ReviewDto, 'id' | 'rating' | 'comment' | 'tags' | 'items' | 'editableUntil'>
+  | { id: null; until: string };
 
 /**
  * One moment in an order's life (P6.4), from its domain events, oldest first. `by` is a store member's first name,
@@ -623,6 +788,8 @@ export interface CheckoutQuoteDto {
   etaMinutes: { low: number; high: number };
   /** The policy the customer would agree to (its version is what POST /api/checkout sends back). */
   cancellationPolicy: CancellationPolicyDto;
+  /** For a pre-order cart, the run it would be placed for: its pickup window replaces the ETA. null otherwise. */
+  preorder: OrderPreorderDto | null;
 }
 
 /**
@@ -825,6 +992,8 @@ export interface FeatureFlagDto {
   /** Who gets it once enabled: each list narrows, `percent` is a stable share of signed-in users. Null when the
    * stored rules do not parse (a hand edit): the flag is then off for everyone, whatever `enabled` says. */
   rules: { storeIds?: string[]; roles?: Role[]; percent?: number } | null;
+  /** The rule kinds this flag can honour; PATCH refuses any other. */
+  supportedRules: ('storeIds' | 'roles' | 'percent')[];
   updatedAt: string;
   /** The admin who last changed it; null for a migration or a deleted account. */
   updatedBy: string | null;
@@ -899,4 +1068,203 @@ export interface OrderWindowDto {
   allowNotes: boolean;
   items: OrderWindowItemDto[];
   runs: OrderWindowRunDto[];
+}
+
+/** One of the caller's usual items at a store (GET /api/me/stores/:storeId/usuals), best first. */
+export interface UsualDto {
+  menuItemId: string;
+  /** Collected orders of theirs that held it, in the last 90 days. */
+  orderCount: number;
+}
+
+/** The caller's review of one order (POST /api/orders/:id/review). */
+export interface ReviewDto {
+  id: string;
+  orderId: string;
+  /** Stars for the café, 1–5. */
+  rating: number;
+  comment: string | null;
+  /** From LIMITS.review.tags. */
+  tags: string[];
+  /** A thumb for each rated order line. */
+  items: { orderItemId: string; liked: boolean }[];
+  /** FLAGGED: waiting for an admin, counted nowhere yet; HIDDEN: taken down by an admin. */
+  status: 'PUBLISHED' | 'FLAGGED' | 'HIDDEN';
+  createdAt: string;
+  updatedAt: string;
+  /**
+   * Until when the customer may still change it: the earlier of createdAt + LIMITS.review.editHours and the order's
+   * collection + reviewWindowDays.
+   */
+  editableUntil: string;
+}
+
+/**
+ * What a store did over a day, a month or a whole range (P7.1; docs/ANALYTICS.md). Money in paise. A month, a range
+ * and a brand's sum carry null for the averages, the 90th percentile and the different customers: days cannot be added
+ * up for those.
+ */
+export interface AnalyticsFiguresDto {
+  ordersPaid: number;
+  ordersCollected: number;
+  ordersExpired: number;
+  ordersCancelled: number;
+  ordersRejected: number;
+  grossSalesPaise: number;
+  refundsPaise: number;
+  netSalesPaise: number;
+  commissionPaise: number;
+  avgAcceptSeconds: number | null;
+  avgPrepMinutes: number | null;
+  p90PrepMinutes: number | null;
+  slaBreaches: number;
+  uniqueCustomers: number | null;
+  newCustomers: number;
+  ratingCount: number;
+  /** The published ratings' average (1–5); null with none. */
+  rating: number | null;
+}
+
+/** One day (`period` YYYY-MM-DD) or one calendar month (YYYY-MM, only its days in the range) of a store's summary. */
+export interface AnalyticsSummaryRowDto extends AnalyticsFiguresDto {
+  period: string;
+}
+
+/** `GET /api/stores/:storeId/analytics/summary`: every day (or month) of the range, a day without orders as zeros. */
+export interface AnalyticsSummaryDto {
+  from: string;
+  to: string;
+  granularity: 'day' | 'month';
+  rows: AnalyticsSummaryRowDto[];
+  totals: AnalyticsFiguresDto;
+}
+
+/** One dish over a range (`GET …/analytics/items`), named as it is now. */
+export interface AnalyticsItemDto {
+  menuItemId: string;
+  name: string;
+  qtySold: number;
+  grossSalesPaise: number;
+  /** Portions on orders refunded in full. */
+  qtyRefunded: number;
+}
+
+/** One clock hour (0–23, the café's time) over a range (`GET …/analytics/hours`). */
+export interface AnalyticsHourDto {
+  hour: number;
+  orders: number;
+  /** Null when no order of that hour has a preparation time. */
+  avgPrepMinutes: number | null;
+}
+
+/** One business day of the store's payable (`GET …/analytics/payouts`). */
+export interface AnalyticsPayoutDayDto {
+  date: string;
+  /** Held for the store: its share of settled orders and kept cancellation fees. */
+  creditedPaise: number;
+  /** Paid out to the store or reversed. */
+  debitedPaise: number;
+}
+
+/** `GET …/analytics/payouts`: every day of the range, and what the store is owed now. */
+export interface AnalyticsPayoutsDto {
+  from: string;
+  to: string;
+  balancePaise: number;
+  days: AnalyticsPayoutDayDto[];
+}
+
+/** One branch's sum over the range in a brand's summary. */
+export interface AnalyticsBranchDto extends AnalyticsFiguresDto {
+  storeId: string;
+  name: string;
+  slug: string;
+}
+
+/** `GET /api/brands/:brandId/analytics/summary`: each branch, and the brand's total (the sum of the branches). */
+export interface AnalyticsBrandSummaryDto {
+  from: string;
+  to: string;
+  branches: AnalyticsBranchDto[];
+  total: AnalyticsFiguresDto;
+}
+
+/** One review as anyone may read it (GET /api/stores/:storeRef/reviews): published only, never who wrote it in full. */
+export interface PublicReviewDto {
+  id: string;
+  rating: number;
+  comment: string | null;
+  tags: string[];
+  /** The order lines it rated, with the dish's name as ordered. */
+  items: { menuItemId: string; name: string; liked: boolean }[];
+  createdAt: string;
+  /** The writer's first name and last initial ("Asha K."), one name alone, or "A customer" for a deleted account. */
+  author: string;
+}
+
+/** GET /api/stores/:storeRef/reviews: newest first. Pass nextCursor back as `cursor`; null on the last page. */
+export interface PublicReviewsPageDto {
+  reviews: PublicReviewDto[];
+  nextCursor: string | null;
+}
+
+/** A review as its café's managers and an admin read it: every status, with the report and the decision on it. */
+export interface ManagedReviewDto extends PublicReviewDto {
+  storeId: string;
+  /** The café's name now, whatever its status (an admin's queue spans every café). */
+  storeName: string;
+  orderId: string;
+  status: ReviewDto['status'];
+  reported: { reason: string; at: string } | null;
+  moderated: { reason: string; at: string } | null;
+}
+
+/** GET /api/stores/:storeId/reviews/manage and GET /api/admin/reviews: newest first, cursor as for the public list. */
+export interface ManagedReviewsPageDto {
+  reviews: ManagedReviewDto[];
+  nextCursor: string | null;
+}
+
+/** The cost of one unit in effect today. TEMPLATE: the brand's default, as the branch has entered none of its own. */
+export interface UnitCostDto {
+  unitCostPaise: number;
+  effectiveFrom: string;
+  source: 'OWN' | 'TEMPLATE';
+}
+
+/** GET /api/stores/:storeId/costs: the live dishes and add-on groups, each with its cost today (null: none entered). */
+export interface CostsDto {
+  /** The store's IANA zone: "today" for a cost's first day (a brand template cannot read its opening hours). */
+  timezone: string;
+  items: {
+    menuItemId: string;
+    name: string;
+    category: string;
+    modifierGroupIds: string[];
+    cost: UnitCostDto | null;
+  }[];
+  modifierGroups: {
+    id: string;
+    name: string;
+    options: { id: string; name: string; cost: UnitCostDto | null }[];
+  }[];
+}
+
+export interface ExpenseDto {
+  id: string;
+  category:
+    | 'RENT'
+    | 'SALARIES'
+    | 'UTILITIES'
+    | 'INGREDIENTS'
+    | 'PACKAGING'
+    | 'MAINTENANCE'
+    | 'MARKETING'
+    | 'OTHER';
+  amountPaise: number;
+  incurredOn: string;
+  /** MONTHLY: the amount covers the whole calendar month of incurredOn. */
+  recurrence: 'ONE_TIME' | 'MONTHLY';
+  note: string | null;
+  createdAt: string;
 }

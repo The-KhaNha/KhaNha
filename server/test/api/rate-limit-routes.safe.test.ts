@@ -19,6 +19,7 @@ const REGISTER_MAX = 2;
 const INVITE_ACCEPT_MAX = 2;
 const PICKUP_VERIFY_MAX = 2;
 const COMPLAINT_MAX = 2;
+const REVIEW_MAX = 1;
 const EMAIL_CODE_MAX = 1;
 let server: Server;
 let staff: TestUser;
@@ -37,6 +38,7 @@ beforeAll(async () => {
   process.env.RATE_LIMIT_INVITE_ACCEPT_MAX = String(INVITE_ACCEPT_MAX);
   process.env.RATE_LIMIT_PICKUP_VERIFY_MAX = String(PICKUP_VERIFY_MAX);
   process.env.RATE_LIMIT_COMPLAINT_MAX = String(COMPLAINT_MAX);
+  process.env.RATE_LIMIT_REVIEW_MAX = String(REVIEW_MAX);
   process.env.RATE_LIMIT_EMAIL_CODE_MAX = String(EMAIL_CODE_MAX);
   const { createApp } = await import('../../src/app.js');
   server = createApp().listen(0, '127.0.0.1');
@@ -49,6 +51,7 @@ afterAll(async () => {
   delete process.env.RATE_LIMIT_INVITE_ACCEPT_MAX;
   process.env.RATE_LIMIT_PICKUP_VERIFY_MAX = '0';
   process.env.RATE_LIMIT_COMPLAINT_MAX = '0';
+  process.env.RATE_LIMIT_REVIEW_MAX = '0';
   process.env.RATE_LIMIT_EMAIL_CODE_MAX = '0';
   vi.resetModules();
   await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -188,6 +191,18 @@ describe('complaint limiter', () => {
     expectError(await write(`/api/orders/${randomUUID()}/complaints`), 400, 'VALIDATION_ERROR');
     expectRateLimited(await write('/api/me/complaints'));
     expectRateLimited(await write(`/api/orders/${randomUUID()}/complaints`));
+  });
+});
+
+describe('review limiter', () => {
+  it('POST /api/orders/:id/review counts per account, refused attempts too', async () => {
+    const write = () =>
+      request(server)
+        .post(`/api/orders/${randomUUID()}/review`)
+        .set('Authorization', bearer(customer))
+        .send({});
+    expectError(await write(), 400, 'VALIDATION_ERROR');
+    expectRateLimited(await write());
   });
 });
 

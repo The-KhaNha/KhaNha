@@ -18,6 +18,10 @@ export type ErrorCode =
   | 'MODIFIER_REQUIRED'
   | 'MODIFIER_INVALID'
   | 'MODIFIER_CHOICE_REQUIRED'
+  | 'MODIFIERS_NOT_ALLOWED'
+  | 'ORDER_WINDOW_CLOSED'
+  | 'ORDER_WINDOW_MIXED'
+  | 'ORDER_WINDOW_FULL'
   | 'SLUG_TAKEN'
   | 'BRAND_HAS_OWNER'
   | 'MFA_REQUIRED'
@@ -37,6 +41,8 @@ export type ErrorCode =
   | 'CANCEL_TERMS_CHANGED'
   | 'COMPLAINT_WINDOW_CLOSED'
   | 'COMPLAINT_EXISTS'
+  | 'REVIEW_NOT_ALLOWED'
+  | 'REVIEW_EXISTS'
   | 'PICKUP_CODE_INVALID'
   | 'PICKUP_LOCKED'
   | 'PICKUP_CODES_OFF'
@@ -51,6 +57,7 @@ export type ErrorCode =
   | 'PHONE_TAKEN'
   | 'CODE_INVALID'
   | 'ACCOUNT_IN_USE'
+  | 'ORDERS_OPEN'
   | 'INTERNAL';
 
 /**
@@ -66,6 +73,13 @@ export interface ItemErrorDetails {
 /** Which request field an error is about, so a form can show the message on that field instead of a banner. */
 export interface FieldErrorDetails {
   field: string;
+}
+
+/** Which entries of a list body were refused (POST …/menu-items/import): each one's index and why. */
+export interface RowsErrorDetails {
+  kind: 'rows';
+  field: string;
+  rows: { index: number; message: string }[];
 }
 
 /** Which order an idempotency key already placed, so the client can send the customer to it. */
@@ -136,13 +150,31 @@ export interface VerificationDetails {
   phone: boolean;
 }
 
+/** A pre-order refusal (P7-B.5): the run, and the item when it is about one. */
+export interface PreorderErrorDetails {
+  kind: 'preorder';
+  runId: string | null;
+  menuItemId: string | null;
+  name: string | null;
+  available: number | null;
+}
+
+/** An archive refused while the store still has open orders or unfinished refunds (ORDERS_OPEN): how many. */
+export interface OrdersOpenDetails {
+  kind: 'ordersOpen';
+  count: number;
+}
+
 export type ErrorDetails =
+  | OrdersOpenDetails
+  | PreorderErrorDetails
   | VerificationDetails
   | PolicyChangedDetails
   | ModifierErrorDetails
   | ItemErrorDetails
   | ReplayedOrderDetails
   | FieldErrorDetails
+  | RowsErrorDetails
   | RateLimitDetails
   | StoreClosedDetails
   | StorePausedDetails
@@ -157,16 +189,19 @@ export type ErrorDetails =
 export class IntegrationError extends Error {
   /** An outage already logged at `error` for an earlier request: the error handler writes this repeat at `debug`. */
   readonly repeat: boolean;
+  /** No answer came (a network error, a timeout, a body cut off): the provider may have done it anyway. */
+  readonly unknownOutcome: boolean;
 
   constructor(
     public readonly provider: string,
     public readonly operation: string,
     public readonly retryable: boolean,
-    options: { cause: unknown; repeat?: boolean },
+    options: { cause: unknown; repeat?: boolean; unknownOutcome?: boolean },
   ) {
     super(`${provider} ${operation} failed`, { cause: options.cause });
     this.name = 'IntegrationError';
     this.repeat = options.repeat ?? false;
+    this.unknownOutcome = options.unknownOutcome ?? false;
   }
 }
 
@@ -278,6 +313,14 @@ export const complaintWindowClosed = (): AppError =>
 export const complaintExists = (): AppError =>
   new AppError(409, 'COMPLAINT_EXISTS', 'You have already reported a problem with this order.');
 
+/** Not a collected order of theirs inside review_window_days, or reviews are off for its café. */
+export const reviewNotAllowed = (): AppError =>
+  new AppError(409, 'REVIEW_NOT_ALLOWED', 'This order can no longer be rated.');
+
+/** The order's review was written more than LIMITS.review.editHours ago, so it can no longer be changed. */
+export const reviewExists = (): AppError =>
+  new AppError(409, 'REVIEW_EXISTS', 'You have already rated this order.');
+
 /** The customer already has the most unanswered complaints the grievance officer takes from one person. */
 export const tooManyComplaints = (max: number): AppError =>
   new AppError(
@@ -363,9 +406,28 @@ const ACCOUNT_IN_USE_MESSAGES: Record<AccountInUseReason, string> = {
 export const accountInUse = (reason: AccountInUseReason): AppError =>
   new AppError(409, 'ACCOUNT_IN_USE', ACCOUNT_IN_USE_MESSAGES[reason]);
 
+/**
+ * Deleting a branch (or an admin archiving a store) refused while `count` of its orders are not finished or have a
+ * refund still going through: nothing changed, and no money moved.
+ */
+export const ordersOpen = (count: number): AppError =>
+  new AppError(
+    409,
+    'ORDERS_OPEN',
+    `This branch still has ${count} open ${count === 1 ? 'order' : 'orders'} or unfinished refunds. Finish them, then try again.`,
+    { kind: 'ordersOpen', count },
+  );
+
 /** `field` names the top-level request field at fault (`customerPhone`, `email`), when there is one. */
 export const validationError = (message: string, field?: string): AppError =>
   new AppError(400, 'VALIDATION_ERROR', message, field ? { field } : undefined);
+
+export const rowsInvalid = (field: string, rows: RowsErrorDetails['rows']): AppError =>
+  new AppError(400, 'VALIDATION_ERROR', rows[0]?.message ?? 'The request is invalid.', {
+    kind: 'rows',
+    field,
+    rows,
+  });
 
 export const badRequest = (message: string): AppError => new AppError(400, 'BAD_REQUEST', message);
 export const unauthorized = (message = 'Please sign in to continue.'): AppError =>
@@ -399,6 +461,29 @@ export const rateLimited = (
     { kind: 'rateLimit', retryAfterSeconds },
     { limiter, keyedBy },
     firstInWindow ? undefined : 'debug',
+  );
+
+/**
+ * A customer already holding max_pending_checkouts unpaid checkouts (orders_cap_pending_checkouts, security scan F6):
+ * the wait is until their oldest hold lapses.
+ */
+export const pendingCheckoutsLimit = (retryAfterSeconds: number): AppError =>
+  new AppError(
+    429,
+    'RATE_LIMITED',
+    'You have too many checkouts waiting for payment. Please try again in a few minutes.',
+    { kind: 'rateLimit', retryAfterSeconds },
+    { limiter: 'pending-checkouts', keyedBy: 'user' },
+  );
+
+/** A phone code past one of its daily bounds (claim_phone_code): they count the last day, so a minute changes nothing. */
+export const phoneCodeLimit = (retryAfterSeconds: number): AppError =>
+  new AppError(
+    429,
+    'RATE_LIMITED',
+    'Too many codes were asked for today. Please try again tomorrow.',
+    { kind: 'rateLimit', retryAfterSeconds },
+    { limiter: 'phone-code', keyedBy: 'user' },
   );
 
 /**
@@ -476,6 +561,65 @@ export const modifierChoiceRequired = (): AppError =>
     'MODIFIER_CHOICE_REQUIRED',
     'Customers may not choose options here, so pick the choice each item is made with.',
     { field: 'items' },
+  );
+
+/** Which run or item a pre-order refusal is about (P7-B.5); `available` is what the run can still take of it. */
+type PreorderRefusal = Partial<Omit<PreorderErrorDetails, 'kind'>>;
+
+const preorderDetails = (detail: PreorderRefusal): PreorderErrorDetails => ({
+  kind: 'preorder',
+  runId: detail.runId ?? null,
+  menuItemId: detail.menuItemId ?? null,
+  name: detail.name ?? null,
+  available: detail.available ?? null,
+});
+
+/** A pre-order cart for a run that is not taking orders (not open yet, past its cutoff, skipped or gone). */
+export const orderWindowClosed = (detail: PreorderRefusal = {}): AppError =>
+  new AppError(
+    400,
+    'ORDER_WINDOW_CLOSED',
+    detail.name
+      ? `${detail.name} is a pre-order item, and its pre-order is not taking orders now.`
+      : 'This pre-order is not taking orders now.',
+    preorderDetails(detail),
+  );
+
+/** A cart holding a pre-order's items with anything else: ordinary items, or another pre-order's. */
+export const orderWindowMixed = (detail: PreorderRefusal = {}): AppError =>
+  new AppError(
+    400,
+    'ORDER_WINDOW_MIXED',
+    'A pre-order is placed on its own: order these items separately.',
+    preorderDetails(detail),
+  );
+
+/** A run with no places left, or an item of it with too few left. */
+export const orderWindowFull = (detail: PreorderRefusal = {}): AppError =>
+  new AppError(
+    409,
+    'ORDER_WINDOW_FULL',
+    detail.name
+      ? `Only ${String(detail.available ?? 0)} more ${detail.name} can be pre-ordered.`
+      : 'This pre-order is full.',
+    preorderDetails(detail),
+  );
+
+/** Options chosen for a pre-order item whose window cooks one fixed choice. */
+export const modifiersNotAllowed = (menuItemId: string, name: string): AppError =>
+  new AppError(
+    400,
+    'MODIFIERS_NOT_ALLOWED',
+    `${name} is made one way for this pre-order: remove its options.`,
+    { kind: 'modifier', menuItemId, name, group: null },
+  );
+
+/** "Start batch" before the run's cutoff: orders may still arrive. */
+export const batchTooEarly = (): AppError =>
+  new AppError(
+    409,
+    'INVALID_STATUS_TRANSITION',
+    'Orders can still arrive until the cutoff. Start the batch after it.',
   );
 
 /** A pre-order's run whose pickup has ended: there is nothing left to move or skip. */

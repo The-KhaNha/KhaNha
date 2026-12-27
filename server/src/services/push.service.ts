@@ -10,7 +10,7 @@ import type { PushSubscriptionInput } from '../schemas/notification.schema';
 import type { PushSubscriptionDto } from '../types/api';
 import { notFound } from '../utils/errors';
 import { supabaseAdmin } from '../utils/supabase';
-import { orderStatus, pushOn } from './notification.service';
+import { mayStillReview, orderStatus, pushOn } from './notification.service';
 
 /**
  * Saves this device's subscription for the caller. Keyed by the endpoint: a device that was someone else's is re-bound
@@ -38,7 +38,9 @@ export async function savePushSubscription(
     .select('id')
     .single()
     .throwOnError();
-  // Each device is one queued push per notification: a cap keeps one account from flooding the shared queue.
+  // Each device is one queued push per notification: a cap keeps one account from flooding the shared queue. The
+  // devices past it are deleted, not revoked: a revoked row stays for good, so made-up endpoints would grow the table
+  // without end (security scan 27 December 2026, F8). A device that comes back subscribes again.
   const { data: extra } = await supabaseAdmin
     .from('push_subscriptions')
     .select('id')
@@ -50,7 +52,7 @@ export async function savePushSubscription(
   if (extra.length > 0) {
     await supabaseAdmin
       .from('push_subscriptions')
-      .update({ revoked_at: new Date().toISOString() })
+      .delete()
       // A device re-bound to another account between the read and this write is that account's now: left alone.
       .eq('user_id', userId)
       .in(
@@ -78,7 +80,8 @@ type PushResult = 'sent' | 'gone' | 'skipped';
 
 /**
  * Sends one notification to one subscription (a `push.send` message from create_notification). Everything is checked
- * again on every try: the notification still exists, push is still on, it is not stale or overtaken, and (read last,
+ * again on every try: the notification still exists, push is still on, it is not stale or overtaken, a rating prompt's
+ * order may still be reviewed, and (read last,
  * just before the send) the subscription is live and still the notification's user's. Any of those failing sends
  * nothing and the message is done. The push service holds it only for what is left of the fresh window. A gone
  * endpoint is revoked; a retryable failure throws for the runner. `clock` is read at each check, not once at entry.
@@ -107,6 +110,17 @@ export async function sendPush(
   if (!template || !status || !path) return skipped(log, notificationId, 'orphaned');
   const quiet = quietReason(template, { occurredAt, status, now: clock() });
   if (quiet) return skipped(log, notificationId, quiet);
+  // Rated, or reviews turned off, since the row was written.
+  if (
+    template.onlyUnreviewed &&
+    !(await mayStillReview({
+      // Both set: the status was read by this order id, and an order's notification has its store.
+      id: orderId as string,
+      store_id: notification.store_id as string,
+      user_id: notification.user_id,
+    }))
+  )
+    return skipped(log, notificationId, 'reviewed');
 
   // Last, so a device re-bound to another account while the checks above ran is seen.
   const { data: subscription } = await supabaseAdmin

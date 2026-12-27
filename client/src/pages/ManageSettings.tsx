@@ -61,12 +61,28 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
     );
   return (
     <>
-      <InboxSwitch
+      {flags.features?.whatsapp_chat === true && (
+        <SettingSwitch
+          storeId={storeId}
+          setting="whatsappInboxEnabled"
+          on={data.whatsappInboxEnabled}
+          title={tr('WhatsApp inbox')}
+          body={tr(
+            'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.',
+          )}
+          // Each save merges only the field it owns, so a late response cannot restore another's stale value.
+          onSaved={(s) => mutate((d) => ({ ...d, whatsappInboxEnabled: s.whatsappInboxEnabled }))}
+        />
+      )}
+      <SettingSwitch
         storeId={storeId}
-        visible={flags.features?.whatsapp_chat === true}
-        on={data.whatsappInboxEnabled}
-        // Each save merges only the field it owns, so a late response cannot restore the other's stale value.
-        onSaved={(s) => mutate((d) => ({ ...d, whatsappInboxEnabled: s.whatsappInboxEnabled }))}
+        setting="allowOrderNotes"
+        on={data.allowOrderNotes}
+        title={tr('Order notes')}
+        body={tr(
+          'On: customers can add a note to an order or a line (“less spicy”). A pre-order also needs its own switch on.',
+        )}
+        onSaved={(s) => mutate((d) => ({ ...d, allowOrderNotes: s.allowOrderNotes }))}
       />
       <SettingsForm
         storeId={storeId}
@@ -74,37 +90,46 @@ export function ManageSettingsTab({ storeId }: { storeId: string }) {
         acceptance={acceptance}
         acceptanceState={acceptanceState}
         onRetryFeatures={flags.retry}
-        onSaved={(s) => mutate((d) => ({ ...s, whatsappInboxEnabled: d.whatsappInboxEnabled }))}
+        onSaved={(s) =>
+          mutate((d) => ({
+            ...s,
+            whatsappInboxEnabled: d.whatsappInboxEnabled,
+            allowOrderNotes: d.allowOrderNotes,
+          }))
+        }
       />
     </>
   );
 }
 
 /**
- * "Message the café" into the staff inbox (P7-B.3b), saved as it flips. Off, the WhatsApp bot offers only the café's
- * own number (Profile), or nothing. Shown while the `whatsapp_chat` flag is on.
+ * A store switch saved as it flips: "Message the café" into the staff inbox (P7-B.3b; off, the WhatsApp bot offers only
+ * the café's own number, or nothing), and order notes (P7-B.5).
  */
-function InboxSwitch({
+function SettingSwitch({
   storeId,
-  visible,
+  setting,
   on,
+  title,
+  body,
   onSaved,
 }: {
   storeId: string;
-  visible: boolean;
+  setting: 'whatsappInboxEnabled' | 'allowOrderNotes';
   on: boolean;
+  title: string;
+  body: string;
   onSaved: (s: StoreSettings) => void;
 }) {
   const t = useT();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!visible) return null;
 
   async function flip(next: boolean) {
     setSaving(true);
     setError(null);
     try {
-      onSaved(await updateStoreSettings(storeId, { whatsappInboxEnabled: next }));
+      onSaved(await updateStoreSettings(storeId, { [setting]: next }));
     } catch (err) {
       setError(errorText(err, tr('Something went wrong.')));
     } finally {
@@ -116,16 +141,12 @@ function InboxSwitch({
     <Card as="section" padding="md" className="mt-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-semibold">{t('WhatsApp inbox')}</p>
-          <p className="text-caption text-muted">
-            {t(
-              'On: customers who tap “Message the café” on WhatsApp write to the WhatsApp tab of the board.',
-            )}
-          </p>
+          <p className="font-semibold">{t(title)}</p>
+          <p className="text-caption text-muted">{t(body)}</p>
         </div>
         <Switch
           checked={on}
-          label={t('WhatsApp inbox')}
+          label={t(title)}
           disabled={saving}
           onChange={(next) => void flip(next)}
         />

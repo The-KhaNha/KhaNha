@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ManagedStore, MyBrand, StoreSummary, User } from '../../types/api';
 import {
+  canDeleteChain,
   canEditHours,
   canEditMenu,
   canEditSettings,
@@ -35,6 +36,7 @@ const brand = (stores: ManagedStore[], template: ManagedStore | null = null): My
   id: 'b1',
   name: 'B',
   slug: 'b',
+  status: 'ACTIVE',
   template,
   stores,
 });
@@ -155,7 +157,7 @@ const summary = (id: string, name = id): StoreSummary =>
 
 describe('pickerEntries', () => {
   const of = { group: 'Brand', brandId: 'b1' };
-  it('lists a template first, then each branch with its status note', () => {
+  it('lists a template first, then each branch with its status note, never a deleted one', () => {
     const rows = pickerEntries(
       ACTORS.OWNER,
       [
@@ -179,8 +181,12 @@ describe('pickerEntries', () => {
       { ...of, id: 'id-a', slug: 'a', name: 'a', note: 'Draft: not public yet', isTemplate: false },
       { ...of, id: 'id-b', slug: 'b', name: 'b', note: null, isTemplate: false },
       { ...of, id: 'id-c', slug: 'c', name: 'c', note: 'Suspended', isTemplate: false },
-      { ...of, id: 'id-d', slug: 'd', name: 'd', note: 'Closed', isTemplate: false },
     ]);
+  });
+
+  it('leaves out a deleted chain whole, its template too', () => {
+    const gone = { ...brand([{ ...store('a'), status: 'ARCHIVED' }], store('tpl', true)) };
+    expect(pickerEntries(ACTORS.OWNER, [{ ...gone, status: 'ARCHIVED' }], null)).toEqual([]);
   });
 
   it('a brand without a template starts with its first branch', () => {
@@ -271,5 +277,21 @@ describe('storeHref', () => {
     expect(storeHref('north', 'board')).toBe('/staff/north');
     expect(storeHref('north', 'manage')).toBe('/staff/north/manage');
     expect(storeHref('north', 'manage', 'hours')).toBe('/staff/north/manage/hours');
+  });
+});
+
+describe('canDeleteChain', () => {
+  it('offers "Delete chain" once every branch is deleted (none counts), never twice', () => {
+    expect(canDeleteChain(brand([]))).toBe(true);
+    expect(canDeleteChain(brand([{ ...store('a'), status: 'ARCHIVED' }]))).toBe(true);
+    expect(
+      canDeleteChain(
+        brand([
+          { ...store('a'), status: 'ARCHIVED' },
+          { ...store('b'), status: 'DRAFT' },
+        ]),
+      ),
+    ).toBe(false);
+    expect(canDeleteChain({ ...brand([]), status: 'ARCHIVED' })).toBe(false);
   });
 });

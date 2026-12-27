@@ -29,6 +29,7 @@ export function makeOrder(overrides: Partial<Order> = {}): Order {
     store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
     items: [
       {
+        note: null,
         id: 'l1',
         menuItemId: 'i1',
         name: 'Cold Coffee',
@@ -37,6 +38,7 @@ export function makeOrder(overrides: Partial<Order> = {}): Order {
         lineTotal: 240,
       },
     ],
+    preorder: null,
     ...overrides,
   };
 }

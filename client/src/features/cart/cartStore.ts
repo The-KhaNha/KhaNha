@@ -2,9 +2,14 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { safeJSONStorage } from '../../lib/safeStorage';
 import type { MenuItem, MenuResponse, ModifierGroup } from '../../types/api';
-import { CACHE_PREFIX } from '../../lib/useResource';
 import fallbacks from '../../config/fallbacks.json';
-import { availableQuantity, lineLimit, optionsUnorderable, type CartLimits } from './cartRules';
+import {
+  availableQuantity,
+  lineLimit,
+  optionsUnorderable,
+  sameKind,
+  type CartLimits,
+} from './cartRules';
 
 /** The limits used until a menu says otherwise (config/fallbacks.json, parity-tested against the store defaults). */
 const DEFAULT_LIMITS: CartLimits = fallbacks.storeDefaults;
@@ -41,6 +46,21 @@ export interface CartLine {
    * default to fill it), from the last menu the app saw. Missing on carts saved before it existed: fine.
    */
   optionsStale?: boolean;
+  /** The customer's note for this line ("less spicy"), sent only where the store and the run take notes (P7-B.5). */
+  note?: string;
+}
+
+/**
+ * The pre-order run a cart is for (P7-B.5), as the menu showed it when the first line went in. A cart is ASAP (null) or
+ * one run: the two never mix, and neither do two runs (cartRules sameKind).
+ */
+export interface CartRun {
+  runId: string;
+  name: string;
+  cutoffAt: string;
+  pickupFrom: string;
+  pickupUntil: string;
+  allowNotes: boolean;
 }
 
 /** An item's line key: its id alone without options, so a plain item's line is addressed by the item id. */
@@ -95,6 +115,14 @@ interface CartState {
   storeSlug: string | null;
   storeName: string | null;
   lines: CartLine[];
+  /** The pre-order run the cart is for; null for an ordinary (ASAP) cart. */
+  run: CartRun | null;
+  /**
+   * The WhatsApp chat's cart this one was filled from ("Review and pay", P7-B PR 26), sent with checkout so the order
+   * page can link that chat. Not personal: it proves nothing, and the server links only a matching proved phone.
+   */
+  handoffId: string | null;
+  setHandoff: (id: string | null) => void;
   /** The store's limits from its last menu (`MenuResponse.rules`); persisted so the cart page has them without a menu. */
   limits: CartLimits;
   /** Records a loaded menu's rules; an older menu without them keeps the defaults. */
@@ -105,7 +133,18 @@ interface CartState {
    * replacement first, then clears).
    */
   /** Every line belongs to `store`: an order is placed for exactly one store, so a cart never holds lines without one. */
-  add: (item: MenuItem, quantity: number, store: CartStoreRef, options?: CartOption[]) => void;
+  /** `run` is the pre-order run the line is for (null: ASAP); a cart of the other kind refuses, as for a store. */
+  add: (
+    item: MenuItem,
+    quantity: number,
+    store: CartStoreRef,
+    options?: CartOption[],
+    run?: CartRun | null,
+  ) => void;
+  /** A line's note; empty removes it. */
+  setNote: (lineKey: string, note: string) => void;
+  /** Drops every line's typed note; the lines stay. For a session boundary (features/auth/authStore.ts). */
+  clearNotes: () => void;
   /** No-op once the item is at its limit across its lines (the stepper shakes instead). */
   increment: (lineKey: string) => void;
   /** Never goes below 1: at quantity 1 the line is removed instead. */
@@ -133,7 +172,17 @@ interface PersistedCart {
   storeName: string | null;
   lines: CartLine[];
   limits?: CartLimits;
+  /** Missing on carts saved before pre-orders: an ordinary cart. */
+  run?: CartRun | null;
+  /** Missing on carts saved before the cart handoff: none. */
+  handoffId?: string | null;
 }
+
+/**
+ * A saved menu's key, of any cache version: a store's id, slug and name do not change shape. Matched here rather than
+ * importing CACHE_PREFIX, which would close an import cycle (useResource, api, authStore, this file).
+ */
+const SAVED_MENU_KEY = /^khanha_cache:v\d+:menu/;
 
 /** The store of the saved (persisted) menu that lists this item, if any menu on this device does. */
 function storeOfSavedMenuItem(menuItemId: string): CartStoreRef | null {
@@ -143,7 +192,7 @@ function storeOfSavedMenuItem(menuItemId: string): CartStoreRef | null {
   } catch {
     return null; // storage blocked
   }
-  for (const key of keys.filter((k) => k.startsWith(`${CACHE_PREFIX}menu`))) {
+  for (const key of keys.filter((k) => SAVED_MENU_KEY.test(k))) {
     // Per entry: a damaged or odd-shaped copy (a throw here) must not hide a good one further on.
     try {
       const menu = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<MenuResponse> | null;
@@ -177,20 +226,33 @@ function updateLine(
 }
 
 /** Returns the untouched state when the lines did not change, so zustand notifies nobody. */
-function withLines(state: CartState, lines: CartLine[]): CartState | Pick<CartState, 'lines'> {
-  return lines === state.lines ? state : { lines };
+function withLines(
+  state: CartState,
+  lines: CartLine[],
+): CartState | Pick<CartState, 'lines' | 'handoffId'> | Pick<CartState, 'lines'> {
+  if (lines === state.lines) return state;
+  // An emptied cart is no longer the WhatsApp chat's: the next one must not record its order against that handoff.
+  return lines.length === 0 ? { lines, handoffId: null } : { lines };
 }
 
 /**
  * A line's `optionsStale` by this menu. A menu without choices (an older API, persisted before P3.2) says nothing
- * about them, so the line keeps what it had.
+ * about them, so the line keeps what it had; so does a pre-order line whose run the menu no longer lists. A run with
+ * fixed choices takes none from the customer (the server adds its own), so only a line carrying some is stale.
  */
 function staleOptions(
   line: CartLine,
   item: MenuItem | undefined,
   groups: Record<string, ModifierGroup> | undefined,
+  run: CartRun | null,
 ): boolean | undefined {
-  return item && groups ? optionsUnorderable(item, groups, line.options) : line.optionsStale;
+  if (!item || !groups) return line.optionsStale;
+  if (run) {
+    const listed = item.preorder?.find((r) => r.runId === run.runId);
+    if (!listed) return line.optionsStale;
+    if (!listed.allowModifiers) return line.options.length > 0;
+  }
+  return optionsUnorderable(item, groups, line.options);
 }
 
 /**
@@ -214,7 +276,13 @@ export const useCartStore = create<CartState>()(
       storeSlug: null,
       storeName: null,
       lines: [],
+      run: null,
+      handoffId: null,
       limits: DEFAULT_LIMITS,
+
+      setHandoff(id) {
+        set({ handoffId: id });
+      },
 
       setLimits(rules) {
         const limits = rules ?? DEFAULT_LIMITS;
@@ -226,9 +294,10 @@ export const useCartStore = create<CartState>()(
         );
       },
 
-      add(item, quantity = 1, store, options = []) {
+      add(item, quantity = 1, store, options = [], run = null) {
         setIfChanged(set, get, (state) => {
           if (state.lines.length > 0 && state.storeId !== store.id) return state;
+          if (!sameKind(state, run)) return state;
           const maxQuantity = availableQuantity(item);
           const lineKey = lineKeyOf(
             item.id,
@@ -263,6 +332,7 @@ export const useCartStore = create<CartState>()(
               storeId: store.id,
               storeSlug: store.slug,
               storeName: store.name,
+              run: state.lines.length > 0 ? state.run : run,
             };
           }
           // A line already over its limit is left as is (the cart flags it); otherwise top it up to the limit.
@@ -291,19 +361,52 @@ export const useCartStore = create<CartState>()(
       },
 
       decrement(lineKey) {
-        set((state) => ({
-          lines: updateLine(state.lines, lineKey, (l) =>
-            l.quantity <= 1 ? null : { ...l, quantity: l.quantity - 1 },
+        set((state) =>
+          withLines(
+            state,
+            updateLine(state.lines, lineKey, (l) =>
+              l.quantity <= 1 ? null : { ...l, quantity: l.quantity - 1 },
+            ),
           ),
-        }));
+        );
       },
 
       remove(lineKey) {
-        set((state) => ({ lines: state.lines.filter((l) => l.lineKey !== lineKey) }));
+        set((state) =>
+          withLines(
+            state,
+            state.lines.filter((l) => l.lineKey !== lineKey),
+          ),
+        );
       },
 
       clear() {
-        set({ lines: [], storeId: null, storeSlug: null, storeName: null });
+        set({
+          lines: [],
+          storeId: null,
+          storeSlug: null,
+          storeName: null,
+          run: null,
+          handoffId: null,
+        });
+      },
+
+      setNote(lineKey, note) {
+        const text = note.trim() ? note : undefined;
+        setIfChanged(set, get, (state) =>
+          withLines(
+            state,
+            updateLine(state.lines, lineKey, (l) => (l.note === text ? l : { ...l, note: text })),
+          ),
+        );
+      },
+
+      clearNotes() {
+        setIfChanged(set, get, (state) =>
+          state.lines.some((l) => l.note !== undefined)
+            ? { lines: state.lines.map(({ note: _note, ...line }) => line) }
+            : state,
+        );
       },
 
       fix(lineKey) {
@@ -341,7 +444,7 @@ export const useCartStore = create<CartState>()(
           const item = byId.get(line.menuItemId);
           // An item that vanished from the menu can't be ordered either.
           const maxQuantity = item ? availableQuantity(item) : 0;
-          const optionsStale = staleOptions(line, item, groups);
+          const optionsStale = staleOptions(line, item, groups, state.run);
           if (maxQuantity === line.maxQuantity && !!optionsStale === !!line.optionsStale)
             return line;
           changed = true;
@@ -356,7 +459,7 @@ export const useCartStore = create<CartState>()(
         const byId = new Map(items.map((item) => [item.id, item]));
         let changed = false;
         const lines = state.lines.map((line) => {
-          const optionsStale = staleOptions(line, byId.get(line.menuItemId), groups);
+          const optionsStale = staleOptions(line, byId.get(line.menuItemId), groups, state.run);
           if (!!optionsStale === !!line.optionsStale) return line;
           changed = true;
           return { ...line, optionsStale };
@@ -424,6 +527,8 @@ export const useCartStore = create<CartState>()(
         // flip it back and forth through storage events.
         lines: state.lines.map(({ optionsStale: _stale, ...line }) => line),
         limits: state.limits,
+        run: state.run,
+        handoffId: state.handoffId,
       }),
       // Carts saved before stock limits existed have no maxQuantity: treat them as unlimited until a menu load says
       // otherwise. A version-1 cart names no store: it takes the one whose saved menu holds its first line, and is

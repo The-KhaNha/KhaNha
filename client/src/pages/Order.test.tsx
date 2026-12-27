@@ -5,6 +5,7 @@ import type { Order, OrderStatus } from '../types/api';
 
 const now = new Date().toISOString();
 const order = (status: OrderStatus): Order => ({
+  preorder: null,
   id: 'o1',
   orderNumber: 1042,
   status,
@@ -29,6 +30,7 @@ const order = (status: OrderStatus): Order => ({
   store: { id: 's1', name: 'Campus Cafe', slug: 'campus-cafe' },
   items: [
     {
+      note: null,
       id: 'l1',
       menuItemId: 'i1',
       name: 'Cold Coffee',
@@ -65,6 +67,13 @@ vi.mock('../features/checkout/PaymentStep', () => ({
 }));
 vi.mock('../features/complaints/ReportProblem', () => ({
   ReportProblem: () => <p>report a problem</p>,
+}));
+vi.mock('../features/reviews/ReviewCard', () => ({
+  ReviewCard: ({ onSent }: { onSent: (review: object) => void }) => (
+    <button type="button" onClick={() => onSent({ id: 'r1' })}>
+      rate
+    </button>
+  ),
 }));
 const { OrderPage } = await import('./Order');
 
@@ -161,6 +170,13 @@ describe('OrderPage pickup', () => {
     render(page());
     expect(screen.getByRole('heading', { name: 'Order #1042' })).toBeInTheDocument();
   });
+
+  it("shows a line's note on the receipt, as the customer wrote it", () => {
+    const placed = order('PREPARING');
+    state.order = { ...placed, items: [{ ...placed.items[0]!, note: 'No onions' }] };
+    render(page());
+    expect(screen.getByText('No onions')).toBeInTheDocument();
+  });
 });
 
 describe('OrderPage timeline', () => {
@@ -236,6 +252,22 @@ describe('OrderPage payment step', () => {
     state.mutate.mockClear();
     render(page());
     fireEvent.click(screen.getByText('payment step'));
+    expect(state.mutate).toHaveBeenCalledTimes(1);
+    expect(state.retry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('OrderPage rating', () => {
+  it('offers it on a collected order only; a sent rating shows at once and the order is read again', () => {
+    state.order = order('READY');
+    const view = render(page());
+    expect(screen.queryByText('rate')).toBeNull();
+    view.unmount();
+    state.order = order('COLLECTED');
+    state.retry.mockClear();
+    state.mutate.mockClear();
+    render(page());
+    fireEvent.click(screen.getByText('rate'));
     expect(state.mutate).toHaveBeenCalledTimes(1);
     expect(state.retry).toHaveBeenCalledTimes(1);
   });

@@ -10,6 +10,7 @@ import {
   forbidden,
   idempotencyKeyReused,
   insufficientStock,
+  pendingCheckoutsLimit,
   menuFull,
   modifierRequired,
   notFound,
@@ -17,6 +18,11 @@ import {
   pickupCodeInvalid,
   pickupCodesOff,
   accountInUse,
+  batchTooEarly,
+  modifiersNotAllowed,
+  orderWindowClosed,
+  orderWindowFull,
+  orderWindowMixed,
   pickupLocked,
   rateLimited,
   unauthorized,
@@ -150,6 +156,13 @@ describe('errorHandler mapping', () => {
     });
   });
 
+  // Scan-fixes review (CodeRabbit on #398): a 429 raised past the limiters said its wait only in the body.
+  it('puts a 429 raised past the limiters (the unpaid-checkout cap) in Retry-After', () => {
+    const { status, headers } = run(pendingCheckoutsLimit(240), { id: 'u1' });
+    expect(status).toBe(429);
+    expect(headers['Retry-After']).toBe('240');
+  });
+
   it('keeps an unknown error a 500 INTERNAL, without Retry-After', () => {
     const { status, body, headers } = run(new Error('boom'));
     expect(status).toBe(500);
@@ -199,6 +212,12 @@ describe('errorHandler mapping', () => {
     ['pickupCodesOff', 409, 'info', pickupCodesOff()],
     // ROADMAP P9.4: a refused account deletion is the customer's own state, not a fault.
     ['accountInUse', 409, 'info', accountInUse('LIVE_ORDER')],
+    // P7-B.5: a pre-order refusal or an early batch is the customer's or the board's own state, not a fault.
+    ['orderWindowClosed', 400, 'info', orderWindowClosed()],
+    ['orderWindowMixed', 400, 'info', orderWindowMixed()],
+    ['orderWindowFull', 409, 'info', orderWindowFull()],
+    ['modifiersNotAllowed', 400, 'info', modifiersNotAllowed('i1', 'Tea')],
+    ['batchTooEarly', 409, 'info', batchTooEarly()],
   ])('%s → %i, logged once at %s without err', (_name, status, level, err) => {
     const result = run(err, { id: 'u1' });
     expect(result.status).toBe(status);

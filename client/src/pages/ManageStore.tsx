@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Navigate, NavLink, Route, Routes, useParams } from 'react-router-dom';
-import { Hourglass } from 'lucide-react';
+import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { ExternalLink, Hourglass } from 'lucide-react';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { Skeleton } from '../components/Skeleton';
@@ -9,6 +9,7 @@ import { GoLive } from '../features/manage/GoLive';
 import {
   MANAGE_TABS,
   TEMPLATE_TABS,
+  canEditCosts,
   canEditMenu,
   canEditPolicy,
   canEditSettings,
@@ -22,17 +23,21 @@ import { StaffShellNav } from '../features/manage/StaffShellNav';
 import { useManagedStore, useMyBrands } from '../features/manage/useManage';
 import { useStoreByRef, useStores } from '../features/stores/useStores';
 import { cn } from '../lib/cn';
+import { absoluteHref } from '../lib/hosts';
 import { useT } from '../lib/i18n';
 import { dropPersisted } from '../lib/useResource';
+import { runtimeEnv } from '../lib/runtimeEnv';
 import { ManagePolicyTab } from './ManagePolicy';
 import { ManageSettingsTab } from './ManageSettings';
 import { ManageTeamTab } from './ManageTeam';
 import { NotFoundPage } from './NotFound';
 import { ManageHoursPage } from './ManageHours';
 import { ManageMenuTab } from './ManageMenu';
-import { ManageProfileTab } from './ManageProfile';
+import { DeleteBranchZone, ManageProfileTab } from './ManageProfile';
 import { ManageComplaintsTab } from './ManageComplaints';
+import { ManageReviewsTab } from './ManageReviews';
 import { ManageStockTab } from './ManageStock';
+import { ManageCostsTab } from './ManageCosts';
 import { ManagePreOrdersTab } from './ManagePreOrders';
 import { ManageBannerTab } from './ManageBanner';
 
@@ -74,6 +79,7 @@ export function ManageStorePage() {
   const adminView = !!user && user.role === 'ADMIN' && !ownId && !brandsPending;
   const pub = useStoreByRef(storeSlug, undefined, adminView);
   const { retry: reloadStores } = useStores();
+  const navigate = useNavigate();
 
   if (!user || brandsPending) return <Loading />;
   if (!ownId && !adminView) {
@@ -124,23 +130,44 @@ export function ManageStorePage() {
     reloadStores();
   };
 
+  // A deleted branch has left Manage: back to the store list, which shows it as deleted.
+  const deleted = () => {
+    dropPersisted(`store:${view.slug}`);
+    dropPersisted(`store:${view.id}`);
+    // The list's reload below dies with this page: the saved list must not show the deleted branch meanwhile.
+    dropPersisted('stores');
+    if (owner) brands.reload();
+    reloadStores();
+    navigate('/staff', { replace: true });
+  };
+
   const allowed = (path: string) =>
     (!view.isTemplate || TEMPLATE_TABS.includes(path)) &&
-    // `complaints.decide`, `preorders.manage` and `announcements.manage` are the same two roles as `settings.edit`.
-    (!['settings', 'team', 'complaints', 'pre-orders', 'banner'].includes(path) ||
+    // `complaints.decide`, `reviews.manage`, `preorders.manage` and `announcements.manage` are the same two roles as `settings.edit`.
+    (!['settings', 'team', 'complaints', 'reviews', 'pre-orders', 'banner'].includes(path) ||
       canEditSettings(user, view)) &&
     (path !== 'policy' || canEditPolicy(user, view)) &&
+    (path !== 'costs' || canEditCosts(user, view)) &&
     ((path !== 'stock' && path !== 'profile') || canEditMenu(user, view));
   const tabs = MANAGE_TABS.filter((tab) => allowed(tab.path));
   const elements: Record<string, ReactNode> = {
     menu: <ManageMenuTab store={view} onChanged={refresh} />,
     stock: <ManageStockTab store={view} />,
-    profile: managed.data && <ManageProfileTab store={managed.data.store} onSaved={refresh} />,
+    costs: <ManageCostsTab store={view} />,
+    profile: managed.data && (
+      <>
+        <ManageProfileTab store={managed.data.store} onSaved={refresh} />
+        {!view.isTemplate && canPublish(user, view.brand.id) && (
+          <DeleteBranchZone store={managed.data.store} email={user.email} onDeleted={deleted} />
+        )}
+      </>
+    ),
     hours: <ManageHoursPage store={view} onChanged={refresh} />,
     settings: <ManageSettingsTab storeId={view.id} />,
     policy: <ManagePolicyTab store={view} />,
     team: <ManageTeamTab store={view} user={user} />,
     complaints: <ManageComplaintsTab store={view} />,
+    reviews: <ManageReviewsTab store={view} />,
     'pre-orders': <ManagePreOrdersTab store={view} />,
     banner: <ManageBannerTab store={view} />,
   };
@@ -162,6 +189,18 @@ export function ManageStorePage() {
       <h1 className="text-xl font-extrabold">
         {view.isTemplate ? t('{brand}: brand template', { brand: view.brand.name }) : view.name}
       </h1>
+      {!view.isTemplate && view.status === 'ACTIVE' && (
+        // What customers see, on the customer host and in a new tab, so Manage stays open beside it.
+        <a
+          href={absoluteHref(`/s/${view.slug}`, window.location, runtimeEnv.hosts)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-control text-caption font-semibold text-brand-600 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {t('View store page')}
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+        </a>
+      )}
       {view.isTemplate && (
         <p className="text-caption text-muted">
           {t('New branches start as a copy of this menu, profile and settings.')}
@@ -176,6 +215,7 @@ export function ManageStorePage() {
           <NavLink
             key={path}
             to={storeHref(view.slug, 'manage', path)}
+            data-testid="journey-manage-tab"
             className={({ isActive }) =>
               cn(
                 'grid min-h-11 flex-auto place-items-center whitespace-nowrap border-b-2 px-3 text-sm font-semibold',

@@ -10,7 +10,13 @@ import { env } from '../src/utils/env';
 import { logger } from '../src/utils/logger';
 import { supabaseAdmin as db } from '../src/utils/supabase';
 import type { Tables, TablesInsert } from '../src/types/database';
-import { BRANDS, DEMO_ACCOUNTS, type SeedBrand, type SeedMenuItem } from './seed-data';
+import {
+  BRANDS,
+  DEMO_ACCOUNTS,
+  isJourneyAccount,
+  type SeedBrand,
+  type SeedMenuItem,
+} from './seed-data';
 
 const ACCOUNTS = DEMO_ACCOUNTS.map(({ localPassword, stagingPassword, ...account }) => ({
   ...account,
@@ -128,9 +134,10 @@ async function seedAccounts(): Promise<Map<string, string>> {
   }
 
   // Accounts registered while testing are removed so the project is back to the demo accounts.
+  // The staging journeys' own accounts (docs/TESTING.md "Staging journeys") stay too: their passwords live only in GitHub.
   const keep = new Set(ACCOUNTS.map((account) => account.email));
   const { data: profiles } = await db.from('profiles').select('id, email').throwOnError();
-  for (const profile of profiles.filter((p) => !keep.has(p.email))) {
+  for (const profile of profiles.filter((p) => !keep.has(p.email) && !isJourneyAccount(p.email))) {
     const { error } = await db.auth.admin.deleteUser(profile.id); // cascades to the profile
     if (error) throw new Error(`Could not remove the account ${profile.email}: ${error.message}`);
   }
@@ -217,6 +224,10 @@ export async function resetSiteSettings(): Promise<void> {
       standard_cancel_minutes: 1,
       complaint_window_hours: 24,
       complaint_review_limit: 2,
+      review_window_days: 7,
+      rating_min_count: 5,
+      rating_prior_mean: 4,
+      rating_prior_weight: 10,
       hold_ttl_seconds: 600,
       default_commission_bps: 0,
       grievance_officer_name: '',
@@ -228,6 +239,9 @@ export async function resetSiteSettings(): Promise<void> {
       support_email: '',
       min_client_version: '0.0.0',
       whatsapp_monthly_template_cap: 0,
+      max_pending_checkouts: 5,
+      usuals_min_orders: 2,
+      usuals_half_life_days: 30,
       updated_by: null,
     })
     .eq('id', true)

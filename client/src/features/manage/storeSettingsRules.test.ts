@@ -29,6 +29,7 @@ describe('PICKUP_WINDOW_FIELD bounds', () => {
 });
 
 const saved: StoreSettings = {
+  allowOrderNotes: true,
   maxQuantityPerItem: 10,
   lowStockThreshold: 5,
   staffOrderListLimit: 50,

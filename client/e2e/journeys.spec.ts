@@ -29,6 +29,7 @@ const orderAt = (status: OrderStatus): Order => {
     note: null,
     estimatedReadyAt: now,
     holdExpiresAt: null,
+    preorder: null,
     acceptanceDeadline: null,
     promisedReadyAt: null,
     slaBreachedAt: null,
@@ -49,6 +50,7 @@ const orderAt = (status: OrderStatus): Order => {
         unitPrice: 120,
         quantity: 2,
         lineTotal: 240,
+        note: null,
       },
     ],
   };

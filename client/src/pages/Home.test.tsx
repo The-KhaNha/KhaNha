@@ -14,6 +14,8 @@ vi.stubGlobal('ResizeObserver', NoopObserver);
 vi.stubGlobal('IntersectionObserver', NoopObserver);
 
 const store: Store = {
+  allowOrderNotes: true,
+  rating: null,
   id: 's1',
   slug: 'cafe',
   brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },
@@ -41,6 +43,7 @@ const state = vi.hoisted(() => ({
 vi.mock('../features/stores/useStores', () => ({
   useStoreByRef: () => ({ store, isLoading: false, error: state.error, retry: state.retry }),
 }));
+vi.mock('../features/reviews/StoreReviews', () => ({ StoreReviews: () => <p>review list</p> }));
 const { HomePage } = await import('./Home');
 
 const renderHome = () =>
@@ -77,5 +80,17 @@ describe('HomePage with a saved shop', () => {
     renderHome();
     expect(screen.getByText(/pay online/i)).toBeInTheDocument();
     expect(screen.queryByText(/when you collect|at the counter/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('HomePage reviews', () => {
+  it('lists them only where the café has stars', () => {
+    const view = renderHome();
+    expect(screen.queryByText('review list')).not.toBeInTheDocument();
+    view.unmount();
+    store.rating = { value: 4.3, count: 12 };
+    renderHome();
+    expect(screen.getByText('review list')).toBeInTheDocument();
+    store.rating = null;
   });
 });

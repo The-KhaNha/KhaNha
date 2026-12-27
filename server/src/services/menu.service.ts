@@ -2,11 +2,12 @@ import { photoRow } from './media.service';
 import type {
   BulkAvailabilityInput,
   CreateMenuItemInput,
+  ImportMenuItemsInput,
   ReorderMenuInput,
   UpdateMenuItemInput,
 } from '../schemas/menuItem.schema';
 import type { RequestContext } from '../types/auth';
-import type { MenuCategoryDto, MenuItemDto, MenuResponse } from '../types/api';
+import type { MenuCategoryDto, MenuItemDto, MenuResponse, PreorderRunDto } from '../types/api';
 import type { Tables, TablesUpdate } from '../types/database';
 import { MANAGED_ITEMS_MAX } from '../schemas/limits';
 import { cached, invalidate, PUBLIC_READ_TTL_MS } from '../utils/cache';
@@ -23,11 +24,15 @@ import {
   type StoreWithBrand,
 } from '../utils/serializers';
 import { bannerMaxAge, type BannerSource } from '../domain/banner';
+import { runsForItem, type PreorderWindow } from '../domain/preorder';
+import { loadPreorders } from './orderWindow.service';
+import { runPlacesTaken } from './preorder.service';
 import { loadBannerSource, storeBanner } from './banner.service';
 import { isEnabled } from './flags.service';
 import { loadItemModifiers } from './modifier.service';
 import { storeEta } from './eta.service';
 import { storePolicy } from './policy.service';
+import { itemsLiked, storeRatings } from './review.service';
 import { getOpenFields } from './schedule.service';
 
 /**
@@ -42,6 +47,8 @@ export const MENU_ITEMS_MAX = 500;
 interface CachedMenu {
   menu: MenuResponse;
   banner: BannerSource;
+  /** The store's live pre-orders and the places their runs have taken (P7-B.5); which run is open is per read. */
+  preorders: { windows: PreorderWindow[]; taken: Awaited<ReturnType<typeof runPlacesTaken>> };
 }
 
 /**
@@ -49,18 +56,27 @@ interface CachedMenu {
  * shorter time while its banner could show a trending slide, which changes with no write to drop the entry.
  */
 export async function getStoreMenu(store: StoreWithBrand): Promise<MenuResponse> {
-  const { menu, banner: source } = await cached(
+  const {
+    menu,
+    banner: source,
+    preorders,
+  } = await cached(
     `menu:${store.id}`,
     (value: CachedMenu) => bannerMaxAge(value.banner, PUBLIC_READ_TTL_MS),
     () => loadMenu(store),
   );
   // The flags are evaluated per read, after the cache, so turning one on or off needs no menu invalidation. The
   // banner is built per read too: a slide starts and ends on time however old the entry is.
-  const [offered, banner] = await Promise.all([
+  const [offered, preordersOn, banner] = await Promise.all([
     isEnabled('modifiers', { storeId: store.id }),
+    isEnabled('order_windows', { storeId: store.id }),
     storeBanner(store, source),
   ]);
-  const shown = await withOpenFields(offered ? menu : withoutModifiers(menu), store);
+  const options = offered ? menu : withoutModifiers(menu);
+  const shown = await withOpenFields(
+    preordersOn ? withPreorders(options, preorders, new Date(), offered) : options,
+    store,
+  );
   return banner === undefined ? shown : { ...shown, banner };
 }
 
@@ -73,6 +89,65 @@ function withoutModifiers(menu: MenuResponse): MenuResponse {
     modifierGroups: {},
     popular: menu.popular.map(plain),
     categories: menu.categories.map((c) => ({ ...c, items: c.items.map(plain) })),
+  };
+}
+
+/**
+ * The menu with each pre-order item's runs (P7-B.5): the open ones, or the next to open. Worked out per read from the
+ * cached windows, so a run opens and closes on time however old the entry is; a checkout or a pre-order's edit drops
+ * the entry, so what is left is never older than the last change made through the API. An item in a pre-order with
+ * no open run is not available: a client that knows nothing of pre-orders never offers it.
+ */
+function withPreorders(
+  menu: MenuResponse,
+  { windows, taken }: CachedMenu['preorders'],
+  now: Date,
+  modifiersOn: boolean,
+): MenuResponse {
+  if (windows.length === 0) return menu;
+  // The choices a run makes the item with, from the menu's own groups: empty while modifiers is off, when
+  // create_checkout cooks no fixed choice either, so the price shown is the price charged.
+  const options = new Map(
+    Object.values(menu.modifierGroups).flatMap((g) => g.options.map((o) => [o.id, o] as const)),
+  );
+  const withRuns = (item: MenuItemDto): MenuItemDto => {
+    if (!windows.some((w) => w.items.has(item.id))) return item;
+    const runs = runsForItem(windows, item.id, now);
+    const preorder = runs.map(({ window, run, open }): PreorderRunDto => {
+      const places = taken.get(run.id);
+      const maxQty = window.items.get(item.id)?.maxQty ?? null;
+      const fixed = window.allowModifiers
+        ? []
+        : (window.items.get(item.id)?.fixedOptionIds ?? []).flatMap((id) => options.get(id) ?? []);
+      return {
+        runId: run.id,
+        name: window.name,
+        state: open ? 'OPEN' : 'UPCOMING',
+        opensAt: run.opensAt.toISOString(),
+        cutoffAt: run.cutoffAt.toISOString(),
+        pickupFrom: run.pickupFrom.toISOString(),
+        pickupUntil: run.pickupUntil.toISOString(),
+        ordersLeft:
+          window.maxOrders === null ? null : Math.max(0, window.maxOrders - (places?.orders ?? 0)),
+        itemLeft: maxQty === null ? null : Math.max(0, maxQty - (places?.units.get(item.id) ?? 0)),
+        allowModifiers: window.allowModifiers,
+        allowNotes: window.allowNotes,
+        price: fixed.reduce((sum, o) => sum + o.priceDelta, item.price),
+        fixedChoices: fixed.map((o) => o.name),
+      };
+    });
+    // create_checkout refuses a fixed choice that is switched off, so such a run cannot be ordered.
+    const orderable = (w: PreorderWindow): boolean =>
+      !modifiersOn ||
+      w.allowModifiers ||
+      (w.items.get(item.id)?.fixedOptionIds ?? []).every((id) => options.get(id)?.isAvailable);
+    const isAvailable = item.isAvailable && runs.some((r) => r.open && orderable(r.window));
+    return { ...item, preorder, isAvailable };
+  };
+  return {
+    ...menu,
+    popular: menu.popular.map(withRuns),
+    categories: menu.categories.map((c) => ({ ...c, items: c.items.map(withRuns) })),
   };
 }
 
@@ -106,16 +181,26 @@ async function loadMenu(store: StoreWithBrand): Promise<CachedMenu> {
   if (count !== null && count > MENU_ITEMS_MAX) {
     logger.warn({ storeId: store.id, total: count, shown: MENU_ITEMS_MAX }, 'Menu truncated');
   }
-  const modifiers = await loadItemModifiers(
-    store.id,
-    rows.map((row) => row.id),
-  );
+  const ids = rows.map((row) => row.id);
+  const [modifiers, liked, ratings] = await Promise.all([
+    loadItemModifiers(store.id, ids),
+    itemsLiked(ids),
+    storeRatings([store.id]),
+  ]);
   const items = rows.map((row) => ({
     ...toMenuItemDto(row),
     modifierGroupIds: modifiers.groupIds.get(row.id) ?? [],
+    likedPercent: liked.get(row.id) ?? null,
   }));
 
-  const banner = await loadBannerSource(store, rows);
+  const [banner, windows] = await Promise.all([
+    loadBannerSource(store, rows),
+    loadPreorders(store.id, new Date()),
+  ]);
+  const taken = await runPlacesTaken(
+    store.id,
+    windows.flatMap((w) => w.runs.map((run) => run.id)),
+  );
   const menu: MenuResponse = {
     // The cart rules the client applies: the store's own cap and "only N left" threshold, off the store row (its
     // cache keys are dropped by updateStoreSettings with the menu's).
@@ -126,6 +211,7 @@ async function loadMenu(store: StoreWithBrand): Promise<CachedMenu> {
     store: toStoreDto(
       store,
       ...(await Promise.all([getOpenFields(store), storePolicy(store), storeEta(store)])),
+      ratings.get(store.id) ?? null,
     ),
     popular: items.filter((item) => item.isPopular),
     categories: groupByCategory(items),
@@ -133,7 +219,7 @@ async function loadMenu(store: StoreWithBrand): Promise<CachedMenu> {
       [...modifiers.groups].map(([id, group]) => [id, toModifierGroupDto(group)]),
     ),
   };
-  return { menu, banner };
+  return { menu, banner, preorders: { windows, taken } };
 }
 
 /** Items arrive sorted by sortOrder, so a category is positioned by its first (lowest) item. */
@@ -215,6 +301,29 @@ async function lastPlaceIn(storeId: string, category: string): Promise<number> {
   return ((await last(true)) ?? (await last(false)) ?? 0) + 1;
 }
 
+function newItemRow(
+  storeId: string,
+  input: ImportMenuItemsInput['items'][number],
+  sortOrder: number,
+) {
+  return {
+    ...toRow(input),
+    name: input.name,
+    description: input.description,
+    price_paise: rupeesToPaise(input.price),
+    category: input.category,
+    stock_quantity: input.stockQuantity,
+    store_id: storeId,
+    sort_order: sortOrder,
+  };
+}
+
+/** The cap trigger's refusal (menu_items_enforce_cap) as the API's error. */
+function refuseFullMenu(err: unknown): never {
+  if (raisedByDatabase(err, 'MENU_FULL')) throw menuFull(MENU_ITEMS_MAX);
+  throw err;
+}
+
 /** A new item, last in its category (a new category goes last on the menu). It has no photo until one is uploaded. */
 export async function createMenuItem(
   storeId: string,
@@ -224,15 +333,8 @@ export async function createMenuItem(
   const { data } = await supabaseAdmin
     .from('menu_items')
     .insert({
-      ...toRow(input),
-      name: input.name,
-      description: input.description,
-      price_paise: rupeesToPaise(input.price),
-      category: input.category,
-      stock_quantity: input.stockQuantity,
+      ...newItemRow(storeId, input, await lastPlaceIn(storeId, input.category)),
       ...(await photoRow(storeId, input.imageUploadId)),
-      store_id: storeId,
-      sort_order: await lastPlaceIn(storeId, input.category),
     })
     .select('*')
     .single()
@@ -240,13 +342,49 @@ export async function createMenuItem(
     .setHeader('x-actor', JSON.stringify(ctx.actor))
     .setHeader('x-request-id', ctx.requestId)
     .throwOnError()
-    .then(
-      (res) => res,
-      (err: unknown) => {
-        if (raisedByDatabase(err, 'MENU_FULL')) throw menuFull(MENU_ITEMS_MAX);
-        throw err;
-      },
-    );
+    .then((res) => res, refuseFullMenu);
+  invalidateMenus(storeId);
+  return data;
+}
+
+/**
+ * Many new items in one statement, so all or none (the cap included), each placed as if created one after another.
+ * None has a photo.
+ */
+export async function importMenuItems(
+  storeId: string,
+  inputs: ImportMenuItemsInput['items'],
+  ctx: RequestContext,
+): Promise<Tables<'menu_items'>[]> {
+  const { data: live } = await supabaseAdmin
+    .from('menu_items')
+    .select('category, sort_order')
+    .eq('store_id', storeId)
+    .is('archived_at', null)
+    .limit(MANAGED_ITEMS_MAX)
+    .throwOnError();
+  // lastPlaceIn's rule, kept in memory: one read instead of one or two per row.
+  let last = 0;
+  const lastIn = new Map<string, number>();
+  for (const { category, sort_order } of live) {
+    last = Math.max(last, sort_order);
+    lastIn.set(category, Math.max(lastIn.get(category) ?? sort_order, sort_order));
+  }
+  const rows = inputs.map((input) => {
+    const place = (lastIn.get(input.category) ?? last) + 1;
+    lastIn.set(input.category, place);
+    last = Math.max(last, place);
+    return newItemRow(storeId, input, place);
+  });
+  const { data } = await supabaseAdmin
+    .from('menu_items')
+    // A column one row leaves out takes its default, not null.
+    .insert(rows, { defaultToNull: false })
+    .select('*')
+    .setHeader('x-actor', JSON.stringify(ctx.actor))
+    .setHeader('x-request-id', ctx.requestId)
+    .throwOnError()
+    .then((res) => res, refuseFullMenu);
   invalidateMenus(storeId);
   return data;
 }

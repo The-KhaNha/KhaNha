@@ -1,5 +1,5 @@
 import { STANDARD_POLICY } from '../test/fixtures';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Store } from '../types/api';
@@ -7,6 +7,8 @@ import { StoreCard } from './StoreCard';
 import { OpenPill } from './OpenPill';
 
 const store: Store = {
+  allowOrderNotes: true,
+  rating: null,
   id: 's1',
   slug: 'cafe',
   brand: { id: 'b1', name: 'Cafe', slug: 'cafe' },
@@ -30,6 +32,21 @@ const store: Store = {
 
 describe('StoreCard cover', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it.each(['full', 'compact'] as const)(
+    'takes a photo that fails to load out, so no broken-image box shows (%s)',
+    (variant) => {
+      const { container } = render(
+        <MemoryRouter>
+          <StoreCard store={store} variant={variant} />
+        </MemoryRouter>,
+      );
+      const photo = container.querySelector('img');
+      expect(photo).not.toBeNull();
+      fireEvent.error(photo!);
+      expect(container.querySelector('img')).toBeNull();
+    },
+  );
 
   it('asks for the cover first (the page’s largest paint), without a React warning', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -96,6 +113,28 @@ describe('StoreCard compact', () => {
     expect(first.getAttribute('src')).toContain(`${'a'.repeat(16)}-400.webp`);
     expect(first.hasAttribute('srcset')).toBe(false);
   });
+});
+
+describe('StoreCard rating', () => {
+  it.each(['full', 'compact'] as const)(
+    '%s: stars and count, or nothing without ratings',
+    (variant) => {
+      const rated = { ...store, rating: { value: 4, count: 120 } };
+      const { rerender, container } = render(
+        <MemoryRouter>
+          <StoreCard variant={variant} store={rated} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByText('Rated 4.0 out of 5 from 120 ratings')).toBeInTheDocument();
+      expect(container).toHaveTextContent('(120)');
+      rerender(
+        <MemoryRouter>
+          <StoreCard variant={variant} store={store} />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByText(/^Rated /)).not.toBeInTheDocument();
+    },
+  );
 });
 
 describe('OpenPill', () => {
