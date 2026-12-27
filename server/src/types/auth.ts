@@ -10,6 +10,11 @@ export interface AuthUser {
   /** The brands the caller owns: OWNER of every store of each (ADR-001). */
   ownedBrandIds: string[];
   /**
+   * The access token's `iat` (seconds). A write that must not outlive a reclaim (the phone writes) checks it against
+   * sessions_revoked_at inside the write, since a reclaim can land after requireAuth read the profile (review of #368).
+   */
+  issuedAt?: number;
+  /**
    * An ADMIN signed in without a second factor while ADMIN_MFA_REQUIRED is on: `role` is CUSTOMER for this request,
    * so no route grants admin power, and requireAdmin answers MFA_REQUIRED (P7.4a PR 04).
    */

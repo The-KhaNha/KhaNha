@@ -16,7 +16,7 @@ export const me: RequestHandler = async (req, res) => {
 
 /** PATCH /api/me: the caller's phone number. */
 export const updateMe: BodyHandler<UpdateMeInput> = async (req, res) => {
-  const profile = await authService.updateMe(currentUser(req).id, req.body, requestContext(req));
+  const profile = await authService.updateMe(currentUser(req), req.body, requestContext(req));
   req.log.info({ userId: profile.id }, 'Phone number changed');
   res.json({ user: toUserDto(profile) });
 };

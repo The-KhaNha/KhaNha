@@ -42,8 +42,10 @@ export async function payWithRazorpayTestMode(page: Page) {
     step = 'the contact step or the payment methods';
     const phone = checkout.locator('input[type="tel"]').first();
     await netbanking.or(phone).first().waitFor({ timeout: STEP_MS });
-    if (!(await netbanking.isVisible())) {
-      if ((await phone.inputValue()) === '') await phone.fill('9876543210');
+    // The contact modal sits over the method list, which counts as visible behind it: ask for the modal itself (it can
+    // pop up a moment after the list), never infer it from the list.
+    if (await visible(phone, 3000)) {
+      if ((await phone.inputValue()) === '') await phone.fill('9000090000');
       await checkout
         .getByRole('button', { name: /continue|proceed/i })
         .first()

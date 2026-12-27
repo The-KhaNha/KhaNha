@@ -259,7 +259,7 @@ otherwise. Props: `item: Pick<MenuItem, 'isAvailable' | 'stockQuantity'>`, `clas
 **`StoreCard`** / **`StoreCardSkeleton`** (`StoreCard.tsx`). `variant="full"` (default): the store page's card: storefront photo (a plain `<img>`,
 not `FoodPhoto`, through `useSharperPhoto`: the 400w file first), `OpenPill`, name, tagline, prep-time chip and a "View Menu" `ButtonLink` to `/s/<slug>/menu`. Props: `store: Store`,
 `className?`. `variant="compact"`: one row of the store list, the whole card a link to `/s/<slug>` (80px photo, name, area, `OpenPill`); props `store: StoreSummary`, `priority?`, `to?` (the link target; the staff selector points it at a store's board or Manage page)
-(the list's first card: eager, `fetchpriority="high"`; the rest are lazy). The skeleton takes `className?` and the same `variant`. Both variants show the café's stars as "4.3 ★ (120)" when `store.rating`
+(the list's first card: eager, `fetchpriority="high"`; the rest are lazy). In both, a photo that fails to load is taken out, so the card's surface shows instead of a broken-image box. The skeleton takes `className?` and the same `variant`. Both variants show the café's stars as "4.3 ★ (120)" when `store.rating`
 is set, and nothing otherwise.
 
 **`StarInput`** (`StarInput.tsx`, P7.5). Five stars as native radios (one tab stop, arrow keys, 48px targets); the

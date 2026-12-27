@@ -1,5 +1,5 @@
 import { STANDARD_POLICY } from '../test/fixtures';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Store } from '../types/api';
@@ -32,6 +32,21 @@ const store: Store = {
 
 describe('StoreCard cover', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it.each(['full', 'compact'] as const)(
+    'takes a photo that fails to load out, so no broken-image box shows (%s)',
+    (variant) => {
+      const { container } = render(
+        <MemoryRouter>
+          <StoreCard store={store} variant={variant} />
+        </MemoryRouter>,
+      );
+      const photo = container.querySelector('img');
+      expect(photo).not.toBeNull();
+      fireEvent.error(photo!);
+      expect(container.querySelector('img')).toBeNull();
+    },
+  );
 
   it('asks for the cover first (the page’s largest paint), without a React warning', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});

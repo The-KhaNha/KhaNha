@@ -76,6 +76,17 @@ describe('useReorder with another store in the cart', () => {
     expect(useCartStore.getState()).toMatchObject({ storeId: 's1' });
     expect(useCartStore.getState().lines).toHaveLength(1);
   });
+
+  it('keeps the old cart when nothing of the order can be added', async () => {
+    fetchStoreMenu.mockResolvedValue({
+      categories: [{ name: 'Bakes', items: [{ ...bun, isAvailable: false }] }],
+    } as unknown as MenuResponse);
+    const { result } = renderHook(() => useReorder(), { wrapper });
+    act(() => result.current.reorder(order));
+    await act(async () => result.current.replace?.onReplace());
+    expect(useCartStore.getState()).toMatchObject({ storeId: 's1', storeName: 'Cafe' });
+    expect(useCartStore.getState().lines.map((l) => l.menuItemId)).toEqual(['c1']);
+  });
 });
 
 describe('useReorder with options (P3.2)', () => {

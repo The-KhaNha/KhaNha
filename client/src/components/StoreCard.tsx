@@ -1,4 +1,5 @@
 import { ArrowRight, ChevronRight, Clock, Star } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Store, StoreRating, StoreSummary } from '../types/api';
 import { cn } from '../lib/cn';
@@ -41,7 +42,10 @@ function Rating({ rating, className }: { rating: StoreRating | null; className?:
  */
 export function StoreCard(props: StoreCardProps) {
   // The 400px file first; the store page's wide photo sharpens in the background (lib/useSharperPhoto.ts).
-  const { src: photo, attach } = useSharperPhoto(props.store.imageUrl ?? null);
+  const { src, attach } = useSharperPhoto(props.store.imageUrl ?? null);
+  // A photo that fails to load is taken out: the card's own surface shows, not the broken-image box (as Menu's cover).
+  const [broken, setBroken] = useState<string | null>(null);
+  const photo = src === broken ? null : src;
   if (props.variant === 'compact') {
     const { store, priority = false, className, to = `/s/${store.slug}` } = props;
     return (
@@ -58,6 +62,7 @@ export function StoreCard(props: StoreCardProps) {
             <img
               ref={attach}
               src={photo}
+              onError={() => setBroken(photo)}
               {...(priority ? LCP_IMAGE_PROPS : { loading: 'lazy', decoding: 'async' })}
               alt=""
               className="h-full w-full object-cover"
@@ -91,6 +96,7 @@ export function StoreCard(props: StoreCardProps) {
           <img
             ref={attach}
             src={photo}
+            onError={() => setBroken(photo)}
             {...LCP_IMAGE_PROPS}
             alt={`${store.name} storefront`}
             className="h-full w-full object-cover"

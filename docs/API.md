@@ -361,13 +361,16 @@ out of `auth.users` (`profiles_forget_unproved_auth_phone`), so the old number i
 | ------- | ------ | ------------------------------------------------------------------------------------------------ |
 | `phone` | string | required, so a number can be changed and never cleared; see [phone numbers](#shared-field-rules) |
 
-| Status | Code               | When                                                                |
-| ------ | ------------------ | ------------------------------------------------------------------- |
-| 200    |                    | `{ user: UserDto }`                                                 |
-| 400    | `VALIDATION_ERROR` | `phone` missing, blank or not a number (`details.field` is `phone`) |
-| 401    | `UNAUTHORIZED`     | not signed in                                                       |
-| 429    | `RATE_LIMITED`     | the write limit                                                     |
+| Status | Code               | When                                                                              |
+| ------ | ------------------ | --------------------------------------------------------------------------------- |
+| 200    |                    | `{ user: UserDto }`                                                               |
+| 400    | `VALIDATION_ERROR` | `phone` missing, blank or not a number (`details.field` is `phone`)               |
+| 401    | `UNAUTHORIZED`     | not signed in                                                                     |
+| 401    | `UNAUTHORIZED`     | the account was reclaimed after this session's token was issued, even mid-request |
+| 429    | `RATE_LIMITED`     | the write limit                                                                   |
 
+The write itself checks `sessions_revoked_at` against the token's `iat` (`notRevokedSince`), as checkout's first phone
+save does, so a reclaim that lands after `requireAuth` passed still stops an old session's number (review of #368).
 The write carries the `x-actor` and `x-request-id` headers, but `profiles_audit` watches `role` only, so a phone
 change leaves no `audit_log` row and no number is kept there. A number that differs from the saved one also clears
 `phone_verified_at` (P7-B.3a): a verified number stays verified only while it is unchanged; sending the same number

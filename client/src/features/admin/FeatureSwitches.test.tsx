@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeatureFlag } from '../../types/api';
 
@@ -10,6 +10,10 @@ const svc = vi.hoisted(() => ({
 vi.mock('../../services/admin', () => svc);
 const stores = vi.hoisted(() => ({ fetchStores: vi.fn() }));
 vi.mock('../../services/stores', () => stores);
+
+// These tests open the rules sheet, go Back through the browser history and wait for a save to land: in a full
+// parallel run their waits outlast the 1 s default (each failed that way while passing alone). 3 s here only.
+configure({ asyncUtilTimeout: 3000 });
 const { FeatureSwitches } = await import('./FeatureSwitches');
 const { ApiError } = await import('../../services/api');
 

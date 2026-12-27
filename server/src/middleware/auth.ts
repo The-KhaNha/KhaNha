@@ -106,6 +106,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     ...(adminMfaPending && { adminMfaPending }),
     ...(totpAt !== undefined && { totpAt }),
     memberships: profile.memberships.map((m) => ({ storeId: m.store_id, role: m.role })),
+    ...(typeof auth.jwtClaims?.iat === 'number' && { issuedAt: auth.jwtClaims.iat }),
     ownedBrandIds: profile.brands.map((b) => b.id),
   };
   next();
