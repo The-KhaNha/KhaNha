@@ -6,6 +6,7 @@ import {
   SlidersHorizontal,
   Star,
   Store,
+  Building2,
   ToggleLeft,
   type LucideIcon,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ const HINTS: Record<AdminSectionPath, string> = {
   complaints: 'Escalated to the platform',
   reviews: 'Flagged, waiting for you',
   restaurants: 'Create one, invite its owner',
+  stores: 'Suspend, restore or look inside one',
   whatsapp: "Set a café's number live",
   flags: 'Turn features on or off',
   notices: 'The banner over the store list',
@@ -29,6 +31,7 @@ const ICONS: Record<AdminSectionPath, LucideIcon> = {
   complaints: MessageSquareWarning,
   reviews: Star,
   restaurants: Store,
+  stores: Building2,
   whatsapp: MessageCircle,
   flags: ToggleLeft,
   notices: Megaphone,

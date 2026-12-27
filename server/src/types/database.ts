@@ -3025,6 +3025,9 @@ export type Database = {
           staff_can_edit_stock: boolean;
           staff_order_list_limit: number;
           status: Database['public']['Enums']['store_status'];
+          status_changed_at: string | null;
+          status_changed_by: string | null;
+          status_reason: string | null;
           support_whatsapp_number: string | null;
           tagline: string;
           timezone: string;
@@ -3075,6 +3078,9 @@ export type Database = {
           staff_can_edit_stock?: boolean;
           staff_order_list_limit?: number;
           status?: Database['public']['Enums']['store_status'];
+          status_changed_at?: string | null;
+          status_changed_by?: string | null;
+          status_reason?: string | null;
           support_whatsapp_number?: string | null;
           tagline: string;
           timezone?: string;
@@ -3124,6 +3130,9 @@ export type Database = {
           staff_can_edit_stock?: boolean;
           staff_order_list_limit?: number;
           status?: Database['public']['Enums']['store_status'];
+          status_changed_at?: string | null;
+          status_changed_by?: string | null;
+          status_reason?: string | null;
           support_whatsapp_number?: string | null;
           tagline?: string;
           timezone?: string;
@@ -3145,6 +3154,13 @@ export type Database = {
           {
             foreignKeyName: 'stores_paused_by_fkey';
             columns: ['paused_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'stores_status_changed_by_fkey';
+            columns: ['status_changed_by'];
             isOneToOne: false;
             referencedRelation: 'profiles';
             referencedColumns: ['id'];
@@ -4182,6 +4198,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_store_view: {
+        Args: { p_actor: Json; p_request_id?: string; p_store_id: string };
+        Returns: undefined;
+      };
       record_unrefunded_orders: {
         Args: { p_limit?: number };
         Returns: {
@@ -4381,15 +4401,26 @@ export type Database = {
         Args: { p_actor?: Json; p_hours: Json; p_request_id?: string; p_store_id: string };
         Returns: boolean;
       };
-      set_store_status: {
-        Args: {
-          p_actor?: Json;
-          p_request_id?: string;
-          p_status: Database['public']['Enums']['store_status'];
-          p_store_id: string;
-        };
-        Returns: string[];
-      };
+      set_store_status:
+        | {
+            Args: {
+              p_actor?: Json;
+              p_request_id?: string;
+              p_status: Database['public']['Enums']['store_status'];
+              p_store_id: string;
+            };
+            Returns: string[];
+          }
+        | {
+            Args: {
+              p_actor?: Json;
+              p_reason: string;
+              p_request_id?: string;
+              p_status: Database['public']['Enums']['store_status'];
+              p_store_id: string;
+            };
+            Returns: boolean;
+          };
       settle_unsettled_orders: {
         Args: { p_actor?: Json; p_after: string; p_limit: number; p_now: string };
         Returns: number;
