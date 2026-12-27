@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REASON_MAX, tagLabel, validateReason } from './manageReviewRules';
+import { REASON_MAX, validateReason } from './manageReviewRules';
 
 describe('manageReviewRules', () => {
   it('wants a visible reason within the bound, measured after trimming', () => {
@@ -9,10 +9,5 @@ describe('manageReviewRules', () => {
     expect(validateReason('a'.repeat(REASON_MAX + 1))).toBe(
       `Keep the reason under ${REASON_MAX} characters.`,
     );
-  });
-
-  it('names tags, unknown ones as sent', () => {
-    expect(tagLabel('great_taste')).toBe('Great taste');
-    expect(tagLabel('brand_new')).toBe('brand_new');
   });
 });

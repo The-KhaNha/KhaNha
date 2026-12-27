@@ -15,19 +15,6 @@ export function validateReason(reason: string): string | null {
   return null;
 }
 
-const TAG_LABELS: Record<string, string> = {
-  great_taste: tr('Great taste'),
-  good_value: tr('Good value'),
-  quick: tr('Quick'),
-  friendly: tr('Friendly'),
-  late: tr('Late'),
-  cold: tr('Cold'),
-  wrong_item: tr('Wrong item'),
-  small_portion: tr('Small portion'),
-};
-/** A tag added on the server after this build shows as sent. */
-export const tagLabel = (tag: string): string => TAG_LABELS[tag] ?? tag;
-
 export const STATUS_PILLS: Record<ManagedReview['status'], { label: string; tone: PillTone }> = {
   PUBLISHED: { label: tr('Published'), tone: 'success' },
   FLAGGED: { label: tr('Waiting for an admin'), tone: 'warning' },

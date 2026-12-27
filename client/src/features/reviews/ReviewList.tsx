@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react';
-import { MessageSquare, Star } from 'lucide-react';
+import { MessageSquare } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/ErrorState';
 import { Pill } from '../../components/Pill';
 import { Skeleton } from '../../components/Skeleton';
+import { Stars } from '../../components/Stars';
 import { TimeText } from '../../components/TimeText';
 import { useT } from '../../lib/i18n';
 import type { ManagedReview } from '../../types/api';
-import { STATUS_PILLS, tagLabel } from './manageReviewRules';
+import { STATUS_PILLS } from './manageReviewRules';
+import { tagLabel } from './reviewRules';
 import type { useReviewPages } from './useReviewPages';
 
 function ReviewCard({ review, children }: { review: ManagedReview; children?: ReactNode }) {
@@ -18,15 +20,10 @@ function ReviewCard({ review, children }: { review: ManagedReview; children?: Re
   return (
     <Card as="article" padding="lg" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {/* ponytail: swap for components/Stars once the rating sheet's PR is in. */}
-        <p
-          role="img"
-          aria-label={t('{rating} out of 5 stars', { rating: review.rating })}
-          className="flex items-center gap-1 text-lg font-extrabold tabular-nums"
-        >
-          <Star className="h-5 w-5 fill-gold-500 text-gold-500" aria-hidden />
-          {review.rating}
-        </p>
+        <Stars
+          value={review.rating}
+          label={t('{rating} out of 5 stars', { rating: review.rating })}
+        />
         <Pill tone={status.tone}>{t(status.label)}</Pill>
       </div>
       <p className="text-caption text-muted">
