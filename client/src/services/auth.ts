@@ -117,6 +117,29 @@ export async function sendEmailCode(email: string): Promise<void> {
 }
 
 /**
+ * Enters the code of the account's authenticator app, which upgrades this sign-in to aal2 (supabase-js keeps the new
+ * session), for a step that asks for it (MFA_REQUIRED). A wrong or expired code is CODE_INVALID.
+ */
+export async function verifyAuthenticatorCode(code: string): Promise<void> {
+  const mfa = (await loadSupabase()).auth.mfa;
+  const { data, error: listError } = await mfa.listFactors();
+  if (listError) throw describeAuthError(listError);
+  const factor = data.totp.find((f) => f.status === 'verified');
+  if (!factor) throw new ApiError(400, 'CODE_INVALID', 'That code is wrong or has expired.');
+  const { error } = await mfa.challengeAndVerify({ factorId: factor.id, code });
+  if (!error) return;
+  // Supabase refuses a wrong code with a 4xx: the same words as a wrong emailed code. Anything else says what it is.
+  if (
+    error.status !== undefined &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429
+  )
+    throw new ApiError(400, 'CODE_INVALID', 'That code is wrong or has expired.');
+  throw describeAuthError(error);
+}
+
+/**
  * Proves the inbox with the emailed code: the server checks it with Supabase Auth for the account's own address (a
  * session's own `otp` proves nothing, since a phone code looks the same). 400 CODE_INVALID for a wrong or expired one.
  */

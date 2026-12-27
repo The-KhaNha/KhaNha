@@ -244,7 +244,7 @@ export function toBrandInviteDto(
 
 /** A brand row with its owner and branch count embedded (adminBrand.service's select), and its open invite. */
 export function toAdminBrandDto(
-  brand: Pick<Tables<'brands'>, 'id' | 'name' | 'slug' | 'created_at'> & {
+  brand: Pick<Tables<'brands'>, 'id' | 'name' | 'slug' | 'status' | 'created_at'> & {
     owner: AdminBrandDto['owner'];
     branches: { count: number }[];
   },
@@ -254,6 +254,7 @@ export function toAdminBrandDto(
     id: brand.id,
     name: brand.name,
     slug: brand.slug,
+    status: brand.status,
     createdAt: toIso(brand.created_at),
     branchCount: brand.branches[0]?.count ?? 0,
     owner: brand.owner,

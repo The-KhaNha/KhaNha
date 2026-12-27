@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ROLES, STORE_STATUSES } from '../types/enums';
 import { requiredPhoneField, typedText, visibleLength } from './common';
 import { LIMITS } from './limits';
-import { createStoreSchema } from './store.schema';
+import { confirmNameField, createStoreSchema } from './store.schema';
 import { createInviteSchema } from './team.schema';
 
 // Same bounds as the check constraints on public.site_settings, so a bad value is a 400, never a database error.
@@ -242,3 +242,7 @@ export const storeStatusReasonSchema = z.strictObject({
   ).refine((value) => visibleLength(value) > 0, 'Give a reason.'),
 });
 export type StoreStatusReasonInput = z.infer<typeof storeStatusReasonSchema>;
+
+/** POST /api/admin/brands/:brandId/archive: the chain's name typed to confirm, and why (kept on the brand). */
+export const archiveBrandSchema = storeStatusReasonSchema.extend({ confirmName: confirmNameField });
+export type ArchiveBrandInput = z.infer<typeof archiveBrandSchema>;

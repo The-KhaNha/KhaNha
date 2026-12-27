@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 import { currentStore, requestContext } from '../middleware/auth';
 import type {
   AdminStoreListQuery,
+  ArchiveBrandInput,
   AuditQuery,
   CreateBrandInput,
   CreateBrandInviteInput,
@@ -92,6 +93,17 @@ export const createBrand: BodyHandler<CreateBrandInput> = async (req, res) => {
   const brand = await adminBrandService.createBrand(req.body, ctx);
   req.log.info({ brandId: brand.id, by: ctx.actor.id }, 'Brand created');
   res.status(201).set('Cache-Control', 'no-store').json({ brand });
+};
+
+/** POST /api/admin/brands/:brandId/archive: an ownerless chain, archived with a reason. */
+export const archiveBrand: BodyHandler<ArchiveBrandInput, { brandId: string }> = async (
+  req,
+  res,
+) => {
+  const ctx = requestContext(req);
+  const brand = await adminBrandService.archiveOwnerlessBrand(req.params.brandId, req.body, ctx);
+  req.log.info({ brandId: brand.id, by: ctx.actor.id }, 'Chain archived');
+  res.set('Cache-Control', 'no-store').json({ brand });
 };
 
 export const createOwnerInvite: BodyHandler<CreateBrandInviteInput, { brandId: string }> = async (

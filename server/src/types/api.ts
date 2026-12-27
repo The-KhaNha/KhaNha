@@ -251,6 +251,8 @@ export interface MyBrandDto {
   id: string;
   name: string;
   slug: string;
+  /** ARCHIVED once the owner deleted the chain: listed read-only. */
+  status: StoreStatus;
   template: ManagedStoreDto | null;
   stores: ManagedStoreDto[];
 }
@@ -501,6 +503,8 @@ export interface AdminBrandDto {
   name: string;
   slug: string;
   createdAt: string;
+  /** ARCHIVED once its owner, or an admin for a chain with no owner, archived it. */
+  status: StoreStatus;
   /** Branches, the template not counted. */
   branchCount: number;
   owner: { id: string; name: string; email: string } | null;

@@ -14,6 +14,11 @@ export interface AuthUser {
    * so no route grants admin power, and requireAdmin answers MFA_REQUIRED (P7.4a PR 04).
    */
   adminMfaPending?: boolean;
+  /**
+   * When this session last entered an authenticator code (seconds since epoch; the token's newest `amr` `totp` entry):
+   * the step-up for deleting a branch or a chain counts it while it is recent (domain/stepUp.ts).
+   */
+  totpAt?: number;
 }
 
 /** The store a store route names, set by `requireStore` with the caller's access there. */

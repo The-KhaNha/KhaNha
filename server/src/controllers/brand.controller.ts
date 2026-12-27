@@ -1,7 +1,7 @@
 import type { RequestHandler } from 'express';
 import { currentUser, requestContext } from '../middleware/auth';
 import type { PushTemplateInput } from '../schemas/menuItem.schema';
-import type { CreateStoreInput } from '../schemas/store.schema';
+import type { ArchiveInput, CreateStoreInput } from '../schemas/store.schema';
 import * as brandService from '../services/brand.service';
 import type { BodyHandler } from '../types/http';
 
@@ -30,4 +30,17 @@ export const pushTemplate: BodyHandler<PushTemplateInput> = async (req, res) => 
     requestContext(req),
   );
   res.json({ updated });
+};
+
+/** POST /api/brands/:brandId/archive: the owner deletes a chain whose branches are all deleted. Logs only a change. */
+export const archiveBrand: BodyHandler<ArchiveInput> = async (req, res) => {
+  const user = currentUser(req);
+  const brand = await brandService.archiveBrand(
+    String(req.params.brandId),
+    req.body,
+    user,
+    requestContext(req),
+  );
+  req.log.info({ brandId: brand.id, by: user.id }, 'Chain archived');
+  res.json({ brand });
 };

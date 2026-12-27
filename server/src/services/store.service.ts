@@ -1,5 +1,9 @@
 import { STORE_LIST_MAX } from '../schemas/limits';
-import type { UpdateStoreProfileInput } from '../schemas/store.schema';
+import {
+  namesMatch,
+  type ArchiveInput,
+  type UpdateStoreProfileInput,
+} from '../schemas/store.schema';
 import type {
   ManageStoreResponseDto,
   ManagedStoreDto,
@@ -7,16 +11,18 @@ import type {
   StoreRatingDto,
   StoreSummaryDto,
 } from '../types/api';
-import type { RequestContext } from '../types/auth';
+import type { AuthUser, RequestContext } from '../types/auth';
 import type { Tables, TablesUpdate } from '../types/database';
 import { cached, invalidate, PUBLIC_READ_TTL_MS } from '../utils/cache';
-import { AppError, notFound, storeNotReady, validationError } from '../utils/errors';
+import { AppError, notFound, ordersOpen, storeNotReady, validationError } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { logger } from '../utils/logger';
 import { STORE_SLUG_PATTERN } from '../schemas/store.schema';
 import { computeOpenState, getSchedules, toOpenFields } from './schedule.service';
 import { toManagedStoreDto, toStoreSummaryDto, type StoreWithBrand } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
+import { confirmSecondStep } from './auth.service';
+import { invalidateStoreEta } from './eta.service';
 import { photoRow } from './media.service';
 import { invalidateMenus } from './menu.service';
 import { storeRatings } from './review.service';
@@ -222,4 +228,97 @@ export async function getManagedStore(storeId: string): Promise<ManageStoreRespo
     brand: store.brand,
     missing: (missing ?? []) as PublishMissing[],
   };
+}
+
+/** Every public read a store's status shows in. The slug's id and the ETA are status-blind, but go too: no stale copy. */
+export function invalidatePublicReads(storeId: string, slug: string): void {
+  invalidateStore(storeId);
+  invalidate(`store_ref:${slug}`);
+  invalidateStoreEta(storeId);
+}
+
+/**
+ * Suspends (SUSPENDED), restores (ACTIVE) or archives (ARCHIVED) a branch through set_store_status, with a reason (an
+ * admin's, or the owner's delete). Returns whether it changed: a repeat changes nothing. A move the store cannot make is
+ * 409 INVALID_STATUS_TRANSITION (archived is final); archiving with orders still open is 409 ORDERS_OPEN; a template or
+ * an unknown store is 404. Every public read of the store is evicted, a repeat's too.
+ */
+export async function moveStore(
+  storeId: string,
+  status: 'SUSPENDED' | 'ACTIVE' | 'ARCHIVED',
+  reason: string,
+  ctx: RequestContext,
+): Promise<boolean> {
+  // Cache keys are lower-case (resolveStoreRef), and the route keeps the caller's casing.
+  const id = storeId.toLowerCase();
+  // The slug is read before the write, so no read that can fail stands between the commit and the eviction.
+  const { data: target } = await supabaseAdmin
+    .from('stores')
+    .select('slug')
+    .eq('id', id)
+    .maybeSingle()
+    .throwOnError();
+  if (!target) throw notFound('Store not found.');
+  let changed: boolean;
+  try {
+    const { data } = await supabaseAdmin
+      .rpc('set_store_status', {
+        p_store_id: id,
+        p_status: status,
+        p_reason: reason,
+        p_actor: ctx.actor,
+        p_request_id: ctx.requestId,
+      })
+      .throwOnError();
+    changed = data;
+  } catch (err) {
+    if (raisedByDatabase(err, 'NOT_FOUND')) throw notFound('Store not found.');
+    const open = raisedByDatabase(err, 'ORDERS_OPEN');
+    if (open) throw ordersOpen(Number(open.count));
+    if (raisedByDatabase(err, 'INVALID_STATUS_TRANSITION'))
+      // Archiving never lands here: every status but ARCHIVED may archive, and ARCHIVED again is a repeat.
+      throw new AppError(
+        409,
+        'INVALID_STATUS_TRANSITION',
+        status === 'ACTIVE'
+          ? 'Only a suspended store can be restored. An archived store stays archived.'
+          : 'Only a live store can be suspended.',
+      );
+    // The write may have committed before its answer was lost: evict before rethrowing.
+    invalidatePublicReads(id, target.slug);
+    throw err;
+  }
+  // A repeat evicts too: a retry repairs an invalidation an earlier call missed.
+  invalidatePublicReads(id, target.slug);
+  return changed;
+}
+
+/** What an owner's delete records as the reason (stores.status_reason, brands.status_reason): the admin console shows it. */
+export const OWNER_DELETE_REASON = 'Deleted by the owner.';
+
+/**
+ * POST /api/stores/:storeId/archive, after requireStore('store.archive'): the owner deletes a branch, which archives it
+ * (final; its orders, ledger and audit stay). The typed name must be the branch's; then, before the code is spent, any
+ * open order refuses it (ORDERS_OPEN; set_store_status counts again under the row lock); then the second step
+ * (confirmSecondStep). A branch already archived answers as it is, without asking for a code: nothing happens.
+ */
+export async function archiveStore(
+  storeId: string,
+  input: ArchiveInput,
+  user: Pick<AuthUser, 'id' | 'totpAt'>,
+  ctx: RequestContext,
+): Promise<{ store: ManagedStoreDto; changed: boolean }> {
+  const store = await getStore(storeId);
+  if (!namesMatch(input.confirmName, store.name))
+    throw validationError("That isn't this branch's name.", 'confirmName');
+  if (store.status !== 'ARCHIVED') {
+    const { data: open } = await supabaseAdmin
+      .rpc('store_open_orders', { p_store_id: storeId })
+      .throwOnError();
+    if (open > 0) throw ordersOpen(open);
+    await confirmSecondStep(user, input.code);
+  }
+  // Whether this request moved it: of two at once, the database archives once and answers the other false.
+  const changed = await moveStore(storeId, 'ARCHIVED', OWNER_DELETE_REASON, ctx);
+  return { store: toManagedStoreDto(await getStore(storeId)), changed };
 }

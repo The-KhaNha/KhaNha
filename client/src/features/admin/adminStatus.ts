@@ -3,12 +3,14 @@ import type { StoreMove } from '../../services/admin';
 import type { AdminBrand, PublishMissing, StoreStatus, StoreWhatsApp } from '../../types/api';
 
 interface BrandStatus {
-  label: 'Owner' | 'Invite open' | 'Invite expired' | 'No owner';
+  label: 'Owner' | 'Invite open' | 'Invite expired' | 'No owner' | 'Archived';
   tone: PillTone;
   needsAction: boolean;
 }
 
 export function brandStatus(brand: AdminBrand, now: number): BrandStatus {
+  if (brand.status === 'ARCHIVED')
+    return { label: 'Archived', tone: 'neutral', needsAction: false };
   if (brand.owner) return { label: 'Owner', tone: 'success', needsAction: false };
   if (!brand.invite) return { label: 'No owner', tone: 'danger', needsAction: true };
   return Date.parse(brand.invite.expiresAt) > now

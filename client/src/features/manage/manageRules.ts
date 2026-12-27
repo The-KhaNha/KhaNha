@@ -121,11 +121,13 @@ const STATUS_NOTE: Record<StoreStatus, string | null> = {
   DRAFT: tr('Draft: not public yet'),
   ACTIVE: null,
   SUSPENDED: tr('Suspended'),
-  ARCHIVED: tr('Closed'),
+  // Never listed: a deleted branch has left the picker (pickerEntries).
+  ARCHIVED: null,
 };
 
 /**
- * The selector's rows: each owned brand's template first, then its branches at every status; then the stores the
+ * The selector's rows: each owned brand's template first, then its branches at every status but deleted (ARCHIVED, as
+ * a deleted chain is left out whole); then the stores the
  * account is a MANAGER or STAFF member of; then, for an admin, the public stores. Each store once.
  */
 export function pickerEntries(
@@ -141,6 +143,8 @@ export function pickerEntries(
     rows.push(row);
   };
   for (const brand of brands ?? []) {
+    // A deleted chain or branch has left the board and Manage: My brands lists it apart, read-only.
+    if (brand.status === 'ARCHIVED') continue;
     const of = { group: brand.name, brandId: brand.id };
     if (brand.template)
       add({
@@ -151,7 +155,8 @@ export function pickerEntries(
         isTemplate: true,
       });
     for (const store of brand.stores)
-      add({ ...pick(store), ...of, note: STATUS_NOTE[store.status], isTemplate: false });
+      if (store.status !== 'ARCHIVED')
+        add({ ...pick(store), ...of, note: STATUS_NOTE[store.status], isTemplate: false });
   }
   for (const m of user.memberships)
     add({
@@ -205,3 +210,7 @@ export const ownedBranch = (brands: MyBrand[] | null | undefined, slug: string) 
 /** `store.publish`: the brand's owner alone. */
 export const canPublish = (user: User, brandId: string): boolean =>
   user.ownedBrands.some((b) => b.id === brandId);
+
+/** "Delete chain" is offered once every branch of the chain is deleted (archive_brand refuses it before). */
+export const canDeleteChain = (brand: Pick<MyBrand, 'status' | 'stores'>): boolean =>
+  brand.status !== 'ARCHIVED' && brand.stores.every((s) => s.status === 'ARCHIVED');

@@ -12,7 +12,8 @@ import {
   toProfileDraft,
   type ProfileDraft,
 } from '../features/manage/storeProfileRules';
-import { updateStoreProfile } from '../services/manageStores';
+import { DeleteFlow } from '../features/manage/DeleteFlow';
+import { archiveStore, updateStoreProfile } from '../services/manageStores';
 import type { ManagedStore } from '../types/api';
 import { useT } from '../lib/i18n';
 import { useLeaveWarning } from '../lib/useLeaveWarning';
@@ -169,5 +170,47 @@ function WhatsAppLink({ number }: { number: string }) {
         <QrCode value={url} label={t('QR code for your café’s WhatsApp')} className="w-40" />
       </Suspense>
     </div>
+  );
+}
+
+/**
+ * Manage → Profile's danger zone, for the brand's owner on a branch: "Delete this branch" (an archive; order and payment
+ * records are kept), confirmed with the branch's name and a code (DeleteFlow).
+ */
+export function DeleteBranchZone({
+  store,
+  email,
+  onDeleted,
+}: {
+  store: ManagedStore;
+  email: string;
+  onDeleted: () => void;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <Card as="section" padding="lg" className="mt-4" aria-labelledby="delete-branch-title">
+      <h2 id="delete-branch-title" className="font-bold">
+        {t('Delete this branch')}
+      </h2>
+      <p className="mt-1 text-caption text-muted">
+        {t(
+          'It closes for good: customers can no longer find it and its team loses access. Order and payment records are kept. Finish every open order first.',
+        )}
+      </p>
+      <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}>
+        {t('Delete branch')}
+      </Button>
+      {open && (
+        <DeleteFlow
+          kind="branch"
+          name={store.name}
+          email={email}
+          archive={(body) => archiveStore(store.id, body)}
+          onDone={onDeleted}
+          onCancel={() => setOpen(false)}
+        />
+      )}
+    </Card>
   );
 }
