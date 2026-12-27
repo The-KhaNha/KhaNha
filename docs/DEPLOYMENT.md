@@ -556,7 +556,7 @@ approval (P8, "Later: staging on AWS"; D5):
    CI), the run ends there: no build, no deploy, no approval prompt. An unknown commit counts as changed, and a
    manual run (Actions → deploy-staging → Run workflow) always deploys. Otherwise it waits for that push's `ci-ok`.
 2. Its `deploy` job (the `staging` Environment, one at a time, never cancelled) reads the **head of `dev`** and
-   stops unless that commit's `ci-ok` is green and staging does not already run it (`/khanha/staging/release`).
+   stops unless that commit's `ci-ok` is green, no dev infra run is unfinished (an apply waiting for your approval: that commit's own run deploys it once applied), and staging does not already run it (`/khanha/staging/release`).
    It then builds and pushes `dev-<sha7>` to `khanha/staging/web` and `khanha/staging/server` (a retry reuses an
    image already there), migrates the staging database with `scripts/ci/deploy-migrate.sh`, deploys with
    `scripts/ci/deploy-host.sh` (`DEPLOY_ENV=staging`, `DEPLOY_DOCUMENT=khanha-staging-deploy`), runs
@@ -886,12 +886,12 @@ user step in the dashboard).
 
 ### Web image headers
 
-| Path                      | `Cache-Control`                            | Why                                                                                                                                                  |
-| ------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Path                      | `Cache-Control`                            | Why                                                                                                                                                                                               |
+| ------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/assets/*`               | `public, max-age=31536000, immutable`      | Vite hashes these names; a changed file is a new URL. On success only: a 404 carries no header, so CloudFront keeps a missing chunk for its default error caching (10 s), never a year (scan F10) |
-| `/index.html`, SPA routes | `no-cache`                                 | a deploy or a config change must reach a returning visitor at once                                                                                   |
-| `/boot.js`                | `max-age=0, stale-while-revalidate=604800` | the copy a returning phone has runs at once, the new one is fetched for the next visit: no round trip before the app starts                          |
-| `/api/*`                  | the API's own `no-cache`                   | stock, menu and orders are always revalidated ([API.md](API.md#caching))                                                                             |
+| `/index.html`, SPA routes | `no-cache`                                 | a deploy or a config change must reach a returning visitor at once                                                                                                                                |
+| `/boot.js`                | `max-age=0, stale-while-revalidate=604800` | the copy a returning phone has runs at once, the new one is fetched for the next visit: no round trip before the app starts                                                                       |
+| `/api/*`                  | the API's own `no-cache`                   | stock, menu and orders are always revalidated ([API.md](API.md#caching))                                                                                                                          |
 
 Every location also sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy:
 strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self)`, `Strict-Transport-Security: max-age=86400`

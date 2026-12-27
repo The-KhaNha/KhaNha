@@ -128,6 +128,8 @@ jobs:
     permissions:
       contents: read
       checks: read
+      # gh run list: the dev infra runs not finished yet, checked again for the commit this job picks.
+      actions: read
       id-token: write
     outputs:
       # Also true when this commit was already deployed, so a re-run after a failed browser job still runs it.
@@ -159,6 +161,21 @@ jobs:
             echo "The head of dev ($commit) has ci-ok $ci: nothing deployed." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          # The ci job's wait was for this run's own commit; the head picked here, inside the lock, may be newer, and its
+          # infra apply may still wait for the user's approval (CodeRabbit on #398). Its own push's run waits for that
+          # apply and then deploys it, so this one stands down.
+          open=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow infra.yml --branch dev --event push --limit 20 \
+            --json status --jq '[.[] | select(.status != "completed")] | length')
+          applied=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?check_name=apply-staging&filter=latest" \
+            --jq '.check_runs[0] | if . == null then "none" else "\(.status) \(.conclusion)" end')
+          case "$open $applied" in
+            "0 none" | "0 completed success" | "0 completed skipped") ;;
+            *)
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "The head of dev ($commit) waits for its staging infra ($open unfinished, apply: $applied): nothing deployed; its own run deploys it." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+          esac
           ref=$(sed -n 's/^STAGING_REF="\([a-z0-9]*\)".*/\1/p' server/scripts/db-push.sh)
           [ -n "$ref" ] || { echo "::error::STAGING_REF is empty in server/scripts/db-push.sh"; exit 1; }
           {

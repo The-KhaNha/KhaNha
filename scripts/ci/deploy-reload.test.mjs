@@ -128,8 +128,17 @@ test("infra.yml queues dev's pushes apart from the production apply and the pull
   assert.match(group[1], /'infra-production'/);
 });
 
-test('deploy-staging waits for every unfinished dev infra run, and may list them', () => {
-  const ci = job(read('deploy-staging.yml'), 'ci');
-  assert.match(ci, /actions: read/);
-  assert.match(ci, /gh run list [^\n]*--workflow infra\.yml --branch dev --event push/);
+test('deploy-staging waits for every unfinished dev infra run, and checks again for the commit it picks', () => {
+  const text = read('deploy-staging.yml');
+  for (const name of ['ci', 'deploy']) {
+    const body = job(text, name);
+    assert.match(body, /actions: read/, `${name}: may list runs`);
+    assert.match(body, /gh run list [^\n]*--workflow infra\.yml --branch dev --event push/, name);
+  }
+});
+
+test("a release's plan waits out a staging apply's lock, so the production apply is not skipped", () => {
+  const timeout = read('infra.yml').match(/terraform plan [^\n]*-lock-timeout=(\d+)m/);
+  assert.ok(timeout, 'the plan sets -lock-timeout');
+  assert.ok(Number(timeout[1]) >= 20, `plan lock timeout ${timeout[1]}m`);
 });

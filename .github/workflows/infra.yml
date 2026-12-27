@@ -89,8 +89,10 @@ jobs:
           detailed=''
           [ "$GITHUB_EVENT_NAME" = schedule ] && detailed='-detailed-exitcode'
           # Under pipefail the pipe's status would hide exit code 2 behind tee, so read terraform's own.
+          # 20 minutes: dev's runs queue apart now, so a release's plan can meet a staging apply holding the lock (about
+          # 15 minutes at most); timing out would skip the production apply (CodeRabbit on #398).
           set +e
-          terraform plan -no-color -lock-timeout=5m $detailed | tee "$RUNNER_TEMP/plan.txt"
+          terraform plan -no-color -lock-timeout=20m $detailed | tee "$RUNNER_TEMP/plan.txt"
           code=${PIPESTATUS[0]}
           set -e
           { echo "### Terraform plan ($ROOT)"; echo '```'; cat "$RUNNER_TEMP/plan.txt"; echo '```'; } \
