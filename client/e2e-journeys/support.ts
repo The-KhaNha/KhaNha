@@ -39,23 +39,27 @@ export async function signIn(page: Page, who: Parameters<typeof account>[0]) {
 }
 
 /**
- * Calls the API as the signed-in user of `page`, with the token the app itself sends. Call before the navigation that
+ * Calls the API as the signed-in user of `page`, with the token and the client version the app itself sends (the API
+ * answers 426 to a request below its `min_client_version`, and to one with none). Call before the navigation that
  * makes the app's first signed-in request.
  */
 export function apiClient(page: Page) {
   let token: string | undefined;
   let origin: string | undefined;
+  let version: string | undefined;
   page.on('request', (request) => {
     const url = new URL(request.url());
-    const auth = request.headers()['authorization'];
-    if (auth && url.pathname.startsWith('/api/')) [token, origin] = [auth, url.origin];
+    const headers = request.headers();
+    const auth = headers['authorization'];
+    if (auth && url.pathname.startsWith('/api/'))
+      [token, origin, version] = [auth, url.origin, headers['x-client-version']];
   });
   /** Any answer, whatever its status: for cleanup, and for steps that judge the status themselves. */
   const send = async (method: string, path: string, data?: unknown) => {
     await expect.poll(() => token, { message: 'no signed-in API request seen' }).toBeTruthy();
     const response = await page.request.fetch(`${origin}/api${path}`, {
       method,
-      headers: { authorization: token! },
+      headers: { authorization: token!, ...(version && { 'x-client-version': version }) },
       data,
     });
     const text = await response.text();
