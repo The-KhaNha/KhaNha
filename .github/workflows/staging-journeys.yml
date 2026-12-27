@@ -149,7 +149,8 @@ jobs:
           [ -z "$SHA" ] || body="$body
           Release cut from $SHA; staging served ${SERVED:-something else, so the journeys did not run}."
           echo "$body" >> "$GITHUB_STEP_SUMMARY"
-          [[ "$PR" =~ ^[0-9]+$ ]] || exit 0
+          # Only a run that checked the release candidate speaks on a release PR.
+          [ -n "$SHA" ] && [[ "$PR" =~ ^[0-9]+$ ]] || exit 0
           state=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json state --jq .state)
           [ "$state" = OPEN ] || exit 0
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body"

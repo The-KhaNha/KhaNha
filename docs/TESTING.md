@@ -389,8 +389,9 @@ fails (`client/playwright.journeys.config.ts`, `client/e2e-journeys/`). Not the 
 
 - **When.** Once per release: `release.yml` → `prepare` starts it after opening the release PR (not on a dry run), when
   `dev` holds exactly what is being released. `prepare` first waits (up to 45 minutes) until staging's `/api/health`
-  serves that commit (`scripts/ci/staging-serves.sh`), and the run checks it again under the deploy lock, failing if it
-  does not. The result and both commits are commented on the release PR that started the run, to be read before merging
+  serves that commit (`scripts/ci/staging-serves.sh`; another commit counts only when nothing that reaches staging
+  differs, so a later dev build that changed the app does not), and the run checks it again under the deploy lock,
+  failing if it does not. A run speaks on a release PR only when it was given that commit. The result and both commits are commented on the release PR that started the run, to be read before merging
   (without the release App there is no PR number: the result is in the run's summary only). Also on demand: Actions → staging-journeys → Run workflow (from `dev`), or
   `gh workflow run staging-journeys.yml --ref dev`. Never nightly and never per PR. It shares `deploy-staging`'s lock, so
   it never runs during a deploy. The `staging` Environment stays limited to `dev` (never add `main` or `release/*`).

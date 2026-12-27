@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Whether staging serves a dev commit (release.yml waits for it, staging-journeys.yml checks it under the deploy
-# lock). Yes when its /api/health names that commit or a later one containing it, or an earlier one with nothing
-# since that reaches staging (deploy-needed.sh: such a push is never deployed). Prints the commit staging serves.
+# lock). Yes when its /api/health names that commit, or another with no difference that reaches staging
+# (deploy-needed.sh), earlier or later: a later dev build that changed the app is not the release. Prints the commit
+# staging serves.
 # Usage: scripts/ci/staging-serves.sh <staging-url> <commit>   (in a checkout of dev with full history)
 set -euo pipefail
 
@@ -13,5 +14,5 @@ served=$(curl -fsS --max-time 10 "${url%/}/api/health" | jq -r '.commit // empty
 echo "$served"
 # Deployed after this checkout was made.
 git cat-file -e "$served^{commit}" 2>/dev/null || git fetch --quiet origin dev || true
-git merge-base --is-ancestor "$commit" "$served" 2>/dev/null ||
+[ "$served" = "$commit" ] ||
   "$(dirname "$0")/deploy-needed.sh" "$served" "$commit" | grep -qx needed=false

@@ -19,8 +19,12 @@ interface MenuDish {
   preorder: { state: string }[] | null;
 }
 
-/** Marks the pre-orders these journeys make, so cleanup finds them by name. */
-const WINDOW_NAME = 'Journey test';
+/**
+ * Marks the pre-orders these journeys make, so cleanup finds them by name: one per run (an attempt's lost create
+ * answer is still found), in a pattern no manager types, so a window someone named "Journey test" is never ended.
+ */
+const WINDOW_NAME = `Journey test · run ${process.env.GITHUB_RUN_ID ?? 'local'}`;
+const JOURNEY_WINDOW = /^Journey test · run (\d+|local)$/;
 
 /**
  * Ends every journey pre-order still live: this attempt's, one whose create answer was lost, and one an earlier attempt
@@ -32,7 +36,7 @@ async function endJourneyPreorders(manager: Api, store: string) {
   const windows = (list.body as { orderWindows?: { id: string; name: string }[] } | null)
     ?.orderWindows;
   if (!windows) return notCleaned(`pre-orders: listing them answered ${list.status}`);
-  for (const { id } of windows.filter((w) => w.name === WINDOW_NAME)) {
+  for (const { id } of windows.filter((w) => JOURNEY_WINDOW.test(w.name))) {
     const { status } = await sendRetrying(manager, 'DELETE', `${path}/${id}`);
     if (status < 200 || status >= 300) notCleaned(`pre-order ${id}: ending it answered ${status}`);
   }

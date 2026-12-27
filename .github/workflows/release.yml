@@ -86,7 +86,8 @@ jobs:
           STAGING_URL: ${{ vars.STAGING_URL || 'https://staging.khanha.in' }}
         run: |
           served=
-          for _ in $(seq 1 90); do
+          deadline=$((SECONDS + 45 * 60))
+          while [ "$SECONDS" -lt "$deadline" ]; do
             served=$(scripts/ci/staging-serves.sh "$STAGING_URL" "$SHA") && break
             served=
             sleep 30

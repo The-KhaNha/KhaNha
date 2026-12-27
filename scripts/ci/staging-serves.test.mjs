@@ -24,6 +24,7 @@ test('staging-serves: only a build that holds the release counts', (t) => {
   const old = commit('server/a');
   const release = commit('server/b');
   const docsOnly = commit('docs/c');
+  const changed = commit('client/d');
 
   const serves = (served, wanted) => {
     mkdirSync(join(dir, 'api'), { recursive: true });
@@ -32,7 +33,8 @@ test('staging-serves: only a build that holds the release counts', (t) => {
   };
   assert.equal(serves(old, release), false, 'the previous build');
   assert.equal(serves(release, release), true, 'the release');
-  assert.equal(serves(docsOnly, release), true, 'a later build');
+  assert.equal(serves(docsOnly, release), true, 'a later build that changed nothing deployed');
+  assert.equal(serves(changed, release), false, 'a later build that changed the app');
   assert.equal(serves(release, docsOnly), true, 'nothing deployable since');
   assert.equal(serves('unknown', release), false, 'no commit');
 });
