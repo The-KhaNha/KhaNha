@@ -463,6 +463,19 @@ export const rateLimited = (
     firstInWindow ? undefined : 'debug',
   );
 
+/**
+ * A customer already holding max_pending_checkouts unpaid checkouts (orders_cap_pending_checkouts, security scan F6):
+ * the wait is until their oldest hold lapses.
+ */
+export const pendingCheckoutsLimit = (retryAfterSeconds: number): AppError =>
+  new AppError(
+    429,
+    'RATE_LIMITED',
+    'You have too many checkouts waiting for payment. Please try again in a few minutes.',
+    { kind: 'rateLimit', retryAfterSeconds },
+    { limiter: 'pending-checkouts', keyedBy: 'user' },
+  );
+
 /** A phone code past one of its daily bounds (claim_phone_code): they count the last day, so a minute changes nothing. */
 export const phoneCodeLimit = (retryAfterSeconds: number): AppError =>
   new AppError(

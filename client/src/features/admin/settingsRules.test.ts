@@ -33,6 +33,7 @@ const saved: SiteSettings = {
   orderWindowHorizonWeeks: 4,
   pickupReminderMinutes: 30,
   whatsappMonthlyTemplateCap: 0,
+  maxPendingCheckouts: 5,
   maxActiveAnnouncements: 3,
   maxBannerSlides: 5,
   newItemDays: 7,
@@ -209,7 +210,7 @@ describe('setting groups', () => {
 
   it('holds the fields of the design, in its order', () => {
     expect(SETTING_GROUPS.map(({ id }) => [id, groupKeys(id).length])).toEqual([
-      ['ordering', 11],
+      ['ordering', 12],
       ['cancellation', 3],
       ['complaints', 2],
       ['banner', 5],

@@ -117,3 +117,19 @@ test('infra.yml starts the reload after every apply, staging and production', ()
     assert.match(body, /actions: write/);
   }
 });
+
+// Security scan 27 December 2026, F1: the staging apply waits for the user's approval now. An unapproved one must not
+// queue a release's production apply behind it, and staging must not deploy past an infra run still waiting.
+test("infra.yml queues dev's pushes apart from the production apply and the pull requests' plans", () => {
+  const group = read('infra.yml').match(/concurrency:\n\s+group: (.+)\n/);
+  assert.ok(group, 'a workflow-level concurrency group');
+  assert.match(group[1], /refs\/heads\/dev/);
+  assert.match(group[1], /'infra-staging'/);
+  assert.match(group[1], /'infra-production'/);
+});
+
+test('deploy-staging waits for every unfinished dev infra run, and may list them', () => {
+  const ci = job(read('deploy-staging.yml'), 'ci');
+  assert.match(ci, /actions: read/);
+  assert.match(ci, /gh run list [^\n]*--workflow infra\.yml --branch dev --event push/);
+});

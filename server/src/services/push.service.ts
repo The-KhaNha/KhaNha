@@ -38,7 +38,9 @@ export async function savePushSubscription(
     .select('id')
     .single()
     .throwOnError();
-  // Each device is one queued push per notification: a cap keeps one account from flooding the shared queue.
+  // Each device is one queued push per notification: a cap keeps one account from flooding the shared queue. The
+  // devices past it are deleted, not revoked: a revoked row stays for good, so made-up endpoints would grow the table
+  // without end (security scan 27 December 2026, F8). A device that comes back subscribes again.
   const { data: extra } = await supabaseAdmin
     .from('push_subscriptions')
     .select('id')
@@ -50,7 +52,7 @@ export async function savePushSubscription(
   if (extra.length > 0) {
     await supabaseAdmin
       .from('push_subscriptions')
-      .update({ revoked_at: new Date().toISOString() })
+      .delete()
       // A device re-bound to another account between the read and this write is that account's now: left alone.
       .eq('user_id', userId)
       .in(

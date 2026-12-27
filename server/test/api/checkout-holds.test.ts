@@ -6,7 +6,14 @@ import { LIMITS } from '../../src/schemas/limits';
 import { rupeesToPaise } from '../../src/utils/money';
 import type { Json } from '../../src/types/database';
 import { supabaseAdmin } from '../../src/utils/supabase';
-import { localExec, localSql, settle, waitForLock, type TestUser } from '../setup/helpers';
+import {
+  localExec,
+  localSql,
+  resetSiteSettings,
+  settle,
+  waitForLock,
+  type TestUser,
+} from '../setup/helpers';
 import { customer1, menuItem, placeOrder, storeId, useOrdersFixture } from '../setup/orders';
 
 // P5 PR 05, the holds in SQL (create_checkout, abandon_checkout, expire_holds), at the RPC: no route calls them yet.
@@ -127,6 +134,52 @@ describe('create_checkout', () => {
       expect((await expireAt(new Date())).data).toBe(0);
       expect((await order(orderId!)).status).toBe('PENDING_PAYMENT');
     } finally {
+      await setStock('Blueberry Muffin', null);
+    }
+  });
+
+  // Security scan 27 December 2026, F6: one customer could hold any number of unpaid checkouts, each taking stock,
+  // and keep a store's limited items sold out without paying (ADR-009's bound, never built until now).
+  it('refuses a checkout past max_pending_checkouts, gives its stock back, and counts neither replays nor released holds', async () => {
+    await supabaseAdmin
+      .from('site_settings')
+      .update({ max_pending_checkouts: 2 })
+      .eq('id', true)
+      .throwOnError();
+    await setStock('Blueberry Muffin', 10);
+    try {
+      const keys = [randomUUID(), randomUUID()];
+      const held = [];
+      for (const key of keys) {
+        const { data, error } = await checkout(customer1, [line('Blueberry Muffin')], {
+          p_idempotency_key: key,
+        });
+        expect(error).toBeNull();
+        held.push(data as string);
+      }
+      expect(await stockOf('Blueberry Muffin')).toBe(8);
+
+      const third = await checkout(customer1, [line('Blueberry Muffin')], {
+        p_idempotency_key: randomUUID(),
+      });
+      expect(third.error?.message).toBe('TOO_MANY_PENDING_CHECKOUTS');
+      expect(JSON.parse(third.error?.details ?? '{}').retryAfterSeconds).toBeGreaterThan(0);
+      expect(await stockOf('Blueberry Muffin')).toBe(8);
+
+      // A retried request answers with its own hold: it is not one more.
+      const replay = await checkout(customer1, [line('Blueberry Muffin')], {
+        p_idempotency_key: keys[0],
+      });
+      expect(replay.error).toBeNull();
+      expect(replay.data).toBe(held[0]);
+
+      await abandon(String(held[0])).throwOnError();
+      const after = await checkout(customer1, [line('Blueberry Muffin')], {
+        p_idempotency_key: randomUUID(),
+      });
+      expect(after.error).toBeNull();
+    } finally {
+      await resetSiteSettings();
       await setStock('Blueberry Muffin', null);
     }
   });

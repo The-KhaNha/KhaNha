@@ -143,13 +143,13 @@ disagree. `gh api repos/The-KhaNha/KhaNha/actions/oidc/customization/sub` shows 
 
 In GitHub → Settings → **Environments**, create:
 
-| Environment        | Protection                                                                                                                   | Variable `AWS_ROLE_ARN`                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `infra-plan`       | none (it plans pull requests; its role is read-only)                                                                         | `terraform output` → `role_arns.infra-plan` |
-| `production-infra` | required reviewer: you; deployment branches: `main` only                                                                     | `role_arns.production-infra`                |
-| `production`       | required reviewer: you; deployment branches and tags: `main`, `client-v*`, `server-v*` (used from PR 07 on)                  | `role_arns.production`                      |
-| `staging-infra`    | no reviewer (staging applies on every merge into `dev`, the user, 23 December 2026); deployment branches: `dev` only         | `role_arns.staging-infra`                   |
-| `staging`          | none (it deploys every green `dev` push that changes what staging runs, deploy-staging.yml); deployment branches: `dev` only | `role_arns.staging`                         |
+| Environment        | Protection                                                                                                                                       | Variable `AWS_ROLE_ARN`                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `infra-plan`       | none (it plans pull requests; its role is read-only)                                                                                             | `terraform output` → `role_arns.infra-plan` |
+| `production-infra` | required reviewer: you; deployment branches: `main` only                                                                                         | `role_arns.production-infra`                |
+| `production`       | required reviewer: you; deployment branches and tags: `main`, `client-v*`, `server-v*` (used from PR 07 on)                                      | `role_arns.production`                      |
+| `staging-infra`    | required reviewer: you (its role is admin on the account production shares; security scan F1, 27 December 2026); deployment branches: `dev` only | `role_arns.staging-infra`                   |
+| `staging`          | none (it deploys every green `dev` push that changes what staging runs, deploy-staging.yml); deployment branches: `dev` only                     | `role_arns.staging`                         |
 
 Then the repository variables (Settings → Secrets and variables → Actions → **Variables**), or with `gh`:
 
@@ -186,9 +186,12 @@ Run workflow with its tag.
    `ci.yml`'s `infra` job also checks `terraform fmt` and `validate` for every root, without AWS. Only pull requests
    from branches of this repository are planned. A fork's pull request skips the plan, because its code would run with
    the account's read access; a maintainer re-opens it from a branch here to see a plan.
-2. It merges into `dev`, and `infra.yml`'s **apply-staging** job applies it at once (the `staging-infra` Environment
-   limits it to `dev` and asks no one); its plan is in that run's summary. `deploy-staging.yml` waits for that apply
-   before it touches the host, so a release that needs what it makes (a log group) never starts first. Staging is where
+2. It merges into `dev`, and `infra.yml`'s **apply-staging** job waits for you (the `staging-infra` Environment, limited
+   to `dev`); read the staging plan in the run's summary, then approve. The approval matters: the staging apply role
+   holds `AdministratorAccess` on the one AWS account that production shares, so a change merged into `dev` could
+   otherwise reach production's resources unreviewed (security scan F1, 27 December 2026; scoping that role is
+   `plans/TODO.md`). `deploy-staging.yml` waits up to 4 hours for that apply before it touches the host, so a release
+   that needs what it makes (a log group) never starts first. Staging is where
    a change is applied first (ADR-007 as amended). When a release reaches `main` (production), `infra.yml` plans again, then its **apply** job waits for
    you (the `production-infra` Environment). Read the production plan in the summary, then approve.
 3. A second run on an unchanged tree plans "No changes".

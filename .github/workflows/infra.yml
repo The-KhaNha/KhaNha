@@ -26,9 +26,12 @@ permissions:
   contents: read
 
 # One run at a time against the two roots' state. `queue: max` lets every pending run wait: by default a newer pending
-# run replaces the older one, so a pull request's plan could silently drop a main push's apply.
+# run replaces the older one, so a pull request's plan could silently drop a main push's apply. Pushes to dev queue on
+# their own: their staging apply waits for the user's approval, and an unapproved one must not hold up a release's
+# production apply or a pull request's plan (security scan F1, 27 December 2026). Terraform's state lock still keeps two
+# runs off one root at once (`-lock-timeout`).
 concurrency:
-  group: infra-production
+  group: ${{ github.ref == 'refs/heads/dev' && github.event_name == 'push' && 'infra-staging' || 'infra-production' }}
   queue: max
   cancel-in-progress: false
 

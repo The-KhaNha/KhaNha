@@ -33,7 +33,8 @@ Rate limiting has three layers:
   shared: the API then moves to `rate-limiter-flexible` with a Redis store, chosen by `RATE_LIMIT_STORE=memory|redis`,
   with the same 429 contract.
 - **In the database,** where correctness matters more than speed: for example at most N `PENDING_PAYMENT` orders per
-  user, checked inside `create_checkout`.
+  user, checked as `create_checkout` writes one (the trigger `orders_cap_pending_checkouts`, N the site setting
+  `max_pending_checkouts`; built 27 December 2026 after a security scan found it missing).
 - **At the edge:** AWS WAF managed rules, with rate-based rules only on the sensitive paths and set high.
 
 Once the shared store exists, a request arriving while it is unavailable fails open for reads, and fails closed for

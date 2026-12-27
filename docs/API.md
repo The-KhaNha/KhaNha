@@ -635,7 +635,7 @@ the cancellation policy version the customer was shown and agreed to). `storeId`
 | 404    | `NOT_FOUND` (no such store, or it is not `ACTIVE`)                                                                                                                                                                                                                                                                     |
 | 409    | `PAYMENTS_NOT_ENABLED`, `POLICY_CHANGED`, `CHECKOUT_EXPIRED` (`details: { orderId, orderNumber }`), `IDEMPOTENCY_KEY_REUSED`, `STORE_PAUSED`, `PRICE_CHANGED`, `ORDER_WINDOW_FULL`                                                                                                                                     |
 | 413    | `PAYLOAD_TOO_LARGE`                                                                                                                                                                                                                                                                                                    |
-| 429    | `RATE_LIMITED`                                                                                                                                                                                                                                                                                                         |
+| 429    | `RATE_LIMITED`: the write limiter, or a customer already holding `maxPendingCheckouts` unpaid checkouts ("You have too many checkouts waiting for payment…", `Retry-After` until the oldest hold lapses; nothing held; security scan F6)                                                                               |
 | 503    | `PAYMENT_UNAVAILABLE` (no `details`; the provider's error is logged)                                                                                                                                                                                                                                                   |
 
 ### POST /checkout/quote
@@ -779,7 +779,7 @@ answer is `Cache-Control: no-store`: it holds a customer's own words. The list o
   (`uploadLimiter`, the same types and sizes). `complete` puts it on the complaint and answers the complaint; a repeat changes
   nothing.
   - 400 `UPLOAD_INVALID` (`state`) when it already has a photo that did not fail, or is about no order; also when
-    `COMPLAINT_PHOTO_UPLOADS_PER_DAY` uploads were started for it in the last day (failed ones aside), and on `complete`
+    `COMPLAINT_PHOTO_UPLOADS_PER_DAY` uploads were started for it in the last day (failed ones too: a failed decode cost the worker as much, scan F7), and on `complete`
     for an upload that can no longer go on the complaint, before it is queued for decoding (security scan F9).
   - 409 `INVALID_STATUS_TRANSITION` once it is answered.
 - **`GET /complaints/:complaintId/photo`** is the picture itself (`private, no-store`): for who wrote the complaint, its store's
@@ -985,15 +985,17 @@ signature is computed over the raw bytes. Its own per-IP limiter is `RATE_LIMIT_
 - A good one is kept once in the `payment_events` inbox (a retried delivery is ignored, keyed by provider and event
   id) with a `payment.webhook_received` event, and answered 200 `{ received: true }` at once. The worker acts on it
   ([JOBS.md](JOBS.md)). The `info` line `Webhook received` carries `provider`, `kind`, `status` and `duplicate`.
-- An unknown provider, or `fake` while `PAYMENT_PROVIDER` is not `fake` (never in production), is 404 `NOT_FOUND`.
+- An unknown provider, `fake` while `PAYMENT_PROVIDER` is not `fake` (never in production), or a provider whose keys
+  are not set here is 404 `NOT_FOUND` (an unconfigured one was a 503 that any anonymous POST could use to trip the 5xx
+  alarms: security scan F11, 27 December 2026).
 
-| Status | Code                                     |
-| ------ | ---------------------------------------- |
-| 200    | `{ received: true }` (a repeat too)      |
-| 400    | `BAD_REQUEST` (signature refused)        |
-| 404    | `NOT_FOUND` (unknown provider)           |
-| 413    | `PAYLOAD_TOO_LARGE` (a body over 256 KB) |
-| 429    | `RATE_LIMITED` (the webhook limiter)     |
+| Status | Code                                           |
+| ------ | ---------------------------------------------- |
+| 200    | `{ received: true }` (a repeat too)            |
+| 400    | `BAD_REQUEST` (signature refused)              |
+| 404    | `NOT_FOUND` (unknown or unconfigured provider) |
+| 413    | `PAYLOAD_TOO_LARGE` (a body over 256 KB)       |
+| 429    | `RATE_LIMITED` (the webhook limiter)           |
 
 ### GET /stores/:storeId/orders
 
@@ -1752,7 +1754,8 @@ route ([JOBS.md](JOBS.md#notifications)). None of the four uses `writeLimiter`.
   `*.notify.windows.com`, `*.push.apple.com`; no port, no credentials) and `keys.p256dh` and `keys.auth` (base64url of exactly a
   65-byte P-256 key and a 16-byte secret). Anything else is 400 `VALIDATION_ERROR`. The row is keyed by `endpoint`: a
   device that was another account's is re-bound to the caller, and a revoked one is revived. An account keeps at most
-  `MAX_PUSH_DEVICES` (10) live devices: subscribing another revokes the least recently seen. Answers 201 `{ subscription: { id } }`; the client keeps the
+  `MAX_PUSH_DEVICES` (10) live devices: subscribing another deletes the least recently seen (deleted, not revoked, so made-up
+  endpoints cannot grow the table: scan F8). `writeLimiter` applies, as on `DELETE` and `POST /me/notifications/read`. Answers 201 `{ subscription: { id } }`; the client keeps the
   id for the DELETE. It does not need `push` to be configured or the flag to be on.
 - **`DELETE /me/push-subscriptions/:id`** removes one of the caller's own subscriptions: 204. An unknown id or
   another user's is 404 `NOT_FOUND` ("There is no such push subscription."). A malformed id is 400.
@@ -1810,6 +1813,7 @@ Body (`server/src/schemas/admin.schema.ts`), every field optional but at least o
 | `grievanceOfficerPhone`                               | string | a valid phone number of at most 30 characters, or `''`                                                                   |
 | `sellerLegalName`, `sellerAddress`                    | string | trimmed, at most 120 and 300 characters; `''` clears                                                                     |
 | `holdTtlSeconds`                                      | number | whole number, 120–1800 ("Checkout hold must be …")                                                                       |
+| `maxPendingCheckouts`                                 | number | whole number, 1–50 ("Unpaid checkouts per customer must be …")                                                           |
 | `defaultCommissionBps`                                | number | whole number, 0–5000 ("Default commission must be …"); the commission in basis points a store without its own is charged |
 | `complaintWindowHours`                                | number | whole number, 1–168 ("Complaint window must be …")                                                                       |
 | `complaintReviewLimit`                                | number | whole number, 0–20 ("Complaint review limit must be …")                                                                  |
@@ -2350,6 +2354,7 @@ nothing changes for clients. A new money field carries paise and says so in its 
 | `grievanceOfficerName`, `grievanceOfficerDesignation`, `grievanceOfficerEmail`, `grievanceOfficerPhone` | string            | default `''`; shown to everyone on `/policies`                                                                                  |
 | `sellerLegalName`, `sellerAddress`, `supportEmail`                                                      | string            | default `''`; shown to everyone on `/policies`                                                                                  |
 | `holdTtlSeconds`                                                                                        | number            | 120–1800, default 600; how long a checkout holds its stock ([PAYMENTS.md](PAYMENTS.md#holds))                                   |
+| `maxPendingCheckouts`                                                                                   | number            | 1–50, default 5; unpaid checkouts one customer may hold at once (security scan F6)                                              |
 | `defaultCommissionBps`                                                                                  | number            | 0–5000, default 0; the commission in basis points (100 = 1%) snapshotted on each paid order unless the store has its own        |
 | `complaintWindowHours`                                                                                  | number            | 1–168, default 24; how long after collection an order may be reported to its store                                              |
 | `complaintReviewLimit`                                                                                  | number            | 0–20, default 2; a customer with more upheld complaints in 30 days goes to an admin                                             |

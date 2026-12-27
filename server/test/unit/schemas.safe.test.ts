@@ -29,6 +29,17 @@ describe('registerSchema', () => {
     expect(registerSchema.safeParse({ ...base, password: 'open sesame' }).success).toBe(true);
   });
 
+  // Security scan 27 December 2026, F16: the erasure placeholder's domain cannot be registered.
+  it('refuses an address on the reserved .invalid domain', () => {
+    const user = { name: 'Ravi Kumar', password: 'pw123456', phone: '9876543210' };
+    for (const email of [
+      'deleted-7d0f4b8e-3c1a-4f5e-9b2d-1a2b3c4d5e6f@deleted.invalid',
+      'Someone@Deleted.INVALID ',
+    ])
+      expect(registerSchema.safeParse({ ...user, email }).success).toBe(false);
+    expect(registerSchema.safeParse({ ...user, email: 'ravi@invalid.example' }).success).toBe(true);
+  });
+
   const base = {
     name: 'Ann',
     email: 'ann@example.test',

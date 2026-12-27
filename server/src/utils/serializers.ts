@@ -332,6 +332,7 @@ export function toSiteSettingsDto(settings: Tables<'site_settings'>): SiteSettin
     orderWindowHorizonWeeks: settings.order_window_horizon_weeks,
     pickupReminderMinutes: settings.pickup_reminder_minutes,
     whatsappMonthlyTemplateCap: settings.whatsapp_monthly_template_cap,
+    maxPendingCheckouts: settings.max_pending_checkouts,
     maxActiveAnnouncements: settings.max_active_announcements,
     maxBannerSlides: settings.max_banner_slides,
     newItemDays: settings.new_item_days,

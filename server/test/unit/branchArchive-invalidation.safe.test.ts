@@ -41,7 +41,22 @@ vi.mock('../../src/utils/supabase', () => {
       return { data: name === 'store_open_orders' ? 0 : db.changed };
     },
   });
-  return { supabaseAdmin: { from, rpc }, raisedByDatabase: () => undefined };
+  // An authenticator enrolled long ago, so its fresh code stands as the step-up (domain/stepUp.ts).
+  const auth = {
+    admin: {
+      mfa: {
+        listFactors: async () => ({
+          data: {
+            factors: [
+              { factor_type: 'totp', status: 'verified', created_at: '2026-01-01T00:00:00Z' },
+            ],
+          },
+          error: null,
+        }),
+      },
+    },
+  };
+  return { supabaseAdmin: { from, rpc, auth }, raisedByDatabase: () => undefined };
 });
 
 let archiveStore: typeof StoreService.archiveStore;

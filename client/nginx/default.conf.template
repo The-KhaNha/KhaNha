@@ -28,10 +28,12 @@ server {
         return 200 "ok\n";
     }
 
-    # Content-hashed by Vite: a changed file gets a new name.
+    # Content-hashed by Vite: a changed file gets a new name. Not `always`: a 404 for a missing chunk must not be cached
+    # for a year, or anyone could request an old release's names and break a rollback for everyone behind CloudFront
+    # (security scan 27 December 2026, F10).
     location /assets/ {
         include /etc/nginx/conf.d/snippets/security.conf;
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Cache-Control "public, max-age=31536000, immutable";
         try_files $uri =404;
     }
 

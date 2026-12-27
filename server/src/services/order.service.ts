@@ -212,14 +212,18 @@ export async function pickupTokens(
 }
 
 /**
- * The customer who placed it, or a caller whose access at its store holds `orders.view`. Any other order looks exactly
- * like a missing one (404), so ids cannot be probed.
+ * The customer who placed it, or a caller whose access at its store holds `orders.view`; an unpaid or abandoned
+ * checkout (HIDDEN_STATUSES) only its customer, as getStoreOrder (security scan 27 December 2026, F20). Any other
+ * order looks exactly like a missing one (404), so ids cannot be probed.
  */
 export async function getOrder(user: AuthUser, id: string): Promise<OrderWithDetails> {
   if (!isUuid(id)) throw notFound('Order not found.');
   const { data: order } = await selectOrders().eq('id', id).maybeSingle().throwOnError();
   if (!order) throw notFound('Order not found.');
-  if (order.user_id !== user.id) accessToOrder(user, order, 'orders.view');
+  if (order.user_id !== user.id) {
+    if (HIDDEN_STATUSES.includes(order.status)) throw notFound('Order not found.');
+    accessToOrder(user, order, 'orders.view');
+  }
   return order;
 }
 

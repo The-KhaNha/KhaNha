@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { gatewayFor } from '../integrations/payments';
 import { isPaymentProvider } from '../integrations/payments/port';
-import { badRequest, notFound } from '../utils/errors';
+import { badRequest, IntegrationError, notFound } from '../utils/errors';
 import { env } from '../utils/env';
 import { recordPaymentEvent } from '../services/payment.service';
 
@@ -17,7 +17,7 @@ export async function receiveWebhook(req: Request, res: Response): Promise<void>
   if (!isPaymentProvider(provider) || (provider === 'fake' && env.PAYMENT_PROVIDER !== 'fake'))
     throw notFound();
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-  const event = gatewayFor(provider).verifyWebhook(raw, req.headers);
+  const event = gatewayOrNotFound(provider).verifyWebhook(raw, req.headers);
   if (!event) {
     req.log.warn({ provider }, 'Webhook signature refused');
     throw badRequest('The webhook could not be verified.');
@@ -28,4 +28,17 @@ export async function receiveWebhook(req: Request, res: Response): Promise<void>
     'Webhook received',
   );
   res.json({ received: true });
+}
+
+/**
+ * A provider with no keys here sends nothing here: its webhook is a 404 like an unknown one. Left as gatewayFor's 503,
+ * any anonymous POST would log at error and count toward the 5xx alarms (security scan 27 December 2026, F11).
+ */
+function gatewayOrNotFound(provider: Parameters<typeof gatewayFor>[0]) {
+  try {
+    return gatewayFor(provider);
+  } catch (err) {
+    if (err instanceof IntegrationError && err.operation === 'configure') throw notFound();
+    throw err;
+  }
 }

@@ -104,16 +104,18 @@ meRouter.get(
   validate(listNotificationsSchema, 'query'),
   notification.listNotifications,
 );
-meRouter.post('/notifications/read', requireAuth, notification.markNotificationsRead);
+meRouter.post('/notifications/read', requireAuth, writeLimiter, notification.markNotificationsRead);
 meRouter.post(
   '/push-subscriptions',
   requireAuth,
+  writeLimiter,
   validate(pushSubscriptionSchema),
   notification.savePushSubscription,
 );
 meRouter.delete(
   '/push-subscriptions/:id',
   requireAuth,
+  writeLimiter,
   validate(pushSubscriptionParamsSchema, 'params'),
   notification.deletePushSubscription,
 );
