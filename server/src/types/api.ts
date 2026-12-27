@@ -679,11 +679,12 @@ export interface OrderDto {
 }
 
 /**
- * The owner's review of an order: `editableUntil` as on ReviewDto; or, with `id: null`, none yet and they may write one
- * until `until` (collection + reviewWindowDays, while reviews are on).
+ * The owner's review of an order: its fields and `editableUntil` as on ReviewDto; or, with `id: null`, none yet and they
+ * may write one until `until` (collection + reviewWindowDays, while reviews are on).
  */
 export type OrderReviewDto =
-  { id: string; rating: number; editableUntil: string } | { id: null; until: string };
+  | Pick<ReviewDto, 'id' | 'rating' | 'comment' | 'tags' | 'items' | 'editableUntil'>
+  | { id: null; until: string };
 
 /**
  * One moment in an order's life (P6.4), from its domain events, oldest first. `by` is a store member's first name,

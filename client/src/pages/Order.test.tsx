@@ -68,6 +68,13 @@ vi.mock('../features/checkout/PaymentStep', () => ({
 vi.mock('../features/complaints/ReportProblem', () => ({
   ReportProblem: () => <p>report a problem</p>,
 }));
+vi.mock('../features/reviews/ReviewCard', () => ({
+  ReviewCard: ({ onSent }: { onSent: (review: object) => void }) => (
+    <button type="button" onClick={() => onSent({ id: 'r1' })}>
+      rate
+    </button>
+  ),
+}));
 const { OrderPage } = await import('./Order');
 
 const page = () => (
@@ -245,6 +252,22 @@ describe('OrderPage payment step', () => {
     state.mutate.mockClear();
     render(page());
     fireEvent.click(screen.getByText('payment step'));
+    expect(state.mutate).toHaveBeenCalledTimes(1);
+    expect(state.retry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('OrderPage rating', () => {
+  it('offers it on a collected order only; a sent rating shows at once and the order is read again', () => {
+    state.order = order('READY');
+    const view = render(page());
+    expect(screen.queryByText('rate')).toBeNull();
+    view.unmount();
+    state.order = order('COLLECTED');
+    state.retry.mockClear();
+    state.mutate.mockClear();
+    render(page());
+    fireEvent.click(screen.getByText('rate'));
     expect(state.mutate).toHaveBeenCalledTimes(1);
     expect(state.retry).toHaveBeenCalledTimes(1);
   });

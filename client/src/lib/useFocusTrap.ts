@@ -3,13 +3,25 @@ import { useEffect, useState, type RefObject } from 'react';
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const isRadio = (el: Element): el is HTMLInputElement =>
+  el instanceof HTMLInputElement && el.type === 'radio' && el.name !== '';
+
 function focusablesIn(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+  const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     // :disabled also matches a control inside a disabled <fieldset>, which [disabled] alone misses: the browser skips
     // it on Tab, so a trap that counted it would stall there.
     (el) =>
       !el.hasAttribute('aria-hidden') && !el.matches(':disabled') && el.getClientRects().length > 0,
   );
+  // Tab stops on one radio per group, the checked one (else the first); arrow keys move within it. A trap that took
+  // an unchecked radio as its first stop would let Shift+Tab from the checked one leave the dialog.
+  return items.filter((el) => {
+    if (!isRadio(el)) return true;
+    const group = items.filter(
+      (other): other is HTMLInputElement => isRadio(other) && other.name === el.name,
+    );
+    return el.checked || (!group.some((radio) => radio.checked) && group[0] === el);
+  });
 }
 
 // Open traps by rank. A sheet opened over another (a confirm over a detail sheet) portals outside it, so only the top

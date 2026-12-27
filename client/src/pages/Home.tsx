@@ -5,6 +5,7 @@ import { cardClasses } from '../components/Card';
 import { NotFoundPage } from './NotFound';
 import { PoliciesLink } from '../components/PoliciesLink';
 import { StoreCard, StoreCardSkeleton } from '../components/StoreCard';
+import { StoreReviews } from '../features/reviews/StoreReviews';
 import { HomeHero } from '../features/stores/HomeHero';
 import { useStoreByRef } from '../features/stores/useStores';
 
@@ -21,6 +22,9 @@ const steps: { icon: LucideIcon; title: string; copy: string }[] = [
 export function HomePage() {
   const { storeSlug = '' } = useParams();
   const { store, isLoading, error, retry } = useStoreByRef(storeSlug);
+  // With its stars: `reviews` is decided per café and person, so /api/config's value (decided for nobody) cannot say
+  // whether this café takes ratings (flag-rules.safe.test.ts). A café below ratingMinCount shows neither yet.
+  const reviewsOn = Boolean(store?.rating);
 
   return (
     // No page-level fade: the store card's cover is the page's largest paint, and a fading ancestor delays it.
@@ -82,6 +86,7 @@ export function HomePage() {
           ))}
         </ol>
       </section>
+      {store && reviewsOn && <StoreReviews storeRef={store.slug} />}
       <PoliciesLink />
     </div>
   );
