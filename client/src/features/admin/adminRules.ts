@@ -25,6 +25,7 @@ export const ADMIN_SECTIONS = [
     label: 'Restaurants',
     group: 'restaurants',
   },
+  { path: 'stores', label: 'Stores', group: 'restaurants' },
   {
     path: 'whatsapp',
     label: 'WhatsApp numbers',

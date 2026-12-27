@@ -42,6 +42,8 @@ export const LIMITS = {
     addressMax: 200,
     // What staff tell customers when they pause (P6 follow-up), as stores.pause_reason's CHECK.
     pauseReasonMax: 120,
+    // Why an admin suspended, restored or archived it (P7.4), as stores.status_reason's CHECK.
+    statusReasonMax: 200,
   },
   // Who answers for the platform on /policies (P7-B.7), as the CHECK constraints on public.site_settings. A phone is
   // kept as typed, so its bound leaves room for spaces and brackets around phoneDigits.
