@@ -934,6 +934,7 @@ const toUnitCostDto = (row: CostRow | undefined): UnitCostDto | null =>
     : null;
 
 export function toCostsDto({
+  timezone,
   items,
   groups,
   itemGroupIds,
@@ -941,6 +942,7 @@ export function toCostsDto({
   optionCosts,
 }: Awaited<ReturnType<typeof listCosts>>): CostsDto {
   return {
+    timezone,
     items: items.map((item) => ({
       menuItemId: item.id,
       name: item.name,
