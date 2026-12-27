@@ -278,7 +278,9 @@ export async function ownerReviews(
   const [{ data: reviews }, { review_window_days: days }] = await Promise.all([
     supabaseAdmin
       .from('store_reviews')
-      .select('id, order_id, rating, created_at')
+      .select(
+        'id, order_id, rating, comment, tags, created_at, items:item_ratings (order_item_id, rating)',
+      )
       .eq('user_id', user.id)
       .in(
         'order_id',
@@ -295,7 +297,18 @@ export async function ownerReviews(
         const until = editableUntilOf(review.created_at, order.pickup_verified_at, days);
         return [
           order.id,
-          { id: review.id, rating: review.rating, editableUntil: until.toISOString() },
+          {
+            id: review.id,
+            rating: review.rating,
+            // The whole review, so a change after a reload starts from what was sent (a change replaces it whole).
+            comment: review.comment,
+            tags: review.tags,
+            items: review.items.map((i) => ({
+              orderItemId: i.order_item_id,
+              liked: i.rating === 5,
+            })),
+            editableUntil: until.toISOString(),
+          },
         ];
       }
       const until =

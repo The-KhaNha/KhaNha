@@ -18,6 +18,7 @@
     "check:dist-secrets": "node scripts/ci/check-dist-secrets.mjs client",
     "check:migrations": "node scripts/ci/check-migrations.mjs --base origin/dev",
     "check:durations": "node scripts/ci/check-durations.mjs",
+    "check:journey-testids": "node scripts/ci/check-journey-testids.mjs",
     "check:dto-parity": "node scripts/ci/check-dto-parity.mjs"
   },
   "devDependencies": {

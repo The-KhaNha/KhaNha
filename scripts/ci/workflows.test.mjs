@@ -357,3 +357,62 @@ test('pr-assign sweeps unassigned PRs on a schedule, skipping forks and bots', (
   // A failed `gh pr list` must fail the step, not leave the loop empty and green (review of PR 368).
   assert.match(text, /set -euo pipefail/);
 });
+
+// The journeys place real orders: their URL guard must pass staging's hosts and nothing else.
+test('staging-journeys refuses a URL that is not staging', () => {
+  const text = readFileSync(new URL('staging-journeys.yml', dir), 'utf8');
+  const pattern = text.match(/\[\[ "\$JOURNEY_BASE_URL" =~ (\S+) \]\]/)?.[1];
+  assert.ok(pattern, 'the guard step');
+  const allowed = new RegExp(pattern);
+  for (const url of ['https://staging.khanha.in', 'https://staff.staging.khanha.in/'])
+    assert.ok(allowed.test(url), url);
+  for (const url of [
+    'https://khanha.in',
+    'https://staff.khanha.in',
+    'https://staging.khanha.in.evil.example',
+    'https://evilstaging.khanha.in',
+    'https://khanha.in/?https://staging.khanha.in',
+  ])
+    assert.ok(!allowed.test(url), url);
+});
+
+// The journeys are a release gate, not a timer: release.yml starts them, and no job may run past 15 minutes.
+test('staging-journeys runs per release, every job within 15 minutes', () => {
+  const text = readFileSync(new URL('staging-journeys.yml', dir), 'utf8');
+  assert.doesNotMatch(text, /^\s*schedule:/m);
+  const jobs = text.split(/^jobs:\n/m)[1].split(/^(?= {2}[\w-]+:$)/m);
+  const named = jobs.filter((job) => /^ {2}[\w-]+:\n/.test(job));
+  assert.ok(named.length > 0);
+  for (const job of named) {
+    const minutes = Number(job.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1]);
+    assert.ok(minutes <= 15, job.split('\n')[0]);
+  }
+  const release = readFileSync(new URL('release.yml', dir), 'utf8');
+  assert.match(release, /gh workflow run staging-journeys\.yml --ref dev -f sha="\$SHA" -f pr=/);
+});
+
+// A pass has to be about the release: its commit on staging, and reported on its own PR.
+test('staging-journeys tests and reports the release that started it', () => {
+  const release = readFileSync(new URL('release.yml', dir), 'utf8');
+  const wait = release.indexOf('scripts/ci/staging-serves.sh');
+  assert.ok(wait > 0 && wait < release.indexOf('gh workflow run staging-journeys.yml'));
+  const text = readFileSync(new URL('staging-journeys.yml', dir), 'utf8');
+  assert.match(text, /scripts\/ci\/staging-serves\.sh "\$JOURNEY_BASE_URL" "\$SHA"/);
+  assert.match(text, /needs\.candidate\.result == 'success'/);
+  assert.match(text, /PR: \$\{\{ inputs\.pr \}\}/);
+  assert.doesNotMatch(text, /gh pr list/);
+});
+
+// Playwright's file arguments are regular expressions over the path: `order.spec` also ran preorder.spec.ts.
+test('staging-journeys file filters each match one spec', () => {
+  const text = readFileSync(new URL('staging-journeys.yml', dir), 'utf8');
+  const specs = readdirSync(new URL('../../client/e2e-journeys/', import.meta.url))
+    .filter((name) => name.endsWith('.spec.ts'))
+    .map((name) => `/client/e2e-journeys/${name}`);
+  const filters = [...text.matchAll(/^\s*(?:specs|SPECS): (--.*)$/gm)]
+    .flatMap((m) => m[1].split(' '))
+    .filter((arg) => !arg.startsWith('-'));
+  assert.ok(filters.length > 0);
+  for (const filter of filters)
+    assert.equal(specs.filter((path) => new RegExp(filter).test(path)).length, 1, filter);
+});

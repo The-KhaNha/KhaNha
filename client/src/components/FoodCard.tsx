@@ -91,6 +91,9 @@ export const FoodCard = memo(function FoodCard({
           </p>
         </button>
 
+        {item.likedPercent != null && (
+          <p className="mt-1 text-caption font-semibold text-muted">{item.likedPercent}% liked</p>
+        )}
         {showStock && <StockPill item={item} className="mt-1.5 self-start" />}
         <PreorderNote item={item} className="mt-1.5" />
         {isCustomisable(item) && !item.preorder && !unavailable && (

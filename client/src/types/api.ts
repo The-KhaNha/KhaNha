@@ -533,9 +533,10 @@ export interface Order {
   review?: OrderReview | null;
 }
 
-/** The owner's review of an order, or (`id: null`) none yet and they may write one until `until`. */
+/** The owner's review of an order (its fields as on Review), or (`id: null`) none yet and they may write one until `until`. */
 export type OrderReview =
-  { id: string; rating: number; editableUntil: string } | { id: null; until: string };
+  | Pick<Review, 'id' | 'rating' | 'comment' | 'tags' | 'items' | 'editableUntil'>
+  | { id: null; until: string };
 
 /**
  * One moment in an order's life (P6.4), oldest first. `by` is a member's first name, `customer` or `system` on the
@@ -1119,6 +1120,14 @@ export interface Review {
    * collection + reviewWindowDays.
    */
   editableUntil: string;
+}
+
+/** The body of POST /api/orders/:id/review. */
+export interface ReviewInput {
+  rating: number;
+  comment?: string;
+  tags?: string[];
+  items?: Review['items'];
 }
 
 /**

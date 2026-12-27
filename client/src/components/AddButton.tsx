@@ -7,6 +7,8 @@ interface AddButtonProps {
   className?: string;
   /** The accessible name; pass one naming the item ("Add Chai to cart") so a list of buttons can tell cards apart. */
   label?: string;
+  /** A stable hook for the staging journeys (docs/TESTING.md), which never read copy. */
+  testId?: string;
 }
 
 /**
@@ -18,6 +20,7 @@ export function AddButton({
   disabled = false,
   className,
   label = 'Add to cart',
+  testId,
 }: AddButtonProps) {
   return (
     <button
@@ -25,6 +28,7 @@ export function AddButton({
       onClick={onAdd}
       disabled={disabled}
       aria-label={label}
+      data-testid={testId}
       className={cn(
         'inline-flex h-11 min-w-[5.25rem] items-center justify-center gap-1 rounded-full bg-brand-500 px-4 text-body font-bold text-white shadow-brand',
         'transition-[background-color,translate,scale,box-shadow] duration-[120ms] ease-out hover:bg-brand-deep hover:shadow-brand-hover active:scale-[0.94]',

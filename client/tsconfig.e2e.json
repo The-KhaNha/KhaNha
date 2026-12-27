@@ -4,8 +4,10 @@
   "include": [
     "e2e",
     "e2e-staging",
+    "e2e-journeys",
     "playwright.config.ts",
     "playwright.preview.config.ts",
-    "playwright.staging.config.ts"
+    "playwright.staging.config.ts",
+    "playwright.journeys.config.ts"
   ]
 }

@@ -260,6 +260,7 @@ export function ProfilePage() {
       </Card>
 
       <Button
+        data-testid="journey-sign-out"
         variant="secondary"
         fullWidth
         size="lg"
