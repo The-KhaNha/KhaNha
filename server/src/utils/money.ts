@@ -36,6 +36,14 @@ export function paiseToDecimalRupees(paise: number): number {
   return Number((paise / PAISE_PER_RUPEE).toFixed(2));
 }
 
+/** Paise as rupees with two decimals, for a CSV cell: 12345 → "123.45", 5 → "0.05". Exact, unlike a float. */
+export function paiseToRupeeText(paise: number): string {
+  if (!Number.isSafeInteger(paise)) throw new RangeError(`Not a whole number of paise: ${paise}`);
+  const sign = paise < 0 ? '-' : '';
+  const abs = Math.abs(paise);
+  return `${sign}${Math.trunc(abs / PAISE_PER_RUPEE)}.${String(abs % PAISE_PER_RUPEE).padStart(2, '0')}`;
+}
+
 /** A provider's decimal rupee amount as paise: 123.45 → 12345. Refuses anything finer than a paisa. */
 export function decimalRupeesToPaise(rupees: number): number {
   const paise = Math.round(rupees * PAISE_PER_RUPEE);

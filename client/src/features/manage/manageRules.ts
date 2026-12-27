@@ -25,6 +25,7 @@ export const canEditHours = (user: User, store: Pick<StoreSummary, 'id' | 'brand
 export const MANAGE_TABS = [
   { path: 'menu', label: tr('Menu') },
   { path: 'stock', label: tr('Stock') },
+  { path: 'costs', label: tr('Costs') },
   { path: 'profile', label: tr('Profile') },
   { path: 'hours', label: tr('Hours') },
   { path: 'settings', label: tr('Settings') },
@@ -47,6 +48,9 @@ export function canEditSettings(user: User, store: Pick<StoreSummary, 'id' | 'br
   );
 }
 
+/** `costs.edit`: MANAGER and OWNER. Costs and margins are private to them: STAFF and an admin are offered nothing. */
+export const canEditCosts = canEditSettings;
+
 /** `policy.edit`: MANAGER and OWNER, like `settings.edit`. */
 export const canEditPolicy = canEditSettings;
 
@@ -66,8 +70,11 @@ export const canRemoveMember = (
 /** `menu.edit`: MANAGER and OWNER (an admin holds no menu capability). */
 export const canEditMenu = canEditHours;
 
-/** The tabs a brand template has: what a new branch copies (no kitchen, no team, no hours, no stock). */
-export const TEMPLATE_TABS: readonly string[] = ['menu', 'profile', 'settings'];
+/**
+ * The tabs a brand template has: what a new branch copies or falls back to (no kitchen, no team, no hours, no stock).
+ * Its costs are its branches' defaults.
+ */
+export const TEMPLATE_TABS: readonly string[] = ['menu', 'costs', 'profile', 'settings'];
 
 /** The staff shell's two pages of one store: the board and Manage. The only place these paths are built. */
 export type ShellTab = 'board' | 'manage';
