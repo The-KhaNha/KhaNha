@@ -35,7 +35,12 @@ export function ModifierPicker({
         const full = group.maxSelect > 1 && chosen.length >= group.maxSelect;
         const hintId = `${itemId}-${group.id}-hint`;
         return (
-          <fieldset key={group.id} aria-describedby={hintId} data-group={group.id}>
+          <fieldset
+            key={group.id}
+            aria-describedby={hintId}
+            data-group={group.id}
+            data-min={group.minSelect}
+          >
             <legend className="flex w-full items-baseline justify-between gap-3">
               <span className="text-body font-bold">{group.name}</span>
               <span

@@ -510,6 +510,9 @@ describe("the owner's order", () => {
     ).toEqual({
       id: res.body.review.id,
       rating: 4,
+      comment: null,
+      tags: [],
+      items: [{ orderItemId: lineId, liked: true }],
       editableUntil: res.body.review.editableUntil,
     });
 

@@ -115,6 +115,28 @@ describe('StoreCard compact', () => {
   });
 });
 
+describe('StoreCard rating', () => {
+  it.each(['full', 'compact'] as const)(
+    '%s: stars and count, or nothing without ratings',
+    (variant) => {
+      const rated = { ...store, rating: { value: 4, count: 120 } };
+      const { rerender, container } = render(
+        <MemoryRouter>
+          <StoreCard variant={variant} store={rated} />
+        </MemoryRouter>,
+      );
+      expect(screen.getByText('Rated 4.0 out of 5 from 120 ratings')).toBeInTheDocument();
+      expect(container).toHaveTextContent('(120)');
+      rerender(
+        <MemoryRouter>
+          <StoreCard variant={variant} store={store} />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByText(/^Rated /)).not.toBeInTheDocument();
+    },
+  );
+});
+
 describe('OpenPill', () => {
   it.each([
     ['OPEN', null, 'Open'],

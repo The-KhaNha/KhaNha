@@ -381,6 +381,68 @@ seen failing with the fix reverted. The guards added with the break-test fixes:
 | a lazy page's chunk cut by a switch ending in "This page didn't load" (some Chromium versions keep the failed import)                                                                                                                                                                                                                                                     | `client/src/components/PageBoundary.test.tsx` (page scope reloads once by itself after the 1.5 s wait, not at all if the page is gone by then, then the message and a reload on `online`; never for a sheet or a render bug); `client/e2e/network-switch.spec.ts` (the order page cut on the Orders list still opens)                                                                                                                                      |
 | a first read cut by a switch showing "couldn't reach the server" though the network is back a second later                                                                                                                                                                                                                                                                | `client/src/lib/useResource.test.ts` "after a network switch" (one quick retry of a fast failure, none for a timeout, a reload on `online`); `client/e2e/network-switch.spec.ts`                                                                                                                                                                                                                                                                           |
 
+## Staging journeys
+
+`.github/workflows/staging-journeys.yml` uses the deployed staging app as real people do, on a 360px phone, and passes or
+fails (`client/playwright.journeys.config.ts`, `client/e2e-journeys/`). Not the one-order smoke after each deploy
+(`client/e2e-staging/`). Never production.
+
+- **When.** Once per release: `release.yml` → `prepare` starts it after opening the release PR (not on a dry run), when
+  `dev` holds exactly what is being released. `prepare` first waits (up to 45 minutes) until staging's `/api/health`
+  serves that commit (`scripts/ci/staging-serves.sh`; another commit counts only when nothing that reaches staging
+  differs, so a later dev build that changed the app does not), and the run checks it again under the deploy lock,
+  failing if it does not. A run speaks on a release PR only when it was given that commit. The result and both commits are commented on the release PR that started the run, to be read before merging
+  (without the release App there is no PR number: the result is in the run's summary only). Also on demand: Actions → staging-journeys → Run workflow (from `dev`), or
+  `gh workflow run staging-journeys.yml --ref dev`. Never nightly and never per PR. It shares `deploy-staging`'s lock, so
+  it never runs during a deploy. The `staging` Environment stays limited to `dev` (never add `main` or `release/*`).
+  GitHub dispatches a workflow only once its file is on `main`; until then `prepare` warns instead.
+- **Shards.** Every job ends within 15 minutes. The first four run side by side; `store` runs after them, alone, because
+  it changes what the whole store sells. A failed job uploads its failure screenshots (never traces or call logs, which can hold a token)
+  (`staging-journeys-<shard>`, 7 days).
+
+  | Job              | Specs                                         |
+  | ---------------- | --------------------------------------------- |
+  | `order`          | `order` (phone)                               |
+  | `order-variants` | `order` at 1280×800, and on a Slow 4G network |
+  | `cancel-reject`  | `cancel`, `reject`                            |
+  | `aftercare`      | `aftercare`, `manager`, `signout`             |
+  | `store`          | `preorder`, `store-writes`, `profile`         |
+
+- **The journeys.**
+  - `order`: a customer adds a dish (first options), pays (Razorpay test mode by Netbanking, or the fake provider's
+    page), staff take it to collected on the board (with the pickup code where checked), the customer sees it, and rates
+    it where `reviews` is on (through the API: no rating screen yet).
+  - `cancel`: a paid order cancelled by its customer: `CANCELLED` with a refund row.
+  - `reject`: where the café accepts orders first, staff reject one: `REJECTED` with a refund row.
+  - `aftercare`: a collected order shows in the notifications inbox; a complaint about it reaches the manager in Manage.
+  - `manager`: every section of Manage, read-only; also fails on a console error or a 5xx.
+  - `signout`: afterwards no order list, and no order id left in storage.
+  - `preorder`: ordered for a later pickup, seen in the board's pre-order lane, cancelled before the cutoff. With no dish
+    on an open pre-order, the manager makes a one-off and deletes it afterwards.
+  - `store-writes`: a dish switched off leaves the public menu; stock +1 then −1; a pause shows on the public store; all
+    put back, also on a failure.
+  - `profile`: the phone number changed and changed back, through the API (a customer proves a new number on WhatsApp,
+    and there is no name edit). Skipped where the number is missing or verified.
+- **Skips.** A step whose flag or data is missing (`reviews`, cancellation, `acceptance_flow`, `order_windows`, counted
+  stock) is annotated `skipped-step` and passes: read the annotations before trusting a green run.
+- **Never copy.** A journey finds things by route (`a[href="/cart"]`), form semantics (`input[name="email"]`,
+  `form button[type="submit"]`) and `data-testid="journey-<thing>"` hooks, never by visible text, label or accessible
+  name, and reads outcomes from the API (status codes, the order's `status`). Renaming a button or restyling a screen
+  does not fail it; changing the flow does. Keep a hook on its control when you move it:
+  `pnpm run check:journey-testids` (CI) fails when `client/src` no longer has one a journey uses. The one exception is
+  `e2e-journeys/razorpay.ts`, which drives Razorpay's own screen by its words and can break when Razorpay changes it.
+- **Accounts** (the `staging` Environment): variables `JOURNEY_CUSTOMER_EMAIL`, `JOURNEY_STAFF_EMAIL`,
+  `JOURNEY_MANAGER_EMAIL` and secrets `JOURNEY_CUSTOMER_PASSWORD`, `JOURNEY_STAFF_PASSWORD`,
+  `JOURNEY_MANAGER_PASSWORD`: accounts made for the journeys on `journeys.khanha.test` (`.test` mail goes nowhere, and
+  the seed keeps that domain), the staff and manager at `campus-cafe`. Without its own, the customer is the deploy
+  smoke's (`SMOKE_EMAIL`, `SMOKE_PASSWORD`). `JOURNEY_STORE_SLUG` is optional (default `campus-cafe`, where the staff
+  and manager must work). A missing one fails the run. Shards share the accounts, so each spec follows its own order by
+  id.
+- **Each run leaves** on staging: paid test orders (collected, some rated), cancelled and rejected ones with their test
+  refunds, a declined complaint, notifications, stock movements and audit rows, and, where it made one, a deleted
+  pre-order. It needs the store open with a dish in stock.
+- **Not covered:** admin (it needs an authenticator code), WhatsApp, sign-up.
+
 ## Continuous integration
 
 The root `pnpm test` also runs `scripts/codex/compat.test.mjs`: skill/role discovery parity, destructive-git denials,

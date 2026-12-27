@@ -575,6 +575,12 @@ reaches staging before production. The `staging` Environment holds `SUPABASE_ACC
 `SUPABASE_DB_PASSWORD` for the **staging** project, `SMOKE_PASSWORD` (secrets), `SMOKE_EMAIL` and `AWS_ROLE_ARN`
 (variables). `pnpm run db:push:staging` by hand is then only for a fix outside a deploy.
 
+The per-release [staging journeys](TESTING.md#staging-journeys) use the same Environment: variables
+`JOURNEY_STAFF_EMAIL`, `JOURNEY_MANAGER_EMAIL` (optionally `JOURNEY_STORE_SLUG`, and `JOURNEY_CUSTOMER_EMAIL` to replace
+`SMOKE_EMAIL`), secrets `JOURNEY_STAFF_PASSWORD`, `JOURNEY_MANAGER_PASSWORD` (optionally `JOURNEY_CUSTOMER_PASSWORD`).
+`release.yml`'s `prepare` starts them on `dev` once the release PR is open (not on a dry run); read their result on
+that PR before merging it. The Environment's deployment branches stay `dev` only.
+
 ## Production releases
 
 ### How a release reaches production
