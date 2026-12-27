@@ -1,21 +1,33 @@
 import type { Request, Response } from 'express';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WebhookController from '../../src/controllers/webhook.controller';
-import type * as Errors from '../../src/utils/errors';
 
 // Security scan 27 December 2026, F11: a webhook for a provider with no keys here is a 404, not the 503 that logs at
-// error and counts toward the 5xx alarms for any anonymous POST.
+// error and counts toward the 5xx alarms for any anonymous POST. Keys present but wrong for the environment still fail
+// loudly (CodeRabbit on #398).
+const keys = vi.hoisted(() => ({
+  cashfree: null as object | null,
+  razorpay: null as object | null,
+}));
 const gatewayFor = vi.hoisted(() => vi.fn());
 vi.mock('../../src/integrations/payments', () => ({ gatewayFor }));
+vi.mock('../../src/integrations/payments/cashfree', () => ({
+  cashfreeConfigFromEnv: () => keys.cashfree,
+}));
+vi.mock('../../src/integrations/payments/razorpay', () => ({
+  razorpayConfigFromEnv: () => keys.razorpay,
+}));
 vi.mock('../../src/services/payment.service', () => ({ recordPaymentEvent: vi.fn() }));
 
 let receiveWebhook: typeof WebhookController.receiveWebhook;
-// The controller's own copy, after the reset, so instanceof holds.
-let IntegrationError: typeof Errors.IntegrationError;
 beforeAll(async () => {
   vi.resetModules();
   ({ receiveWebhook } = await import('../../src/controllers/webhook.controller.js'));
-  ({ IntegrationError } = await import('../../src/utils/errors.js'));
+});
+beforeEach(() => {
+  keys.cashfree = null;
+  keys.razorpay = null;
+  gatewayFor.mockReset();
 });
 
 const call = (provider: string) =>
@@ -29,19 +41,21 @@ const call = (provider: string) =>
     { json: vi.fn() } as unknown as Response,
   );
 
-describe('POST /api/webhooks/:provider for a provider with no keys', () => {
-  it('answers 404', async () => {
-    gatewayFor.mockImplementation(() => {
-      throw new IntegrationError('cashfree', 'configure', false, { cause: new Error('no keys') });
-    });
-    await expect(call('cashfree')).rejects.toMatchObject({ code: 'NOT_FOUND' });
-  });
+describe('POST /api/webhooks/:provider', () => {
+  it.each(['cashfree', 'razorpay'])(
+    'answers 404 for %s with no keys, never reaching it',
+    async (provider) => {
+      await expect(call(provider)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(gatewayFor).not.toHaveBeenCalled();
+    },
+  );
 
-  it('still passes any other gateway failure through', async () => {
-    const outage = new IntegrationError('razorpay', 'verify', true, { cause: new Error('down') });
+  it('passes a configuration failure through when the keys are there (wrong mode for this environment)', async () => {
+    keys.razorpay = { keyId: 'rzp_test_x' };
+    const wrongMode = new Error('razorpay configure failed');
     gatewayFor.mockImplementation(() => {
-      throw outage;
+      throw wrongMode;
     });
-    await expect(call('razorpay')).rejects.toBe(outage);
+    await expect(call('razorpay')).rejects.toBe(wrongMode);
   });
 });

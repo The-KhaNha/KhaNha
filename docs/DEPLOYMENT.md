@@ -888,7 +888,7 @@ user step in the dashboard).
 
 | Path                      | `Cache-Control`                            | Why                                                                                                                                                  |
 | ------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/assets/*`               | `public, max-age=31536000, immutable`      | Vite hashes these names; a changed file is a new URL. On success only: a 404 carries no header, so CloudFront never keeps a missing chunk (scan F10) |
+| `/assets/*`               | `public, max-age=31536000, immutable`      | Vite hashes these names; a changed file is a new URL. On success only: a 404 carries no header, so CloudFront keeps a missing chunk for its default error caching (10 s), never a year (scan F10) |
 | `/index.html`, SPA routes | `no-cache`                                 | a deploy or a config change must reach a returning visitor at once                                                                                   |
 | `/boot.js`                | `max-age=0, stale-while-revalidate=604800` | the copy a returning phone has runs at once, the new one is fetched for the next visit: no round trip before the app starts                          |
 | `/api/*`                  | the API's own `no-cache`                   | stock, menu and orders are always revalidated ([API.md](API.md#caching))                                                                             |
