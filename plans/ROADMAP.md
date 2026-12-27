@@ -253,7 +253,7 @@ for a later phase, in its section below.
 | P8     | Every PR merged; one closing check is open (the first month's bill)                                                                                                                                                                                                             | deleted                                                        |
 | P9     | Not started as a phase; account deletion (#318) and the legal and policy pages (#304, #315) are in                                                                                                                                                                              | none yet                                                       |
 | P10–12 | Not started                                                                                                                                                                                                                                                                     | none yet                                                       |
-| P13    | Pass 1 is due (P8's PRs are all merged) and not started                                                                                                                                                                                                                         | none yet                                                       |
+| P13    | Pass 1: the inventory is written (27 December 2026); the review with the user is next                                                                                                                                                                                           | [P13_STATE_MACHINES.md](P13_STATE_MACHINES.md)                 |
 | P14    | The staff board and `/manage` are in Hindi (#260, #271, ADR-012); the customer app and `/admin` are English                                                                                                                                                                     | none yet                                                       |
 | P15    | Every part merged (#310, #320, #335) and released. Rollout: SES done (the user, 25 December 2026) and Google sign-in working; WhatsApp phone codes not set up ([DEPLOYMENT.md "WhatsApp"](../docs/DEPLOYMENT.md#whatsapp), steps 1, 4 and 6); both verification flags still off | deleted                                                        |
 
@@ -5455,15 +5455,15 @@ create table public.favourite_stores (
 
 ## P13 — State machine audit
 
-> **A reminder, not yet a plan** (added 2026-11-11). Nothing has been searched or designed; each pass starts with the
-> search, and gets its own plan file then.
+> Pass 1's plan is [P13_STATE_MACHINES.md](P13_STATE_MACHINES.md). Each pass starts with the search and gets its own
+> plan file.
 
 **Goal:** every lifecycle in the codebase is one explicit state machine, or it is gone. **Depends on:** P8 for the
 first pass, the last phase for the second. **Size:** set once the first inventory exists.
 
 **It runs twice:**
 
-_Pass 1 has been due since the last P8 PR merged, and is not started (25 December 2026)._
+_Pass 1 started 27 December 2026: the inventory, its defects and the proposed PRs are in [P13_STATE_MACHINES.md](P13_STATE_MACHINES.md); the review with the user is next._
 
 - **Pass 1, when the last P8 PR merges:** everything in `dev` at that point.
 - **Pass 2, after the last phase to ship** (P12 in this file's order; a phase added later moves this pass behind
