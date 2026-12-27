@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { FLAG_RULES } from '../../src/domain/flagRules';
 
 // An admin who may not be technical reads each flag's description on Feature switches. The migrations write them, a
 // later one replacing an earlier; this replays them in order and checks what the screen shows today.
@@ -36,6 +37,10 @@ describe('feature flag descriptions', () => {
       );
       expect(text.length, key).toBeLessThanOrEqual(260);
     }
+  });
+
+  it('each has an entry saying which rules it can honour, and no entry is left over', () => {
+    expect(Object.keys(FLAG_RULES).sort()).toEqual([...descriptions.keys()].sort());
   });
 
   it('each has a plain name on the Feature switches screen', () => {

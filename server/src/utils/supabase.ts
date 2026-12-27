@@ -64,3 +64,19 @@ export function chunked<T>(ids: readonly T[]): T[][] {
     ids.slice(i * IDS_PER_QUERY, (i + 1) * IDS_PER_QUERY),
   );
 }
+
+// The Data API answers at most `max_rows` rows (1000 in config.toml, Supabase's default) and says nothing when it cuts.
+// ponytail: a page this size assumes max_rows >= 1000; lowering max_rows would end the paging early.
+const PAGE = 1000;
+
+/** Every row of an ordered query, a page at a time. */
+export async function readAll<Row>(
+  page: (from: number, to: number) => PromiseLike<{ data: Row[] }>,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data } = await page(from, from + PAGE - 1);
+    rows.push(...data);
+    if (data.length < PAGE) return rows;
+  }
+}

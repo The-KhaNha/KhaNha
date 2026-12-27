@@ -203,9 +203,10 @@ describe('rebuild_store_day', () => {
     expect(first.items).toMatchObject([
       { menu_item_id: item.a, qty_sold: 6, gross_sales_paise: 6000, qty_refunded: 0 },
     ]);
-    expect(first.hours.map((h) => [h.hour, h.orders])).toEqual([
-      [12, 1],
-      [13, 2],
+    // Each hour's orders, and those its preparation time measured (the rejected order never got ready).
+    expect(first.hours.map((h) => [h.hour, h.orders, h.prep_orders])).toEqual([
+      [12, 1, 1],
+      [13, 2, 1],
     ]);
     await rebuild(day);
     expect(await rows(day)).toEqual(first);

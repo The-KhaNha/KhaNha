@@ -107,6 +107,7 @@ export function ConfirmSheet({
           {cancelLabel ?? t('Keep')}
         </Button>
         <Button
+          data-testid="journey-confirm"
           size="lg"
           fullWidth
           variant={tone}

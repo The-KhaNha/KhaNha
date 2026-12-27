@@ -29,6 +29,7 @@ const EXPECTED: Record<Capability, Record<StoreAccess, boolean>> = {
   'team.manageManagers': { STAFF: false, MANAGER: false, OWNER: true, ADMIN: false },
   'team.leave': { STAFF: true, MANAGER: true, OWNER: false, ADMIN: false },
   'audit.store': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: true },
+  'analytics.store': { STAFF: false, MANAGER: true, OWNER: true, ADMIN: false },
   // STAFF while the store lets staff edit stock (the default); the cell with the setting off is tested below.
   'stock.update': { STAFF: true, MANAGER: true, OWNER: true, ADMIN: false },
 };

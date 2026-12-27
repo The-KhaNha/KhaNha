@@ -1,11 +1,14 @@
 import type { PricingGroup } from '../domain/pricing';
 import { mediaStore } from '../integrations/media';
 import type { QueryData } from '@supabase/supabase-js';
+import { supportedRules } from '../domain/flagRules';
 import { flagRulesSchema } from '../schemas/admin.schema';
 import type { Json, Tables } from '../types/database';
 import type { StoreRole } from '../types/enums';
+import { ratingOf, type DayFigures, type Figures } from '../domain/analytics';
 import type {
   AdminRefundDto,
+  AnalyticsFiguresDto,
   ReconExceptionDto,
   AnnouncementDto,
   AdminAuditEntryDto,
@@ -57,7 +60,7 @@ import type { ExpenseRow, listCosts } from '../services/cost.service';
 import type { ReviewListRow, ReviewRow } from '../services/review.service';
 import type { OrderWindowRow } from '../services/orderWindow.service';
 import { pickupCode, qrPayload } from './pickupCode';
-import { paiseToRupees } from './money';
+import { paiseToRupeeText, paiseToRupees } from './money';
 import { supabaseAdmin } from './supabase';
 
 /**
@@ -720,6 +723,7 @@ export function toFeatureFlagDto(flag: FeatureFlagRow): FeatureFlagDto {
     clientVisible: flag.client_visible,
     // Written through flagRulesSchema, but a hand edit may not parse; flags.service.toFlag then evaluates it as off.
     rules: flagRulesSchema.safeParse(flag.rules).data ?? null,
+    supportedRules: supportedRules(flag.key),
     updatedAt: toIso(flag.updated_at),
     updatedBy: flag.updated_by,
     updatedByName: flag.updater?.name ?? null,
@@ -901,6 +905,76 @@ export function toReviewDto(row: ReviewRow, editableUntil: Date): ReviewDto {
   };
 }
 
+/** A store's figures (a day, a month, a range or a branch) as the analytics API sends them. */
+export function toAnalyticsFiguresDto(f: Figures): AnalyticsFiguresDto {
+  return {
+    ordersPaid: f.orders_paid,
+    ordersCollected: f.orders_collected,
+    ordersExpired: f.orders_expired,
+    ordersCancelled: f.orders_cancelled,
+    ordersRejected: f.orders_rejected,
+    grossSalesPaise: f.gross_sales_paise,
+    refundsPaise: f.refunds_paise,
+    netSalesPaise: f.net_sales_paise,
+    commissionPaise: f.commission_paise,
+    avgAcceptSeconds: f.avg_accept_seconds,
+    avgPrepMinutes: f.avg_prep_minutes,
+    p90PrepMinutes: f.p90_prep_minutes,
+    slaBreaches: f.sla_breaches,
+    uniqueCustomers: f.unique_customers,
+    newCustomers: f.new_customers,
+    ratingCount: f.rating_count,
+    rating: ratingOf(f),
+  };
+}
+
+/** The analytics export's columns (GET …/analytics/export.csv), one line per day; money in rupees. */
+export const ANALYTICS_CSV_HEADER = [
+  'Date',
+  'Orders paid',
+  'Collected',
+  'Expired',
+  'Cancelled',
+  'Rejected',
+  'Gross sales (INR)',
+  'Refunds (INR)',
+  'Net sales (INR)',
+  'Commission (INR)',
+  'Average acceptance (seconds)',
+  'Average preparation (minutes)',
+  '90th percentile preparation (minutes)',
+  'Late orders',
+  'Customers',
+  'New customers',
+  'Ratings',
+  'Average rating',
+] as const;
+
+/** One day's cells, in ANALYTICS_CSV_HEADER's order. */
+export function toAnalyticsCsvCells(day: DayFigures): (string | number | null)[] {
+  const rating = ratingOf(day);
+  return [
+    day.business_date,
+    day.orders_paid,
+    day.orders_collected,
+    day.orders_expired,
+    day.orders_cancelled,
+    day.orders_rejected,
+    paiseToRupeeText(day.gross_sales_paise),
+    paiseToRupeeText(day.refunds_paise),
+    paiseToRupeeText(day.net_sales_paise),
+    paiseToRupeeText(day.commission_paise),
+    day.avg_accept_seconds,
+    day.avg_prep_minutes,
+    day.p90_prep_minutes,
+    day.sla_breaches,
+    day.unique_customers,
+    day.new_customers,
+    day.rating_count,
+    rating === null ? null : rating.toFixed(2),
+  ];
+}
+
 /**
  * The writer as a stranger may see them: the first name and the last name's initial ("Asha K."), a one-word name as it
  * is, and "A customer" for a deleted account (delete_own_account renames it "Deleted customer"). Never the surname.
@@ -964,6 +1038,7 @@ const toUnitCostDto = (row: CostRow | undefined): UnitCostDto | null =>
     : null;
 
 export function toCostsDto({
+  timezone,
   items,
   groups,
   itemGroupIds,
@@ -971,6 +1046,7 @@ export function toCostsDto({
   optionCosts,
 }: Awaited<ReturnType<typeof listCosts>>): CostsDto {
   return {
+    timezone,
     items: items.map((item) => ({
       menuItemId: item.id,
       name: item.name,
