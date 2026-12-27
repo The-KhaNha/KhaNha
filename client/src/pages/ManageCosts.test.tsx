@@ -18,6 +18,7 @@ const { ApiError } = await import('../services/api');
 const { todayIn } = await import('../features/manage/costRules');
 
 const costs: Costs = {
+  timezone: 'Asia/Kolkata',
   items: [
     {
       menuItemId: 'm1',
@@ -80,6 +81,47 @@ describe('ManageCostsTab: item costs', () => {
       effectiveFrom: '2026-12-10',
     });
     expect(screen.queryByLabelText('Cost (₹)')).toBeNull();
+  });
+
+  it('a save closes only its own editor: another opened meanwhile keeps its draft', async () => {
+    let finish = () => {};
+    api.setCost.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the cost of Masala Dosa' }));
+    type('Cost (₹)', '24');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the cost of Idli' }));
+    expect(screen.getByRole('form', { name: 'Cost of Idli' })).toBeInTheDocument();
+    type('Cost (₹)', '9');
+    finish();
+    await waitFor(() => expect(api.fetchCosts).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText('Cost (₹)')).toHaveValue('9');
+  });
+
+  it('a form open across the café’s midnight takes the new day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // 23:59 in Kolkata, then two minutes later: a new café day.
+      vi.setSystemTime(new Date('2026-12-20T18:29:00Z'));
+      api.setCost.mockResolvedValue(undefined);
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit the cost of Idli' }));
+      expect(screen.getByLabelText('From which day')).toHaveAttribute('max', '2026-12-20');
+      vi.setSystemTime(new Date('2026-12-20T18:31:00Z'));
+      type('Cost (₹)', '10');
+      type('From which day', '2026-12-21');
+      expect(screen.getByLabelText('From which day')).toHaveAttribute('max', '2026-12-21');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(api.setCost).toHaveBeenCalledWith('s1', {
+          menuItemId: 'm2',
+          unitCostPaise: 1000,
+          effectiveFrom: '2026-12-21',
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("names an add-on's id, not the item's", async () => {
@@ -149,6 +191,15 @@ describe('ManageCostsTab: expenses', () => {
     await screen.findByText('Masala Dosa');
     expect(screen.queryByRole('heading', { name: 'Expenses' })).toBeNull();
     expect(api.fetchExpenses).not.toHaveBeenCalled();
+  });
+
+  it('lists a brand template’s costs without its opening hours, which a template cannot read', async () => {
+    hours.fetchManagedHours.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Store not found.'));
+    render(<ManageCostsTab store={{ id: 's1', isTemplate: true }} />);
+    await screen.findByText('Masala Dosa');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the cost of Idli' }));
+    expect(screen.getByLabelText('From which day')).toHaveAttribute('max', today);
+    expect(hours.fetchManagedHours).not.toHaveBeenCalled();
   });
 
   it('adds one, keeping its id across a retry, then reloads', async () => {

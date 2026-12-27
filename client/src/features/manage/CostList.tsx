@@ -13,13 +13,20 @@ import { formatDay, formatPaise } from '../../lib/format';
 import { tr, useT } from '../../lib/i18n';
 import { setCost } from '../../services/manageCosts';
 import type { UnitCost } from '../../types/api';
-import { COST_EARLIEST_DAY, COST_LIMITS, isCostDay, parsePaise, rupeesText } from './costRules';
+import {
+  COST_EARLIEST_DAY,
+  COST_LIMITS,
+  isCostDay,
+  parsePaise,
+  rupeesText,
+  todayIn,
+} from './costRules';
 import { useCosts } from './useManage';
 
 type Target = { menuItemId: string } | { optionId: string };
 
 /** Each dish with its cost today and, under it, the add-ons it can be made with; one cost is edited at a time. */
-export function CostList({ storeId, today }: { storeId: string; today: () => string }) {
+export function CostList({ storeId }: { storeId: string }) {
   const t = useT();
   const { data, error, reload } = useCosts(storeId);
   const [onlyMissing, setOnlyMissing] = useState(false);
@@ -43,6 +50,10 @@ export function CostList({ storeId, today }: { storeId: string; today: () => str
       </div>
     );
 
+  // The last day a cost may start from is today where the café is; read at each use, so a form open across midnight
+  // allows the new day. From the costs answer itself: a brand template cannot read its opening hours.
+  const { timezone } = data;
+  const today = () => todayIn(timezone);
   const groups = new Map(data.modifierGroups.map((g) => [g.id, g]));
   const missing = data.items.filter((i) => !i.cost).length;
   const items = onlyMissing ? data.items.filter((i) => !i.cost) : data.items;
@@ -57,7 +68,8 @@ export function CostList({ storeId, today }: { storeId: string; today: () => str
       today={today}
       onSave={async (unitCostPaise, effectiveFrom) => {
         await setCost(storeId, { ...target, unitCostPaise, effectiveFrom });
-        setEditing(null);
+        // Only this row's editor: another opened while the save was on its way keeps its draft.
+        setEditing((open) => (open === key ? null : open));
         reload();
       }}
     />
@@ -182,7 +194,7 @@ function CostRow({
         )}
       </div>
       {editing && (
-        <CostForm name={name} cost={cost} today={today()} onClose={onClose} onSave={onSave} />
+        <CostForm name={name} cost={cost} today={today} onClose={onClose} onSave={onSave} />
       )}
     </>
   );
@@ -197,7 +209,7 @@ function CostForm({
 }: {
   name: string;
   cost: UnitCost | null;
-  today: string;
+  today: () => string;
   onClose: () => void;
   onSave: (unitCostPaise: number, effectiveFrom: string) => Promise<void>;
 }) {
@@ -211,7 +223,7 @@ function CostForm({
     const paise = parsePaise(amount, COST_LIMITS.unitCostMaxPaise);
     if (paise === null)
       return setErrors({ amount: tr('Enter an amount in rupees, like 12 or 12.50.') });
-    if (!isCostDay(day, today))
+    if (!isCostDay(day, today()))
       return setErrors({ day: tr('Choose a day from 2020 up to today.') });
     setSaving(true);
     setErrors({});
@@ -246,7 +258,7 @@ function CostForm({
         label={t('From which day')}
         type="date"
         min={COST_EARLIEST_DAY}
-        max={today}
+        max={today()}
         value={day}
         disabled={saving}
         error={errors.day && t(errors.day)}

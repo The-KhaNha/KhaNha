@@ -1368,8 +1368,9 @@ not movements: an order's lines carry what they reserved.
 Code: `requireAuth` → `requireStore('costs.edit')` (MANAGER, OWNER) → `cost.controller` → `cost.service`. Private: every
 answer is `no-store`, and no menu, store or order payload carries a cost. Amounts are whole paise.
 
-- `GET /stores/:storeId/costs`: `{ items: [{ menuItemId, name, category, modifierGroupIds, cost }], modifierGroups:
-[{ id, name, options: [{ id, name, cost }] }] }`, the live items and options. `cost` is the one in effect today,
+- `GET /stores/:storeId/costs`: `{ timezone, items: [{ menuItemId, name, category, modifierGroupIds, cost }],
+modifierGroups: [{ id, name, options: [{ id, name, cost }] }] }`, the live items and options; `timezone` is the
+  store's IANA zone, for the latest day a cost may start (a template's owner cannot read `/manage/hours`). `cost` is the one in effect today,
   `{ unitCostPaise, effectiveFrom, source: 'OWN' | 'TEMPLATE' }`, or null. At a brand template (its owner) these are the
   branches' defaults.
 - `PUT /stores/:storeId/costs`: `{ menuItemId | optionId, unitCostPaise, effectiveFrom }` → 204. Exactly one id;

@@ -16,9 +16,18 @@ export function ManageCostsTab({
 }: {
   store: Pick<StoreSummary, 'id'> & { isTemplate?: boolean };
 }) {
+  return (
+    <>
+      <CostList storeId={store.id} />
+      {!store.isTemplate && <Expenses storeId={store.id} />}
+    </>
+  );
+}
+
+/** A branch's expenses: the last day one may be for is today where the café is, so none is entered before its zone is known. */
+function Expenses({ storeId }: { storeId: string }) {
   const t = useT();
-  // The last day a cost may start from is today where the café is, so nothing is editable before its zone is known.
-  const zone = useStoreTimeZone(store.id);
+  const zone = useStoreTimeZone(storeId);
   if (!zone.data)
     return zone.error ? (
       <ErrorState
@@ -35,11 +44,5 @@ export function ManageCostsTab({
       </div>
     );
   const { timezone } = zone.data;
-  const today = () => todayIn(timezone);
-  return (
-    <>
-      <CostList storeId={store.id} today={today} />
-      {!store.isTemplate && <ExpenseList storeId={store.id} today={today} />}
-    </>
-  );
+  return <ExpenseList storeId={storeId} today={() => todayIn(timezone)} />;
 }

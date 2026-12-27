@@ -183,6 +183,8 @@ describe('PUT and GET costs', () => {
     const res = await costs(manager);
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
+    // The Costs tab's "today", also for a brand template, which cannot read its opening hours.
+    expect(res.body.timezone).toBe('Asia/Kolkata');
     const items = res.body.items as { menuItemId: string; cost: unknown }[];
     expect(items.find((i) => i.menuItemId === coffee)?.cost).toEqual({
       unitCostPaise: 2000,

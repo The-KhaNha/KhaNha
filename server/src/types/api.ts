@@ -1099,6 +1099,8 @@ export interface UnitCostDto {
 
 /** GET /api/stores/:storeId/costs: the live dishes and add-on groups, each with its cost today (null: none entered). */
 export interface CostsDto {
+  /** The store's IANA zone: "today" for a cost's first day (a brand template cannot read its opening hours). */
+  timezone: string;
   items: {
     menuItemId: string;
     name: string;

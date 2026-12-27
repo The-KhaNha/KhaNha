@@ -62,7 +62,7 @@ export function ExpenseList({ storeId, today }: { storeId: string; today: () => 
       </div>
       {adding && (
         <ExpenseForm
-          today={today()}
+          today={today}
           onClose={() => setAdding(false)}
           onSave={async (input) => {
             try {
@@ -163,7 +163,7 @@ function ExpenseForm({
   onClose,
   onSave,
 }: {
-  today: string;
+  today: () => string;
   onClose: () => void;
   /** Throws when the save fails; the form then stays open with the reason. */
   onSave: (input: ExpenseInput) => Promise<void>;
@@ -174,7 +174,7 @@ function ExpenseForm({
     category: 'OTHER' as Expense['category'],
     recurrence: 'ONE_TIME' as Expense['recurrence'],
     amount: '',
-    day: today,
+    day: today(),
     note: '',
   }));
   const [saving, setSaving] = useState(false);
@@ -187,7 +187,7 @@ function ExpenseForm({
     const amountPaise = parsePaise(draft.amount, COST_LIMITS.amountMaxPaise);
     if (!amountPaise)
       return setErrors({ amount: tr('Enter an amount in rupees, like 12 or 12.50.') });
-    if (!isCostDay(draft.day, today))
+    if (!isCostDay(draft.day, today()))
       return setErrors({ day: tr('Choose a day from 2020 up to today.') });
     setSaving(true);
     setErrors({});
@@ -236,7 +236,7 @@ function ExpenseForm({
         label={t('Date')}
         type="date"
         min={COST_EARLIEST_DAY}
-        max={today}
+        max={today()}
         value={draft.day}
         disabled={saving}
         error={errors.day && t(errors.day)}

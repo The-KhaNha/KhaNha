@@ -450,10 +450,15 @@ describe('/staff/:storeSlug/manage shell', () => {
     expect(screen.getByText('costs tab')).toBeInTheDocument();
     unmount();
     state.brands = [];
+    // An admin reads the public store (no managed answer): asserted while mounted, past the tab filter.
     state.user = user({ role: 'ADMIN' });
-    manage('d');
-    renderAt('/staff/d/manage/costs').unmount();
+    state.store = summary('d') as unknown as Store;
+    const admin = renderAt('/staff/d/manage/costs');
+    expect(screen.getByRole('navigation', { name: 'Manage' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Costs' })).toBeNull();
     expect(screen.queryByText('costs tab')).toBeNull();
+    admin.unmount();
+    state.store = null;
     state.user = user({
       memberships: [{ storeId: 'd', storeSlug: 'd', storeName: 'D', role: 'STAFF' }],
     });

@@ -606,8 +606,11 @@ answer, rolls back and reloads on a refusal, allows one write per item at a time
 
 **`features/manage` costs** (P7.2): `costRules.ts` (`parsePaise(text, max)`, `rupeesText`, `todayIn(timeZone)`,
 `isCostDay`, `COST_LIMITS`, the category labels), `useCosts`, `useExpenses` and `useStoreTimeZone` (`useManage.ts`),
-**`CostList({ storeId, today })`** (each item's cost and since, its add-ons under it, one inline edit at a time, a
-no-cost filter) and **`ExpenseList({ storeId, today })`** (add and delete). `pages/ManageCosts.tsx` composes them.
+**`CostList({ storeId })`** (each item's cost and since, its add-ons under it, one inline edit at a time, a save
+closing only its own editor; a no-cost filter; "today" from the costs answer's `timezone`, so a brand template, which
+cannot read its hours, works) and **`ExpenseList({ storeId, today })`** (add and delete; `today` from
+`useStoreTimeZone`, branches only). Both forms read `today()` at each render and save, so one open across the café's
+midnight takes the new day. `pages/ManageCosts.tsx` composes them.
 
 ### features/menu
 
