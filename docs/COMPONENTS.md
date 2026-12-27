@@ -266,7 +266,7 @@ is set, and nothing otherwise.
 chosen star, or the first, takes a sheet's first focus. Props: `label: string`, `name: string`, `value: number` (0: none),
 `onChange(value)`, `disabled?`, `required?` (the radios carry `required`; `ReviewSheet` sets it, its own guard still says so on send).
 
-**`Stars`** (`Stars.tsx`). One review's read-only stars, named "4 out of 5 stars". Props: `value: number`, `className?`.
+**`Stars`** (`Stars.tsx`). One review's read-only stars, named "4 out of 5 stars". Props: `value: number`, `className?`, `label?` (replaces that English name on a translated page: the staff review lists pass `t()`'s).
 
 **`OpenPill`** (`OpenPill.tsx`). The store's open state: `OPEN` with a slow green pulse, `CLOSING_SOON` and `PAUSED` in gold, `CLOSED` and `UNAVAILABLE` in slate.
 Props: `state: OpenStateName`, `label?: string | null` (the server's `openLabel`, "Closes at 9:00 PM", "Closed for Diwali", "Paused · back at 3:40 PM"; the state's name when absent), `className?`.
@@ -744,6 +744,19 @@ customer's own words, so none of its reads is persisted (`useResource` without `
   its own skeleton and retry, an empty state for none. Not persisted: a hidden review must not come back from storage.
 - `reviewRules.ts`: tag labels, the draft and request body, what the card offers, and the words for
   `REVIEW_EXISTS` / `REVIEW_NOT_ALLOWED`.
+
+Moderating reviews (P7.5), over the API in [API.md](API.md#reviews): the Manage `reviews` tab
+(`pages/ManageReviews.tsx`) and `/admin/reviews` (`features/admin/FlaggedReviews.tsx`). Written with `t()`, so it reads
+in Hindi on the staff pages and in English on `/admin`. Reviews read this way are not public, so never persisted.
+
+- `manageReviewRules.ts`: `REASON_MAX`, `validateReason(reason)`, `STATUS_PILLS`, `RATINGS` (the filter's choices; the filtering itself is the API's `rating`).
+- `useReviewPages(key, fetchPage)`: page one through `useResource`, `loadMore(cursor)` appends; `mutate` / `reload` as usual. A page that lands after the list changed (a new key, or a reload) is dropped, and Load more waits for a reload's first page.
+- **`ReviewList({ read, rows, emptyTitle, actions })`**: skeleton, error with retry, empty, a card per review (stars,
+  status, author, comment, tags, the report and the admin's reason, then `actions(review)`) and Load more.
+- **`ReasonSheet({ title, text, confirmLabel, tone, onSubmit, onClose })`**: a `ConfirmSheet` with a required reason
+  (1 to `REASON_MAX`); it closes once `onSubmit` resolves and shows a refusal otherwise.
+- `services/reviewModeration.ts`: `fetchManagedReviews(storeId, rating, cursor?)` (`rating` null for all), `reportReview(storeId, reviewId, reason)`,
+  `fetchFlaggedReviews(cursor?)`, `moderateReview(reviewId, status, reason)`.
 
 ### features/notifications
 
