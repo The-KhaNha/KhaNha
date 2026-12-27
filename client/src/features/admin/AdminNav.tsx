@@ -4,6 +4,7 @@ import {
   MessageCircle,
   MessageSquareWarning,
   SlidersHorizontal,
+  Star,
   Store,
   Building2,
   ToggleLeft,
@@ -16,6 +17,7 @@ import { ADMIN_GROUPS, ADMIN_SECTIONS, adminHref, type AdminSectionPath } from '
 /** What each section is for, under its name on the hub. */
 const HINTS: Record<AdminSectionPath, string> = {
   complaints: 'Escalated to the platform',
+  reviews: 'Flagged, waiting for you',
   restaurants: 'Create one, invite its owner',
   stores: 'Suspend, restore or look inside one',
   whatsapp: "Set a café's number live",
@@ -27,6 +29,7 @@ const HINTS: Record<AdminSectionPath, string> = {
 
 const ICONS: Record<AdminSectionPath, LucideIcon> = {
   complaints: MessageSquareWarning,
+  reviews: Star,
   restaurants: Store,
   stores: Building2,
   whatsapp: MessageCircle,

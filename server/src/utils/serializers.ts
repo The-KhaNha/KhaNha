@@ -1010,6 +1010,7 @@ export function toManagedReviewDto(row: ReviewListRow): ManagedReviewDto {
   return {
     ...toPublicReviewDto(row),
     storeId: row.store_id,
+    storeName: row.store.name,
     orderId: row.order_id,
     status: row.status as ManagedReviewDto['status'],
     reported:

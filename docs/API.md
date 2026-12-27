@@ -723,16 +723,17 @@ nextCursor }`; a `FLAGGED` or `HIDDEN` one is in no public read, nor in any scor
   `ACTIVE` is 404. `PublicReviewDto`: `id`, `rating`, `comment`, `tags`, `items` (`[{ menuItemId, name, liked }]`, the
   name as ordered), `createdAt` and `author`: the writer's first name and the initial of their last name ("Asha S."), a
   one-word name as it is, and "A customer" for a deleted account; never the surname, the user id or the order.
-- **`GET /stores/:storeId/reviews/manage?status=&cursor=`** (`reviews.manage`: the owner and managers): every review of
-  the store, or those of one `status` (`PUBLISHED`, `FLAGGED`, `HIDDEN`), as `{ reviews: ManagedReviewDto[], nextCursor }`.
-  `ManagedReviewDto` is the public one plus `storeId`, `orderId`, `status`, `reported` (`{ reason, at }` or null) and
+- **`GET /stores/:storeId/reviews/manage?status=&rating=&cursor=`** (`reviews.manage`: the owner and managers): every
+  review of the store, or those of one `status` (`PUBLISHED`, `FLAGGED`, `HIDDEN`) and/or one `rating` (1–5), as
+  `{ reviews: ManagedReviewDto[], nextCursor }`. `ManagedReviewDto` is the public one plus `storeId`, `storeName` (the
+  café's name now, whatever its status), `orderId`, `status`, `reported` (`{ reason, at }` or null) and
   `moderated` (`{ reason, at }` or null). Never cached.
 - **`POST /stores/:storeId/reviews/:reviewId/report`** (`reviews.manage`, `writeLimiter`): body `{ reason }` (1–200
   characters, `LIMITS.review.reasonMax`). A `PUBLISHED` review becomes `FLAGGED`: it leaves every public read and score
   until an admin decides, and `review.reported` is emitted (`{ from, to }`, never the reason). 200 `{ review }` also for
   a review already `FLAGGED` or `HIDDEN` (a repeat): nothing is written and no event is emitted. Another store's review,
   or an id that is not a UUID, is 404 `NOT_FOUND` "Review not found."
-- **`GET /admin/reviews?status=&cursor=`** (admin): every store's reviews of one `status`, `FLAGGED` when none is sent
+- **`GET /admin/reviews?status=&rating=&cursor=`** (admin): every store's reviews of one `status`, `FLAGGED` when none is sent
   (the blocked-word holds and the stores' reports), as `ManagedReviewsPageDto`.
 - **`PATCH /admin/reviews/:id`** (admin, `writeLimiter`): body `{ status: 'PUBLISHED' | 'HIDDEN', reason }` (1–200
   characters). Published, the review counts again; hidden, it counts nowhere. Emits `review.moderated` (`{ from, to }`)

@@ -115,6 +115,7 @@ vi.mock('../features/stores/useStores', () => ({
 }));
 // The hours tab loads its week through the services; it is tested in ManageHours.test.tsx.
 vi.mock('./ManageComplaints', () => ({ ManageComplaintsTab: () => <p>complaints tab</p> }));
+vi.mock('./ManageReviews', () => ({ ManageReviewsTab: () => <p>reviews tab</p> }));
 vi.mock('./ManageCosts', () => ({ ManageCostsTab: () => <p>costs tab</p> }));
 vi.mock('./ManagePreOrders', () => ({ ManagePreOrdersTab: () => <p>pre-orders tab</p> }));
 vi.mock('../services/stores', () => ({ fetchStoreHours: () => new Promise(() => {}) }));
@@ -485,6 +486,39 @@ describe('/staff/:storeSlug/manage shell', () => {
     });
     renderAt('/staff/d/manage/complaints');
     expect(screen.getByRole('link', { name: 'Complaints' })).toBeInTheDocument();
+  });
+
+  it('an owner and a manager get the Reviews tab (reviews.manage); staff and an admin do not', () => {
+    state.user = owner();
+    state.brands = [{ ...brand, template: null, stores: [managedStore('d')] }];
+    manage('d');
+    const first = renderAt('/staff/d/manage/reviews');
+    expect(screen.getByRole('link', { name: 'Reviews' })).toBeInTheDocument();
+    expect(screen.getByText('reviews tab')).toBeInTheDocument();
+    first.unmount();
+    state.brands = [];
+    state.user = user({
+      memberships: [{ storeId: 'd', storeSlug: 'd', storeName: 'D', role: 'MANAGER' }],
+    });
+    const second = renderAt('/staff/d/manage/reviews');
+    expect(screen.getByText('reviews tab')).toBeInTheDocument();
+    second.unmount();
+    state.user = user({
+      memberships: [{ storeId: 'd', storeSlug: 'd', storeName: 'D', role: 'STAFF' }],
+    });
+    const third = renderAt('/staff/d/manage/reviews');
+    expect(screen.queryByRole('link', { name: 'Reviews' })).toBeNull();
+    expect(screen.queryByText('reviews tab')).toBeNull();
+    third.unmount();
+    // An admin reads the public store (no managed answer): asserted while mounted, past the tab filter.
+    state.user = user({ role: 'ADMIN' });
+    state.store = summary('d') as unknown as Store;
+    const admin = renderAt('/staff/d/manage/reviews');
+    expect(screen.getByRole('navigation', { name: 'Manage' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Reviews' })).toBeNull();
+    expect(screen.queryByText('reviews tab')).toBeNull();
+    admin.unmount();
+    state.store = null;
   });
 
   it('an owner and a manager get the Costs tab (costs.edit); staff and an admin do not', () => {

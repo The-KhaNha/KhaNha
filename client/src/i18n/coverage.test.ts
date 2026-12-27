@@ -65,6 +65,7 @@ const AREAS = [
   /^\/src\/features\/auth\/RequireMembership\.tsx$/,
   /^\/src\/features\/notifications\/PushAsk\.tsx$/,
   /^\/src\/features\/stock\/[^/]+$/,
+  /^\/src\/features\/reviews\/(manageReviewRules|ReasonSheet|ReviewList|useReviewPages)\.tsx?$/,
 ];
 
 /** Translated: scanned for English that no t() or tr() covers. */
@@ -91,6 +92,10 @@ const DONE: string[] = [
   '/src/features/complaints/useComplaints.ts',
   '/src/features/manage/CopyDaysSheet.tsx',
   '/src/features/manage/DeleteFlow.tsx',
+  '/src/features/reviews/manageReviewRules.ts',
+  '/src/features/reviews/ReasonSheet.tsx',
+  '/src/features/reviews/ReviewList.tsx',
+  '/src/features/reviews/useReviewPages.ts',
   '/src/features/manage/costRules.ts',
   '/src/features/manage/CostList.tsx',
   '/src/features/manage/ExpenseList.tsx',
@@ -160,6 +165,7 @@ const DONE: string[] = [
   '/src/pages/ManageBanner.tsx',
   '/src/pages/ManageMenu.tsx',
   '/src/pages/ManageProfile.tsx',
+  '/src/pages/ManageReviews.tsx',
   '/src/pages/ManageSettings.tsx',
   '/src/pages/ManageStock.tsx',
   '/src/pages/ManageStore.tsx',
