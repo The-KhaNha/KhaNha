@@ -177,6 +177,7 @@ export type Database = {
           business_date: string;
           hour: number;
           orders: number;
+          prep_orders: number | null;
           store_id: string;
         };
         ComputedFields: never;
@@ -185,6 +186,7 @@ export type Database = {
           business_date: string;
           hour: number;
           orders: number;
+          prep_orders?: number | null;
           store_id: string;
         };
         Update: {
@@ -192,6 +194,7 @@ export type Database = {
           business_date?: string;
           hour?: number;
           orders?: number;
+          prep_orders?: number | null;
           store_id?: string;
         };
         Relationships: [
@@ -3520,6 +3523,27 @@ export type Database = {
         };
         Returns: number;
       };
+      analytics_brand_summary: {
+        Args: { p_brand_id: string; p_from: string; p_to: string };
+        Returns: {
+          commission_paise: number;
+          gross_sales_paise: number;
+          name: string;
+          net_sales_paise: number;
+          new_customers: number;
+          orders_cancelled: number;
+          orders_collected: number;
+          orders_expired: number;
+          orders_paid: number;
+          orders_rejected: number;
+          rating_count: number;
+          rating_sum: number;
+          refunds_paise: number;
+          sla_breaches: number;
+          slug: string;
+          store_id: string;
+        }[];
+      };
       analytics_day_orders: {
         Args: { p_date: string; p_store_id: string };
         Returns: {
@@ -3569,6 +3593,39 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      analytics_store_hours: {
+        Args: { p_from: string; p_store_id: string; p_to: string };
+        Returns: {
+          avg_prep_minutes: number;
+          hour: number;
+          orders: number;
+        }[];
+      };
+      analytics_store_items: {
+        Args: {
+          p_bottom: boolean;
+          p_from: string;
+          p_limit: number;
+          p_store_id: string;
+          p_to: string;
+        };
+        Returns: {
+          gross_sales_paise: number;
+          menu_item_id: string;
+          name: string;
+          qty_refunded: number;
+          qty_sold: number;
+        }[];
+      };
+      analytics_store_payouts: {
+        Args: { p_from: string; p_store_id: string; p_to: string };
+        Returns: {
+          business_date: string;
+          credited_paise: number;
+          debited_paise: number;
+        }[];
+      };
+      analytics_vendor_balance: { Args: { p_store_id: string }; Returns: number };
       answer_complaint: {
         Args: {
           p_actor?: Json;

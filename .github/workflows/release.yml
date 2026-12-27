@@ -26,6 +26,11 @@ jobs:
   prepare:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    # A job's own block replaces the workflow's: actions is for starting the staging journeys.
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
     env:
       HAS_APP: ${{ secrets.RELEASE_APP_ID != '' }}
     steps:
@@ -46,6 +51,8 @@ jobs:
         if: ${{ !inputs.dry_run }}
         run: |
           branch="release/$(date -u +%Y%m%d-%H%M)"
+          # The dev commit being released: what staging has to serve for the journeys to count.
+          echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           pnpm run release
           git config user.name "release-bot"
           git config user.email "release-bot@users.noreply.github.com"
@@ -65,8 +72,29 @@ jobs:
             echo "No release App configured. Open the PR: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH"
             exit 0
           fi
-          gh pr create --base main --head "$BRANCH" --title "release: $SUMMARY" \
-            --body "Release $SUMMARY. Merging this PR approves the production release; tags follow automatically."
+          url=$(gh pr create --base main --head "$BRANCH" --title "release: $SUMMARY" \
+            --body "Release $SUMMARY. Merging this PR approves the production release; tags follow automatically.")
+          echo "$url"
+          echo "PR=${url##*/}" >> "$GITHUB_ENV"
+      # Waited for here, not in the journeys: they hold deploy-staging's lock, so a deploy could never arrive while
+      # they wait. Staging's /api/health is public; no staging secret belongs in this workflow. A warning, not a
+      # failure: the release PR is already open, and the journeys check the commit again.
+      - name: Start the staging journeys
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_URL: ${{ vars.STAGING_URL || 'https://staging.khanha.in' }}
+        run: |
+          served=
+          deadline=$((SECONDS + 45 * 60))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            served=$(scripts/ci/staging-serves.sh "$STAGING_URL" "$SHA") && break
+            served=
+            sleep 30
+          done
+          [ -n "$served" ] || echo "::warning::Staging did not serve $SHA within 45 minutes (check deploy-staging)."
+          gh workflow run staging-journeys.yml --ref dev -f sha="$SHA" -f pr="${PR:-}" ||
+            echo "::warning::The staging journeys did not start. Run: gh workflow run staging-journeys.yml --ref dev -f sha=$SHA -f pr=${PR:-}"
 
   tag-and-backmerge:
     if: github.event_name == 'push'

@@ -40,6 +40,9 @@ const MATRIX = {
   // A member may leave on their own; the owner owns the brand and has no membership to leave.
   'team.leave': ['STAFF', 'MANAGER'],
   'audit.store': ['MANAGER', 'OWNER', 'ADMIN'],
+  // The store's takings and trends (P7.1): its managers' and owner's. An operator reads the platform's through
+  // /api/admin, never a store's through its routes.
+  'analytics.store': ['MANAGER', 'OWNER'],
   // STAFF only while the store lets staff edit stock (stores.staff_can_edit_stock): see can().
   'stock.update': ['STAFF', 'MANAGER', 'OWNER'],
 } as const satisfies Record<string, readonly StoreAccess[]>;

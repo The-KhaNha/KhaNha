@@ -535,9 +535,10 @@ export interface Order {
   review?: OrderReview | null;
 }
 
-/** The owner's review of an order, or (`id: null`) none yet and they may write one until `until`. */
+/** The owner's review of an order (its fields as on Review), or (`id: null`) none yet and they may write one until `until`. */
 export type OrderReview =
-  { id: string; rating: number; editableUntil: string } | { id: null; until: string };
+  | Pick<Review, 'id' | 'rating' | 'comment' | 'tags' | 'items' | 'editableUntil'>
+  | { id: null; until: string };
 
 /**
  * One moment in an order's life (P6.4), oldest first. `by` is a member's first name, `customer` or `system` on the
@@ -1027,6 +1028,13 @@ export interface AdminAuditPage {
   nextCursor: number | null;
 }
 
+/** Who a flag is narrowed to (server flagRulesSchema); a missing key narrows nothing. */
+export interface FlagRules {
+  storeIds?: string[];
+  roles?: Role[];
+  percent?: number;
+}
+
 /** One feature_flags row (server FeatureFlagDto), for the admin's Feature switches. */
 export interface FeatureFlag {
   key: string;
@@ -1034,7 +1042,9 @@ export interface FeatureFlag {
   enabled: boolean;
   clientVisible: boolean;
   /** Null when the stored rules do not parse: the flag is then off for everyone, whatever `enabled` says. */
-  rules: { storeIds?: string[]; roles?: Role[]; percent?: number } | null;
+  rules: FlagRules | null;
+  /** The rule kinds this flag can honour; the server refuses any other. */
+  supportedRules: ('storeIds' | 'roles' | 'percent')[];
   updatedAt: string;
   updatedBy: string | null;
   /** Their name, for the switches screen; null when `updatedBy` is. */
@@ -1149,6 +1159,104 @@ export interface Review {
   editableUntil: string;
 }
 
+/** The body of POST /api/orders/:id/review. */
+export interface ReviewInput {
+  rating: number;
+  comment?: string;
+  tags?: string[];
+  items?: Review['items'];
+}
+
+/**
+ * What a store did over a day, a month or a whole range (P7.1; docs/ANALYTICS.md). Money in paise. A month, a range
+ * and a brand's sum carry null for the averages, the 90th percentile and the different customers: days cannot be added
+ * up for those.
+ */
+export interface AnalyticsFigures {
+  ordersPaid: number;
+  ordersCollected: number;
+  ordersExpired: number;
+  ordersCancelled: number;
+  ordersRejected: number;
+  grossSalesPaise: number;
+  refundsPaise: number;
+  netSalesPaise: number;
+  commissionPaise: number;
+  avgAcceptSeconds: number | null;
+  avgPrepMinutes: number | null;
+  p90PrepMinutes: number | null;
+  slaBreaches: number;
+  uniqueCustomers: number | null;
+  newCustomers: number;
+  ratingCount: number;
+  /** The published ratings' average (1–5); null with none. */
+  rating: number | null;
+}
+
+/** One day (`period` YYYY-MM-DD) or one calendar month (YYYY-MM, only its days in the range) of a store's summary. */
+export interface AnalyticsSummaryRow extends AnalyticsFigures {
+  period: string;
+}
+
+/** `GET /api/stores/:storeId/analytics/summary`: every day (or month) of the range, a day without orders as zeros. */
+export interface AnalyticsSummary {
+  from: string;
+  to: string;
+  granularity: 'day' | 'month';
+  rows: AnalyticsSummaryRow[];
+  totals: AnalyticsFigures;
+}
+
+/** One dish over a range (`GET …/analytics/items`), named as it is now. */
+export interface AnalyticsItem {
+  menuItemId: string;
+  name: string;
+  qtySold: number;
+  grossSalesPaise: number;
+  /** Portions on orders refunded in full. */
+  qtyRefunded: number;
+}
+
+/** One clock hour (0–23, the café's time) over a range (`GET …/analytics/hours`). */
+export interface AnalyticsHour {
+  hour: number;
+  orders: number;
+  /** Null when no order of that hour has a preparation time. */
+  avgPrepMinutes: number | null;
+}
+
+/** One business day of the store's payable (`GET …/analytics/payouts`). */
+export interface AnalyticsPayoutDay {
+  date: string;
+  /** Held for the store: its share of settled orders and kept cancellation fees. */
+  creditedPaise: number;
+  /** Paid out to the store or reversed. */
+  debitedPaise: number;
+}
+
+/** `GET …/analytics/payouts`: every day of the range, and what the store is owed now. */
+export interface AnalyticsPayouts {
+  from: string;
+  to: string;
+  balancePaise: number;
+  days: AnalyticsPayoutDay[];
+}
+
+/** One branch's sum over the range in a brand's summary. */
+export interface AnalyticsBranch extends AnalyticsFigures {
+  storeId: string;
+  name: string;
+  slug: string;
+}
+
+/** `GET /api/brands/:brandId/analytics/summary`: each branch, and the brand's total (the sum of the branches). */
+export interface AnalyticsBrandSummary {
+  from: string;
+  to: string;
+  branches: AnalyticsBranch[];
+  total: AnalyticsFigures;
+}
+
 /** One review as anyone may read it (GET /api/stores/:storeRef/reviews): published only. */
 export interface PublicReview {
   id: string;
@@ -1189,6 +1297,8 @@ export interface UnitCost {
 
 /** GET /api/stores/:storeId/costs: the live dishes and add-on groups, each with its cost today (null: none entered). */
 export interface Costs {
+  /** The store's IANA zone: "today" for a cost's first day (a brand template cannot read its opening hours). */
+  timezone: string;
   items: {
     menuItemId: string;
     name: string;

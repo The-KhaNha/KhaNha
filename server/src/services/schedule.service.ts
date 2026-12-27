@@ -6,7 +6,7 @@ import {
 } from '../domain/schedule';
 import type { ScheduleExceptionDto, StoreHoursDto, StoreScheduleResponse } from '../types/api';
 import { cached, PUBLIC_READ_TTL_MS } from '../utils/cache';
-import { supabaseAdmin } from '../utils/supabase';
+import { readAll, supabaseAdmin } from '../utils/supabase';
 import type { OpenFields, StoreWithBrand } from '../utils/serializers';
 
 export interface Schedule {
@@ -16,22 +16,6 @@ export interface Schedule {
 
 // A unit conversion, not a tunable duration (check:durations looks for the latter).
 const DAY_MS = 24 * 60 * 60 * 1000;
-// The Data API answers at most `max_rows` rows (1000 in config.toml, Supabase's default) and says nothing when it cuts.
-// ponytail: a page this size assumes max_rows >= 1000; lowering max_rows would end the paging early.
-const PAGE = 1000;
-
-/** Every row of an ordered query, a page at a time. */
-async function readAll<Row>(
-  page: (from: number, to: number) => PromiseLike<{ data: Row[] }>,
-): Promise<Row[]> {
-  const rows: Row[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data } = await page(from, from + PAGE - 1);
-    rows.push(...data);
-    if (data.length < PAGE) return rows;
-  }
-}
-
 /**
  * The weeks and the upcoming exceptions of `storeIds`, two queries (a page each, past 1000 rows) whatever the count.
  * Exceptions that ended before the UTC date two days back can never matter and are not read: at UTC-12, the previous

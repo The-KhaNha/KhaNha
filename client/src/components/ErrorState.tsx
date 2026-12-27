@@ -52,6 +52,7 @@ export function ErrorState({
   return (
     <div
       role="alert"
+      data-testid="journey-error-state"
       className={cn(
         'flex flex-col items-center text-center animate-fade-up',
         compact ? cardClasses('px-5 py-8') : 'px-6 py-14',

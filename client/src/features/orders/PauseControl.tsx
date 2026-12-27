@@ -156,6 +156,7 @@ export function PauseControl({
               : t('Orders paused · {n} min left', { n: minutesLeft })}
           </p>
           <Button
+            data-testid="journey-resume"
             variant="primary"
             disabled={pending}
             onClick={() => void resume()}
@@ -181,6 +182,7 @@ export function PauseControl({
           />
           {PRESETS.map((p) => (
             <Button
+              data-testid="journey-pause-for"
               key={p.label}
               variant="tint"
               disabled={pending}
@@ -204,6 +206,7 @@ export function PauseControl({
         </>
       ) : (
         <Button
+          data-testid="journey-pause"
           wrap
           variant="secondary"
           disabled={unavailable || pending}

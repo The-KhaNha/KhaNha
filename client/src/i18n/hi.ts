@@ -772,6 +772,10 @@ const hi: Record<string, string> = {
   'Loading the pre-orders': 'प्री-ऑर्डर लोड हो रहे हैं',
   'Pre-orders are not switched on yet: customers cannot order these yet.':
     'प्री-ऑर्डर अभी चालू नहीं हैं: ग्राहक अभी इन्हें ऑर्डर नहीं कर सकते।',
+  'This page cannot tell whether customers can order pre-orders.':
+    'यह पेज नहीं बता सकता कि ग्राहक प्री-ऑर्डर कर सकते हैं या नहीं।',
+  'Unable to check whether customers can order pre-orders.':
+    'यह जाँच नहीं हो सकी कि ग्राहक प्री-ऑर्डर कर सकते हैं या नहीं।',
   'Showing the saved pre-orders': 'सहेजे हुए प्री-ऑर्डर दिखा रहे हैं',
   'A store can have at most {max} pre-orders. Delete one first.':
     'एक स्टोर में अधिकतम {max} प्री-ऑर्डर हो सकते हैं। पहले एक हटाएँ।',
@@ -977,6 +981,57 @@ const hi: Record<string, string> = {
     'यह चेन हटा दी गई है। इसके ऑर्डर और भुगतान के रिकॉर्ड रखे हुए हैं।',
   'Delete every branch first to delete the chain.': 'चेन हटाने के लिए पहले हर शाखा हटाएँ।',
   'Deleted branches': 'हटाई गई शाखाएँ',
+  Costs: 'लागत',
+  Rent: 'किराया',
+  Salaries: 'वेतन',
+  Utilities: 'बिजली-पानी',
+  Ingredients: 'कच्चा माल',
+  Packaging: 'पैकिंग',
+  Maintenance: 'मरम्मत',
+  Marketing: 'प्रचार',
+  Other: 'अन्य',
+  'One time': 'एक बार',
+  Monthly: 'हर महीने',
+  'Unable to load the costs.': 'लागत लोड नहीं हो सकी।',
+  'Loading the costs': 'लागत लोड हो रही है',
+  'Item costs': 'आइटम की लागत',
+  'What one of each costs you to make. Customers never see this.':
+    'हर एक को बनाने में आपका कितना खर्च होता है। ग्राहक इसे कभी नहीं देखते।',
+  'Showing the saved costs': 'सेव की हुई लागत दिख रही है',
+  'Add items on the Menu tab, then enter what they cost.':
+    'पहले मेन्यू टैब में आइटम जोड़ें, फिर उनकी लागत भरें।',
+  'Only items with no cost ({n})': 'सिर्फ़ बिना लागत वाले आइटम ({n})',
+  'Every item has a cost.': 'हर आइटम की लागत भरी हुई है।',
+  '{amount} since {day}': '{day} से {amount}',
+  'No cost yet': 'अभी लागत नहीं भरी',
+  'Brand default': 'ब्रांड की तय लागत',
+  'Edit the cost of {name}': '{name} की लागत बदलें',
+  'Cost of {name}': '{name} की लागत',
+  'Cost (₹)': 'लागत (₹)',
+  'From which day': 'किस दिन से',
+  'Enter an amount in rupees, like 12 or 12.50.': 'रकम रुपयों में लिखें, जैसे 12 या 12.50।',
+  'Choose a day from 2020 up to today.': '2020 से आज तक का कोई दिन चुनें।',
+  Expenses: 'खर्चे',
+  'Add expense': 'खर्च जोड़ें',
+  'Showing the saved expenses': 'सेव किए हुए खर्चे दिख रहे हैं',
+  'Unable to load the expenses.': 'खर्चे लोड नहीं हो सके।',
+  'Loading the expenses': 'खर्चे लोड हो रहे हैं',
+  'No expenses yet': 'अभी कोई खर्च नहीं',
+  'Add rent, salaries and other spending to see what the café really earns.':
+    'किराया, वेतन और दूसरे खर्च जोड़ें, ताकि पता चले कि कैफ़े असल में कितना कमाता है।',
+  'Delete the {category} expense of {amount}': '{category} का {amount} वाला खर्च हटाएँ',
+  'Delete this expense?': 'यह खर्च हटाएँ?',
+  '{category}, {amount}, on {day}. It stops counting in your figures.':
+    '{category}, {amount}, {day}। यह आपके आँकड़ों में नहीं गिना जाएगा।',
+  'Delete expense': 'खर्च हटाएँ',
+  'Kind of expense': 'खर्च का प्रकार',
+  'Amount (₹)': 'रकम (₹)',
+  Date: 'तारीख़',
+  'The amount covers the whole calendar month of that date.': 'यह रकम उस तारीख़ के पूरे महीने की है।',
+  Note: 'नोट',
+  'Save expense': 'खर्च सेव करें',
+  'Option not found.': 'विकल्प नहीं मिला।',
+  'Expense not found.': 'खर्च नहीं मिला।',
 };
 
 export default hi;

@@ -22,6 +22,8 @@ const TABLE_OWNERS = {
   store_reviews: ['src/services/review.service.ts'],
   item_ratings: ['src/services/review.service.ts'],
   rating_aggregates: ['src/services/review.service.ts'],
+  // The analytics read API (P7.1); the rollups' other tables are read through its SQL functions.
+  analytics_store_daily: ['src/services/analytics.service.ts'],
   media_uploads: ['src/services/media.service.ts'],
   menu_item_costs: [],
   modifier_option_costs: [],

@@ -14,10 +14,12 @@ const api = vi.hoisted(() => ({
 vi.mock('../services/preOrders', () => api);
 vi.mock('../services/manageMenu', () => ({ fetchManagedMenu: api.fetchManagedMenu }));
 vi.mock('../services/manageModifiers', () => ({ fetchModifierGroups: api.fetchModifierGroups }));
-const flags = vi.hoisted(() => ({ on: false }));
-vi.mock('../features/config/useConfig', () => ({
-  useConfig: () => ({ features: { order_windows: flags.on } }),
+const flags = vi.hoisted(() => ({
+  features: null as Record<string, boolean> | null,
+  failed: null as { message: string; isUnreachable: boolean } | null,
+  retry: vi.fn(),
 }));
+vi.mock('../features/stores/useStores', () => ({ useStoreFeatures: () => flags }));
 
 const { ManagePreOrdersTab } = await import('./ManagePreOrders');
 
@@ -72,7 +74,8 @@ const pick = (label: string, time: string) => {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  flags.on = false;
+  flags.features = { order_windows: false };
+  flags.failed = null;
   api.fetchOrderWindows.mockResolvedValue([]);
   api.fetchManagedMenu.mockResolvedValue([item('i1', 'Ramen'), item('i2', 'Gyoza')]);
   api.fetchModifierGroups.mockResolvedValue({ groups: [], itemGroupIds: {} });
@@ -85,8 +88,27 @@ describe('ManagePreOrdersTab', () => {
     expect(screen.getByText('No pre-orders yet')).toBeInTheDocument();
   });
 
+  it('does not read a flag missing from the answer as off', async () => {
+    flags.features = {};
+    render(<ManagePreOrdersTab store={store} />);
+    expect(await screen.findByText(/cannot tell whether customers can order/)).toBeInTheDocument();
+    expect(screen.queryByText(/customers cannot order these yet/)).toBeNull();
+  });
+
+  it('shows a failed flag read with a retry, and keeps editing usable', async () => {
+    flags.features = null;
+    flags.failed = { message: 'No connection', isUnreachable: true };
+    render(<ManagePreOrdersTab store={store} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unable to check whether customers can order pre-orders.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
+    expect(flags.retry).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'New pre-order' })).toBeEnabled();
+  });
+
   it('lists a pre-order with its next pickup and order count', async () => {
-    flags.on = true;
+    flags.features = { order_windows: true };
     api.fetchOrderWindows.mockResolvedValue([saved()]);
     render(<ManagePreOrdersTab store={store} />);
     expect(await screen.findByText('Friday ramen night')).toBeInTheDocument();

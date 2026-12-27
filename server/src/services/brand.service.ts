@@ -26,7 +26,7 @@ import { confirmSecondStep } from './auth.service';
 import { getStore, invalidatePublicReads, OWNER_DELETE_REASON } from './store.service';
 
 /** A brand route is its owner's alone: anyone else, an admin included, gets the 404 of a brand they cannot see. */
-function assertOwnsBrand(brandId: string, user: Pick<AuthUser, 'ownedBrandIds'>): void {
+export function assertOwnsBrand(brandId: string, user: Pick<AuthUser, 'ownedBrandIds'>): void {
   if (!isUuid(brandId) || !user.ownedBrandIds.includes(brandId.toLowerCase()))
     throw notFound('Brand not found.');
 }

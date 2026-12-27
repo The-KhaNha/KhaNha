@@ -178,7 +178,12 @@ export function ManageMenuTab({ store, onChanged }: ManageMenuTabProps) {
         <ul className="mt-3 divide-y divide-line/70">
           {shown.map((item) => (
             // Wraps at large text: the move buttons and switch go under the name rather than squeezing it to 0px.
-            <li key={item.id} className="flex flex-wrap items-center gap-1 py-2">
+            <li
+              key={item.id}
+              className="flex flex-wrap items-center gap-1 py-2"
+              data-testid="journey-menu-item"
+              data-item-id={item.id}
+            >
               <button
                 type="button"
                 onClick={() => setEditing(item)}

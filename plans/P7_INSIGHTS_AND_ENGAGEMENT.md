@@ -623,8 +623,8 @@ notices, Site settings in groups, Audit log) behind one second-factor gate. Owne
 
 It covers this PR only: none of PRs 19–24 (Stores, Users, Overview, Payments and reconciliation, Jobs, Usage) has a
 screen or its new routes. Each adds one `ADMIN_SECTIONS` entry (`features/admin/adminRules.ts`) and one lazy page in
-`pages/admin/`. Not built either: editing a flag's rules (cafés, roles, a percentage) in the console; the Flags screen
-shows the limit and flips `enabled`, and `PATCH /admin/flags/:key` already takes `rules`.
+`pages/admin/`. A follow-up of this PR added editing a flag's rules (cafés, account types, a percentage) on the Flags
+screen, over the existing `PATCH /admin/flags/:key`.
 
 ### PR 19 — Admin: stores (P7.4)
 

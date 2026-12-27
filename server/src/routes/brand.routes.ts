@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import * as analytics from '../controllers/analytics.controller';
 import * as brand from '../controllers/brand.controller';
 import { requireAuth } from '../middleware/auth';
 import { emailCodeHourlyLimiter, emailCodeLimiter, writeLimiter } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
+import { analyticsRangeQuerySchema } from '../schemas/analytics.schema';
 import { pushTemplateSchema } from '../schemas/menuItem.schema';
 import { archiveSchema, createStoreSchema } from '../schemas/store.schema';
 
@@ -34,4 +36,12 @@ brandRouter.post(
   emailCodeHourlyLimiter,
   validate(archiveSchema),
   brand.archiveBrand,
+);
+
+// The owner's branches side by side (P7.1); the service admits only the brand's owner (else 404).
+brandRouter.get(
+  '/:brandId/analytics/summary',
+  requireAuth,
+  validate(analyticsRangeQuerySchema, 'query'),
+  analytics.getBrandSummary,
 );

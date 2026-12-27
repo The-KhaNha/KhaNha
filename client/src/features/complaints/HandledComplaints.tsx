@@ -53,7 +53,14 @@ function HandledCard({
     ? complaint.status === 'OPEN' && !age.late
     : complaint.status === 'ESCALATED';
   return (
-    <Card as="article" padding="lg" className="space-y-3" aria-label={t(kindLabel(complaint.kind))}>
+    <Card
+      as="article"
+      padding="lg"
+      className="space-y-3"
+      aria-label={t(kindLabel(complaint.kind))}
+      data-testid="journey-complaint"
+      data-complaint-id={complaint.id}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-extrabold">{t(kindLabel(complaint.kind))}</h3>
         <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', line.tone)}>

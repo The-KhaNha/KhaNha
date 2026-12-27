@@ -615,6 +615,7 @@ export function CheckoutPage() {
             </div>
           )}
           <Button
+            data-testid="journey-pay"
             type="submit"
             size="lg"
             fullWidth
