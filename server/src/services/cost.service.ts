@@ -31,6 +31,7 @@ export async function listCosts(storeId: string) {
     supabaseAdmin.rpc('store_option_costs', args).throwOnError(),
   ]);
   return {
+    timezone: store.timezone,
     items: items.filter((i) => i.archived_at === null),
     ...modifiers,
     itemCosts: new Map(itemCosts.data.map((c) => [c.menu_item_id, c])),

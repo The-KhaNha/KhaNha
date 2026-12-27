@@ -9,6 +9,7 @@ import { GoLive } from '../features/manage/GoLive';
 import {
   MANAGE_TABS,
   TEMPLATE_TABS,
+  canEditCosts,
   canEditMenu,
   canEditPolicy,
   canEditSettings,
@@ -35,6 +36,7 @@ import { ManageMenuTab } from './ManageMenu';
 import { ManageProfileTab } from './ManageProfile';
 import { ManageComplaintsTab } from './ManageComplaints';
 import { ManageStockTab } from './ManageStock';
+import { ManageCostsTab } from './ManageCosts';
 import { ManagePreOrdersTab } from './ManagePreOrders';
 import { ManageBannerTab } from './ManageBanner';
 
@@ -132,11 +134,13 @@ export function ManageStorePage() {
     (!['settings', 'team', 'complaints', 'pre-orders', 'banner'].includes(path) ||
       canEditSettings(user, view)) &&
     (path !== 'policy' || canEditPolicy(user, view)) &&
+    (path !== 'costs' || canEditCosts(user, view)) &&
     ((path !== 'stock' && path !== 'profile') || canEditMenu(user, view));
   const tabs = MANAGE_TABS.filter((tab) => allowed(tab.path));
   const elements: Record<string, ReactNode> = {
     menu: <ManageMenuTab store={view} onChanged={refresh} />,
     stock: <ManageStockTab store={view} />,
+    costs: <ManageCostsTab store={view} />,
     profile: managed.data && <ManageProfileTab store={managed.data.store} onSaved={refresh} />,
     hours: <ManageHoursPage store={view} onChanged={refresh} />,
     settings: <ManageSettingsTab storeId={view.id} />,
