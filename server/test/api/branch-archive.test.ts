@@ -13,6 +13,7 @@ import {
   createTestUser,
   deleteTestStores,
   expectError,
+  localExec,
   signInAgain,
   signInWithSecondFactor,
   testAuthMatrix,
@@ -519,15 +520,10 @@ describe('a late payment for a deleted branch', () => {
       .single()
       .throwOnError();
     const gatewayOrderId = `late-${tag}`;
-    await supabaseAdmin
-      .from('payments')
-      .insert({
-        order_id: order.id,
-        provider: 'fake',
-        gateway_order_id: gatewayOrderId,
-        amount_paise: 5_000,
-      })
-      .throwOnError();
+    // The service role only reads payments (a checkout makes them): written as the database owner.
+    localExec(
+      `insert into public.payments (order_id, provider, gateway_order_id, amount_paise) values ('${order.id}', 'fake', '${gatewayOrderId}', 5000)`,
+    );
     await supabaseAdmin
       .rpc('set_store_status', { p_store_id: store, p_status: 'ARCHIVED', p_reason: 'Test' })
       .throwOnError();
