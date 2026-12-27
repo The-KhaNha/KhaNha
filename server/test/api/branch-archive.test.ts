@@ -389,6 +389,13 @@ describe('archiving a chain (the owner)', () => {
     expect(
       (await archive(branch.mfaSecond, aal2, { confirmName: 'Delete Test Mfa Second' })).status,
     ).toBe(200);
+    // TEMPORARY PROBE: the database's own error behind the 500.
+    const probe = await supabaseAdmin.rpc('archive_brand', {
+      p_brand_id: mfaChain,
+      p_reason: 'probe',
+      p_owner_id: mfaOwner.id,
+    });
+    expect(JSON.stringify(probe.error ?? 'ok')).toBe('"ok"');
     const res = await archiveChain(mfaChain, aal2, { confirmName: ' delete test mfa chain ' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.brand).toMatchObject({

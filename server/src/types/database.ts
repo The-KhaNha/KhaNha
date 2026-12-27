@@ -3458,6 +3458,7 @@ export type Database = {
           owner_id: string | null;
           slug: string;
           status: Database['public']['Enums']['store_status'];
+          status_reason: string | null;
           template_store_id: string | null;
           updated_at: string;
         };
@@ -4447,6 +4448,7 @@ export type Database = {
           unit_cost_paise: number;
         }[];
       };
+      store_open_orders: { Args: { p_store_id: string }; Returns: number };
       store_option_costs: {
         Args: { p_date: string; p_store_id: string };
         Returns: {
@@ -4456,7 +4458,6 @@ export type Database = {
           unit_cost_paise: number;
         }[];
       };
-      store_open_orders: { Args: { p_store_id: string }; Returns: number };
       store_publish_missing: { Args: { p_store_id: string }; Returns: string[] };
       submit_review: {
         Args: {
