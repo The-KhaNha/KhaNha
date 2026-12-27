@@ -1,15 +1,19 @@
+import { tr } from '../../lib/i18n';
 import type { Order, OrderReview, ReviewInput } from '../../types/api';
 
-/** The server's tags (`validation.review.tags`); one it adds later shows as its own words. */
+/**
+ * The server's tags (`validation.review.tags`); one it adds later shows as its own words. Marked for the Hindi
+ * catalog: the staff pages' review lists pass them through `t()`.
+ */
 const TAG_LABELS: Record<string, string> = {
-  great_taste: 'Great taste',
-  good_value: 'Good value',
-  quick: 'Quick',
-  friendly: 'Friendly',
-  late: 'Late',
-  cold: 'Cold',
-  wrong_item: 'Wrong item',
-  small_portion: 'Small portion',
+  great_taste: tr('Great taste'),
+  good_value: tr('Good value'),
+  quick: tr('Quick'),
+  friendly: tr('Friendly'),
+  late: tr('Late'),
+  cold: tr('Cold'),
+  wrong_item: tr('Wrong item'),
+  small_portion: tr('Small portion'),
 };
 
 export const tagLabel = (tag: string): string => TAG_LABELS[tag] ?? tag.replaceAll('_', ' ');

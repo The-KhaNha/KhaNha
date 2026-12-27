@@ -51,6 +51,13 @@ export const listManagedReviewsSchema = z.object({
   status: z
     .enum(REVIEW_STATUSES, `status must be one of: ${REVIEW_STATUSES.join(', ')}.`)
     .optional(),
+  // One star count only (the Reviews tab's filter); every rating when none is sent.
+  rating: z.coerce
+    .number('rating must be a number.')
+    .int('rating must be a whole number.')
+    .min(1, 'rating must be 1 to 5.')
+    .max(5, 'rating must be 1 to 5.')
+    .optional(),
   cursor,
 });
 export type ListManagedReviewsQuery = z.infer<typeof listManagedReviewsSchema>;

@@ -2,7 +2,8 @@
 // stock, acceptance, a failed payment), then POST /api/orders/:id/payment/confirm and /payment/session against the
 // fake provider, and the paid lifecycle walked with its events. Destructive (local only): it moves money and stock.
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as orderService from '../../src/services/order.service';
 import { SYSTEM_CONTEXT, confirmPaidOrder } from '../../src/services/payment.service';
 import { supabaseAdmin } from '../../src/utils/supabase';
 import { api } from '../setup/api';
@@ -326,12 +327,34 @@ describe('POST /api/orders/:id/payment/confirm', () => {
       refunds: [],
     });
     expect(paid.body.order.pickup.token).toEqual(expect.any(String));
+    // The page shows the answer before it reads the order again: its cancel offer is the detail's, never missing.
+    expect(paid.body.order).toHaveProperty('cancel');
+    const detail = await api().get(`/api/orders/${order.id}`).set(auth(customer1.token));
+    expect(paid.body.order.cancel).toEqual(detail.body.order.cancel);
 
     const again = await confirmRoute(customer1, order.id);
     expect(again.status).toBe(200);
     expect(again.body.order.status).toBe('PLACED');
     const payment = await paymentOf(order.id);
     expect(await eventsOf('payment.confirmed', { aggregateId: payment.id })).toHaveLength(1);
+  });
+
+  // The payment is settled by then: a cancel offer that cannot be read must not turn its answer into an error.
+  it('answers the placed order without a cancel offer when the offer cannot be read', async () => {
+    const order = await checkout(customer1, one(UNTRACKED));
+    await setFake(order.id, 'PAID');
+    const spy = vi
+      .spyOn(orderService, 'customerCancel')
+      .mockRejectedValueOnce(new Error('read failed'));
+    try {
+      const res = await confirmRoute(customer1, order.id);
+      expect(res.status).toBe(200);
+      expect(res.body.order.status).toBe('PLACED');
+      // Missing, not null: null would say they may not cancel, and the page keeps what it had until it reads again.
+      expect(res.body.order).not.toHaveProperty('cancel');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('is 409 CHECKOUT_EXPIRED once the hold is gone with nothing paid', async () => {

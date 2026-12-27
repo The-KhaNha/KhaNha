@@ -35,7 +35,7 @@ export function metaWhatsAppSender(accessToken: string): WhatsAppSender {
       });
     } catch (err) {
       // A network error or the timeout: the result is unknown, so try again.
-      throw new IntegrationError('whatsapp', 'send', true, { cause: err });
+      throw new IntegrationError('whatsapp', 'send', true, { cause: err, unknownOutcome: true });
     }
     type SendBody = { messages?: { id?: string }[]; error?: { code?: number } };
     let body: SendBody | null = null;
@@ -45,7 +45,7 @@ export function metaWhatsAppSender(accessToken: string): WhatsAppSender {
       // Headers came but the body did not (reset, timeout): the result is unknown, so try again. A body that arrived
       // and is not JSON is a SyntaxError, left to the status below.
       if (!(err instanceof SyntaxError))
-        throw new IntegrationError('whatsapp', 'send', true, { cause: err });
+        throw new IntegrationError('whatsapp', 'send', true, { cause: err, unknownOutcome: true });
     }
     const id = body?.messages?.[0]?.id;
     if (res.ok && id) return id;
