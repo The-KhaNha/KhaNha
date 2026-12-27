@@ -133,6 +133,7 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | DELETE | `/stores/:storeId/schedule-exceptions/:exceptionId`         | user + `hours.edit`                                           | path: `exceptionId`                                                          | 204                                                            |
 | GET    | `/brands/mine`                                              | user                                                          | none                                                                         | 200 `{ brands: MyBrandDto[] }`                                 |
 | POST   | `/brands/:brandId/template/push`                            | user, owner of the brand                                      | body: [`pushTemplateSchema`](#post-brandsbrandidtemplatepush)                | 200 `{ updated: number }`                                      |
+| GET    | `/brands/:brandId/analytics/summary`                        | user, owner of the brand                                      | query: `from`, `to`: [Analytics](#analytics)                                 | 200 `AnalyticsBrandSummaryDto`                                 |
 | POST   | `/brands/:brandId/stores`                                   | user, owner of the brand                                      | body: [`createStoreSchema`](#post-brandsbrandidstores)                       | 201 `{ store: ManagedStoreDto }`                               |
 | GET    | `/stores/:storeId/manage`                                   | user + `store.profile`                                        | none                                                                         | 200 `ManageStoreResponseDto`                                   |
 | GET    | `/stores/:storeId/manage/hours`                             | user + `hours.edit`                                           | none                                                                         | 200 `StoreScheduleResponse`                                    |
@@ -162,6 +163,11 @@ The API has no sign-in or sign-out route. The browser signs in and out with supa
 | GET    | `/admin/settings`                                           | user + ADMIN                                                  | none                                                                         | 200 `{ settings: SiteSettingsDto }`                            |
 | PATCH  | `/admin/settings`                                           | user + ADMIN                                                  | body: [`updateSettingsSchema`](#patch-adminsettings)                         | 200 `{ settings: SiteSettingsDto }`                            |
 | GET    | `/stores/:storeId/audit`                                    | user + `audit.store`                                          | query: [`auditQuerySchema`](#get-storesstoreidaudit)                         | 200 `AuditPageDto`                                             |
+| GET    | `/stores/:storeId/analytics/summary`                        | user + `analytics.store`                                      | query: `from`, `to`, `granularity?`: [Analytics](#analytics)                 | 200 `AnalyticsSummaryDto`                                      |
+| GET    | `/stores/:storeId/analytics/items`                          | user + `analytics.store`                                      | query: `from`, `to`, `sort?`: [Analytics](#analytics)                        | 200 `{ from, to, sort, items: AnalyticsItemDto[] }`            |
+| GET    | `/stores/:storeId/analytics/hours`                          | user + `analytics.store`                                      | query: `from`, `to`: [Analytics](#analytics)                                 | 200 `{ from, to, hours: AnalyticsHourDto[] }`                  |
+| GET    | `/stores/:storeId/analytics/payouts`                        | user + `analytics.store`                                      | query: `from`, `to`: [Analytics](#analytics)                                 | 200 `AnalyticsPayoutsDto`                                      |
+| GET    | `/stores/:storeId/analytics/export.csv`                     | user + `analytics.store`                                      | query: `from`, `to`: [Analytics](#analytics)                                 | 200 `text/csv` file                                            |
 | GET    | `/admin/audit`                                              | user + ADMIN                                                  | query: [`auditQuerySchema`](#get-adminaudit)                                 | 200 `AdminAuditPageDto`                                        |
 | GET    | `/admin/flags`                                              | user + ADMIN                                                  | none: [flags](#get-adminflags)                                               | 200 `{ flags: FeatureFlagDto[] }`                              |
 | PATCH  | `/admin/flags/:key`                                         | user + ADMIN                                                  | path: `key`; body: [`updateFlagSchema`](#patch-adminflagskey)                | 200 `{ flag: FeatureFlagDto }`                                 |
@@ -1486,6 +1492,48 @@ order and popularity are never pushed. An item that is not a live item of the br
 one of its live branches (another brand's, the template, a `SUSPENDED` or `ARCHIVED` one), is 404 `NOT_FOUND` "An item or a store is not part of this
 brand." and nothing changes anywhere; so is a push whose new copies would take a branch past 500 live items, 409 `MENU_FULL`. Answers `{ updated }`, the copies changed or created (a copy that already matched is not written: a repeat answers 0 and leaves no event); drops each store's cached
 menu. One `menu.changed` per changed store; the audit rows share the request id.
+
+### Analytics
+
+A store's figures over a date range (P7.1), read from the rollups ([ANALYTICS.md](ANALYTICS.md#reading-a-range), which
+defines every figure and how a range sums them) and its payable from the ledger. Code: `requireAuth` →
+`requireStore('analytics.store')` (MANAGER and OWNER; STAFF, an ADMIN and a customer get 403, a store the caller may
+not see 404, as every store route) → `validate(…, 'query')` → `analytics.controller` → `analytics.service`. Every answer
+is `Cache-Control: private, no-store` and never read through the cache. No answer carries a customer's name, phone or id.
+Money is paise.
+
+Query, on every route: `from` and `to` (both required, `YYYY-MM-DD`, the café's business days), `from` not after `to`
+("The start date is after the end date."), at most `ANALYTICS_MAX_RANGE_DAYS` (400) days with both counted ("Choose at
+most 400 days."). Each is 400 `VALIDATION_ERROR` on `to`; so is a missing or impossible date, a repeated key and any key
+the route does not take.
+
+- **`GET /stores/:storeId/analytics/summary`** (`granularity`: `day`, the default, or `month`): `AnalyticsSummaryDto`
+  `{ from, to, granularity, rows, totals }`. `rows` holds every day of the range in order (`period` `YYYY-MM-DD`, a day
+  without orders as zeros), or every calendar month it touches (`period` `YYYY-MM`, only its days in the range), each
+  with the `AnalyticsFiguresDto` fields; `totals` is the whole range. A month and the totals carry null for
+  `avgAcceptSeconds`, `avgPrepMinutes`, `p90PrepMinutes` and `uniqueCustomers`; `rating` is the published ratings'
+  average over the span, null with none.
+- **`GET /stores/:storeId/analytics/items`** (`sort`: `top`, the default, or `bottom`): `{ from, to, sort, items }`, at
+  most `ANALYTICS_ITEMS_LIMIT` (20) `AnalyticsItemDto` `{ menuItemId, name, qtySold, grossSalesPaise, qtyRefunded }`,
+  each dish under its current name. `top`: the dishes that sold in the range, most portions first; `bottom`: the fewest
+  first, the store's live dishes that sold nothing (at 0) included. Ties by name.
+- **`GET /stores/:storeId/analytics/hours`**: `{ from, to, hours }`, the 24 `AnalyticsHourDto`
+  `{ hour, orders, avgPrepMinutes }` (0–23, the café's clock), an hour without orders as `0` and null.
+- **`GET /stores/:storeId/analytics/payouts`**: `AnalyticsPayoutsDto` `{ from, to, balancePaise, days }`: every day of the
+  range as `{ date, creditedPaise, debitedPaise }` (held for the store; paid out or reversed), and what the platform
+  owes the store now. A store with no payable account yet answers zeros. Payouts to stores are not built yet (P5 gate
+  G2), so `debitedPaise` is 0 today.
+- **`GET /stores/:storeId/analytics/export.csv`**: the summary's days as a file, `text/csv; charset=utf-8`,
+  `Content-Disposition: attachment; filename="<store slug>-<from>-<to>.csv"`, written line by line: a header, then one
+  line per day (CRLF). Money is rupees with two decimals; an empty cell is a null. Every cell goes through
+  `utils/csv.ts` `csvCell`: a cell holding a comma, quote or line break is quoted (quotes doubled), and one starting with
+  `=`, `+`, `-`, `@`, a tab or a CR gets a leading `'` so a spreadsheet shows it as text.
+- **`GET /brands/:brandId/analytics/summary`**: only the brand's owner, as the other brand routes (anyone else, an admin
+  or a branch manager included, and a malformed or unknown id: 404 `NOT_FOUND` "Brand not found."). Same `from` and `to`.
+  `AnalyticsBrandSummaryDto` `{ from, to, branches, total }`: each branch of the brand (any status, never its template or
+  another brand's store), by name, as `AnalyticsBranchDto` (`storeId`, `name`, `slug` and the range's
+  `AnalyticsFiguresDto`), and `total`, the sum of the branches. Averages, the percentile and `uniqueCustomers` are null
+  in both.
 
 ### GET /stores/:storeId/manage, /stores/:storeId/manage/hours
 
