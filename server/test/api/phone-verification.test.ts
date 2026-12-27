@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app';
+import { IntegrationError } from '../../src/utils/errors';
 import { requireVerifiedToOrder } from '../../src/services/orderPlacement.service';
 import { fakeWhatsAppSender } from '../../src/integrations/whatsapp/fake';
 import { useWhatsAppSender } from '../../src/integrations/whatsapp';
@@ -51,11 +52,15 @@ afterAll(async () => {
 /** A number no other test holds: India's code and ten digits, as Supabase Auth stores it (no +). */
 const newNumber = () => `91${randomInt(7_000_000_000, 9_999_999_999)}`;
 
-const hook = (body: unknown, secret = env.AUTH_SMS_HOOK_SECRET as string) => {
+const hook = (
+  body: unknown,
+  secret = env.AUTH_SMS_HOOK_SECRET as string,
+  id = `msg_${randomUUID()}`,
+) => {
   const raw = JSON.stringify(body);
   return api()
     .post('/api/webhooks/auth-sms')
-    .set(signStandardWebhook(Buffer.from(raw), secret, `msg_${randomUUID()}`))
+    .set(signStandardWebhook(Buffer.from(raw), secret, id))
     .set('Content-Type', 'application/json')
     .send(raw);
 };
@@ -244,11 +249,67 @@ describe('the Send SMS hook (part 07)', () => {
          select '${user.id}', md5(random()::text), now() from generate_series(1, ${env.RATE_LIMIT_PHONE_CODE_USER_MAX})`,
     );
     const before = fake.sent.length;
-    expectError(
-      await hook({ user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } }),
-      429,
-      'RATE_LIMITED',
+    const res = await hook({ user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } });
+    expectError(res, 429, 'RATE_LIMITED');
+    // Its bounds count the last day, so waiting a minute changes nothing.
+    expect(res.body.error.message).toContain('tomorrow');
+    expect(fake.sent.length).toBe(before);
+  });
+
+  // A signed call delivered again (Supabase Auth retrying, or a replay inside the signature window) is the same send.
+  it('a call delivered twice under one webhook-id sends one code and counts once', async () => {
+    const user = await newUser();
+    const body = { user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } };
+    const id = `msg_${randomUUID()}`;
+    const before = fake.sent.length;
+    expect((await hook(body, undefined, id)).status).toBe(200);
+    const again = await hook(body, undefined, id);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({});
+    expect(fake.sent.length).toBe(before + 1);
+    const sends = localSql<{ n: number }>(
+      `select count(*)::int as n from public.phone_code_sends where user_id = '${user.id}'`,
     );
+    expect(sends[0]?.n).toBe(1);
+  });
+
+  // A send Meta refused is no send: the same call delivered again tries once more, and both attempts count.
+  it('a call whose send failed is sent when it is delivered again, and both attempts count', async () => {
+    const user = await newUser();
+    const body = { user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } };
+    const id = `msg_${randomUUID()}`;
+    const before = fake.sent.length;
+    fake.answer = () => new Error('Meta is down');
+    try {
+      expect((await hook(body, undefined, id)).status).not.toBe(200);
+    } finally {
+      fake.answer = () => null;
+    }
+    expect((await hook(body, undefined, id)).status).toBe(200);
+    expect(fake.sent.length).toBe(before + 1);
+    const sends = localSql<{ n: number }>(
+      `select count(*)::int as n from public.phone_code_sends where user_id = '${user.id}'`,
+    );
+    expect(sends[0]?.n).toBe(2);
+  });
+
+  // A send whose answer never came may have reached them: the same call delivered again must not send a second code.
+  it('a call whose send outcome is unknown is not sent again when it is delivered again', async () => {
+    const user = await newUser();
+    const body = { user: { id: user.id }, sms: { otp: '123456', phone: newNumber() } };
+    const id = `msg_${randomUUID()}`;
+    const before = fake.sent.length;
+    fake.answer = () =>
+      new IntegrationError('whatsapp', 'send', true, {
+        cause: new Error('timed out'),
+        unknownOutcome: true,
+      });
+    try {
+      expect((await hook(body, undefined, id)).status).not.toBe(200);
+    } finally {
+      fake.answer = () => null;
+    }
+    expect((await hook(body, undefined, id)).status).toBe(200);
     expect(fake.sent.length).toBe(before);
   });
 

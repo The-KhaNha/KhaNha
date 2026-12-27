@@ -935,6 +935,10 @@ page. The browser's return decides nothing: the payment's own provider is asked 
 ([SCHEMA.md](SCHEMA.md#confirm_payment)) acts on the answer. No body. The controller logs `Payment confirm`.
 
 - Paid: 200 `{ order: OrderDto }`, `status: "PLACED"`, or `AWAITING_ACCEPTANCE` when the store must accept it first ([PAYMENTS.md](PAYMENTS.md#acceptance)), `payment.state: "PAID"`.
+- Every 200 also carries `order.cancel`, the owner's cancel offer as [`GET /orders/:id`](#get-ordersid) words it (null
+  when they may not cancel), so the order page shows it before it reads the order again. When the offer cannot be read
+  the field is left out (logged `Cancel offer unavailable`): the payment's answer stands and the page reads the order
+  again.
 - Failed: 200 with the order still `PENDING_PAYMENT` and `payment.state: "FAILED"`; the client offers Try again
   ([session](#post-ordersidpaymentsession)) or Cancel ([abandon](#post-ordersidabandon)).
 - Still pending at the provider: 409 `PAYMENT_NOT_COMPLETED` with `details: { orderId, orderNumber }`. The hold lasts, and
@@ -2186,7 +2190,12 @@ Code: `webhooks.routes.ts` (raw body, at most 20 KB) → `authHook.controller.au
 - 409 `PHONE_TAKEN` when another non-admin profile already holds the number verified.
 - 403 `FORBIDDEN` for a number outside `PHONE_CODE_COUNTRY_CODES` (security scan F3).
 - 409 `WHATSAPP_NOT_AVAILABLE` when no sender or `WHATSAPP_PLATFORM_PHONE_NUMBER_ID` is configured.
-- 429 `RATE_LIMITED` when `claim_phone_code` refuses: the last day's sends reached `RATE_LIMIT_PHONE_CODE_USER_MAX` for
+- 200 `{}` at once, with no send and no count, for a `webhook-id` already sent (Supabase Auth retrying, or a replay of
+  a signed call inside its 5-minute window; `claim_phone_code` answers `REPEAT`). A send Meta refused lets its id go
+  (the attempt still counts), so the same call delivered again tries once more; one whose answer never came (a
+  network error, a timeout, a cut-off body) keeps it, since the code may have arrived.
+- 429 `RATE_LIMITED` ("Too many codes were asked for today. Please try again tomorrow.", `retryAfterSeconds` a day)
+  when `claim_phone_code` refuses: the last day's sends reached `RATE_LIMIT_PHONE_CODE_USER_MAX` for
   the account, `RATE_LIMIT_PHONE_CODE_NUMBER_MAX` for the number or `RATE_LIMIT_PHONE_CODE_DAILY_MAX` in all (security
   scan F3, F8). A send that then fails still counted.
 - Otherwise it sends Meta's authentication template `phone_code` (the code in the body and on its copy-code button)

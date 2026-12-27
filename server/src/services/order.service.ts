@@ -246,7 +246,7 @@ export interface CustomerCancel {
  * Whether the order's customer may cancel it now, under the terms it was placed with, until when and for how much; null
  * when they may not. The minutes count from paying.
  */
-async function customerCancel(
+export async function customerCancel(
   order: OrderWithDetails,
   /** The owner's role this request (callers hold the owner): what a flag rule by role reads. */
   role: Role,

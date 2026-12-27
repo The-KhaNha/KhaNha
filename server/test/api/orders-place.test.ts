@@ -489,6 +489,8 @@ describe('envelope and DTO keys', () => {
         'refunds',
         'pickup',
         'preorder',
+        // placeOrder answers the payment confirm, which adds the owner's cancel offer (GET /orders/:id's).
+        'cancel',
       ].sort(),
     );
     for (const item of res.body.order.items as Record<string, unknown>[]) {

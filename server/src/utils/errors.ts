@@ -189,16 +189,19 @@ export type ErrorDetails =
 export class IntegrationError extends Error {
   /** An outage already logged at `error` for an earlier request: the error handler writes this repeat at `debug`. */
   readonly repeat: boolean;
+  /** No answer came (a network error, a timeout, a body cut off): the provider may have done it anyway. */
+  readonly unknownOutcome: boolean;
 
   constructor(
     public readonly provider: string,
     public readonly operation: string,
     public readonly retryable: boolean,
-    options: { cause: unknown; repeat?: boolean },
+    options: { cause: unknown; repeat?: boolean; unknownOutcome?: boolean },
   ) {
     super(`${provider} ${operation} failed`, { cause: options.cause });
     this.name = 'IntegrationError';
     this.repeat = options.repeat ?? false;
+    this.unknownOutcome = options.unknownOutcome ?? false;
   }
 }
 
@@ -458,6 +461,16 @@ export const rateLimited = (
     { kind: 'rateLimit', retryAfterSeconds },
     { limiter, keyedBy },
     firstInWindow ? undefined : 'debug',
+  );
+
+/** A phone code past one of its daily bounds (claim_phone_code): they count the last day, so a minute changes nothing. */
+export const phoneCodeLimit = (retryAfterSeconds: number): AppError =>
+  new AppError(
+    429,
+    'RATE_LIMITED',
+    'Too many codes were asked for today. Please try again tomorrow.',
+    { kind: 'rateLimit', retryAfterSeconds },
+    { limiter: 'phone-code', keyedBy: 'user' },
   );
 
 /**
