@@ -9,13 +9,15 @@ interface StarInputProps {
   value: number;
   onChange: (value: number) => void;
   disabled?: boolean;
+  /** Tells assistive tech a choice is needed before the form can be sent. */
+  required?: boolean;
 }
 
 /**
  * Five stars as native radios: one tab stop, arrow keys move the choice, each a 44px target. The first focus of a
  * sheet lands on the chosen star (or the first).
  */
-export function StarInput({ label, name, value, onChange, disabled }: StarInputProps) {
+export function StarInput({ label, name, value, onChange, disabled, required }: StarInputProps) {
   return (
     <fieldset disabled={disabled}>
       <legend className="text-sm font-semibold">{label}</legend>
@@ -27,6 +29,7 @@ export function StarInput({ label, name, value, onChange, disabled }: StarInputP
               name={name}
               value={n}
               checked={value === n}
+              required={required}
               onChange={() => onChange(n)}
               aria-label={n === 1 ? '1 star' : `${n} stars`}
               data-autofocus={n === (value || 1) || undefined}

@@ -79,6 +79,7 @@ export function ReviewSheet({ order, onSent, onRefused, onClose }: ReviewSheetPr
             name="rating"
             value={draft.rating}
             disabled={busy}
+            required
             onChange={(rating) => {
               setMissing(false);
               setDraft((d) => ({ ...d, rating }));

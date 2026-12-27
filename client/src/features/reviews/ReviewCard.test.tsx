@@ -86,6 +86,8 @@ describe('ReviewCard', () => {
     show({ id, rating, comment, tags, items, editableUntil });
     open('Change rating');
     expect(screen.getByRole('radio', { name: '4 stars' })).toBeChecked();
+    // A choice is needed: assistive tech says so before the send.
+    expect(screen.getByRole('radio', { name: '4 stars' })).toBeRequired();
     expect(screen.getByLabelText('Comment (optional)')).toHaveValue('Nice');
     star('2 stars');
     send();

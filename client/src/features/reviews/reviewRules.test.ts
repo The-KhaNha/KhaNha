@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { draftFrom, reviewCardState, reviewFailure, reviewInput, tagLabel } from './reviewRules';
+import type { OrderReview } from '../../types/api';
 
 const now = new Date('2026-12-27T10:00:00Z');
 const later = '2026-12-28T00:00:00Z';
@@ -23,6 +24,16 @@ describe('reviewCardState', () => {
       editableUntil: later,
     });
     expect(reviewCardState('COLLECTED', { ...rated, editableUntil: earlier }, now)).toEqual({
+      kind: 'rated',
+      rating: 4,
+      editableUntil: null,
+    });
+  });
+
+  it('offers no change from an older API’s answer without the comment, tags and dish ratings', () => {
+    // A rollback's API: a change would replace the review whole and wipe what this answer leaves out.
+    const partial = { id: 'r1', rating: 4, editableUntil: later } as unknown as OrderReview;
+    expect(reviewCardState('COLLECTED', partial, now)).toEqual({
       kind: 'rated',
       rating: 4,
       editableUntil: null,

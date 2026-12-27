@@ -58,7 +58,11 @@ export function reviewCardState(
 ): ReviewCardState | null {
   if (status !== 'COLLECTED' || !review) return null;
   if (review.id === null) return Date.parse(review.until) > now.getTime() ? { kind: 'rate' } : null;
-  const open = Date.parse(review.editableUntil) > now.getTime();
+  // A change replaces the review whole, so it is offered only from an answer that carries all of it: an older API
+  // (a rollback) leaves out the comment, tags and dish ratings, and editing from it would wipe them.
+  const whole =
+    review.comment !== undefined && review.tags !== undefined && review.items !== undefined;
+  const open = whole && Date.parse(review.editableUntil) > now.getTime();
   return {
     kind: 'rated',
     rating: review.rating,
