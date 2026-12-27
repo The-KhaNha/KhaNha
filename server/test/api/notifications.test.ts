@@ -561,7 +561,8 @@ describe('push subscriptions', () => {
     }
   });
 
-  it('keeps ten live devices per account, revoking the least recently seen', async () => {
+  // Deleted, not revoked: a revoked row stayed for good, so made-up endpoints grew the table (security scan F8).
+  it('keeps ten devices per account, deleting the least recently seen', async () => {
     await supabaseAdmin.from('push_subscriptions').delete().eq('user_id', other.id).throwOnError();
     const devices = [];
     for (let i = 0; i < 11; i += 1) devices.push(await subscribe(other));
@@ -570,9 +571,9 @@ describe('push subscriptions', () => {
       .select('id, revoked_at')
       .eq('user_id', other.id)
       .throwOnError();
-    const revoked = data.filter((row) => row.revoked_at !== null).map((row) => row.id);
-    expect(revoked).toEqual([devices[0]?.id]);
-    expect(data.filter((row) => row.revoked_at === null)).toHaveLength(10);
+    expect(data).toHaveLength(10);
+    expect(data.every((row) => row.revoked_at === null)).toBe(true);
+    expect(data.map((row) => row.id)).not.toContain(devices[0]?.id);
   });
 
   it.each([

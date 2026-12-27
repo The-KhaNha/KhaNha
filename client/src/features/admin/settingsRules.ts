@@ -65,6 +65,14 @@ export const SETTING_FIELDS: Record<SettingKey, SettingField> = {
     min: 120,
     max: 1800,
   },
+  maxPendingCheckouts: {
+    group: 'ordering',
+    kind: 'integer',
+    label: 'Unpaid checkouts per customer',
+    hint: 'How many checkouts one customer can leave unpaid at once. Each one sets dishes aside, so a low number stops one person from holding a café’s stock',
+    min: 1,
+    max: 50,
+  },
   orderWindowHorizonWeeks: {
     group: 'ordering',
     kind: 'integer',

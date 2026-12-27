@@ -591,6 +591,8 @@ export interface SiteSettingsDto {
   pickupReminderMinutes: number;
   /** WhatsApp templates sent per calendar month (UTC) across every café (P7-B.3a); 0 sends none. */
   whatsappMonthlyTemplateCap: number;
+  /** Unpaid checkouts one customer may hold at once (1–50; security scan F6). */
+  maxPendingCheckouts: number;
   /** The banner (P7-B.4): posted slides not yet ended per store (1–10), and slides on one banner (1–8). */
   maxActiveAnnouncements: number;
   maxBannerSlides: number;

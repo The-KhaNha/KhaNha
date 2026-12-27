@@ -15,7 +15,7 @@ import {
   unauthorized,
 } from '../utils/errors';
 import { env } from '../utils/env';
-import { isFreshStepUp } from '../domain/stepUp';
+import { isFreshStepUp, isSettledFactor } from '../domain/stepUp';
 import { logger } from '../utils/logger';
 import type { ProfileWithStanding } from '../utils/serializers';
 import { raisedByDatabase, supabaseAdmin } from '../utils/supabase';
@@ -192,7 +192,7 @@ const EMAIL_CODE_RETRY_SECONDS = 60;
 
 /**
  * The second step before a weighty owner action (deleting a branch or a chain): an account with a verified
- * authenticator must have entered its code in the last STEP_UP_MAX_AGE_SECONDS (an `aal2` token whose `amr` says so;
+ * authenticator at least STEP_UP_FACTOR_MIN_AGE_SECONDS old must have entered its code in the last STEP_UP_MAX_AGE_SECONDS (an `aal2` token whose `amr` says so;
  * an older sign-in, or an emailed code, which the authenticator is meant to outrank, is MFA_REQUIRED, and the client
  * asks for a fresh code); any other account proves its inbox with an emailed code,
  * checked here as POST /me/email/verified checks it. No code yet is 400 with `field: code`, which tells the client to
@@ -203,11 +203,16 @@ export async function confirmSecondStep(
   code: string | undefined,
   now = Date.now(),
 ): Promise<void> {
-  if (isFreshStepUp(user.totpAt, now)) return;
   const { data, error } = await supabaseAdmin.auth.admin.mfa.listFactors({ userId: user.id });
   if (error) throw new IntegrationError('supabase-auth', 'listFactors', true, { cause: error });
-  if (data.factors.some((f) => f.factor_type === 'totp' && f.status === 'verified'))
+  const settled = data.factors.some(
+    (f) =>
+      f.factor_type === 'totp' && f.status === 'verified' && isSettledFactor(f.created_at, now),
+  );
+  if (settled) {
+    if (isFreshStepUp(user.totpAt, now)) return;
     throw mfaRequired();
+  }
   if (code === undefined) throw validationError('Enter the 6-digit code we emailed you.', 'code');
   const { data: profile } = await supabaseAdmin
     .from('profiles')

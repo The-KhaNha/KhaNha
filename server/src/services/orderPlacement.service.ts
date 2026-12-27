@@ -14,6 +14,7 @@ import {
   storePaused,
   validationError,
   verificationRequired,
+  pendingCheckoutsLimit,
 } from '../utils/errors';
 import { isUuid } from '../utils/ids';
 import { paiseToRupees } from '../utils/money';
@@ -245,6 +246,8 @@ export function placementError(err: unknown, store: { name: string; timezone: st
     return storePaused(store.name, pausedBack(until, new Date(), store.timezone));
   }
   if (raisedByDatabase(err, 'NOT_FOUND')) return notFound('Store not found.');
+  const held = raisedByDatabase(err, 'TOO_MANY_PENDING_CHECKOUTS');
+  if (held) return pendingCheckoutsLimit(Number(held.retryAfterSeconds));
   const preorder = preorderPlacementError(err);
   if (preorder) return preorder;
   const options = raisedByDatabase(err, 'MODIFIERS_NOT_ALLOWED');

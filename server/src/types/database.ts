@@ -2451,6 +2451,7 @@ export type Database = {
           max_banner_slides: number;
           max_cancellation_fee_percent: number;
           max_lines_per_order: number;
+          max_pending_checkouts: number;
           min_client_version: string;
           new_item_days: number;
           order_poll_ms: number;
@@ -2491,6 +2492,7 @@ export type Database = {
           max_banner_slides?: number;
           max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
+          max_pending_checkouts?: number;
           min_client_version?: string;
           new_item_days?: number;
           order_poll_ms?: number;
@@ -2530,6 +2532,7 @@ export type Database = {
           max_banner_slides?: number;
           max_cancellation_fee_percent?: number;
           max_lines_per_order?: number;
+          max_pending_checkouts?: number;
           min_client_version?: string;
           new_item_days?: number;
           order_poll_ms?: number;

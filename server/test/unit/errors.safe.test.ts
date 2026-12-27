@@ -10,6 +10,7 @@ import {
   forbidden,
   idempotencyKeyReused,
   insufficientStock,
+  pendingCheckoutsLimit,
   menuFull,
   modifierRequired,
   notFound,
@@ -153,6 +154,13 @@ describe('errorHandler mapping', () => {
       level: 'error',
       fields: { route: '/api/orders', status: 503, code: 'UPSTREAM_UNAVAILABLE', userId: 'u1' },
     });
+  });
+
+  // Scan-fixes review (CodeRabbit on #398): a 429 raised past the limiters said its wait only in the body.
+  it('puts a 429 raised past the limiters (the unpaid-checkout cap) in Retry-After', () => {
+    const { status, headers } = run(pendingCheckoutsLimit(240), { id: 'u1' });
+    expect(status).toBe(429);
+    expect(headers['Retry-After']).toBe('240');
   });
 
   it('keeps an unknown error a 500 INTERNAL, without Retry-After', () => {

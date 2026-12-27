@@ -46,12 +46,15 @@ export async function getUpload(owner: UploadOwner, uploadId: string): Promise<M
   return data;
 }
 
-/** How many uploads this owner started since `since` that did not fail (a complaint's bound, security scan F9). */
+/**
+ * How many uploads this owner started since `since`, whatever became of them (a complaint's bound, security scan F9).
+ * A FAILED one counts too: it failed in the worker's decode, which is the cost the bound is for, and the sender decides
+ * whether their bytes decode (security scan 27 December 2026, F7).
+ */
 export async function uploadsStartedSince(owner: UploadOwner, since: Date): Promise<number> {
   const query = supabaseAdmin
     .from('media_uploads')
     .select('id', { count: 'exact', head: true })
-    .neq('status', 'FAILED')
     .gte('created_at', since.toISOString());
   const { count } = await (
     'storeId' in owner
