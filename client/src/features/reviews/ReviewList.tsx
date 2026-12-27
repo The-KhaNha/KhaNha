@@ -102,10 +102,11 @@ export function ReviewList({
         <ErrorState
           compact
           title={t('Showing the saved list')}
-          message={t("We couldn't refresh it just now.")}
+          message={error.message}
           retryLabel={t('Retry')}
           onRetry={reload}
           unreachable={error.isUnreachable}
+          code={error.code}
         />
       )}
       {rows.length === 0 ? (

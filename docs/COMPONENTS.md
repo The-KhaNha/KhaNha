@@ -746,10 +746,8 @@ Moderating reviews (P7.5), over the API in [API.md](API.md#reviews): the Manage 
 (`pages/ManageReviews.tsx`) and `/admin/reviews` (`features/admin/FlaggedReviews.tsx`). Written with `t()`, so it reads
 in Hindi on the staff pages and in English on `/admin`. Reviews read this way are not public, so never persisted.
 
-- `manageReviewRules.ts`: `REASON_MAX`, `validateReason(reason)`, `STATUS_PILLS`, `RATINGS`,
-  `byRating(reviews, rating | null)`.
-- `useReviewPages(key, fetchPage)`: page one through `useResource`, `loadMore(cursor)` appends; `mutate` / `reload` as
-  usual.
+- `manageReviewRules.ts`: `REASON_MAX`, `validateReason(reason)`, `STATUS_PILLS`, `RATINGS` (the filter's choices; the filtering itself is the API's `rating`).
+- `useReviewPages(key, fetchPage)`: page one through `useResource`, `loadMore(cursor)` appends; `mutate` / `reload` as usual. A page that lands after the list changed (a new key, or a reload) is dropped, and Load more waits for a reload's first page.
 - **`ReviewList({ read, rows, emptyTitle, actions })`**: skeleton, error with retry, empty, a card per review (stars,
   status, author, comment, tags, the report and the admin's reason, then `actions(review)`) and Load more.
 - **`ReasonSheet({ title, text, confirmLabel, tone, onSubmit, onClose })`**: a `ConfirmSheet` with a required reason

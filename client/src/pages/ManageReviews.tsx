@@ -59,10 +59,13 @@ export function ManageReviewsTab({ store }: { store: Pick<StoreSummary, 'id'> })
           onClose={() => setReporting(null)}
           onSubmit={async (reason) => {
             const saved = await reportReview(store.id, reporting, reason);
-            // The server's copy replaces the row, so the pages already loaded stay.
+            // The server's copy replaces the row, so the pages already loaded stay. The customer may have
+            // changed the rating meanwhile: a row that no longer matches the filter leaves the list.
             read.mutate((shown) => ({
               ...shown,
-              reviews: shown.reviews.map((r) => (r.id === saved.id ? saved : r)),
+              reviews: shown.reviews
+                .map((r) => (r.id === saved.id ? saved : r))
+                .filter((r) => rating === null || r.rating === rating),
             }));
           }}
         />

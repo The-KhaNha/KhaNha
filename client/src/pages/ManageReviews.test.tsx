@@ -74,6 +74,30 @@ describe('ManageReviewsTab', () => {
     expect(screen.queryByRole('button', { name: 'Report' })).not.toBeInTheDocument();
   });
 
+  it('drops a reported row that no longer has the filtered rating, keeping the rest', async () => {
+    api.fetchManagedReviews.mockResolvedValue(
+      page(
+        [
+          managedReview({ rating: 5, comment: 'Changed my mind' }),
+          managedReview({ id: 'r2', rating: 5, comment: 'Still great' }),
+        ],
+        'c1',
+      ),
+    );
+    api.reportReview.mockResolvedValue(
+      managedReview({ rating: 1, comment: 'Changed my mind', status: 'FLAGGED' }),
+    );
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: '5 out of 5 stars' }));
+    await screen.findByText('Changed my mind');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Report' })[0]!);
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Rude words' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send report' }));
+    await waitFor(() => expect(screen.queryByText('Changed my mind')).not.toBeInTheDocument());
+    expect(screen.getByText('Still great')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+  });
+
   it('shows the empty state', async () => {
     api.fetchManagedReviews.mockResolvedValue(page([]));
     show();

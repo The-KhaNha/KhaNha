@@ -825,6 +825,7 @@ const hi: Record<string, string> = {
     'इस ग्राहक के लिखे 24 घंटे से ज़्यादा हो गए, इसलिए व्हाट्सऐप जवाब नहीं पहुँचाएगा।',
   'This café is not on WhatsApp yet.': 'यह कैफ़े अभी व्हाट्सऐप पर नहीं है।',
   'Chat not found.': 'चैट नहीं मिली।',
+  'Review not found.': 'रिव्यू नहीं मिला।',
   'This chat went back to the bot.': 'यह चैट वापस बॉट के पास चली गई।',
   'The customer asked for the café again. Read their new messages first.':
     'ग्राहक ने फिर से कैफ़े से बात करनी चाही है। पहले उनके नए संदेश पढ़ें।',
