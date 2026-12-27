@@ -488,6 +488,15 @@ describe('archiving a chain with no owner (an admin)', () => {
     const events = await eventsOf(ownerless, 'brand.archived');
     expect(events).toHaveLength(1);
     expect(events[0]?.actor).toMatchObject({ id: admin.id, role: 'ADMIN' });
+    // An archived chain is never handed an owner: a new invite is refused, so its records stay with nobody.
+    expectError(
+      await api()
+        .post(`/api/admin/brands/${ownerless}/invites`)
+        .set(as(admin.token))
+        .send({ email: `late-owner-${tag}@example.test` }),
+      404,
+      'NOT_FOUND',
+    );
 
     expect(
       (
@@ -552,5 +561,24 @@ describe('a late payment for a deleted branch', () => {
         payload: expect.objectContaining({ reason: 'STORE_CLOSED_AFTER_PAYMENT' }),
       }),
     ]);
+  });
+});
+
+describe('no invite outlives a delete', () => {
+  it('a store invite written for an archived branch is refused by the database', async () => {
+    const store = await newBranch(otherChain, 'Delete Test Invite Late');
+    await supabaseAdmin
+      .rpc('set_store_status', { p_store_id: store, p_status: 'ARCHIVED', p_reason: 'Test' })
+      .throwOnError();
+    // As a request admitted before the delete would write it, after the archive committed.
+    const { error } = await supabaseAdmin.from('store_invites').insert({
+      store_id: store,
+      role: 'STAFF',
+      email: `late-${tag}@example.test`,
+      token_hash: randomBytes(32).toString('hex'),
+      expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+      created_by: owner.id,
+    });
+    expect(error?.message).toBe('NOT_FOUND');
   });
 });

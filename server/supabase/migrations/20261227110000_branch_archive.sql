@@ -179,16 +179,17 @@ $$;
 revoke execute on function public.archive_brand(uuid, text, uuid, jsonb, text) from public, anon, authenticated;
 grant execute on function public.archive_brand(uuid, text, uuid, jsonb, text) to service_role;
 
--- No branch opens in an archived chain. FOR SHARE waits for an archive in flight and then reads its outcome; a branch
--- that got in first holds its foreign key's lock on the brand, so archive_brand waits for it and counts it instead.
+-- No branch opens in an archived chain: the brand row is read FOR SHARE, so this and archive_brand's FOR UPDATE take
+-- turns, and whichever comes second sees the other's outcome.
 create function public.stores_refuse_archived_brand()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
-  perform 1 from public.brands where id = new.brand_id and status = 'ARCHIVED' for share;
-  if found then
+  -- Locked whatever its status (a status filter would lock nothing on a live brand): an archive in flight finishes
+  -- first and this reads ARCHIVED; an archive after this waits for the insert and counts the new branch.
+  if (select status from public.brands where id = new.brand_id for share) = 'ARCHIVED' then
     raise exception using message = 'NOT_FOUND';
   end if;
   return new;
@@ -284,9 +285,10 @@ begin
 
   select status, commission_bps, acceptance_mode, acceptance_timeout_seconds, sla_buffer_minutes, prep_time_max_minutes,
          timezone
-    into v_store from public.stores where id = v_order.store_id;
-  -- Archiving refuses while an order is unpaid-but-pending, so only an abandoned checkout can be paid late here: it is
-  -- refunded like a lost place, and takes no stock back.
+    into v_store from public.stores where id = v_order.store_id for share;
+  -- FOR SHARE against archiving's FOR UPDATE: if the archive won, this reads ARCHIVED; if this won, the archive then
+  -- counts the placed order and refuses. Archiving refuses while an order is unpaid-but-pending, so only an abandoned
+  -- checkout can be paid late here: it is refunded like a lost place, and takes no stock back.
   if v_store.status = 'ARCHIVED' then
     v_store_closed := true;
     v_place_gone := true;
@@ -459,5 +461,209 @@ begin
     );
   end if;
   return v_next;
+end;
+$$;
+
+-- No invite outlives an archive (#394 review): a new store invite locks its store and refuses an archived one, the
+-- order set_store_status takes (store, then its invites).
+create function public.store_invites_refuse_archived_store()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (select status from public.stores where id = new.store_id for share) = 'ARCHIVED' then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.store_invites_refuse_archived_store() from public, anon, authenticated;
+
+create trigger store_invites_refuse_archived_store
+  before insert on public.store_invites
+  for each row execute function public.store_invites_refuse_archived_store();
+
+-- As in 20261112093000_accept_store_invite.sql, locking the store first and refusing an archived one.
+create or replace function public.accept_store_invite(
+  p_token_hash text,
+  p_user_id uuid,
+  p_email text,
+  p_actor jsonb default null,
+  p_request_id text default null,
+  p_now timestamptz default now()
+)
+returns public.store_memberships
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_invite public.store_invites;
+  v_member public.store_memberships;
+begin
+  perform set_config('app.actor', coalesce(p_actor::text, ''), true);
+  perform set_config('app.request_id', coalesce(p_request_id, ''), true);
+
+  -- The store before the invite, archiving's order (set_store_status locks the store, then revokes its invites): an
+  -- archived store takes no member, and an archive in flight finishes first.
+  if (select s.status from public.stores s
+        where s.id = (select store_id from public.store_invites where token_hash = p_token_hash)
+        for share of s) = 'ARCHIVED' then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  select * into v_invite from public.store_invites where token_hash = p_token_hash for update;
+  -- `is distinct from`: a null email (an account with none) must refuse, not slip past the comparison.
+  if not found or v_invite.email is distinct from lower(p_email) then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+
+  if v_invite.accepted_at is not null then
+    if v_invite.accepted_by = p_user_id then
+      select * into v_member
+        from public.store_memberships
+       where user_id = p_user_id and store_id = v_invite.store_id;
+      if found then
+        return v_member;
+      end if;
+    end if;
+    raise exception using message = 'NOT_FOUND';
+  end if;
+
+  if v_invite.revoked_at is not null or v_invite.expires_at <= p_now then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+
+  insert into public.store_memberships (user_id, store_id, role, created_by)
+  values (p_user_id, v_invite.store_id, v_invite.role, v_invite.created_by)
+  on conflict (user_id, store_id) do nothing
+  returning * into v_member;
+  if v_member.id is null then
+    -- Already a member: the same role consumes the invite; another role would change it, which an invite never does.
+    select * into v_member
+      from public.store_memberships
+     where user_id = p_user_id and store_id = v_invite.store_id;
+    -- Not found: the membership was removed between the conflict and this read; the invite stays open for a retry.
+    if not found or v_member.role <> v_invite.role then
+      raise exception using message = 'NOT_FOUND';
+    end if;
+  end if;
+
+  update public.store_invites
+     set accepted_at = p_now, accepted_by = p_user_id
+   where id = v_invite.id;
+
+  -- Ids and the role only: an event never carries personal data.
+  perform public.emit_event(
+    'store.member_joined', 'store_invite', v_invite.id, v_invite.store_id,
+    jsonb_build_object('membershipId', v_member.id, 'role', v_invite.role),
+    p_actor, p_request_id
+  );
+  return v_member;
+end;
+$$;
+
+-- As in 20261122083701_brand_invites.sql and 20261122090158_accept_brand_invite.sql: an archived chain is never
+-- handed an owner, by a new invite or by one already out.
+create or replace function public.create_brand_invite(
+  p_brand_id uuid,
+  p_email text,
+  p_token_hash text,
+  p_expires_at timestamptz,
+  p_actor jsonb default null,
+  p_request_id text default null,
+  p_now timestamptz default now()
+)
+returns public.brand_invites
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_owner uuid;
+  v_invite public.brand_invites;
+begin
+  perform set_config('app.actor', coalesce(p_actor::text, ''), true);
+  perform set_config('app.request_id', coalesce(p_request_id, ''), true);
+
+  select owner_id into v_owner from public.brands where id = p_brand_id for update;
+  -- An archived chain takes no owner: its records stay, nobody is handed them.
+  if not found or (select status from public.brands where id = p_brand_id) = 'ARCHIVED' then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  if v_owner is not null then
+    raise exception using message = 'BRAND_HAS_OWNER';
+  end if;
+
+  update public.brand_invites set revoked_at = p_now
+   where brand_id = p_brand_id and accepted_at is null and revoked_at is null;
+  insert into public.brand_invites (brand_id, email, token_hash, expires_at, created_by, created_at)
+  values (p_brand_id, p_email, p_token_hash, p_expires_at, (p_actor->>'id')::uuid, p_now)
+  returning * into v_invite;
+
+  -- Ids only: an event never carries the email or the token's hash.
+  perform public.emit_event(
+    'brand.owner_invited', 'brand_invite', v_invite.id, null,
+    jsonb_build_object('brandId', p_brand_id), p_actor, p_request_id
+  );
+  return v_invite;
+end;
+$$;
+
+create or replace function public.accept_brand_invite(
+  p_token_hash text,
+  p_user_id uuid,
+  p_email text,
+  p_actor jsonb default null,
+  p_request_id text default null,
+  p_now timestamptz default now()
+)
+returns public.brands
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_brand_id uuid;
+  v_invite public.brand_invites;
+  v_brand public.brands;
+begin
+  perform set_config('app.actor', coalesce(p_actor::text, ''), true);
+  perform set_config('app.request_id', coalesce(p_request_id, ''), true);
+
+  -- Locks in create_brand_invite's order, the brand row first and then the invite, or an admin re-issuing the link
+  -- while the owner accepts it could deadlock.
+  select brand_id into v_brand_id from public.brand_invites where token_hash = p_token_hash;
+  if not found then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+  select * into v_brand from public.brands where id = v_brand_id for update;
+  select * into v_invite from public.brand_invites where token_hash = p_token_hash for update;
+  -- `is distinct from`: a null email (an account with none) must refuse, not slip past the comparison.
+  if not found or v_invite.email is distinct from lower(p_email) then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+
+  if v_invite.accepted_at is not null then
+    if v_invite.accepted_by = p_user_id and v_brand.owner_id = p_user_id then
+      return v_brand;
+    end if;
+    raise exception using message = 'NOT_FOUND';
+  end if;
+
+  if v_invite.revoked_at is not null or v_invite.expires_at <= p_now or v_brand.owner_id is not null
+     or v_brand.status = 'ARCHIVED'
+     or exists (select 1 from public.profiles where id = p_user_id and role = 'ADMIN') then
+    raise exception using message = 'NOT_FOUND';
+  end if;
+
+  -- brands_audit records the owner change, with the actor from app.actor.
+  update public.brands set owner_id = p_user_id where id = v_brand.id returning * into v_brand;
+  update public.brand_invites set accepted_at = p_now, accepted_by = p_user_id where id = v_invite.id;
+
+  -- Ids only: an event never carries personal data.
+  perform public.emit_event(
+    'brand.owner_joined', 'brand_invite', v_invite.id, null,
+    jsonb_build_object('brandId', v_brand.id), p_actor, p_request_id
+  );
+  return v_brand;
 end;
 $$;

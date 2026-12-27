@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/supabase', () => ({
@@ -112,6 +113,30 @@ describe('DeleteFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete chain' }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(verifyAuthenticatorCode).toHaveBeenCalledWith('482913');
+    expect(archive).toHaveBeenLastCalledWith({ confirmName: 'North Cafe' });
+  });
+
+  it('in StrictMode (setup, cleanup, setup) still sends the delete after the authenticator check', async () => {
+    archive
+      .mockRejectedValueOnce(new ApiError(403, 'MFA_REQUIRED', 'Enter the code.'))
+      .mockResolvedValueOnce({});
+    render(
+      <StrictMode>
+        <DeleteFlow
+          kind="branch"
+          name="North Cafe"
+          email="owner@example.test"
+          archive={archive}
+          onDone={onDone}
+          onCancel={onCancel}
+        />
+      </StrictMode>,
+    );
+    confirmName();
+    await screen.findByLabelText('Code');
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '482913' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete branch' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(archive).toHaveBeenLastCalledWith({ confirmName: 'North Cafe' });
   });
 

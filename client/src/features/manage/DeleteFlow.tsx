@@ -53,12 +53,13 @@ export function DeleteFlow({ kind, name, email, archive, onDone, onCancel }: Del
   // Back closes the flow even while it is busy (a sheet's lock covers its buttons, Escape and the backdrop): an
   // authenticator check that ends after that must not go on to delete.
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  // Set in the setup too: StrictMode runs setup, cleanup, setup, and a flag left false would stop every delete.
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   async function send(body: ArchiveConfirmation) {
     setBusy(true);

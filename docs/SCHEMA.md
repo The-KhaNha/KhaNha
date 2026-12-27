@@ -392,9 +392,14 @@ invoker, `service_role` only) takes the brand's row lock; `p_owner_id` is the ow
 `ARCHIVED` returns false and emits nothing; a branch not `ARCHIVED` is `BRANCHES_OPEN` (detail `{ count }`); otherwise
 the brand and its template become `ARCHIVED` with the reason (`brands.status_reason`, the template's
 `status_reason`), the open `brand_invites` row is revoked, and it emits `brand.archived` (`{ from, to }`). The trigger
-`stores_refuse_archived_brand` (before insert on `stores`) raises `NOT_FOUND` for a new store of an `ARCHIVED` brand,
-reading it `FOR SHARE`, so a branch opened while the chain is archived waits and is refused, and one that got in first
-makes `archive_brand` count it.
+`stores_refuse_archived_brand` (before insert on `stores`) raises `NOT_FOUND` for a new store of an `ARCHIVED` brand.
+It reads the brand row `FOR SHARE` whatever its status, so it and `archive_brand`'s `FOR UPDATE` take turns: a branch
+opened during an archive waits and is refused, and an archive during a branch's insert waits and counts it
+(`BRANCHES_OPEN`). In the same way `store_invites_refuse_archived_store` (before insert on `store_invites`) refuses a
+new invite for an `ARCHIVED` store, `accept_store_invite` locks the store before the invite and refuses an archived one,
+`create_brand_invite` and `accept_brand_invite` refuse an `ARCHIVED` chain (it is never handed an owner), and
+`confirm_payment` reads the store `FOR SHARE`, so a late payment either sees the archive (and is refunded) or makes
+it count the placed order (`ORDERS_OPEN`).
 
 The menu editor's quick edits each take `lock_store_menu(p_store_id)` (`NOT_FOUND` for a missing store, then a
 transaction advisory lock on the store's menu), so two on one store run one after the other and never deadlock;
